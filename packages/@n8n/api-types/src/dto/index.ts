@@ -8,8 +8,9 @@ export { RestoreAppVersionDto } from './app/restore-app-version.dto';
 export { SetAppBindingsDto } from './app/set-app-bindings.dto';
 
 export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
-export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
+export { UpdateMcpServerDto, UpdateMcpServerSettingsDto } from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
+export { McpServerDraftVersionQueryDto } from './mcp-server/mcp-server-draft-version-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
 export { AddMcpServerSkillsDto } from './mcp-server/add-mcp-server-skills.dto';
 export { McpServerSkillCandidatesQueryDto } from './mcp-server/mcp-server-skill-candidates-query.dto';
@@ -23,6 +24,11 @@ export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 export { TrackMcpServerShareClickDto } from './mcp-server/track-mcp-server-share-click.dto';
 export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';
+export { NameMcpServerVersionDto, PublishMcpServerDto } from './mcp-server/publish-mcp-server.dto';
+export {
+	McpServerHistoryQueryDto,
+	RestoreMcpServerVersionDto,
+} from './mcp-server/mcp-server-history.dto';
 export {
 	ListMcpServerToolCallsDto,
 	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
@@ -240,6 +246,21 @@ export {
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
+
+export {
+	MODEL_USAGE_CALL_SORT_KEYS,
+	MODEL_USAGE_TOP_GROUPS,
+	ModelUsageCallsQueryDto,
+	ModelUsageRangeQueryDto,
+	type ModelUsageCallItem,
+	type ModelUsageCallSortKey,
+	type ModelUsageCallsResponse,
+	type ModelUsageDay,
+	type ModelUsageGroup,
+	type ModelUsageSummaryResponse,
+	type ModelUsageTopGroup,
+	type ModelUsageTotals,
+} from './model-usage/model-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
@@ -1036,6 +1057,7 @@ export {
 	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
+	EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
@@ -1059,5 +1081,9 @@ export {
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
+export { ListServiceAccountsQueryDto } from './service-accounts/list-service-accounts-query.dto';
 export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
-export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';
+export {
+	CreateServiceAccountCredentialDto,
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+} from './service-accounts/create-service-account-credential.dto';

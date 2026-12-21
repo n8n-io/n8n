@@ -66,6 +66,8 @@ const workflows = useWorkflowsListStore();
 const createWorkflow = useCreateApprovalWorkflow();
 
 const PAGE_SIZE = 20;
+/** Long recipient lists (for example a Slack workspace) scroll in the sub-menu. */
+const SUB_MENU_MAX_HEIGHT = 'calc(var(--spacing--5xl) * 1.25)';
 const WORKFLOW_SOURCE_ID = 'source:workflow';
 const searchDebounceMs = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 
@@ -901,6 +903,7 @@ async function create() {
 		:disabled="disabled || busy"
 		:teleported="teleported ?? false"
 		:placement="placement"
+		:sub-menu-max-height="SUB_MENU_MAX_HEIGHT"
 		searchable
 		:search-placeholder="i18n.baseText('agents.hitl.searchDestinations')"
 		:search-debounce="searchDebounceMs"
@@ -931,18 +934,16 @@ async function create() {
 				</N8nButton>
 			</slot>
 		</template>
-		<template #footer>
-			<div v-if="!trimmedSearch" :class="$style.footer">
-				<N8nDropdownMenuItem
-					id="create-workflow"
-					:label="i18n.baseText('agents.hitl.createWorkflow')"
-					:icon="{ type: 'icon', value: 'plus' }"
-					:disabled="busy || disabled"
-					:close-on-select="false"
-					test-id="approval-create-workflow"
-					@select="create"
-				/>
-			</div>
+		<template v-if="!trimmedSearch" #footer>
+			<N8nDropdownMenuItem
+				id="create-workflow"
+				:label="i18n.baseText('agents.hitl.createWorkflow')"
+				:icon="{ type: 'icon', value: 'plus' }"
+				:disabled="busy || disabled"
+				:close-on-select="false"
+				test-id="approval-create-workflow"
+				@select="create"
+			/>
 		</template>
 	</N8nDropdownMenu>
 </template>
@@ -960,10 +961,5 @@ async function create() {
 .chipRowEmpty {
 	margin-inline-start: calc(-1 * var(--spacing--xs));
 	margin-top: calc(-1 * var(--spacing--4xs));
-}
-
-.footer {
-	border-top: var(--border);
-	padding: var(--spacing--4xs);
 }
 </style>

@@ -31,9 +31,7 @@ watch(
 );
 
 const validationError = computed(() => {
-	if (!props.settings || props.loading || props.error) {
-		return props.error ? i18n.baseText('agents.channels.slack.managed.settings.loadError') : null;
-	}
+	if (!props.settings || props.loading) return null;
 	if (!name.value.trim()) {
 		return i18n.baseText('agents.channels.slack.managed.settings.nameRequired');
 	}

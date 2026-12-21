@@ -29,6 +29,7 @@
     "./style.css": "./dist/style.css",
     "./theme.css": "./dist/theme.css",
     "./css/*": "./dist/css/*",
+    "./node-icons/*": "./dist/node-icons/*",
     "./package.json": "./package.json"
   },
   "sideEffects": [
@@ -45,8 +46,7 @@
     "clean": "rimraf dist .turbo",
     "build": "vite build",
     "build:unchecked": "pnpm run build",
-    "typecheck": "vue-tsc --noEmit",
-    "typecheck:watch": "vue-tsc --watch --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -59,6 +59,7 @@
   },
   "devDependencies": {
     "@iconify/json": "catalog:",
+    "@internationalized/date": "catalog:frontend",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/playwright-janitor": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
@@ -97,11 +98,9 @@
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "dependencies": {
-    "@internationalized/date": "catalog:frontend",
     "@n8n/composables": "workspace:*",
     "@n8n/frontend-utils": "workspace:*",
     "@n8n/utils": "workspace:*",

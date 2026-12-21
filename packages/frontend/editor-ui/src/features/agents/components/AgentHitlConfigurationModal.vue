@@ -204,14 +204,16 @@ function save() {
 					:class="$style.row"
 					:title="i18n.baseText('agents.hitl.expiry')"
 				>
-					<N8nSelect2
-						v-bind="controlProps"
-						:model-value="String(expiry ?? 'none')"
-						:items="expiryOptions"
-						:teleported="false"
-						data-testid="agent-hitl-expiry"
-						@update:model-value="updateExpiry"
-					/>
+					<div :class="$style.expiryControl">
+						<N8nSelect2
+							v-bind="controlProps"
+							:model-value="String(expiry ?? 'none')"
+							:items="expiryOptions"
+							:teleported="false"
+							data-testid="agent-hitl-expiry"
+							@update:model-value="updateExpiry"
+						/>
+					</div>
 				</AgentFormSettingRow>
 			</N8nItemGroup>
 		</div>
@@ -291,5 +293,11 @@ function save() {
 	display: block;
 	margin-top: var(--spacing--3xs);
 	color: var(--text-color--subtler);
+}
+
+/* Fixed width with slack, so the expiry value never truncates. The row keeps
+   the control at its right end. */
+.expiryControl {
+	width: 10rem;
 }
 </style>

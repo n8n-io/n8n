@@ -1,3 +1,4 @@
+import type { ExecutionRunBy } from '@n8n/api-types';
 import type {
 	ICredentialsBase,
 	IExecutionBase,
@@ -30,6 +31,7 @@ import type PCancelable from 'p-cancelable';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
 import type { ExternalHooks } from '@/external-hooks';
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsTypeData {
 	[key: string]: CredentialLoadingDetails;
@@ -131,6 +133,13 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/**
+	 * Who started this execution. `null` when no account started it. The controller
+	 * always sets it, so a missing value means a response from another endpoint.
+	 */
+	runBy?: ExecutionRunBy | null;
+	/** The account that started this execution. The controller replaces it with `runBy`. */
+	startedById?: string | null;
 }
 
 export interface IExecutionsListResponse {
@@ -282,7 +291,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {

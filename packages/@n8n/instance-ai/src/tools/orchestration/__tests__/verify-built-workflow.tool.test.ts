@@ -69,7 +69,8 @@ type VerifyBuiltWorkflowOutput = {
 	liveStateNote?: string;
 	claim?: VerificationClaim;
 	data?: Record<string, unknown>;
-	remediation?: { category: string; shouldEdit: boolean; reason?: string };
+	remediation?: { category: string; shouldEdit: boolean; reason?: string; guidance: string };
+	guidance?: string;
 };
 
 function createContext(overrides: Partial<OrchestrationContext> = {}): OrchestrationContext {
@@ -502,6 +503,7 @@ interface VerifyToolContext {
 		workflowService?: InstanceAiWorkflowService;
 		dataTableService?: InstanceAiDataTableService;
 		credentialService?: { list: Mock };
+		catalogFetch: typeof fetch;
 	};
 	logger: { debug: Mock; info: Mock; warn: Mock; error: Mock };
 }
@@ -663,6 +665,7 @@ function makeContext(
 			workflowService,
 			dataTableService,
 			credentialService,
+			catalogFetch: async () => await Promise.resolve(Response.json({})),
 		},
 		logger,
 	};
@@ -741,6 +744,73 @@ describe('workflow_builder_verify_built_workflow tool', () => {
 			}),
 		);
 	});
+
+	const passedRun = {
+		executionId: 'exec-1',
+		status: 'success',
+		data: { 'Manual Trigger': [{ ok: true }] },
+	} satisfies ExecutionRunResult;
+	it.each([
+		{ name: 'a passed run', run: passedRun, setupRoutedAt: undefined, asksForSetup: true },
+		{
+			name: 'a passed run after the setup route',
+			run: passedRun,
+			setupRoutedAt: '2026-12-16T08:00:00.000Z',
+			asksForSetup: false,
+		},
+		{
+			name: 'a run that timed out',
+			run: {
+				executionId: 'exec-1',
+				status: 'error',
+				error: 'Request timed out',
+			} satisfies ExecutionRunResult,
+			setupRoutedAt: undefined,
+			asksForSetup: true,
+		},
+		{
+			name: 'a run that needs a code fix',
+			run: {
+				executionId: 'exec-1',
+				status: 'error',
+				error: 'Code node failed: Cannot read properties of undefined',
+			} satisfies ExecutionRunResult,
+			setupRoutedAt: undefined,
+			asksForSetup: false,
+		},
+	])(
+		'asks for open setup before the reply only when no route or code fix is due ($name)',
+		async ({ run, setupRoutedAt, asksForSetup }) => {
+			const { ctx } = makeContext(
+				makeBuildOutcome({
+					setupRequirement: {
+						status: 'required',
+						reason: 'workflow-needs-setup',
+						guidance: 'Route the workflow through setup.',
+					},
+				}),
+				run,
+			);
+			vi.mocked(ctx.workflowTaskService!.getWorkflowLoopState).mockResolvedValue({
+				workItemId: 'wi-1',
+				threadId: 'thread-1',
+				runId: 'run-1',
+				workflowId: 'wf-1',
+				phase: 'verifying',
+				status: 'active',
+				source: 'create',
+				rebuildAttempts: 0,
+				setupRoutedAt,
+			});
+
+			const result = await runTool(ctx, { workItemId: 'wi-1', workflowId: 'wf-1' });
+
+			const setupRequest =
+				'run `setup_workflow` through `call_tool` with workflowId "wf-1" before you reply';
+			expect(result.guidance?.includes(setupRequest) ?? false).toBe(asksForSetup);
+			if (result.remediation) expect(result.guidance).toContain(result.remediation.guidance);
+		},
+	);
 
 	it('increments the verify attempt count on the build outcome each run', async () => {
 		const { ctx, updateBuildOutcome } = makeContext(makeBuildOutcome({ verifyAttempts: 2 }), {

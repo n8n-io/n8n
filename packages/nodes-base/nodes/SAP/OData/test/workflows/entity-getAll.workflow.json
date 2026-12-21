@@ -1,0 +1,88 @@
+{
+	"name": "SAP OData Get Many (V2, S/4HANA)",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "trigger-001",
+			"name": "When clicking 'Execute workflow'"
+		},
+		{
+			"parameters": {
+				"authentication": "sapODataApi",
+				"servicePath": {
+					"__rl": true,
+					"mode": "path",
+					"value": "/sap/opu/odata/sap/API_BUSINESS_PARTNER/"
+				},
+				"resource": "entity",
+				"operation": "getAll",
+				"entitySet": {
+					"__rl": true,
+					"mode": "name",
+					"value": "A_BusinessPartner"
+				},
+				"returnAll": false,
+				"limit": 2,
+				"options": {
+					"$select": "BusinessPartner,BusinessPartnerFullName,BusinessPartnerCategory,CreationDate",
+					"$filter": "BusinessPartner ge '17100001' and BusinessPartner le '17100002'"
+				},
+				"advancedOptions": {
+					"odataVersion": "v2",
+					"convertDataTypes": false
+				}
+			},
+			"type": "n8n-nodes-base.sapOData",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"id": "getall-001",
+			"name": "SAP OData",
+			"credentials": {
+				"sapODataApi": {
+					"id": "cred-001",
+					"name": "SAP system"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"SAP OData": [
+			{
+				"json": {
+					"BusinessPartner": "17100001",
+					"BusinessPartnerCategory": "2",
+					"BusinessPartnerFullName": "Domestic US Customer 1",
+					"CreationDate": "/Date(1507161600000)/"
+				}
+			},
+			{
+				"json": {
+					"BusinessPartner": "17100002",
+					"BusinessPartnerCategory": "2",
+					"BusinessPartnerFullName": "Domestic US Customer 2",
+					"CreationDate": "/Date(1507161600000)/"
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking 'Execute workflow'": {
+			"main": [
+				[
+					{
+						"node": "SAP OData",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

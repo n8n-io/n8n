@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AgentPlanTaskRef } from './task-cancellation';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
-import type { AgentBuilderOpenSuspension, AgentToolOutputFile } from './types';
+import type { AgentBuilderOpenSuspension, AgentToolOutputFile, AgentWakeupTimerDto } from './types';
 
 export interface AgentBackgroundJobDto {
 	planTask?: AgentPlanTaskRef;
@@ -47,6 +47,8 @@ export interface AgentBackgroundJobsResponse {
 	tasks: AgentBackgroundJobDto[];
 	/** Terminal jobs whose results the parent has not consumed. */
 	pendingTaskIds?: string[];
+	/** Pending runtime wakeup timers scheduled for this thread. */
+	pendingWakeups?: AgentWakeupTimerDto[];
 }
 
 /**
@@ -63,13 +65,21 @@ export const agentUserActionSuspendSchema = z.object({
 	 * expires. It is a fixed time, so that a stop and resume does not extend it.
 	 */
 	expiresAt: isoDateTime().optional(),
+	/**
+	 * Who made the job wait. `user`: the user took control of the browser without a request, and
+	 * the job waits until they give it back. Without it, the agent asked.
+	 */
+	requestedBy: z.enum(['agent', 'user']).optional(),
+	/** The agent asked the user to sign in. The user can then save the login. */
+	isLoginRequest: z.boolean().optional(),
 });
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;
 
-/** What the client sends when the user is done. */
+/** What the client sends when the user is done. The note goes to the agent. */
 export const agentUserActionResumeSchema = z.object({
 	returned: z.literal(true),
+	note: z.string().max(2000).optional(),
 });
 
 export type AgentUserActionResumePayload = z.infer<typeof agentUserActionResumeSchema>;

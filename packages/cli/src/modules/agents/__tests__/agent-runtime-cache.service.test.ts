@@ -26,6 +26,7 @@ import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
 import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
 import { SimulationSession } from '../simulation/simulation-session';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -85,6 +86,8 @@ function makeService({
 	publisher.publishCommand.mockResolvedValue();
 	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
 	collectionTelemetry.countCollections.mockResolvedValue(undefined);
+	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
+	safeTestingFlagGate.isEnabled.mockResolvedValue(false);
 
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
@@ -97,14 +100,17 @@ function makeService({
 		goalBasedFlags,
 		serviceAccountRepository,
 		collectionTelemetry,
+		safeTestingFlagGate,
 	);
 
 	return {
 		service,
+		safeTestingFlagGate,
 		collectionTelemetry,
 		agentRepository,
 		publisher,
 		reconstructionService,
+		credentialsService,
 		goalBasedFlags,
 		serviceAccountRepository,
 	};
@@ -576,6 +582,89 @@ describe('AgentRuntimeCacheService', () => {
 		);
 	});
 
+	describe('safe testing flag', () => {
+		const user = { id: 'user-1' } as User;
+		const reconstructOptions = (
+			reconstruct: AgentRuntimeReconstructionService['reconstructFromAgentEntity'],
+			call: number,
+		) => vi.mocked(reconstruct).mock.calls[call][8];
+
+		it('builds the preview runtime with the safe testing flag of the user', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			safeTestingFlagGate.isEnabled.mockResolvedValue(true);
+
+			await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(safeTestingFlagGate.isEnabled).toHaveBeenCalledWith(user);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+		});
+
+		it('builds a new preview runtime when the flag changes', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			const plainRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity
+				.mockResolvedValueOnce(guardedRuntime)
+				.mockResolvedValueOnce(plainRuntime);
+			safeTestingFlagGate.isEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			const first = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+			const second = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(plainRuntime.agent);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 1)).toMatchObject(
+				{ safeTestingEnabled: false },
+			);
+		});
+
+		it('uses the flag value of the caller and does not read the flag again', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(guardedRuntime);
+			// The flag reads as off now, as when a PostHog request fails.
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			const params = { agentId, projectId, previewChat: true, user, safeTestingEnabled: true };
+
+			const first = await service.getRuntime(params);
+			const second = await service.getRuntime(params);
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(guardedRuntime.agent);
+		});
+
+		it('does not read the flag outside the preview chat', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			await service.getRuntime({ agentId, projectId, user });
+			await service.getRuntime({ agentId, projectId, previewChat: true });
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			for (const call of [0, 1]) {
+				expect(
+					reconstructOptions(reconstructionService.reconstructFromAgentEntity, call),
+				).not.toHaveProperty('safeTestingEnabled');
+			}
+		});
+	});
+
 	it('keeps draft runtimes separate by integration type', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();
@@ -949,6 +1038,49 @@ describe('AgentRuntimeCacheService', () => {
 				goalBasedFlags: defaultGoalBasedFlags,
 			},
 		);
+	});
+
+	it('uses publishedById as the personal-route fallback on published runs, including n8n Chat and Public API', async () => {
+		const { service, agentRepository, reconstructionService, credentialsService } = makeService();
+		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+		credentialsService.findPersonalRouteCredentials.mockResolvedValue([]);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				activeVersion: {
+					schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+					tools: {},
+					publishedById: 'publisher-1',
+				} as Agent['activeVersion'],
+			}),
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+		for (const params of [
+			{ integrationType: 'n8n_chat', attributionUserId: 'caller-1' },
+			{ integrationType: 'public_api', attributionUserId: 'caller-2' },
+			{ integrationType: 'slack' },
+		]) {
+			credentialsService.findPersonalRouteCredentials.mockClear();
+			await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				...params,
+			});
+
+			const provider = reconstructionService.reconstructFromAgentEntity.mock.calls.at(
+				-1,
+			)?.[1] as AgentsCredentialProvider;
+			await expect(provider.resolve('cred-personal')).rejects.toThrow(
+				'not found or not accessible',
+			);
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				projectId,
+				['cred-personal'],
+			);
+		}
 	});
 
 	it('rejects missing agents and unpublished runtime requests', async () => {

@@ -1,16 +1,22 @@
 import {
+	ExecutionLimitAssignmentService,
+	ExecutionLimitPolicyService,
 	ExecutionLimitsService,
 	ExecutionLimitsSnapshot,
 } from '@n8n/backend-module-execution-limits';
 import { PubSubEventBus } from '@n8n/backend-services';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
+import { GlobalConfig } from '@n8n/config';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
+import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { Telemetry } from '@/telemetry';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -23,6 +29,7 @@ const testServer = utils.setupTestServer({
 
 const INSTANCE_PATH = '/execution-limits/instance';
 const USAGE_PATH = '/execution-limits/instance/usage';
+const POLICIES_PATH = '/execution-limits/policies';
 
 const instanceUsageTable = () =>
 	Container.get(DataSource).getRepository<{
@@ -284,6 +291,126 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 
 		expect((await testServer.authAgentFor(owner).get(USAGE_PATH)).statusCode).toBe(403);
+	});
+});
+
+describe('Internal API /rest/execution-limits/scopes/:scope', () => {
+	const path = '/execution-limits/scopes/newProjects';
+
+	beforeAll(async () => {
+		const { diagnostics } = Container.get(GlobalConfig);
+		const wasEnabled = diagnostics.enabled;
+		diagnostics.enabled = true;
+		await Container.get(TelemetryEventRelay).init();
+		diagnostics.enabled = wasEnabled;
+	});
+
+	beforeEach(() => {
+		vi.mocked(Container.get(Telemetry).track).mockClear();
+	});
+
+	test('returns no policy to a caller with only the read scope', async () => {
+		const response = await testServer.authAgentFor(readOnlyUser).get(path);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual({ policy: null });
+	});
+
+	test.each(['newProjects', 'personalProjects'])(
+		'assigns and removes a named policy for %s',
+		async (scope) => {
+			const agent = testServer.authAgentFor(owner);
+			const scopePath = `/execution-limits/scopes/${scope}`;
+			const limits = {
+				name: 'Standard',
+				description: 'Monthly project limit',
+				periodUnit: 'month',
+				maxExecutions: 1000,
+			} as const;
+			const { id } = await Container.get(ExecutionLimitPolicyService).createPolicy(limits, {
+				userId: owner.id,
+				publicApi: false,
+			});
+
+			const assigned = await agent.put(scopePath).send({ policyId: id });
+
+			expect(assigned.statusCode).toBe(200);
+			expect(assigned.body.data).toEqual({ policy: { id, ...limits } });
+			const read = await agent.get(scopePath);
+			expect(read.statusCode).toBe(200);
+			expect(read.body.data).toEqual(assigned.body.data);
+			const track = vi.mocked(Container.get(Telemetry).track);
+			const event =
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS;
+			const assignment = { user_id: owner.id, target: scope, policy_id: id, public_api: false };
+			expect(track).toHaveBeenCalledWith(
+				event,
+				expect.objectContaining({ ...assignment, action: 'assigned' }),
+			);
+
+			track.mockClear();
+			const removed = await agent.delete(scopePath);
+			expect(removed.statusCode).toBe(204);
+			expect(track).toHaveBeenCalledWith(
+				event,
+				expect.objectContaining({ ...assignment, action: 'unassigned' }),
+			);
+			expect((await agent.get(scopePath)).body.data).toEqual({ policy: null });
+
+			track.mockClear();
+			expect((await agent.delete(scopePath)).statusCode).toBe(204);
+			expect(track).not.toHaveBeenCalledWith(event, expect.anything());
+		},
+	);
+
+	test.each(['instance', 'unknown'])('rejects the %s scope with 400', async (scope) => {
+		const agent = testServer.authAgentFor(owner);
+		const scopePath = `/execution-limits/scopes/${scope}`;
+		const responses = [
+			await agent.get(scopePath),
+			await agent.put(scopePath).send({ policyId: randomUUID() }),
+			await agent.delete(scopePath),
+		];
+
+		for (const response of responses) {
+			expect(response.statusCode).toBe(400);
+			expect(response.body.message).toBe(
+				'request/params/scope Invalid option: expected one of "newProjects"|"personalProjects"',
+			);
+		}
+	});
+
+	test.each(['get', 'put', 'delete'] as const)(
+		'rejects %s without authentication, the required scope or the license',
+		async (method) => {
+			const call = async (user?: User) => {
+				const agent = user ? testServer.authAgentFor(user) : testServer.authlessAgent;
+				const request = agent[method](path);
+				return method === 'put' ? await request.send({ policyId: randomUUID() }) : await request;
+			};
+
+			expect((await call()).statusCode).toBe(401);
+			expect((await call(member)).statusCode).toBe(403);
+			if (method !== 'get') expect((await call(readOnlyUser)).statusCode).toBe(403);
+
+			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+			expect((await call(owner)).statusCode).toBe(403);
+		},
+	);
+
+	test('rejects an unknown policy ID on PUT with 404', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(path)
+			.send({ policyId: randomUUID() });
+
+		expect(response.statusCode).toBe(404);
+	});
+
+	test('rejects a null policy ID on PUT', async () => {
+		const response = await testServer.authAgentFor(owner).put(path).send({ policyId: null });
+
+		expect(response.statusCode).toBe(400);
 	});
 });
 
@@ -605,5 +732,126 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 			expect((await testServer.authAgentFor(owner).get(PROJECT_LIST_PATH)).statusCode).toBe(403);
 		});
+	});
+});
+
+describe('Internal API /rest/execution-limits/policies', () => {
+	const createPolicy = async (values: {
+		name: string;
+		description?: string | null;
+		periodUnit?: 'day' | 'week' | 'month';
+		maxExecutions?: number;
+	}) =>
+		await Container.get(ExecutionLimitPolicyService).createPolicy(
+			{
+				name: values.name,
+				description: values.description ?? null,
+				periodUnit: values.periodUnit ?? 'month',
+				maxExecutions: values.maxExecutions ?? 1000,
+			},
+			{ userId: owner.id, publicApi: false },
+		);
+
+	test('returns named policies sorted by name with project counts and omits unnamed policies', async () => {
+		const zeta = await createPolicy({
+			name: 'Zeta',
+			description: 'High volume',
+			periodUnit: 'month',
+			maxExecutions: 2000,
+		});
+		const alpha = await createPolicy({
+			name: 'Alpha',
+			periodUnit: 'week',
+			maxExecutions: 500,
+		});
+		await Container.get(DataSource).getRepository('ExecutionLimitPolicy').insert({
+			id: randomUUID(),
+			name: null,
+			periodUnit: 'month',
+			maxExecutions: 100,
+		});
+
+		const project = await createTeamProject('Assigned Team', owner);
+		await Container.get(ExecutionLimitAssignmentService).assignPolicyToProjects(
+			alpha.id,
+			[project.id],
+			{
+				userId: owner.id,
+				publicApi: false,
+			},
+		);
+
+		const response = await testServer.authAgentFor(owner).get(POLICIES_PATH);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual({
+			data: [
+				{
+					id: alpha.id,
+					name: 'Alpha',
+					description: null,
+					periodUnit: 'week',
+					maxExecutions: 500,
+					projectCount: 1,
+					scopes: [],
+				},
+				{
+					id: zeta.id,
+					name: 'Zeta',
+					description: 'High volume',
+					periodUnit: 'month',
+					maxExecutions: 2000,
+					projectCount: 0,
+					scopes: [],
+				},
+			],
+			nextCursor: null,
+		});
+	});
+
+	test('pages through policies with limit and cursor and rejects an invalid cursor with 400', async () => {
+		await createPolicy({ name: 'Policy A' });
+		await createPolicy({ name: 'Policy B' });
+		await createPolicy({ name: 'Policy C' });
+
+		const first = await testServer.authAgentFor(owner).get(POLICIES_PATH).query({ limit: 2 });
+		expect(first.statusCode).toBe(200);
+		expect(first.body.data.data.map((policy: { name: string }) => policy.name)).toEqual([
+			'Policy A',
+			'Policy B',
+		]);
+		expect(first.body.data.nextCursor).toEqual(expect.any(String));
+
+		const second = await testServer
+			.authAgentFor(owner)
+			.get(POLICIES_PATH)
+			.query({ limit: 2, cursor: first.body.data.nextCursor });
+		expect(second.statusCode).toBe(200);
+		expect(second.body.data.data.map((policy: { name: string }) => policy.name)).toEqual([
+			'Policy C',
+		]);
+		expect(second.body.data.nextCursor).toBeNull();
+
+		const invalid = await testServer
+			.authAgentFor(owner)
+			.get(POLICIES_PATH)
+			.query({ cursor: 'not-a-valid-cursor' });
+		expect(invalid.statusCode).toBe(400);
+	});
+
+	test('rejects unauthenticated requests with 401', async () => {
+		expect((await testServer.authlessAgent.get(POLICIES_PATH)).statusCode).toBe(401);
+	});
+
+	test('allows callers with the global read scope and rejects a member with 403', async () => {
+		expect((await testServer.authAgentFor(admin).get(POLICIES_PATH)).statusCode).toBe(200);
+		expect((await testServer.authAgentFor(readOnlyUser).get(POLICIES_PATH)).statusCode).toBe(200);
+		expect((await testServer.authAgentFor(member).get(POLICIES_PATH)).statusCode).toBe(403);
+	});
+
+	test('rejects requests with 403 when the license feature is disabled', async () => {
+		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
+
+		expect((await testServer.authAgentFor(owner).get(POLICIES_PATH)).statusCode).toBe(403);
 	});
 });

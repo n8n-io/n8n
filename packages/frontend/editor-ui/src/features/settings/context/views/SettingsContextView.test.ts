@@ -15,6 +15,7 @@ const flags = vi.hoisted(() => ({
 	preferences: true,
 	managePreferences: false,
 	collections: 'unavailable' as CollectionsAvailability,
+	manageCollections: false,
 	sandbox: true,
 }));
 
@@ -26,7 +27,10 @@ vi.mock('../context.utils', () => ({
 
 vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
 	const { computed } = await import('vue');
-	return { useCollectionsAvailability: () => computed(() => flags.collections) };
+	return {
+		useCollectionsAvailability: () => computed(() => flags.collections),
+		canManageCollections: () => flags.manageCollections,
+	};
 });
 
 vi.mock('@/features/shared/knowledge/useIsKnowledgeSandboxConfigured', async () => {
@@ -54,6 +58,7 @@ describe('SettingsContextView', () => {
 		flags.preferences = true;
 		flags.managePreferences = false;
 		flags.collections = 'unavailable';
+		flags.manageCollections = false;
 		flags.sandbox = true;
 		push.mockClear();
 		showErrorMock.mockClear();
@@ -173,6 +178,29 @@ describe('SettingsContextView', () => {
 
 			await userEvent.click(row);
 			expect(push).not.toHaveBeenCalled();
+		});
+
+		it('lets an admin open Collections and marks them as disabled while the switch is off', async () => {
+			flags.collections = 'switchOff';
+			flags.manageCollections = true;
+			const collectionsStore = mockedStore(useCollectionsStore);
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			const row = getByTestId('settings-context-collections-row');
+
+			expect(row).toHaveTextContent('Disabled');
+			expect(collectionsStore.fetchCollections).not.toHaveBeenCalled();
+
+			await userEvent.click(row);
+			expect(push).toHaveBeenCalledWith({ name: 'SettingsContextCollections' });
+		});
+
+		it('hides the collections row from a member while the switch is off', async () => {
+			flags.collections = 'switchOff';
+			const { queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(queryByTestId('settings-context-collections-row')).toBeNull();
 		});
 
 		it('reads the collection count and shows "None yet" for zero', async () => {

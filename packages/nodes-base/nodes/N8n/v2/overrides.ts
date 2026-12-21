@@ -4,6 +4,8 @@ import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
 
+const REQUEST_BODY = 'body';
+
 const projectRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -13,11 +15,26 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const aiPreferenceWriteScope: Partial<INodeProperties> = {
+	default: 'user',
+	noDataExpression: true,
+};
+
+const globalRoleField: Partial<INodeProperties> = {
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getGlobalRoles' },
+	default: 'global:member',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
 		| {
 				exclude?: string;
+				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
 				eslintDisable?: string[];
@@ -33,6 +50,7 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
+			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -54,11 +72,9 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { exclude: 'Not reviewed yet' },
-	deleteAiPreference: { exclude: 'Not reviewed yet' },
-	getAiPreference: { exclude: 'Not reviewed yet' },
-	listAiPreferences: { exclude: 'Not reviewed yet' },
-	updateAiPreference: { exclude: 'Not reviewed yet' },
+	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
+	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
+	updateAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 
 	generateAudit: {
 		default: true,
@@ -71,42 +87,29 @@ export const overrides = {
 	uninstallPackage: { exclude: 'Not reviewed yet' },
 	updatePackage: { exclude: 'Not reviewed yet' },
 
-	createCredential: { default: true },
-	getCredential: { exclude: 'Not reviewed yet' },
-	getCredentialDependencies: { exclude: 'Not reviewed yet' },
-	getCredentials: { exclude: 'Not reviewed yet' },
-	testCredential: { exclude: 'Not reviewed yet' },
-	transferCredential: { exclude: 'Not reviewed yet' },
-	updateCredential: { exclude: 'Not reviewed yet' },
+	getCredentials: { default: true },
+	updateCredential: {
+		fields: {
+			isPartialData: { default: true },
+			data: {
+				hint: 'Replaces all stored data. To change only some keys, add Is Partial Data and turn it on.',
+			},
+		},
+	},
 
-	createCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	deleteCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	getCredentialTypeInstancePolicy: { exclude: 'Not reviewed yet' },
-	getCredentialTypePolicyAttachments: { exclude: 'Not reviewed yet' },
-	getCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	getCredentialTypeProjectPolicy: { exclude: 'Not reviewed yet' },
-	listCredentialTypePolicyDocuments: { exclude: 'Not reviewed yet' },
-	putCredentialTypeInstancePolicy: { exclude: 'Not reviewed yet' },
-	putCredentialTypeProjectPolicy: { exclude: 'Not reviewed yet' },
-	replaceCredentialTypePolicyAttachments: { exclude: 'Not reviewed yet' },
-	updateCredentialTypePolicyDocument: { exclude: 'Not reviewed yet' },
+	createCredentialTypePolicyDocument: { exclude: 'Preview API' },
+	deleteCredentialTypePolicyDocument: { exclude: 'Preview API' },
+	getCredentialTypeInstancePolicy: { exclude: 'Preview API' },
+	getCredentialTypePolicyAttachments: { exclude: 'Preview API' },
+	getCredentialTypePolicyDocument: { exclude: 'Preview API' },
+	getCredentialTypeProjectPolicy: { exclude: 'Preview API' },
+	listCredentialTypePolicyDocuments: { exclude: 'Preview API' },
+	putCredentialTypeInstancePolicy: { exclude: 'Preview API' },
+	putCredentialTypeProjectPolicy: { exclude: 'Preview API' },
+	replaceCredentialTypePolicyAttachments: { exclude: 'Preview API' },
+	updateCredentialTypePolicyDocument: { exclude: 'Preview API' },
 
-	clearDataTableRows: { exclude: 'Not reviewed yet' },
-	createDataTable: { exclude: 'Not reviewed yet' },
-	createDataTableColumn: { exclude: 'Not reviewed yet' },
-	createDataTableRows: { exclude: 'Not reviewed yet' },
-	deleteDataTable: { exclude: 'Not reviewed yet' },
-	deleteDataTableColumn: { exclude: 'Not reviewed yet' },
-	deleteDataTableRows: { exclude: 'Not reviewed yet' },
-	getDataTable: { exclude: 'Not reviewed yet' },
-	getDataTableDependencies: { exclude: 'Not reviewed yet' },
-	listDataTableColumns: { exclude: 'Not reviewed yet' },
-	listDataTableRows: { exclude: 'Not reviewed yet' },
-	listDataTables: { exclude: 'Not reviewed yet' },
-	updateDataTable: { exclude: 'Not reviewed yet' },
-	updateDataTableColumn: { exclude: 'Not reviewed yet' },
-	updateDataTableRows: { exclude: 'Not reviewed yet' },
-	upsertDataTableRow: { exclude: 'Not reviewed yet' },
+	listDataTables: { default: true },
 
 	getDiscover: { exclude: 'Not reviewed yet' },
 
@@ -116,35 +119,39 @@ export const overrides = {
 	},
 
 	getExecution: { fields: { redactExecutionData: { default: true } } },
-	getExecutionTags: { exclude: 'Not reviewed yet' },
 	getExecutions: {
 		default: true,
 		fields: { redactExecutionData: { default: true }, status: { default: 'success' } },
 	},
-	retryExecution: { exclude: 'Not reviewed yet' },
-	stopExecution: { exclude: 'Not reviewed yet' },
-	stopManyExecutions: { exclude: 'Not reviewed yet' },
-	updateExecutionTags: { exclude: 'Not reviewed yet' },
+	updateExecutionTags: {
+		fields: {
+			[REQUEST_BODY]: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the execution, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 
-	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
-	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
-	deleteExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
-	deleteProjectExecutionLimit: { exclude: 'Not reviewed yet' },
-	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
-	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
-	getExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
-	getInstanceExecutionLimit: { exclude: 'Not reviewed yet' },
-	getInstanceExecutionUsage: { exclude: 'Not reviewed yet' },
-	getProjectExecutionLimit: { exclude: 'Not reviewed yet' },
-	getProjectExecutionUsage: { exclude: 'Not reviewed yet' },
-	listExecutionLimitPolicies: { exclude: 'Not reviewed yet' },
-	listExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
-	listProjectExecutionUsage: { exclude: 'Not reviewed yet' },
-	putExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
-	putInstanceExecutionLimit: { exclude: 'Not reviewed yet' },
-	putProjectExecutionLimit: { exclude: 'Not reviewed yet' },
-	unassignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
-	updateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	assignExecutionLimitPolicyProjects: { exclude: 'Preview API' },
+	createExecutionLimitPolicy: { exclude: 'Preview API' },
+	deleteExecutionLimitPolicy: { exclude: 'Preview API' },
+	deleteExecutionLimitScopePolicy: { exclude: 'Preview API' },
+	deleteProjectExecutionLimit: { exclude: 'Preview API' },
+	duplicateExecutionLimitPolicy: { exclude: 'Preview API' },
+	getExecutionLimitPolicy: { exclude: 'Preview API' },
+	getExecutionLimitScopePolicy: { exclude: 'Preview API' },
+	getInstanceExecutionLimit: { exclude: 'Preview API' },
+	getInstanceExecutionUsage: { exclude: 'Preview API' },
+	getProjectExecutionLimit: { exclude: 'Preview API' },
+	getProjectExecutionUsage: { exclude: 'Preview API' },
+	listExecutionLimitPolicies: { exclude: 'Preview API' },
+	listExecutionLimitPolicyProjects: { exclude: 'Preview API' },
+	listProjectExecutionUsage: { exclude: 'Preview API' },
+	putExecutionLimitScopePolicy: { exclude: 'Preview API' },
+	putInstanceExecutionLimit: { exclude: 'Preview API' },
+	putProjectExecutionLimit: { exclude: 'Preview API' },
+	unassignExecutionLimitPolicyProjects: { exclude: 'Preview API' },
+	updateExecutionLimitPolicy: { exclude: 'Preview API' },
 
 	listFolders: {
 		default: true,
@@ -166,60 +173,60 @@ export const overrides = {
 	testLogStreamingDestination: { exclude: 'Not reviewed yet' },
 	updateLogStreamingDestination: { exclude: 'Not reviewed yet' },
 
-	exportPackage: { exclude: 'Not reviewed yet' },
-	importPackage: { exclude: 'Not reviewed yet' },
-	importPackageSelection: { exclude: 'Not reviewed yet' },
+	exportPackage: { exclude: 'Beta API' },
+	importPackage: { exclude: 'Beta API' },
+	importPackageSelection: { exclude: 'Beta API' },
 
-	createNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	deleteNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	getNodeTypeInstancePolicy: { exclude: 'Not reviewed yet' },
-	getNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
-	getNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
-	getNodeTypeProjectPolicy: { exclude: 'Not reviewed yet' },
-	listNodeTypePolicyDocuments: { exclude: 'Not reviewed yet' },
-	putNodeTypeInstancePolicy: { exclude: 'Not reviewed yet' },
-	putNodeTypeProjectPolicy: { exclude: 'Not reviewed yet' },
-	replaceNodeTypePolicyAttachments: { exclude: 'Not reviewed yet' },
-	updateNodeTypePolicyDocument: { exclude: 'Not reviewed yet' },
+	createNodeTypePolicyDocument: { exclude: 'Preview API' },
+	deleteNodeTypePolicyDocument: { exclude: 'Preview API' },
+	getNodeTypeInstancePolicy: { exclude: 'Preview API' },
+	getNodeTypePolicyAttachments: { exclude: 'Preview API' },
+	getNodeTypePolicyDocument: { exclude: 'Preview API' },
+	getNodeTypeProjectPolicy: { exclude: 'Preview API' },
+	listNodeTypePolicyDocuments: { exclude: 'Preview API' },
+	putNodeTypeInstancePolicy: { exclude: 'Preview API' },
+	putNodeTypeProjectPolicy: { exclude: 'Preview API' },
+	replaceNodeTypePolicyAttachments: { exclude: 'Preview API' },
+	updateNodeTypePolicyDocument: { exclude: 'Preview API' },
 
 	addUsersToProject: { flatten: 'relations', fields: { role: projectRoleField } },
 	changeUserRoleInProject: { fields: { role: projectRoleField } },
 	getProjects: { default: true },
 
-	addProjectToPromotionEnvironment: { exclude: 'Not reviewed yet' },
-	applyPackage: { exclude: 'Not reviewed yet' },
-	applyProjectSelection: { exclude: 'Not reviewed yet' },
-	connectPromotionCheckout: { exclude: 'Not reviewed yet' },
-	continueApplyPackage: { exclude: 'Not reviewed yet' },
-	continueApplyProjectSelection: { exclude: 'Not reviewed yet' },
-	createPromotionEnvironment: { exclude: 'Not reviewed yet' },
-	createPromotionProvider: { exclude: 'Not reviewed yet' },
-	deletePromotionEnvironment: { exclude: 'Not reviewed yet' },
-	deletePromotionProvider: { exclude: 'Not reviewed yet' },
-	disconnectPromotionCheckout: { exclude: 'Not reviewed yet' },
-	getInstanceApplyChangeDetails: { exclude: 'Not reviewed yet' },
-	getInstanceApplyChanges: { exclude: 'Not reviewed yet' },
-	getPromoteCheck: { exclude: 'Not reviewed yet' },
-	getPromotionChangeDetails: { exclude: 'Not reviewed yet' },
-	getPromotionChanges: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironment: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironmentMissingProjects: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironmentProjects: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Not reviewed yet' },
-	getPromotionEnvironments: { exclude: 'Not reviewed yet' },
-	getPromotionProvider: { exclude: 'Not reviewed yet' },
-	getPromotionProviderRepositories: { exclude: 'Not reviewed yet' },
-	getPromotionProviderRepositoryBranches: { exclude: 'Not reviewed yet' },
-	getPromotionProviders: { exclude: 'Not reviewed yet' },
-	getPromotionReview: { exclude: 'Not reviewed yet' },
-	getPromotionReviews: { exclude: 'Not reviewed yet' },
-	getPromotionSettings: { exclude: 'Not reviewed yet' },
-	promotePackage: { exclude: 'Not reviewed yet' },
-	promoteProjectSelection: { exclude: 'Not reviewed yet' },
-	removeProjectFromPromotionEnvironment: { exclude: 'Not reviewed yet' },
-	updatePromotionEnvironment: { exclude: 'Not reviewed yet' },
-	updatePromotionProvider: { exclude: 'Not reviewed yet' },
-	updatePromotionSettings: { exclude: 'Not reviewed yet' },
+	addProjectToPromotionEnvironment: { exclude: 'Beta API' },
+	applyPackage: { exclude: 'Beta API' },
+	applyProjectSelection: { exclude: 'Beta API' },
+	connectPromotionCheckout: { exclude: 'Beta API' },
+	continueApplyPackage: { exclude: 'Beta API' },
+	continueApplyProjectSelection: { exclude: 'Beta API' },
+	createPromotionEnvironment: { exclude: 'Beta API' },
+	createPromotionProvider: { exclude: 'Beta API' },
+	deletePromotionEnvironment: { exclude: 'Beta API' },
+	deletePromotionProvider: { exclude: 'Beta API' },
+	disconnectPromotionCheckout: { exclude: 'Beta API' },
+	getInstanceApplyChangeDetails: { exclude: 'Beta API' },
+	getInstanceApplyChanges: { exclude: 'Beta API' },
+	getPromoteCheck: { exclude: 'Beta API' },
+	getPromotionChangeDetails: { exclude: 'Beta API' },
+	getPromotionChanges: { exclude: 'Beta API' },
+	getPromotionEnvironment: { exclude: 'Beta API' },
+	getPromotionEnvironmentMissingProjects: { exclude: 'Beta API' },
+	getPromotionEnvironmentProjects: { exclude: 'Beta API' },
+	getPromotionEnvironmentApplyPackageProjects: { exclude: 'Beta API' },
+	getPromotionEnvironments: { exclude: 'Beta API' },
+	getPromotionProvider: { exclude: 'Beta API' },
+	getPromotionProviderRepositories: { exclude: 'Beta API' },
+	getPromotionProviderRepositoryBranches: { exclude: 'Beta API' },
+	getPromotionProviders: { exclude: 'Beta API' },
+	getPromotionReview: { exclude: 'Beta API' },
+	getPromotionReviews: { exclude: 'Beta API' },
+	getPromotionSettings: { exclude: 'Beta API' },
+	promotePackage: { exclude: 'Beta API' },
+	promoteProjectSelection: { exclude: 'Beta API' },
+	removeProjectFromPromotionEnvironment: { exclude: 'Beta API' },
+	updatePromotionEnvironment: { exclude: 'Beta API' },
+	updatePromotionProvider: { exclude: 'Beta API' },
+	updatePromotionSettings: { exclude: 'Beta API' },
 
 	createRole: { exclude: 'Not reviewed yet' },
 	deleteRole: { exclude: 'Not reviewed yet' },
@@ -266,24 +273,39 @@ export const overrides = {
 
 	getTags: { default: true },
 
-	changeRole: { exclude: 'Not reviewed yet' },
-	createUser: { exclude: 'Not reviewed yet' },
-	deleteUser: { exclude: 'Not reviewed yet' },
-	getUser: { default: true },
-	getUsers: { exclude: 'Not reviewed yet' },
+	changeRole: { fields: { newRoleName: globalRoleField } },
+	createUser: {
+		summary: 'Create a user',
+		flatten: REQUEST_BODY,
+		fields: {
+			email: {
+				placeholder: 'name@email.com',
+				hint: 'If a user with this email already exists, the node returns no item for it',
+			},
+			role: globalRoleField,
+		},
+	},
+	deleteUser: {
+		fields: {
+			userId: {
+				hint: 'Without a transfer ID in the options, n8n also deletes the workflows and credentials of the user',
+			},
+		},
+	},
+	getUsers: { default: true },
 
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
-	archiveWorkflow: { exclude: 'Not reviewed yet' },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflowDependencies: { exclude: 'Not reviewed yet' },
-	getWorkflowHistory: { exclude: 'Not reviewed yet' },
-	getWorkflowPublicationStatus: { exclude: 'Not reviewed yet' },
-	getWorkflowTags: { exclude: 'Not reviewed yet' },
 	getWorkflows: { default: true },
-	transferWorkflow: { exclude: 'Not reviewed yet' },
-	unarchiveWorkflow: { exclude: 'Not reviewed yet' },
-	updateWorkflowTags: { exclude: 'Not reviewed yet' },
+	updateWorkflowTags: {
+		fields: {
+			body: {
+				displayName: 'Tags',
+				hint: 'Replaces all tags of the workflow, for example [{"id": "2tUt1wbLX592XDdX"}]',
+			},
+		},
+	},
 } satisfies Overrides;

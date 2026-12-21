@@ -5,7 +5,7 @@ import {
 	type PromotionSettings,
 	type UpdatePromotionSettingsDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginOf, RoleService } from '@n8n/backend-services';
 import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError } from '@n8n/errors';
@@ -44,9 +44,7 @@ const SETTING_KEYS = {
 } as const satisfies Record<PromotionSetting, string>;
 
 const POLICY_SETTING_NAMES = {
-	whoCanPromote: 'promotions_who_can_promote',
 	whoCanApprove: 'promotions_who_can_approve',
-	whoCanApply: 'promotions_who_can_apply',
 	reviewsEnabled: 'promotions_reviews_enabled',
 	requireApproval: 'promotions_require_approval',
 	projectEnvironments: 'promotions_project_environments',
@@ -141,7 +139,7 @@ export class PromotionSettingsService {
 		// Report the change once it is saved. If the role update below fails, a retry finds
 		// nothing changed and would not report it.
 		this.emitChanges(actor, settings, before, after, ctx);
-		// Only the who-can settings change the roles. A retry with the same values still syncs,
+		// Only whoCanApprove changes the roles. A retry with the same value still syncs,
 		// so it repairs a sync that failed.
 		if (PROMOTION_PROJECT_ACCESS_SETTINGS.some((s) => settings[s] !== undefined)) {
 			await this.syncProjectRoleScopes(after);
@@ -167,7 +165,7 @@ export class PromotionSettingsService {
 	}
 
 	/**
-	 * Recomputes the promotion scopes of the system project roles from all settings.
+	 * Recomputes the setting-based promotion scopes of the system project roles.
 	 * The startup role sync uses the same function, so it repairs a sync that failed here.
 	 */
 	private async syncProjectRoleScopes(settings: PromotionSettings) {
@@ -197,14 +195,14 @@ export class PromotionSettingsService {
 
 		const { id, email, firstName, lastName, role } = actor;
 		const user = { id, email, firstName, lastName, role };
-		const loginId = loginIdOf(ctx);
+		const login = loginOf(ctx);
 
 		for (const setting of changed) {
 			this.eventService.emit('instance-policies-updated', {
 				user,
 				settingName: POLICY_SETTING_NAMES[setting],
 				value: after[setting],
-				loginId,
+				...login,
 			});
 		}
 
@@ -212,7 +210,7 @@ export class PromotionSettingsService {
 			user,
 			before: Object.fromEntries(changed.map((s) => [s, before[s]])),
 			after: Object.fromEntries(changed.map((s) => [s, after[s]])),
-			loginId,
+			...login,
 		});
 	}
 }
