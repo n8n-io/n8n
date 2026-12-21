@@ -1,12 +1,5 @@
 import type { Schema } from 'jsonschema';
 
-export type {
-	CursorPagination,
-	OffsetPagination,
-	PaginationCursorDecoded,
-	PaginationOffsetDecoded,
-} from '@n8n/backend-services';
-
 interface IRequired {
 	required?: string[];
 }

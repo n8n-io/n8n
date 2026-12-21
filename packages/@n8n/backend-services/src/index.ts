@@ -185,10 +185,7 @@ export {
 	type WorkflowPublishGuard,
 	type WorkflowPublishTarget,
 } from './workflows/workflow-publish-guard-proxy.service';
-export {
-	NodeTypesProviderMissingError,
-	NodeTypesProxy,
-} from './services/node-types-proxy.service';
+export { NodeTypesProviderMissingError, NodeTypesProxy } from './services/node-types-proxy.service';
 export {
 	CredentialRestrictionsProviderProxy,
 	type CredentialRestrictionsProvider,
@@ -242,8 +239,4 @@ export {
 	encodeNextCursor,
 	paginateArray,
 	resolveOffsetPagination,
-	type CursorPagination,
-	type OffsetPagination,
-	type PaginationCursorDecoded,
-	type PaginationOffsetDecoded,
 } from './pagination/offset-pagination';
