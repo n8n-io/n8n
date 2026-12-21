@@ -25,11 +25,9 @@ describe('FirstWorkflowSlackKindCard', () => {
 		expect(emitted('select')).toEqual([[kind]]);
 	});
 
-	it('lets the user skip', async () => {
-		const { getByTestId, emitted } = renderComponent();
+	it('has no way to skip', () => {
+		const { queryByTestId } = renderComponent();
 
-		await fireEvent.click(getByTestId('first-workflow-slack-kind-skip'));
-
-		expect(emitted('skip')).toHaveLength(1);
+		expect(queryByTestId('first-workflow-slack-kind-skip')).not.toBeInTheDocument();
 	});
 });

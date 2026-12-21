@@ -18,7 +18,7 @@ const props = defineProps<{
 	workflowId?: string;
 }>();
 
-const emit = defineEmits<{ select: [target: SlackTarget]; skip: [] }>();
+const emit = defineEmits<{ select: [target: SlackTarget] }>();
 
 // Slack lists channels and people a page at a time. This many pages is far more than a first
 // workflow needs.
@@ -135,15 +135,6 @@ onMounted(load);
 				@click="confirm"
 			/>
 		</template>
-
-		<N8nButton
-			variant="ghost"
-			:label="i18n.baseText('experiments.forceFirstWorkflow.connect.skip')"
-			:class="$style.skip"
-			data-test-id="first-workflow-channel-skip"
-			data-attr="first-workflow-channel-skip"
-			@click="emit('skip')"
-		/>
 	</section>
 </template>
 
@@ -158,9 +149,5 @@ onMounted(load);
 
 .confirm {
 	width: 100%;
-}
-
-.skip {
-	align-self: center;
 }
 </style>

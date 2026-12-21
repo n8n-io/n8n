@@ -1,9 +1,9 @@
 <script lang="ts" setup>
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { SlackTarget } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 
-const emit = defineEmits<{ select: [kind: SlackTarget['kind']]; skip: [] }>();
+const emit = defineEmits<{ select: [kind: SlackTarget['kind']] }>();
 
 const i18n = useI18n();
 </script>
@@ -36,15 +36,6 @@ const i18n = useI18n();
 				{{ i18n.baseText('experiments.forceFirstWorkflow.slackKind.channel.description') }}
 			</N8nText>
 		</button>
-
-		<N8nButton
-			variant="ghost"
-			:label="i18n.baseText('experiments.forceFirstWorkflow.connect.skip')"
-			:class="$style.skip"
-			data-test-id="first-workflow-slack-kind-skip"
-			data-attr="first-workflow-slack-kind-skip"
-			@click="emit('skip')"
-		/>
 	</section>
 </template>
 
@@ -81,9 +72,5 @@ const i18n = useI18n();
 		outline: var(--focus--border-width) solid var(--focus--outline-color);
 		border-color: var(--focus--border-color);
 	}
-}
-
-.skip {
-	align-self: center;
 }
 </style>

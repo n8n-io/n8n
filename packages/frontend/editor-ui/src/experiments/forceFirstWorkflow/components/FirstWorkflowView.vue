@@ -725,9 +725,7 @@ const connectNodeType = () =>
 		? SLACK_NODE_TYPE
 		: MAILBOX_NODE_TYPE[digestOptions.value.provider];
 
-const skipText = () => i18n.baseText('experiments.forceFirstWorkflow.connect.skip');
-
-/** The connections are done or skipped. The test comes next. */
+/** The connections are done. The test comes next. */
 function finishConnecting() {
 	if (phase.value === 'build' && !hasTrackedConnect) {
 		hasTrackedConnect = true;
@@ -792,12 +790,6 @@ async function onTargetSelected(target: SlackTarget) {
 		),
 	);
 	await syncCanvas();
-	finishConnecting();
-}
-
-function skipSlackTarget() {
-	say('user', skipText());
-	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.channel.skipped'));
 	finishConnecting();
 }
 
@@ -1060,7 +1052,6 @@ async function onPublished() {
 								<FirstWorkflowSlackKindCard
 									v-if="stage === 'slackKind'"
 									@select="onSlackKindSelected"
-									@skip="skipSlackTarget"
 								/>
 								<FirstWorkflowChannelCard
 									v-else-if="stage === 'slackTarget' && digestOptions.slackCredential"
@@ -1068,7 +1059,6 @@ async function onPublished() {
 									:credential="digestOptions.slackCredential"
 									:workflow-id="workflowId"
 									@select="onTargetSelected"
-									@skip="skipSlackTarget"
 								/>
 								<!-- Test, and after a passed test Publish, are steps of their own, like the others. -->
 								<div

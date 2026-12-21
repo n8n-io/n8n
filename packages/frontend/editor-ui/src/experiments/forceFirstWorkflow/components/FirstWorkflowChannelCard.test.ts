@@ -1,5 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { waitFor } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -89,11 +89,11 @@ describe('FirstWorkflowChannelCard', () => {
 		await waitFor(() => expect(getByTestId('first-workflow-channel-empty')).toBeInTheDocument());
 	});
 
-	it('lets the user skip', async () => {
-		const { getByTestId, emitted } = renderCard('channel', [{ results: [] }]);
+	it('has no way to skip', async () => {
+		const { getByTestId, queryByTestId } = renderCard('channel', [{ results: [] }]);
 
-		await fireEvent.click(getByTestId('first-workflow-channel-skip'));
+		await waitFor(() => expect(getByTestId('first-workflow-channel-empty')).toBeInTheDocument());
 
-		expect(emitted('skip')).toHaveLength(1);
+		expect(queryByTestId('first-workflow-channel-skip')).not.toBeInTheDocument();
 	});
 });
