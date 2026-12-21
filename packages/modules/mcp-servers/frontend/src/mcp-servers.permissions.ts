@@ -25,6 +25,8 @@ export function getMcpServerPermissions(projectId: string) {
 	return {
 		canList: Boolean(mcpServer?.list),
 		canRead: Boolean(mcpServer?.read),
+		canPreviewAsMember:
+			writable && Boolean(mcpServer?.connect) && Boolean(resources.workflow?.execute),
 		canCreate: writable && Boolean(mcpServer?.create),
 		canUpdate: writable && Boolean(mcpServer?.update),
 		canDelete: writable && Boolean(mcpServer?.delete),

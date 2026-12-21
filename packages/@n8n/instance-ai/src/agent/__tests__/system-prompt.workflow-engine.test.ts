@@ -51,7 +51,7 @@ describe('getSystemPrompt — workflow engine', () => {
 		expect(prompt).toContain('Execute Once (`executeOnce`) on a Loop Over Items node');
 		expect(prompt).toContain("`onError: 'continueRegularOutput'` is v2-safe");
 		expect(prompt).toContain('`n8n-nodes-base.formTrigger`');
-		expect(prompt).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
+		expect(prompt).toContain('`@n8n/n8n-nodes-langchain.chainLlm`');
 		expect(prompt).toContain('ask the user before you move it to engine v1');
 	});
 
