@@ -3038,6 +3038,8 @@
 	"mcpServers.files.deleteModal.description": "AI clients connected to this server stop getting {name}. This can’t be undone.",
 	"mcpServers.apps.title": "Apps",
 	"mcpServers.apps.description": "Interactive views that open in compatible AI clients",
+	"mcpServers.apps.empty": "No apps yet",
+	"mcpServers.apps.empty.assistant": "No apps yet. Ask the Assistant to build one that uses the tools of this server.",
 	"mcpServers.apps.build": "Build app with Assistant",
 	"mcpServers.apps.prompt": "Build an app for this MCP server that shows [what people see and do in the app].\n\nUse the tools of the server, and add sample data for the preview.",
 	"mcpServers.apps.opensFrom": "Opens when an AI client calls {tools}",

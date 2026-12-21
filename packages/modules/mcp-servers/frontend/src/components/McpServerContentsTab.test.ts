@@ -488,17 +488,32 @@ describe('McpServerContentsTab', () => {
 			api.getMcpServer.mockResolvedValue(detail);
 		});
 
-		it('offers to build the first app with the Assistant when the server has tools', async () => {
-			api.getMcpServer.mockResolvedValue(server([tool()]));
+		it.each([
+			['no tools', []],
+			['tools', [tool()]],
+		])('offers to build the first app with the Assistant on a server with %s', async (_, tools) => {
+			api.getMcpServer.mockResolvedValue(server(tools));
 			const { emitted } = await render({ props: { assistantAvailable: true } });
-			await userEvent.click(
-				await screen.findByRole('button', { name: 'Build app with Assistant' }),
+			expect(await screen.findByTestId('mcp-server-apps-empty')).toHaveTextContent(
+				'No apps yet. Ask the Assistant to build one that uses the tools of this server.',
 			);
+			await userEvent.click(screen.getByRole('button', { name: 'Build app with Assistant' }));
 			expect(emitted('build-with-assistant')).toEqual([
 				[
 					'Build an app for this MCP server that shows [what people see and do in the app].\n\nUse the tools of the server, and add sample data for the preview.',
 				],
 			]);
+		});
+
+		it('shows the empty apps section without the Assistant when it is not available', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			await render();
+			const empty = await screen.findByTestId('mcp-server-apps-empty');
+			expect(empty).toHaveTextContent('No apps yet');
+			expect(empty).not.toHaveTextContent('Assistant');
+			expect(
+				screen.queryByRole('button', { name: 'Build app with Assistant' }),
+			).not.toBeInTheDocument();
 		});
 
 		it('lists each app with the tool that opens it, and opens the page of an app', async () => {

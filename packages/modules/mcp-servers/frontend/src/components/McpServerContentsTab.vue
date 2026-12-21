@@ -875,9 +875,9 @@ onBeforeUnmount(() => {
 			/>
 
 			<McpServerPanel
-				v-if="server.apps?.length || (canBuildWithAssistant && visibleTools.length)"
 				:header="i18n.baseText('mcpServers.apps.title')"
 				:description="i18n.baseText('mcpServers.apps.description')"
+				data-test-id="mcp-server-apps-panel"
 			>
 				<template v-if="canBuildWithAssistant" #header-actions>
 					<N8nButton
@@ -912,6 +912,13 @@ onBeforeUnmount(() => {
 						</button>
 					</li>
 				</ul>
+				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-apps-empty">
+					{{
+						i18n.baseText(
+							canBuildWithAssistant ? 'mcpServers.apps.empty.assistant' : 'mcpServers.apps.empty',
+						)
+					}}
+				</N8nText>
 			</McpServerPanel>
 
 			<McpServerPanel
