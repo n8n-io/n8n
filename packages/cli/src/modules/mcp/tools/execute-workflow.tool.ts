@@ -1,3 +1,4 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { GlobalConfig, type WorkflowsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -335,6 +336,19 @@ const buildRunData = async (
 		runData.workflowData,
 		runData.executionMode,
 	);
+
+	// Engine v2 does not take each run mode, for example `chat`. Such a run of a v2
+	// workflow would run on engine v1 and not tell the client.
+	if (
+		!runsOnEngineV2 &&
+		settings?.engineType === 'v2' &&
+		Container.get(ModuleRegistry).isActive('engine-v2')
+	) {
+		throw new WorkflowAccessError(
+			`Workflow '${workflowId}' runs on engine v2, and engine v2 cannot start a run from the trigger "${triggerNode.name}" yet.`,
+			'unsupported_trigger',
+		);
+	}
 
 	// A manual v2 run names its trigger, and the engine reads the output of that trigger
 	// from the pin data.
