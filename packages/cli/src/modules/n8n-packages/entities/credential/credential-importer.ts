@@ -124,17 +124,16 @@ export class CredentialImporter {
 		});
 		const destinations = new Map(credentials.map((credential) => [credential.id, credential]));
 		const ids = [...destinations.keys()];
-		const [updatable, readable] =
-			ids.length > 0
-				? await Promise.all([
-						this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
-							'credential:update',
-						]),
-						this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
-							'credential:read',
-						]),
-					])
-				: [new Set<string>(), new Set<string>()];
+		const [readable, updatable] = await Promise.all([
+			this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+				'credential:read',
+			]),
+			request.allowCredentialValueTransfer
+				? undefined
+				: this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+						'credential:update',
+					]),
+		]);
 
 		for (const packageCredential of requested) {
 			const { id, name, description } = packageCredential;
@@ -158,7 +157,7 @@ export class CredentialImporter {
 					? keepExpressionValues(packageCredential.data)
 					: undefined;
 
-			if (!updatable.has(id)) {
+			if (updatable && !updatable.has(id)) {
 				// Without update scope, do not decrypt: expressions cannot be compared.
 				const plainDiffers =
 					destination.name !== name ||
@@ -229,7 +228,7 @@ export class CredentialImporter {
 
 	/**
 	 * Compares each matched credential in the update scope that has a package file with its
-	 * stored state. A match the user cannot update is not read. It is `forbidden` unless the
+	 * stored state. A match the operation cannot update is not read. It is `forbidden` unless the
 	 * package would leave it unchanged.
 	 * Decrypted values stay in this method: the plan keeps only ids and the package payload.
 	 */
@@ -278,14 +277,13 @@ export class CredentialImporter {
 			});
 		}
 
-		// Matching needs only use access. The comparison reads the stored secret, so a match in
-		// scope that the user cannot update blocks without being read.
+		// Archive imports require update access. Apply can update readable credentials in scope.
 		const updatableIds =
 			inScope.length > 0
 				? await this.credentialsFinder.findCredentialIdsWithScopeForUser(
 						[...new Set(inScope.map(({ match }) => match.targetId))],
 						user,
-						['credential:update'],
+						[request.allowCredentialValueTransfer ? 'credential:read' : 'credential:update'],
 					)
 				: new Set<string>();
 		const candidates: CredentialUpdateCandidate[] = [];

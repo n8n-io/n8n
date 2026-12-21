@@ -41,7 +41,7 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { Scope } from '@n8n/permissions';
+import { GLOBAL_OWNER_SCOPES, type Scope } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Cipher, InstanceSettings } from 'n8n-core';
@@ -5061,14 +5061,19 @@ describe('Apply a project selection over the public API', () => {
 describe('Apply credential changes', () => {
 	const EXPRESSION = '={{ $vars.billingToken }}';
 
-	it('writes the branch name and expression values to a matched credential on a full apply', async () => {
+	it('applies a matched credential across the instance with read access', async () => {
 		const { remote, environments, credential, reportCredential } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
 		});
 		const reportBefore = await storedCredential(reportCredential.id);
 
-		const result = await service.apply(environments.apply.id, owner);
+		const role = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:update'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role });
+		const result = await service.apply(environments.apply.id, applier);
 
 		expect(result).toMatchObject({
 			status: 'applied',
@@ -5122,7 +5127,7 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(reportCredential.id)).toEqual(reportBefore);
 	});
 
-	it('blocks a selection apply when the actor cannot update a matched credential, and writes nothing', async () => {
+	it('applies a workflow and its required credential for a user with read access', async () => {
 		const { remote, project, credential, workflow } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
@@ -5134,6 +5139,7 @@ describe('Apply credential changes', () => {
 			[
 				'project:read',
 				'project:list',
+				'project:export',
 				'promotions:apply',
 				'folder:create',
 				'folder:read',
@@ -5143,6 +5149,7 @@ describe('Apply credential changes', () => {
 				'workflow:read',
 				'workflow:update',
 				'workflow:import',
+				'workflow:export',
 				'workflow:list',
 				'workflow:delete',
 				'workflow:publish',
@@ -5152,29 +5159,24 @@ describe('Apply credential changes', () => {
 			{ roleType: 'project' },
 		);
 		await linkUserToProject(member, project, role.slug);
-		const before = await snapshotApplyState();
-
+		const preview = await loadApplyPreview(project.id, member);
+		expect(preview.resources).toContainEqual(
+			expect.objectContaining({ key: `credential:${credential.id}`, change: 'modified' }),
+		);
+		expect(preview.check.conflicts).toEqual([]);
 		expect(
-			await service.applyProjectSelection(project.id, member, { workflowIds: [workflow.id] }),
+			await service.applyProjectSelection(project.id, member, {
+				workflowIds: [workflow.id],
+				expectedPreviewRevision: preview.revision,
+			}),
 		).toMatchObject({
-			status: 'blocked',
-			check: {
-				conflicts: [
-					{
-						kind: 'workflow',
-						code: 'workflow-forbidden',
-						reason: 'credential-update-forbidden',
-						consumers: [
-							{
-								project: { id: project.id, name: project.name },
-								workflows: [{ id: workflow.id, name: workflow.name }],
-							},
-						],
-					},
-				],
-			},
+			status: 'applied',
+			counts: { credentials: { matched: 0, stubbed: 0, updated: 1 } },
 		});
-		expect(await snapshotApplyState()).toEqual(before);
+		expect(await storedCredential(credential.id)).toMatchObject({
+			name: 'Billing header v2',
+			data: { name: 'X-Token', value: EXPRESSION },
+		});
 	});
 
 	it('writes the branch name and expression values of a selected credential and keeps its secret', async () => {
@@ -5200,7 +5202,7 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(reportCredential.id)).toEqual(reportBefore);
 	});
 
-	it('blocks a selected credential apply when the actor cannot update the credential, and writes nothing', async () => {
+	it('applies a selected credential for a user with read access', async () => {
 		const { remote, project, credential } = await prepareCredentialApply();
 		await changeBranchCredentials(remote, {
 			[credential.id]: { name: 'Billing header v2', data: { value: EXPRESSION } },
@@ -5229,24 +5231,16 @@ describe('Apply credential changes', () => {
 			{ roleType: 'project' },
 		);
 		await linkUserToProject(member, project, role.slug);
-		const before = await snapshotApplyState();
-
 		expect(
 			await service.applyProjectSelection(project.id, member, { credentialIds: [credential.id] }),
 		).toMatchObject({
-			status: 'blocked',
-			check: {
-				conflicts: [
-					{
-						kind: 'project',
-						code: 'import-blocked',
-						project: { id: project.id, name: project.name },
-						reason: 'credential-update-forbidden',
-					},
-				],
-			},
+			status: 'applied',
+			counts: { credentials: { matched: 0, stubbed: 0, updated: 1 } },
 		});
-		expect(await snapshotApplyState()).toEqual(before);
+		expect(await storedCredential(credential.id)).toMatchObject({
+			name: 'Billing header v2',
+			data: { name: 'X-Token', value: EXPRESSION },
+		});
 	});
 });
 
@@ -5519,7 +5513,8 @@ describe('Promote a project selection — branch effects', () => {
 		expect(after.resources.find(({ type }) => type === 'credential')).toBeUndefined();
 	});
 
-	it('keeps the branch unchanged when Promote cannot update a required credential', async () => {
+	it('promotes a required credential and hides its values in the preview for a read-only user', async () => {
+		licenseMocker.enable('feat:sharing');
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.promote.id, owner);
@@ -5528,13 +5523,30 @@ describe('Promote a project selection — branch effects', () => {
 			{ name: 'Request header', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
 			{ project, role: 'credential:owner' },
 		);
+		const support = await createTeamProject('Support', owner);
+		const sharedCredential = await saveCredential(
+			{ name: 'Shared header', type: 'httpHeaderAuth', data: { name: '={{ "X-Shared" }}' } },
+			{ project: support, role: 'credential:owner' },
+		);
+		await shareCredentialWithProjects(sharedCredential, [project]);
 		const workflow = await createWorkflow(
-			{ name: 'Send request', nodes: [headerAuthNode(credential)], connections: {} },
+			{
+				name: 'Send request',
+				nodes: [headerAuthNode(credential), headerAuthNode(sharedCredential)],
+				connections: {},
+			},
 			project,
 		);
 		await exportPackageToRemote(remote);
 		const remoteGit = createFixtureGit(remote.bareDir);
 		const headBefore = (await remoteGit.revparse(['main'])).trim();
+
+		const repository = Container.get(CredentialsRepository);
+		const stored = await repository.findOneByOrFail({ id: credential.id });
+		Object.assign(stored, { data: { name: '={{ "X-Changed" }}' } });
+		await encryptCredentialData(stored);
+		await repository.update({ id: credential.id }, { data: stored.data });
+		await repository.update(sharedCredential.id, { description: 'Local change' });
 
 		const member = await createMember();
 		const role = await createCustomRoleWithScopeSlugs(
@@ -5542,14 +5554,43 @@ describe('Promote a project selection — branch effects', () => {
 			{ roleType: 'project' },
 		);
 		await linkUserToProject(member, project, role.slug);
+		await linkUserToProject(member, support, 'project:viewer');
 
-		await expect(
-			service.promoteProjectSelection(project.id, member, { workflowIds: [workflow.id] }),
-		).rejects.toMatchObject({
-			httpStatusCode: 403,
-			message: expect.stringContaining('You need permission to update these credentials'),
+		const changes = changeService();
+		const preview = await changes.getPreview(member, project.id, 'promote');
+		const key = `credential:${credential.id}`;
+		expect(preview.resources).toContainEqual(expect.objectContaining({ key, change: 'modified' }));
+		const { details } = await changes.getDetails(member, project.id, 'promote', {
+			commitSha: preview.commitSha,
+			keys: [key],
 		});
-		expect((await remoteGit.revparse(['main'])).trim()).toBe(headBefore);
+		const metadata = {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			description: null,
+		};
+		expect(details).toEqual([expect.objectContaining({ key, before: metadata, after: metadata })]);
+
+		const result = await service.promoteProjectSelection(project.id, member, {
+			workflowIds: [workflow.id],
+			expectedPreviewRevision: preview.revision,
+		});
+		expectPushed(result);
+		expect((await remoteGit.revparse(['main'])).trim()).not.toBe(headBefore);
+		const { dir } = await inspectBranch(remote.bareDir);
+		const onBranch = await readBranchEntities(dir, PACKAGE_ENTITY_LAYOUT.credentials.fileName);
+		const ownEntry = onBranch.find(({ id }) => id === credential.id);
+		const sharedEntry = onBranch.find(({ id }) => id === sharedCredential.id);
+		assert(ownEntry && sharedEntry);
+		const file = jsonParse<{ data?: Record<string, string> }>(
+			await readFile(path.join(dir, 'n8n', ownEntry.target, 'credential.json'), 'utf-8'),
+		);
+		expect(file.data).toEqual({ name: '={{ "X-Changed" }}' });
+		const sharedFile = jsonParse<{ description: string | null }>(
+			await readFile(path.join(dir, 'n8n', sharedEntry.target, 'credential.json'), 'utf-8'),
+		);
+		expect(sharedFile.description).toBeNull();
 	});
 
 	it('promotes a project credential that no workflow uses with the whole instance', async () => {

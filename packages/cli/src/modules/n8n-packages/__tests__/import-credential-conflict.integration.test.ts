@@ -440,6 +440,7 @@ describe('credentialConflictPolicy', () => {
 				[
 					'project:read',
 					'project:list',
+					'promotions:apply',
 					'workflow:create',
 					'workflow:read',
 					'workflow:update',

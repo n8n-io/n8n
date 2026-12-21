@@ -80,7 +80,6 @@ import {
 	applySelectionRequest,
 	ApplyPreviewService,
 	instanceApplyRequest,
-	withCreatableExpressions,
 	withoutMovesBetweenProjectsWithOwnEnvironment,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
@@ -728,8 +727,6 @@ export class PromotionsService {
 				},
 				{ targetDir: stagingFolder },
 			);
-			await this.credentialSelection.assertUpdatable(actor, exported.credentials ?? []);
-
 			// The export holds only the selection, so the lists are the lists of the selection. The
 			// checkout is on the latest base, so its manifest is the manifest of the branch.
 			const check = await this.promotePreviewService.checkExport({
@@ -1362,13 +1359,10 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await withCreatableExpressions(
-				actor,
-				await this.applyPreviewService.check(checkedPlan, inventory, selection, {
-					...moves,
-					workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
-				}),
-			),
+			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
+				...moves,
+				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
+			}),
 		);
 		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };

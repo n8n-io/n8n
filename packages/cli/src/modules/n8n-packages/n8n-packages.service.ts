@@ -221,13 +221,18 @@ export class N8nPackagesService {
 		request: ExportPackageRequest,
 		writer: PackageWriter,
 	): Promise<ExportPackageSummary & { manifest: PackageManifest }> {
-		const { manifest, counts } = await this.writeExport(writer, request);
+		const { manifest, counts } = await this.writeExport(
+			writer,
+			request,
+			request.allowCredentialValueTransfer,
+		);
 		return { manifest, counts };
 	}
 
 	private async writeExport(
 		writer: PackageWriter,
 		request: ExportPackageRequest,
+		allowCredentialValueTransfer = false,
 	): Promise<WrittenExport> {
 		const dependencyPolicy = request.dependencyPolicy ?? ExportDependencyPolicy.Fail;
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
@@ -371,6 +376,7 @@ export class N8nPackagesService {
 			requirements: requirements.credentials,
 			writer,
 			credentialExportPolicy,
+			allowCredentialValueTransfer,
 			// Routes project-owned credentials into their project namespace; others stay top-level.
 			projectTargetsById,
 			additionalCredentialIds: request.projectCredentialIds,
@@ -818,6 +824,7 @@ export class N8nPackagesService {
 			credentialConflictPolicy:
 				request.credentialConflictPolicy ?? CredentialConflictPolicy.KeepExisting,
 			layoutConflictPolicy: request.layoutConflictPolicy ?? LayoutConflictPolicy.Fail,
+			allowCredentialValueTransfer: request.allowCredentialValueTransfer,
 			...(request.credentialPersonalRoute !== undefined
 				? { credentialPersonalRoute: request.credentialPersonalRoute }
 				: {}),

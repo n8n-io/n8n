@@ -1567,6 +1567,17 @@ describe('resources in the preview', () => {
 			);
 			expect(JSON.stringify(check)).not.toContain('$json.token');
 		}
+
+		const creator = await createCustomRoleWithScopeSlugs(
+			['project:read', 'credential:read', 'credential:create'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(projectAdmin, payments, creator.slug);
+		for (const operation of ['preview', 'apply'] as const) {
+			const binding = missingCredential(await loadCheck(projectAdmin, operation));
+			expect(binding).toMatchObject({ sourceId: credential.id });
+			expect(binding).not.toHaveProperty('expressionData');
+		}
 	}, 60_000);
 
 	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
@@ -1622,6 +1633,29 @@ describe('resources in the preview', () => {
 				}),
 			]);
 		}
+
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['promotions:apply', 'project:export', 'workflow:export', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+		const memberAgent = server.publicApiAgentWithCookie(member);
+		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
+		const { commitSha } = (await memberAgent.get(endpoint).expect(200)).body;
+		const { body } = await memberAgent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [key] })
+			.expect(200);
+		const metadata = {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			description: null,
+		};
+		expect(body.details).toEqual([
+			expect.objectContaining({ key, before: metadata, after: metadata }),
+		]);
 	}, 30_000);
 
 	it('returns both sides of a project whose id has a colon', async () => {

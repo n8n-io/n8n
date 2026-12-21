@@ -18,6 +18,7 @@ import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.sche
 import { createFolder } from '@test-integration/db/folders';
 
 import { saveCredential } from '../shared/db/credentials';
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
@@ -279,6 +280,7 @@ describe('POST /n8n-packages/export', () => {
 	test.each([
 		{ role: 'project:viewer' as const, data: undefined },
 		{ role: 'project:editor' as const, data: { value: '={{ "expression value" }}' } },
+		{ role: 'promotion role' as const, data: undefined },
 	])(
 		'exports credential values to a $role only when it can update the credential',
 		async ({ role, data }) => {
@@ -309,7 +311,16 @@ describe('POST /n8n-packages/export', () => {
 				project,
 			);
 			const member = await createMemberWithApiKey({ scopes: ['workflow:export'] });
-			await linkUserToProject(member, project, role);
+			const roleSlug =
+				role === 'promotion role'
+					? (
+							await createCustomRoleWithScopeSlugs(
+								['promotions:promote', 'project:export', 'workflow:export', 'credential:read'],
+								{ roleType: 'project' },
+							)
+						).slug
+					: role;
+			await linkUserToProject(member, project, roleSlug);
 
 			const response = await testServer
 				.publicApiAgentFor(member)

@@ -30,6 +30,8 @@ export interface CredentialExportRequest {
 	requirements: CredentialRequirement[];
 	writer: PackageWriter;
 	credentialExportPolicy: CredentialExportPolicy;
+	/** An internal promotion transfers data without returning it to the caller. */
+	allowCredentialValueTransfer?: boolean;
 	/** Target directory of each exported project (`projects/<slug>-<id>`), keyed by project id. */
 	projectTargetsById?: Map<string, string>;
 	/**
@@ -61,7 +63,7 @@ export class CredentialExporter {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
 		const grouped = this.groupByCredentialId(request.requirements);
-		const updatableIds = await this.findUpdatableIds(request, [
+		const idsWithValues = await this.findIdsWithValues(request, [
 			...grouped.keys(),
 			...(request.additionalCredentialIds ?? []),
 		]);
@@ -81,7 +83,7 @@ export class CredentialExporter {
 			};
 
 			if (credential && this.isWritten(credential, request)) {
-				entries.push(await this.writeCredential(credential, request, updatableIds));
+				entries.push(await this.writeCredential(credential, request, idsWithValues));
 			}
 
 			requirements.push({
@@ -105,23 +107,22 @@ export class CredentialExporter {
 			if (!credential) {
 				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
 			}
-			entries.push(await this.writeCredential(credential, request, updatableIds));
+			entries.push(await this.writeCredential(credential, request, idsWithValues));
 		}
 
 		return { entries, requirements };
 	}
 
-	/**
-	 * The credentials whose values the user can see, with the same scopes as the credentials API.
-	 * `no-values` never decrypts, so it needs no lookup.
-	 */
-	private async findUpdatableIds(
+	/** Promote can transfer values for each credential that passes the read and ownership checks. */
+	private async findIdsWithValues(
 		request: CredentialExportRequest,
 		credentialIds: string[],
 	): Promise<Set<string>> {
 		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
 			return new Set();
 		}
+		if (request.allowCredentialValueTransfer) return new Set(credentialIds);
+
 		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
 			[...new Set(credentialIds)],
 			request.user,
@@ -132,10 +133,9 @@ export class CredentialExporter {
 	private async writeCredential(
 		credential: CredentialsEntity,
 		request: CredentialExportRequest,
-		updatableIds: Set<string>,
+		idsWithValues: Set<string>,
 	): Promise<ManifestEntry> {
-		// A user who cannot see the values gets the credential without them.
-		const policy = updatableIds.has(credential.id) ? request.credentialExportPolicy : 'no-values';
+		const policy = idsWithValues.has(credential.id) ? request.credentialExportPolicy : 'no-values';
 		let decryptedData: ICredentialDataDecryptedObject | undefined;
 		const expressionData = await selectCredentialDataForExport(policy, async () => {
 			decryptedData = await new Credentials(

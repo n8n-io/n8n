@@ -2,6 +2,9 @@ import { CredentialsFinderService } from '@n8n/backend-services';
 import { SharedCredentialsRepository, type CredentialsEntity, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { hasGlobalScope } from '@n8n/permissions';
+
+import type { SideIndex } from './promotion-preview';
 
 /**
  * Decides which credentials of a project a user can promote on their own. A project owns a
@@ -61,24 +64,25 @@ export class PromotionCredentialSelectionService {
 		}
 	}
 
-	/**
-	 * Stops a Promote that writes a credential the user cannot update. The export writes such a
-	 * credential without its values, so the branch copy would lose them.
-	 */
-	async assertUpdatable(user: User, credentials: Array<{ id: string; name: string }>) {
-		if (credentials.length === 0) return;
-
-		const updatable = await this.credentialsFinder.findCredentialIdsWithScopeForUser(
-			credentials.map(({ id }) => id),
-			user,
-			['credential:read', 'credential:update'],
-		);
-		const names = credentials.filter(({ id }) => !updatable.has(id)).map(({ name }) => name);
-		if (names.length > 0) {
-			throw new ForbiddenError(
-				`You need permission to update these credentials to promote them: ${names.join(', ')}`,
-			);
+	/** Only users who can update a credential can see its values in a preview or review. */
+	async findUpdatableIds(
+		user: User,
+		keys: readonly string[],
+		primary: SideIndex,
+		fallback: SideIndex,
+	): Promise<Set<string>> {
+		const ids = keys.flatMap((key) => {
+			const resource = primary.get(key) ?? fallback.get(key);
+			return resource?.type === 'credential' ? [resource.id] : [];
+		});
+		// Global access also covers credentials that exist only on the branch.
+		if (hasGlobalScope(user, ['credential:read', 'credential:update'], { mode: 'allOf' })) {
+			return new Set(ids);
 		}
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, user, [
+			'credential:read',
+			'credential:update',
+		]);
 	}
 
 	/**
