@@ -33,6 +33,8 @@ describe('getEngineV2BuildRules', () => {
 		expect(line).not.toContain('outputParserItemList');
 		expect(line).not.toContain('toolVectorStore');
 		expect(line).toContain('`tool()`: `@n8n/n8n-nodes-langchain.vectorStoreInMemory`');
+		expect(line).toContain('an `n8n-nodes-base` node as a tool when it does not run that node');
+		expect(line).toContain('such as a vector store or an AI vendor node, can be a sub-node');
 	});
 
 	it('lists the workflow-level limits that the engine check blocks', () => {
