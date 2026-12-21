@@ -178,10 +178,16 @@ export class BaseExecuteContext extends NodeExecutionContext {
 				);
 			},
 			markUsed: () => {
+				// Each run that used the backup shows the hint. A sub-node can have parallel runs
+				// (for example one for each item of a chain), and each run has its own context.
+				const hint = buildGatewayCreditsBackupHint(this.node.name);
+				if (hints && !hints.some((existing) => existing.message === hint.message)) {
+					hints.push(hint);
+				}
+				// The run of the root node tells the editor once about each node.
 				const nodes = this.executeData.metadata?.gatewayCreditsFallback?.nodes ?? [];
 				if (nodes.includes(this.node.name)) return;
 				this.setMetadata({ gatewayCreditsFallback: { nodes: [...nodes, this.node.name] } });
-				hints?.push(buildGatewayCreditsBackupHint(this.node.name));
 			},
 		};
 	}

@@ -157,6 +157,40 @@ describe('SupplyDataContext', () => {
 				expect.objectContaining({ type: 'warning', location: 'outputPane' }),
 			]);
 		});
+
+		it('shows the hint on each parallel run that used the backup', () => {
+			const chatModel = { ...node, name: 'OpenAI Chat Model' };
+			const rootExecuteData = { node: { ...node, name: 'LLM Chain' }, data: {}, source: null };
+			// The chain makes one context for each item, and the items run in parallel.
+			const contexts = [0, 1, 2].map(
+				() =>
+					new SupplyDataContext(
+						workflow,
+						chatModel,
+						additionalData,
+						mode,
+						runExecutionData,
+						runIndex,
+						connectionInputData,
+						inputData,
+						connectionType,
+						rootExecuteData,
+						[closeFn],
+						abortSignal,
+					),
+			);
+
+			for (const context of contexts) {
+				context['getGatewayCreditsBackupContext'](context.hints).markUsed();
+			}
+
+			for (const context of contexts) {
+				expect(context.hints).toHaveLength(1);
+			}
+			expect(rootExecuteData).toMatchObject({
+				metadata: { gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } },
+			});
+		});
 	});
 
 	describe('getModelUsageContext', () => {
