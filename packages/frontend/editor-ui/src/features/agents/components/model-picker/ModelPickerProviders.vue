@@ -65,6 +65,7 @@ const $style = useCssModule();
 const PROVIDER_PREFIX = 'provider:';
 const SEPARATOR = '::';
 const CREATE_ID = 'create';
+const ALL_ID = 'all';
 
 function toggleProvider(provider: ModelPickerProviderId) {
 	shownProviders.value = shownProviders.value.includes(provider)
@@ -142,10 +143,32 @@ const providerItems = computed<Item[]>(() =>
 	}),
 );
 
+/** Checked while no provider is checked. Checking it clears the provider filter. */
+const filterItems = computed<Item[]>(() =>
+	providerItems.value.length > 0
+		? [
+				{
+					id: ALL_ID,
+					label: i18n.baseText('agents.modelPicker.filter.allProviders'),
+					checkbox: true,
+					checked: shownProviders.value.length === 0,
+					keepOpen: true,
+				},
+				{
+					id: 'filter-heading',
+					label: i18n.baseText('agents.modelPicker.filter.filterProviders'),
+					header: true,
+					divided: true,
+				},
+				...providerItems.value,
+			]
+		: [],
+);
+
 const items = computed<Item[]>(() =>
 	props.canCreateCredential
 		? [
-				...providerItems.value,
+				...filterItems.value,
 				...restrictedItems.value,
 				{
 					id: CREATE_ID,
@@ -157,10 +180,14 @@ const items = computed<Item[]>(() =>
 					suppressCloseAutoFocus: true,
 				},
 			]
-		: [...providerItems.value, ...restrictedItems.value],
+		: [...filterItems.value, ...restrictedItems.value],
 );
 
 function onSelect(id: string) {
+	if (id === ALL_ID) {
+		shownProviders.value = [];
+		return;
+	}
 	if (id === CREATE_ID) {
 		emit('createCredential');
 		return;
@@ -257,7 +284,7 @@ defineExpose({ open: () => menu.value?.open() });
 			<span :class="[ui.class, $style.label]">
 				<N8nText size="medium" color="text-dark">
 					{{ item.label }}
-					<span v-if="item.checkbox" :class="$style.srOnly">
+					<span v-if="item.checkbox && item.children" :class="$style.srOnly">
 						{{
 							i18n.baseText(
 								item.checked
@@ -290,6 +317,8 @@ defineExpose({ open: () => menu.value?.open() });
 			>
 				{{ item.data.balance.text }}
 			</N8nBadge>
+			<!-- The box shows the state of All providers. An empty slot would bring the menu's own tick back. -->
+			<span v-if="item.id === ALL_ID" aria-hidden="true" />
 			<!-- Room for the menu's tick on unticked credentials, so the menu keeps its width when the tick moves. -->
 			<N8nIcon
 				v-if="item.checked === false && !item.checkbox"

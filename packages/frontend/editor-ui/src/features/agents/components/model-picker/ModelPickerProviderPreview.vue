@@ -19,10 +19,10 @@ import type { ModelPickerMaxima } from './ModelPickerList.vue';
 import { getProviderPreview } from './modelPickerPreview';
 
 /**
- * The header and three rows, so the credential form below keeps its first fields on
+ * The header and two rows, so the API key field of the credential form below is on
  * screen. A shorter list takes only the height it needs.
  */
-const MAX_HEIGHT = 'calc(var(--spacing--xl) * 3 + var(--spacing--2xs) * 3 + var(--spacing--2xl))';
+const MAX_HEIGHT = 'calc(var(--spacing--xl) * 3 + var(--spacing--2xs) * 3)';
 
 /** Rows the list draws at first, and adds each time its end scrolls into view, like the picker. */
 const PAGE_SIZE = 100;
@@ -105,9 +105,9 @@ const listLabel = computed(() =>
 	}
 }
 
-/* The rows fade out while the list scrolls on, over the same length as the picker's other lists. */
+/* The second row fades out while the list scrolls on. The first row stays clear. */
 .scroller {
-	--scroll-area--fade-size: calc(var(--spacing--xl) * 3);
+	--scroll-area--fade-size: var(--spacing--2xl);
 
 	/* The scrollbar starts below the list's sticky header, as in the picker. */
 	> [data-orientation='vertical'] {

@@ -551,6 +551,34 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).queryByTestId('agent-model-picker-filters-applied')).toBeNull();
 	});
 
+	it('should check All providers while no provider is checked, and clear the filter from it', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models: [...models, model({ id: 'sonnet', name: 'Sonnet', provider: 'anthropic' })],
+				selected: option('openai', { id: 'gpt-mini' }),
+				providers,
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const button = within(dialog).getByTestId('agent-model-picker-providers');
+		await user.click(button);
+		const all = await screen.findByRole('menuitemcheckbox', { name: 'All providers' });
+		expect(all).toHaveAttribute('aria-checked', 'true');
+
+		const anthropic = screen.getByRole('menuitem', { name: /^Anthropic/ });
+		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
+		expect(all).toHaveAttribute('aria-checked', 'false');
+		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(1);
+
+		await user.click(all);
+		expect(all).toHaveAttribute('aria-checked', 'true');
+		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(4);
+		expect(button).toHaveTextContent(/^Providers$/);
+	});
+
 	it('should offer to connect a provider or to change the credential when no model matches', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers, canCreateCredential: true } });

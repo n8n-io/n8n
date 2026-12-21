@@ -754,54 +754,56 @@ defineExpose({ open: openPicker });
 				v-if="step === 'credential' && credentialFlow"
 				:class="[$style.credentialStep, { [$style.connectStep]: credentialProvider }]"
 			>
-				<!--
-					The provider already has credentials: the step says so first, so a new one is
-					not created by mistake. Its button leads to the menu where they are chosen.
-				-->
-				<N8nCallout
-					v-if="credentialProvider && existingCredentials.length > 0"
-					theme="info"
-					data-testid="agent-model-picker-existing-credentials"
-				>
-					{{
-						i18n.baseText('agents.modelPicker.credential.existing', {
-							adjustToNumber: existingCredentials.length,
-							interpolate: {
-								count: String(existingCredentials.length),
-								provider: AGENT_MODEL_PROVIDER_DEFINITIONS[credentialProvider].displayName,
-							},
-						})
-					}}
-					<template #trailingContent>
-						<N8nButton
-							variant="outline"
-							size="small"
-							:disabled="credentialBusy"
-							data-testid="agent-model-picker-use-existing"
-							@click="chooseExistingCredential"
+				<N8nScrollArea v-if="credentialProvider" type="scroll" :class="$style.connectScroll">
+					<div :class="$style.connectForm">
+						<!--
+							The provider already has credentials: the step says so first, so a new one is
+							not created by mistake. Its button leads to the menu where they are chosen.
+						-->
+						<N8nCallout
+							v-if="existingCredentials.length > 0"
+							theme="info"
+							data-testid="agent-model-picker-existing-credentials"
 						>
-							{{ i18n.baseText('agents.modelPicker.credential.useExisting') }}
-						</N8nButton>
-					</template>
-				</N8nCallout>
-				<!-- What the provider offers, above its credential form. Below the long form it would be off screen. -->
-				<ModelPickerProviderPreview
-					v-if="credentialProvider"
-					:key="credentialProvider"
-					:provider="credentialProvider"
-					:models="props.catalog"
-					:maxima="catalogMaxima"
-					:loading="props.isLoading"
-				/>
-				<ModelPickerCredentialForm
-					v-if="credentialProvider"
-					ref="credentialForm"
-					:key="credentialProvider"
-					:provider="credentialProvider"
-					:project-id="props.projectId"
-					:busy="finishingCredential"
-					@created="finishCredential"
-				/>
+							{{
+								i18n.baseText('agents.modelPicker.credential.existing', {
+									adjustToNumber: existingCredentials.length,
+									interpolate: {
+										count: String(existingCredentials.length),
+										provider: AGENT_MODEL_PROVIDER_DEFINITIONS[credentialProvider].displayName,
+									},
+								})
+							}}
+							<template #trailingContent>
+								<N8nButton
+									variant="outline"
+									size="small"
+									:disabled="credentialBusy"
+									data-testid="agent-model-picker-use-existing"
+									@click="chooseExistingCredential"
+								>
+									{{ i18n.baseText('agents.modelPicker.credential.useExisting') }}
+								</N8nButton>
+							</template>
+						</N8nCallout>
+						<!-- What the provider offers, above its credential form. Below the long form it would be off screen. -->
+						<ModelPickerProviderPreview
+							:key="credentialProvider"
+							:provider="credentialProvider"
+							:models="props.catalog"
+							:maxima="catalogMaxima"
+							:loading="props.isLoading"
+						/>
+						<ModelPickerCredentialForm
+							ref="credentialForm"
+							:key="credentialProvider"
+							:provider="credentialProvider"
+							:project-id="props.projectId"
+							:busy="finishingCredential"
+							@created="finishCredential"
+						/>
+					</div>
+				</N8nScrollArea>
 				<div v-else :class="$style.providerChoice">
 					<N8nInput
 						ref="providerSearchInput"
@@ -817,7 +819,6 @@ defineExpose({ open: openPicker });
 					<N8nScrollArea
 						v-if="providerChoices.length > 0"
 						ref="providerScroll"
-						edge-fade="bottom"
 						:class="$style.scroll"
 					>
 						<N8nListbox
@@ -940,7 +941,7 @@ defineExpose({ open: openPicker });
 				</div>
 
 				<div :class="[$style.step, $style.listStep]">
-					<N8nScrollArea v-if="allRows.length > 0" edge-fade="bottom" :class="$style.scroll">
+					<N8nScrollArea v-if="allRows.length > 0" :class="[$style.scroll, $style.listScroll]">
 						<ModelPickerList
 							:rows="allRows"
 							:label="i18n.baseText('agents.modelPicker.allModelsLabel')"
@@ -1038,13 +1039,29 @@ defineExpose({ open: openPicker });
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/focus';
-@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
 @use '@n8n/design-system/css/mixins/utils';
 
-/* The credential form is a page, not a list. A shorter fade leaves the last field in view readable. */
-$form-fade: var(--spacing--2xl);
-$form-fade-clearance: var(--spacing--xl);
+/* The thumb of a picker scroll area looks like the provider column's scrollbar: as wide, as round, in the scrollbar colour. */
+@mixin picker-scrollbar {
+	&#{&} > [data-orientation='vertical'] {
+		&,
+		&:hover {
+			width: var(--spacing--3xs);
+			padding: 0;
+			background: transparent;
+		}
 
+		> * {
+			border-radius: var(--radius--2xs);
+			background-color: var(--color--text--tint-2);
+
+			&:hover,
+			&:active {
+				background-color: var(--color--text--tint-1);
+			}
+		}
+	}
+}
 /* The dialog is a sibling of the trigger. The wrapper must not change the host layout. */
 .root {
 	display: contents;
@@ -1210,6 +1227,11 @@ $form-fade-clearance: var(--spacing--xl);
 	min-height: 0;
 }
 
+/* The list has no fade, so the line of its header closes it at the bottom too. */
+.listScroll {
+	border-bottom: var(--border-width) var(--border-style) var(--border-color--subtle);
+}
+
 /* At the right edge, under the filter buttons. */
 .filtersApplied {
 	display: flex;
@@ -1270,22 +1292,26 @@ $form-fade-clearance: var(--spacing--xl);
 /*
  * Connecting a provider keeps the dialog at the height of its other steps: the step frame,
  * less the footer that only this step has (its padding, its buttons and its line). A form
- * too long for it scrolls here, with the same fade as the lists. The space at the sides
- * keeps the focus ring of a field inside the frame.
+ * too long for it scrolls here. The space around the form keeps the focus ring of a field
+ * inside the frame.
  */
 .connectStep {
-	position: relative;
-	box-sizing: border-box;
 	height: calc(
 		min(60dvh, calc(var(--height--5xl) * 5)) - var(--spacing--md) *
 			2 - var(--height--md) - var(--border-width)
 	);
 	margin-inline: calc(-1 * var(--spacing--4xs));
-	padding: 0 var(--spacing--4xs) $form-fade-clearance;
-	overflow-y: auto;
+}
 
-	@include scrollbar-mixins.scroll-bar;
-	@include scrollbar-mixins.scroll-mask(bottom, $form-fade);
+.connectScroll {
+	@include picker-scrollbar;
+}
+
+.connectForm {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	padding: 0 var(--spacing--4xs) var(--spacing--4xs);
 
 	/* A scrolling column must not squeeze the form to fit. */
 	> * {
@@ -1323,13 +1349,8 @@ $form-fade-clearance: var(--spacing--xl);
 	min-width: var(--spacing--4xl);
 }
 
-/*
- * A list that scrolls in the room it is given. While it goes on, it fades out at its bottom
- * edge over three rows, so the list is seen thinning out well before its edge.
- */
+/* A list that scrolls in the room it is given. */
 .scroll {
-	--scroll-area--fade-size: calc(var(--spacing--xl) * 3);
-
 	flex: 1;
 	min-height: 0;
 
@@ -1338,25 +1359,7 @@ $form-fade-clearance: var(--spacing--xl);
 		margin-top: var(--height--md);
 	}
 
-	/* Its thumb looks like the provider column's scrollbar: as wide, as round, in the scrollbar colour. */
-	&.scroll > [data-orientation='vertical'] {
-		&,
-		&:hover {
-			width: var(--spacing--3xs);
-			padding: 0;
-			background: transparent;
-		}
-
-		> * {
-			border-radius: var(--radius--2xs);
-			background-color: var(--color--text--tint-2);
-
-			&:hover,
-			&:active {
-				background-color: var(--color--text--tint-1);
-			}
-		}
-	}
+	@include picker-scrollbar;
 }
 
 .passive {
