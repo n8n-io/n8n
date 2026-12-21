@@ -104,24 +104,28 @@ function goToUpgrade() {
 	void pageRedirectionHelper.goToUpgrade('settings-users', 'upgrade-users');
 }
 
-const { state, isReady, error } = useAsyncState(async () => {
-	if (!isPersonalSpacePolicyLicensed.value) return undefined;
-	const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
-	// The route guard of the projects page reads the policy from the settings store.
-	if (settings.workflowReviews) settingsStore.setWorkflowReviewsPolicy(settings.workflowReviews);
-	return {
-		personalSpacePublishing: settings.personalSpacePublishing,
-		personalSpaceSharing: settings.personalSpaceSharing,
-		publishedPersonalWorkflowsCount: settings.publishedPersonalWorkflowsCount,
-		sharedPersonalWorkflowsCount: settings.sharedPersonalWorkflowsCount,
-		sharedPersonalCredentialsCount: settings.sharedPersonalCredentialsCount,
-		managedByEnv: settings.managedByEnv,
-		initialRedactionFloor: (settings.redactionEnforcement?.floor ?? 'off') as RedactionFloor,
-		workflowReviews: settings.workflowReviews,
-	};
-}, undefined, {
-	onError: (e) => showError(e, i18n.baseText('settings.security.load.error')),
-});
+const { state, isReady, error } = useAsyncState(
+	async () => {
+		if (!isPersonalSpacePolicyLicensed.value) return undefined;
+		const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
+		// The route guard of the projects page reads the policy from the settings store.
+		if (settings.workflowReviews) settingsStore.setWorkflowReviewsPolicy(settings.workflowReviews);
+		return {
+			personalSpacePublishing: settings.personalSpacePublishing,
+			personalSpaceSharing: settings.personalSpaceSharing,
+			publishedPersonalWorkflowsCount: settings.publishedPersonalWorkflowsCount,
+			sharedPersonalWorkflowsCount: settings.sharedPersonalWorkflowsCount,
+			sharedPersonalCredentialsCount: settings.sharedPersonalCredentialsCount,
+			managedByEnv: settings.managedByEnv,
+			initialRedactionFloor: (settings.redactionEnforcement?.floor ?? 'off') as RedactionFloor,
+			workflowReviews: settings.workflowReviews,
+		};
+	},
+	undefined,
+	{
+		onError: (e) => showError(e, i18n.baseText('settings.security.load.error')),
+	},
+);
 
 const isManagedByEnv = computed(() => state.value?.managedByEnv ?? false);
 
