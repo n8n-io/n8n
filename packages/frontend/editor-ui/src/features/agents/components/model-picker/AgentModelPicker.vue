@@ -429,11 +429,12 @@ const credentialProvider = computed(() => credentialFlow.value?.provider);
 /**
  * The credentials that the provider being connected already has. The step says so and
  * offers them, for a user who came to connect a provider that is already connected.
+ * Gateway credits are not a credential of the provider, so they do not count.
  */
-const existingCredentials = computed(
-	() =>
-		props.providers.find(({ provider }) => provider === credentialProvider.value)?.credentials ??
-		[],
+const existingCredentials = computed(() =>
+	(
+		props.providers.find(({ provider }) => provider === credentialProvider.value)?.credentials ?? []
+	).filter(({ id }) => id !== AI_GATEWAY_MANAGED_TAG),
 );
 
 /**

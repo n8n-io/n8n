@@ -954,6 +954,26 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).getByTestId('agent-model-picker-search')).toBeVisible();
 	});
 
+	it('should not count gateway credits as a credential of the provider', async () => {
+		const user = userEvent.setup();
+		const gatewayOnly = providers.map((entry) =>
+			entry.provider === 'openai'
+				? { ...entry, credentials: [{ id: AI_GATEWAY_MANAGED_TAG, name: 'Gateway credits' }] }
+				: entry,
+		);
+		renderComponent({
+			props: { models, selected: null, providers: gatewayOnly, canCreateCredential: true },
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-add-provider'));
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-provider-openai'));
+
+		await within(dialog).findByTestId('credential-form');
+		expect(within(dialog).queryByTestId('agent-model-picker-existing-credentials')).toBeNull();
+	});
+
 	it('should not offer an existing credential while a new credential saves', async () => {
 		const user = userEvent.setup();
 		renderComponent({
