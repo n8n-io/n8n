@@ -112,6 +112,23 @@ describe('accounts with no records', () => {
 		expect(seeded.errors).toEqual([]);
 		expect(seeded.refsByService).toEqual({ 'google-sheets': { 'table:leads': 'sheet-1' } });
 	});
+
+	it('fills a relative date as the date where the workflow runs, not in the zone of the world', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-19T01:20:00Z') });
+		const admin = mock<SimAdminClient>();
+		admin.refsByService.mockResolvedValue({});
+		admin.seedWorld.mockResolvedValue({});
+		const worlds = { airtable: { timezone: 'UTC', entities: [{ created: '{{date:-1d}}' }] } };
+
+		const seeded = await seed(admin, [service('airtable', [])], worlds, [], [], 'America/New_York');
+		vi.useRealTimers();
+
+		expect(admin.seedWorld.mock.calls[0][2]).toEqual({
+			timezone: 'UTC',
+			entities: [{ created: '2026-12-17' }],
+		});
+		expect(seeded.timeZones).toEqual({ airtable: 'America/New_York' });
+	});
 });
 
 describe('assignedId', () => {
@@ -133,6 +150,13 @@ describe('fillDates', () => {
 		expect(fillDates('{{datetime:-3h}}', 'UTC', now)).toBe('2026-12-02T07:00:00.000Z');
 		expect(fillDates('2026-07-10 {{D2}}', 'UTC', now)).toBe('2026-07-10 {{D2}}');
 		expect(fillDates('{{date:+2d|DD/MM}} {{datetime:+1h|HH:mm}}', 'UTC', now)).toBe('04/12 11:00');
+		// 2026-12-02 is a Wednesday: the week starts on Monday 2026-11-30.
+		expect(fillDates('{{date:week-6d}} {{date:week+4d}}', 'UTC', now)).toBe(
+			'2026-11-24 2026-12-04',
+		);
+		expect(fillDates('{{datetime:week-6d}}', 'America/New_York', now)).toBe(
+			'2026-11-24T05:00:00.000Z',
+		);
 	});
 
 	it('gives the date in the time zone of the world', () => {

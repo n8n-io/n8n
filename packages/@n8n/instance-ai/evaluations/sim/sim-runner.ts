@@ -129,6 +129,8 @@ export interface SimContext {
 	options: SimOptions;
 	/** Sends a request to a simulated service inside a tenant: the data writer reads its data back with it. */
 	request: SimRequest;
+	/** The time zone of the instance: a workflow that sets none runs in it. */
+	timeZone: string;
 }
 
 /** One context per build instance: each runs its own AI Gym, and lanes may run different n8n builds. */
@@ -152,6 +154,7 @@ async function createContext(options: SimOptions, client: N8nClient): Promise<Si
 		nodeTypes: Promise.resolve(nodeTypes),
 		options,
 		request: async (request) => await client.simRequest(request),
+		timeZone: await client.getTimezone(),
 	};
 }
 
@@ -210,6 +213,29 @@ export function httpRequestLine(node: WorkflowNodeResponse): string | undefined 
 	const set = node.parameters?.[key];
 	const method = typeof set === 'string' ? set : key === 'requestMethod' ? 'POST' : 'GET';
 	return `${method} ${scrubSecretsInText(url).slice(0, 300)}`;
+}
+
+/**
+ * The services that the workflow calls and the case data does not cover, to get data written
+ * after the build. Left out: a service that a node cannot sign in to, and the service of the
+ * polling trigger, because the late data has no records that arrive after its first poll.
+ */
+export function lateDataServices(
+	coverage: Map<string, NodeCoverage>,
+	covered: (c: NodeCoverage) => boolean,
+	pollTrigger?: NodeCoverage,
+): SimService[] {
+	const left = new Set(
+		[...coverage.values()].flatMap((c) => (c.kind === 'mocked' && c.service ? [c.service] : [])),
+	);
+	if (pollTrigger?.kind === 'service') left.add(pollTrigger.service);
+	return [
+		...new Set(
+			[...coverage.values()]
+				.flatMap((c) => (c.kind === 'service' && !covered(c) ? [c.service] : []))
+				.filter((s) => !left.has(s)),
+		),
+	];
 }
 
 /** Runs one scenario against the simulated services, on the build instance. */
@@ -275,12 +301,27 @@ export async function runScenarioInSim(input: {
 			});
 		}
 	}
+	// A polling trigger the simulation serves polls it, as when the workflow is published: a
+	// first poll sets where it starts reading, then the scenario's records arrive.
+	const polls = (name: string) =>
+		coverage.get(name)?.kind === 'service' &&
+		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
+	const onlyTrigger = triggers.length === 1 ? coverage.get(triggers[0]) : undefined;
+	// The trigger would poll with another sign-in than its own, for example a service account
+	// in place of the user: the user's records refuse that identity.
+	if (onlyTrigger?.kind === 'service' && onlyTrigger.signIn && polls(triggers[0])) {
+		coverage.set(triggers[0], {
+			kind: 'mocked',
+			reason: 'the simulation does not issue the credential type of this polling trigger',
+			service: onlyTrigger.service,
+		});
+	}
+
+	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
+
 	// The workflow can call a service that the case text does not name: the build picked a
 	// provider for a part the user left open. Such a service gets the scenario's data now. The
 	// writer learns which services they are, and nothing else about the workflow.
-	const cannotSignIn = new Set(
-		[...coverage.values()].flatMap((c) => (c.kind === 'mocked' && c.service ? [c.service] : [])),
-	);
 	// The generic service has data for a host, not for the service as a whole.
 	const hasData = (c: NodeCoverage, has: { services: string[]; worlds: Record<string, unknown> }) =>
 		c.kind === 'service' &&
@@ -293,13 +334,11 @@ export async function runScenarioInSim(input: {
 			coverage.set(name, { kind: 'mocked', reason: `the case does not name ${c.host}` });
 		}
 	}
-	const unnamed = [
-		...new Set(
-			[...coverage.values()]
-				.flatMap((c) => (c.kind === 'service' && !hasData(c, stored) ? [c.service] : []))
-				.filter((s) => !stored.unseeded.includes(s.slug) && !cannotSignIn.has(s)),
-		),
-	];
+	const unnamed = lateDataServices(
+		coverage,
+		(c) => hasData(c, stored) || (c.kind === 'service' && stored.unseeded.includes(c.service.slug)),
+		pollTrigger ? coverage.get(pollTrigger) : undefined,
+	);
 	const requests = enabled.flatMap((n) => {
 		const c = coverage.get(n.name);
 		if (c?.kind !== 'service' || hasData(c, stored) || !unnamed.includes(c.service)) return [];
@@ -346,22 +385,6 @@ export async function runScenarioInSim(input: {
 		);
 	}
 
-	// A polling trigger the simulation serves polls it, as when the workflow is published: a
-	// first poll sets where it starts reading, then the scenario's records arrive.
-	const polls = (name: string) =>
-		coverage.get(name)?.kind === 'service' &&
-		!!nodeTypes.get(enabled.find((n) => n.name === name)?.type ?? '')?.isPolling;
-	const onlyTrigger = triggers.length === 1 ? coverage.get(triggers[0]) : undefined;
-	// The trigger would poll with another sign-in than its own, for example a service account
-	// in place of the user: the user's records refuse that identity.
-	if (onlyTrigger?.kind === 'service' && onlyTrigger.signIn && polls(triggers[0])) {
-		coverage.set(triggers[0], {
-			kind: 'mocked',
-			reason: 'the simulation does not issue the credential type of this polling trigger',
-			service: onlyTrigger.service,
-		});
-	}
-
 	// A service that one node cannot sign in to is left to the LLM mock for every node:
 	// requests are routed by host, so the two answers would mix.
 	const mocked = [...coverage.entries()].flatMap(([name, c]) =>
@@ -382,8 +405,6 @@ export async function runScenarioInSim(input: {
 	});
 	if (candidates.length === 0) return nothingSimulated('no node calls a simulated service');
 
-	const pollTrigger = triggers.length === 1 && polls(triggers[0]) ? triggers[0] : undefined;
-
 	// The AI Gym answers every simulated service that the workflow calls. The case has data
 	// for some of them. On each other one the user gets an empty account, so the service
 	// checks the workflow's requests: the LLM mock accepts any request. The other services
@@ -400,7 +421,10 @@ export async function runScenarioInSim(input: {
 		service.slug === GENERIC_HTTP ? routeHosts(worlds[GENERIC_HTTP]) : service.hosts;
 	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
 	const empty = [...called, ...sameAccountServices(context.services, candidates)];
-	const seeded = await seed(context.admin, withData, worlds, data.ids, empty);
+	const ownZone = workflow.settings?.timezone;
+	const timeZone =
+		typeof ownZone === 'string' && ownZone !== 'DEFAULT' ? ownZone : context.timeZone;
+	const seeded = await seed(context.admin, withData, worlds, data.ids, empty, timeZone);
 	const services = [...withData, ...empty.filter((s) => seeded.emptyAccounts.includes(s.slug))];
 	// A service that takes no empty account stays with the LLM mock.
 	const refused = called.filter((s) => !services.includes(s)).map((s) => s.slug);
@@ -569,6 +593,7 @@ export async function runScenarioInSim(input: {
 				},
 				refs: seeded.refs,
 				state,
+				timeZone,
 			});
 		}
 		const startNode = trigger.startNode;
