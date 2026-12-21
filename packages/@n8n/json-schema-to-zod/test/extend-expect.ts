@@ -19,7 +19,12 @@ const describeSchema = (value: unknown, seen = new WeakSet<object>()): unknown =
 	if (value instanceof RegExp) return value.toString();
 	if (seen.has(value)) return '[circular]';
 	seen.add(value);
+	const description = describeChildren(value, seen);
+	seen.delete(value);
+	return description;
+};
 
+const describeChildren = (value: object, seen: WeakSet<object>): unknown => {
 	if (Array.isArray(value)) return value.map((item) => describeSchema(item, seen));
 
 	if (isZodSchema(value)) {
