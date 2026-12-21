@@ -1,5 +1,4 @@
 import { Logger } from '@n8n/backend-common';
-import { TelemetryProxy } from '@n8n/backend-services';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -7,13 +6,12 @@ import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
 
+import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
 import { McpServerMiddlewareService } from './mcp-server-middleware.service';
 import { McpConfig } from './mcp.config';
 import {
-	USER_CONNECTED_TO_MCP_EVENT,
 	INTERNAL_SERVER_ERROR_MESSAGE,
-	MCP_DISCOVER_METHOD,
 	HANDSHAKE_FAILED_ERROR_MESSAGE,
 	MISSING_PROTOCOL_VERSION_ERROR_MESSAGE,
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
@@ -21,12 +19,13 @@ import {
 } from './mcp.constants';
 import { McpService, type McpFeatureFlags } from './mcp.service';
 import { isJSONRPCRequest } from './mcp.typeguards';
-import type {
-	McpAuthContext,
-	McpAuthenticatedRequest,
-	UserConnectedToMCPEventPayload,
-} from './mcp.types';
-import { getClientInfo, getProtocolVersion, isConnectionHandshake } from './mcp.utils';
+import type { McpAuthContext, McpAuthenticatedRequest } from './mcp.types';
+import {
+	getClientInfo,
+	getProtocolVersion,
+	getRequestCategory,
+	isConnectionHandshake,
+} from './mcp.utils';
 
 export type FlushableResponse = Response & { flush: () => void };
 
@@ -40,7 +39,7 @@ export class McpController {
 	constructor(
 		private readonly errorReporter: ErrorReporter,
 		private readonly mcpService: McpService,
-		private readonly telemetry: TelemetryProxy,
+		private readonly telemetry: McpConnectionTelemetry,
 		private readonly logger: Logger,
 		private readonly mcpProtectedResource: McpProtectedResource,
 	) {}
@@ -131,70 +130,66 @@ export class McpController {
 		// request is `server/discover`, so both mark the connection handshake for
 		// telemetry. Legacy clients on the stateless fallback still send
 		// `initialize`.
-		const isDiscoverHandshake = isJSONRPCRequest(body) && body.method === MCP_DISCOVER_METHOD;
-		const isHandshake = isConnectionHandshake(body);
+		const category = getRequestCategory(req);
+		const isHandshake = isConnectionHandshake(category);
 		const isToolCallRequest = isJSONRPCRequest(body) ? body.method === 'tools/call' : false;
 		const clientInfo = getClientInfo(req);
 
 		const featureFlags = await this.mcpService.resolveFeatureFlags(req.user);
 
-		const telemetryPayload: Partial<UserConnectedToMCPEventPayload> = {
+		const mcpReq = req as McpAuthenticatedRequest;
+		const telemetryPayload = {
+			request_category: category,
 			user_id: req.user.id,
 			user_kind: req.user.kind,
 			client_name: clientInfo?.name,
 			client_version: clientInfo?.version,
 			protocol_version: getProtocolVersion(req),
-			auth_type: (req as McpAuthenticatedRequest).mcpCaller?.authType,
+			auth_type: mcpReq.mcpCaller?.authType,
 			[`$feature/${MCP_EMPTY_PREFERENCES_NOTE_FLAG}`]: featureFlags.preferencesNoteVariant,
 			[`$feature/${MCP_MINIFIED_INSTRUCTIONS_FLAG}`]: featureFlags.minifiedInstructionsVariant,
-		};
+		} as const;
 
 		// In stateless mode, create a new instance of transport and server for each request
 		// to ensure complete isolation. A single instance would cause request ID collisions
 		// when multiple clients connect concurrently.
 		try {
-			const transportError = await this.handleTransportRequest(req, res, featureFlags, req.body);
+			const servedHandshake = await this.handleTransportRequest(req, res, featureFlags, category);
 			if (isHandshake) {
-				// The SDK answers a failed handshake with an error response instead of
-				// throwing, so a resolved call says nothing about the outcome: the
-				// status it wrote is what tells us whether the client connected.
-				//
-				// One failure does not reach the status. `server/discover` exists only
-				// on the modern leg, and a request that declares no protocol version
-				// in its `_meta` envelope classifies as legacy, where the method is
-				// unknown. That answer is a JSON-RPC method-not-found inside a 200, so
-				// a client that adopted the 2026 method name without the envelope would
-				// otherwise count as connected.
-				const unservableDiscover = isDiscoverHandshake && !telemetryPayload.protocol_version;
-				const failed = res.statusCode >= 400 || unservableDiscover;
+				// JSON-RPC errors can arrive with HTTP 200. Check the SDK result as well.
+				const unservableDiscover = category === 'discover' && !telemetryPayload.protocol_version;
+				const failed = res.statusCode !== 200 || !servedHandshake || unservableDiscover;
 				// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-				if (!failed && !transportError)
+				if (!failed)
 					this.mcpService.recordDiscoveryConnection(
 						req.user.id,
 						clientInfo?.name,
-						(req as McpAuthenticatedRequest).mcpCaller,
+						mcpReq.mcpCaller,
 					);
 				// EOF Experiment cleanup
-				this.trackConnectionEvent({
-					...telemetryPayload,
-					mcp_connection_status: failed ? 'error' : 'success',
-					...(failed && {
-						error: unservableDiscover
-							? MISSING_PROTOCOL_VERSION_ERROR_MESSAGE
-							: (transportError ?? HANDSHAKE_FAILED_ERROR_MESSAGE),
-						http_status: res.statusCode,
-					}),
-				});
+				this.telemetry.trackConnection(
+					{
+						...telemetryPayload,
+						mcp_connection_status: failed ? 'error' : 'success',
+						...(failed && {
+							error: unservableDiscover
+								? MISSING_PROTOCOL_VERSION_ERROR_MESSAGE
+								: HANDSHAKE_FAILED_ERROR_MESSAGE,
+							http_status: res.statusCode,
+						}),
+					},
+					mcpReq.mcpTokenId,
+				);
 			} else if (isToolCallRequest) {
 				this.logger.debug('MCP Tool Call request', body);
 			}
 		} catch (error) {
 			this.errorReporter.error(error);
 			if (isHandshake) {
-				this.trackConnectionEvent({
+				this.telemetry.trackConnection({
 					...telemetryPayload,
 					mcp_connection_status: 'error',
-					error: error instanceof Error ? error.message : String(error),
+					error: INTERNAL_SERVER_ERROR_MESSAGE,
 					// A throw this far out means the handler never answered, so the
 					// response below is the 500 unless something already replied.
 					http_status: res.headersSent ? res.statusCode : 500,
@@ -214,21 +209,15 @@ export class McpController {
 		}
 	}
 
-	/**
-	 * Routes the request into the MCP handler and returns the first error the
-	 * handler reported, if any. The handler swallows failures by design (it
-	 * answers with an error response rather than throwing), so the caller needs
-	 * both this message and the response status to judge the outcome.
-	 */
 	private async handleTransportRequest(
 		req: AuthenticatedRequest,
 		res: FlushableResponse,
 		featureFlags: McpFeatureFlags,
-		body: unknown,
-	): Promise<string | undefined> {
-		const { createMcpHandler } = await lazyImport<typeof import('@modelcontextprotocol/server')>(
-			async () => await import('@modelcontextprotocol/server'),
-		);
+		category: ReturnType<typeof getRequestCategory>,
+	): Promise<boolean> {
+		const { createMcpHandler, isInitializeRequest } = await lazyImport<
+			typeof import('@modelcontextprotocol/server')
+		>(async () => await import('@modelcontextprotocol/server'));
 		const { toNodeHandler } = await lazyImport<typeof import('@modelcontextprotocol/node')>(
 			async () => await import('@modelcontextprotocol/node'),
 		);
@@ -238,35 +227,38 @@ export class McpController {
 			grantedScopes: mcpReq.mcpScopes,
 		};
 
-		let reportedError: string | undefined;
+		let reportedError = false;
+		let era: 'legacy' | 'modern' | undefined;
 
 		// The handler builds a fresh server per request (complete isolation, no
 		// request-ID collisions across concurrent clients) and serves both the
 		// 2026-07-28 protocol and, via the stateless legacy fallback, 2025-era
 		// clients on this same endpoint.
 		const handler = createMcpHandler(
-			async () =>
-				await this.mcpService.getServer(
+			async (context) => {
+				era = context.era;
+				return await this.mcpService.getServer(
 					req.user,
 					featureFlags,
 					getClientInfo(req),
 					auth,
 					req.ctx ?? {},
-				),
+				);
+			},
 			{
 				legacy: 'stateless',
 				onerror: (error) => {
-					reportedError ??= error.message;
+					reportedError = true;
 					this.errorReporter.error(error);
 				},
 			},
 		);
-		await toNodeHandler(handler)(req, res, body);
+		await toNodeHandler(handler)(req, res, req.body);
 
-		return reportedError;
-	}
-
-	private trackConnectionEvent(payload: UserConnectedToMCPEventPayload) {
-		this.telemetry.track(USER_CONNECTED_TO_MCP_EVENT, payload);
+		// A legacy handler cannot serve discovery. It can also reject an invalid
+		// initialize inside an SSE response without calling onerror.
+		if (reportedError) return false;
+		if (category === 'initialize') return era === 'legacy' && isInitializeRequest(req.body);
+		return category === 'discover' && era === 'modern';
 	}
 }

@@ -1,3 +1,4 @@
+import { MCP_SERVER_OAUTH_OUTCOMES, MCP_SERVER_OAUTH_STEPS } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -21,7 +22,48 @@ const nudgeSurface = z
 		'The action that opened the nudge: the Export JSON menu item, Import from file, Import from URL, copying nodes, or pasting workflow JSON onto the canvas',
 	);
 
+const attemptId = z
+	.uuid()
+	.optional()
+	.describe(
+		'Random ID that links an issued grant to its first successful handshake within five minutes. Absent when the server cannot match the two.',
+	);
+
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	OAUTH_FLOW_STEP: {
+		name: 'MCP server recorded OAuth flow step',
+		description:
+			'The instance MCP server recorded one OAuth step for its protected resource. An unavailable authorization means that instance MCP access was off.',
+		userIdOptional: true,
+		properties: z.object({
+			attempt_id: attemptId,
+			step: z.enum(MCP_SERVER_OAUTH_STEPS),
+			outcome: z.enum(MCP_SERVER_OAUTH_OUTCOMES),
+		}),
+	},
+	USER_CONNECTED_TO_MCP_SERVER: {
+		name: 'User connected to MCP server',
+		description:
+			'The instance MCP server accepted or rejected a handshake, or rejected a request before authentication. A signed-out probe does not indicate an OAuth attempt.',
+		userIdOptional: true,
+		properties: z.object({
+			attempt_id: attemptId,
+			request_category: z.enum(['get_probe', 'initialize', 'discover', 'other']),
+			mcp_connection_status: z.enum(['success', 'error']),
+			user_id: z.string().optional(),
+			user_kind: z.enum(['person', 'service']).optional(),
+			client_name: z.string().optional(),
+			client_version: z.string().optional(),
+			protocol_version: z.string().optional(),
+			auth_type: z.enum(['oauth', 'api_key', 'unknown']).optional(),
+			http_status: z.number().int().optional(),
+			error: z.string().optional(),
+			error_details: z.string().optional(),
+			reason: z.string().optional(),
+			'$feature/140_mcp_empty_preferences_note': z.string().optional(),
+			'$feature/166_minified_mcp_server_instructions': z.string().optional(),
+		}),
+	},
 	UNAVAILABLE_TOOL_REQUESTED: {
 		name: 'MCP client requested unavailable tool',
 		description:

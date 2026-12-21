@@ -1325,6 +1325,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,
@@ -1369,6 +1370,13 @@ describe('OAuthServerService', () => {
 				expires_in: 3600,
 				refresh_token: 'refresh-token-456',
 				scope: 'workflow:read',
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'token',
+				outcome: 'ok',
+				surface: 'instance-mcp',
+				resourceUrl: TEST_RESOURCE_URL,
+				tokenId: 'issued-id',
 			});
 			expect(eventService.emit).toHaveBeenCalledWith('mcp-oauth-completed', {
 				userId: 'user-456',
@@ -1437,6 +1445,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: formResourceUrl,
@@ -1482,6 +1491,7 @@ describe('OAuthServerService', () => {
 
 			authorizationCodeService.findAuthorizationCode.mockResolvedValue(authRecord);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,
@@ -1563,6 +1573,7 @@ describe('OAuthServerService', () => {
 				);
 
 				tokenService.generateTokenPair.mockReturnValue({
+					tokenId: 'issued-id',
 					accessToken: 'access-token-123',
 					refreshToken: 'refresh-token-456',
 					audience: TEST_RESOURCE_URL,
@@ -1907,9 +1918,14 @@ describe('OAuthServerService', () => {
 
 			await service.authorize(client, params, authorizeResponse());
 
+			expect(eventService.emit).toHaveBeenCalledTimes(1);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'oauth-flow-step',
-				expect.objectContaining({ step: 'authorize', outcome: 'unavailable' }),
+				expect.objectContaining({
+					step: 'authorize',
+					outcome: 'unavailable',
+					surface: 'instance-mcp',
+				}),
 			);
 		});
 
@@ -1968,6 +1984,7 @@ describe('OAuthServerService', () => {
 				scope: ['workflow:read'],
 			} as AuthorizationCode);
 			tokenService.generateTokenPair.mockReturnValue({
+				tokenId: 'issued-id',
 				accessToken: 'access-token-123',
 				refreshToken: 'refresh-token-456',
 				audience: TEST_RESOURCE_URL,

@@ -19,6 +19,8 @@ export interface OAuthFlowStepEvent {
 	resourceUrl?: string;
 	/** The surface of the resolved protected resource, when the step resolved one. */
 	surface?: string;
+	/** Local lookup key for the issued access token. Never send this ID to telemetry. */
+	tokenId?: string;
 }
 
 export interface OAuthServerEventMap {

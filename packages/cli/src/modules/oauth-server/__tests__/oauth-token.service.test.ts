@@ -119,7 +119,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 
-			const { accessToken, refreshToken } = service.generateTokenPair(
+			const { accessToken, refreshToken, tokenId } = service.generateTokenPair(
 				userId,
 				clientId,
 				undefined,
@@ -136,7 +136,8 @@ describe('OAuthTokenService', () => {
 			// A person is behind this grant, so the token carries no mark of a machine.
 			expect(decoded.gty).toBeUndefined();
 			expect(decoded.meta).toBeUndefined();
-			expect(decoded.jti).toBeDefined();
+			expect(decoded.jti).toEqual(expect.any(String));
+			expect(tokenId).toBe(decoded.jti);
 			expect(decoded.iat).toBeDefined();
 			expect(decoded.exp).toBeDefined();
 

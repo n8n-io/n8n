@@ -492,6 +492,7 @@ export class OAuthServerService implements OAuthServerProvider {
 		outcome: OAuthFlowOutcome,
 		resourceUrl: string | undefined,
 		resource?: ProtectedResource,
+		tokenId?: string,
 	): void {
 		try {
 			this.eventService.emit('oauth-flow-step', {
@@ -499,6 +500,7 @@ export class OAuthServerService implements OAuthServerProvider {
 				outcome,
 				...(resourceUrl !== undefined && { resourceUrl }),
 				...(resource?.surface !== undefined && { surface: resource.surface }),
+				...(tokenId && { tokenId }),
 			});
 		} catch (error) {
 			this.logger.warn('Could not record an OAuth flow step', {
@@ -671,17 +673,18 @@ export class OAuthServerService implements OAuthServerProvider {
 				? await this.resourceRegistry.getByResourceUrl(approvedResource)
 				: this.resourceRegistry.getDefaultResource();
 
-			const tokens = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
+			const grant = await this.grantService.runForActiveUser(authRecord.userId, async (ctx) => {
 				await this.authorizationCodeService.markAuthorizationCodeAsUsed(authorizationCode, ctx);
 
 				const grantedScopes = authRecord.scope;
 
-				const { accessToken, refreshToken, audience } = this.tokenService.generateTokenPair(
-					authRecord.userId,
-					client.client_id,
-					approvedResource,
-					grantedScopes,
-				);
+				const { accessToken, refreshToken, audience, tokenId } =
+					this.tokenService.generateTokenPair(
+						authRecord.userId,
+						client.client_id,
+						approvedResource,
+						grantedScopes,
+					);
 
 				await this.tokenService.saveTokenPair(
 					accessToken,
@@ -693,7 +696,7 @@ export class OAuthServerService implements OAuthServerProvider {
 					ctx,
 				);
 
-				return {
+				const tokens = {
 					access_token: accessToken,
 					token_type: 'Bearer',
 					expires_in: this.tokenService.getAccessTokenExpirySeconds(),
@@ -702,12 +705,14 @@ export class OAuthServerService implements OAuthServerProvider {
 					// requested ones — the user picks them on the consent screen.
 					scope: grantedScopes.join(' '),
 				};
+				return { tokens, tokenId };
 			});
 			// Completion of the authorization-code grant is the point at which the user
 			// has finished the OAuth flow for this client. The authorization server is
 			// shared by every protected resource on the instance (MCP, forms, ...), so
 			// only grants targeting the instance MCP server count as MCP usage.
-			if (grantedResource?.id === INSTANCE_MCP_RESOURCE_ID) {
+			const isInstanceMcp = grantedResource?.id === INSTANCE_MCP_RESOURCE_ID;
+			if (isInstanceMcp) {
 				this.eventService.emit('mcp-oauth-completed', {
 					userId: authRecord.userId,
 					clientId: client.client_id,
@@ -715,14 +720,20 @@ export class OAuthServerService implements OAuthServerProvider {
 				});
 			}
 
-			this.recordFlowStep('token', 'ok', resolvedResourceUrl, grantedResource);
+			this.recordFlowStep(
+				'token',
+				'ok',
+				resolvedResourceUrl,
+				grantedResource,
+				isInstanceMcp ? grant.tokenId : undefined,
+			);
 
 			this.logger.debug('OAuth token exchange succeeded', {
 				clientId: client.client_id,
 				userId: authRecord.userId,
 			});
 
-			return tokens;
+			return grant.tokens;
 		} catch (error) {
 			this.recordFlowStep(
 				'token',

@@ -72,7 +72,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		clientId: string,
 		resource: string | undefined,
 		scopes: string[],
-	): { accessToken: string; refreshToken: string; audience: string } {
+	): { accessToken: string; refreshToken: string; audience: string; tokenId: string } {
 		// Pre-RFC-8707 clients omit the resource indicator; fall back to the
 		// registry's default resource (the instance MCP server).
 		const audience = resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
@@ -82,11 +82,16 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
+		const { token: accessToken, jti: tokenId } = this.mintAccessToken(
+			userId,
+			clientId,
+			audience,
+			scopes,
+		);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
-		return { accessToken, refreshToken, audience };
+		return { accessToken, refreshToken, audience, tokenId };
 	}
 
 	async saveTokenPair(

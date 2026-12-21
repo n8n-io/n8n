@@ -242,6 +242,7 @@ it('clears the user grants on deactivation and requires consent after reactivati
 	const { redirectUrl } = await consentService.handleConsentDecision('new-session', person, true);
 	const code = new URL(redirectUrl).searchParams.get('code')!;
 	vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
+		tokenId: randomUUID(),
 		accessToken: 'new-access',
 		refreshToken: 'new-refresh',
 		audience: resourceUrl,
@@ -256,6 +257,7 @@ it('clears the user grants on deactivation and requires consent after reactivati
 
 it('keeps the code available when token persistence fails', async () => {
 	vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
+		tokenId: randomUUID(),
 		accessToken: 'incomplete-access',
 		refreshToken: `refresh-${person.id}`,
 		audience: resourceUrl,
@@ -357,6 +359,7 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			return found;
 		});
 		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
+			tokenId: randomUUID(),
 			accessToken: randomUUID(),
 			refreshToken: randomUUID(),
 			audience: resourceUrl,
