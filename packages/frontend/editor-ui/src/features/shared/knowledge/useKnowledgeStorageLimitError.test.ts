@@ -85,6 +85,18 @@ describe('useKnowledgeStorageLimitError', () => {
 		);
 	});
 
+	it('never shows the needed size as equal to the space left', () => {
+		useKnowledgeStorageLimitError().showStorageLimitError(
+			refusal({ scope: 'agent', requiredBytes: 1025, availableBytes: 1024 }),
+			'Upload failed',
+			{ subject: 'files' },
+		);
+
+		expect(shown().message).toBe(
+			'agents.builder.storage.refusal.files {"needed":"2 KB","left":"1 KB","limit":"1.5 GB"}',
+		);
+	});
+
 	it('names the agents for the agents scope', () => {
 		const agents = ['A', 'B', 'C'].map((name) => ({
 			id: name,

@@ -97,7 +97,7 @@ function notEnoughStorageReason({ usedByAgent, totalSizeBytes }: AgentKnowledgeC
 	if (totalSizeBytes <= availableBytes) return undefined;
 	return i18n.baseText('agents.builder.storage.collectionDoesNotFit', {
 		interpolate: {
-			needed: formatStorageSize(totalSizeBytes),
+			needed: formatStorageSize(totalSizeBytes, { roundUp: true }),
 			left: formatStorageSize(availableBytes),
 			limit: formatMbOrGb(limitBytes),
 		},

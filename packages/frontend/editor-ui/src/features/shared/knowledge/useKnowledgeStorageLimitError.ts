@@ -50,7 +50,7 @@ export function useKnowledgeStorageLimitError() {
 								: 'agents.builder.storage.refusal.files',
 							{
 								interpolate: {
-									needed: formatStorageSize(meta.requiredBytes),
+									needed: formatStorageSize(meta.requiredBytes, { roundUp: true }),
 									left: formatStorageSize(meta.availableBytes),
 									limit,
 								},
