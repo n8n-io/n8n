@@ -8,7 +8,7 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import { CustomFieldsService, CustomFieldValuesService } from '@n8n/backend-module-custom-fields';
-import type { User } from '@n8n/db';
+import type { Person } from '@n8n/db';
 import { UserRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
@@ -26,8 +26,8 @@ process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
 let service: N8nPackagesService;
 let fields: CustomFieldsService;
 let values: CustomFieldValuesService;
-let owner: User;
-let member: User;
+let owner: Person;
+let member: Person;
 
 const licenseMocker = new LicenseMocker();
 
@@ -103,7 +103,11 @@ async function exportPackage(workflowIds: string[], includeCustomFieldUserValues
 }
 
 async function importPackage(
-	params: { user: User; projectId: string; packageBuffer: Buffer } & Partial<ImportPackageRequest>,
+	params: {
+		user: Person;
+		projectId: string;
+		packageBuffer: Buffer;
+	} & Partial<ImportPackageRequest>,
 ) {
 	return await service.importPackage(importPackageRequest(params));
 }
@@ -140,6 +144,30 @@ async function valuesOf(workflowId: string) {
 const deleteDefinition = async (key: string) => {
 	const definition = (await fields.list()).find((field) => field.key === key)!;
 	await fields.delete({ id: owner.id }, definition.id, {});
+};
+
+const createSelectDefinition = async (key: string, options: string[]) =>
+	await fields.create(
+		{ id: owner.id },
+		{ key, label: key, type: 'single-select', required: false, appliesTo: ['workflow'], options },
+		{},
+	);
+
+/** Adds agent-only definitions until the instance has `total` definitions. */
+const fillDefinitions = async (total: number) => {
+	for (let index = (await fields.list()).length; index < total; index++) {
+		await fields.create(
+			{ id: owner.id },
+			{
+				key: `filler_${index}`,
+				label: `Filler ${index}`,
+				type: 'user',
+				required: false,
+				appliesTo: ['agent'],
+			},
+			{},
+		);
+	}
 };
 
 describe('custom field values in packages', () => {
@@ -225,7 +253,9 @@ describe('custom field values in packages', () => {
 		const { workflow } = await sourceWorkflow();
 		const packageBuffer = await exportPackage([workflow.id], true);
 		await Container.get(WorkflowRepository).delete(workflow.id);
-		await Container.get(UserRepository).update(member.id, { email: 'renamed@n8n.io' });
+		await Container.get(UserRepository).update(member.id, {
+			email: 'renamed@n8n.io',
+		} as Partial<Person>);
 		const target = await createTeamProject('Target', owner);
 
 		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
@@ -249,7 +279,9 @@ describe('custom field values in packages', () => {
 		const { project, workflow } = await sourceWorkflow();
 		const packageBuffer = await exportPackage([workflow.id], true);
 		await values.setFor('workflow', workflow.id, { steward: { id: owner.id } }, {});
-		await Container.get(UserRepository).update(member.id, { email: 'renamed@n8n.io' });
+		await Container.get(UserRepository).update(member.id, {
+			email: 'renamed@n8n.io',
+		} as Partial<Person>);
 
 		const result = await importPackage({
 			user: owner,
@@ -308,19 +340,7 @@ describe('custom field values in packages', () => {
 		const packageBuffer = await exportPackage([workflow.id]);
 		await Container.get(WorkflowRepository).delete(workflow.id);
 		await deleteDefinition('department');
-		for (let index = (await fields.list()).length; index < 50; index++) {
-			await fields.create(
-				{ id: owner.id },
-				{
-					key: `filler_${index}`,
-					label: `Filler ${index}`,
-					type: 'user',
-					required: false,
-					appliesTo: ['agent'],
-				},
-				{},
-			);
-		}
+		await fillDefinitions(50);
 		const target = await createTeamProject('Target', owner);
 
 		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
@@ -330,6 +350,86 @@ describe('custom field values in packages', () => {
 			dropped: [expect.objectContaining({ key: 'department', reason: 'definition-limit' })],
 		});
 		expect(await valuesOf(result.workflows[0].localId)).toEqual({ region: ['EU', 'US'] });
+	});
+
+	it('shares the definition limit between the projects of one package', async () => {
+		const [first, second] = await Promise.all([
+			createTeamProject('First', owner),
+			createTeamProject('Second', owner),
+		]);
+		const [firstWorkflow, secondWorkflow] = await Promise.all([
+			createWorkflow({ name: 'First' }, first),
+			createWorkflow({ name: 'Second' }, second),
+		]);
+		await createSelectDefinition('alpha', ['A']);
+		await createSelectDefinition('beta', ['B']);
+		await values.setFor('workflow', firstWorkflow.id, { alpha: { label: 'A' } }, {});
+		await values.setFor('workflow', secondWorkflow.id, { beta: { label: 'B' } }, {});
+		const { stream } = await service.exportPackage({
+			user: owner,
+			projectIds: [first.id, second.id],
+		});
+		const packageBuffer = await streamToBuffer(stream);
+		await deleteDefinition('alpha');
+		await deleteDefinition('beta');
+		await fillDefinitions(49);
+
+		const result = await service.importPackage(
+			importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+		);
+
+		expect(result.customFields?.created).toHaveLength(1);
+		const [created] = result.customFields!.created;
+		const blocked = created === 'alpha' ? 'beta' : 'alpha';
+		expect(result.customFields?.dropped).toEqual([
+			expect.objectContaining({ key: blocked, reason: 'definition-limit' }),
+		]);
+		const keys = (await fields.list()).map(({ key }) => key);
+		expect(keys).toHaveLength(50);
+		expect(keys).toContain(created);
+		expect(keys).not.toContain(blocked);
+	});
+
+	it('does not clear a target value when the definition types differ', async () => {
+		const project = await createTeamProject('Source', owner);
+		const workflow = await createWorkflow({ name: 'Without team' }, project);
+		await createSelectDefinition('team', ['Core']);
+		const packageBuffer = await exportPackage([workflow.id]);
+		await deleteDefinition('team');
+		await fields.create(
+			{ id: owner.id },
+			{ key: 'team', label: 'Team', type: 'user', required: false, appliesTo: ['workflow'] },
+			{},
+		);
+		await values.setFor('workflow', workflow.id, { team: { id: member.id } }, {});
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			packageBuffer,
+			conflictPolicy: 'new-version',
+		});
+
+		expect(result.customFields?.dropped).toEqual([
+			{ kind: 'workflow', sourceId: workflow.id, key: 'team', values: [], reason: 'type-mismatch' },
+		]);
+		expect((await valuesOf(workflow.id)).team).toBe(member.email);
+	});
+
+	it('exports a key that has the name of an object property', async () => {
+		await createSelectDefinition('constructor', ['One']);
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(result.customFields).toEqual({ created: [], dropped: [] });
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+		});
 	});
 
 	describe('with the feature flag off', () => {
