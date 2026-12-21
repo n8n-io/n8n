@@ -1,0 +1,93 @@
+/** n8n syntax theme for highlight.js.
+ * highlight.js uses the same scope classes for all languages, so one map covers all of them.
+ * Darker steps on light surfaces and lighter steps on dark surfaces keep syntax readable.
+ **/
+@mixin tokens {
+	--code-block--color--comment: light-dark(var(--color--neutral-600), var(--color--neutral-400));
+	--code-block--color--keyword: light-dark(var(--color--pink-800), var(--color--pink-400));
+	--code-block--color--string: light-dark(var(--color--mint-800), var(--color--mint-300));
+	--code-block--color--constant: light-dark(var(--color--orange-800), var(--color--orange-300));
+	--code-block--color--function: light-dark(var(--color--purple-700), var(--color--purple-300));
+	--code-block--color--property: light-dark(var(--color--blue-700), var(--color--blue-300));
+}
+
+@mixin scopes {
+	.hljs-comment,
+	.hljs-quote,
+	.hljs-doc {
+		color: var(--code-block--color--comment);
+		font-style: italic;
+	}
+
+	.hljs-keyword,
+	.hljs-meta .hljs-keyword,
+	.hljs-selector-tag,
+	.hljs-tag,
+	.hljs-name,
+	.hljs-template-tag,
+	.hljs-section,
+	.hljs-variable.language_ {
+		color: var(--code-block--color--keyword);
+	}
+
+	.hljs-string,
+	.hljs-meta .hljs-string,
+	.hljs-regexp,
+	.hljs-symbol,
+	.hljs-char.escape_,
+	.hljs-code,
+	.hljs-addition {
+		color: var(--code-block--color--string);
+	}
+
+	.hljs-number,
+	.hljs-literal,
+	.hljs-variable.constant_,
+	.hljs-bullet,
+	.hljs-link,
+	.hljs-meta {
+		color: var(--code-block--color--constant);
+	}
+
+	.hljs-title,
+	.hljs-title.function_,
+	.hljs-title.class_,
+	.hljs-title.class_.inherited__,
+	.hljs-built_in,
+	.hljs-type,
+	.hljs-class,
+	.hljs-function {
+		color: var(--code-block--color--function);
+	}
+
+	.hljs-attr,
+	.hljs-attribute,
+	.hljs-property,
+	.hljs-selector-id,
+	.hljs-selector-class,
+	.hljs-selector-attr,
+	.hljs-selector-pseudo,
+	.hljs-template-variable,
+	.hljs-variable {
+		color: var(--code-block--color--property);
+	}
+
+	.hljs-punctuation,
+	.hljs-operator,
+	.hljs-params,
+	.hljs-subst {
+		color: var(--text-color--subtle);
+	}
+
+	.hljs-deletion {
+		color: var(--text-color--danger);
+	}
+
+	.hljs-emphasis {
+		font-style: italic;
+	}
+
+	.hljs-strong {
+		font-weight: var(--font-weight--bold);
+	}
+}

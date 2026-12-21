@@ -296,6 +296,7 @@ function onHeightTransitionEnd(event: TransitionEvent) {
 	code {
 		/** Override background color injected by hjs **/
 		background: transparent !important;
+		color: var(--text-color);
 	}
 }
 .isExpanded {
