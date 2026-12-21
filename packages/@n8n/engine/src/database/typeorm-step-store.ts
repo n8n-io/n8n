@@ -678,8 +678,14 @@ export class TypeOrmStepStore implements StepStore {
 		return await this.transition(id, 'running', 'cancelled', {}, { attempt });
 	}
 
-	async failStep(id: string, attempt: number, error: StepError): Promise<boolean> {
-		return await this.failStepFrom('running', id, error, { attempt });
+	async failStep(
+		id: string,
+		attempt: number,
+		error: StepError,
+		continueOutputs?: StepSlots,
+	): Promise<boolean> {
+		// Written also when absent, so no outputs of an earlier run stay on the row.
+		return await this.failStepFrom('running', id, error, { attempt }, continueOutputs ?? null);
 	}
 
 	async failWaitingStep(id: string, error: StepError): Promise<boolean> {
@@ -741,17 +747,53 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	/** `observed` adds a test on the values that the caller read or holds. */
+	async continueStep(id: string, attempt: number): Promise<boolean> {
+		// The execution-row lock orders this write with the write that ends the
+		// execution, as in `scheduleRetry`. A failed step of an ended execution stays failed.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'completed',
+					// A step without continue outputs has no live output, so its branch ends.
+					outputs: () => "COALESCE(outputs, '[]'::jsonb)",
+					// The node did not throw, so the step completes as a success, as v1 shows it.
+					error: () => "CASE WHEN error->>'returnedOutputs' IS NULL THEN error END",
+					staleAfter: this.staleAfterFor('completed'),
+				})
+				.where({ id, status: 'failed', attempt })
+				.execute();
+			return result.affected === 1;
+		});
+	}
+
+	/** `observed` adds a test on the values that the caller read or holds. */
 	private async failStepFrom(
 		from: StepStatus,
 		id: string,
 		error: StepError,
 		observed: { staleAfter?: Date; attempt?: number } = {},
+		continueOutputs?: StepSlots | null,
 	): Promise<boolean> {
 		// A failed step does not end its execution by itself. The orchestrator
 		// decides that when it handles the step's settled event.
 		const result = await this.repo.update(
 			{ id, status: from, ...observed },
-			{ error, status: 'failed', staleAfter: this.staleAfterFor('failed') },
+			{
+				error,
+				status: 'failed',
+				staleAfter: this.staleAfterFor('failed'),
+				...(continueOutputs === undefined ? {} : { outputs: continueOutputs }),
+			},
 		);
 		return result.affected === 1;
 	}

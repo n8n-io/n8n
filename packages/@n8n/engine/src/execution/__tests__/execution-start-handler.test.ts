@@ -86,6 +86,7 @@ function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		scheduleRetry: vi.fn(),
+		continueStep: vi.fn(),
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
 		loadRound: vi.fn(),

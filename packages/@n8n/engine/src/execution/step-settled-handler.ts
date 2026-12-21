@@ -32,7 +32,7 @@ import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
 import type { RetryDecision } from './retry-decision';
-import { retryByNodePolicy } from './retry-policy';
+import { continuesPastFailure, retryByNodePolicy } from './retry-policy';
 import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
@@ -91,23 +91,32 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Applies the failure of a step, and returns whether the orchestration goes
-	 * on to plan the next steps. A failed graph step that runs again waits for
-	 * its next run. Otherwise the failure is announced: a failed spawned step
-	 * goes to its declaring step, and a failed graph step ends the whole
-	 * execution, not just its branch (v1 parity).
+	 * Applies the failure of a step, and returns the step that the orchestration
+	 * plans the next steps from, or `undefined` when it plans none.
+	 *
+	 * - A failed graph step that runs again waits for its next run.
+	 * - A failed graph step that the execution goes on past is completed, and
+	 *   its successors are planned.
+	 * - Otherwise the failure is announced: a failed spawned step goes to its
+	 *   declaring step, and a failed graph step ends the whole execution, not
+	 *   just its branch (v1 parity).
 	 */
 	private async handleFailedStep(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
-	): Promise<boolean> {
-		if (step.kind === 'graph' && (await this.runsAgain(execution, step, node))) return false;
+	): Promise<StepRecord | undefined> {
+		if (step.kind === 'graph') {
+			if (await this.runsAgain(execution, step, node)) return undefined;
+			const continued = await this.goesOnPast(execution, step, node);
+			if (continued === 'decided elsewhere') return undefined;
+			if (continued) return continued;
+		}
 		this.announceFailure(execution, step, node);
 		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
-		if (step.kind === 'spawned') return true;
+		if (step.kind === 'spawned') return step;
 		await this.failExecution(execution, step, node);
-		return false;
+		return undefined;
 	}
 
 	/**
@@ -148,9 +157,46 @@ export class StepSettledHandler {
 			);
 			return true;
 		}
-		// Another handler of this failure scheduled the retry first, which
-		// happens when reconciliation publishes the settled event again.
-		// Otherwise the execution ended in the meantime, and the step stays failed.
+		return await this.otherHandlerDecided(step);
+	}
+
+	/**
+	 * Completes a failed step that the execution goes on past, by
+	 * `continuesPastFailure`. Returns the completed step, `false` when the
+	 * execution does not go on past it, or `'decided elsewhere'` when another
+	 * handler of this failure completed the step first.
+	 */
+	private async goesOnPast(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<StepRecord | false | 'decided elsewhere'> {
+		if (!isLiveExecutionStatus(execution.status)) return false;
+		if (!continuesPastFailure(node.retryPolicy, step)) return false;
+
+		if (!(await this.stepStore.continueStep(step.id, step.attempt))) {
+			return (await this.otherHandlerDecided(step)) ? 'decided elsewhere' : false;
+		}
+		const continued: StepRecord = {
+			...step,
+			status: 'completed',
+			outputs: step.outputs ?? [],
+			error: step.error?.returnedOutputs ? null : step.error,
+		};
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:completed',
+			...stepEventFields(step, node),
+			outputs: continued.outputs ?? [],
+		});
+		return continued;
+	}
+
+	/**
+	 * Whether another handler of this failure already decided it, which happens
+	 * when reconciliation publishes the settled event again. Otherwise the
+	 * execution ended in the meantime, and the step stays failed.
+	 */
+	private async otherHandlerDecided(step: StepRecord): Promise<boolean> {
 		const current = await this.stepStore.loadStep(step.id);
 		return current.status !== 'failed' || current.attempt !== step.attempt;
 	}
@@ -158,9 +204,10 @@ export class StepSettledHandler {
 	/** Applies the consequences of the settled step to its execution. */
 	private async advanceExecution(
 		execution: ExecutionRecord,
-		step: StepRecord,
+		settled: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		let step = settled;
 		// The timeout sweep cancels the execution at its deadline, but a sweep can
 		// be late. So a step that settles after the deadline cancels the execution
 		// here, and no next step is planned. A failed step cancels it too: when the
@@ -175,8 +222,9 @@ export class StepSettledHandler {
 		}
 
 		if (step.status === 'failed') {
-			const shouldPlanNextSteps = await this.handleFailedStep(execution, step, node);
-			if (!shouldPlanNextSteps) return;
+			const next = await this.handleFailedStep(execution, step, node);
+			if (!next) return;
+			step = next;
 		}
 
 		// A `waiting` execution is live, and this settlement may be what lets it

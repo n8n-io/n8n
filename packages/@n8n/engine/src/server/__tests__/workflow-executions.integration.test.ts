@@ -1028,6 +1028,7 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 					nodeId: 'a',
 					iteration: 0,
 					status: 'completed',
+					hasError: false,
 					createdAt: expect.any(String),
 					updatedAt: expect.any(String),
 				},
@@ -1036,6 +1037,7 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 					nodeId: 'b',
 					iteration: 0,
 					status: 'running',
+					hasError: false,
 					createdAt: expect.any(String),
 					updatedAt: expect.any(String),
 				},
@@ -1058,6 +1060,8 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 
 		expect(response.status).toBe(200);
 		expect(JSON.stringify(response.body)).not.toContain('It broke');
+		// Only whether the step holds one.
+		expect((response.body as { steps: Array<{ hasError: boolean }> }).steps[0].hasError).toBe(true);
 	});
 
 	it('returns 404 not_found for an unknown execution id', async () => {
@@ -1109,11 +1113,12 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		expect(progressBody.steps).toEqual(
 			fullSteps
 				.filter(({ kind }) => kind === 'graph')
-				.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
+				.map(({ id, nodeId, iteration, status, error, createdAt, updatedAt }) => ({
 					id,
 					nodeId,
 					iteration,
 					status,
+					hasError: error !== null,
 					createdAt,
 					updatedAt,
 				})),

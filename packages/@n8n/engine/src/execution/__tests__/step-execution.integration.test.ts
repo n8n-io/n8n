@@ -15,6 +15,7 @@ import {
 } from '../../database';
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor, StepExecutionRequest, StepExecutionResult } from '../../dependencies';
+import { attachContinueOutputs } from '../step-error-details';
 import type { WorkflowGraph } from '../../graph';
 import type { RetryDecision } from '../retry-decision';
 import {
@@ -1863,6 +1864,84 @@ describe('step execution (integration)', () => {
 			expect(execution.status).toBe('failed');
 			expect(step).toMatchObject({ status: 'failed', attempt: 2 });
 			expect(step?.error).toMatchObject({ message: 'run 2 failed' });
+		});
+
+		it('goes on past a step whose last run failed when its policy says so', async () => {
+			const continueGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retryPolicy: {
+									retryOn: 'any-error',
+									stopAfter: { attempts: 2 },
+									initialDelayMs: 50,
+									onExhausted: 'continue',
+								},
+							}
+						: node,
+				),
+			};
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw attachContinueOutputs(new Error('still down'), [[{ json: { passed: 'through' } }]]);
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				graph: continueGraph,
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(events.map(({ type }) => type)).toEqual([
+				'execution:started',
+				'step:started',
+				'execution:waiting',
+				'step:started',
+				'step:completed',
+				'execution:completed',
+			]);
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2 });
+			expect(step?.outputs).toEqual([[{ json: { passed: 'through' } }]]);
+			expect(step?.error).toMatchObject({ message: 'still down' });
+		});
+
+		it('completes a step as a success when its executor returned the outputs as a failure', async () => {
+			const continueGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retryPolicy: {
+									retryOn: 'any-error',
+									stopAfter: { attempts: 2 },
+									initialDelayMs: 50,
+									onExhausted: 'continue',
+								},
+							}
+						: node,
+				),
+			};
+			const errorItem = [[{ json: { error: 'quota exceeded' } }]];
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw attachContinueOutputs(new Error('returned an error item'), errorItem, {
+						returned: true,
+					});
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], { graph: continueGraph });
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2, error: null });
+			expect(step?.outputs).toEqual(errorItem);
 		});
 	});
 });

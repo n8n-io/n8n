@@ -131,6 +131,11 @@ export interface StepProgressDetail {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/**
+	 * Whether the step holds an error: a failed step, or one the execution went
+	 * on past. Absent from a data plane that predates it.
+	 */
+	hasError?: boolean;
 	createdAt: string;
 	updatedAt: string;
 }

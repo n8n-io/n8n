@@ -43,7 +43,7 @@ import {
 import { classifyEdge, sourceRow } from './iteration-mapping';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { InvalidParentLinkError, type StartExecutionService } from './start-execution.service';
-import { stepErrorDetails } from './step-error-details';
+import { continueOutputsOf, stepErrorDetails } from './step-error-details';
 import { StepInvariantError } from './step-invariant.error';
 import {
 	announceStepFailed,
@@ -93,7 +93,7 @@ type StepRun =
 	| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 	| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
 	| { kind: 'actions'; actions: ActionsDeclaration }
-	| { kind: 'error'; error: StepError };
+	| { kind: 'error'; error: StepError; continueOutputs?: StepSlots };
 
 /**
  * Handles the `step:ready` step event: claims the step (`queued -> running`),
@@ -217,7 +217,10 @@ export class StepReadyHandler {
 		} catch (error) {
 			const stepError = toStepError(error);
 			if (error instanceof InvalidWaitDeclarationError) stepError.origin = 'engine';
-			return { kind: 'error', error: stepError };
+			const continued = continueOutputsOf(error);
+			if (continued === undefined) return { kind: 'error', error: stepError };
+			if (continued.returned) stepError.returnedOutputs = true;
+			return { kind: 'error', error: stepError, continueOutputs: continued.outputs };
 		}
 	}
 
@@ -289,7 +292,12 @@ export class StepReadyHandler {
 		} else if (run.kind === 'wait') {
 			recorded = await this.stepStore.suspendStep(event.stepId, step.attempt, run.wait);
 		} else {
-			recorded = await this.stepStore.failStep(event.stepId, step.attempt, run.error);
+			recorded = await this.stepStore.failStep(
+				event.stepId,
+				step.attempt,
+				run.error,
+				...(run.continueOutputs === undefined ? [] : [run.continueOutputs]),
+			);
 		}
 
 		// Recording is a CAS on `running` and on the attempt, so losing it means

@@ -12,6 +12,7 @@ const retryPolicySchema = z.object({
 	retryOn: z.literal('any-error'),
 	stopAfter: z.object({ attempts: z.number() }),
 	initialDelayMs: z.number().optional(),
+	onExhausted: z.enum(['fail', 'continue']).optional(),
 });
 
 // Non-empty: lifecycle events reship both as identifiers.

@@ -38,6 +38,7 @@ function makeStepStore(resumeDueSteps = vi.fn().mockResolvedValue([])): StepStor
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		scheduleRetry: vi.fn(),
+		continueStep: vi.fn(),
 		recordRound: vi.fn(),
 		hasRounds: vi.fn(),
 		loadRound: vi.fn(),

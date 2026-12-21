@@ -422,6 +422,12 @@ export interface StepError {
 	 * start. Such a step never runs again.
 	 */
 	origin?: 'engine';
+	/**
+	 * True when the node did not throw, and the executor reported its outputs
+	 * as a failure so that the engine can run the node again. If the engine
+	 * continues past the failure, the step completes without this error.
+	 */
+	returnedOutputs?: true;
 }
 
 export interface StepKey {

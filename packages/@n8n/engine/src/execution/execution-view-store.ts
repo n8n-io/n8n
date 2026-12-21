@@ -167,6 +167,8 @@ export interface StepProgressView {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/** Whether the step holds an error: a failed step, or one the execution went on past. */
+	hasError: boolean;
 	createdAt: string;
 	updatedAt: string;
 }

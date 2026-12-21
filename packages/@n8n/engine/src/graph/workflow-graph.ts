@@ -50,6 +50,13 @@ export interface RetryPolicy {
 	};
 	/** How long the step waits before each next run. Absent means no wait. */
 	initialDelayMs?: number;
+	/**
+	 * What happens when the last run fails. `fail` ends the execution.
+	 * `continue` completes the step with the outputs that its executor gave
+	 * for the error, keeps the error on the step, and the execution goes on.
+	 * Absent means `fail`.
+	 */
+	onExhausted?: 'fail' | 'continue';
 }
 
 export interface GraphNode {
