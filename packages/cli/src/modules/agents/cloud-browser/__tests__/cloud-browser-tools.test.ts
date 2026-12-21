@@ -164,6 +164,7 @@ describe('createCloudBrowserTools', () => {
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
 		sessions.isUserInControl.mockReturnValue(false);
+		sessions.savedLoginDomain.mockReturnValue(undefined);
 		sessions.isHostnameAllowed.mockImplementation((_, hostname) =>
 			hostnamesAllowedInSession.has(hostname),
 		);
@@ -1757,6 +1758,39 @@ describe('createCloudBrowserTools', () => {
 
 			expect(suspend).not.toHaveBeenCalled();
 			expect(execute).toHaveBeenCalled();
+		});
+
+		it('asks before a session that uses a saved login goes to a different site, also when the admin allows every site', async () => {
+			policy = 'always_allow';
+			currentHostname = 'github.com';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+			const execute = openSessionWith('browser_navigate', { content: [] });
+
+			expect(await callTool('browser_navigate', { url: 'https://gitlab.com' })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_navigate', 'gitlab.com'));
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('runs a call on any hostname of the saved login site without asking when the admin allows every site', async () => {
+			policy = 'always_allow';
+			currentHostname = 'gist.github.com';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool('browser_click', { element: { ref: 'e1' } });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).toHaveBeenCalled();
+		});
+
+		it('opens a new session on a different site without asking when the admin allows every site, also from a session that uses a saved login', async () => {
+			policy = 'always_allow';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+
+			await callTool('browser_start_session', { url: 'https://gitlab.com' });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalled();
 		});
 
 		it('opens the session after the user allows the hostname once, and allows it until the session ends', async () => {

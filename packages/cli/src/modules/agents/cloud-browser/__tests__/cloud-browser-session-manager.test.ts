@@ -749,6 +749,22 @@ describe('CloudBrowserSessionManager', () => {
 			});
 		});
 
+		it('tells the site of the saved login that the session uses', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+
+			await manager.start(scope, withSavedLogin, loginHooks(allowAll));
+
+			expect(manager.savedLoginDomain(scope.threadId)).toBe('github.com');
+		});
+
+		it('tells no saved login for a session that signs in with a new login profile', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+
+			await manager.start(scope, { loginDomain: 'github.com' }, loginHooks(allowAll));
+
+			expect(manager.savedLoginDomain(scope.threadId)).toBeUndefined();
+		});
+
 		it('opens with a new login profile when the session that ends deletes the saved login', async () => {
 			const first = fakeToolkit();
 			createBrowserTools.mockReturnValueOnce(first.toolkit).mockReturnValue(fakeToolkit().toolkit);
