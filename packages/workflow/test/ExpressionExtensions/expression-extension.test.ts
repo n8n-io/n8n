@@ -201,12 +201,22 @@ describe('Expression Parser', () => {
 			).toBe('Alice');
 			expect(
 				evaluate('={{ ((idx) => $json.items?.[idx]?.sum())(1) }}', [
-					{ items: [[1, 2], [3, 4]] },
+					{
+						items: [
+							[1, 2],
+							[3, 4],
+						],
+					},
 				]),
 			).toBe(7);
 			expect(
 				evaluate('={{ ((idx) => $json.items[idx]?.sum())(1) }}', [
-					{ items: [[1, 2], [3, 4]] },
+					{
+						items: [
+							[1, 2],
+							[3, 4],
+						],
+					},
 				]),
 			).toBe(7);
 			expect(
