@@ -9028,6 +9028,7 @@
 	"settings.security": "Policies",
 	"settings.security.description": "Manage security policies for this instance.",
 	"settings.security.managedByEnv": "These security settings are configured via environment variables and cannot be changed here.",
+	"settings.security.load.error": "Failed to load security policies",
 	"settings.security.workflowReviews.title": "Reviews",
 	"settings.security.workflowReviews.enable.title": "Enable publish reviews",
 	"settings.security.workflowReviews.enable.description": "Allow users to request approval before publishing. An open review blocks publishing.",
