@@ -119,7 +119,9 @@ const { state, isReady, error } = useAsyncState(async () => {
 		initialRedactionFloor: (settings.redactionEnforcement?.floor ?? 'off') as RedactionFloor,
 		workflowReviews: settings.workflowReviews,
 	};
-}, undefined);
+}, undefined, {
+	onError: (e) => showError(e, i18n.baseText('settings.security.load.error')),
+});
 
 const isManagedByEnv = computed(() => state.value?.managedByEnv ?? false);
 

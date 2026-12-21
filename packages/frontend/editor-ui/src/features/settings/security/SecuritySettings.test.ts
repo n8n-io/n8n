@@ -704,6 +704,32 @@ describe('SecuritySettings', () => {
 		});
 	});
 
+	describe('when loading security settings fails on a licensed instance', () => {
+		const originalReportError = globalThis.reportError;
+		const reportErrorSpy = vi.fn();
+
+		beforeEach(() => {
+			globalThis.reportError = reportErrorSpy;
+		});
+
+		afterEach(() => {
+			globalThis.reportError = originalReportError;
+		});
+
+		it('should show an error toast and not report an uncaught error', async () => {
+			const loadError = new Error('Internal Server Error');
+			getSecuritySettings.mockRejectedValue(loadError);
+
+			renderView();
+
+			await waitFor(() => {
+				expect(showError).toHaveBeenCalledWith(loadError, 'Failed to load security policies');
+			});
+
+			expect(reportErrorSpy).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('Data redaction section', () => {
 		it('should render toggle and docs link', async () => {
 			const { getByTestId } = renderView();
