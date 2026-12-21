@@ -28,7 +28,12 @@ export type IValidator<T = unknown> = {
 	) =>
 		| false
 		| { message: string; options?: N8nLocaleTranslateFnOptions }
-		| { messageKey: string; options?: N8nLocaleTranslateFnOptions }
+		| {
+				messageKey: string;
+				options?: N8nLocaleTranslateFnOptions;
+				/** Selects the plural form of the message. */
+				count?: number;
+		  }
 		| null;
 };
 

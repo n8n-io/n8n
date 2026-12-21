@@ -53,17 +53,16 @@ export default {
 	'formInput.validator.fieldRequired': 'This field is required',
 	'formInput.validator.minCharactersRequired': 'Must be at least {minimum} characters',
 	'formInput.validator.maxCharactersRequired': 'Must be at most {maximum} characters',
-	'formInput.validator.oneNumbersRequired': (config: { minimum: number }) => {
-		return `Must have at least ${config.minimum} number${config.minimum > 1 ? 's' : ''}`;
-	},
+	'formInput.validator.numbersRequired':
+		'Must have at least {minimum} number | Must have at least {minimum} numbers',
 	'formInput.validator.validEmailRequired': 'Must be a valid email',
-	'formInput.validator.uppercaseCharsRequired': (config: { minimum: number }) =>
-		`Must have at least ${config.minimum} uppercase character${config.minimum > 1 ? 's' : ''}`,
+	'formInput.validator.uppercaseCharsRequired':
+		'Must have at least {minimum} uppercase character | Must have at least {minimum} uppercase characters',
 	'formInput.validator.defaultPasswordRequirements':
 		'{minimum}+ characters, at least 1 number and 1 capital letter',
 	'sticky.markdownHint':
 		'You can style with <a href="https://docs.n8n.io/workflows/components/sticky-notes/" target="_blank">Markdown</a>',
-	'tags.showMore': (count: number) => `+${count} more`,
+	'tags.showMore': '+{count} more',
 	'tabs.scrollLeft': 'Show previous tabs',
 	'tabs.scrollRight': 'Show next tabs',
 	'pagination.previousPage': 'Previous page',
@@ -144,8 +143,7 @@ export default {
 	'assistantChat.sessionEndMessage.2': 'button in n8n',
 	'assistantChat.you': 'You',
 	'assistantChat.quickRepliesTitle': 'Quick reply 👇',
-	'assistantChat.placeholder.1': () =>
-		'I can answer most questions about building workflows in n8n.',
+	'assistantChat.placeholder.1': 'I can answer most questions about building workflows in n8n.',
 	'assistantChat.placeholder.2': 'For specific tasks, you’ll see the',
 	'assistantChat.placeholder.3': 'button in the UI.',
 	'assistantChat.placeholder.4': 'How can I help?',

@@ -5,12 +5,13 @@ import 'regenerator-runtime/runtime';
 import { ElLoading, ElMessageBox } from 'element-plus';
 import { N8nPlugin } from '@n8n/design-system';
 import { useMessage } from '@/app/composables/useMessage';
+import { translateDesignSystemText } from '@/app/init/designSystemI18n';
 
 export const GlobalComponentsPlugin: Plugin = {
 	install(app) {
 		const messageService = useMessage();
 
-		app.use(N8nPlugin, {});
+		app.use(N8nPlugin, { i18n: translateDesignSystemText });
 
 		app.use(ElLoading);
 

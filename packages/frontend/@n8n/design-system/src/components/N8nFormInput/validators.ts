@@ -56,6 +56,7 @@ export const containsNumberValidator: IValidator<{ minimum: number }> = {
 			return {
 				messageKey: 'formInput.validator.numbersRequired',
 				options: config,
+				count: config.minimum,
 			};
 		}
 
@@ -86,6 +87,7 @@ export const containsUpperCaseValidator: IValidator<{ minimum: number }> = {
 			return {
 				messageKey: 'formInput.validator.uppercaseCharsRequired',
 				options: config,
+				count: config.minimum,
 			};
 		}
 
