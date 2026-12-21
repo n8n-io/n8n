@@ -53,6 +53,7 @@ import {
 } from '@/modules/agents/agent-response.mapper';
 import type { DeletedAgentSnapshot } from '@/modules/agents/agents.service';
 import { AgentsService } from '@/modules/agents/agents.service';
+import { assertAgentNotArchived } from '@/modules/agents/utils/agent-draft.utils';
 import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
@@ -377,6 +378,7 @@ export class AgentsPublicController {
 				);
 			}
 			if (body.customFields) {
+				assertAgentNotArchived(agent);
 				await this.customFieldValues.write('agent', agentId, body.customFields, {});
 			}
 			return await this.withCustomFields(
