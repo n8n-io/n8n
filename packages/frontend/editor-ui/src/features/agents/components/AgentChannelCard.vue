@@ -109,7 +109,7 @@ const statusTooltip = computed(() => {
 						:class="$style.requirement"
 						data-testid="agent-channel-requirement"
 					>
-						<N8nText size="small" color="text-light">{{ requirement }}</N8nText>
+						<N8nText step="2xs" color="text-light">{{ requirement }}</N8nText>
 					</div>
 				</div>
 
