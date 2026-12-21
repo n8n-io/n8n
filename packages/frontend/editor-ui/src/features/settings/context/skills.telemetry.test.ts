@@ -1,6 +1,9 @@
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	RECOMMENDED_SKILLS_EXPERIMENT,
+	SKILLS_DISCOVER_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { validate } from 'uuid';
@@ -12,7 +15,11 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 beforeEach(() => {
 	track.mockReset();
 	createTestingPinia();
-	mockedStore(usePostHog).getVariant.mockReturnValue(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+	mockedStore(usePostHog).getVariant.mockImplementation((flag) => {
+		if (flag === RECOMMENDED_SKILLS_EXPERIMENT.name) return RECOMMENDED_SKILLS_EXPERIMENT.discovery;
+		if (flag === SKILLS_DISCOVER_EXPERIMENT.name) return 'variant';
+		return undefined;
+	});
 });
 
 it('keeps the navigation origin and visit ID through each add flow', () => {
@@ -30,10 +37,16 @@ it('keeps the navigation origin and visit ID through each add flow', () => {
 	});
 	expect(track).toHaveBeenCalledExactlyOnceWith(TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL, {
 		...attribution,
+		variant: 'variant',
+		'$feature/173_skills_discover': 'variant',
+	});
+	const manual = visit.startAdding('skills_create_menu');
+	expect(manual?.flow_id).toBe(attribution!.flow_id);
+	expect(track).toHaveBeenLastCalledWith(TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL, {
+		...manual,
 		variant: 'recommended_skills_and_discovery',
 		'$feature/143_recommended_skills': 'recommended_skills_and_discovery',
 	});
-	expect(visit.startAdding('skills_create_menu')?.flow_id).toBe(attribution!.flow_id);
 	expect(useSkillTelemetry(query.skillsFrom).context.flow_id).not.toBe(attribution!.flow_id);
 });
 

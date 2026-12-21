@@ -7,7 +7,10 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	SKILLS_DISCOVER_EXPERIMENT,
+	WORKFLOWS_IN_SKILLS_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -164,7 +167,6 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 
 const recommendedSkills = vi.hoisted(() => ({
 	show: { value: false },
-	discovery: { value: false },
 	trackExposure: vi.fn(),
 	trackCardsShown: vi.fn(),
 	trackSkillAdded: vi.fn(),
@@ -172,7 +174,6 @@ const recommendedSkills = vi.hoisted(() => ({
 vi.mock('@/experiments/recommendedSkills/useRecommendedSkillsExperiment', () => ({
 	useRecommendedSkillsExperiment: () => ({
 		showRecommendedSkills: recommendedSkills.show,
-		showDiscovery: recommendedSkills.discovery,
 		trackExposure: recommendedSkills.trackExposure,
 		trackCardsShown: recommendedSkills.trackCardsShown,
 		trackSkillAdded: recommendedSkills.trackSkillAdded,
@@ -355,7 +356,6 @@ async function findVersionCompare(version: number) {
 // Every suite renders an open modal with fresh stores.
 beforeEach(() => {
 	recommendedSkills.show.value = false;
-	recommendedSkills.discovery.value = false;
 	vi.clearAllMocks();
 	createTestingPinia({ stubActions: false });
 	const uiStore = mockedStore(useUIStore);
@@ -1527,12 +1527,15 @@ describe('AgentSkillModal', () => {
 			open.mockRestore();
 		});
 
-		function enableCatalog() {
+		function enableCatalog(discovery = true) {
+			listAttachableSkills.mockResolvedValue([]);
 			mockedStore(useProjectsStore).myProjects = [
 				{ id: 'team-1', type: 'team', scopes: ['projectSkill:read', 'projectSkill:create'] },
 			] as ProjectListItem[];
 			recommendedSkills.show.value = true;
-			recommendedSkills.discovery.value = true;
+			mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
+				discovery && flag === SKILLS_DISCOVER_EXPERIMENT.name ? 'variant' : undefined,
+			);
 			mockedStore(useSettingsStore).moduleSettings.skills = {
 				skillSyncEnabled: true,
 				skillSyncManagedByEnv: false,
@@ -1564,13 +1567,20 @@ describe('AgentSkillModal', () => {
 			recommendedSkills.show.value = false;
 		});
 
+		it('links to Discover without showing recommended skills', () => {
+			enableCatalog();
+			recommendedSkills.show.value = false;
+			const view = renderModal({ skillRefsEnabled: true, onAttach: vi.fn() });
+			expect(view.getByTestId('agent-skill-picker-discover')).toBeVisible();
+			expect(view.queryByText(RECOMMENDED_SKILLS[0].name)).not.toBeInTheDocument();
+		});
+
 		it.each([
 			{ sync: false, discovery: true, writable: true },
 			{ sync: true, discovery: false, writable: true },
 			{ sync: true, discovery: true, writable: false },
 		])('hides discovery when access is missing (%o)', ({ sync, discovery, writable }) => {
-			enableCatalog();
-			recommendedSkills.discovery.value = discovery;
+			enableCatalog(discovery);
 			if (!writable) mockedStore(useProjectsStore).myProjects[0].scopes = ['projectSkill:read'];
 			mockedStore(useSettingsStore).moduleSettings.skills = {
 				skillSyncEnabled: sync,

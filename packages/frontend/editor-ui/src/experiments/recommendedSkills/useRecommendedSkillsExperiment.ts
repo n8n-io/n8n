@@ -62,7 +62,6 @@ export function useRecommendedSkillsExperiment() {
 	);
 	const treatment = computed(() => getRecommendedSkillsTreatment(currentVariant.value));
 	const showRecommendedSkills = computed(() => treatment.value !== undefined);
-	const showDiscovery = computed(() => treatment.value === RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 	const hasVariant = computed(
 		() =>
 			showRecommendedSkills.value || currentVariant.value === RECOMMENDED_SKILLS_EXPERIMENT.control,
@@ -119,7 +118,6 @@ export function useRecommendedSkillsExperiment() {
 
 	return {
 		showRecommendedSkills,
-		showDiscovery,
 		hasVariant,
 		addedSkillIds,
 		trackExposure,

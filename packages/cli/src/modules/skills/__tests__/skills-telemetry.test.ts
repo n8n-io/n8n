@@ -9,7 +9,7 @@ import type { Skill } from '../database/entities/skill.entity';
 import type { SkillFile } from '../database/entities/skill-file.entity';
 import type { SkillVersion } from '../database/entities/skill-version.entity';
 import type { SkillRepository } from '../database/repositories/skill.repository';
-import { RecommendedSkillsFlagGate } from '../services/recommended-skills-flag-gate';
+import { SkillsExperimentGate } from '../services/skills-experiment-gate';
 import { flaggedCodes, SkillsTelemetry } from '../services/skills-telemetry.service';
 import type { WorkflowsInSkillsFlagGate } from '../services/workflows-in-skills-flag-gate';
 import type { ResolvedSkillRow } from '../utils/skill-content';
@@ -47,7 +47,7 @@ describe('SkillsTelemetry', () => {
 		repository,
 		mockLogger(),
 		workflowsInSkillsFlagGate,
-		new RecommendedSkillsFlagGate(postHog),
+		new SkillsExperimentGate(postHog),
 	);
 	const skills = [skill('skill_instance'), skill('skill_project', { projectId: 'project-1' })];
 

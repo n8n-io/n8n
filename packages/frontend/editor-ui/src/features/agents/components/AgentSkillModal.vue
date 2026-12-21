@@ -43,13 +43,10 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import {
-	getSkillCatalogTargets,
-	preferenceUserName,
-} from '@/features/settings/context/context.utils';
+import { preferenceUserName } from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
 import SkillMoveDialog from '@/features/settings/context/components/SkillMoveDialog.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
+import { useSkillsDiscoverExperiment } from '@/experiments/skillsDiscover/useSkillsDiscoverExperiment';
 import { parseScope } from '@/features/settings/context/skills.utils';
 import {
 	skillNavigationQuery,
@@ -445,14 +442,10 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 
 const {
 	showRecommendedSkills,
-	showDiscovery,
 	trackCardsShown: trackRecommendedSkillsShown,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
-const skillSyncEnabled = useSkillSyncEnabled();
-const catalogEnabled = computed(
-	() => skillSyncEnabled.value && showDiscovery.value && getSkillCatalogTargets().length > 0,
-);
+const { skillSyncEnabled, catalogEnabled } = useSkillsDiscoverExperiment();
 const recommendedSkillId = ref<RecommendedSkillId>();
 const { loadRecommendedSkill } = useRecommendedSkillLoader();
 const pickerCategories = computed<ToolCategoryKey[]>(() =>

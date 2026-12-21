@@ -3,6 +3,7 @@ import {
 	SKILL_CATALOG,
 	RECOMMENDED_SKILLS_FLAG,
 	RECOMMENDED_SKILLS_VARIANTS,
+	SKILLS_DISCOVER_FLAG,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceListItem,
@@ -107,7 +108,7 @@ describe('SkillSourceController', () => {
 		// Deleting a skill deletes its link. A source stays until it is deleted.
 		await Container.get(DataSource).manager.delete(SkillSourceConnection, {});
 		postHog.getFeatureFlags.mockResolvedValue({
-			[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
+			[SKILLS_DISCOVER_FLAG]: 'variant',
 		});
 		// The budget counts in memory for the whole file, so only its own tests let it count.
 		toolBudget = vi.spyOn(Container.get(SkillSourceToolBudget), 'take').mockReturnValue();
@@ -195,10 +196,14 @@ describe('SkillSourceController', () => {
 		it.each([
 			{
 				skillSyncOn: false,
-				flags: { [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
+				flags: { [SKILLS_DISCOVER_FLAG]: 'variant' },
 			},
 			{ skillSyncOn: true, flags: {} },
-			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'control' } },
+			{ skillSyncOn: true, flags: { [SKILLS_DISCOVER_FLAG]: 'control' } },
+			{
+				skillSyncOn: true,
+				flags: { [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
+			},
 			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'variant' } },
 		])(
 			'requires Skill Sync and the discovery flag before serving a file ($skillSyncOn)',
@@ -1501,8 +1506,8 @@ describe('SkillSourceController', () => {
 		};
 		const attributed = {
 			...attribution,
-			variant: RECOMMENDED_SKILLS_VARIANTS.discovery,
-			'$feature/143_recommended_skills': RECOMMENDED_SKILLS_VARIANTS.discovery,
+			variant: 'variant',
+			'$feature/173_skills_discover': 'variant',
 		};
 		let connectedSource: MockInstance<SkillsTelemetry['connectedSource']>;
 		let created: MockInstance<SkillsTelemetry['created']>;
@@ -1559,9 +1564,9 @@ describe('SkillSourceController', () => {
 			);
 		});
 
-		it('imports normally without experiment attribution in control', async () => {
+		it('imports normally without Discover attribution for the legacy combined variant', async () => {
 			postHog.getFeatureFlags.mockResolvedValue({
-				[RECOMMENDED_SKILLS_FLAG]: 'control',
+				[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
 			});
 			const { data } = await connectPdf(owner, { scope: 'instance', telemetry: attribution });
 			expect(data.imported).toHaveLength(1);

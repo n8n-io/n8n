@@ -7,15 +7,32 @@ reviewed commit on GitHub's raw file host. These reads do not use the GitHub RES
 Adding a skill reads the current source and runs the content checks in the
 existing GitHub import flow. Catalog changes ship with n8n releases.
 
-The `143_recommended_skills` flag has three treatments:
+## Rollout
 
-- `control` shows the default Skills page.
-- `variant` adds the three recommended skills.
-- `recommended_skills_and_discovery` adds Discover alongside those recommendations.
+Two independent PostHog flags control Skills:
 
-Discover and its installed-skill metadata also require Skill Sync. Both treatments
-with recommendations report their assigned variant on skill views and adds.
-Users see Discover when they can read and create skills in the same project or globally.
+- `143_recommended_skills` shows the three recommendations for `variant` and the
+  legacy `recommended_skills_and_discovery` treatment. Neither grants catalog access.
+- `173_skills_discover` enables Discover only for `variant`. The tab, detail links,
+  picker link, catalog files, and installed-skill metadata also require Skill Sync.
+  Users must be able to read and create skills in the same project or globally.
+
+Missing flags and `control` leave the corresponding feature off. Discover views
+and adds report `173_skills_discover`. Recommendation events keep the assigned
+`143_recommended_skills` treatment.
+
+1. Register `173_skills_discover` in Staging and Production as a user flag with
+   `control` and `variant`. Start disabled with a **0%** rollout.
+2. Before deployment, save the current `recommended_skills_and_discovery`
+   audience as a fixed cohort. Assign that cohort to `variant` on the new flag.
+   Keep the rollout at 0% for everyone else. A new flag with the same percentage
+   does not select the same users.
+3. Verify that the cohort can still open Discover and add skills. Check that
+   the two flags receive the correct events. After the editor and backend use
+   the new flag, move the cohort to `variant` on `143_recommended_skills`.
+   Only then retire the combined treatment. Expand Discover independently.
+
+## Installed skills
 
 The “Added to” label shows each visible scope where the skill was saved. Users can
 add the skill to another writable scope. A Global install covers every project.

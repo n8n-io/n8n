@@ -6,11 +6,7 @@ import { within, waitFor } from '@testing-library/vue';
 import { reactive } from 'vue';
 import { mock } from 'vitest-mock-extended';
 import { createTestingPinia } from '@pinia/testing';
-import {
-	RECOMMENDED_SKILLS_VARIANTS,
-	SKILL_CATALOG,
-	type SkillSourceListItem,
-} from '@n8n/api-types';
+import { SKILLS_DISCOVER_FLAG, SKILL_CATALOG, type SkillSourceListItem } from '@n8n/api-types';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 const track = vi.fn();
@@ -36,7 +32,9 @@ vi.mock('./SkillCatalogDetail.vue', () => ({
 beforeEach(() => {
 	track.mockReset();
 	createTestingPinia();
-	mockedStore(usePostHog).getVariant.mockReturnValue(RECOMMENDED_SKILLS_VARIANTS.discovery);
+	mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
+		flag === SKILLS_DISCOVER_FLAG ? 'variant' : undefined,
+	);
 	for (const key of Object.keys(query)) delete query[key];
 });
 
@@ -76,7 +74,7 @@ describe('SkillCatalog', () => {
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG,
-			expect.any(Object),
+			expect.objectContaining({ '$feature/173_skills_discover': 'variant' }),
 		);
 	});
 
@@ -119,6 +117,7 @@ describe('SkillCatalog', () => {
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL,
 			expect.objectContaining({
 				navigation_source: 'direct_or_unknown',
+				'$feature/173_skills_discover': 'variant',
 				opened_from: 'direct',
 				catalog_skill_id: SKILL_CATALOG[0].id,
 			}),

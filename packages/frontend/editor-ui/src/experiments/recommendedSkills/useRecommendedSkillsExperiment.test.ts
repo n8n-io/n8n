@@ -2,7 +2,11 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
-import { EXPERIMENTS_TO_TRACK, RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	EXPERIMENTS_TO_TRACK,
+	RECOMMENDED_SKILLS_EXPERIMENT,
+	SKILLS_DISCOVER_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS } from '@/app/constants/localStorage';
 
 import { useRecommendedSkillsExperiment } from './useRecommendedSkillsExperiment';
@@ -36,18 +40,17 @@ describe('useRecommendedSkillsExperiment', () => {
 	});
 
 	it.each([
-		['variant', true, false],
-		['recommended_skills_and_discovery', true, true],
-		['control', false, false],
-		[undefined, false, false],
-		[true, false, false],
-		['unknown', false, false],
-	])('shows the assigned features for %s', (assigned, recommendations, discovery) => {
+		['variant', true],
+		['recommended_skills_and_discovery', true],
+		['control', false],
+		[undefined, false],
+		[true, false],
+		['unknown', false],
+	])('sets recommendation visibility for %s', (assigned, recommendations) => {
 		getVariant.mockReturnValue(assigned);
 
 		const experiment = useRecommendedSkillsExperiment();
 		expect(experiment.showRecommendedSkills.value).toBe(recommendations);
-		expect(experiment.showDiscovery.value).toBe(discovery);
 	});
 
 	it('tracks the exposure of the experiment', () => {
@@ -168,7 +171,8 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(useRecommendedSkillsExperiment().addedSkillIds.value).toEqual([]);
 	});
 
-	it('registers the experiment for centralized enrollment tracking', () => {
+	it('registers both skills experiments for centralized enrollment tracking', () => {
 		expect(EXPERIMENTS_TO_TRACK).toContain(RECOMMENDED_SKILLS_EXPERIMENT.name);
+		expect(EXPERIMENTS_TO_TRACK).toContain(SKILLS_DISCOVER_EXPERIMENT.name);
 	});
 });
