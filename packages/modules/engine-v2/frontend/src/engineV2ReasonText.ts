@@ -31,6 +31,18 @@ function unsupportedNodeSetting(setting: BaseTextKey): ReasonKeys {
 	};
 }
 
+/**
+ * A setting on a sub-node that engine v2 can't run yet. The node settings hide
+ * these settings on tools and chat models, so the user can't turn them off there.
+ */
+function unsupportedSubNodeSetting(setting: BaseTextKey): ReasonKeys {
+	return {
+		reason: 'engineV2Compatibility.reason.nodeSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+		setting,
+	};
+}
+
 /** Translate every known code. The checker only supplies counts and other node names in English prose. */
 const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 	REDACTION_POLICY: {
@@ -49,6 +61,36 @@ const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
 	AI_NODE: {
 		reason: 'engineV2Compatibility.reason.aiNode',
 		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_AGENT_VERSION: {
+		reason: 'engineV2Compatibility.reason.aiAgentVersion',
+		fix: 'engineV2Compatibility.fix.aiAgentVersion',
+	},
+	AI_MEMORY_NODE: {
+		reason: 'engineV2Compatibility.reason.aiMemoryNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_OUTPUT_PARSER: {
+		reason: 'engineV2Compatibility.reason.aiOutputParser',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_NOT_SUPPORTED: {
+		reason: 'engineV2Compatibility.reason.aiToolNotSupported',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_WORKFLOW_TOOL: {
+		reason: 'engineV2Compatibility.reason.aiWorkflowTool',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_ERROR_SETTING: {
+		reason: 'engineV2Compatibility.reason.aiToolErrorSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+	},
+	SUB_NODE_EXECUTE_ONCE: unsupportedSubNodeSetting('nodeSettings.executeOnce.displayName'),
+	SUB_NODE_RETRY_ON_FAIL: unsupportedSubNodeSetting('nodeSettings.retryOnFail.displayName'),
+	SUB_NODE_INVALID: {
+		reason: 'engineV2Compatibility.reason.subNodeInvalid',
+		fix: 'engineV2Compatibility.fix.subNodeInvalid',
 	},
 	COMMUNITY_NODE: {
 		reason: 'engineV2Compatibility.reason.communityNode',

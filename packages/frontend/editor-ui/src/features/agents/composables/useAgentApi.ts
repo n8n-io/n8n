@@ -1123,7 +1123,7 @@ export const takeSystemAgentBackgroundJobBrowserControl = async (
 /**
  * Give control of the cloud browser of a system agent's background job back to the agent, with
  * the user's note. With `shouldSaveLogin`, the login that the user made is saved when the session
- * ends, if the session can save it.
+ * ends, if the session can save it. `false` says that the user skipped the offer to save it.
  */
 export const returnSystemAgentBackgroundJobBrowserControl = async (
 	context: IRestApiContext,
@@ -1138,7 +1138,7 @@ export const returnSystemAgentBackgroundJobBrowserControl = async (
 		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
 		{
 			...(note && { note }),
-			...(shouldSaveLogin && { shouldSaveLogin }),
+			...(shouldSaveLogin !== undefined && { shouldSaveLogin }),
 		},
 	);
 };
