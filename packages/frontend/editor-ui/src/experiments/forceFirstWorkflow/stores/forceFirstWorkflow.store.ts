@@ -2,10 +2,12 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
+import { getWorkflowsAndFolders } from '@/app/api/workflows';
 import { FORCE_FIRST_WORKFLOW_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
@@ -15,6 +17,7 @@ import {
 	FORCE_FIRST_WORKFLOW_NEW_USER_DAYS,
 	type ForceFirstWorkflowStep,
 } from '@/experiments/forceFirstWorkflow/constants';
+import { readDraftId } from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
 
 type ExperimentVariant =
 	| typeof FORCE_FIRST_WORKFLOW_EXPERIMENT.control
@@ -27,6 +30,7 @@ export const useForceFirstWorkflowStore = defineStore(
 	() => {
 		const posthogStore = usePostHog();
 		const telemetry = useTelemetry();
+		const rootStore = useRootStore();
 		const usersStore = useUsersStore();
 		const settingsStore = useSettingsStore();
 
@@ -64,7 +68,7 @@ export const useForceFirstWorkflowStore = defineStore(
 				isFinishedInSession.value ||
 				usersStore.isCalloutDismissed(FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT),
 		);
-		const isEligible = computed(
+		const isEligibleAccount = computed(
 			() =>
 				settingsStore.isCloudDeployment &&
 				usersStore.isInstanceOwner &&
@@ -72,6 +76,29 @@ export const useForceFirstWorkflowStore = defineStore(
 				usersStore.currentUser?.settings?.userActivated !== true &&
 				!isFinished.value,
 		);
+
+		// Only a user who has built nothing yet gets the flow. The flow makes its own draft, and that
+		// one does not count. Until `loadEligibility` has read the list, nobody is eligible.
+		const hasBuiltBefore = ref<boolean>();
+		const isEligible = computed(() => isEligibleAccount.value && hasBuiltBefore.value === false);
+
+		/** Reads the workflows of the user once for each visit to `/`. Await it before the guards. */
+		async function loadEligibility() {
+			if (experimentVariant.value === null || !isEligibleAccount.value) return;
+
+			try {
+				const { data } = await getWorkflowsAndFolders(rootStore.restApiContext, undefined, {
+					take: 2,
+				});
+				const draftId = usersStore.currentUserId
+					? readDraftId(usersStore.currentUserId)
+					: undefined;
+				hasBuiltBefore.value = data.some((workflow) => workflow.id !== draftId);
+			} catch {
+				// Without the list the user gets the usual landing.
+				hasBuiltBefore.value = undefined;
+			}
+		}
 
 		const shouldForceFlow = computed(() => isVariantEnabled.value && isEligible.value);
 		// Exposure follows the decision point, so control users who are eligible count too.
@@ -148,6 +175,7 @@ export const useForceFirstWorkflowStore = defineStore(
 			currentVariant,
 			isVariantEnabled,
 			isEligible,
+			loadEligibility,
 			isFinished,
 			shouldForceFlow,
 			shouldTrackExposure,

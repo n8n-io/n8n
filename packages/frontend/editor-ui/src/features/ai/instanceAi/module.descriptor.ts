@@ -222,6 +222,7 @@ export const InstanceAiModule = defineFrontendModule({
 						// The flow ends in the assistant, so whoever cannot use it yet keeps the old path.
 						if (useInstanceAiReady().value) {
 							const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+							await forceFirstWorkflowStore.loadEligibility();
 							forceFirstWorkflowStore.trackExposure();
 							if (forceFirstWorkflowStore.shouldForceFlow)
 								return { path: FORCE_FIRST_WORKFLOW_ROUTE };

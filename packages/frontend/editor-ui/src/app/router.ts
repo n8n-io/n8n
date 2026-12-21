@@ -198,6 +198,7 @@ export const routes: RouteRecordRaw[] = [
 				// An eligible treatment user builds one first workflow before the assistant. Every visit to
 				// `/` leads there until they skip or finish, and the flow ends in the assistant.
 				const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+				await forceFirstWorkflowStore.loadEligibility();
 				forceFirstWorkflowStore.trackExposure();
 				if (forceFirstWorkflowStore.shouldForceFlow)
 					return next({ path: FORCE_FIRST_WORKFLOW_ROUTE });
@@ -1085,9 +1086,11 @@ export const routes: RouteRecordRaw[] = [
 		name: FORCE_FIRST_WORKFLOW_ROUTE_NAME,
 		component: async () =>
 			await import('@/experiments/forceFirstWorkflow/components/FirstWorkflowView.vue'),
-		beforeEnter: (to) => {
+		beforeEnter: async (to) => {
 			// Only an eligible treatment user stays. Everyone else gets the usual landing.
-			if (!useForceFirstWorkflowStore().shouldForceFlow) return { path: '/' };
+			const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+			await forceFirstWorkflowStore.loadEligibility();
+			if (!forceFirstWorkflowStore.shouldForceFlow) return { path: '/' };
 
 			const hasQuery = Object.entries(FORCE_FIRST_WORKFLOW_QUERY).every(
 				([key, value]) => to.query[key] === value,

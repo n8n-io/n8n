@@ -17,6 +17,7 @@ import {
 } from '@/app/constants/experiments';
 
 import { setupServer } from '@/__tests__/server';
+import { getWorkflowsAndFolders } from '@/app/api/workflows';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -41,6 +42,13 @@ import {
 // EOF Experiment cleanup
 // Experiment cleanup (158_build_manually_by_default)
 import { LANDED_ON_CANVAS_STORAGE_KEY } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+// EOF Experiment cleanup
+
+// Experiment cleanup (151_force_first_workflow)
+vi.mock('@/app/api/workflows', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/app/api/workflows')>();
+	return { ...actual, getWorkflowsAndFolders: vi.fn(actual.getWorkflowsAndFolders) };
+});
 // EOF Experiment cleanup
 
 const App = {
@@ -499,6 +507,14 @@ describe('router', () => {
 		// EOF Experiment cleanup
 		// Experiment cleanup (151_force_first_workflow)
 		describe('force first workflow experiment', () => {
+			// A new owner has built nothing yet. The flow reads the list of workflows to know it.
+			beforeEach(() => {
+				vi.mocked(getWorkflowsAndFolders).mockResolvedValue({ data: [], count: 0 });
+			});
+			afterEach(() => {
+				vi.mocked(getWorkflowsAndFolders).mockReset();
+			});
+
 			/** A new Cloud owner who has not finished the flow, in the arm that PostHog gave them. */
 			function signUpAs(variant: string | undefined) {
 				localStorage.clear();
@@ -524,6 +540,16 @@ describe('router', () => {
 
 				expect(await runRootRedirect()).toEqual({ path: FORCE_FIRST_WORKFLOW_ROUTE });
 				expect(await runRootRedirect()).toEqual({ path: FORCE_FIRST_WORKFLOW_ROUTE });
+			});
+
+			test('keeps the Assistant landing for a user who has built a workflow already', async () => {
+				signUpAs(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
+				vi.mocked(getWorkflowsAndFolders).mockResolvedValue({
+					data: [{ id: 'wf-1' } as never],
+					count: 1,
+				});
+
+				expect(await runRootRedirect()).toEqual({ name: INSTANCE_AI_VIEW });
 			});
 
 			test('keeps the Assistant landing for control', async () => {

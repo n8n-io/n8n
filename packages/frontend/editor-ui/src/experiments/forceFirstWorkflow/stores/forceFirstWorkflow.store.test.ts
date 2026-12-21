@@ -5,16 +5,22 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { FORCE_FIRST_WORKFLOW_EXPERIMENT } from '@/app/constants/experiments';
 
 import { FORCE_FIRST_WORKFLOW_FINISHED_CALLOUT } from '@/experiments/forceFirstWorkflow/constants';
+import {
+	forgetDraftId,
+	rememberDraftId,
+} from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
 
-const { track, getVariant, updateUserSettings } = vi.hoisted(() => ({
+const { track, getVariant, updateUserSettings, getWorkflowsAndFolders } = vi.hoisted(() => ({
 	track: vi.fn(),
 	getVariant: vi.fn(),
 	updateUserSettings: vi.fn(),
+	getWorkflowsAndFolders: vi.fn(),
 }));
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
 const usersStore = reactive({
+	currentUserId: 'user-1',
 	currentUser: {
 		createdAt: daysAgo(1),
 		settings: { userActivated: false, dismissedCallouts: {} as Record<string, boolean> },
@@ -37,6 +43,8 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }
 vi.mock('@/app/stores/posthog.store', () => ({ usePostHog: () => ({ getVariant }) }));
 vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => usersStore }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settingsStore }));
+vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+vi.mock('@/app/api/workflows', () => ({ getWorkflowsAndFolders }));
 
 import { useForceFirstWorkflowStore } from './forceFirstWorkflow.store';
 
@@ -48,6 +56,8 @@ describe('forceFirstWorkflow store', () => {
 		track.mockClear();
 		getVariant.mockReset();
 		updateUserSettings.mockReset();
+		getWorkflowsAndFolders.mockReset().mockResolvedValue({ data: [], count: 0 });
+		forgetDraftId('user-1');
 		usersStore.setCalloutDismissed.mockClear();
 		usersStore.currentUser = {
 			createdAt: daysAgo(1),
@@ -58,10 +68,11 @@ describe('forceFirstWorkflow store', () => {
 	});
 
 	describe('enrollment and eligibility', () => {
-		it('forces the flow for an eligible treatment user', () => {
+		it('forces the flow for an eligible treatment user', async () => {
 			getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
 
 			const store = useForceFirstWorkflowStore();
+			await store.loadEligibility();
 
 			expect(store.isVariantEnabled).toBe(true);
 			expect(store.isEligible).toBe(true);
@@ -71,10 +82,12 @@ describe('forceFirstWorkflow store', () => {
 		it.each([
 			{ variant: FORCE_FIRST_WORKFLOW_EXPERIMENT.control, name: 'control' },
 			{ variant: undefined, name: 'a user outside the experiment' },
-		])('does not force the flow for $name', ({ variant }) => {
+		])('does not force the flow for $name', async ({ variant }) => {
 			getVariant.mockReturnValue(variant);
+			const store = useForceFirstWorkflowStore();
+			await store.loadEligibility();
 
-			expect(useForceFirstWorkflowStore().shouldForceFlow).toBe(false);
+			expect(store.shouldForceFlow).toBe(false);
 		});
 
 		it.each([
@@ -108,23 +121,81 @@ describe('forceFirstWorkflow store', () => {
 				},
 			},
 			{ name: 'no signed-in user', setup: () => (usersStore.currentUser = null) },
-		])('is not eligible for $name, even in the treatment', ({ setup }) => {
+		])('is not eligible for $name, even in the treatment', async ({ setup }) => {
 			setup();
 			getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
 
 			const store = useForceFirstWorkflowStore();
+			await store.loadEligibility();
 
 			expect(store.isEligible).toBe(false);
 			expect(store.shouldForceFlow).toBe(false);
+			expect(getWorkflowsAndFolders).not.toHaveBeenCalled();
+		});
+
+		describe('for a user who may have built something already', () => {
+			beforeEach(() => getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant));
+
+			it('is not eligible when the user has a workflow', async () => {
+				getWorkflowsAndFolders.mockResolvedValue({ data: [{ id: 'wf-1' }], count: 1 });
+				const store = useForceFirstWorkflowStore();
+
+				await store.loadEligibility();
+
+				expect(store.isEligible).toBe(false);
+				expect(store.shouldForceFlow).toBe(false);
+			});
+
+			it('does not count the draft of the flow, so a reload opens the flow again', async () => {
+				rememberDraftId('user-1', 'draft-1');
+				getWorkflowsAndFolders.mockResolvedValue({ data: [{ id: 'draft-1' }], count: 1 });
+				const store = useForceFirstWorkflowStore();
+
+				await store.loadEligibility();
+
+				expect(store.shouldForceFlow).toBe(true);
+			});
+
+			it('counts a workflow next to the draft of the flow', async () => {
+				rememberDraftId('user-1', 'draft-1');
+				getWorkflowsAndFolders.mockResolvedValue({
+					data: [{ id: 'draft-1' }, { id: 'wf-1' }],
+					count: 2,
+				});
+				const store = useForceFirstWorkflowStore();
+
+				await store.loadEligibility();
+
+				expect(store.shouldForceFlow).toBe(false);
+			});
+
+			it('is not eligible before the list is read, or when it cannot be read', async () => {
+				getWorkflowsAndFolders.mockRejectedValue(new Error('offline'));
+				const store = useForceFirstWorkflowStore();
+				expect(store.shouldForceFlow).toBe(false);
+
+				await store.loadEligibility();
+
+				expect(store.shouldForceFlow).toBe(false);
+			});
+
+			it('makes no request for a user outside the experiment', async () => {
+				getVariant.mockReturnValue(undefined);
+
+				await useForceFirstWorkflowStore().loadEligibility();
+
+				expect(getWorkflowsAndFolders).not.toHaveBeenCalled();
+			});
 		});
 	});
 
 	describe('exposure', () => {
 		it.each([FORCE_FIRST_WORKFLOW_EXPERIMENT.control, FORCE_FIRST_WORKFLOW_EXPERIMENT.variant])(
 			'tracks exposure once for an eligible %s user',
-			(variant) => {
+			async (variant) => {
 				getVariant.mockReturnValue(variant);
 				const store = useForceFirstWorkflowStore();
+				await store.loadEligibility();
 
 				store.trackExposure();
 				store.trackExposure();
@@ -231,6 +302,7 @@ describe('forceFirstWorkflow store', () => {
 				if (usersStore.currentUser) usersStore.currentUser.settings = settings;
 			});
 			const store = useForceFirstWorkflowStore();
+			await store.loadEligibility();
 			expect(store.shouldForceFlow).toBe(true);
 
 			await store.skip('email');
