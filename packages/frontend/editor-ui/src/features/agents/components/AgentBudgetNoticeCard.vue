@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { I18nT } from 'vue-i18n';
-import { N8nButton, N8nCard, N8nInputNumber, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nCard, N8nInputNumber, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
@@ -89,7 +89,11 @@ const isOnBuilder = computed(
 );
 
 function onGuardrailsLinkClick(event: MouseEvent) {
-	if (!isOnBuilder.value) return; // RouterLink navigates, carrying the focus marker.
+	// New-tab intents (Cmd/Ctrl/middle-click) keep the default link behaviour.
+	if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+		return;
+	}
+	if (!isOnBuilder.value) return; // The link navigates, carrying the focus marker.
 	// A same-URL navigation is dropped as redundant, so ask the builder directly.
 	event.preventDefault();
 	agentsEventBus.emit('budgetFocusRequested', { agentId: props.agentId as string });
@@ -125,14 +129,15 @@ function topUp() {
 			<N8nText v-if="dismissed" size="small" data-testid="agent-budget-notice-dismissed">
 				<I18nT :keypath="copy.dismissed" scope="global">
 					<template #link>
-						<RouterLink
+						<N8nLink
 							v-if="guardrailsRoute"
 							:to="guardrailsRoute"
+							size="small"
 							data-testid="agent-budget-notice-guardrails-link"
 							@click="onGuardrailsLinkClick"
 						>
 							{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}
-						</RouterLink>
+						</N8nLink>
 						<template v-else>{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}</template>
 					</template>
 				</I18nT>

@@ -59,8 +59,8 @@ const I18nT = defineComponent({
 	},
 });
 
-const RouterLink = defineComponent({
-	name: 'RouterLink',
+const N8nLink = defineComponent({
+	name: 'N8nLink',
 	props: { to: { type: [String, Object], required: true } },
 	template: '<a><slot /></a>',
 });
@@ -79,7 +79,7 @@ describe('AgentBudgetNoticeCard', () => {
 	) {
 		return mount(AgentBudgetNoticeCard, {
 			props: { code, canIncrease: true, ...props },
-			global: { stubs: { N8nInputNumber, I18nT, RouterLink } },
+			global: { stubs: { N8nInputNumber, I18nT, N8nLink } },
 		});
 	}
 
@@ -119,7 +119,7 @@ describe('AgentBudgetNoticeCard', () => {
 	it('links the follow-up sentence to the builder with the budget focus marker', async () => {
 		const wrapper = mountCard('budget.monthly', { projectId: 'p1', agentId: 'a1' });
 		await wrapper.get('[data-testid="agent-budget-notice-not-now"]').trigger('click');
-		const link = wrapper.getComponent(RouterLink);
+		const link = wrapper.getComponent(N8nLink);
 		expect(link.props('to')).toEqual({
 			name: 'AgentBuilderView',
 			params: { projectId: 'p1', agentId: 'a1' },
@@ -130,7 +130,7 @@ describe('AgentBudgetNoticeCard', () => {
 	it('renders the follow-up sentence without a link when the agent is unknown', async () => {
 		const wrapper = mountCard('budget.monthly');
 		await wrapper.get('[data-testid="agent-budget-notice-not-now"]').trigger('click');
-		expect(wrapper.findComponent(RouterLink).exists()).toBe(false);
+		expect(wrapper.findComponent(N8nLink).exists()).toBe(false);
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
 			'You can increase the monthly cap at any time from the Guardrails section of the Agent.',
 		);
@@ -152,6 +152,28 @@ describe('AgentBudgetNoticeCard', () => {
 			routeState.params = {};
 		}
 	});
+
+	it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }])(
+		'keeps the default new-tab behaviour on modified clicks: %o',
+		async (modifier) => {
+			routeState.name = 'AgentBuilderView';
+			routeState.params = { projectId: 'p1', agentId: 'a1' };
+			const onFocus = vi.fn();
+			agentsEventBus.on('budgetFocusRequested', onFocus);
+			try {
+				const wrapper = mountCard('budget.monthly', { projectId: 'p1', agentId: 'a1' });
+				await wrapper.get('[data-testid="agent-budget-notice-not-now"]').trigger('click');
+				await wrapper
+					.get('[data-testid="agent-budget-notice-guardrails-link"]')
+					.trigger('click', modifier);
+				expect(onFocus).not.toHaveBeenCalled();
+			} finally {
+				agentsEventBus.off('budgetFocusRequested', onFocus);
+				routeState.name = 'OtherView';
+				routeState.params = {};
+			}
+		},
+	);
 
 	it('emits the new amount from Increase cap and stays visible until the parent clears it', async () => {
 		const wrapper = mountCard('budget.session');

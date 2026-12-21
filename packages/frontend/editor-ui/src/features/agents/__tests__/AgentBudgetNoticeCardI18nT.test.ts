@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import en from '@n8n/i18n/locales/en.json';
 
-import AgentBudgetNoticeCard from '../components/AgentBudgetNoticeCard.vue';
+import AgentBudgetNoticeCard from '@/features/agents/components/AgentBudgetNoticeCard.vue';
 
 vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
 	useAiGatewayTopUp: () => ({ openTopUp: vi.fn() }),
@@ -16,8 +16,8 @@ vi.mock('vue-router', () => ({
 	useRoute: () => routeState,
 }));
 
-const RouterLink = defineComponent({
-	name: 'RouterLink',
+const N8nLink = defineComponent({
+	name: 'N8nLink',
 	props: { to: { type: [String, Object], required: true } },
 	template: '<a><slot /></a>',
 });
@@ -31,7 +31,7 @@ describe('AgentBudgetNoticeCard with the real I18nT and en.json', () => {
 		});
 		const wrapper = mount(AgentBudgetNoticeCard, {
 			props: { code: 'budget.monthly', projectId: 'p1', agentId: 'a1' },
-			global: { plugins: [i18n], stubs: { RouterLink } },
+			global: { plugins: [i18n], stubs: { N8nLink } },
 		});
 		await wrapper.get('[data-testid="agent-budget-notice-not-now"]').trigger('click');
 
