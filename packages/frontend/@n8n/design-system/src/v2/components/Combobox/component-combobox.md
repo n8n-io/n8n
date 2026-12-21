@@ -127,6 +127,8 @@ type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
   textValue?: string;
   /** Extra strings matched during filtering (e.g. synonyms). Checked alongside `textValue` / `label`. */
   keywords?: string[];
+  /** Keep this item in the menu while the search filters the other items. */
+  alwaysVisible?: boolean;
   /** Call `event.preventDefault()` to run an action without updating the selection. */
   onSelect?: (event: Event) => void;
 };
@@ -259,7 +261,7 @@ const value = ref<string | undefined>();
 
 **Header and footer actions**
 
-Do not place buttons or other freeform interactive controls in the popup — they sit inside `role="listbox"` and break the ARIA pattern. Model actions as selectable options instead: use `type: 'group'` for labeled sections, `{ type: 'separator' }` (or a second group) to visually pin an action, and `onSelect` with `event.preventDefault()` so the action does not become the field value.
+Do not place buttons or other freeform interactive controls in the popup — they sit inside `role="listbox"` and break the ARIA pattern. Model actions as selectable options instead: use `type: 'group'` for labeled sections, `{ type: 'separator' }` (or a second group) to visually pin an action, and `onSelect` with `event.preventDefault()` so the action does not become the field value. Set `alwaysVisible: true` on an action item so it stays in the menu while the search filters the other items.
 
 ```vue
 <script setup lang="ts">

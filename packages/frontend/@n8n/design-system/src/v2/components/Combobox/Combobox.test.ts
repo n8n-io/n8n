@@ -804,6 +804,27 @@ describe('v2/components/Combobox', () => {
 				expect(wrapper.getByText('Banana')).toBeVisible();
 			});
 		});
+
+		it('should keep an alwaysVisible item in the menu when the search matches nothing else', async () => {
+			const items: ComboboxItem[] = [
+				{ value: 'apple', label: 'Apple' },
+				{ value: 'banana', label: 'Banana' },
+				{ value: '__manage__', label: 'Manage tags', alwaysVisible: true },
+			];
+
+			const wrapper = render(Combobox, {
+				props: { items, defaultOpen: true },
+			});
+
+			const input = getComboboxInput(wrapper);
+			await userEvent.type(input, 'zzz');
+
+			await waitFor(() => {
+				expect(wrapper.queryByText('Apple')).not.toBeInTheDocument();
+				expect(wrapper.queryByText('Banana')).not.toBeInTheDocument();
+				expect(wrapper.getByText('Manage tags')).toBeVisible();
+			});
+		});
 	});
 
 	describe('onSelect', () => {
