@@ -132,6 +132,7 @@ function collection(id: string, usedByAgent = false): AgentKnowledgeCollectionDt
 		name: `Collection ${id}`,
 		description: `About ${id}`,
 		fileCount: 3,
+		totalSizeBytes: 1024,
 		usedByAgent,
 	};
 }
