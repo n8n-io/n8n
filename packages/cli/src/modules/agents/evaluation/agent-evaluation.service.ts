@@ -11,6 +11,7 @@ import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
@@ -91,6 +92,7 @@ export class AgentEvaluationService {
 		private readonly chatAttachments: AgentChatAttachmentService,
 		private readonly executionLogs: AgentExecutionLogStore,
 		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
+		private readonly knowledgeAvailability: KnowledgeAvailabilityService,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
@@ -318,7 +320,9 @@ export class AgentEvaluationService {
 			});
 		}
 		// The knowledge tools still run and give the model this error, so the result says why scores drop.
-		const knowledgeOffReason = await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {});
+		const knowledgeOffReason = this.knowledgeAvailability.isModuleActive()
+			? await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+			: undefined;
 		if (knowledgeOffReason) {
 			skippedFeatures.push({ feature: 'knowledge', reason: knowledgeOffReason });
 		}

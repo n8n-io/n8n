@@ -56,6 +56,8 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const executionLogs = mock<Dependencies[12]>();
 	const knowledgeStorageUsage = mock<Dependencies[13]>();
 	knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+	const knowledgeAvailability = mock<Dependencies[14]>();
+	knowledgeAvailability.isModuleActive.mockReturnValue(true);
 	const txCtx = { transaction: mock() } as unknown as Parameters<
 		Parameters<Dependencies[8]['run']>[1]
 	>[0];
@@ -87,8 +89,10 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			chatAttachments,
 			executionLogs,
 			knowledgeStorageUsage,
+			knowledgeAvailability,
 		),
 		knowledgeStorageUsage,
+		knowledgeAvailability,
 		settings,
 		executions,
 		repository,
@@ -150,6 +154,16 @@ describe('AgentEvaluationService', () => {
 
 		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
 
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
+	});
+
+	it('does not read the storage of the agent while the knowledge module is off', async () => {
+		const { service, knowledgeStorageUsage, knowledgeAvailability } = setup();
+		knowledgeAvailability.isModuleActive.mockReturnValue(false);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
 		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
 	});
 
