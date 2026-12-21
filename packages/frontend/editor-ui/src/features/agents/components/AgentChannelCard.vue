@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import type { ChatIntegrationDescriptor } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nCard,
-	N8nIcon,
-	N8nText,
-	N8nTooltip,
-	updatedIconSet,
-	type IconName,
-} from '@n8n/design-system';
+import { N8N_CHAT_INTEGRATION_TYPE, type ChatIntegrationDescriptor } from '@n8n/api-types';
+import { N8nButton, N8nCard, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import type { AgentChannelConnectAction } from '../channels/types';
+import { AGENT_SCHEDULE_VIEW_TYPE } from '../constants';
 
 interface Props {
 	integration: ChatIntegrationDescriptor;
@@ -42,9 +35,17 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-function isIconName(icon: string): icon is IconName {
-	return icon in updatedIconSet;
-}
+/** Integrations whose icons show in a bounded tile at the default icon size.
+ * This makes our icons (e.g API) look optically aligned with logos (e.g Slack).
+ * Add types here when they use default or brand icons rather than company logos.
+ * **/
+const BOUNDED_ICON_TYPES: string[] = [
+	N8N_CHAT_INTEGRATION_TYPE,
+	AGENT_SCHEDULE_VIEW_TYPE,
+	'webhook',
+];
+
+const isIconBounded = computed(() => BOUNDED_ICON_TYPES.includes(props.integration.type));
 
 const statusLabel = computed(() => {
 	if (props.notRunning) return i18n.baseText('agents.channels.modal.notRunning');
@@ -81,32 +82,34 @@ const statusTooltip = computed(() => {
 
 			<template v-else>
 				<div :class="$style.content">
-					<div :class="$style.iconWrapper">
+					<div :class="[$style.iconWrapper, { [$style.bounded]: isIconBounded }]">
 						<N8nIcon
-							:icon="integration.icon && isIconName(integration.icon) ? integration.icon : 'zap'"
-							:size="28"
+							:icon="integration.icon || 'zap'"
+							fallback-icon="zap"
+							:size="isIconBounded ? undefined : 28"
 							:class="$style.channelIcon"
 						/>
 					</div>
-					<N8nText :class="$style.name" size="medium" bold color="text-dark">
-						{{ integration.label }}
-					</N8nText>
-					<N8nText
-						:class="$style.description"
-						v-if="description"
-						size="small"
-						color="text-light"
-						data-testid="agent-channel-description"
-					>
-						{{ description }}
-					</N8nText>
+					<div :class="$style.header">
+						<N8nText :class="$style.name" tag="h3" bold color="text-dark">
+							{{ integration.label }}
+						</N8nText>
+						<N8nText
+							:class="$style.description"
+							v-if="description"
+							tag="p"
+							color="text-light"
+							data-testid="agent-channel-description"
+						>
+							{{ description }}
+						</N8nText>
+					</div>
 					<div
 						v-if="requirement"
 						:class="$style.requirement"
 						data-testid="agent-channel-requirement"
 					>
-						<N8nIcon icon="key" :size="12" :class="$style.requirementIcon" />
-						<N8nText size="xsmall" color="text-light">{{ requirement }}</N8nText>
+						<N8nText size="small" color="text-xlight">{{ requirement }}</N8nText>
 					</div>
 				</div>
 
@@ -115,34 +118,30 @@ const statusTooltip = computed(() => {
 						v-if="configured"
 						:content="statusTooltip"
 						:disabled="!notRunning"
+						as-child
 						placement="top"
 					>
-						<button
-							type="button"
-							:class="$style.connectedTrigger"
+						<N8nButton
+							variant="outline"
+							size="medium"
+							:icon="notRunning ? undefined : 'check'"
+							:class="[$style.channelActionsButton, { [$style.connected]: !notRunning }]"
 							data-testid="agent-channel-connected-trigger"
 							@click="emit('edit', integration.type)"
 						>
 							<span
-								v-if="!notRunning"
-								:class="$style.connectedIcon"
-								data-testid="agent-channel-connected-indicator"
-							>
-								<N8nIcon icon="check" :size="14" aria-hidden="true" />
-							</span>
-							<span
-								v-else-if="notRunning"
+								v-if="notRunning"
 								:class="$style.notRunningIndicator"
 								data-testid="agent-channel-not-running-indicator"
 							/>
 							{{ statusLabel }}
-						</button>
+						</N8nButton>
 					</N8nTooltip>
 					<N8nButton
 						v-else
 						variant="outline"
 						size="medium"
-						:icon="connectAction.icon"
+						:class="$style.channelActionsButton"
 						@click="emit('setup', integration.type)"
 					>
 						{{ connectAction.label }}
@@ -154,8 +153,6 @@ const statusTooltip = computed(() => {
 </template>
 
 <style module lang="scss">
-@use '@n8n/design-system/css/mixins/focus';
-
 // The grid stretches each li to the row height; the card fills it so the
 // action sits at the bottom of every card.
 .listItem {
@@ -163,11 +160,18 @@ const statusTooltip = computed(() => {
 }
 
 .card {
+	--gap: var(--spacing--sm);
 	height: 100%;
 	align-items: stretch;
 }
 
 .content {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap);
+}
+
+.header {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
@@ -179,66 +183,38 @@ const statusTooltip = computed(() => {
 	justify-content: center;
 	width: var(--spacing--xl);
 	height: var(--spacing--xl);
-	margin-bottom: var(--spacing--3xs);
+
+	&.bounded {
+		border-radius: var(--radius);
+		background: var(--background--subtle);
+	}
 }
 
 .channelIcon {
 	color: var(--icon-color--strong);
 }
 
-.name {
-	line-height: var(--line-height--md);
-}
-
+.name,
 .description {
-	text-wrap: pretty;
+	text-wrap: balance;
 }
-
 .requirement {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--4xs);
-	margin-top: var(--spacing--2xs);
-}
-
-.requirementIcon {
-	flex-shrink: 0;
-	margin-top: var(--spacing--5xs);
-	color: var(--text-color--subtle);
+	text-wrap: pretty;
 }
 
 .channelActions {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	margin-top: var(--spacing--xs);
+	margin-block-start: var(--gap);
 }
 
-.connectedTrigger {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	padding: var(--spacing--4xs) var(--spacing--3xs);
-	border: 0;
-	border-radius: var(--radius--2xs);
-	background: none;
-	color: var(--color--text--tint-1);
-	font-family: inherit;
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--regular);
+.channelActionsButton {
+	width: 100%;
 	white-space: nowrap;
-	cursor: pointer;
-
-	&:hover {
-		background: var(--color--background--light-1);
-	}
-
-	@include focus.focus-visible-ring;
 }
 
-.connectedIcon {
-	display: inline-flex;
-	flex-shrink: 0;
+[data-icon='check'] {
 	color: var(--color--success);
 }
 
