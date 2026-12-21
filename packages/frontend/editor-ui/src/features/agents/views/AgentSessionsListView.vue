@@ -422,9 +422,13 @@ async function copySessionId(thread: AgentExecutionThread) {
 	}
 }
 
+function isStoppableThread(thread: AgentExecutionThread): boolean {
+	return thread.status === 'running' || Boolean(thread.nextWakeAt);
+}
+
 function rowActions(thread: AgentExecutionThread): Array<DropdownMenuItemProps<string>> {
 	const actions: Array<DropdownMenuItemProps<string>> = [];
-	if (thread.status === 'running' && canStop.value) {
+	if (isStoppableThread(thread) && canStop.value) {
 		actions.push({
 			id: 'stop',
 			label: i18n.baseText('agentSessions.stop'),
@@ -500,7 +504,7 @@ function rowActions(thread: AgentExecutionThread): Array<DropdownMenuItemProps<s
 
 async function onAction(actionId: string, thread: AgentExecutionThread) {
 	if (actionId === 'stop') {
-		if (thread.status !== 'running') return;
+		if (!isStoppableThread(thread)) return;
 		const targetProjectId = projectId.value;
 		const targetAgentId = agentId.value;
 		if (await stopSession(thread.id, thread.agentId)) {
