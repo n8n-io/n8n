@@ -44,7 +44,7 @@ export class CustomFieldDefinitionRepository {
 	}
 
 	async findByIdWithOptions(
-		id: string,
+		id: number,
 		ctx: OperationContext,
 	): Promise<CustomFieldDefinition | null> {
 		return await this.table.managerFor(ctx).findOne(CustomFieldDefinition, {
@@ -54,7 +54,7 @@ export class CustomFieldDefinitionRepository {
 		});
 	}
 
-	async findById(id: string, ctx: OperationContext): Promise<CustomFieldDefinition | null> {
+	async findById(id: number, ctx: OperationContext): Promise<CustomFieldDefinition | null> {
 		return await this.table.managerFor(ctx).findOneBy(CustomFieldDefinition, { id });
 	}
 
@@ -66,7 +66,6 @@ export class CustomFieldDefinitionRepository {
 		return await this.table.managerFor(ctx).existsBy(CustomFieldDefinition, { key });
 	}
 
-	/** `save`, not `insert`: the `@BeforeInsert` id generator runs only on an entity instance. */
 	async insertRow(
 		row: NewCustomFieldDefinitionRow,
 		ctx: OperationContext,
@@ -76,7 +75,7 @@ export class CustomFieldDefinitionRepository {
 
 	/** Also sets `updatedAt`, so that an options-only change moves it too. */
 	async updateById(
-		id: string,
+		id: number,
 		changes: CustomFieldDefinitionChanges,
 		ctx: OperationContext,
 	): Promise<void> {
@@ -86,7 +85,7 @@ export class CustomFieldDefinitionRepository {
 	}
 
 	/** The database deletes the options and the values of the definition. */
-	async deleteById(id: string, ctx: OperationContext): Promise<boolean> {
+	async deleteById(id: number, ctx: OperationContext): Promise<boolean> {
 		const result = await this.table.managerFor(ctx).delete(CustomFieldDefinition, { id });
 		return (result.affected ?? 0) > 0;
 	}

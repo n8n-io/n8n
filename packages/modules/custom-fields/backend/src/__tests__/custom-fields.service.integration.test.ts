@@ -46,21 +46,26 @@ describe('CustomFieldsService (database)', () => {
 			{},
 		);
 
-	const insertValue = async (id: string, definitionId: string, optionId: string) => {
+	const insertValue = async (definitionId: string, optionId: string) => {
 		const workflow = await createWorkflow();
 		await workflowValues().insert({
-			id,
-			definitionId,
+			definitionType: 'multi-select',
+			definitionId: Number(definitionId),
 			workflowId: workflow.id,
-			optionId,
+			optionId: Number(optionId),
 			userId: null,
-			singleValueKey: null,
 		});
 	};
 
 	const labelsOf = async (id: string) => (await service.get(id)).options.map((o) => o.label);
 
 	describe('create', () => {
+		it('returns definition and option IDs as strings', async () => {
+			const created = await createSelect();
+			expect(created.id).toMatch(/^[1-9]\d*$/);
+			expect(created.options[0].id).toMatch(/^[1-9]\d*$/);
+		});
+
 		it('refuses the 51st definition', async () => {
 			for (let i = 0; i < 50; i++) await createSelect(`key_${i}`, []);
 
@@ -182,13 +187,13 @@ describe('CustomFieldsService (database)', () => {
 	describe('delete', () => {
 		it('deletes the options and the values of a definition with the definition', async () => {
 			const definition = await createSelect();
-			await insertValue('value-1', definition.id, definition.options[0].id);
+			await insertValue(definition.id, definition.options[0].id);
 			const emitSpy = emit();
 
 			await service.delete(actor, definition.id, {});
 
-			expect(await options().countBy({ definitionId: definition.id })).toBe(0);
-			expect(await workflowValues().countBy({ definitionId: definition.id })).toBe(0);
+			expect(await options().countBy({ definitionId: Number(definition.id) })).toBe(0);
+			expect(await workflowValues().countBy({ definitionId: Number(definition.id) })).toBe(0);
 			await expect(service.get(definition.id)).rejects.toThrow('Could not find');
 			expect(emitSpy).toHaveBeenCalledWith('custom-field-deleted', {
 				userId: 'user-1',
@@ -203,15 +208,15 @@ describe('CustomFieldsService (database)', () => {
 		it('deletes the values of an option with the option and reports an update', async () => {
 			const definition = await createSelect();
 			const [finance, sales] = definition.options;
-			await insertValue('value-1', definition.id, finance.id);
-			await insertValue('value-2', definition.id, sales.id);
+			await insertValue(definition.id, finance.id);
+			await insertValue(definition.id, sales.id);
 			const emitSpy = emit();
 
 			const updated = await service.deleteOption(actor, definition.id, finance.id, {});
 
 			expect(updated.options.map((option) => option.id)).toEqual([sales.id]);
-			const remaining = await workflowValues().findBy({ definitionId: definition.id });
-			expect(remaining.map((value) => value.optionId)).toEqual([sales.id]);
+			const remaining = await workflowValues().findBy({ definitionId: Number(definition.id) });
+			expect(remaining.map((value) => value.optionId)).toEqual([Number(sales.id)]);
 			expect(emitSpy).toHaveBeenCalledWith(
 				'custom-field-updated',
 				expect.objectContaining({ optionCount: 1, changedFields: ['options'], optionsDeleted: 1 }),
@@ -224,7 +229,7 @@ describe('CustomFieldsService (database)', () => {
 			const definition = await createSelect();
 
 			const result = await service.findOrCreateOptions(
-				definition.id,
+				Number(definition.id),
 				['SALES', ' Legal ', 'legal'],
 				{},
 			);
@@ -233,11 +238,11 @@ describe('CustomFieldsService (database)', () => {
 				['Sales', 1],
 				['Legal', 2],
 			]);
-			expect(await options().countBy({ definitionId: definition.id })).toBe(3);
+			expect(await options().countBy({ definitionId: Number(definition.id) })).toBe(3);
 
-			const again = await service.findOrCreateOptions(definition.id, ['legal'], {});
+			const again = await service.findOrCreateOptions(Number(definition.id), ['legal'], {});
 			expect(again[0].id).toBe(result[1].id);
-			expect(await options().countBy({ definitionId: definition.id })).toBe(3);
+			expect(await options().countBy({ definitionId: Number(definition.id) })).toBe(3);
 		});
 
 		it.each([
@@ -246,7 +251,9 @@ describe('CustomFieldsService (database)', () => {
 		])('refuses %s', async (_, labels, message) => {
 			const definition = await createSelect();
 
-			await expect(service.findOrCreateOptions(definition.id, labels, {})).rejects.toThrow(message);
+			await expect(service.findOrCreateOptions(Number(definition.id), labels, {})).rejects.toThrow(
+				message,
+			);
 		});
 
 		it('refuses a definition of the user type', async () => {
@@ -256,14 +263,14 @@ describe('CustomFieldsService (database)', () => {
 				{},
 			);
 
-			await expect(service.findOrCreateOptions(user.id, ['Ada'], {})).rejects.toThrow(
+			await expect(service.findOrCreateOptions(Number(user.id), ['Ada'], {})).rejects.toThrow(
 				'A custom field of type "user" cannot have options',
 			);
 		});
 
 		it('refuses an unknown definition', async () => {
-			await expect(service.findOrCreateOptions('unknown', ['Legal'], {})).rejects.toThrow(
-				'Could not find the custom field "unknown"',
+			await expect(service.findOrCreateOptions(99999, ['Legal'], {})).rejects.toThrow(
+				'Could not find the custom field "99999"',
 			);
 		});
 	});

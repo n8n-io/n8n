@@ -1,7 +1,6 @@
 import {
 	BaseRepository,
 	CustomFieldOption,
-	generateNanoId,
 	type OperationContext,
 	TransactionRunner,
 } from '@n8n/db';
@@ -28,7 +27,7 @@ export class CustomFieldOptionRepository {
 	}
 
 	async findByDefinitionIdAndLabelKeys(
-		definitionId: string,
+		definitionId: number,
 		labelKeys: string[],
 		ctx: OperationContext,
 	): Promise<CustomFieldOption[]> {
@@ -39,14 +38,13 @@ export class CustomFieldOptionRepository {
 	}
 
 	/** Returns -1 when the definition has no options. */
-	async findMaxPosition(definitionId: string, ctx: OperationContext): Promise<number> {
+	async findMaxPosition(definitionId: number, ctx: OperationContext): Promise<number> {
 		const max = await this.table
 			.managerFor(ctx)
 			.maximum(CustomFieldOption, 'position', { definitionId });
 		return max ?? -1;
 	}
 
-	/** `save`, not `insert`: the `@BeforeInsert` id generator runs only on an entity instance. */
 	async insertRows(
 		rows: NewCustomFieldOptionRow[],
 		ctx: OperationContext,
@@ -60,9 +58,7 @@ export class CustomFieldOptionRepository {
 
 	/**
 	 * Skips rows whose `labelKey` exists, so that requests at the same time do
-	 * not fail on the unique index. `values` skips `@BeforeInsert`, so this
-	 * method sets the ids. SQLite `INSERT OR IGNORE` also ignores `NOT NULL` and
-	 * foreign key failures, so the caller must read the rows again.
+	 * not fail on the unique index. Read the rows again to get the generated IDs.
 	 */
 	async insertRowsIfAbsent(rows: NewCustomFieldOptionRow[], ctx: OperationContext) {
 		if (rows.length === 0) return;
@@ -71,13 +67,13 @@ export class CustomFieldOptionRepository {
 			.createQueryBuilder()
 			.insert()
 			.into(CustomFieldOption)
-			.values(rows.map((row) => ({ ...row, id: generateNanoId() })))
+			.values(rows)
 			.orIgnore()
 			.execute();
 	}
 
 	async updateLabel(
-		id: string,
+		id: number,
 		{ label, labelKey }: Pick<CustomFieldOption, 'label' | 'labelKey'>,
 		ctx: OperationContext,
 	): Promise<void> {
@@ -85,7 +81,7 @@ export class CustomFieldOptionRepository {
 	}
 
 	/** The database deletes the values that reference the option. */
-	async deleteById(id: string, ctx: OperationContext): Promise<void> {
+	async deleteById(id: number, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).delete(CustomFieldOption, { id });
 	}
 }

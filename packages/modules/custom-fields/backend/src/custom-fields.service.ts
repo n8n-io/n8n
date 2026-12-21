@@ -31,6 +31,13 @@ import { CustomFieldOptionRepository } from './custom-field-option.repository';
 
 export type CustomFieldActor = { id: string };
 
+function parseDefinitionId(id: string) {
+	if (!/^[1-9]\d*$/.test(id) || Number(id) > 2_147_483_647) {
+		throw new NotFoundError(`Could not find the custom field "${id}"`);
+	}
+	return Number(id);
+}
+
 const selectTypes: ReadonlySet<CustomFieldType> = new Set(CUSTOM_FIELD_SELECT_TYPES);
 
 const isSelectType = (type: CustomFieldType) => selectTypes.has(type);
@@ -81,11 +88,11 @@ const toOptionResponse = ({
 	id,
 	label,
 	position,
-}: CustomFieldOption): CustomFieldOptionResponse => ({ id, label, position });
+}: CustomFieldOption): CustomFieldOptionResponse => ({ id: String(id), label, position });
 
 function toDefinitionResponse(definition: CustomFieldDefinition): CustomFieldDefinitionResponse {
 	return {
-		id: definition.id,
+		id: String(definition.id),
 		key: definition.key,
 		label: definition.label,
 		type: definition.type,
@@ -115,7 +122,10 @@ export class CustomFieldsService {
 	}
 
 	async get(id: string, ctx: OperationContext = {}): Promise<CustomFieldDefinitionResponse> {
-		const definition = await this.definitionRepository.findByIdWithOptions(id, ctx);
+		const definition = await this.definitionRepository.findByIdWithOptions(
+			parseDefinitionId(id),
+			ctx,
+		);
 		if (!definition) throw new NotFoundError(`Could not find the custom field "${id}"`);
 		return toDefinitionResponse(definition);
 	}
@@ -166,14 +176,14 @@ export class CustomFieldsService {
 
 		this.eventService.emit('custom-field-created', {
 			userId: actor.id,
-			definitionId: definition.id,
+			definitionId: String(definition.id),
 			type,
 			appliesTo,
 			required,
 			optionCount: options.length,
 		});
 
-		return await this.get(definition.id, ctx);
+		return await this.get(String(definition.id), ctx);
 	}
 
 	async update(
@@ -185,7 +195,10 @@ export class CustomFieldsService {
 		if (dto.appliesTo) assertUniqueResourceTypes(dto.appliesTo);
 
 		const result = await this.transactionRunner.run(ctx, async (txCtx) => {
-			const definition = await this.definitionRepository.findByIdWithOptions(id, txCtx);
+			const definition = await this.definitionRepository.findByIdWithOptions(
+				parseDefinitionId(id),
+				txCtx,
+			);
 			if (!definition) throw new NotFoundError(`Could not find the custom field "${id}"`);
 
 			if (dto.key !== undefined && dto.key !== definition.key) {
@@ -228,7 +241,7 @@ export class CustomFieldsService {
 
 			if (changedFields.length === 0) return null;
 
-			await this.definitionRepository.updateById(id, changes, txCtx);
+			await this.definitionRepository.updateById(definition.id, changes, txCtx);
 			return {
 				changedFields,
 				optionsAdded,
@@ -259,9 +272,12 @@ export class CustomFieldsService {
 
 	async delete(actor: CustomFieldActor, id: string, ctx: OperationContext): Promise<void> {
 		const definition = await this.transactionRunner.run(ctx, async (txCtx) => {
-			const found = await this.definitionRepository.findByIdWithOptions(id, txCtx);
+			const found = await this.definitionRepository.findByIdWithOptions(
+				parseDefinitionId(id),
+				txCtx,
+			);
 			if (!found) throw new NotFoundError(`Could not find the custom field "${id}"`);
-			await this.definitionRepository.deleteById(id, txCtx);
+			await this.definitionRepository.deleteById(found.id, txCtx);
 			return found;
 		});
 
@@ -282,15 +298,18 @@ export class CustomFieldsService {
 		ctx: OperationContext,
 	): Promise<CustomFieldDefinitionResponse> {
 		const definition = await this.transactionRunner.run(ctx, async (txCtx) => {
-			const found = await this.definitionRepository.findByIdWithOptions(id, txCtx);
+			const found = await this.definitionRepository.findByIdWithOptions(
+				parseDefinitionId(id),
+				txCtx,
+			);
 			if (!found) throw new NotFoundError(`Could not find the custom field "${id}"`);
-			if (!found.options.some((option) => option.id === optionId)) {
+			if (!found.options.some((option) => String(option.id) === optionId)) {
 				throw new NotFoundError(
 					`Could not find the option "${optionId}" in the custom field "${id}"`,
 				);
 			}
-			await this.optionRepository.deleteById(optionId, txCtx);
-			await this.definitionRepository.updateById(id, {}, txCtx);
+			await this.optionRepository.deleteById(Number(optionId), txCtx);
+			await this.definitionRepository.updateById(found.id, {}, txCtx);
 			return found;
 		});
 
@@ -316,10 +335,10 @@ export class CustomFieldsService {
 	 * new options are in the same transaction.
 	 */
 	async findOrCreateOptions(
-		definitionId: string,
+		definitionId: number,
 		labels: string[],
 		ctx: OperationContext,
-	): Promise<CustomFieldOptionResponse[]> {
+	): Promise<CustomFieldOption[]> {
 		const labelByKey = new Map<string, string>();
 		for (const rawLabel of labels) {
 			const label = rawLabel.trim();
@@ -379,7 +398,7 @@ export class CustomFieldsService {
 		return labelKeys.map((labelKey) => {
 			const option = optionByKey.get(labelKey);
 			if (!option) throw new UnexpectedError('An option of the custom field is missing');
-			return toOptionResponse(option);
+			return option;
 		});
 	}
 
@@ -391,7 +410,7 @@ export class CustomFieldsService {
 		if (requested.length === 0) return { optionsAdded: 0, optionsRenamed: 0 };
 
 		const currentById = new Map(definition.options.map((option) => [option.id, option]));
-		const renames = new Map<string, string>();
+		const renames = new Map<number, string>();
 		const seenIds = new Set<string>();
 		const additions: string[] = [];
 
@@ -400,8 +419,8 @@ export class CustomFieldsService {
 				additions.push(label);
 				continue;
 			}
-			const current = currentById.get(id);
-			if (!current) {
+			const current = currentById.get(Number(id));
+			if (!current || String(current.id) !== id) {
 				throw new BadRequestError(
 					`The option "${id}" is not an option of the custom field "${definition.id}"`,
 				);
@@ -410,7 +429,7 @@ export class CustomFieldsService {
 				throw new BadRequestError(`The option "${id}" occurs more than once`);
 			}
 			seenIds.add(id);
-			if (current.label !== label) renames.set(id, label);
+			if (current.label !== label) renames.set(current.id, label);
 		}
 
 		assertUniqueLabels([

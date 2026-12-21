@@ -43,7 +43,7 @@ describe('CustomFieldsService', () => {
 
 	it('refuses with ConflictError when an update at the same time adds the same option label', async () => {
 		definitions.findByIdWithOptions.mockResolvedValue({
-			id: 'def-1',
+			id: 1,
 			type: 'single-select',
 			options: [],
 		} as unknown as Awaited<ReturnType<CustomFieldDefinitionRepository['findByIdWithOptions']>>);
@@ -53,19 +53,19 @@ describe('CustomFieldsService', () => {
 		);
 
 		await expect(
-			service.update({ id: 'user-1' }, 'def-1', { options: [{ label: 'Legal' }] }, {}),
+			service.update({ id: 'user-1' }, '1', { options: [{ label: 'Legal' }] }, {}),
 		).rejects.toThrow(ConflictError);
 	});
 
 	it('throws when the insert of a missing option fails without an error', async () => {
 		definitions.findById.mockResolvedValue({
-			id: 'def-1',
+			id: 1,
 			type: 'single-select',
 		} as CustomFieldDefinition);
 		options.findByDefinitionIdAndLabelKeys.mockResolvedValue([]);
 		options.findMaxPosition.mockResolvedValue(-1);
 
-		await expect(service.findOrCreateOptions('def-1', ['Legal'], {})).rejects.toThrow(
+		await expect(service.findOrCreateOptions(1, ['Legal'], {})).rejects.toThrow(
 			'Could not create the options of the custom field',
 		);
 	});
