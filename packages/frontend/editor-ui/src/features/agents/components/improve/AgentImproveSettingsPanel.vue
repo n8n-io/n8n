@@ -7,7 +7,7 @@
  * The backend does not keep these settings yet, and nothing runs on them. They stay in this
  * browser, for each user, project and agent, with the defaults from `utils/improveFixtures.ts`. A
  * quiet line says so. The design demo (`demo`) shows the fixture copy instead, with the reviewer
- * from the project rules.
+ * from the project rules. A change in the demo stays on the page and is never stored.
  */
 import {
 	N8nSelect2,
@@ -17,7 +17,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useLocalStorage } from '@vueuse/core';
-import { computed, useId } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import { useUsersStore } from '@n8n/stores/users.store';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -51,11 +51,15 @@ const storageKey = computed(
 		`N8N_AGENT_IMPROVE_SETTINGS:${usersStore.currentUserId ?? ''}:${props.projectId}:${props.agentId}`,
 );
 
-const settings = useLocalStorage<ImproveSettings>(
+const storedSettings = useLocalStorage<ImproveSettings>(
 	storageKey,
-	{ ...FIXTURE_SETTINGS },
+	{ ...FIXTURE_SETTINGS, emails: [] },
 	{ mergeDefaults: true },
 );
+/** The settings of the design demo. They stay on this page and are never stored. */
+const demoSettings = ref<ImproveSettings>({ ...FIXTURE_SETTINGS, emails: [] });
+/** What the controls show and change: the demo settings in the demo, else the stored ones. */
+const settings = computed(() => (props.demo ? demoSettings.value : storedSettings.value));
 
 const MODES: ImproveMode[] = ['off', 'suggest', 'apply'];
 const TRY: ImproveTry[] = ['both', 'newer', 'cheaper'];

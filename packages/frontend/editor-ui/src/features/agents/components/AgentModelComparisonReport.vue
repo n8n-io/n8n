@@ -20,7 +20,10 @@ import { useRouter } from 'vue-router';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import AgentModelComparisonCases from '@/features/agents/components/AgentModelComparisonCases.vue';
 import AgentModelComparisonTable from '@/features/agents/components/AgentModelComparisonTable.vue';
-import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
+import {
+	isPermanentError,
+	useComparisonPolling,
+} from '@/features/agents/composables/useComparisonPolling';
 import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
 
 const props = defineProps<{ projectId: string; agentId: string; comparisonId: string }>();
@@ -54,12 +57,6 @@ const loadFailed = ref(false);
 /** The error toast for the current attempt has shown. */
 let errorShown = false;
 
-/** A client error, such as 404 for a removed comparison, does not go away on the next try. */
-function isPermanent(error: unknown): boolean {
-	const status = (error as { httpStatusCode?: number } | null)?.httpStatusCode;
-	return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
-}
-
 async function fetchReport() {
 	try {
 		const loaded = await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
@@ -69,7 +66,7 @@ async function fetchReport() {
 		// A permanent error ends the polling, also when a report from an earlier load is on the
 		// page: the comparison is gone, or the user has no access to it. The page shows an error
 		// with Retry, and the toast shows once.
-		if (isPermanent(error)) {
+		if (isPermanentError(error)) {
 			polling.stop();
 			loadFailed.value = true;
 			showErrorOnce(error);

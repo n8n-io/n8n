@@ -118,17 +118,47 @@ describe('AgentImproveSettingsPanel', () => {
 		).toBeInTheDocument();
 	});
 
-	it('shows the fixture copy with the reviewer only in the demo', async () => {
-		localStorage.setItem(
-			'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1',
-			JSON.stringify({ mode: 'apply' }),
-		);
-		const { queryByTestId, getByText } = renderComponent({
+	it('shows the fixture copy with the reviewer only in the demo, and does not store its mode', async () => {
+		const key = 'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1';
+		localStorage.setItem(key, JSON.stringify({ mode: 'off' }));
+		const { queryByTestId, getByTestId, findByRole, findByText } = renderComponent({
 			pinia: pinia(),
 			props: { projectId: 'p-1', agentId: 'a-1', demo: true },
 		});
-
 		expect(queryByTestId('agent-improve-settings-local')).not.toBeInTheDocument();
-		expect(getByText(new RegExp(FIXTURE_PROJECT_REVIEWER))).toBeInTheDocument();
+
+		const control = getByTestId('agent-improve-mode');
+		await userEvent.click(control.matches('button') ? control : control.querySelector('button')!);
+		await userEvent.click(await findByRole('option', { name: 'Apply within project rules' }));
+
+		expect(await findByText(new RegExp(FIXTURE_PROJECT_REVIEWER))).toBeInTheDocument();
+		expect((JSON.parse(localStorage.getItem(key) ?? '{}') as { mode?: string }).mode).toBe('off');
+	});
+
+	it('keeps the changes of the demo on the page, and shows the stored settings after the demo', async () => {
+		const key = 'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1';
+		localStorage.setItem(key, JSON.stringify({ emails: ['real@example.com'] }));
+		const { getByRole, getByTestId, rerender } = renderComponent({
+			pinia: pinia(),
+			props: { projectId: 'p-1', agentId: 'a-1', demo: true },
+		});
+		const tags = () =>
+			getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]');
+		// The demo starts from the fixture settings, not the stored ones.
+		expect(tags()).toHaveLength(0);
+
+		await userEvent.type(
+			getByRole('textbox', { name: 'Who hears about it' }),
+			'demo@example.com{Enter}',
+		);
+		expect(tags()).toHaveLength(1);
+		expect(storedEmails(key)).toEqual(['real@example.com']);
+
+		await rerender({ projectId: 'p-1', agentId: 'a-1', demo: false });
+
+		expect(tags()).toHaveLength(1);
+		expect(getByTestId('agent-improve-emails')).toHaveTextContent('real@example.com');
+		expect(getByTestId('agent-improve-emails')).not.toHaveTextContent('demo@example.com');
+		expect(storedEmails(key)).toEqual(['real@example.com']);
 	});
 });

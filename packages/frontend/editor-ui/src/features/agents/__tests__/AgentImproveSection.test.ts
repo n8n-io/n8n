@@ -731,4 +731,123 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(false);
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
 	});
+
+	it('keeps the report attempts and a Retry while the list polls for another run', async () => {
+		vi.useFakeTimers();
+		state.load.mockImplementation(async () => {
+			live.reports['cmp-1'] = { ...report('cmp-1'), status: 'running' };
+		});
+		// Every poll replaces the summary objects, as the store does.
+		state.list.mockImplementation(async () => {
+			live.summaries = [
+				summary('cmp-2', { status: 'running', finishedRuns: 1, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			];
+		});
+		const wrapper = await mountSection({
+			summaries: [
+				summary('cmp-2', { status: 'running', finishedRuns: 1, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			],
+		});
+
+		await vi.advanceTimersByTimeAsync(3000 * 10);
+		await flushPromises();
+
+		// Five attempts in total, also with a poll every 5 s.
+		expect(state.load).toHaveBeenCalledTimes(5);
+		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(true);
+
+		state.load.mockClear();
+		await wrapper.get(testId('agent-improve-report-retry')).trigger('click');
+		await vi.advanceTimersByTimeAsync(3000 * 10);
+		await flushPromises();
+
+		expect(state.load).toHaveBeenCalledTimes(5);
+		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(true);
+	});
+
+	it('ends a waiting Retry of the report when the agent changes', async () => {
+		vi.useFakeTimers();
+		state.load.mockImplementation(async () => {
+			live.reports['cmp-1'] = { ...report('cmp-1'), status: 'running' };
+		});
+		const wrapper = await mountSection({ summaries: [summary('cmp-1')] });
+		await vi.advanceTimersByTimeAsync(3000 * 10);
+		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(true);
+
+		await wrapper.get(testId('agent-improve-report-retry')).trigger('click');
+		await flushPromises();
+		state.load.mockClear();
+		await wrapper.setProps({ agentId: 'a-2' });
+		await vi.advanceTimersByTimeAsync(3000 * 10);
+
+		expect(state.load).not.toHaveBeenCalled();
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+	});
+
+	it('stops polling on a permanent list error after a list loaded, and shows an error with Retry', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-2', { status: 'running', finishedRuns: 1 })],
+		});
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);
+
+		state.list.mockRejectedValue(Object.assign(new Error('not found'), { httpStatusCode: 404 }));
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(true);
+		expect(state.showError).toHaveBeenCalledTimes(1);
+		state.list.mockClear();
+		await vi.advanceTimersByTimeAsync(5000 * 5);
+		expect(state.list).not.toHaveBeenCalled();
+
+		state.list.mockReset().mockResolvedValue(undefined);
+		await wrapper.get(testId('agent-improve-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);
+	});
+
+	it('keeps the list and polls on a passing list error after a list loaded', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-2', { status: 'running', finishedRuns: 1 })],
+		});
+
+		state.list.mockRejectedValueOnce(Object.assign(new Error('busy'), { httpStatusCode: 503 }));
+		await vi.advanceTimersByTimeAsync(5000);
+		state.list.mockClear();
+		await vi.advanceTimersByTimeAsync(5000);
+
+		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);
+		expect(state.showError).not.toHaveBeenCalled();
+		expect(state.list).toHaveBeenCalledTimes(1);
+	});
+
+	it('forgets what the demo applied when a comparison ends the demo', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
+		await wrapper
+			.get(testId('agent-improve-suggestion'))
+			.get(testId('agent-improve-apply'))
+			.trigger('click');
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-1')];
+			live.reports = { 'cmp-1': report('cmp-1') };
+		});
+
+		data.onStarted('cmp-1');
+		await flushPromises();
+
+		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
+		// Now is selected, as on a fresh page.
+		expect(wrapper.find(testId('agent-improve-undo')).exists()).toBe(false);
+	});
 });

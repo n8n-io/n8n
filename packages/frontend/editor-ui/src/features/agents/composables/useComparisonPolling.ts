@@ -1,11 +1,20 @@
 import { getCurrentScope, onScopeDispose, ref } from 'vue';
 
+/**
+ * A client error, such as 404 for a removed comparison or 403 for lost access, does not go away
+ * on the next try. 408 and 429 do.
+ */
+export function isPermanentError(error: unknown): boolean {
+	const status = (error as { httpStatusCode?: number } | null)?.httpStatusCode;
+	return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 const FINAL_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
 
 /**
  * Calls `fetch` at once and then every `intervalMs`, while the comparison has a status that is not
- * final. One failed request does not end the polling. It ends with `stop`, with a final status, or
- * when the scope of the component ends.
+ * final. A passing error does not end the polling. It ends with `stop`, with a final status, with a
+ * permanent error (see `isPermanentError`), or when the scope of the component ends.
  */
 export function useComparisonPolling(fetch: () => Promise<{ status: string }>, intervalMs = 3000) {
 	const polling = ref(false);
@@ -24,8 +33,9 @@ export function useComparisonPolling(fetch: () => Promise<{ status: string }>, i
 		let final = false;
 		try {
 			final = FINAL_STATUSES.has((await fetch()).status);
-		} catch {
-			// The next tick tries again.
+		} catch (error) {
+			// The next tick tries again, unless the error is permanent.
+			final = isPermanentError(error);
 		}
 		if (own !== generation) return;
 		if (final) {

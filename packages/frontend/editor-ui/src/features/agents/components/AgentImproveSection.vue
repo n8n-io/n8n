@@ -33,7 +33,10 @@ import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.sto
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 import AgentImproveLanding from '@/features/agents/components/improve/AgentImproveLanding.vue';
 import type { ModelTableRow } from '@/features/agents/components/improve/AgentImproveModelTable.vue';
-import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
+import {
+	isPermanentError,
+	useComparisonPolling,
+} from '@/features/agents/composables/useComparisonPolling';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import {
 	AGENT_MODEL_COMPARISON_MODAL_KEY,
@@ -191,9 +194,10 @@ async function loadList(): Promise<{ status: string }> {
 	}
 
 	if (failure) {
-		if (loadedAgentId.value !== agentId) {
-			// Without a list that loaded before, the tab shows the error, and Retry loads it again.
-			// Polling stops, so the toast shows once.
+		// Without a list that loaded before, or after a permanent error such as 404 or 403, the tab
+		// shows the error, and Retry loads it again. A passing error keeps the list that loaded
+		// before, and polling tries again. Polling stops on the error, so the toast shows once.
+		if (loadedAgentId.value !== agentId || isPermanentError(failure.error)) {
 			toast.showError(failure.error, i18n.baseText('agentComparison.list.loadError'));
 			failedAgentId.value = agentId;
 			polling.stop();
@@ -274,8 +278,9 @@ watch(
 
 // Load the list again when the user comes back from a report, because a comparison that ran can
 // have finished since. A demo loads nothing.
+// Separate sources, so the watcher runs only when one of the values changes.
 watch(
-	() => [props.projectId, props.agentId, openComparisonId.value] as const,
+	[() => props.projectId, () => props.agentId, openComparisonId],
 	([, , comparisonId]) => {
 		if (comparisonId === null && !demo.value) refresh();
 		else polling.stop();
@@ -291,12 +296,26 @@ const REPORT_ATTEMPTS = 5;
 const REPORT_RETRY_MS = 3000;
 /** The newest chain of report loads. A load from an older chain changes nothing. */
 let reportChain = 0;
-let reportTimer: ReturnType<typeof setTimeout> | undefined;
+/** The wait before the next report load. Stop ends it at once, so its promise always settles. */
+let reportWait: { timer: ReturnType<typeof setTimeout>; resolve: () => void } | undefined;
 
 function stopReportRetries() {
 	reportChain += 1;
-	if (reportTimer !== undefined) clearTimeout(reportTimer);
-	reportTimer = undefined;
+	if (reportWait) {
+		clearTimeout(reportWait.timer);
+		reportWait.resolve();
+	}
+	reportWait = undefined;
+}
+
+async function waitBeforeNextReport() {
+	await new Promise<void>((resolve) => {
+		const timer = setTimeout(() => {
+			reportWait = undefined;
+			resolve();
+		}, REPORT_RETRY_MS);
+		reportWait = { timer, resolve };
+	});
 }
 onBeforeUnmount(stopReportRetries);
 
@@ -320,16 +339,18 @@ async function loadReport(summary: ModelComparisonSummary) {
 			reportFailedId.value = summary.id;
 			return;
 		}
-		await new Promise<void>((resolve) => {
-			reportTimer = setTimeout(resolve, REPORT_RETRY_MS);
-		});
+		await waitBeforeNextReport();
 		if (chain !== reportChain) return;
 	}
 }
 
+// The list replaces its summary objects on every poll. Only a new agent or a new newest completed
+// comparison starts a new chain of report loads, so a poll does not reset the attempts or end a
+// Retry.
 watch(
-	latestCompleted,
-	async (summary) => {
+	[() => props.agentId, () => latestCompleted.value?.id],
+	async () => {
+		const summary = latestCompleted.value;
 		if (!summary || latestReport.value) return;
 		await loadReport(summary);
 	},
@@ -368,8 +389,11 @@ function openCompareModal() {
 			onStarted: (comparisonId: string) => {
 				if (disposed || agentId !== props.agentId || projectId !== props.projectId) return;
 				if (demo.value) {
-					// A real comparison ends the demo.
+					// A real comparison ends the demo. What the demo picked and applied stays in it.
 					demo.value = null;
+					selectedId.value = null;
+					appliedId.value = null;
+					undoChange.value = null;
 					if (!props.embedded) {
 						void router.replace({
 							query: { ...route.query, [IMPROVE_DEMO_QUERY_PARAM]: undefined },
@@ -736,7 +760,7 @@ function onUndo() {
 	/>
 
 	<N8nEmptyState
-		v-else-if="failedAgentId === agentId && loadedAgentId !== agentId"
+		v-else-if="failedAgentId === agentId"
 		:icon="{ type: 'icon', value: 'circle-alert' }"
 		:heading="i18n.baseText('agentComparison.list.loadError')"
 		:description="i18n.baseText('agentImprove.loadError.description')"

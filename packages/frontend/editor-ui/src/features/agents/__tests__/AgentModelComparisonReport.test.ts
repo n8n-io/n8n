@@ -34,7 +34,10 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 		cancel: state.cancel,
 	}),
 }));
-vi.mock('@/features/agents/composables/useComparisonPolling', () => ({
+vi.mock('@/features/agents/composables/useComparisonPolling', async (importOriginal) => ({
+	isPermanentError: (
+		await importOriginal<typeof import('@/features/agents/composables/useComparisonPolling')>()
+	).isPermanentError,
 	useComparisonPolling: (fetch: () => Promise<{ status: string }>) => {
 		state.pollingFetch = fetch;
 		return { polling: { value: false }, start: state.pollingStart, stop: state.pollingStop };
