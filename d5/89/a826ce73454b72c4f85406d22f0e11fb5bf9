@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.test.ts
+  s_b1b68f567cdd30::t_5e3fbe53c6d726 3,1395,1399-1405
+  s_b1b68f567cdd30::t_7a7b7f44609bc8 1406-1408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d589a826ce73454b72c4f85406d22f0e11fb5bf9",
+  "prompts": {},
+  "sessions": {
+    "s_b1b68f567cdd30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecb46856-6642-442b-ade8-4197acf1d291",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
