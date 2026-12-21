@@ -16,6 +16,7 @@ import MistralIcon from './assets/client-icons/mistral.svg?component';
 import nodIcon from './assets/client-icons/nod.png';
 import OpenAiIcon from './assets/client-icons/openai.svg?component';
 import VsCodeIcon from './assets/client-icons/vscode.svg?component';
+import WerkIcon from './assets/client-icons/werk.svg?component';
 
 export interface McpClientBrand {
 	icon: Component | null;
@@ -30,6 +31,7 @@ const BRAND_ICONS: Record<McpClientBrandName, Component> = {
 	openai: OpenAiIcon,
 	mistral: MistralIcon,
 	nod: () => h('img', { src: nodIcon, alt: '' }),
+	werk: WerkIcon,
 };
 
 // Client names are bounded (a user's own registered clients), so memoizing the

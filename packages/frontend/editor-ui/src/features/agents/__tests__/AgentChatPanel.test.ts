@@ -1,4 +1,6 @@
 import { i18nInstance } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { computed, defineComponent, h, isReadonly, ref, nextTick, type Ref } from 'vue';
@@ -43,11 +45,15 @@ import {
 // A live panel from an earlier test retries its queued message when the shared mocks change.
 enableAutoUnmount(afterEach);
 
+beforeEach(() => {
+	setActivePinia(createPinia());
+});
+
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isFeatureEnabled: () => false }),
+	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -355,9 +361,9 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 	return {
 		default: {
 			name: 'AgentChatMessageList',
-			// Renders the message-actions slot once, as the real list does for a finished reply.
+			// Renders the message-actions and after-reply slots once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="after-reply" group-id="reply-1" :tool-calls="[]" :complete="true" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -443,6 +449,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 		trackSubmittedMessage: trackSubmittedMessageMock,
 		trackSentMessageToN8nChatAgent: trackSentMessageToN8nChatAgentMock,
 		trackClickedNewTestChat: vi.fn(),
+		trackStartedNewTestRun: vi.fn(),
 	}),
 }));
 
@@ -488,6 +495,7 @@ describe('AgentChatPanel', () => {
 
 	function mountPanel(
 		overrides: Partial<{
+			agentId: string;
 			visible: boolean;
 			autofocus: boolean;
 			continueSessionId: string;
@@ -634,6 +642,105 @@ describe('AgentChatPanel', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('tells the after-reply slot of a complete reply that a later reply streams', async () => {
+		messagesMock.value = [
+			{ id: 'user-1', role: 'user', content: 'Post the update', status: 'success' },
+			{ id: 'reply-1', role: 'assistant', content: 'Posted', status: 'success' },
+		];
+		const wrapper = mountPanel({}, undefined, {
+			'after-reply': (slotProps) =>
+				h('div', {
+					'data-testid': 'after-reply',
+					'data-group-id': String(slotProps.groupId),
+					'data-streaming': String(slotProps.streaming),
+				}),
+		});
+		await flushPromises();
+		const slot = () => wrapper.get('[data-testid="after-reply"]');
+		expect(slot().attributes('data-group-id')).toBe('reply-1');
+		expect(slot().attributes('data-streaming')).toBe('false');
+
+		isStreamingMock.value = true;
+		await nextTick();
+		expect(slot().attributes('data-streaming')).toBe('true');
+
+		isStreamingMock.value = false;
+		await nextTick();
+		expect(slot().attributes('data-streaming')).toBe('false');
+	});
+
+	it.each(['dock', 'standalone test chat page'] as const)(
+		'tells the after-reply slot of a complete reply that a send waits to start, in the %s',
+		async (host) => {
+			messagesMock.value = [
+				{ id: 'user-1', role: 'user', content: 'Post the update', status: 'success' },
+				{ id: 'reply-1', role: 'assistant', content: 'Posted', status: 'success' },
+			];
+			// The host holds the send while it saves the agent. Then the request goes to the server.
+			const save = createDeferredPromise<void>();
+			sendMessageMock.mockImplementation(async () => {
+				isSubmittingMock.value = true;
+				return await new Promise(() => {});
+			});
+			const props = {
+				initialized: true,
+				projectId: 'p1',
+				agentId: 'a1',
+				agent: null,
+				localConfig: defaultAgentConfig,
+				connectedTriggers: [],
+				effectiveSessionId: 'session-1',
+				beforeSend: async () => await save.promise,
+			};
+			const slots = {
+				'after-reply': (slotProps: Record<string, unknown>) =>
+					h('div', {
+						'data-testid': 'after-reply',
+						'data-streaming': String(slotProps.streaming),
+					}),
+			};
+			const router = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/', component: { template: '<div />' } }],
+			});
+			const wrapper =
+				host === 'dock'
+					? mount(AgentTestDock, {
+							global: { plugins: [i18nInstance] },
+							props: {
+								...props,
+								isOpen: true,
+								sessionTitle: 'Session',
+								sessionOptions: [],
+								hasSession: true,
+							},
+							slots,
+						})
+					: mount(AgentTestChatPage, { global: { plugins: [router, i18nInstance] }, props, slots });
+			await flushPromises();
+			const slot = () => wrapper.get('[data-testid="after-reply"]');
+			expect(slot().attributes('data-streaming')).toBe('false');
+
+			const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+			composer.vm.$emit('update:modelValue', 'Post it again');
+			await nextTick();
+			composer.vm.$emit('submit');
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			save.resolve();
+			await flushPromises();
+			expect(sendMessageMock).toHaveBeenCalledOnce();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			isSubmittingMock.value = false;
+			await nextTick();
+			expect(slot().attributes('data-streaming')).toBe('false');
+			wrapper.unmount();
+		},
+	);
 
 	describe('resend after an error', () => {
 		const failedMessages = (attachments?: ChatMessage['attachments']): ChatMessage[] => [
@@ -3628,6 +3735,8 @@ describe('AgentChatPanel', () => {
 	});
 
 	describe('schedule test sessions', () => {
+		afterEach(() => localStorage.clear());
+
 		it('locks the composer and offers a new test or a new chat', async () => {
 			sessionTestTaskIdMock.value = 'task-1';
 			const wrapper = mountPanel();
@@ -3645,6 +3754,30 @@ describe('AgentChatPanel', () => {
 			expect(wrapper.emitted('schedule-test-run-again')).toEqual([['task-1']]);
 			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
 			wrapper.unmount();
+		});
+
+		it('hides the notice across agents and schedules only for the user who dismissed it', async () => {
+			const usersStore = useUsersStore();
+			usersStore.currentUserId = 'user-1';
+			sessionTestTaskIdMock.value = 'task-1';
+			const wrapper = mountPanel();
+			const notice = '[data-testid="agent-schedule-test-notice"]';
+
+			await wrapper.get('[data-testid="agent-schedule-test-dismiss"]').trigger('click');
+
+			expect(wrapper.find(notice).exists()).toBe(false);
+			const chatInput = wrapper.getComponent({ name: 'ChatInputBase' });
+			expect(chatInput.props('disabled')).toBe(true);
+			expect(chatInput.props('placeholder')).toBe('');
+			wrapper.unmount();
+
+			sessionTestTaskIdMock.value = 'task-2';
+			const otherAgent = mountPanel({ agentId: 'a2' });
+			expect(otherAgent.find(notice).exists()).toBe(false);
+
+			usersStore.currentUserId = 'user-2';
+			await nextTick();
+			expect(otherAgent.find(notice).exists()).toBe(true);
 		});
 
 		it('keeps Stop while the test runs', async () => {
@@ -3723,11 +3856,13 @@ describe('AgentChatPanel', () => {
 				scheduleTestDisabledReason: 'Fix the agent first',
 				scheduleTestValidationIssues: issues,
 			});
-			const runAgain = wrapper.get('[data-testid="agent-schedule-test-run-again"]');
+			const runAgain = wrapper.get<HTMLButtonElement>(
+				'[data-testid="agent-schedule-test-run-again"]',
+			);
 
-			expect(runAgain.attributes('disabled')).toBeDefined();
+			expect(runAgain.element.disabled).toBe(true);
 			// Focusable, so keyboard users reach the tooltip.
-			expect(runAgain.attributes('focusable-when-disabled')).toBeDefined();
+			expect(runAgain.element.hasAttribute('focusable-when-disabled')).toBe(true);
 			const tooltip = wrapper
 				.findComponent({ name: 'AgentScheduleTestNotice' })
 				.findComponent({ name: 'AgentValidationTooltip' });

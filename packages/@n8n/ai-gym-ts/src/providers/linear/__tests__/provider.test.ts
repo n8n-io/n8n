@@ -30,6 +30,14 @@ describe('the linear provider', () => {
 		gym.close();
 	});
 
+	it('declares the Linear MCP server, so a test chat routes an agent MCP server to it', async () => {
+		const gym = await createAiGym({ enabledProviders: ['linear'] });
+		const [manifest] = (await gym.manifest()).providers;
+
+		expect(manifest.n8n.mcpServers).toEqual({ 'https://mcp.linear.app/mcp': 'linear' });
+		gym.close();
+	});
+
 	it('answers 501 for a path or a method that it does not serve', async () => {
 		const gym = await createAiGym({ enabledProviders: ['linear'] });
 		const tenant = await gym.createTenant({ id: 'linear-paths' });

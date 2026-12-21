@@ -311,6 +311,35 @@ describe('Tools Agent V2 with a custom OpenAI-compatible endpoint', () => {
 		expect(gateway.isDone()).toBe(true);
 	});
 
+	// AGENT-1857
+	it('returns the text when a Responses API message omits annotations', async () => {
+		const modelId = 'auto/balanced';
+		const { model } = await setup(modelId);
+		nock(credentials.url)
+			.post('/responses')
+			.reply(200, {
+				id: 'resp-test',
+				object: 'response',
+				created_at: 1700000000,
+				model: modelId,
+				status: 'completed',
+				output: [
+					{
+						id: 'msg-test',
+						type: 'message',
+						role: 'assistant',
+						status: 'completed',
+						content: [{ type: 'output_text', text: 'Gateway response' }],
+					},
+				],
+				usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+			});
+
+		const response = await model.invoke('Hello');
+
+		expect(response.text).toBe('Gateway response');
+	});
+
 	const responsesOnlySettings: Array<[string, INodeParameters]> = [
 		['built-in tools', { builtInTools: { codeInterpreter: true } }],
 		['conversation', { options: { conversationId: 'test-conversation' } }],

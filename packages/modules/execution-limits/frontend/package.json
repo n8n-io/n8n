@@ -21,6 +21,7 @@
     "format:check": "biome ci . && prettier --check . --ignore-path ../../../../.prettierignore"
   },
   "dependencies": {
+    "@internationalized/number": "catalog:frontend",
     "@n8n/api-types": "workspace:*",
     "@n8n/composables": "workspace:*",
     "@n8n/design-system": "workspace:*",
@@ -50,6 +51,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",

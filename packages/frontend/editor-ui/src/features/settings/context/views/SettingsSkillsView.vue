@@ -308,7 +308,14 @@ const agentItems = computed(() =>
 );
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
-const mcpSkillsEnabled = computed(() => posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG));
+const mcpSkillsEnabled = computed(() => {
+	const { mcp } = settingsStore.moduleSettings;
+	return (
+		mcp?.mcpAccessEnabled === true &&
+		mcp.skillsEnabled &&
+		posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG)
+	);
+});
 
 // The empty states describe the rows on screen, so they follow the query that loaded
 // them, not the live search input.
@@ -954,10 +961,16 @@ function scopeLock(
 ): Pick<AgentSkillModalData, 'scopeLockedReason'> {
 	// A synced skill moves only with its source, until the user stops syncing it.
 	if (detail.syncedFrom) {
+		const offKey = detail.syncedFrom.canStopSyncing
+			? 'settings.context.skills.synced.scopeLockedSyncOffCanStop'
+			: 'settings.context.skills.synced.scopeLockedSyncOff';
 		return {
-			scopeLockedReason: i18n.baseText('settings.context.skills.synced.scopeLocked', {
-				interpolate: { repo: detail.syncedFrom.label },
-			}),
+			scopeLockedReason: i18n.baseText(
+				skillSyncEnabled.value ? 'settings.context.skills.synced.scopeLocked' : offKey,
+				{
+					interpolate: { repo: detail.syncedFrom.label },
+				},
+			),
 		};
 	}
 	if (!detail.canDelete) {

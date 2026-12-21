@@ -1383,12 +1383,12 @@ describe('MigrationRuleDetail', () => {
 				},
 			});
 
-			await waitFor(() => {
-				const rows = screen.getAllByRole('row');
-				const firstDataRow = rows[1]; // Skip header row
-				expect(firstDataRow.textContent).toContain('Test Workflow 1');
-				expect(firstDataRow.textContent).toContain('100 runs');
+			const firstDataRow = await waitFor(() => {
+				const row = screen.getAllByRole('row')[1]; // Skip header row
+				expect(row.textContent).toContain('100 runs');
+				return row;
 			});
+			expect(firstDataRow.textContent).toContain('Test Workflow 1');
 		});
 	});
 

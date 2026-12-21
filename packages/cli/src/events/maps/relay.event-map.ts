@@ -50,6 +50,10 @@ import type {
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
 import type { SsoLoginSourceChange } from '@/modules/inbound-auth-core/trusted-source.store';
+import type {
+	OidcLoginFallbackReason,
+	OidcLoginFallbackStage,
+} from '@/modules/sso-oidc/oidc-login-path';
 import type { OidcTrustedSourceSyncFailureReason } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
 import type { SamlStartupSyncFailure } from '@/modules/sso-saml/saml-trusted-source-sync.service';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
@@ -402,6 +406,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		reason?: 'review-required';
+		projectId?: string;
 		/** Trusted source that issued the login. Absent when `loginId` is absent. */
 		loginSourceId?: string;
 	};
@@ -1438,6 +1444,16 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Trusted sources
 
+	/** A trusted source created a service account at the first token of a machine identity. Sent after the commit. */
+	'trusted-source-service-account-provisioned': {
+		serviceAccountId: string;
+		serviceAccountName: string;
+		role: string;
+		sourceId: string;
+		issuer: string;
+		subject: string;
+	};
+
 	'trusted-source-identity-linked': {
 		userId: string;
 		sourceId: string;
@@ -1520,6 +1536,15 @@ export type RelayEventMap = ModuleEventMap & {
 		hadSource: boolean | null;
 		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
 		loginEnabled: boolean | null;
+	};
+
+	/**
+	 * With the SSO trusted source flag on, one step of the OIDC login could not use the trusted
+	 * source, or failed with its settings, and used the settings row.
+	 */
+	'oidc-login-fallback-used': {
+		reason: OidcLoginFallbackReason;
+		stage: OidcLoginFallbackStage;
 	};
 
 	// #endregion
@@ -1932,9 +1957,6 @@ export type RelayEventMap = ModuleEventMap & {
 		  }
 		| {
 				settingName:
-					| 'promotions_who_can_promote'
-					| 'promotions_who_can_approve'
-					| 'promotions_who_can_apply'
 					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';

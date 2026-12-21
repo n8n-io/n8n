@@ -3,7 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult, ToolContext } from '@n8n/mcp-browser';
 import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
-import { agentUserActionResumeSchema } from '@n8n/api-types';
+import { agentUserActionResumeSchema, cloudBrowserSavedLoginResumeSchema } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod/v3';
 
@@ -34,6 +34,8 @@ describe('createCloudBrowserTools', () => {
 		allowed: vi.fn((_threadId: string) => allowedCredentials),
 		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
 	};
+	const isSavedLoginAllowed = vi.fn(async () => false);
+	const reportLoginResults = vi.fn();
 	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
@@ -132,6 +134,8 @@ describe('createCloudBrowserTools', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		isAvailable.mockResolvedValue(true);
+		isSavedLoginAllowed.mockResolvedValue(false);
+		sessions.findSavedLogin.mockResolvedValue(undefined);
 		toolkits.clear();
 		approvedKeys.clear();
 		approvedKeys.add(hostnameKey('example.com'));
@@ -141,6 +145,7 @@ describe('createCloudBrowserTools', () => {
 		credentialPolicy = 'require_approval';
 		allowedCredentials = {
 			projectId: 'team-project-1',
+			projectLabel: 'the "Marketing" project',
 			credentials: [
 				{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] },
 				{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] },
@@ -160,6 +165,7 @@ describe('createCloudBrowserTools', () => {
 		sessions.start.mockResolvedValue({ id: 'sess-1', regionId: 'us-east-1' });
 		sessions.closedReason.mockReturnValue(undefined);
 		sessions.isUserInControl.mockReturnValue(false);
+		sessions.savedLoginDomain.mockReturnValue(undefined);
 		sessions.isHostnameAllowed.mockImplementation((_, hostname) =>
 			hostnamesAllowedInSession.has(hostname),
 		);
@@ -171,6 +177,8 @@ describe('createCloudBrowserTools', () => {
 			isAvailable,
 			siteApprovalPolicy,
 			credentials,
+			isSavedLoginAllowed,
+			reportLoginResults,
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			logger,
@@ -388,18 +396,20 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).not.toHaveBeenCalled();
 		});
 
-		it.each([{ allowed: undefined }, { allowed: { projectId: 'project-1', credentials: [] } }])(
-			'captures nothing when the run lists no credentials ($allowed)',
-			async ({ allowed }) => {
-				allowedCredentials = allowed;
-				const execute = openSessionWith('browser_capture_secret', { content: [] });
-
-				expect(await callTool('browser_capture_secret', captureInput)).toEqual(
-					failedWith('This task has no credentials to create.'),
-				);
-				expect(execute).not.toHaveBeenCalled();
+		it.each([
+			{ allowed: undefined },
+			{
+				allowed: { projectId: 'project-1', projectLabel: 'your personal project', credentials: [] },
 			},
-		);
+		])('captures nothing when the run lists no credentials ($allowed)', async ({ allowed }) => {
+			allowedCredentials = allowed;
+			const execute = openSessionWith('browser_capture_secret', { content: [] });
+
+			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
+				failedWith('This task has no credentials to create.'),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
 
 		it('captures nothing when the thread has no session', async () => {
 			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
@@ -534,8 +544,8 @@ describe('createCloudBrowserTools', () => {
 				{
 					type: 'approval',
 					toolName: 'browser_create_credential',
-					displayName: 'Create credential',
-					description: 'OpenAI (openAiApi), with a secret from platform.openai.com',
+					displayName: 'Create credential in the "Marketing" project',
+					description: '"OpenAI" (openAiApi), with a secret from platform.openai.com',
 					args: {
 						name: 'OpenAI',
 						type: 'openAiApi',
@@ -558,7 +568,7 @@ describe('createCloudBrowserTools', () => {
 			await callTool('browser_create_credential', createInput);
 
 			expect(suspend).toHaveBeenCalledWith(
-				expect.objectContaining({ description: 'OpenAI (openAiApi)' }),
+				expect.objectContaining({ description: '"OpenAI" (openAiApi)' }),
 				expect.anything(),
 			);
 		});
@@ -874,7 +884,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { agentId: 'agent-1', projectId: 'project-1' },
 				},
-				{ proxyCountry: 'DE' },
+				{ proxyCountry: 'DE', loginDomain: 'example.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
 			);
 			expect(toolkits.get('thread-1')?.tools[0].execute).toHaveBeenCalledWith(
 				{ url: 'https://example.com' },
@@ -1008,7 +1019,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { agentId: 'agent-1' },
 				},
-				{ proxyCountry: undefined },
+				{ proxyCountry: undefined, loginDomain: 'example.com' },
+				expect.anything(),
 			);
 		});
 
@@ -1037,7 +1049,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
 				},
-				{ proxyCountry: undefined },
+				{ proxyCountry: undefined, loginDomain: 'example.com' },
+				expect.anything(),
 			);
 		});
 
@@ -1104,6 +1117,151 @@ describe('createCloudBrowserTools', () => {
 		});
 	});
 
+	describe('saved logins', () => {
+		const savedLogin = {
+			id: 'saved-profile',
+			domain: 'github.com',
+			savedAt: new Date('2026-12-01T10:00:00.000Z'),
+			savedLocation: { regionId: 'eu-central-1' },
+		};
+		const savedLoginCard = {
+			type: 'approval',
+			toolName: 'browser_start_session',
+			displayName: 'Browser: accounts.github.com',
+			kind: 'cloud-browser-saved-login',
+			hostname: 'accounts.github.com',
+			savedLogin: { domain: 'github.com', savedAt: '2026-12-01T10:00:00.000Z' },
+		};
+		/** The context of a call that resumes after the user answered the saved-login card. */
+		const answered = (resumeData: unknown) => ({
+			...runContext,
+			suspendPayload: savedLoginCard,
+			resumeData,
+		});
+		const startAt = { url: 'https://accounts.github.com/login' };
+
+		beforeEach(() => {
+			isSavedLoginAllowed.mockResolvedValue(true);
+			sessions.findSavedLogin.mockResolvedValue(savedLogin);
+			sessions.start.mockImplementation(async (_scope, options) => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://github.com/' },
+				});
+				return {
+					id: 'sess-1',
+					regionId: 'eu-central-1',
+					...(options?.useSavedLogin && { usesSavedLogin: options.loginDomain }),
+				};
+			});
+		});
+
+		it('asks whether to use the saved login for the site, also when the user allowed the site', async () => {
+			approvedKeys.add(hostnameKey('accounts.github.com'));
+
+			const output = await callTool('browser_start_session', startAt);
+
+			expect(output).toBe(suspended);
+			expect(isSavedLoginAllowed).toHaveBeenCalledWith('github.com');
+			expect(sessions.findSavedLogin).toHaveBeenCalledWith('thread-1', 'user-1', 'github.com');
+			expect(suspend).toHaveBeenCalledWith(savedLoginCard, {
+				resumeSchema: cloudBrowserSavedLoginResumeSchema,
+			});
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('asks also when the admin lets the browser open every site', async () => {
+			policy = 'always_allow';
+
+			expect(await callTool('browser_start_session', startAt)).toBe(suspended);
+		});
+
+		it('refuses at once when the admin blocks the browser', async () => {
+			policy = 'blocked';
+
+			const output = await callTool('browser_start_session', startAt);
+
+			expect(output).toEqual(failedWith('Browser access blocked by admin'));
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('looks for no saved login on a site where the policy does not allow saved logins', async () => {
+			isSavedLoginAllowed.mockResolvedValue(false);
+			approvedKeys.add(hostnameKey('accounts.github.com'));
+
+			await callTool('browser_start_session', startAt);
+
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+		});
+
+		it('opens the session with the saved login when the user chose it, and tells the model', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'useSavedLogin' }),
+			);
+
+			// The session looks up the saved login when it opens, after the session it replaces ended.
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com', useSavedLogin: true },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
+			expect(output).toEqual(
+				modelText('{"savedLogin":{"domain":"github.com"},"url":"https://github.com/"}'),
+			);
+		});
+
+		it('opens the session without the saved login when the user chose that', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'withoutSavedLogin' }),
+			);
+
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
+			expect(output).toEqual(modelText('{"url":"https://github.com/"}'));
+		});
+
+		it('opens no session when the admin blocked the browser while the card waited', async () => {
+			policy = 'blocked';
+
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'useSavedLogin' }),
+			);
+
+			expect(output).toEqual(failedWith('Browser access blocked by admin'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['denies', { decision: 'deny' }],
+			['gives an answer that cannot be read', { approved: true }],
+		])('opens no session when the user %s', async (_, resumeData) => {
+			const output = await callTool('browser_start_session', startAt, answered(resumeData));
+
+			expect(output).toEqual(
+				failedWith('The user did not allow the browser on accounts.github.com.'),
+			);
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('browser_request_user_action', () => {
 		const reason = 'Sign in to Ledgerly so I can create the API key.';
 
@@ -1125,7 +1283,7 @@ describe('createCloudBrowserTools', () => {
 			sessions.isUserInControl.mockReturnValue(true);
 			sessions.requestUserTakeover.mockReturnValue(true);
 
-			await callTool('browser_request_user_action', { reason });
+			await callTool('browser_request_user_action', { reason, isLoginRequest: false });
 
 			// The UI then shows that the user has control, not a request of the agent.
 			expect(suspend).toHaveBeenCalledWith(
@@ -1139,26 +1297,39 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
-		it('gives the user control and waits with the reason', async () => {
-			sessions.requestUserTakeover.mockReturnValue(true);
+		it.each([
+			['a step', false, {}],
+			['a sign-in, which the user can then save', true, { isLoginRequest: true }],
+		])(
+			'gives the user control and waits with the reason for %s',
+			async (_, isLoginRequest, loginRequestPayload) => {
+				sessions.requestUserTakeover.mockReturnValue(true);
 
-			const output = await callTool('browser_request_user_action', { reason });
+				const output = await callTool('browser_request_user_action', { reason, isLoginRequest });
 
-			expect(output).toBe(suspended);
-			expect(sessions.requestUserTakeover).toHaveBeenCalledWith('thread-1');
-			// The job waits as long as the session stays open for the user.
-			expect(suspend).toHaveBeenCalledWith(
-				{ type: 'userAction', reason, expiresAt: '2030-01-01T00:30:00.000Z' },
-				{ resumeSchema: agentUserActionResumeSchema },
-			);
-		});
+				expect(output).toBe(suspended);
+				expect(sessions.requestUserTakeover).toHaveBeenCalledWith('thread-1', { isLoginRequest });
+				// The job waits as long as the session stays open for the user.
+				expect(suspend).toHaveBeenCalledWith(
+					{
+						type: 'userAction',
+						reason,
+						expiresAt: '2030-01-01T00:30:00.000Z',
+						...loginRequestPayload,
+					},
+					{ resumeSchema: agentUserActionResumeSchema },
+				);
+			},
+		);
 
 		it('does not wait again when another call of the step waits for the user', async () => {
 			sessions.isUserInControl.mockReturnValue(true);
 			sessions.isAgentWaitingForUser.mockReturnValueOnce(true);
 			sessions.requestUserTakeover.mockReturnValue(true);
 
-			expect(await callTool('browser_request_user_action', { reason })).toEqual(
+			expect(
+				await callTool('browser_request_user_action', { reason, isLoginRequest: false }),
+			).toEqual(
 				failedWith(
 					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
 				),
@@ -1183,9 +1354,9 @@ describe('createCloudBrowserTools', () => {
 			sessions.requestUserTakeover.mockReturnValue(false);
 			sessions.closedReason.mockReturnValue(closedReason);
 
-			expect(await callTool('browser_request_user_action', { reason })).toEqual(
-				failedWith(message),
-			);
+			expect(
+				await callTool('browser_request_user_action', { reason, isLoginRequest: false }),
+			).toEqual(failedWith(message));
 			expect(suspend).not.toHaveBeenCalled();
 		});
 
@@ -1193,7 +1364,7 @@ describe('createCloudBrowserTools', () => {
 			expect(
 				await callTool(
 					'browser_request_user_action',
-					{ reason },
+					{ reason, isLoginRequest: false },
 					{ hostContext: runContext.hostContext, suspend },
 				),
 			).toEqual(failedWith('The browser is not available in this run.'));
@@ -1216,7 +1387,7 @@ describe('createCloudBrowserTools', () => {
 		])('gives control back to the agent %s', async (_, resumeData, note, next) => {
 			const output = await callTool(
 				'browser_request_user_action',
-				{ reason },
+				{ reason, isLoginRequest: false },
 				returned(resumeData),
 			);
 
@@ -1232,7 +1403,7 @@ describe('createCloudBrowserTools', () => {
 
 			const output = await callTool(
 				'browser_request_user_action',
-				{ reason },
+				{ reason, isLoginRequest: false },
 				returned({ returned: true }),
 			);
 
@@ -1590,6 +1761,50 @@ describe('createCloudBrowserTools', () => {
 
 			expect(suspend).not.toHaveBeenCalled();
 			expect(execute).toHaveBeenCalled();
+		});
+
+		it('asks before a session that uses a saved login goes to a different site, also when the admin allows every site', async () => {
+			policy = 'always_allow';
+			currentHostname = 'github.com';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+			const execute = openSessionWith('browser_navigate', { content: [] });
+
+			expect(await callTool('browser_navigate', { url: 'https://gitlab.com' })).toBe(suspended);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_navigate', 'gitlab.com'));
+			expect(execute).not.toHaveBeenCalled();
+		});
+
+		it('runs a call on any hostname of the saved login site without asking when the admin allows every site', async () => {
+			policy = 'always_allow';
+			currentHostname = 'gist.github.com';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+			const execute = openSessionWith('browser_click', { content: [] });
+
+			await callTool('browser_click', { element: { ref: 'e1' } });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(execute).toHaveBeenCalled();
+		});
+
+		it('asks before a session that uses a saved login opens a new session on a different site, also when the admin allows every site', async () => {
+			policy = 'always_allow';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+
+			expect(await callTool('browser_start_session', { url: 'https://gitlab.com' })).toBe(
+				suspended,
+			);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_start_session', 'gitlab.com'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('opens a new session on the saved login site without asking when the admin allows every site', async () => {
+			policy = 'always_allow';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+
+			await callTool('browser_start_session', { url: 'https://gist.github.com' });
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalled();
 		});
 
 		it('opens the session after the user allows the hostname once, and allows it until the session ends', async () => {

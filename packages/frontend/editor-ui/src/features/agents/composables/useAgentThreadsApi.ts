@@ -40,6 +40,8 @@ export interface AgentExecutionThread extends AgentSessionPreviewAccess {
 	failureSummary?: ThreadFailureSummary | null;
 	status?: AgentSessionStatus | null;
 	latestActivity?: AgentSessionLatestActivity | null;
+	/** A session that a model comparison replayed. */
+	isReplay?: boolean;
 }
 
 export type AgentExecutionStatus =
@@ -60,6 +62,8 @@ export interface AgentSessionFilters {
 	endDate: string | Date;
 	/** Limits the list to these sessions. An empty list matches no sessions. */
 	sessionIds?: string[];
+	/** Lists the sessions that model comparisons replayed too. The list leaves them out by default. */
+	showReplays?: boolean;
 }
 
 export function defaultAgentSessionFilters(): AgentSessionFilters {
@@ -173,6 +177,7 @@ export const listThreads = async (
 	if (filters?.endDate) {
 		params.set('updatedBefore', new Date(filters.endDate).toISOString());
 	}
+	if (!options.previewOnly && !filters?.showReplays) params.set('excludeReplays', 'true');
 	return await makeRestApiRequest<ThreadsPage>(
 		context,
 		'GET',

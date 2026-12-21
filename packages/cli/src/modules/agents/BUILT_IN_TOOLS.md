@@ -11,6 +11,7 @@ Keep the number of built-in tools low. A long tool list costs tokens and makes t
 - Check the list in this document first.
 - Extend an existing tool when it covers the use case. Do not add a similar tool.
 - Update this document when you add, remove, or change a built-in tool.
+- Put the name constant in a lightweight constants module, and add it to `tools/reserved-tool-names.ts`, so that save and publish reject a user tool or a vector store with that name.
 
 ## Tool visibility
 
@@ -52,7 +53,10 @@ runtime rules still control whether the tools are attached.
 attaches them. Their names enter the eager list with them, so on an agent
 that does not get them, a user tool with one of these names stays deferred.
 A user tool never shares a name with an attached built-in tool: the SDK
-refuses two static tools with one name when the agent builds. The runtime
+refuses two static tools with one name when the agent builds. Save rejects a
+new user tool or vector store whose tool name is a built-in name. An agent that
+already uses such a name stays editable and runs until the built-in tool
+attaches. Publish reports every such name. The runtime
 sets the eager list once more after it attaches them, because the builder
 replaces the list on each call. Nothing else tells the model that an agent
 has knowledge, so the knowledge tools must not hide behind a tool search.
@@ -89,6 +93,20 @@ each child's selected model. There is no feature flag or Agent Builder setting.
   - Text files (up to 200 KB) go into the tool result as text, one time. The tool result size guard applies to them, and later model calls do not load them again.
 - Attach condition: The agent is not an inline agent.
 - Source: [`tools/read-binary-data.tool.ts`](./tools/read-binary-data.tool.ts).
+
+## Tools attached to workflow-invoked agents
+
+### `fetch_input_data`
+
+- Purpose: Returns the data that the calling workflow passed into the agent step: the current input item, or all input items. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent (the Message an Agent node). It is attached for each call.
+- Source: [`tools/input-data-tool.ts`](./tools/input-data-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
+
+### `fetch_workflow_context`
+
+- Purpose: Lists the executed nodes of the calling workflow, and returns the output data of one of them. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent, and the node enables "Allow agent to access other nodes' data".
+- Source: [`tools/workflow-context-tool.ts`](./tools/workflow-context-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
 
 ## Workspace and knowledge tools
 
@@ -133,6 +151,7 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 - Purpose: `find_file` finds uploaded knowledge files by filename pattern. `search_text` searches the file contents with a regex. `read_file` reads one file. The files are the files of the agent and, while knowledge collections are on, the files of the collections that the agent uses: a file of a collection has the `file` value `<collection>/<name>`, and `find_file` lists the collections with their name and description.
 - Attach condition: The sandbox is on, the `knowledge` module is active (`KnowledgeAvailabilityService` in the knowledge module answers this), the agent is not an inline agent, and the agent has knowledge: files of its own, or a collection it can search (`KnowledgeRetrievalService.hasFiles`). The descriptions tell the model about collections only while collections are on (`KnowledgeAvailabilityService.isCollectionsEnabled()`, read once when the tools are attached). A runtime is cached, so a change to the collections of an agent must clear its runtimes (`AgentRuntimeCacheService.clearRuntimes`), as an upload to the agent does. The add and remove routes clear it, and a collection delete or move does through the `knowledge-collection-removed-from-agents` event, which `AgentKnowledgeChangeListener` handles. A file change in a collection does not: the files are read on every call.
 - Files: A user uploads them through the knowledge routes. The eval restore attaches seeded text files through `AgentKnowledgeService.uploadTextFiles`, with the same checks and storage. `find_file` reads the file list from the database. `search_text` and `read_file` sync the sandbox copy before they run, so the first call after an upload sees the new files.
+- Storage limit: In a draft run (test chat), each call first asks `KnowledgeStorageUsageService.getOverLimitMessage`. While the agent is over its storage limit (its own files plus its collections), the call returns that message as an error with `errorType: 'KnowledgeUnavailable'` and does no search, read or sandbox sync. The check runs at each call, not when the tools are attached, so a cached draft runtime recovers as soon as the user removes files or collections. Production runs (a published agent) do not check the limit and keep their knowledge.
 - Visibility: The tools stay eager while they are attached (see [Tool visibility](#tool-visibility)). The three definitions go into every model call of an agent with knowledge, so keep their descriptions short.
 - Source: [`tools/knowledge/search-knowledge.tool.ts`](./tools/knowledge/search-knowledge.tool.ts). The tools call `KnowledgeRetrievalService` in the knowledge module with the scope of the agent. The knowledge module owns the search, the read, the sandbox copy of the files and the access check of the collections.
 

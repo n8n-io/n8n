@@ -25,6 +25,7 @@ import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import {
 	KnowledgeFileRepository,
@@ -169,6 +170,7 @@ export class AgentPublishService {
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly credentialsRepository: CredentialsRepository,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
 	) {}
 
 	/** `pushRef`: push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
@@ -276,6 +278,8 @@ export class AgentPublishService {
 			});
 		}
 
+		await this.assertWithinKnowledgeStorageLimit(agent.id);
+
 		const credentialProvider = new AgentsCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -295,6 +299,12 @@ export class AgentPublishService {
 		requireValidValidation(validation);
 		await this.assertChannelsStartable(agent, projectId);
 		return validation;
+	}
+
+	/** Knowledge is not versioned, so a republish of an older version counts the files that the agent has now. */
+	private async assertWithinKnowledgeStorageLimit(agentId: string): Promise<void> {
+		if (!this.knowledgeAvailabilityService.isModuleActive()) return;
+		await this.knowledgeStorageUsage.assertAgentNotOverLimit(agentId, {});
 	}
 
 	/**

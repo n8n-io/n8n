@@ -16,6 +16,7 @@ import {
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
@@ -26,7 +27,7 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
-import { UserRepository, type User } from '@n8n/db';
+import { ProjectRepository, UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import {
@@ -54,6 +55,8 @@ import type {
 	SystemAgentCloudBrowserAttribution,
 	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserCredentialPolicy,
+	SystemAgentCloudBrowserLoginResult,
+	SystemAgentCloudBrowserSessionEvent,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
@@ -79,6 +82,7 @@ import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
 import { approvalDecisionOf } from '../assistant-audit';
+import { isSavedLoginAllowed } from '../browser/cloud-browser-saved-login-policy';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -129,12 +133,13 @@ import {
 } from './assistant-temporary-workflow-markers';
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
-import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
 import {
-	cloudBrowserJobOutcome,
-	formatBackgroundJobResults,
-	isCloudBrowserJob,
-} from './assistant-background-job-results';
+	ASSISTANT_BROWSER_AGENT,
+	ASSISTANT_BROWSER_AGENT_ID,
+	isAssistantBrowserAgent,
+} from './assistant-browser-agent';
+import { formatBackgroundJobResults, isCloudBrowserJob } from './assistant-background-job-results';
+import { AssistantCloudBrowserTelemetryService } from './assistant-cloud-browser-telemetry.service';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -174,6 +179,7 @@ type FormattedTurnError = NonNullable<
 /** The resource attachments that reach the agent. */
 function contextAttachmentsOf(
 	attachments: InstanceAiAttachment[] | undefined,
+	gatewayActionsEnabled = false,
 ): InstanceAiResourceAttachment[] {
 	return (attachments ?? []).filter(
 		(
@@ -182,11 +188,13 @@ function contextAttachmentsOf(
 			| InstanceAiWorkflowAttachment
 			| InstanceAiAgentAttachment
 			| InstanceAiNodesAttachment
-			| InstanceAiElementAttachment =>
+			| InstanceAiElementAttachment
+			| InstanceAiGatewayActionAttachment =>
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			attachment.type === 'nodes',
+			attachment.type === 'nodes' ||
+			(gatewayActionsEnabled && attachment.type === 'gateway-action'),
 	);
 }
 
@@ -236,6 +244,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private readonly agentsConfig: AgentsConfig;
 
+	/**
+	 * What happened to the logins of each browser job, by the job's thread, until the job's result
+	 * reaches the Assistant, or is dropped because the user can no longer use the thread.
+	 */
+	private readonly cloudBrowserLoginsByJobThread = new Map<
+		string,
+		SystemAgentCloudBrowserLoginResult[]
+	>();
+
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -257,6 +274,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
+		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
+		private readonly projectRepository: ProjectRepository,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -269,7 +288,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	 */
 	async isCloudBrowserEnabled(agentId: string): Promise<boolean> {
 		return (
-			agentId === ASSISTANT_BROWSER_AGENT_ID &&
+			isAssistantBrowserAgent(agentId) &&
 			this.settingsService.isCloudBrowserEnabled() &&
 			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
 		);
@@ -299,43 +318,109 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/**
+	 * Saved logins follow the admin's rules in Settings > Assistant, which are off by default.
+	 * Only the browser sub-agent gets them.
+	 */
+	canSaveCloudBrowserLogin(agentId: string, domain: string): boolean {
+		if (!isAssistantBrowserAgent(agentId)) return false;
+		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
+	}
+
+	onCloudBrowserLoginsSettled(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void {
+		if (!isAssistantBrowserAgent(agentId)) return;
+		this.cloudBrowserLoginsByJobThread.set(threadId, results);
+	}
+
+	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
-	 * Assistant thread, and the job's thread is the task.
+	 * Assistant thread, and the background job is the task.
 	 */
 	cloudBrowserSessionAttribution({
 		agentId,
-		threadId,
 		parentThreadId,
+		backgroundJobId,
 	}: {
 		agentId: string;
 		threadId: string;
 		parentThreadId?: string;
+		backgroundJobId?: string;
 	}): SystemAgentCloudBrowserAttribution | undefined {
-		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
+		if (!isAssistantBrowserAgent(agentId)) return undefined;
 		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
-		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
+		if (!backgroundJobId) throw new UnexpectedError('A browser run of the Assistant has no job');
+		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: backgroundJobId };
+	}
+
+	onBackgroundJobEnded(
+		scope: { userId: string; threadId: string },
+		job: SystemAgentEndedBackgroundJob,
+	): void {
+		if (isCloudBrowserJob(job)) this.cloudBrowserTelemetry.trackTaskEnded(scope, job);
+	}
+
+	onCloudBrowserSessionEvent(
+		job: { agentId: string; userId: string; threadId: string; jobId: string },
+		event: SystemAgentCloudBrowserSessionEvent,
+	): void {
+		if (isAssistantBrowserAgent(job.agentId))
+			this.cloudBrowserTelemetry.trackSessionEvent(job, event);
 	}
 
 	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
 	formatBackgroundJobsMessage({
-		user,
-		thread,
 		jobs,
 	}: {
 		user: User;
 		thread: SystemAgentThread;
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string {
-		for (const job of jobs.filter(isCloudBrowserJob)) {
-			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
-				user_id: user.id,
-				thread_id: thread.id,
-				task_id: job.id,
-				outcome: cloudBrowserJobOutcome(job),
-				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
-			});
+		const loginsByJobThread = new Map(
+			jobs.flatMap(({ childThreadId }) => {
+				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
+				if (!childThreadId || !logins) return [];
+				return [[childThreadId, logins] as const];
+			}),
+		);
+		return formatBackgroundJobResults(jobs, loginsByJobThread);
+	}
+
+	/** A failed delivery formats the result again, so the logins stay until the result reaches the Assistant. */
+	onBackgroundJobsConsumed({ jobs }: { jobs: SystemAgentEndedBackgroundJob[] }): void {
+		for (const { childThreadId } of jobs) {
+			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
 		}
-		return formatBackgroundJobResults(jobs);
+	}
+
+	/** An answer to a card of a background job is recorded as an answer in the chat is. */
+	onBackgroundJobCardAnswered({
+		user,
+		thread,
+		card,
+		resumeData,
+	}: {
+		user: User;
+		thread: SystemAgentThread;
+		card: { toolName: string; suspendPayload: unknown };
+		resumeData: unknown;
+	}): void {
+		const approval = approvalDecisionOf(resumeData, card);
+		if (!approval) return;
+		this.eventService.emit('assistant-approval-decided', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+			toolName: card.toolName,
+			...approval,
+			decidedBy: 'user',
+		});
+		void this.usageService.recordAction(toThreadUsageScope(user, thread), {
+			type: 'card-answered',
+			data: { toolName: card.toolName, approved: approval.approved },
+		});
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
@@ -367,6 +452,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			report.executionId,
 			usage,
 			report.status,
+			'chat',
+			report.backgroundJobId,
 		);
 	}
 
@@ -381,7 +468,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			toThreadUsageScope(owner, thread),
 			tokenUsageToBuilderUsageItems(report.model, report.usage),
 		);
-		await this.claimSideCallUsage(owner, thread.id, report.executionId, report);
+		await this.claimSideCallUsage(
+			owner,
+			thread.id,
+			report.executionId,
+			report,
+			report.backgroundJobId,
+		);
 	}
 
 	private async delegatedUsageOwner(thread: SystemAgentThread): Promise<User | undefined> {
@@ -530,7 +623,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
 			const turnFiles = turn.type === 'start' ? turn.attachments : [];
-			const contextAttachments = contextAttachmentsOf(request.attachments);
+			const contextAttachments = contextAttachmentsOf(
+				request.attachments,
+				experimentGates.gatewayActionsEnabled,
+			);
 			// One token manager backs the run and its trace.
 			const proxyRunConfig = await this.turnEnvironment.createProxyRunConfig(user);
 			trace = await this.tracer.startForTurn(turn, {
@@ -733,6 +829,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		let usage: { model: string; usage: TokenUsage } | undefined;
 		let inputAccepted: Promise<void> | undefined;
 		let replyText = '';
+		const webSources = new Map<string, { url: string; title?: string }>();
 		// A resume sends the still-open cards again, so only the cards that are new count as asks.
 		const askedRequestIds = openRequestIdsOf(turn);
 		// The model stream reports these errors. Other errors of the turn were thrown.
@@ -767,6 +864,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				maxIterations: MAX_STEPS.ORCHESTRATOR,
 				// Recover token usage from raw provider events, so a stopped run is still billed.
 				recoverUsageOnAbort: true,
+				onWebSources: environment.context.nativeWebSearch
+					? (sources) => {
+							// Bound the event across all model calls in this turn.
+							for (const { url, title } of sources) {
+								if (webSources.size >= 16 && !webSources.has(url)) continue;
+								if (title || !webSources.has(url)) {
+									webSources.set(url, { url, ...(title && { title }) });
+								}
+							}
+						}
+					: undefined,
 				...modelStreamStallOptions(this.aiConfig),
 				...runDebugHooks,
 				providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
@@ -827,6 +935,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				try {
 					// Finish before the host events close and the next queued turn reads the cursor.
 					await inputAccepted;
+					if (webSources.size) {
+						turn.emitHostEvent('web-sources', { sources: Array.from(webSources.values()) });
+					}
 					this.trackSettledTurn(turn, runId, outcome, {
 						modelId: environment.modelId,
 						promptVersion: environment.orchestrationContext.promptConfiguration?.version,
@@ -1184,7 +1295,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			getCredentialFields,
 		);
 		if (credentialCheckResult.status === 'rejected') return credentialCheckResult;
-		const { lines: credentialLines, credentials: allowedCredentials } = credentialCheckResult;
+		const { lines: credentialLines, allowedConfig } = credentialCheckResult;
 		const context = [
 			input.userRequest &&
 				`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
@@ -1199,12 +1310,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			title: scrubSecretsInText(input.title),
 			goal: scrubSecretsInText(input.goal),
 			...(context ? { context } : {}),
-			...(allowedCredentials.length > 0 && {
-				cloudBrowserAllowedCredentials: {
-					projectId: turn.thread.projectId,
-					credentials: allowedCredentials,
-				},
-			}),
+			...(allowedConfig && { cloudBrowserAllowedCredentials: allowedConfig }),
 		});
 		if (receipt.status === 'limit-reached') {
 			return {
@@ -1213,7 +1319,25 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
+		this.cloudBrowserTelemetry.trackTaskStarted(
+			{ userId: turn.user.id, threadId: turn.thread.id },
+			receipt.jobId,
+		);
 		return { status: 'started', taskId: receipt.jobId };
+	}
+
+	/**
+	 * How the credential card names the project of the thread. The stored name of a personal
+	 * project holds the email of its owner, so the user's own personal project gets a fixed name.
+	 */
+	private async projectLabelOf(turn: SystemAgentTurn<AssistantSandboxLease>) {
+		const project = await this.projectRepository.findOneBy({ id: turn.thread.projectId });
+		if (!project) return undefined;
+		if (project.type === 'personal') {
+			const own = await this.projectRepository.getPersonalProjectForUser(turn.user.id);
+			if (own?.id === project.id) return 'your personal project';
+		}
+		return `the "${project.name}" project`;
 	}
 
 	/** Checks the credentials of a browser task before the job starts. */
@@ -1223,9 +1347,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
 	): Promise<
 		| { status: 'rejected'; message: string }
-		| { status: 'accepted'; lines: string[]; credentials: AllowedCredential[] }
+		| {
+				status: 'accepted';
+				lines: string[];
+				allowedConfig?: SystemAgentCloudBrowserAllowedCredentials;
+		  }
 	> {
-		if (credentials.length === 0) return { status: 'accepted', lines: [], credentials: [] };
+		if (credentials.length === 0) return { status: 'accepted', lines: [] };
 		// The task would capture the secrets for nothing.
 		if (this.cloudBrowserCredentialPolicy() === 'blocked') {
 			return { status: 'rejected', message: 'Credential creation blocked by admin.' };
@@ -1243,6 +1371,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				status: 'rejected',
 				message: 'The user cannot create credentials in the project of this conversation.',
 			};
+		}
+		const projectLabel = await this.projectLabelOf(turn);
+		if (!projectLabel) {
+			return { status: 'rejected', message: 'The project of this conversation does not exist.' };
 		}
 		const credentialLines: string[] = [];
 		const allowedCredentials: AllowedCredential[] = [];
@@ -1301,7 +1433,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				);
 			}
 		}
-		return { status: 'accepted', lines: credentialLines, credentials: allowedCredentials };
+		return {
+			status: 'accepted',
+			lines: credentialLines,
+			allowedConfig: { projectId, projectLabel, credentials: allowedCredentials },
+		};
 	}
 
 	/** The turn overrides supply the prompt version. The client request supplies only the Browser Use report. */
@@ -1520,12 +1656,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		threadId: string,
 		runId: string,
 		report: SideCallUsageReport,
+		taskId?: string,
 	): Promise<void> {
 		await this.creditService.claimSideCallUsage(
 			user,
 			threadId,
 			`${runId}:${report.task}:${report.reportId}`,
 			report,
+			'chat',
+			taskId,
 		);
 	}
 }

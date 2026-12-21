@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { auditReportFieldDocs, auditRequestFieldDocs } from './audit-public.openapi';
@@ -20,7 +18,7 @@ export class GenerateAuditPublicDto extends Z.class({
 				.number()
 				.int()
 				.optional()
-				.openapi(auditRequestFieldDocs.daysAbandonedWorkflow),
+				.meta(auditRequestFieldDocs.daysAbandonedWorkflow),
 			categories: z.array(z.enum(SECURITY_AUDIT_CATEGORIES)).optional(),
 		})
 		.optional(),
@@ -45,28 +43,28 @@ const riskLocationSchema = z.discriminatedUnion('kind', [
 			nodeName: z.string(),
 			nodeType: z.string(),
 		})
-		.openapi('AuditNodeRiskLocation'),
+		.meta({ id: 'AuditNodeRiskLocation' }),
 	z
 		.object({
 			kind: z.literal('credential'),
 			id: z.string(),
 			name: z.string(),
 		})
-		.openapi('AuditCredentialRiskLocation'),
+		.meta({ id: 'AuditCredentialRiskLocation' }),
 	z
 		.object({
 			kind: z.literal('community'),
 			nodeType: z.string(),
 			packageUrl: z.string(),
 		})
-		.openapi('AuditCommunityNodeRiskLocation'),
+		.meta({ id: 'AuditCommunityNodeRiskLocation' }),
 	z
 		.object({
 			kind: z.literal('custom'),
 			nodeType: z.string(),
 			filePath: z.string(),
 		})
-		.openapi('AuditCustomNodeRiskLocation'),
+		.meta({ id: 'AuditCustomNodeRiskLocation' }),
 ]);
 
 const versionNodeArraySchema = z.array(z.unknown());
@@ -87,7 +85,7 @@ const versionSchema = z
 		hasSecurityIssue: z.boolean().nullable(),
 		securityIssueFixVersion: z.string().nullable(),
 	})
-	.openapi('AuditVersion');
+	.meta({ id: 'AuditVersion' });
 
 const riskReportSectionSchema = z.object({
 	title: z.string(),
@@ -104,16 +102,16 @@ const riskReportSchema = z.object({
 });
 
 const auditReportsPublicSchema = z.object({
-	'Credentials Risk Report': riskReportSchema.openapi(auditReportFieldDocs.credentials).optional(),
-	'Database Risk Report': riskReportSchema.openapi(auditReportFieldDocs.database).optional(),
-	'Filesystem Risk Report': riskReportSchema.openapi(auditReportFieldDocs.filesystem).optional(),
-	'Nodes Risk Report': riskReportSchema.openapi(auditReportFieldDocs.nodes).optional(),
-	'Instance Risk Report': riskReportSchema.openapi(auditReportFieldDocs.instance).optional(),
+	'Credentials Risk Report': riskReportSchema.meta(auditReportFieldDocs.credentials).optional(),
+	'Database Risk Report': riskReportSchema.meta(auditReportFieldDocs.database).optional(),
+	'Filesystem Risk Report': riskReportSchema.meta(auditReportFieldDocs.filesystem).optional(),
+	'Nodes Risk Report': riskReportSchema.meta(auditReportFieldDocs.nodes).optional(),
+	'Instance Risk Report': riskReportSchema.meta(auditReportFieldDocs.instance).optional(),
 });
 
 export const auditPublicSchema = z.union([
 	auditReportsPublicSchema,
-	z.array(z.unknown()).length(0).openapi({ maxItems: 0 }),
+	z.array(z.unknown()).length(0).meta({ maxItems: 0 }),
 ]);
 
 export type AuditPublic = z.infer<typeof auditPublicSchema>;

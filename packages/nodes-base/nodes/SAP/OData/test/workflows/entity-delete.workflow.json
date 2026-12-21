@@ -1,0 +1,77 @@
+{
+	"name": "SAP OData Delete (V4, S/4HANA)",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "trigger-001",
+			"name": "When clicking 'Execute workflow'"
+		},
+		{
+			"parameters": {
+				"authentication": "sapODataApi",
+				"servicePath": {
+					"__rl": true,
+					"mode": "path",
+					"value": "/sap/opu/odata4/sap/api_cost_center/srvd_a2x/sap/costcenter/0001/"
+				},
+				"resource": "entity",
+				"operation": "delete",
+				"entitySet": {
+					"__rl": true,
+					"mode": "name",
+					"value": "A_CostCenter_2"
+				},
+				"entityKey": {
+					"__rl": true,
+					"mode": "id",
+					"value": "ControllingArea='0001',CostCenter='N8NTEST001',ValidityEndDate=9999-12-31"
+				},
+				"advancedOptions": {
+					"odataVersion": "v4",
+					"convertDataTypes": false,
+					"etag": "*"
+				}
+			},
+			"type": "n8n-nodes-base.sapOData",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"id": "delete-001",
+			"name": "SAP OData",
+			"credentials": {
+				"sapODataApi": {
+					"id": "cred-001",
+					"name": "SAP system"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"SAP OData": [
+			{
+				"json": {
+					"success": true
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking 'Execute workflow'": {
+			"main": [
+				[
+					{
+						"node": "SAP OData",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

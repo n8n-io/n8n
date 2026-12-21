@@ -4,6 +4,20 @@ DevHub's review agent reads the `REVIEW.md` files of this repository. For a chan
 
 A `REVIEW.md` holds only what a reviewer needs: what to flag, and what to leave alone.
 
+## Unit test reliability
+
+Applies to changed unit tests and shared test helpers. Report the failing scenario,
+not a style preference. Do not repeat lint findings.
+
+- Flag an assertion that depends on elapsed real time, an unfinished action, or a
+  repeated interaction inside `waitFor`. Explain which event can race the assertion.
+- Flag random fixture values only if a collision, date or sort order can change the
+  result. Prefer explicit values or a deterministic shared factory.
+- Flag a real network request, database, server or full theme build in a unit test.
+  Do not flag a mock, an integration test or a dedicated build test.
+- Flag a longer timeout or an added retry that hides a failure without explaining
+  its cause. If a helper causes the same failure in several tests, point to the helper.
+
 ## UI review
 
 Applies to: changed `.vue`, `.scss` and `.css` files. Skip this rule when the pull request changes none.

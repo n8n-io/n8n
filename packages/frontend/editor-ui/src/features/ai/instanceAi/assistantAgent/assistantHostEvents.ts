@@ -4,6 +4,7 @@ import {
 	type InstanceContextInjection,
 } from '@n8n/api-types';
 import { defineAsyncComponent } from 'vue';
+import { z } from 'zod';
 
 import { HOST_EVENT_PLACEMENT } from '@/features/ai/shared/agentsChat/constants';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
@@ -16,6 +17,7 @@ import type { AgentsChatHostEvent } from '@/features/ai/shared/agentsChat/types'
 export const ASSISTANT_HOST_EVENT = {
 	INSTANCE_CONTEXT: 'instance-context',
 	STATUS: 'status',
+	WEB_SOURCES: 'web-sources',
 } as const;
 
 /** The instance context summary of a turn, or `undefined` for another event. */
@@ -60,7 +62,33 @@ export const assistantStatusExtension: AgentsChatInteractionExtension = {
 	hostEventPlacement: HOST_EVENT_PLACEMENT.START,
 };
 
+const webSourceSchema = z.object({
+	url: z
+		.string()
+		.max(2048)
+		.refine((value) => {
+			if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) return false;
+			const url = new URL(value);
+			return !url.username && !url.password;
+		}),
+	title: z.string().trim().max(256).optional(),
+});
+
+export function parseWebSources(event: AgentsChatHostEvent) {
+	if (event.name !== ASSISTANT_HOST_EVENT.WEB_SOURCES) return [];
+	const parsed = z.object({ sources: z.array(webSourceSchema).max(16) }).safeParse(event.payload);
+	return parsed.success ? parsed.data.sources : [];
+}
+
+const assistantWebSourcesExtension: AgentsChatInteractionExtension = {
+	key: 'assistant_web_sources',
+	matchHostEvent: (event) => parseWebSources(event).length > 0,
+	hostEventComponent: defineAsyncComponent(async () => await import('./AssistantWebSources.vue')),
+	hostEventPlacement: HOST_EVENT_PLACEMENT.END,
+};
+
 export const assistantHostEventExtensions: readonly AgentsChatInteractionExtension[] = [
+	assistantWebSourcesExtension,
 	assistantInstanceContextExtension,
 	assistantStatusExtension,
 ];

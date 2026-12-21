@@ -111,12 +111,10 @@ describe('buildReport', () => {
 		});
 	});
 
-	it('leaves the recording run of each case out of the baseline latency', () => {
+	it('counts the recording run in the baseline latency, since it holds the time of the model only', () => {
 		const report = buildReport(comparison(), [
-			baselineRun({ repeatIndex: 0, latencyMs: 9000 }),
-			baselineRun({ repeatIndex: 1, latencyMs: 1000 }),
-			baselineRun({ repeatIndex: 0, latencyMs: 9000, originalThreadId: 'thread-2' }),
-			baselineRun({ repeatIndex: 1, latencyMs: 3000, originalThreadId: 'thread-2' }),
+			baselineRun({ repeatIndex: 0, latencyMs: 1000 }),
+			baselineRun({ repeatIndex: 0, latencyMs: 3000, originalThreadId: 'thread-2' }),
 		]);
 
 		expect(aggregate(report, BASELINE_KEY).meanLatencyMs).toBe(2000);
@@ -247,6 +245,38 @@ describe('buildReport', () => {
 			verdict: 'achieved',
 		});
 		expect(report.cases[0].byModel[BASELINE_KEY][0].sessionId).toEqual(expect.any(String));
+	});
+
+	it('carries the verdict reason of each run and the goal of each case', () => {
+		const report = buildReport(
+			comparison(),
+			[
+				run({
+					originalThreadId: 'thread-a',
+					caseTitle: 'Alpha',
+					verdictReason: 'It found the order.',
+				}),
+				run({ originalThreadId: 'thread-b', caseTitle: 'Beta', verdictReason: null }),
+			],
+			new Map([['thread-a', 'Find the order']]),
+		);
+
+		const [alpha, beta] = report.cases;
+		expect(alpha.goal).toBe('Find the order');
+		expect(alpha.byModel[CANDIDATE_KEY][0].verdictReason).toBe('It found the order.');
+		expect(beta.goal).toBeNull();
+		expect(beta.byModel[CANDIDATE_KEY][0].verdictReason).toBeNull();
+	});
+
+	it('carries the cost and the time of each run', () => {
+		const report = buildReport(comparison(), [
+			run({ originalThreadId: 'thread-a', costUsd: 0.25, latencyMs: 4200 }),
+			run({ originalThreadId: 'thread-b', costUsd: null, latencyMs: null }),
+		]);
+
+		const [alpha, beta] = report.cases;
+		expect(alpha.byModel[CANDIDATE_KEY][0]).toMatchObject({ costUsd: 0.25, latencyMs: 4200 });
+		expect(beta.byModel[CANDIDATE_KEY][0]).toMatchObject({ costUsd: null, latencyMs: null });
 	});
 
 	it('counts cancelled runs in the finished runs of the report and not in the rate', () => {

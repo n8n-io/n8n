@@ -4,7 +4,7 @@ ARG NODE_VERSION=26
 # Docker here: a preview only builds the repo and serves it.
 FROM node:${NODE_VERSION}-bookworm
 
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 
 # tmux holds the backend between `preview refresh` runs. The rest is for triage.
 RUN apt-get update && apt-get install -y --no-install-recommends \

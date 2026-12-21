@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import type { IExecutionResponse } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import { NodeTypes } from '../../node-types';
 import type { ExecutionCancelService } from '../../executions/execution-cancel.service';
 import { ChatExecutionManager } from '../chat-execution-manager';
 import type { ChatMessage } from '../chat-service.types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 /**
  * Guards the security-critical fact the `/chat` resume allowlist depends on:
@@ -63,7 +65,11 @@ function makeRealNodeTypes(): NodeTypes {
 		excludeNodes: [] as string[],
 	};
 
-	return new NodeTypes(mock(), loader as never);
+	return new NodeTypes(
+		mock(),
+		loader as never,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
 }
 
 function makeExecution(nodeType: string, parameters: Record<string, unknown> = {}) {

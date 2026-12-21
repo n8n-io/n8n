@@ -33,7 +33,12 @@ import {
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
 } from '@n8n/design-system';
-import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+import {
+	createReusableTemplate,
+	useDocumentVisibility,
+	useIntervalFn,
+	useLocalStorage,
+} from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
@@ -57,6 +62,7 @@ import {
 import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -81,6 +87,7 @@ import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
+	ApprovalCardResume,
 	ChatMessage,
 	ChatMessageAttachment,
 	ToolCall,
@@ -116,6 +123,7 @@ import {
 	type BudgetAmountField,
 } from '../utils/budget-config';
 import { TIME } from '@/app/constants/durations';
+import { LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED } from '@/app/constants/localStorage';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
@@ -349,8 +357,17 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
-	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls.
+	 * `streaming` is true while a reply of this chat streams or a send waits to start,
+	 * also below a complete reply.
+	 */
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		streaming: boolean;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -364,6 +381,7 @@ defineSlots<{
 const locale = useI18n();
 const { isMacOs } = useDeviceSupport();
 const rootStore = useRootStore();
+const usersStore = useUsersStore();
 const agentTelemetry = useAgentTelemetry();
 const toast = useToast();
 
@@ -806,7 +824,7 @@ const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
 	approval: AgentBuilderOpenSuspension,
-	resumeData: { approved: boolean },
+	resumeData: ApprovalCardResume,
 ) {
 	if (pendingBackgroundResponses.value.has(approval.toolCallId)) return;
 	pendingBackgroundResponses.value.add(approval.toolCallId);
@@ -1136,6 +1154,11 @@ const hasDraft = computed(
 	() => inputText.value.trim().length > 0 || attachedFiles.value.length > 0,
 );
 const isPreparingToSend = ref(false);
+const isScheduleTestNoticeDismissed = useLocalStorage(
+	() => LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED(usersStore.currentUserId ?? ''),
+	false,
+	{ writeDefaults: false },
+);
 /** A schedule test runs once, like the scheduled run, so its session takes no typed input. */
 const isInputLocked = computed(() => props.disabled || !!sessionTestTaskId.value);
 function runScheduleTestAgain() {
@@ -1234,6 +1257,8 @@ const hasBudgetStop = computed(() =>
 const canIncreaseBudget = computed(() => props.increaseBudget !== undefined);
 const budgetIncreasePending = ref(false);
 const isRetrying = ref(false);
+// A send starts a turn before the stream opens: while the host saves, and while the request is in flight.
+const isReplyStarting = computed(() => isPreparingToSend.value || isSubmitting.value);
 const isSubmissionBlocked = computed(
 	() =>
 		removingAttachments.value.size > 0 ||
@@ -1741,6 +1766,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 					agentId: props.agentId,
 					status: props.agentStatus,
 					agentConfig: fingerprint,
+					chatMode: props.chatMode,
 				});
 			}
 			queueExpanded.value = false;
@@ -2031,6 +2057,7 @@ async function onNewTestRun() {
 		props.projectId === target.projectId &&
 		props.agentId === target.agentId &&
 		props.continueSessionId === target.sessionId;
+	const hadMessages = messages.value.length > 0;
 	try {
 		// A simulated world belongs to a chat session, so a chat without one has no world.
 		if (target.sessionId) {
@@ -2043,9 +2070,10 @@ async function onNewTestRun() {
 			if (!isCurrentTarget()) return;
 			emit('new-test-run');
 		} else {
-			await clearHistory();
-			if (!isCurrentTarget()) return;
+			// A failed clear shows its own error and starts no new test run.
+			if (!(await clearHistory()) || !isCurrentTarget()) return;
 		}
+		agentTelemetry.trackStartedNewTestRun({ agentId: target.agentId, hadMessages });
 		void refreshTestRunTools();
 	} catch (error) {
 		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
@@ -2273,13 +2301,14 @@ onBeforeUnmount(() => {
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
 					<AgentScheduleTestNotice
-						v-if="sessionTestTaskId"
+						v-if="sessionTestTaskId && !isScheduleTestNoticeDismissed"
 						:class="$style.scheduleTestNotice"
 						:run-again-disabled-reason="scheduleTestDisabledReason"
 						:run-again-validation-issues="scheduleTestValidationIssues"
 						:run-again-loading="scheduleTestRunning"
 						@run-again="runScheduleTestAgain"
 						@chat="emit('schedule-test-chat')"
+						@dismiss="isScheduleTestNoticeDismissed = true"
 					/>
 					<ChatInputBase
 						ref="chatInput"
@@ -2547,7 +2576,11 @@ onBeforeUnmount(() => {
 					<slot name="message-actions" v-bind="actionProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
-					<slot name="after-reply" v-bind="replyProps" />
+					<slot
+						name="after-reply"
+						v-bind="replyProps"
+						:streaming="isReplyStarting || isStreaming"
+					/>
 				</template>
 				<template
 					v-if="$slots['user-message-references']"
