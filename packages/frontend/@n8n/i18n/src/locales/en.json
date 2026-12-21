@@ -12005,6 +12005,8 @@
 	"agentQuality.models.baselineTitle": "At launch and now",
 	"agentQuality.models.testingTitle": "Testing other models",
 	"agentQuality.models.note.checking": "Checking other models on your examples",
+	"agentQuality.models.check.pause": "Pause updates",
+	"agentQuality.models.check.resume": "Resume updates",
 	"agentQuality.models.note.few": "We need a few more sessions before we can compare models on your examples.",
 	"agentQuality.models.tryDisabled": "You can try other models after a few more sessions",
 	"agentQuality.models.loadError": "Could not load the models you tried",

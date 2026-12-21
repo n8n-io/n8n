@@ -12,7 +12,7 @@
  */
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
 import AgentModelSelector from '@/features/agents/components/AgentModelSelector.vue';
 import AgentQualityModelTable, {
@@ -66,6 +66,28 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+
+/**
+ * The running check updates itself: its lines, its elapsed time and its light. A user who reads it
+ * can pause what it shows. The check goes on, and Resume shows where it is now.
+ */
+const checkPaused = ref(false);
+const pausedCheckRun = ref<CheckRun | undefined>();
+const shownCheckRun = computed(() => (checkPaused.value ? pausedCheckRun.value : props.checkRun));
+function toggleCheckPaused() {
+	pausedCheckRun.value = checkPaused.value ? undefined : props.checkRun;
+	checkPaused.value = !checkPaused.value;
+}
+// A new check starts shown live.
+watch(
+	() => props.state,
+	(state) => {
+		if (state !== 'checking') {
+			checkPaused.value = false;
+			pausedCheckRun.value = undefined;
+		}
+	},
+);
 const radioName = useId();
 const selector = useTemplateRef('selector');
 
@@ -104,17 +126,34 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			<div
 				v-if="state === 'checking'"
 				key="checking"
+				:class="$style.checking"
 				role="status"
 				data-test-id="agent-quality-checking"
 			>
 				<AgentRunTile
-					v-if="checkRun"
+					v-if="shownCheckRun"
 					:title="i18n.baseText('agentQuality.models.note.checking')"
-					:phase="checkRun.phase"
-					:lines="checkRun.lines"
-					:focus-line-id="checkRun.focusLineId"
-					:started-at="checkRun.startedAt"
+					:phase="shownCheckRun.phase"
+					:lines="shownCheckRun.lines"
+					:focus-line-id="shownCheckRun.focusLineId"
+					:started-at="shownCheckRun.startedAt"
+					:paused="checkPaused"
 				/>
+				<N8nButton
+					v-if="shownCheckRun"
+					variant="ghost"
+					size="small"
+					:icon="checkPaused ? 'play' : 'pause'"
+					:class="$style.checkPause"
+					:aria-pressed="checkPaused"
+					data-test-id="agent-quality-checking-pause"
+					@click="toggleCheckPaused"
+					>{{
+						i18n.baseText(
+							checkPaused ? 'agentQuality.models.check.resume' : 'agentQuality.models.check.pause',
+						)
+					}}</N8nButton
+				>
 			</div>
 
 			<div
@@ -217,6 +256,22 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 }
 
 // A subtle card under now: no shadow, a quiet fill, and one line of plain words.
+// The running check, with its pause control under it.
+.checking {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--3xs);
+
+	> :first-child {
+		align-self: stretch;
+	}
+}
+
+.checkPause {
+	align-self: flex-end;
+}
+
 .note {
 	display: flex;
 	flex-direction: column;

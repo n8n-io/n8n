@@ -67,6 +67,11 @@ interface Job {
 	capUsedUp: boolean;
 	/** Set when the job ended with the comparison `completed`. Only such a check replaces older ones. */
 	completed: boolean;
+	/**
+	 * The known charges of each finished run of this job. A run with one unpriced part has no cost, but
+	 * the cap still counts what it knows was spent.
+	 */
+	knownCostByRun: Map<string, number>;
 }
 
 /** How a comparison starts. A scheduled check has a cap, so unattended runs cannot spend without end. */
@@ -228,6 +233,7 @@ export class ModelComparisonRunner {
 			spendCapUsd: options.spendCapUsd ?? null,
 			capUsedUp: false,
 			completed: false,
+			knownCostByRun: new Map(),
 		}).finally(() => this.jobs.delete(comparison.id));
 		this.jobs.set(comparison.id, { controller, done });
 		return { id: comparison.id };
@@ -279,6 +285,7 @@ export class ModelComparisonRunner {
 			spendCapUsd: null,
 			capUsedUp: false,
 			completed: false,
+			knownCostByRun: new Map(),
 		}).finally(() => this.jobs.delete(comparisonId));
 		this.jobs.set(comparisonId, { controller, done });
 		return { id: comparisonId };
@@ -655,7 +662,8 @@ export class ModelComparisonRunner {
 			}
 
 			const reads = await this.finishReads(guardRunId, mode, recordingId);
-			const usage = await this.usageOf(conversation.sessionId);
+			const { knownCostUsd, ...usage } = await this.usageOf(conversation.sessionId);
+			job.knownCostByRun.set(row.id, knownCostUsd);
 			// Every run of a case is graded against the goal of the original session, so rates compare.
 			const judged = conversation.session
 				? await this.goalChecker.check(
@@ -736,9 +744,10 @@ export class ModelComparisonRunner {
 	}
 
 	/**
-	 * `true` when the finished runs of a scheduled check cost its cap. A run with no price counts at the
-	 * cost of the original session of its case, so a model with no price cannot spend without end. A run
-	 * that never started a session (cancelled before it ran) spent nothing.
+	 * `true` when the finished runs of a scheduled check cost its cap. A run with no complete price
+	 * counts at the higher of its known charges and the cost of the original session of its case, so a
+	 * model with no price cannot spend without end and a known charge is never ignored. A run that never
+	 * started a session (cancelled before it ran) spent nothing.
 	 */
 	private async capIsUsedUp(job: Job): Promise<boolean> {
 		if (job.capUsedUp) return true;
@@ -753,7 +762,10 @@ export class ModelComparisonRunner {
 				(sum, row) =>
 					sum +
 					(row.costUsd ??
-						(row.sessionId && row.goldCaseId ? (caseCost.get(row.goldCaseId) ?? 0) : 0)) +
+						Math.max(
+							job.knownCostByRun.get(row.id) ?? 0,
+							row.sessionId && row.goldCaseId ? (caseCost.get(row.goldCaseId) ?? 0) : 0,
+						)) +
 					(row.judgeCostUsd ?? 0),
 				0,
 			);
@@ -763,8 +775,9 @@ export class ModelComparisonRunner {
 
 	/**
 	 * Deletes the scheduled comparisons of the agent that ended before this one, with their replay
-	 * sessions, so the checks do not fill the sessions list. An older check is deleted only when this
-	 * check ran each of its models: a model that this check left out (its credential went away, or the
+	 * sessions, so the checks do not fill the sessions list. An older check is deleted only when it
+	 * has the same baseline and this check ran each of its models as a candidate: a model that this
+	 * check left out (its credential went away, or the
 	 * run limit dropped it) keeps its older result, and a model that the cap stopped before it ran
 	 * does too. A comparison that a replay claimed is not deleted, and a session that a gold case reads
 	 * is kept. A failure is logged: the old comparison then stays until the next check.
@@ -773,14 +786,20 @@ export class ModelComparisonRunner {
 		const { agentId, projectId, comparisonId } = job;
 		try {
 			const rows = await this.runs.listByComparison(comparisonId);
+			// Only the candidates count: a model that ran as the baseline here is not a result for it.
 			const ran = new Set(
 				rows.flatMap((row) =>
-					row.status === 'completed' || row.status === 'failed' ? [row.modelKey] : [],
+					!row.isBaseline && (row.status === 'completed' || row.status === 'failed')
+						? [row.modelKey]
+						: [],
 				),
 			);
+			const baselineKey = modelKeyOf(job.plan.baseline);
 			for (const id of await this.comparisons.listScheduledIdsBefore(agentId, comparisonId)) {
 				const old = await this.comparisons.find(agentId, id);
-				if (!old || old.models.some((model) => !ran.has(modelKeyOf(model)))) continue;
+				// A check against another baseline holds other results, so it stays.
+				if (!old || modelKeyOf(old.baseline) !== baselineKey) continue;
+				if (old.models.some((model) => !ran.has(modelKeyOf(model)))) continue;
 				const sessionIds = (await this.runs.listByComparison(id)).flatMap(({ sessionId }) =>
 					sessionId ? [sessionId] : [],
 				);
@@ -900,15 +919,19 @@ export class ModelComparisonRunner {
 
 	/**
 	 * The usage of a replayed session: its turns and the delegated runs of those turns, as the usage
-	 * readers of a session add them up. The cost is unknown when one row has no price. The time is the
+	 * readers of a session add them up. The cost is unknown when one row has no price, and the known
+	 * charges are the sum of the rows that have one. The time is the
 	 * time of the model: the time of each run without the time inside its tool calls. A tool can be
 	 * slow for reasons that have nothing to do with the model, and a delegated run happens inside a
 	 * tool call of its turn, so every run adds its own time.
 	 */
-	private async usageOf(
-		sessionId: string,
-	): Promise<
-		Pick<RunPatch, 'costUsd' | 'promptTokens' | 'completionTokens' | 'totalTokens' | 'latencyMs'>
+	private async usageOf(sessionId: string): Promise<
+		Pick<
+			RunPatch,
+			'costUsd' | 'promptTokens' | 'completionTokens' | 'totalTokens' | 'latencyMs'
+		> & {
+			knownCostUsd: number;
+		}
 	> {
 		const turns = await this.executionRepository.findUsageByThreadId(sessionId);
 		const children = await this.executionRepository.findChildUsageByParentIds(
@@ -916,11 +939,10 @@ export class ModelComparisonRunner {
 		);
 		const all = [...turns, ...children];
 		const toolTimes = await this.executionRepository.findToolCallTimeByIds(all.map(({ id }) => id));
+		const knownCostUsd = all.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
 		return {
-			costUsd:
-				all.length === 0 || all.some(({ cost }) => cost === null)
-					? null
-					: all.reduce((sum, { cost }) => sum + (cost ?? 0), 0),
+			costUsd: all.length === 0 || all.some(({ cost }) => cost === null) ? null : knownCostUsd,
+			knownCostUsd,
 			promptTokens: sumKnown(all.map(({ promptTokens }) => promptTokens)),
 			completionTokens: sumKnown(all.map(({ completionTokens }) => completionTokens)),
 			totalTokens: sumKnown(all.map(({ totalTokens }) => totalTokens)),

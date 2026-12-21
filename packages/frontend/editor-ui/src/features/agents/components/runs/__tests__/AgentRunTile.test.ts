@@ -51,6 +51,29 @@ describe('AgentRunTile', () => {
 		expect(agentLine.classes().join(' ')).not.toMatch(/dim/);
 	});
 
+	it('stops the elapsed time and the light while the updates are paused', async () => {
+		vi.useFakeTimers({ now: 70_000 });
+		const wrapper = mount(AgentRunTile, {
+			props: {
+				title: 'Refund',
+				phase: 'running',
+				startedAt: 5_000,
+				paused: true,
+				lines: [user, lane('agent', 'thinking', 'Thinking…')],
+			},
+		});
+
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(statusOf(wrapper)).toBe('1:05');
+		expect(wrapper.get('[data-test-id="agent-run-tile"]').classes().join(' ')).toMatch(/paused/);
+
+		await wrapper.setProps({ paused: false });
+		await vi.advanceTimersByTimeAsync(1_000);
+
+		expect(statusOf(wrapper)).toBe('1:16');
+	});
+
 	it('tints and names the verdict of a single run that just finished', () => {
 		const wrapper = mount(AgentRunTile, {
 			props: { title: 'Refund', phase: 'done', lines: [user, lane('agent', 'not_achieved')] },

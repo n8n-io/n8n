@@ -53,6 +53,7 @@ const OLD_CHECK = {
 	createdBy: 'user-0',
 	trigger: 'schedule',
 	status: 'completed',
+	baseline: BASELINE,
 	models: [CANDIDATE],
 } as unknown as ComparisonRow;
 
@@ -1435,6 +1436,25 @@ describe('ModelComparisonRunner', () => {
 			expect(lastPatch('run-1')).toMatchObject({ status: 'cancelled', error: SPEND_CAP_USED_UP });
 		});
 
+		it('counts the known charges of a run that has one unpriced part', async () => {
+			// The turn cost $6, its delegated run has no price. The original session cost $0.01.
+			executionRepository.findUsageByThreadId.mockResolvedValue([
+				{ id: 'e1', cost: 6, promptTokens: 1, completionTokens: 1, totalTokens: 2, duration: 1 },
+			] as never);
+			executionRepository.findChildUsageByParentIds.mockResolvedValue([
+				{ id: 'c1', cost: null, promptTokens: 1, completionTokens: 1, totalTokens: 2, duration: 1 },
+			] as never);
+			const [planned] = plan().cases;
+			planner.plan.mockResolvedValue(plan({ cases: [{ ...planned, originalCostUsd: 0.01 }] }));
+
+			await startScheduled(5);
+			await finished();
+
+			expect(calls).toBe(1);
+			expect(lastPatch('run-0')).toMatchObject({ costUsd: null });
+			expect(lastPatch('run-1')).toMatchObject({ status: 'cancelled', error: SPEND_CAP_USED_UP });
+		});
+
 		it('runs every run when the spend stays below the cap', async () => {
 			await startScheduled(10);
 			await finished();
@@ -1500,6 +1520,19 @@ describe('ModelComparisonRunner', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
+		});
+
+		it('keeps an earlier check against another baseline', async () => {
+			comparisons.listScheduledIdsBefore.mockResolvedValue(['old']);
+			// The older check compared another model of now against the same candidate.
+			comparisons.find.mockResolvedValue({ ...OLD_CHECK, baseline: OTHER });
+
+			await startScheduled(10);
+			await finished();
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(comparisons.removeIfFinished).not.toHaveBeenCalled();
+			expect(replaySessions.delete).not.toHaveBeenCalled();
 		});
 
 		it('keeps an earlier check that holds a model this check left out', async () => {
