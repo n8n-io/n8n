@@ -145,6 +145,24 @@ describe('agent custom field values', () => {
 		});
 	});
 
+	test('PUT with only changed values fails for an archived agent', async () => {
+		const agentId = (await createAgent({}).expect(200)).body.data.id;
+		const loaded = await getAgent(agentId);
+		await Container.get(AgentRepository).update(agentId, { isArchived: true });
+
+		await testServer
+			.authAgentFor(owner)
+			.put(`${agentsUrl()}/${agentId}`)
+			.send({
+				config: loaded.config,
+				baseConfigHash: loaded.configHash,
+				customFields: { department: { label: 'Finance' } },
+			})
+			.expect(400);
+		await Container.get(AgentRepository).update(agentId, { isArchived: false });
+		expect((await getAgent(agentId)).customFields).toEqual({});
+	});
+
 	test('a field that is not for agents fails the create, and no agent is saved', async () => {
 		const response = await createAgent({ customFields: { workflow_only: { label: 'A' } } });
 

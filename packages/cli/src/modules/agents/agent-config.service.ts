@@ -44,7 +44,11 @@ import { AgentTaskRepository } from './repositories/agent-task.repository';
 import { AgentRepository } from './repositories/agent.repository';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 import { getAgentConfigHash, isSameAgentConfig } from './utils/agent-config-hash';
-import { markAgentDraftDirty, saveAgentDraftFenced } from './utils/agent-draft.utils';
+import {
+	assertAgentNotArchived,
+	markAgentDraftDirty,
+	saveAgentDraftFenced,
+} from './utils/agent-draft.utils';
 import type {
 	CompleteAgentDefinition,
 	AgentDefinitionMetadata,
@@ -275,6 +279,7 @@ export class AgentConfigService {
 			Object.assign(entity, previous);
 			const { customFields } = options;
 			if (customFields) {
+				assertAgentNotArchived(entity);
 				await this.transactionRunner.run(
 					{},
 					async (ctx) => await this.customFieldValues.write('agent', agentId, customFields, ctx),
