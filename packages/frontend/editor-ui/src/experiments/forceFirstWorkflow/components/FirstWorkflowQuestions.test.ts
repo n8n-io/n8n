@@ -125,6 +125,15 @@ describe('FirstWorkflowQuestions', () => {
 			expect(emitted('cadence')).toBeUndefined();
 		});
 
+		it('shows a check mark on the chosen pill, not only a color', async () => {
+			const { getByTestId } = renderCard({ questionId: 'schedule' });
+
+			await fireEvent.click(getByTestId('first-workflow-repeat-weekdays'));
+
+			expect(getByTestId('first-workflow-repeat-weekdays').querySelector('svg')).not.toBeNull();
+			expect(getByTestId('first-workflow-repeat-every-day').querySelector('svg')).toBeNull();
+		});
+
 		it('has one tab stop, and it is the first pill before the user chooses', () => {
 			const { getByTestId } = renderCard({ questionId: 'schedule' });
 

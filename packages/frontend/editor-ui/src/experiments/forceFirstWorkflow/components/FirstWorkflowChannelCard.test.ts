@@ -1,5 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
-import { waitFor } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -87,6 +87,22 @@ describe('FirstWorkflowChannelCard', () => {
 		const { getByTestId } = renderCard('user', [{ results: [] }]);
 
 		await waitFor(() => expect(getByTestId('first-workflow-channel-empty')).toBeInTheDocument());
+	});
+
+	it('keeps the confirm button enabled, and says what is missing when nothing is chosen', async () => {
+		const { getByTestId, queryByTestId } = renderCard('channel', [
+			{ results: [{ name: 'general', value: 'C1' }] },
+		]);
+		await waitFor(() => expect(getByTestId('first-workflow-channel-confirm')).toBeInTheDocument());
+
+		expect(getByTestId('first-workflow-channel-confirm')).toBeEnabled();
+		expect(queryByTestId('first-workflow-channel-no-choice')).not.toBeInTheDocument();
+
+		await fireEvent.click(getByTestId('first-workflow-channel-confirm'));
+
+		expect(getByTestId('first-workflow-channel-no-choice')).toHaveTextContent(
+			'Choose a channel first.',
+		);
 	});
 
 	it('has no way to skip', async () => {

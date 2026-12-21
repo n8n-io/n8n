@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { N8nBadge, N8nButton } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -216,6 +216,8 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 				:data-test-id="`first-workflow-repeat-${option ? 'weekdays' : 'every-day'}`"
 				@click="chooseRepeat(option)"
 			>
+				<!-- A second cue besides the border color, so the choice does not rely on color alone. -->
+				<N8nIcon v-if="weekdaysOnly === option" icon="check" size="xsmall" />
 				{{
 					i18n.baseText(
 						option
@@ -346,6 +348,9 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 }
 
 .pill {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
 	padding: var(--spacing--4xs) var(--spacing--xs);
 	font-size: var(--font-size--xs);
 }

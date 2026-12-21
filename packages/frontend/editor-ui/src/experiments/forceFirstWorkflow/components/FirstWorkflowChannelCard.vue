@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, useId } from 'vue';
 import { N8nButton, N8nCombobox, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -31,6 +31,9 @@ const targets = ref<SlackTarget[]>([]);
 const selectedId = ref<string>();
 const isLoading = ref(true);
 const hasFailed = ref(false);
+const hasNoChoiceError = ref(false);
+const noChoiceErrorId = useId();
+const select = ref<InstanceType<typeof N8nCombobox>>();
 
 const isPerson = computed(() => props.kind === 'user');
 const items = computed(() =>
@@ -83,10 +86,18 @@ async function load() {
 
 function onSelect(value: unknown) {
 	selectedId.value = typeof value === 'string' ? value : undefined;
+	hasNoChoiceError.value = false;
 }
 
+// The button stays enabled. Without a choice, the card says what is missing and moves the focus to
+// the list.
 function confirm() {
-	if (selectedTarget.value) emit('select', selectedTarget.value);
+	if (!selectedTarget.value) {
+		hasNoChoiceError.value = true;
+		select.value?.focusOnInput();
+		return;
+	}
+	emit('select', selectedTarget.value);
 }
 
 onMounted(load);
@@ -112,7 +123,10 @@ onMounted(load);
 
 		<template v-else>
 			<N8nCombobox
+				ref="select"
 				:model-value="selectedId"
+				:aria-invalid="hasNoChoiceError || undefined"
+				:aria-describedby="hasNoChoiceError ? noChoiceErrorId : undefined"
 				:items="items"
 				:placeholder="
 					i18n.baseText(
@@ -125,9 +139,22 @@ onMounted(load);
 				data-test-id="first-workflow-channel-select"
 				@update:model-value="onSelect"
 			/>
+			<N8nText
+				v-if="hasNoChoiceError"
+				:id="noChoiceErrorId"
+				color="danger"
+				data-test-id="first-workflow-channel-no-choice"
+			>
+				{{
+					i18n.baseText(
+						isPerson
+							? 'experiments.forceFirstWorkflow.channel.chooseUser'
+							: 'experiments.forceFirstWorkflow.channel.chooseChannel',
+					)
+				}}
+			</N8nText>
 			<N8nButton
 				size="large"
-				:disabled="!selectedTarget"
 				:class="$style.confirm"
 				:label="i18n.baseText('experiments.forceFirstWorkflow.channel.confirm')"
 				data-test-id="first-workflow-channel-confirm"
