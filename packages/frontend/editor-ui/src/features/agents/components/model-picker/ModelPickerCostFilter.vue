@@ -71,16 +71,6 @@ function onUpdate([index]: SliderValue) {
 					data-testid="agent-model-picker-cost-slider"
 					@update:model-value="onUpdate"
 				/>
-				<N8nButton
-					v-if="isSet"
-					variant="ghost"
-					size="small"
-					:class="$style.clear"
-					data-testid="agent-model-picker-cost-clear"
-					@click="maxInputCost = Infinity"
-				>
-					{{ i18n.baseText('agents.modelPicker.filter.clear') }}
-				</N8nButton>
 			</div>
 		</template>
 	</N8nPopover>
@@ -88,13 +78,6 @@ function onUpdate([index]: SliderValue) {
 
 <style module lang="scss">
 .content {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
 	padding: var(--spacing--sm);
-}
-
-.clear {
-	align-self: flex-start;
 }
 </style>

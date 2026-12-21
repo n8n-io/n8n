@@ -407,7 +407,7 @@ function onSelect(key: string | undefined) {
 	flex-direction: column;
 	justify-content: center;
 	min-height: var(--spacing--xl);
-	padding: var(--spacing--2xs) var(--spacing--xs);
+	padding: var(--spacing--4xs) var(--spacing--xs);
 }
 
 /* A header label that sorts the list. It looks like the plain labels until hovered. */

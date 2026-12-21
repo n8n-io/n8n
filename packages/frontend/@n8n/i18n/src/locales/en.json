@@ -8599,7 +8599,6 @@
 	"agents.modelPicker.filter.cost": "Cost",
 	"agents.modelPicker.filter.providers": "Providers",
 	"agents.modelPicker.filter.providersCount": "Providers · {count}",
-	"agents.modelPicker.filter.clear": "Clear",
 	"agents.modelPicker.cost.any": "Any cost",
 	"agents.modelPicker.cost.free": "Free",
 	"agents.modelPicker.cost.upTo": "Input up to {price}/M",

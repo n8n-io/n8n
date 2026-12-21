@@ -568,7 +568,7 @@ describe('AgentModelPicker', () => {
 		expect(await within(dialog).findByTestId('agent-model-picker-provider-search')).toBeVisible();
 	});
 
-	it('should filter by the highest input price, and clear it from the popover', async () => {
+	it('should filter by the highest input price, and turn it off at the last stop', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers } });
 
@@ -588,7 +588,7 @@ describe('AgentModelPicker', () => {
 		expect(button).toHaveTextContent('Input up to $1/M');
 		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(2);
 
-		await user.click(within(dialog).getByTestId('agent-model-picker-cost-clear'));
+		await user.keyboard('{End}');
 		expect(button).toHaveTextContent(/^Cost$/);
 		expect(within(dialog).getAllByTestId('agent-model-picker-row')).toHaveLength(3);
 	});
