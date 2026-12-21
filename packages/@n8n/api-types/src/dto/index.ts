@@ -1087,3 +1087,14 @@ export {
 	CreateServiceAccountCredentialDto,
 	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
 } from './service-accounts/create-service-account-credential.dto';
+export {
+	CUSTOM_FIELD_KEY_MAX_LENGTH,
+	CUSTOM_FIELD_KEY_REGEX,
+	CUSTOM_FIELD_LABEL_MAX_LENGTH,
+	CUSTOM_FIELD_RESOURCE_TYPES,
+	CUSTOM_FIELD_SELECT_TYPES,
+	CUSTOM_FIELD_TYPES,
+	MAX_CUSTOM_FIELD_DEFINITIONS,
+} from './custom-fields/custom-field-definition.schema';
+export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
+export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';
