@@ -238,7 +238,7 @@ describe('ModelComparisonPlanner', () => {
 		it('refuses when there is no gold case', async () => {
 			source.listForAgent.mockResolvedValue([]);
 
-			await expect(plan({})).rejects.toThrow(/No gold case to replay/);
+			await expect(plan({})).rejects.toThrow(/No example to replay/);
 		});
 
 		it('refuses when the agent has no model and credential', async () => {
@@ -345,7 +345,7 @@ describe('ModelComparisonPlanner', () => {
 				latencyMs: 1,
 			});
 
-			await expect(plan({})).rejects.toThrow(/No gold case to replay/);
+			await expect(plan({})).rejects.toThrow(/No example to replay/);
 		});
 
 		it('says why the cases were skipped when every case is skipped', async () => {

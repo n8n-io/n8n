@@ -107,10 +107,10 @@ describe('useAgentGoldCasesStore', () => {
 		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
 		const store = useAgentGoldCasesStore();
 		await store.load('project-1', 'agent-1');
-		setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be a gold case.'));
+		setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be an example.'));
 
 		await expect(store.setState('project-1', 'agent-1', 't1', 'rejected')).rejects.toThrow(
-			'A failed session cannot be a gold case.',
+			'A failed session cannot be an example.',
 		);
 
 		expect(store.stateFor('t1')).toBe('gold');

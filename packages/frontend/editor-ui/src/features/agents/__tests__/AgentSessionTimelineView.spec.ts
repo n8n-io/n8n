@@ -636,7 +636,7 @@ describe('AgentSessionTimelineView gold case toggle', () => {
 	});
 
 	it('shows the error when the server refuses the change', async () => {
-		const error = new Error('A failed session cannot be a gold case.');
+		const error = new Error('A failed session cannot be an example.');
 		goldCasesSetState.mockRejectedValue(error);
 		const wrapper = await renderLoaded([{ id: 'e1', status: 'success' }]);
 
