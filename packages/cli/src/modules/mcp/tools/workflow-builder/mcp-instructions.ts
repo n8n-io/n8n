@@ -24,6 +24,7 @@ import {
 	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 	MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_TEST_CREDENTIAL_TOOL_NAME,
 	MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
 	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
@@ -86,6 +87,13 @@ export type McpInstructionsOptions = {
 	 * Whether custom MCP server builder tools are enabled and in scope for this session.
 	 */
 	isCustomMcpServersEnabled?: boolean;
+
+	/**
+	 * Whether the `test_credential` tool is registered for this caller. If true, one sentence
+	 * names the tool as the way to check a stored credential. The minified variant does not
+	 * have the space for this sentence.
+	 */
+	isCredentialTestEnabled?: boolean;
 
 	/**
 	 * Whether to return the minified instructions that fit within the 2048-character limit.
@@ -163,6 +171,7 @@ function getFullMcpInstructions(options: McpInstructionsContentOptions): string 
 		isUserPreferencesEnabled = false,
 		migrationReportTargetVersion,
 		isCustomMcpServersEnabled = false,
+		isCredentialTestEnabled = false,
 	} = options;
 	const INTRO = 'This is the official MCP server for n8n, a workflow automation platform.';
 
@@ -187,6 +196,10 @@ function getFullMcpInstructions(options: McpInstructionsContentOptions): string 
 	// Kept short and early for the same reason: it must survive the 2048-character cut.
 	const MIGRATION_REPORT_HINT = migrationReportTargetVersion
 		? `When the user asks about upgrading to n8n ${migrationReportTargetVersion}, breaking changes, or the migration report, call ${MCP_GET_MIGRATION_REPORT_TOOL_NAME} first.`
+		: '';
+
+	const CREDENTIAL_TEST_HINT = isCredentialTestEnabled
+		? `To check if a stored credential works, for example after a node fails with an authentication or permission error, call ${MCP_TEST_CREDENTIAL_TOOL_NAME} with the credential ID.`
 		: '';
 
 	const GROUPS_HINT = `
@@ -262,6 +275,7 @@ Agent conversations and runs are not workflow executions: get_workflow_execution
 		INSTANCE_CONTEXT_HINT,
 		MIGRATION_REPORT_HINT,
 		isCustomMcpServersEnabled ? CUSTOM_MCP_SERVERS_INSTRUCTIONS : '',
+		CREDENTIAL_TEST_HINT,
 		isBuilderEnabled && isAgentsEnabled ? ARTIFACT_ROUTING_INSTRUCTIONS : '',
 		isAgentsEnabled ? AGENT_INSTRUCTIONS : '',
 		isBuilderEnabled ? BUILDER_INSTRUCTIONS : '',

@@ -80,6 +80,7 @@ import {
 	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
+	MCP_TEST_CREDENTIAL_TOOL_NAME,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
 import { FOLDER_FEATURE_TOOLS, getAllowedToolNames, TOOLS_BY_SCOPE } from './mcp-scopes';
@@ -149,6 +150,7 @@ import {
 	createGetInstanceActivityTool,
 } from './tools/instance-activity.tool';
 import { createListCredentialsTool } from './tools/list-credentials.tool';
+import { createTestCredentialTool } from './tools/test-credential.tool';
 import { createUpdateCredentialDescriptionTool } from './tools/update-credential-description.tool';
 import { createListN8nGatewayServicesTool } from './tools/list-n8n-gateway-services.tool';
 import { createListTagsTool } from './tools/list-tags.tool';
@@ -589,6 +591,7 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					isCredentialTestEnabled: allowedToolNames?.has(MCP_TEST_CREDENTIAL_TOOL_NAME) ?? true,
 					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
@@ -758,6 +761,14 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
+		registerIfAllowed(
+			createTestCredentialTool(
+				user,
+				this.credentialsService,
+				this.credentialsFinderService,
+				this.telemetry,
+			),
+		);
 		registerIfAllowed(
 			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
 		);
