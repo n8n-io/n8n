@@ -1,3 +1,21 @@
+## [2.50.17](https://github.com/n8n-io/n8n/compare/n8n@2.50.16...n8n@2.50.17) (2026-12-21)
+
+
+### Bug Fixes
+
+* **API:** Stream executions with run data so the main is not blocked ([#48169](https://github.com/n8n-io/n8n/issues/48169)) ([102e52e](https://github.com/n8n-io/n8n/commit/102e52e61b8a6f0e58e2a04f91415a0b217a587c))
+* **editor:** Keep the "Shared with me" filter when the credentials list loads again ([#48156](https://github.com/n8n-io/n8n/issues/48156)) ([0afffc3](https://github.com/n8n-io/n8n/commit/0afffc3cd7b888b72c118f966ae3ac0ed9c15ba1))
+* **editor:** Keep the credential Save button disabled until the credential name loads ([#48178](https://github.com/n8n-io/n8n/issues/48178)) ([1d6bd78](https://github.com/n8n-io/n8n/commit/1d6bd78e4f9a43f93ca700594da3784686bb9f43))
+* **editor:** Pair avatars with names in execution headers and stack them in the sidebar ([#48228](https://github.com/n8n-io/n8n/issues/48228)) ([13d0acd](https://github.com/n8n-io/n8n/commit/13d0acdfde6dd9253d0f7f99692a768688ce1d5d))
+* **editor:** Protect unsaved credentials when dismissing password ([#48150](https://github.com/n8n-io/n8n/issues/48150)) ([a1bc95c](https://github.com/n8n-io/n8n/commit/a1bc95ca1436de1523c6d6a9f15e0d1ffe21dbdc))
+
+
+### Features
+
+* **core, editor:** Show who started an execution in the execution lists ([#48216](https://github.com/n8n-io/n8n/issues/48216)) ([05b3a36](https://github.com/n8n-io/n8n/commit/05b3a366cd88a05e0c3f88aa089fbd29ffdf9b8d))
+* **core:** Disable or block the Git node with node soft exclude ([#48139](https://github.com/n8n-io/n8n/issues/48139)) ([01a66de](https://github.com/n8n-io/n8n/commit/01a66de1f953d190bdccb554a190f068abbc3101))
+
+
 ## [2.50.16](https://github.com/n8n-io/n8n/compare/n8n@2.50.15...n8n@2.50.16) (2026-12-18)
 
 

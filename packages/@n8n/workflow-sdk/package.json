@@ -1,6 +1,6 @@
 {
   "name": "@n8n/workflow-sdk",
-  "version": "0.43.14",
+  "version": "0.43.15",
   "description": "TypeScript SDK for programmatically creating n8n workflows",
   "exports": {
     ".": {
