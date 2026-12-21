@@ -363,6 +363,8 @@ describe('TrustedSourceIdentityService (integration)', () => {
 	describe('sub-identity of a service account login', () => {
 		// The prototype, so that a scoped logger counts too.
 		const spyOnWarn = () => vi.spyOn(Logger.prototype, 'warn');
+		// The claim that marks a token of a client, so the kind of the token is `service`.
+		const clientGrant = { gty: 'client-credentials' };
 
 		it('names the service account, its client and the token id', async () => {
 			const source = await seedSource({ subject: 'n8n-user-id' }, 'system');
@@ -371,7 +373,12 @@ describe('TrustedSourceIdentityService (integration)', () => {
 
 			const context = expectOk(
 				await service.identify(
-					verified(source, { sub: account.id, client_id: 'client-a', jti: 'token-1' }),
+					verified(source, {
+						sub: account.id,
+						client_id: 'client-a',
+						jti: 'token-1',
+						...clientGrant,
+					}),
 				),
 			);
 
@@ -389,7 +396,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			await bind(source, 'deploy-bot', account.id);
 
 			const context = expectOk(
-				await service.identify(verified(source, { sub: 'deploy-bot', jti: 'token-1' })),
+				await service.identify(
+					verified(source, { sub: 'deploy-bot', jti: 'token-1', ...clientGrant }),
+				),
 			);
 
 			expect(context).toMatchObject({
@@ -415,7 +424,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			const account = await createUser({ kind: 'service' });
 			const warn = spyOnWarn();
 
-			const context = expectOk(await service.identify(verified(source, { sub: account.id })));
+			const context = expectOk(
+				await service.identify(verified(source, { sub: account.id, ...clientGrant })),
+			);
 
 			expect(context.subject).toMatchObject({ id: account.id, type: 'service' });
 			expect(context).not.toHaveProperty('subIdentityId');
@@ -434,7 +445,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			await bind(source, 'deploy-bot', account.id);
 			const warn = spyOnWarn();
 
-			expectOk(await service.identify(verified(source, { sub: 'deploy-bot' })));
+			expectOk(await service.identify(verified(source, { sub: 'deploy-bot', ...clientGrant })));
 
 			expect(warn).toHaveBeenCalledTimes(1);
 			expect(warn).toHaveBeenCalledWith(expect.any(String), {
@@ -461,7 +472,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				const source = await seedRefusingSource();
 				const account = await createUser({ kind: 'service' });
 
-				const result = await service.identify(verified(source, { sub: account.id }));
+				const result = await service.identify(
+					verified(source, { sub: account.id, ...clientGrant }),
+				);
 
 				expect(rejectReason(result)).toBe('not-an-access-token');
 			});
@@ -471,7 +484,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				const account = await createUser({ kind: 'service' });
 
 				const context = expectOk(
-					await service.identify(verified(source, { sub: account.id, jti: 'token-1' })),
+					await service.identify(
+						verified(source, { sub: account.id, jti: 'token-1', ...clientGrant }),
+					),
 				);
 
 				expect(context.subIdentityId).toBe('token-1');
@@ -495,7 +510,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 					await bind(source, 'deploy-bot', account.id);
 
 					const context = expectOk(
-						await service.identify(verified(source, { sub: 'deploy-bot', jti: 'token-1' })),
+						await service.identify(
+							verified(source, { sub: 'deploy-bot', jti: 'token-1', ...clientGrant }),
+						),
 					);
 
 					expect(context).toMatchObject({

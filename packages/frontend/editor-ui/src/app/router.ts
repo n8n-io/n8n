@@ -814,7 +814,7 @@ export const routes: RouteRecordRaw[] = [
 						rbac: {
 							scope: 'serviceAccount:read',
 						},
-						// The page shows only with the service accounts feature flag.
+						// The page shows only when the modules of the service accounts are active.
 						custom: () => useSettingsStore().isServiceAccountsEnabled,
 					},
 					telemetry: {

@@ -26,7 +26,6 @@ import type { Response, Request, RequestHandler, Router } from 'express';
 import { ipKeyGenerator, rateLimit as expressRateLimit } from 'express-rate-limit';
 import { z } from 'zod/v4';
 
-import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 import { EventService, UrlService } from '@n8n/backend-services';
 import {
 	type ProtectedResource,
@@ -210,7 +209,7 @@ const usesBasicScheme = (req: Request) => /^Basic(\s|$)/i.test(req.headers.autho
 const tokenRateLimitKey = async (req: Request): Promise<string> => {
 	const ip = ipKeyGenerator(req.ip ?? '');
 	const body = isRecord(req.body) ? req.body : {};
-	if (body.grant_type !== 'client_credentials' || !isServiceAccountsFeatureEnabled()) return ip;
+	if (body.grant_type !== 'client_credentials') return ip;
 
 	// The same precedence as the grant.
 	const clientId = usesBasicScheme(req)
@@ -247,8 +246,8 @@ const ClientCredentialRequestSchema = z.object({
 
 /**
  * The client-credentials grant for the client of a service account. The SDK
- * token handler does not offer this grant. A request for another grant, and
- * each request while the feature is off, goes on to the SDK router.
+ * token handler does not offer this grant. A request for another grant goes
+ * on to the SDK router.
  */
 const clientCredentialsGrant: RequestHandler = async (req, res, next) => {
 	if (req.method !== 'POST') {
@@ -256,7 +255,7 @@ const clientCredentialsGrant: RequestHandler = async (req, res, next) => {
 		return;
 	}
 	const body = isRecord(req.body) ? req.body : {};
-	if (body.grant_type !== 'client_credentials' || !isServiceAccountsFeatureEnabled()) {
+	if (body.grant_type !== 'client_credentials') {
 		next();
 		return;
 	}

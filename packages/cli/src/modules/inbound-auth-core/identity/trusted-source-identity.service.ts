@@ -36,8 +36,6 @@ import {
 } from '@n8n/permissions';
 import { UnexpectedError } from '@n8n/errors';
 
-import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
-
 import type { TrustedSourceIdentityEntity } from '../database/entities/trusted-source-identity.entity';
 import {
 	type InsertTrustedSourceIdentityRow,
@@ -569,13 +567,7 @@ export class TrustedSourceIdentityService extends IdentityService {
 		const { source } = verified;
 		const identity = source.config.identity;
 
-		// The flag is read on each request, not once at start.
-		const translated = await translateClaims(
-			verified.claims,
-			identity.claimMapping,
-			this.logger,
-			isServiceAccountsFeatureEnabled(),
-		);
+		const translated = await translateClaims(verified.claims, identity.claimMapping, this.logger);
 
 		if (!translated.ok) return translated;
 
