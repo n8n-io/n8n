@@ -37,7 +37,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nButton, N8nEmptyState, N8nSwitch } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nEmptyState, N8nSwitch } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 
 const sessionFilterFields: Array<[keyof AgentSessionFilters, AgentSessionFilterName]> = [
@@ -88,73 +88,93 @@ const { canUpdate } = useAgentPermissions(projectId);
 // Marking a gold case writes eval data, so it needs the update scope as well as the flag.
 const goldCaseEnabled = computed(() => isComparisonFlagEnabled.value && canUpdate.value);
 
-/** The gold records of this agent failed to load. The gold filter then has nothing to wait for. */
+/** The gold records of this agent failed to load. The list shows the error with Retry. */
 const goldLoadFailed = ref(false);
+const goldRetrying = ref(false);
+const goldOnly = ref(false);
+
+async function loadGoldCases(targetProjectId: string, targetAgentId: string) {
+	goldLoadFailed.value = false;
+	try {
+		await goldCasesStore.load(targetProjectId, targetAgentId);
+	} catch (error) {
+		if (targetProjectId === projectId.value && targetAgentId === agentId.value) {
+			goldLoadFailed.value = true;
+			// Without the records the filter cannot tell which sessions are gold. Turn it off, so the
+			// list shows every session with its own cursor, not an empty result.
+			goldOnly.value = false;
+		}
+		toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+	}
+}
 
 watch(
 	[projectId, agentId, goldCaseEnabled],
 	async ([targetProjectId, targetAgentId, enabled]) => {
 		if (!enabled || !targetProjectId || !targetAgentId) return;
-		goldLoadFailed.value = false;
-		try {
-			await goldCasesStore.load(targetProjectId, targetAgentId);
-		} catch (error) {
-			if (targetProjectId === projectId.value && targetAgentId === agentId.value) {
-				goldLoadFailed.value = true;
-			}
-			toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
-		}
+		await loadGoldCases(targetProjectId, targetAgentId);
 	},
 	{ immediate: true },
 );
 
-// Shows only the gold cases. The server filters the list by the IDs of the gold cases, together
-// with the other filters, so the pages, the cursor and Load more are those of the filtered list.
-// The server accepts up to this many session IDs in one request.
-const MAX_GOLD_FILTER_IDS = 500;
-const goldOnly = ref(false);
+async function retryGoldCases() {
+	goldRetrying.value = true;
+	try {
+		await loadGoldCases(projectId.value, agentId.value);
+	} finally {
+		goldRetrying.value = false;
+	}
+}
+
+// Shows only the gold cases, as the gold case view did. The list filters the loaded sessions. A
+// gold case can be on a page that is not loaded yet, so the filter loads pages until it has found
+// every gold case, up to a limit.
+const MAX_GOLD_FILTER_PAGES = 20;
 const goldCaseCount = computed(() => goldCasesStore.goldCases.length);
 const goldRecordsLoaded = computed(() =>
 	goldCasesStore.isLoadedFor(projectId.value, agentId.value),
 );
 /** The gold filter is on, but the gold records of this agent have not loaded yet. */
-const goldWaiting = computed(
-	() => goldOnly.value && !goldRecordsLoaded.value && !goldLoadFailed.value,
-);
+const goldWaiting = computed(() => goldOnly.value && !goldRecordsLoaded.value);
 const visibleThreads = computed(() =>
 	goldOnly.value
 		? sessionsStore.threads.filter((thread) => goldCasesStore.stateFor(thread.id) === 'gold')
 		: sessionsStore.threads,
 );
 
-/**
- * The session IDs that the list keeps to: the gold cases while the filter is on, and `null`
- * without the filter. `undefined` while the gold records load, so the list does not change yet.
- */
-const goldScope = computed<string[] | null | undefined>(() => {
-	if (!goldOnly.value || goldLoadFailed.value) return null;
-	if (!goldRecordsLoaded.value) return undefined;
-	return goldCasesStore.goldCases
-		.map((record) => record.threadId)
-		.sort()
-		.slice(0, MAX_GOLD_FILTER_IDS);
-});
+// A new search stops the one before it. Each search loads from the first page of the current list.
+let goldSearch = 0;
 
-watch(
-	() => JSON.stringify(goldScope.value),
-	async () => {
-		const sessionIds = goldScope.value;
-		if (sessionIds === undefined) return;
+async function loadRemainingGoldCases() {
+	const search = ++goldSearch;
+	for (let page = 0; page < MAX_GOLD_FILTER_PAGES; page++) {
+		if (
+			search !== goldSearch ||
+			!goldOnly.value ||
+			// The search starts when the gold records have loaded. Until then it cannot know what to find.
+			!goldRecordsLoaded.value ||
+			!sessionsStore.nextCursor ||
+			visibleThreads.value.length >= goldCaseCount.value
+		) {
+			return;
+		}
 		try {
-			await sessionsStore.setScope(projectId.value, agentId.value, sessionIds);
+			await sessionsStore.loadMore(projectId.value, agentId.value);
 		} catch (error) {
 			toast.showError(error, i18n.baseText('agentSessions.showError.load'));
+			return;
 		}
-	},
-);
+	}
+}
+
+// The gold records can load after the filter is turned on. Start the search then.
+watch(goldRecordsLoaded, (loaded) => {
+	if (loaded && goldOnly.value) void loadRemainingGoldCases();
+});
 
 function onGoldOnlyChange(value: boolean) {
 	goldOnly.value = value;
+	if (goldOnly.value) void loadRemainingGoldCases();
 }
 
 // A failed session cannot be a gold case.
@@ -383,12 +403,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	disposed = true;
-	// The gold filter is state of this view. Do not leave the shared list scoped to it.
-	if (goldOnly.value) {
-		sessionsStore.setScope(projectId.value, agentId.value, null).catch(() => {
-			// The next load of the list is not scoped either.
-		});
-	}
 	if (!managesStoreLifecycle) return;
 
 	sessionsStore.stopAutoRefresh();
@@ -584,7 +598,9 @@ function onAutoRefreshChange(enabled: boolean) {
 	else sessionsStore.stopAutoRefresh();
 }
 
-async function onFiltersChange(value: AgentSessionFilters) {
+async function onFiltersChange(value: AgentSessionFilters, options: { goldOnly?: boolean } = {}) {
+	// One action can change the gold case filter too. Apply it first, so the list loads once.
+	if (options.goldOnly !== undefined) goldOnly.value = options.goldOnly;
 	const filterNames = sessionFilterFields
 		.filter(
 			([field]) => JSON.stringify(sessionsStore.filters[field]) !== JSON.stringify(value[field]),
@@ -599,6 +615,8 @@ async function onFiltersChange(value: AgentSessionFilters) {
 		toast.showError(error, i18n.baseText('agentSessions.showError.load'));
 		return;
 	}
+	// New filters load the list from the first page again. Find the gold cases in it again.
+	if (goldOnly.value) await loadRemainingGoldCases();
 }
 </script>
 
@@ -619,13 +637,32 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			<div :class="$style.toolbar">
 				<AgentSessionsFilter
 					:model-value="sessionsStore.filters"
-					:show-gold-filter="goldCaseEnabled"
+					:show-gold-filter="goldCaseEnabled && !goldLoadFailed"
 					:gold-only="goldOnly"
 					@filter-changed="onFiltersChange"
 					@update:gold-only="onGoldOnlyChange"
 				/>
 			</div>
 		</div>
+		<N8nCallout
+			v-if="goldCaseEnabled && goldLoadFailed"
+			theme="danger"
+			data-test-id="agent-sessions-gold-error"
+		>
+			{{ i18n.baseText('agentSessions.goldCase.loadError.title') }}
+			<template #trailingContent>
+				<N8nButton
+					variant="outline"
+					size="small"
+					icon="refresh-cw"
+					:loading="goldRetrying"
+					data-test-id="agent-sessions-gold-retry"
+					@click="retryGoldCases"
+				>
+					{{ i18n.baseText('generic.retry') }}
+				</N8nButton>
+			</template>
+		</N8nCallout>
 		<AgentSessionFlagCard
 			:count="flaggedSessionCount"
 			:actions="flagCardActions"

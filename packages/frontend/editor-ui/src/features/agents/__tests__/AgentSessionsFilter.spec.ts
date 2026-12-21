@@ -103,14 +103,16 @@ describe('AgentSessionsFilter', () => {
 		expect(wrapper.find('[data-test-id="agent-sessions-filter-count"]').exists()).toBe(true);
 	});
 
-	it('clears the gold case filter on reset', async () => {
+	it('clears the gold case filter and the other filters in one event on reset', async () => {
 		const wrapper = mount(AgentSessionsFilter, {
 			props: { modelValue: defaultAgentSessionFilters(), showGoldFilter: true, goldOnly: true },
 		});
 
 		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
 
-		expect(wrapper.emitted('update:goldOnly')?.at(-1)).toEqual([false]);
-		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([defaultAgentSessionFilters()]);
+		expect(wrapper.emitted('update:goldOnly')).toBeUndefined();
+		expect(wrapper.emitted('filterChanged')).toEqual([
+			[defaultAgentSessionFilters(), { goldOnly: false }],
+		]);
 	});
 });

@@ -29,7 +29,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	filterChanged: [value: AgentSessionFilters];
+	/** `goldOnly` comes with the filters when one action changes both, so the list applies them once. */
+	filterChanged: [value: AgentSessionFilters, options?: { goldOnly?: boolean }];
 	'update:goldOnly': [value: boolean];
 }>();
 
@@ -114,7 +115,11 @@ function updateFilter(value: Partial<AgentSessionFilters>) {
 }
 
 function reset() {
-	if (props.showGoldFilter && props.goldOnly) emit('update:goldOnly', false);
+	// One event clears the gold case filter and the other filters, so the list loads once.
+	if (props.showGoldFilter && props.goldOnly) {
+		emit('filterChanged', defaultAgentSessionFilters(), { goldOnly: false });
+		return;
+	}
 	emit('filterChanged', defaultAgentSessionFilters());
 }
 </script>

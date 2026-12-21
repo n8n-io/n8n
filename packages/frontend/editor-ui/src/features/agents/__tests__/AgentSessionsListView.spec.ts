@@ -17,7 +17,6 @@ const {
 	loadMore,
 	deleteThread,
 	setFilters,
-	setScope,
 	track,
 } = vi.hoisted(() => ({
 	routerPush: vi.fn(),
@@ -35,7 +34,6 @@ const {
 	loadMore: vi.fn(),
 	deleteThread: vi.fn(),
 	setFilters: vi.fn(),
-	setScope: vi.fn(),
 	track: vi.fn(),
 }));
 
@@ -52,10 +50,8 @@ const agentPermissions = vi.hoisted(() => ({
 	canExecute: { value: true },
 	canUpdate: { value: true },
 }));
-const goldCases = await vi.hoisted(async () => ({
+const goldCases = vi.hoisted(() => ({
 	enabled: { value: false },
-	// Reactive, so the view sees when the records of the agent finish loading.
-	loaded: (await import('vue')).ref(true),
 	state: {} as Record<string, 'gold' | 'rejected' | 'empty'>,
 	load: vi.fn(),
 	setState: vi.fn(),
@@ -160,6 +156,7 @@ vi.mock('@n8n/design-system', () => ({
 		props: ['items', 'activatorIcon'],
 		emits: ['select'],
 	},
+	N8nCallout: { template: '<div><slot /><slot name="trailingContent" /></div>' },
 	N8nEmptyState: {
 		props: ['description'],
 		template:
@@ -219,7 +216,6 @@ vi.mock('../agentSessions.store', () => ({
 		loadMore,
 		deleteThread,
 		setFilters,
-		setScope,
 	}),
 }));
 
@@ -258,7 +254,7 @@ vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
 	useAgentGoldCasesStore: () => ({
 		stateFor: (threadId: string) => goldCases.state[threadId] ?? 'empty',
-		isLoadedFor: () => goldCases.loaded.value,
+		isLoadedFor: () => true,
 		get goldCases() {
 			return Object.entries(goldCases.state)
 				.filter(([, state]) => state === 'gold')
@@ -1376,10 +1372,7 @@ describe('AgentSessionsListView gold case filter', () => {
 		agentPermissions.canUpdate.value = true;
 		goldCases.state = {};
 		goldCases.load.mockReset().mockResolvedValue(undefined);
-		goldCases.loaded.value = true;
 		loadMore.mockReset().mockResolvedValue(undefined);
-		setScope.mockReset().mockResolvedValue(undefined);
-		setFilters.mockReset().mockResolvedValue(undefined);
 	});
 
 	afterEach(() => {
@@ -1456,115 +1449,5 @@ describe('AgentSessionsListView gold case filter', () => {
 		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
 			'No sessions match these filters',
 		);
-	});
-
-	it('asks the server for the gold cases only, and never pages through the list for them', async () => {
-		goldCases.state = { 'thread-5': 'gold', 'thread-1': 'gold', 'thread-3': 'rejected' };
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		storeState.nextCursor = 'cursor-2';
-		await flushPromises();
-
-		await setGoldOnly(wrapper, true);
-
-		expect(setScope).toHaveBeenCalledTimes(1);
-		expect(setScope).toHaveBeenCalledWith('project-1', 'agent-1', ['thread-1', 'thread-5']);
-		expect(loadMore).not.toHaveBeenCalled();
-	});
-
-	it('waits for the gold records before it filters, when they load slower than the sessions', async () => {
-		goldCases.loaded.value = false;
-		goldCases.state = { 'thread-5': 'gold' };
-		let finishGoldLoad: () => void = () => {};
-		goldCases.load.mockReturnValue(
-			new Promise<void>((resolve) => {
-				finishGoldLoad = () => {
-					goldCases.loaded.value = true;
-					resolve();
-				};
-			}),
-		);
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		storeState.nextCursor = 'cursor-2';
-		await flushPromises();
-
-		await setGoldOnly(wrapper, true);
-
-		// Nothing is filtered or paged yet, and the list shows that it loads.
-		expect(setScope).not.toHaveBeenCalled();
-		expect(loadMore).not.toHaveBeenCalled();
-		expect(wrapper.find('[data-test-id="agent-sessions-empty"]').exists()).toBe(false);
-		expect(wrapper.find('[data-test-id="agent-sessions-load-more"]').exists()).toBe(false);
-
-		finishGoldLoad();
-		await flushPromises();
-
-		expect(setScope).toHaveBeenCalledWith('project-1', 'agent-1', ['thread-5']);
-		expect(loadMore).not.toHaveBeenCalled();
-	});
-
-	it('hides Load more once every matching gold case is shown', async () => {
-		goldCases.state = { 'thread-1': 'gold', 'thread-5': 'gold' };
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		storeState.nextCursor = 'cursor-2';
-		setScope.mockImplementationOnce(async () => {
-			// The server returns the filtered list, and it has no next page.
-			storeState.threads = [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-5' })];
-			storeState.nextCursor = null;
-		});
-		await flushPromises();
-
-		await setGoldOnly(wrapper, true);
-		wrapper.vm.$forceUpdate();
-		await flushPromises();
-
-		expect(listedRows(wrapper)).toHaveLength(2);
-		expect(wrapper.find('[data-test-id="agent-sessions-load-more"]').exists()).toBe(false);
-	});
-
-	it('keeps the gold scope when other filters change, without extra requests', async () => {
-		goldCases.state = { 'thread-1': 'gold', 'thread-5': 'gold' };
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		storeState.nextCursor = 'cursor-2';
-		await flushPromises();
-		await setGoldOnly(wrapper, true);
-		setScope.mockClear();
-
-		filter(wrapper).vm.$emit('filterChanged', { ...defaultFilters, status: 'success' });
-		await flushPromises();
-
-		expect(setFilters).toHaveBeenCalledWith('project-1', 'agent-1', {
-			...defaultFilters,
-			status: 'success',
-		});
-		expect(setScope).not.toHaveBeenCalled();
-		expect(loadMore).not.toHaveBeenCalled();
-	});
-
-	it('loads the list without the scope when the filter is turned off or the view closes', async () => {
-		goldCases.state = { 'thread-1': 'gold' };
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		await flushPromises();
-
-		await setGoldOnly(wrapper, true);
-		await setGoldOnly(wrapper, false);
-		expect(setScope).toHaveBeenLastCalledWith('project-1', 'agent-1', null);
-
-		await setGoldOnly(wrapper, true);
-		setScope.mockClear();
-		wrapper.unmount();
-		mountedWrappers.delete(wrapper);
-		expect(setScope).toHaveBeenCalledWith('project-1', 'agent-1', null);
-	});
-
-	it('filters the loaded rows only when the gold records fail to load', async () => {
-		goldCases.loaded.value = false;
-		goldCases.load.mockRejectedValue(new Error('offline'));
-		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
-		await flushPromises();
-
-		await setGoldOnly(wrapper, true);
-
-		expect(setScope).not.toHaveBeenCalled();
-		expect(wrapper.find('[data-test-id="agent-sessions-empty"]').exists()).toBe(true);
 	});
 });
