@@ -1,6 +1,6 @@
 import type { NodeCoverage } from '../coverage';
 import type { SimService } from '../sim-admin-client';
-import { faultPlan, httpRequestLine, lateDataServices } from '../sim-runner';
+import { caseNames, faultPlan, httpRequestLine, lateDataServices } from '../sim-runner';
 
 const simService = (slug: string) => ({ slug }) as SimService;
 
@@ -16,6 +16,40 @@ describe('faultPlan', () => {
 			status: 503,
 			count: 1,
 		});
+	});
+});
+
+describe('caseNames', () => {
+	it('finds a host in the request or a scenario, and not one that only a seeded workflow names', () => {
+		const caseInfo = {
+			userRequest: 'Fetch https://API.acme-shop.test/orders every hour',
+			history: 'Workflow "Digest": [{"parameters":{"url":"https://hooks.acme-shop.test/in"}}]',
+			scenarios: [
+				{
+					name: 's',
+					description: '',
+					dataSetup: 'status.acme-shop.test is down',
+					successCriteria: '',
+				},
+			],
+		};
+		expect(caseNames(caseInfo, 'api.acme-shop.test')).toBe(true);
+		expect(caseNames(caseInfo, 'hooks.acme-shop.test')).toBe(false);
+		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
+		expect(caseNames(caseInfo, 'www.flightaware.com')).toBe(false);
+	});
+
+	it('matches the whole host only', () => {
+		const caseInfo = {
+			userRequest:
+				'Poll api.acme-shop.test.evil and x.api.acme-shop.test.\nThen status.acme-shop.test.',
+			scenarios: [],
+		};
+		expect(caseNames(caseInfo, 'api.acme-shop.test')).toBe(false);
+		expect(caseNames(caseInfo, 'status.acme-shop.test')).toBe(true);
+		expect(
+			caseNames({ ...caseInfo, userRequest: 'Line\napi.acme-shop.test' }, 'api.acme-shop.test'),
+		).toBe(true);
 	});
 });
 
@@ -61,7 +95,8 @@ describe('lateDataServices', () => {
 			['Read again', { kind: 'mocked', reason: 'no credential', service: sheets }],
 		]);
 
-		expect(lateDataServices(coverage, ['slack'], trigger)).toEqual([search]);
-		expect(lateDataServices(coverage, ['slack'])).toEqual([gmail, search]);
+		const covered = (c: NodeCoverage) => c.kind === 'service' && c.service === slack;
+		expect(lateDataServices(coverage, covered, trigger)).toEqual([search]);
+		expect(lateDataServices(coverage, covered)).toEqual([gmail, search]);
 	});
 });

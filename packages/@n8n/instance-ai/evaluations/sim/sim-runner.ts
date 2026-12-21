@@ -11,6 +11,7 @@
 
 import type { InstanceAiEvalExecutionResult } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
+import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { sleep } from '@n8n/utils/sleep';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import type { SimRequest } from './data-author';
 import {
 	buildCatalog,
 	classifyNode,
+	hostMatches,
 	indexNodeTypes,
 	type NodeCoverage,
 	staticHost,
@@ -30,7 +32,7 @@ import {
 import { attachSimEvents, emptySetupFields, flagSimRun, type ServiceEvent } from './evidence';
 import {
 	applyArrivals,
-	bareId,
+	assignedId,
 	dropTenant,
 	errorText,
 	type RefsByService,
@@ -40,7 +42,14 @@ import {
 	substituteStrings,
 } from './seeding';
 import { type TriggerInput, writeTriggerInput } from './setup-writers';
-import { type SimArrival, SimAdminClient, type SimService } from './sim-admin-client';
+import {
+	GENERIC_HTTP,
+	httpRoutes,
+	routeHosts,
+	type SimArrival,
+	SimAdminClient,
+	type SimService,
+} from './sim-admin-client';
 import type { CliArgs } from '../cli/args';
 import type { N8nClient, WorkflowNodeResponse, WorkflowResponse } from '../clients/n8n-client';
 import type { EvalLogger } from '../harness/logger';
@@ -120,6 +129,8 @@ export interface SimContext {
 	options: SimOptions;
 	/** Sends a request to a simulated service inside a tenant: the data writer reads its data back with it. */
 	request: SimRequest;
+	/** The time zone of the instance: a workflow that sets none runs in it. */
+	timeZone: string;
 }
 
 /** One context per build instance: each runs its own AI Gym, and lanes may run different n8n builds. */
@@ -143,6 +154,7 @@ async function createContext(options: SimOptions, client: N8nClient): Promise<Si
 		nodeTypes: Promise.resolve(nodeTypes),
 		options,
 		request: async (request) => await client.simRequest(request),
+		timeZone: await client.getTimezone(),
 	};
 }
 
@@ -167,8 +179,28 @@ const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
 /** A polling trigger that found no record: the run stopped at the trigger, as an empty poll does in production. */
 export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
+/** The world of the generic HTTP service with the routes of `a`, then those of `b`. */
+const withRoutes = (a: unknown, b: unknown): unknown => ({
+	...(isRecord(a) ? a : {}),
+	world_version: 1,
+	native: { [GENERIC_HTTP]: { routes: [...httpRoutes(a), ...httpRoutes(b)] } },
+});
+
 const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
+
+/**
+ * Whether the user's messages or a scenario name the host. A host that only a workflow names,
+ * built or seeded, has no answers that the case defines: routes written for it would be a guess.
+ */
+export function caseNames(caseInfo: SimCaseInfo, host: string): boolean {
+	const text = JSON.stringify([caseInfo.userRequest, caseInfo.scenarios])
+		.toLowerCase()
+		.replace(/\\[nrt]/g, ' ');
+	const name = host.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	// The whole host only: `api.acme.test` does not name `x.api.acme.test` or `api.acme.test.io`.
+	return new RegExp(`(?<![a-z0-9.-])${name}(?![a-z0-9-]|\\.[a-z0-9])`).test(text);
+}
 
 /**
  * Method and URL of a node that calls the URL in its parameters, for the data writer: on any
@@ -190,7 +222,7 @@ export function httpRequestLine(node: WorkflowNodeResponse): string | undefined 
  */
 export function lateDataServices(
 	coverage: Map<string, NodeCoverage>,
-	covered: string[],
+	covered: (c: NodeCoverage) => boolean,
 	pollTrigger?: NodeCoverage,
 ): SimService[] {
 	const left = new Set(
@@ -200,8 +232,8 @@ export function lateDataServices(
 	return [
 		...new Set(
 			[...coverage.values()]
-				.flatMap((c) => (c.kind === 'service' ? [c.service] : []))
-				.filter((s) => !covered.includes(s.slug) && !left.has(s)),
+				.flatMap((c) => (c.kind === 'service' && !covered(c) ? [c.service] : []))
+				.filter((s) => !left.has(s)),
 		),
 	];
 }
@@ -290,23 +322,40 @@ export async function runScenarioInSim(input: {
 	// The workflow can call a service that the case text does not name: the build picked a
 	// provider for a part the user left open. Such a service gets the scenario's data now. The
 	// writer learns which services they are, and nothing else about the workflow.
+	// The generic service has data for a host, not for the service as a whole.
+	const hasData = (c: NodeCoverage, has: { services: string[]; worlds: Record<string, unknown> }) =>
+		c.kind === 'service' &&
+		(c.host === undefined
+			? has.services.includes(c.service.slug)
+			: routeHosts(has.worlds[GENERIC_HTTP]).some((pattern) => hostMatches(pattern, c.host ?? '')));
+	for (const [name, c] of coverage) {
+		if (c.kind !== 'service' || c.host === undefined || hasData(c, stored)) continue;
+		if (!caseNames(caseInfo, c.host)) {
+			coverage.set(name, { kind: 'mocked', reason: `the case does not name ${c.host}` });
+		}
+	}
 	const unnamed = lateDataServices(
 		coverage,
-		[...stored.services, ...stored.unseeded],
+		(c) => hasData(c, stored) || (c.kind === 'service' && stored.unseeded.includes(c.service.slug)),
 		pollTrigger ? coverage.get(pollTrigger) : undefined,
 	);
 	const requests = enabled.flatMap((n) => {
 		const c = coverage.get(n.name);
-		if (c?.kind !== 'service' || !unnamed.includes(c.service)) return [];
+		if (c?.kind !== 'service' || hasData(c, stored) || !unnamed.includes(c.service)) return [];
 		const line = httpRequestLine(n);
 		return line ? [line] : [];
 	});
 	const late = await calledServicesData(dataContext, caseInfo, scenario, unnamed, requests, logger);
 	const lateSlugs = Object.keys(late.worlds);
+	const allWorlds: Record<string, unknown> = { ...stored.worlds, ...late.worlds };
+	// The routes of the case stay: the late routes are for other hosts.
+	if (stored.worlds[GENERIC_HTTP] && late.worlds[GENERIC_HTTP]) {
+		allWorlds[GENERIC_HTTP] = withRoutes(stored.worlds[GENERIC_HTTP], late.worlds[GENERIC_HTTP]);
+	}
 	const data = {
 		...stored,
-		services: [...stored.services, ...lateSlugs],
-		worlds: { ...stored.worlds, ...late.worlds },
+		services: [...new Set([...stored.services, ...lateSlugs])],
+		worlds: allWorlds,
 		faults: [...stored.faults, ...late.faults],
 		notes: [
 			stored.notes,
@@ -322,13 +371,18 @@ export async function runScenarioInSim(input: {
 	// A node that signs in with the user's own key reaches a service that the case may not
 	// name. With no data for that service, the LLM mock holds what the scenario describes.
 	for (const [name, c] of coverage) {
-		if (c.kind === 'service' && c.withDataOnly && !data.services.includes(c.service.slug)) {
-			coverage.set(name, {
-				kind: 'mocked',
-				reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
-				service: c.service,
-			});
-		}
+		if (c.kind !== 'service' || !c.withDataOnly || hasData(c, data)) continue;
+		coverage.set(
+			name,
+			c.host === undefined
+				? {
+						kind: 'mocked',
+						reason: `generic credential on a call to ${c.service.slug}, and the case has no data for it`,
+						service: c.service,
+					}
+				: // Only this host stays with the LLM mock: the other hosts of the generic service have routes.
+					{ kind: 'mocked', reason: `no simulated service for ${c.host}` },
+		);
 	}
 
 	// A service that one node cannot sign in to is left to the LLM mock for every node:
@@ -362,9 +416,15 @@ export async function runScenarioInSim(input: {
 		return nothingSimulated(`the polling trigger "${pollTrigger}" has no seeded data to poll`);
 	}
 	const worlds = Object.fromEntries(withData.map((s) => [s.slug, data.worlds[s.slug]]));
+	// The generic service answers for the hosts of its seeded routes.
+	const hostsOf = (service: SimService) =>
+		service.slug === GENERIC_HTTP ? routeHosts(worlds[GENERIC_HTTP]) : service.hosts;
 	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
 	const empty = [...called, ...sameAccountServices(context.services, candidates)];
-	const seeded = await seed(context.admin, withData, worlds, data.ids, empty);
+	const ownZone = workflow.settings?.timezone;
+	const timeZone =
+		typeof ownZone === 'string' && ownZone !== 'DEFAULT' ? ownZone : context.timeZone;
+	const seeded = await seed(context.admin, withData, worlds, data.ids, empty, timeZone);
 	const services = [...withData, ...empty.filter((s) => seeded.emptyAccounts.includes(s.slug))];
 	// A service that takes no empty account stays with the LLM mock.
 	const refused = called.filter((s) => !services.includes(s)).map((s) => s.slug);
@@ -378,7 +438,7 @@ export async function runScenarioInSim(input: {
 		const c = coverage.get(name);
 		if (c?.kind !== 'service') return c?.kind === 'mocked' ? c.reason : 'no reason known';
 		return leftToMock.has(c.service.slug)
-			? `another node of ${c.service.slug} cannot sign in`
+			? `the LLM mock answers another node of ${c.service.slug}`
 			: `${c.service.slug} took no empty account`;
 	};
 	try {
@@ -415,7 +475,7 @@ export async function runScenarioInSim(input: {
 				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
 				else {
 					guardFaults.push({
-						hosts: service.hosts,
+						hosts: hostsOf(service),
 						status,
 						count,
 						...(fault.contains ? { contains: fault.contains } : {}),
@@ -470,8 +530,8 @@ export async function runScenarioInSim(input: {
 		);
 		// An id the case names that its service did not keep: the same record has the service's id.
 		const substitutions = data.ids.flatMap((id) => {
-			const native = seeded.refs[id.ref];
-			return native === undefined ? [] : [{ from: id.text, to: bareId(native) }];
+			const to = assignedId(id.text, seeded.refs[id.ref]);
+			return to === undefined ? [] : [{ from: id.text, to }];
 		});
 		const substitute = (text: string) =>
 			substitutions.reduce((t, s) => replaceWholeId(t, s.from, s.to), text);
@@ -492,7 +552,7 @@ export async function runScenarioInSim(input: {
 		);
 
 		// Only the seeded services: the LLM mock answers a request to any other host.
-		const simHosts = [...new Set(services.flatMap((service) => service.hosts))];
+		const simHosts = [...new Set(services.flatMap(hostsOf))];
 		// A node of a service with no data, or a send-and-wait node, can share a host with a seeded service.
 		const mockNodes = llmMocked;
 
@@ -531,6 +591,7 @@ export async function runScenarioInSim(input: {
 				},
 				refs: seeded.refs,
 				state,
+				timeZone,
 			});
 		}
 		const startNode = trigger.startNode;

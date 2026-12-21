@@ -4,6 +4,7 @@
 
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
+import { DateTime } from 'luxon';
 import { randomBytes } from 'node:crypto';
 
 import { wholeId } from './evidence';
@@ -40,6 +41,8 @@ export interface SeededTenant {
 	errors: SeedError[];
 	/** Services on which the user has an account with no records. */
 	emptyAccounts: string[];
+	/** Time zone of each service's world: arrivals fill their dates in it. */
+	timeZones: Record<string, string>;
 }
 
 const PERSONA_WORLD = {
@@ -73,6 +76,10 @@ export function sameAccountServices(all: SimService[], chosen: SimService[]): Si
 export const replaceWholeId = (text: string, from: string, to: string) =>
 	text.replace(wholeId(from, 'g'), to);
 
+/** The id a service gave to the record that the case names `text`; none when the id still holds `text` (a GitHub issue is `<repo>:<number>`). */
+export const assignedId = (text: string, native: string | undefined): string | undefined =>
+	native === undefined || wholeId(text).test(bareId(native)) ? undefined : bareId(native);
+
 /** Rewrites every string inside `value` in place (node parameters hold ids anywhere, URLs included). */
 export function substituteStrings(value: unknown, substitute: (text: string) => string): void {
 	if (Array.isArray(value)) {
@@ -88,29 +95,34 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 	}
 }
 
-const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)([dhm])(?:\|([^}]+))?\}\}/g;
-const UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
+const DATE_TOKEN = /\{\{(date|datetime):(week)?([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
+const UNITS = { mo: 'months', d: 'days', h: 'hours', m: 'minutes' } as const;
+const FORMATS: Record<string, string> = { YYYY: 'yyyy', MM: 'MM', DD: 'dd', HH: 'HH', mm: 'mm' };
 
 /**
  * Stored data is used on later days: a date the case gives relative to now is kept as
- * `{{date:+2d}}` (`YYYY-MM-DD`) or `{{datetime:-3h}}` (an ISO time), and filled in here. A
- * format can follow a `|`, from YYYY, MM, DD, HH and mm: `{{date:+2d|DD/MM}}`.
+ * `{{date:+2d}}` (`YYYY-MM-DD`), `{{date:-1mo|YYYY-MM}}` or `{{datetime:-3h}}` (an ISO time),
+ * and filled in here, as the date in `timeZone`. A format can follow a `|`, from YYYY, MM, DD,
+ * HH and mm: `{{date:+2d|DD/MM}}`. `week` counts from the Monday of this week: `{{date:week-6d}}`
+ * is the Tuesday of last week.
  */
-export const fillDates = (text: string, now = Date.now()): string =>
+export const fillDates = (text: string, timeZone = 'UTC', now = Date.now()): string =>
 	text.replace(
 		DATE_TOKEN,
-		(_, kind: string, amount: string, unit: keyof typeof UNIT_MS, format?: string) => {
-			// ponytail: UTC only; add the world's timezone when a case needs a local date near midnight.
-			const iso = new Date(now + Number(amount) * UNIT_MS[unit]).toISOString();
-			if (!format) return kind === 'date' ? iso.slice(0, 10) : iso;
-			const parts: Record<string, string> = {
-				YYYY: iso.slice(0, 4),
-				MM: iso.slice(5, 7),
-				DD: iso.slice(8, 10),
-				HH: iso.slice(11, 13),
-				mm: iso.slice(14, 16),
-			};
-			return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => parts[part]);
+		(
+			_,
+			kind: string,
+			week: string | undefined,
+			amount: string,
+			unit: keyof typeof UNITS,
+			format?: string,
+		) => {
+			const from = DateTime.fromMillis(now, { zone: timeZone });
+			// Days and months keep the local time of day, so a clock change on the way cannot move the day.
+			const at = (week ? from.startOf('week') : from).plus({ [UNITS[unit]]: Number(amount) });
+			if (!at.isValid) throw new RangeError(`Invalid time zone: ${timeZone}`);
+			if (format) return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => at.toFormat(FORMATS[part]));
+			return kind === 'date' ? at.toFormat('yyyy-MM-dd') : new Date(at.toMillis()).toISOString();
 		},
 	);
 
@@ -126,6 +138,8 @@ export async function seed(
 	ids: CaseId[] = [],
 	/** The user gets an account with no records on each one that takes it. */
 	empty: SimService[] = [],
+	/** Where the workflow runs: "yesterday" in the data is then the workflow's yesterday. Default: the world's zone. */
+	runTimeZone?: string,
 ): Promise<SeededTenant> {
 	const seeded: SeededTenant = {
 		tenant: `ev-${newToken().slice(0, 12)}`,
@@ -133,6 +147,7 @@ export async function seed(
 		refsByService: {},
 		errors: [],
 		emptyAccounts: [],
+		timeZones: {},
 	};
 	try {
 		await admin.createTenant(
@@ -162,17 +177,25 @@ export async function seed(
 			) ?? pending[0];
 		pending.splice(pending.indexOf(service), 1);
 		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
-		substituteStrings(world, (value) =>
-			[...known].reduce((result, [from, to]) => replaceWholeId(result, from, to), fillDates(value)),
-		);
+		const timeZone =
+			runTimeZone ??
+			(isRecord(world) && typeof world.timezone === 'string' ? world.timezone : undefined);
+		if (timeZone) seeded.timeZones[service.slug] = timeZone;
 		try {
+			substituteStrings(world, (value) =>
+				[...known].reduce(
+					(result, [from, to]) => replaceWholeId(result, from, to),
+					fillDates(value, timeZone),
+				),
+			);
 			Object.assign(seeded.refs, await admin.seedWorld(seeded.tenant, service.slug, world));
 		} catch (error) {
 			seeded.errors.push({ service: service.slug, message: getErrorMessage(error) });
 		}
 		for (const id of owned) {
-			const native = id.owner === service.slug ? seeded.refs[id.ref] : undefined;
-			if (native !== undefined && bareId(native) !== id.text) known.set(id.text, bareId(native));
+			const assigned =
+				id.owner === service.slug ? assignedId(id.text, seeded.refs[id.ref]) : undefined;
+			if (assigned !== undefined) known.set(id.text, assigned);
 		}
 	}
 	const emptyWorld = emptyAccountWorld(services.map((s) => worlds[s.slug])) ?? PERSONA_WORLD;
@@ -208,7 +231,7 @@ export async function applyArrivals(
 				const own = seeded.refsByService[service.slug] ?? {};
 				substituteStrings(resolved, (text) => {
 					const id = own[text] ?? seeded.refs[text];
-					return id === undefined ? fillDates(text) : bareId(id);
+					return id === undefined ? fillDates(text, seeded.timeZones[service.slug]) : bareId(id);
 				});
 				return { type, params: resolved };
 			});

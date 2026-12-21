@@ -159,6 +159,7 @@ export async function openBuildSpace(
 		catalog: SimCatalog;
 		dataDir: string;
 		request?: SimRequest;
+		timeZone?: string;
 	},
 	caseInfo: SimCaseInfo,
 	logger: EvalLogger,
@@ -175,6 +176,7 @@ export async function openBuildSpace(
 		data.worlds,
 		data.ids,
 		sameAccountServices(context.services, services),
+		context.timeZone,
 	);
 	if (seeded.errors.length > 0) {
 		await dropTenant(context.admin, seeded);
