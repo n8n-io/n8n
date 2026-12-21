@@ -50,7 +50,7 @@ export default class Build extends Command {
 	}
 }
 
-async function runTscBuild(): Promise<void> {
+export async function runTscBuild(): Promise<void> {
 	return await runCommand('tsc', [], {
 		context: 'local',
 		printOutput: ({ stdout, stderr }) => {
