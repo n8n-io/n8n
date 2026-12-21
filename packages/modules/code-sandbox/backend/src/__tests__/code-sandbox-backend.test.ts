@@ -146,6 +146,21 @@ describe('CodeSandboxBackend', () => {
 		);
 	});
 
+	it.each(['timeout', 'output_limit'] as const)('reports %s as a user error', async (code) => {
+		scopeClient.runTask.mockResolvedValue({
+			type: 'error',
+			taskId: 't1',
+			code,
+			message: 'Limit exceeded',
+		});
+
+		await backend.runTask(newRequest());
+
+		expect(finished).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ outcome: 'user_error', errorCode: code }),
+		);
+	});
+
 	it('returns an unavailable error when the sandbox service fails', async () => {
 		scopeClient.runTask.mockRejectedValue(new SandboxServiceError('bad gateway', 502));
 
@@ -163,6 +178,9 @@ describe('CodeSandboxBackend', () => {
 
 		await expect(backend.runTask(newRequest())).resolves.toEqual({ ok: false, error });
 		expect(scopeClient.runTask).not.toHaveBeenCalled();
+		expect(finished).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ outcome: 'user_error', errorCode: 'user_error' }),
+		);
 	});
 
 	describe('task measurements across attempts', () => {

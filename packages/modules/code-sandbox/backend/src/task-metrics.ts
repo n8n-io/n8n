@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import type { CodeTaskErrorEvent } from '@n8n/sandbox-client';
 
 import { CodeSandboxesFullError } from './scope-client';
@@ -39,11 +40,11 @@ export function taskOutcome(event: CodeTaskOutcome, signal: AbortSignal | undefi
 				? { outcome: 'cancelled' }
 				: { outcome: 'system_error', errorCode: event.code };
 		case 'user_error':
+		case 'timeout':
+		case 'output_limit':
 			return { outcome: 'user_error', errorCode: event.code };
 		case 'invalid':
-		case 'output_limit':
 		case 'crashed':
-		case 'timeout':
 			return { outcome: 'system_error', errorCode: event.code };
 		default:
 			return { outcome: 'system_error', errorCode: 'other' };
@@ -91,6 +92,8 @@ export class TaskMetrics {
 
 	failure(error: unknown, signal?: AbortSignal): Outcome {
 		if (signal?.aborted) return { outcome: 'cancelled' };
+		if (error instanceof UserError) return { outcome: 'user_error', errorCode: 'user_error' };
+
 		let errorCode: ErrorCode = 'other';
 		if (error instanceof CodeSandboxesFullError) errorCode = 'capacity_timeout';
 		else if (error instanceof CodeTaskOutcomeUnknownError) errorCode = 'outcome_unknown';
