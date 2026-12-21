@@ -14,7 +14,7 @@ import {
 	SkillNameTakenError,
 	type SkillService,
 	type SkillSourceService,
-	type SkillSyncFlagGate,
+	type SkillSyncGate,
 	type WorkflowsInSkillsFlagGate,
 } from '@/modules/skills';
 import { SkillSourceRequestError, SkillSyncedError } from '@/modules/skills/testing';
@@ -85,7 +85,7 @@ describe('McpSkillToolsService', () => {
 	const telemetry = mock<TelemetryProxy>();
 	const skillService = mock<SkillService>();
 	const skillSources = mock<SkillSourceService>();
-	const skillSyncGate = mock<SkillSyncFlagGate>();
+	const skillSyncGate = mock<SkillSyncGate>({ isEnabled: true });
 	const workflowsInSkillsGate = mock<WorkflowsInSkillsFlagGate>();
 	const service = new McpSkillToolsService(
 		telemetry,
@@ -104,7 +104,7 @@ describe('McpSkillToolsService', () => {
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
-		skillSyncGate.isEnabled.mockResolvedValue(true);
+		Object.assign(skillSyncGate, { isEnabled: true });
 		tools = new Map();
 		const registerTool: RegisterToolFn = (tool) => {
 			tools.set(tool.name, tool.handler as unknown as Handler);
@@ -117,7 +117,7 @@ describe('McpSkillToolsService', () => {
 	});
 
 	it('hides source tools when Skill Sync is off', async () => {
-		skillSyncGate.isEnabled.mockResolvedValue(false);
+		Object.assign(skillSyncGate, { isEnabled: false });
 		const registered: string[] = [];
 		await service.registerTools((tool) => registered.push(tool.name), user, true);
 		expect(registered).toEqual([
@@ -190,9 +190,9 @@ describe('McpSkillToolsService', () => {
 			const schemaOf = (name: string) =>
 				registered.find((tool) => tool.name === name)?.config.inputSchema as Record<
 					string,
-					z.ZodTypeAny
+					z.ZodType
 				>;
-			const createSkill = schemaOf('create_skill').skill as z.AnyZodObject;
+			const createSkill = schemaOf('create_skill').skill as z.ZodObject;
 			return {
 				create: createSkill.shape.instructions.description,
 				update: schemaOf('update_skill').instructions.description,

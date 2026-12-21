@@ -30,9 +30,10 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import DataRedactionSection from './DataRedactionSection.vue';
 import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
-import ApiKeyRateLimitsSection from './rateLimits/ApiKeyRateLimitsSection.vue';
+import ApiKeyRateLimitsRow from './rateLimits/ApiKeyRateLimitsRow.vue';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useExecutionLimitsAccess } from '@n8n/frontend-module-execution-limits';
 import { usePolicyAdminAccess } from '@n8n/frontend-module-type-availability-policies';
 
 const router = useRouter();
@@ -45,14 +46,22 @@ const pageRedirectionHelper = usePageRedirectionHelper();
 const posthogStore = usePostHog();
 const { canManagePolicies: canManageTypePolicies, entryRouteName: typePoliciesRouteName } =
 	usePolicyAdminAccess();
+const { canReadExecutionLimits, entryRouteName: executionLimitsRouteName } =
+	useExecutionLimitsAccess();
 
 function openTypePolicies() {
 	void router.push({ name: typePoliciesRouteName.value });
 }
 
+function openExecutionLimits() {
+	void router.push({ name: executionLimitsRouteName });
+}
+
 const isRateLimitSettingsEnabled = computed(() =>
 	posthogStore.isFeatureEnabled(PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG),
 );
+// The API limits row loads its settings itself. Until it has content, it must not show an empty Limits section.
+const isApiLimitsRowLoaded = ref(false);
 
 const mfaTooltipKey = 'settings.personal.mfa.enforce.unlicensed_tooltip';
 const personalSpaceTooltipKey = 'settings.security.personalSpace.unlicensed_tooltip';
@@ -443,7 +452,43 @@ const sharingCountText = computed(() => {
 			/>
 		</N8nSettingsSection>
 
-		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />
+		<N8nSettingsSection
+			v-if="canReadExecutionLimits || isRateLimitSettingsEnabled"
+			v-show="canReadExecutionLimits || isApiLimitsRowLoaded"
+			:title="i18n.baseText('settings.security.limits.section')"
+			data-test-id="security-limits-section"
+		>
+			<N8nSettingsRowGroup>
+				<N8nSettingsRow
+					v-if="canReadExecutionLimits"
+					clickable
+					:title="i18n.baseText('settings.security.executionLimits.title')"
+					data-test-id="security-execution-limits-row"
+					data-attr="security-execution-limits-row"
+					@click="openExecutionLimits"
+				>
+					<template #info>
+						<N8nText bold>
+							{{ i18n.baseText('settings.security.executionLimits.title') }}
+							<N8nPreviewBadge
+								class="ml-4xs"
+								data-test-id="security-execution-limits-preview-badge"
+							/>
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.security.executionLimits.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
+					</template>
+				</N8nSettingsRow>
+				<ApiKeyRateLimitsRow
+					v-if="isRateLimitSettingsEnabled"
+					@loaded="isApiLimitsRowLoaded = true"
+				/>
+			</N8nSettingsRowGroup>
+		</N8nSettingsSection>
 
 		<N8nAlertDialog
 			:open="showPublishingDialog"

@@ -34,6 +34,9 @@ on:
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
 env:
   # Rebuilds at the same commit must not reuse a previous run or attempt.
   STAGING_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -136,6 +139,9 @@ jobs:
     if: needs.prepare.outputs.changed == 'true'
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -163,7 +169,7 @@ jobs:
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Build and push dev target
-        uses: useblacksmith/build-push-action@30c71162f16ea2c27c3e21523255d209b8b538c1 # v2
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: .
           file: ./docker/images/node-pc/Dockerfile
@@ -188,6 +194,9 @@ jobs:
     needs: [prepare, build]
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.changed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push == true))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:

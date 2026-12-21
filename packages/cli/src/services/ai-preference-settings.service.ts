@@ -43,9 +43,15 @@ export class AiPreferenceSettingsService {
 	async init(): Promise<void> {
 		await this.reload();
 		if (this.saved !== undefined || !this.license.isEnterprisePlan()) return;
-		if (!(await this.aiPreferenceRepository.hasAny())) return;
-		await this.settingsRepository.insertIfAbsent(AI_PREFERENCES_ENABLED_KEY, 'true');
-		await this.reload();
+		try {
+			if (!(await this.aiPreferenceRepository.hasAny())) return;
+			await this.settingsRepository.insertIfAbsent(AI_PREFERENCES_ENABLED_KEY, 'true');
+			await this.reload();
+		} catch (error) {
+			this.logger.warn('Failed to keep the preferences setting on at startup', {
+				cause: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	async setEnabled(enabled: boolean): Promise<void> {

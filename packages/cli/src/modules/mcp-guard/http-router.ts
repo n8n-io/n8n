@@ -19,6 +19,7 @@ import {
 } from './request-context';
 import { holdsPathSecret, redactPathSecret, redactQuerySecrets } from './path-secret';
 import { isReadShaped } from './request-classifier';
+import { readKey, type ReplaySession } from './replay-store';
 import type { Hydrator } from './router';
 import { canonicalHost, vendorForRequest } from './vendor-knowledge';
 
@@ -34,6 +35,8 @@ export interface HttpGuardRouterDeps {
 	refs?: () => Promise<Record<string, string>>;
 	// Facts about the gym tenant for `profile.toGym` (the ids that the gym made).
 	gymFacts?: () => Promise<Record<string, string>>;
+	// A comparison run. A read of the baseline run is answered from the gym, see ReplaySession.
+	replay?: ReplaySession;
 }
 
 const refusal = (status: number, text: string): Response => new Response(text, { status });
@@ -134,7 +137,17 @@ export class HttpGuardRouter {
 	}
 
 	private async read(name: string, args: HttpToolArgs): Promise<Response> {
-		const { upstream, hydrator, profile } = this.deps;
+		const { upstream, hydrator, profile, replay } = this.deps;
+		const key = replay && readKey(name, args);
+		if (replay && key !== undefined && replay.recording.has(key)) {
+			// The tenant holds what the baseline run read, so the gym answers without a real call.
+			const recorded = await this.callGym(name, args, !profile.opaqueIds);
+			if (!(recorded instanceof Response) && !recorded.isError) {
+				this.log(args, 'recording');
+				replay.noteServed(key);
+				return toResponse(recorded);
+			}
+		}
 		// An id that the gym made names nothing in the real service. The ids of a vendor with real ids are
 		// real, so every id of the path must be an id of the gym. A vendor with opaque ids can have a path
 		// with other ids too, such as a range ("Sheet1!A1:C10"), so one id of the gym is enough.
@@ -146,6 +159,8 @@ export class HttpGuardRouter {
 		const mirror = gymOnly ? await this.mirror(args) : undefined;
 		if (!gymOnly || mirror) {
 			const real = mirror ?? { name, args: profile.realRead?.(args) ?? args };
+			// This read goes to the real service as in a preview chat. The report shows how far the run left the baseline.
+			if (replay && key !== undefined) replay.noteDeviation(key);
 			try {
 				const answer = await upstream.callTool(real.name, real.args);
 				if (answer.isError)

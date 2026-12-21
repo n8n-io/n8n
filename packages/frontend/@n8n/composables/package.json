@@ -1,7 +1,7 @@
 {
   "name": "@n8n/composables",
   "type": "module",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "files": [
     "dist"
   ],
@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest --silent=false",
@@ -44,7 +44,7 @@
     "@n8n/telemetry": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@pinia/testing": "^0.1.6",
+    "@pinia/testing": "catalog:frontend",
     "element-plus": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
     "@testing-library/jest-dom": "catalog:frontend",
@@ -57,7 +57,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

@@ -2,8 +2,8 @@
 import { computed, h, provide, toRef, useCssModule } from 'vue';
 import type { CanvasConnectionPort, CanvasElementPortWithRenderData } from '../../../canvas.types';
 import { CanvasConnectionMode } from '../../../canvas.types';
-import type { ValidConnectionFunc } from '@vue-flow/core';
-import { Handle } from '@vue-flow/core';
+import type { IsValidConnection } from '@xyflow/vue';
+import { Handle } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import CanvasHandleMainInput from './render-types/CanvasHandleMainInput.vue';
 import CanvasHandleMainOutput from './render-types/CanvasHandleMainOutput.vue';
@@ -27,7 +27,7 @@ const props = defineProps<
 		offset?: CanvasElementPortWithRenderData['offset'];
 		mode: CanvasConnectionMode;
 		isReadOnly?: boolean;
-		isValidConnection: ValidConnectionFunc;
+		isValidConnection: IsValidConnection;
 	}
 >();
 
@@ -160,8 +160,8 @@ provide(CanvasNodeHandleKey, {
 		:type="handleType"
 		:position="position"
 		:style="offset"
-		:connectable-start="isConnectableStart"
-		:connectable-end="isConnectableEnd"
+		:is-connectable-start="isConnectableStart"
+		:is-connectable-end="isConnectableEnd"
 		:is-valid-connection="isValidConnection"
 	>
 		<RenderType

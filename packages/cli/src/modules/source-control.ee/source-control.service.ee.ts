@@ -666,22 +666,22 @@ export class SourceControlService {
 			statusResult.filter((item) => item.type === 'workflow').map((item) => [item.id, item]),
 		);
 
-		for (const {
-			id,
-			publishingError,
-			publishingErrorDetails,
-			contentImportPolicy,
-		} of workflowImportResults) {
+		for (const result of workflowImportResults) {
+			const { id, publishingError, publishingErrorDetails, contentImportPolicy } = result;
 			const statusItem = statusByWorkflowId.get(id);
 
-			if (contentImportPolicy?.violations.length) {
+			if (result.contentImportPolicy) {
 				this.logger.warn(
-					`Skipped workflow ${id}: ${contentImportPolicy.violations.length} content-import policy violation(s)`,
-					{ violations: contentImportPolicy.violations },
+					`Skipped workflow ${id}: ${result.contentImportPolicy.violations.length} content-import policy violation(s)`,
+					{ violations: result.contentImportPolicy.violations },
 				);
 			} else {
 				// A pull writes the workflow directly, so no save event fires for it.
-				this.eventService.emit('workflow-imported', { workflowId: id });
+				this.eventService.emit('workflow-imported', {
+					workflowId: id,
+					userId: user.id,
+					timeSaved: result.timeSaved,
+				});
 			}
 
 			if (contentImportPolicy && statusItem) {

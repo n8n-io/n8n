@@ -2,6 +2,7 @@
 import type {
 	AgentConfigValidationIssue,
 	AgentHitlConfiguration,
+	AgentModelGuardrailConfig,
 	AgentToolGuardrailConfig,
 	AgentToolGuardrailKind,
 } from '@n8n/api-types';
@@ -32,14 +33,23 @@ export interface OpenGuardrailRequest {
  */
 export interface ToolGuardrailsWiring {
 	getGuardrails: () => AgentToolGuardrailConfig[];
+	/** The agent's model-call guardrails, so a paired edit reaches both sides. */
+	getModelGuardrails?: () => AgentModelGuardrailConfig[];
 	getTools: () => AgentJsonToolRef[];
 	onUpdateGuardrails: (tools: AgentToolGuardrailConfig[]) => void;
+	/** Write both lists in one update; preferred when the caller owns both. */
+	onUpdateAllGuardrails?: (guardrails: {
+		tools: AgentToolGuardrailConfig[];
+		main: AgentModelGuardrailConfig[];
+	}) => void;
 	/** The agent's human-review configurations, for the `approval` response target. */
 	getApprovalConfigurations?: () => AgentHitlConfiguration[];
 	/** Write access to the agent's configurations, for the modal's add-reviewer flow. */
 	getApprovalContext?: () => AgentHitlContext | undefined;
 	/** The agent's project: the check workflow picker lists its workflows. */
 	getProjectId?: () => string | undefined;
+	/** The agent that owns the guardrails, for telemetry. */
+	getAgentId?: () => string | undefined;
 	validationIssues?: MaybeRefOrGetter<AgentConfigValidationIssue[]>;
 	disabled?: MaybeRefOrGetter<boolean>;
 }

@@ -26,7 +26,7 @@ const props = withDefaults(
 		file: KnowledgeFileSummary | null;
 		/** Each open and each retry calls it. */
 		loadContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
-		source: 'agent' | 'collection';
+		source: 'agent' | 'collection' | 'mcp_server';
 		canDelete?: boolean;
 		deleting?: boolean;
 	}>(),
@@ -38,6 +38,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
+	/** The host asks for the confirmation. */
 	delete: [];
 }>();
 
@@ -56,6 +57,25 @@ const fileSize = computed(() =>
 	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes, i18n) : '',
 );
 const fileKind = computed(() => (props.file ? getKnowledgeFileKind(props.file) : 'other'));
+/** Agents search a file in the sandbox. A custom MCP server sends the stored text to AI clients. */
+const VIEWER_TEXT_KEYS = {
+	agent: {
+		pdfNote: 'agents.builder.files.viewer.pdfNote',
+		truncated: 'agents.builder.files.viewer.truncated',
+		empty: 'agents.builder.files.viewer.empty',
+	},
+	collection: {
+		pdfNote: 'agents.builder.files.viewer.pdfNote',
+		truncated: 'agents.builder.files.viewer.truncated',
+		empty: 'agents.builder.files.viewer.empty',
+	},
+	mcp_server: {
+		pdfNote: 'mcpServers.files.viewer.pdfNote',
+		truncated: 'mcpServers.files.viewer.truncated',
+		empty: 'mcpServers.files.viewer.empty',
+	},
+} as const;
+const viewerText = computed(() => VIEWER_TEXT_KEYS[props.source]);
 // A cut text that starts with blank lines still has text after the cut.
 const isEmpty = computed(
 	() => content.value !== null && !content.value.truncated && content.value.content.trim() === '',
@@ -128,7 +148,7 @@ watch(
 				role="note"
 				data-testid="agent-knowledge-file-pdf-note"
 			>
-				{{ i18n.baseText('agents.builder.files.viewer.pdfNote') }}
+				{{ i18n.baseText(viewerText.pdfNote) }}
 			</N8nCallout>
 			<N8nCallout
 				v-if="content.truncated"
@@ -137,7 +157,7 @@ watch(
 				data-testid="agent-knowledge-file-truncated-note"
 			>
 				{{
-					i18n.baseText('agents.builder.files.viewer.truncated', {
+					i18n.baseText(viewerText.truncated, {
 						interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
 					})
 				}}
@@ -168,7 +188,7 @@ watch(
 		</div>
 		<div v-else-if="content" :class="$style.content">
 			<N8nText v-if="isEmpty" step="sm">
-				{{ i18n.baseText('agents.builder.files.viewer.empty') }}
+				{{ i18n.baseText(viewerText.empty) }}
 			</N8nText>
 			<pre v-else :class="$style.text" data-testid="agent-knowledge-file-content">{{
 				content.content
@@ -210,7 +230,7 @@ watch(
 	margin: 0;
 	color: var(--text-color);
 	font-family: var(--font-family--monospace);
-	font-size: var(--font-size--2xs);
+	font-size: var(--font-size--xs);
 	line-height: var(--line-height--xl);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;

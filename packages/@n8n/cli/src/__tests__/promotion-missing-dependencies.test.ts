@@ -409,54 +409,19 @@ describe('applyDependencyLines', () => {
 		expect(lines[2]).toContain('used by A, B, C, D, E (+2 more)');
 	});
 
-	it('lists the references that are missing on the source as warnings, and no other warning', () => {
-		const lines = applyDependencyLines(
-			[NEEDS_ACTION],
-			[
-				{
-					kind: 'variable',
-					code: 'variable-shadowed',
-					name: 'REGION',
-					scope: { kind: 'global' },
-					consumers: usedBy('Weekly report'),
-				},
-				warning({ kind: 'workflow', name: 'Deleted helper' }),
-			],
-		);
+	it('lists an entry of a group that it does not know in the section Other', () => {
+		const lines = applyDependencyLines([{ ...OUTSIDE_ACCESS, group: 'future-group' as never }]);
 
 		expect(lines).toEqual([
-			'Needs your action (1)',
-			'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
-			'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
-			'',
-			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
-			'  Workflow "Deleted helper": used by Weekly report',
-		]);
-	});
-
-	it('lists an entry of a group that it does not know after the warnings', () => {
-		const lines = applyDependencyLines(
-			[{ ...OUTSIDE_ACCESS, group: 'future-group' as never }],
-			[warning({ kind: 'workflow', name: 'Deleted helper' })],
-		);
-
-		expect(lines).toEqual([
-			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
-			'  Workflow "Deleted helper": used by Weekly report',
-			'',
 			'Other (1)',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
 		]);
 	});
 
 	it('prints a list after the Apply without the group descriptions', () => {
-		const lines = applyDependencyLines(
-			[{ ...NEEDS_ACTION, blocking: false }, OUTSIDE_ACCESS],
-			[warning({ kind: 'workflow', name: 'Deleted helper' })],
-			{ descriptions: false },
-		);
+		const lines = applyDependencyLines([{ ...NEEDS_ACTION, blocking: false }, OUTSIDE_ACCESS], {
+			descriptions: false,
+		});
 
 		expect(lines).toEqual([
 			'Needs your action (1)',
@@ -464,10 +429,6 @@ describe('applyDependencyLines', () => {
 			'',
 			'Outside your access (1)',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
-			'',
-			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
-			'  Workflow "Deleted helper": used by Weekly report',
 		]);
 	});
 

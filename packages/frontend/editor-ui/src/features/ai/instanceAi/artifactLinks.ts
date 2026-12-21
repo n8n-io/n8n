@@ -27,7 +27,7 @@ export function isArtifactLinkType(value: string): value is ArtifactLinkType {
  * The named route of a resource. Without a project, a data table or an agent
  * falls back to its list, and an app has no route.
  */
-function artifactRoute(
+export function artifactRoute(
 	type: ArtifactLinkType,
 	id: string,
 	projectId?: string,

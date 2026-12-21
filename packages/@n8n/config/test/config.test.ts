@@ -64,7 +64,10 @@ describe('GlobalConfig', () => {
 			oauthCimdEnabled: false,
 			oauthClientMetadataUrl: '',
 		},
-		defaultLocale: 'en',
+		localization: {
+			defaultLocale: 'en',
+			localesDir: '',
+		},
 		hideUsagePage: false,
 		deployment: {
 			type: 'default',
@@ -220,6 +223,7 @@ describe('GlobalConfig', () => {
 			errorTriggerType: 'n8n-nodes-base.errorTrigger',
 			include: [],
 			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
+			overrideSoftExclude: [],
 			pythonEnabled: true,
 			mergeSqlSandboxMemoryLimitMb: 64,
 			blockDeprecated: true,
@@ -316,6 +320,7 @@ describe('GlobalConfig', () => {
 				workflowPublicationMetricInterval: 60,
 				includeExecutionLedgerMetrics: false,
 				includeExecutionLimitsMetrics: false,
+				includeLeaseMetrics: false,
 			},
 			additionalNonUIRoutes: '',
 			agentWebhook: 'agent-webhook',
@@ -372,7 +377,7 @@ describe('GlobalConfig', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			assistantAgentEnabled: true,
-			model: 'anthropic/claude-opus-5-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
@@ -381,7 +386,20 @@ describe('GlobalConfig', () => {
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
+			bedrockRegion: '',
+			bedrockAccessKeyId: '',
+			bedrockSecretAccessKey: '',
+			bedrockSessionToken: '',
+			bedrockRoleArn: '',
+			bedrockExternalId: '',
+			bedrockRoleSessionName: 'n8n-session',
+			bedrockEndpoint: '',
+			foundryTenantId: '',
+			foundryClientId: '',
+			foundryClientSecret: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
@@ -389,17 +407,19 @@ describe('GlobalConfig', () => {
 			approvalJudgeModel: '',
 			midRunObservation: true,
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
-			sandboxImage: 'daytonaio/sandbox:0.5.0',
+			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: '',
 			daytonaApiUrl: '',
 			daytonaApiKey: '',
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
 			sandboxTimeout: 300000,
-			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
+			sandboxSharedVolumeAutoProvisioning: false,
+			sandboxSharedVolumeAutoProvisioningLocation: '',
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -498,6 +518,8 @@ describe('GlobalConfig', () => {
 				apiKey: '',
 				scope: 'execution',
 				taskTimeoutSeconds: 60,
+				volumePublisherApiKey: '',
+				jsRuntimeVolumeUrl: '',
 			},
 		},
 		sentry: {
@@ -557,8 +579,7 @@ describe('GlobalConfig', () => {
 			taskTimeoutSeconds: 300,
 			misfireGraceSeconds: 60,
 			durableCursorsEnabled: true,
-			enabledForSystemTasks: true,
-			enabledForAgentTasks: false,
+			enabledForAgentTasks: true,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,
 			ownerReconciliationTimeoutSeconds: 300,
@@ -577,7 +598,9 @@ describe('GlobalConfig', () => {
 			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
+			runtimeBackoffSeconds: 5,
 			handoverSeconds: 30,
+			disarmGraceSeconds: 10,
 			syncLockSeconds: 30,
 			fullPassSeconds: 300,
 		},
@@ -795,6 +818,7 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: false,
 			skillSyncManagedByEnv: false,
 			skillSyncEnabled: false,
+			knowledgeCollectionsManagedByEnv: false,
 			preferencesManagedByEnv: false,
 			preferencesEnabled: false,
 			communityPackagesManagedByEnv: false,
@@ -812,9 +836,8 @@ describe('GlobalConfig', () => {
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
-			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
-			sandboxImage: 'daytonaio/sandbox:0.5.0',
+			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
 			sandboxEphemeral: false,
@@ -920,6 +943,16 @@ describe('GlobalConfig', () => {
 
 		expect(Container.get(GlobalConfig).instanceAi.modelApiFormat).toBe(expected);
 		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
+	});
+
+	it.each([
+		{ value: 'true', expected: true },
+		{ value: 'false', expected: false },
+		{ value: undefined, expected: undefined },
+	])('reads N8N_MCP_SKILLS_ENABLED=$value without a plan default', ({ value, expected }) => {
+		process.env = { N8N_MCP_MANAGED_BY_ENV: 'true', N8N_MCP_SKILLS_ENABLED: value };
+
+		expect(Container.get(GlobalConfig).instanceSettingsLoader.mcpSkillsEnabled).toBe(expected);
 	});
 
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {
@@ -1326,7 +1359,9 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
 			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
 			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
 			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
 			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;

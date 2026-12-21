@@ -4,7 +4,7 @@ import {
 	type RedactionFloor,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
-import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
+import { EventService, CredentialsFinderService, loginOf } from '@n8n/backend-services';
 import { WorkflowsConfig } from '@n8n/config';
 import type { EntityManager, User, Project, Folder, OperationContext } from '@n8n/db';
 import {
@@ -109,12 +109,13 @@ export class WorkflowCreationService {
 					credentialIds,
 					user,
 					scopes,
-					{ ignoreGlobalOverride: true },
+					{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 				)
 			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
 					credentialIds,
 					user,
 					scopes,
+					{ excludeSeeOnlyRoles: true },
 				);
 	}
 
@@ -504,7 +505,7 @@ export class WorkflowCreationService {
 			projectType: project.type,
 			uiContext,
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return savedWorkflow;

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import isEqual from 'lodash/isEqual';
 import omit from 'lodash/omit';
 import {
@@ -349,6 +349,7 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
 			!group.guardrailNotices.length &&
+			!group.guardrailStopCode &&
 			!group.interactives.length &&
 			!group.hostEvents?.length
 		) {

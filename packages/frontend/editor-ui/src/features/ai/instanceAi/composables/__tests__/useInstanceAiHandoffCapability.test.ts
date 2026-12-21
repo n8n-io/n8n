@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
 			workflowId: 'temporary-workflow-id',
 			name: 'My Workflow',
 			homeProject: { id: 'team-project-id' } as { id: string } | undefined,
+			sharedWithProjects: [] as Array<{ id: string }>,
 			getSnapshot: vi.fn(() => ({ id: 'temporary-workflow-id', name: 'My Workflow' })),
 		},
 	},
 	personalProject: { id: 'personal-project-id' } as { id: string } | undefined,
+	myProjects: [] as Array<{ id: string }>,
 	getWorkflowById: vi.fn(),
 	handoffContext: { source: 'credential-modal' },
 	routerPush: vi.fn(),
@@ -46,6 +48,9 @@ vi.mock('@/features/collaboration/projects/projects.store', () => ({
 		get personalProject() {
 			return mocks.personalProject;
 		},
+		get myProjects() {
+			return mocks.myProjects;
+		},
 	}),
 }));
 
@@ -65,7 +70,8 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: mocks.telemetryTrack }),
 }));
 
-vi.mock('../useInstanceAiHandoff', () => ({
+vi.mock('../useInstanceAiHandoff', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../useInstanceAiHandoff')>()),
 	buildInstanceAiCredentialHandoffContext: vi.fn(() => mocks.handoffContext),
 	buildInstanceAiCredentialQuestion: vi.fn(() => 'credential question'),
 	useInstanceAiHandoff: () => ({
@@ -159,9 +165,11 @@ describe('useInstanceAiHandoffCapability', () => {
 		// No entry in the list store → the editor's workflow reads as unsaved.
 		mocks.getWorkflowById.mockReset();
 		mocks.documentStore.value.homeProject = { id: 'team-project-id' };
+		mocks.documentStore.value.sharedWithProjects = [];
 		mocks.documentStore.value.workflowId = 'temporary-workflow-id';
 		mocks.documentStore.value.name = 'My Workflow';
 		mocks.personalProject = { id: 'personal-project-id' };
+		mocks.myProjects = [];
 		mocks.activeNode = null;
 		mocks.nodeVersionChanges = {};
 		// Like the real store, closing the node also clears its version changes.
@@ -213,6 +221,26 @@ describe('useInstanceAiHandoffCapability', () => {
 				name: INSTANCE_AI_VIEW,
 				query: { [INSTANCE_AI_SOURCE_QUERY]: 'canvas_choice_prompt' },
 			});
+		});
+
+		it('opens a workflow shared with the user in the project of the user', async () => {
+			mocks.getWorkflowById.mockReturnValue({ id: 'temporary-workflow-id' });
+			mocks.documentStore.value.homeProject = { id: 'owner-personal-project-id' };
+			mocks.documentStore.value.sharedWithProjects = [{ id: 'personal-project-id' }];
+			mocks.myProjects = [{ id: 'personal-project-id' }];
+
+			await openWorkflowFromCanvas();
+
+			expect(mocks.openWorkflowThread).toHaveBeenCalledWith(
+				'personal-project-id',
+				{ type: 'workflow', id: 'temporary-workflow-id', name: 'My Workflow' },
+				{
+					source: 'canvas_choice_prompt',
+					origin: 'internal',
+					sourceContext: { workflowId: 'temporary-workflow-id' },
+				},
+				expect.any(Function),
+			);
 		});
 
 		it('opens a persisted workflow without an opening LLM turn', async () => {

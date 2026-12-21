@@ -14,6 +14,7 @@ import type { WebhookService } from '@/webhooks/webhook.service';
 import type { WaitingWebhookRequest } from '@/webhooks/webhook.types';
 
 const TEST_HMAC_SECRET = 'test-hmac-secret-key';
+const WAIT_ID = 'wait-1';
 
 describe('TelegramInteractionWebhooks', () => {
 	const executionPersistence = mock<ExecutionPersistence>();
@@ -56,12 +57,21 @@ describe('TelegramInteractionWebhooks', () => {
 		return res;
 	};
 
-	/** A waiting execution whose last node has the given type. */
-	const waitingExecution = (nodeType: string, nodeName = 'Telegram') =>
+	const executionAtNode = (
+		nodeId: string,
+		overrides: Partial<Pick<IExecutionResponse, 'status' | 'finished'>> = {},
+		{ name = 'Telegram', type = 'n8n-nodes-base.telegram', inWorkflow = true } = {},
+	) =>
 		mock<IExecutionResponse>({
 			status: 'waiting',
 			finished: false,
-			data: { resultData: { lastNodeExecuted: nodeName, error: undefined } },
+			...overrides,
+			data: {
+				resultData: { lastNodeExecuted: name, error: undefined },
+				executionData: {
+					nodeExecutionStack: [{ node: { name }, metadata: { approvalWaitId: WAIT_ID } }],
+				},
+			},
 			workflowData: {
 				id: 'workflow-1',
 				name: 'Test Workflow',
@@ -69,16 +79,18 @@ describe('TelegramInteractionWebhooks', () => {
 				settings: {},
 				staticData: {},
 				connections: {},
-				nodes: [
-					{
-						name: nodeName,
-						id: 'node-1',
-						type: nodeType,
-						typeVersion: 1.2,
-						parameters: {},
-						position: [0, 0] as [number, number],
-					},
-				],
+				nodes: inWorkflow
+					? [
+							{
+								name,
+								id: nodeId,
+								type,
+								typeVersion: 1.2,
+								parameters: {},
+								position: [0, 0] as [number, number],
+							},
+						]
+					: [],
 			},
 		});
 
@@ -103,19 +115,33 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 404 and does not resume when the HMAC does not verify against this instance secret', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', 'a-different-secret');
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', 'a-different-secret');
 		const res = makeRes();
+		executionPersistence.findSingleExecution.mockResolvedValue(executionAtNode('node-1'));
 
 		const result = await svc.executeWebhook(makeReq(reference), res);
 
 		expect(res.status).toHaveBeenCalledWith(404);
 		expect(result).toEqual({ noWebhookResponse: true });
-		expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
 		expect(getWebhookExecutionData).not.toHaveBeenCalled();
 	});
 
+	it('responds 404 and does not resume when the reference was minted for a different wait', async () => {
+		const reference = buildHitlCallbackReference('1', 'another-wait', 'a', TEST_HMAC_SECRET);
+		const req = makeReq(reference);
+		const res = makeRes();
+		executionPersistence.findSingleExecution.mockResolvedValue(executionAtNode('node-1'));
+
+		const result = await svc.executeWebhook(req, res);
+
+		expect(res.status).toHaveBeenCalledWith(404);
+		expect(result).toEqual({ noWebhookResponse: true });
+		expect(getWebhookExecutionData).not.toHaveBeenCalled();
+		expect(isTelegramInteractionRequest(req)).toBe(false);
+	});
+
 	it('responds 404 and does not resume when the execution does not exist', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const res = makeRes();
 		executionPersistence.findSingleExecution.mockResolvedValue(undefined);
 
@@ -127,14 +153,10 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 409 and does not resume when the execution is already finished', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const res = makeRes();
 		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'success',
-				finished: true,
-				data: { resultData: { lastNodeExecuted: 'Telegram', error: undefined } },
-			}),
+			executionAtNode('node-1', { status: 'success', finished: true }),
 		);
 
 		const result = await svc.executeWebhook(makeReq(reference), res);
@@ -145,14 +167,10 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 409 and does not resume when the execution is running', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const res = makeRes();
 		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'running',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Telegram', error: undefined } },
-			}),
+			executionAtNode('node-1', { status: 'running' }),
 		);
 
 		const result = await svc.executeWebhook(makeReq(reference), res);
@@ -163,35 +181,11 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('resolves the node id from lastNodeExecuted and routes into the shared resume', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = makeReq(reference);
 		const res = makeRes();
 
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Telegram', error: undefined } },
-				workflowData: {
-					id: 'workflow-1',
-					name: 'Test Workflow',
-					active: true,
-					settings: {},
-					staticData: {},
-					connections: {},
-					nodes: [
-						{
-							name: 'Telegram',
-							id: 'node-1',
-							type: 'n8n-nodes-base.telegram',
-							typeVersion: 1.2,
-							parameters: {},
-							position: [0, 0] as [number, number],
-						},
-					],
-				},
-			}),
-		);
+		executionPersistence.findSingleExecution.mockResolvedValue(executionAtNode('node-1'));
 
 		await svc.executeWebhook(req, res);
 
@@ -205,35 +199,11 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('flags the request as arriving on this route before routing into the shared resume', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = makeReq(reference);
 		const res = makeRes();
 
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Telegram', error: undefined } },
-				workflowData: {
-					id: 'workflow-1',
-					name: 'Test Workflow',
-					active: true,
-					settings: {},
-					staticData: {},
-					connections: {},
-					nodes: [
-						{
-							name: 'Telegram',
-							id: 'node-1',
-							type: 'n8n-nodes-base.telegram',
-							typeVersion: 1.2,
-							parameters: {},
-							position: [0, 0] as [number, number],
-						},
-					],
-				},
-			}),
-		);
+		executionPersistence.findSingleExecution.mockResolvedValue(executionAtNode('node-1'));
 
 		expect(isTelegramInteractionRequest(req)).toBe(false);
 
@@ -246,7 +216,7 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('does not flag a request that never reaches the resume step', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', 'a-different-secret');
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', 'a-different-secret');
 		const req = makeReq(reference);
 
 		await svc.executeWebhook(req, makeRes());
@@ -255,25 +225,12 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 404 and does not resume when lastNodeExecuted cannot be found in the workflow', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = makeReq(reference);
 		const res = makeRes();
 
 		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Missing Node', error: undefined } },
-				workflowData: {
-					id: 'workflow-1',
-					name: 'Test Workflow',
-					active: true,
-					settings: {},
-					staticData: {},
-					connections: {},
-					nodes: [],
-				},
-			}),
+			executionAtNode('node-1', {}, { name: 'Missing Node', inWorkflow: false }),
 		);
 
 		const result = await svc.executeWebhook(req, res);
@@ -284,35 +241,11 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 404 and does not resume when the resumed node has no id', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = makeReq(reference);
 		const res = makeRes();
 
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Telegram', error: undefined } },
-				workflowData: {
-					id: 'workflow-1',
-					name: 'Test Workflow',
-					active: true,
-					settings: {},
-					staticData: {},
-					connections: {},
-					nodes: [
-						{
-							name: 'Telegram',
-							id: '',
-							type: 'n8n-nodes-base.telegram',
-							typeVersion: 1.2,
-							parameters: {},
-							position: [0, 0] as [number, number],
-						},
-					],
-				},
-			}),
-		);
+		executionPersistence.findSingleExecution.mockResolvedValue(executionAtNode(''));
 
 		const result = await svc.executeWebhook(req, res);
 
@@ -322,34 +255,12 @@ describe('TelegramInteractionWebhooks', () => {
 	});
 
 	it('responds 404 and does not resume when the resumed node is not a Telegram node', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = makeReq(reference);
 		const res = makeRes();
 
 		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { lastNodeExecuted: 'Slack', error: undefined } },
-				workflowData: {
-					id: 'workflow-1',
-					name: 'Test Workflow',
-					active: true,
-					settings: {},
-					staticData: {},
-					connections: {},
-					nodes: [
-						{
-							name: 'Slack',
-							id: 'node-1',
-							type: 'n8n-nodes-base.slack',
-							typeVersion: 1,
-							parameters: {},
-							position: [0, 0] as [number, number],
-						},
-					],
-				},
-			}),
+			executionAtNode('node-1', {}, { name: 'Slack', type: 'n8n-nodes-base.slack' }),
 		);
 
 		const result = await svc.executeWebhook(req, res);
@@ -362,8 +273,10 @@ describe('TelegramInteractionWebhooks', () => {
 	it.each(['n8n-nodes-base.telegramTool', 'n8n-nodes-base.telegramHitlTool'])(
 		'routes a %s node into the shared resume',
 		async (nodeType) => {
-			const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
-			executionPersistence.findSingleExecution.mockResolvedValue(waitingExecution(nodeType));
+			const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				executionAtNode('node-1', {}, { type: nodeType }),
+			);
 
 			await svc.executeWebhook(makeReq(reference), makeRes());
 
@@ -380,10 +293,10 @@ describe('TelegramInteractionWebhooks', () => {
 	it.each(['n8n-nodes-base.slackTool', 'n8n-nodes-base.slackHitlTool'])(
 		'responds 404 and does not resume when the resumed node is %s',
 		async (nodeType) => {
-			const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+			const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 			const res = makeRes();
 			executionPersistence.findSingleExecution.mockResolvedValue(
-				waitingExecution(nodeType, 'Slack'),
+				executionAtNode('node-1', {}, { name: 'Slack', type: nodeType }),
 			);
 
 			const result = await svc.executeWebhook(makeReq(reference), res);
@@ -539,7 +452,7 @@ describe('TelegramInteractionWebhooks', () => {
 			executionPersistence.findSingleExecution.mockResolvedValue(undefined);
 
 			await svc.executeWebhook(
-				makeReq(buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET)),
+				makeReq(buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET)),
 				makeRes(),
 			);
 

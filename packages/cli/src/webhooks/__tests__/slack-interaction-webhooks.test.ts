@@ -3,7 +3,7 @@ import type { IExecutionResponse } from '@n8n/db';
 import type express from 'express';
 import type { InstanceSettings } from 'n8n-core';
 import { buildHitlCallbackReference, isSlackInteractionRequest } from 'n8n-core';
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { ExecutionError, IWorkflowBase } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
@@ -11,6 +11,7 @@ import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks'
 import type { IWebhookResponseCallbackData, WaitingWebhookRequest } from '@/webhooks/webhook.types';
 
 const TEST_HMAC_SECRET = 'test-hmac-secret-key';
+const WAIT_ID = 'wait-1';
 
 type GetWebhookExecutionDataArgs = {
 	executionId: string;
@@ -89,7 +90,14 @@ describe('SlackInteractionWebhooks', () => {
 		mock<IExecutionResponse>({
 			status: 'waiting',
 			finished: false,
-			data: { resultData: { lastNodeExecuted, error: undefined } },
+			data: {
+				resultData: { lastNodeExecuted, error: undefined },
+				executionData: {
+					nodeExecutionStack: [
+						{ node: { name: lastNodeExecuted }, metadata: { approvalWaitId: WAIT_ID } },
+					],
+				},
+			},
 			workflowData: {
 				id: 'workflow-1',
 				name: 'Test Workflow',
@@ -113,7 +121,7 @@ describe('SlackInteractionWebhooks', () => {
 		});
 
 	it('responds 404 without resuming for a non-POST request', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference, { method: 'GET' });
 		const { res, status } = createResponse();
 
@@ -153,22 +161,22 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 404 without resuming when the HMAC does not verify against this instance secret', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', 'a-different-secret');
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', 'a-different-secret');
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
+		executionPersistence.findSingleExecution.mockResolvedValue(waitingExecutionWithNode('node-1'));
 
 		const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
 		expect(status).toHaveBeenCalledWith(404);
 		expect(result).toEqual({ noWebhookResponse: true });
-		expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
 		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
 		// A rejected request must never be flagged: marking happens only on the resume path.
 		expect(isSlackInteractionRequest(req)).toBe(false);
 	});
 
 	it('responds 404 without resuming when the referenced execution does not exist', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(undefined);
@@ -181,12 +189,12 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 409 when the execution is already running', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({ status: 'running', finished: false }),
-		);
+		const execution = waitingExecutionWithNode('node-1');
+		execution.status = 'running';
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
 
 		const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
@@ -196,16 +204,12 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 409 when the execution was parked at a node boundary', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { waitReason: 'suspended', resultData: { error: undefined } },
-			}),
-		);
+		const execution = waitingExecutionWithNode('node-1');
+		execution.data.waitReason = 'suspended';
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
 
 		const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
@@ -215,12 +219,12 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 409 when the execution has already finished', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({ status: 'waiting', finished: true }),
-		);
+		const execution = waitingExecutionWithNode('node-1');
+		execution.finished = true;
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
 
 		const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
@@ -229,16 +233,12 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 409 without resuming when the execution finished with an error', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			mock<IExecutionResponse>({
-				status: 'waiting',
-				finished: false,
-				data: { resultData: { error: { message: 'boom' } } },
-			}),
-		);
+		const execution = waitingExecutionWithNode('node-1');
+		execution.data.resultData.error = mock<ExecutionError>({ message: 'boom' });
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
 
 		const result = await slackInteractionWebhooks.executeWebhook(req, res);
 
@@ -249,7 +249,7 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 404 without resuming when lastNodeExecuted cannot be found in the workflow', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(
@@ -264,7 +264,7 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 404 without resuming when the resumed node is not a Slack node', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(
@@ -281,7 +281,7 @@ describe('SlackInteractionWebhooks', () => {
 	it.each(['n8n-nodes-base.slackTool', 'n8n-nodes-base.slackHitlTool'])(
 		'routes a %s node into the shared resume',
 		async (nodeType) => {
-			const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+			const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 			const req = createRequest(reference);
 			const { res } = createResponse();
 			executionPersistence.findSingleExecution.mockResolvedValue(
@@ -305,7 +305,7 @@ describe('SlackInteractionWebhooks', () => {
 		'n8n-nodes-base.telegramHitlTool',
 		'n8n-nodes-base.gmailHitlTool',
 	])('responds 404 without resuming when the resumed node is %s', async (nodeType) => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(
@@ -320,7 +320,7 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('responds 404 without resuming when the resumed node has no id', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res, status } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(waitingExecutionWithNode(''));
@@ -333,7 +333,7 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('resolves the node id from lastNodeExecuted and routes into the shared resume', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(waitingExecutionWithNode('node-1'));
@@ -351,8 +351,53 @@ describe('SlackInteractionWebhooks', () => {
 		expect(isSlackInteractionRequest(routedReq)).toBe(true);
 	});
 
+	it('responds 404 without resuming when the reference was minted for a different wait', async () => {
+		const reference = buildHitlCallbackReference('1', 'another-wait', 'a', TEST_HMAC_SECRET);
+		const req = createRequest(reference);
+		const { res, status } = createResponse();
+		executionPersistence.findSingleExecution.mockResolvedValue(waitingExecutionWithNode('node-1'));
+
+		const result = await slackInteractionWebhooks.executeWebhook(req, res);
+
+		expect(status).toHaveBeenCalledWith(404);
+		expect(result).toEqual({ noWebhookResponse: true });
+		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
+		expect(isSlackInteractionRequest(req)).toBe(false);
+	});
+
+	it('responds 404 without resuming when the waiting entry is not the last node executed', async () => {
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
+		const req = createRequest(reference);
+		const { res, status } = createResponse();
+		const execution = waitingExecutionWithNode('node-1');
+		execution.data.resultData.lastNodeExecuted = 'OtherNode';
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
+
+		const result = await slackInteractionWebhooks.executeWebhook(req, res);
+
+		expect(status).toHaveBeenCalledWith(404);
+		expect(result).toEqual({ noWebhookResponse: true });
+		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
+	});
+
+	it('responds 404 without resuming when the waiting entry has no wait id', async () => {
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
+		const req = createRequest(reference);
+		const { res, status } = createResponse();
+		const execution = waitingExecutionWithNode('node-1');
+		execution.data.executionData!.nodeExecutionStack[0].metadata = {};
+		executionPersistence.findSingleExecution.mockResolvedValue(execution);
+
+		const result = await slackInteractionWebhooks.executeWebhook(req, res);
+
+		expect(status).toHaveBeenCalledWith(404);
+		expect(result).toEqual({ noWebhookResponse: true });
+		expect(slackInteractionWebhooks.getWebhookExecutionDataArgs).toBeNull();
+		expect(isSlackInteractionRequest(req)).toBe(false);
+	});
+
 	it('strips n8n auth and browserId cookies before routing into the shared resume', async () => {
-		const reference = buildHitlCallbackReference('1', 'a', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		// Assign real cookie values after construction so the deep mock does not proxy them.
 		req.headers = { cookie: 'n8n-auth=token; n8n-browserId=bid; other=keep' };
@@ -368,7 +413,7 @@ describe('SlackInteractionWebhooks', () => {
 	});
 
 	it('routes a verified decline reference into the shared resume', async () => {
-		const reference = buildHitlCallbackReference('1', 'd', TEST_HMAC_SECRET);
+		const reference = buildHitlCallbackReference('1', WAIT_ID, 'd', TEST_HMAC_SECRET);
 		const req = createRequest(reference);
 		const { res } = createResponse();
 		executionPersistence.findSingleExecution.mockResolvedValue(waitingExecutionWithNode('node-1'));

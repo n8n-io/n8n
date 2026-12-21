@@ -16,10 +16,11 @@ import config from '@/config';
 import { N8N_VERSION, TEMPLATES_DIR } from '@/constants';
 import { ServiceUnavailableError } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
+import { setupSentryExpressErrorHandler } from '@/error-reporting/express-error-handler';
 import { bodyParser, corsMiddleware, rawBodyReader } from '@/middlewares';
 import { sendErrorResponse } from '@/response-helper';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
-import { findEndpointPathConflicts } from '@/utils/endpoint-path-conflicts';
+import { findEndpointPathConflicts, findRootPathConflicts } from '@/utils/endpoint-path-conflicts';
 import { createHandlebarsEngine } from '@/utils/handlebars.util';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
@@ -118,12 +119,11 @@ export abstract class AbstractServer {
 
 		this.logger = Container.get(Logger);
 
-		this.warnAboutEndpointPathConflicts();
+		this.warnAboutEndpointPathConflicts(findEndpointPathConflicts(this.globalConfig));
 	}
 
 	/** Warn instead of failing, so an upgrade does not stop an instance that runs today. */
-	private warnAboutEndpointPathConflicts() {
-		const conflicts = findEndpointPathConflicts(this.globalConfig);
+	private warnAboutEndpointPathConflicts(conflicts: string[]) {
 		if (conflicts.length === 0) return;
 
 		this.logger.warn(
@@ -131,6 +131,14 @@ export abstract class AbstractServer {
 				conflicts.map((conflict) => `  - ${conflict}`).join('\n') +
 				'\nChange one of these environment variables so that no path is equal to, or starts with, another path.',
 		);
+	}
+
+	/**
+	 * The webhook routes that `start()` registers before `configure()` take the requests of
+	 * the root-level controller routes under them.
+	 */
+	protected warnAboutHiddenRootPaths(rootPaths: string[]) {
+		this.warnAboutEndpointPathConflicts(findRootPathConflicts(this.globalConfig, rootPaths));
 	}
 
 	async configure(): Promise<void> {
@@ -150,14 +158,6 @@ export abstract class AbstractServer {
 
 		const { PublicHttpService } = await import('@/hooks-api/v1/public-http.service.js');
 		this.app.use(Container.get(PublicHttpService).router);
-	}
-
-	private async setupErrorHandlers() {
-		const { app } = this;
-
-		const { setupExpressErrorHandler } = await import('@sentry/node');
-		// oxlint-disable-next-line typescript/no-deprecated
-		setupExpressErrorHandler(app);
 	}
 
 	private setupCommonMiddlewares() {
@@ -312,7 +312,6 @@ export abstract class AbstractServer {
 			});
 		}
 		if (!inTest) {
-			await this.setupErrorHandlers();
 			this.setupPushServer();
 		}
 
@@ -409,9 +408,11 @@ export abstract class AbstractServer {
 		await this.configure();
 
 		if (!inTest) {
+			await setupSentryExpressErrorHandler(this.app);
+
 			this.logger.info(`Version: ${N8N_VERSION}`);
 
-			const { defaultLocale } = this.globalConfig;
+			const { defaultLocale } = this.globalConfig.localization;
 			if (defaultLocale !== 'en') {
 				this.logger.info(`Locale: ${defaultLocale}`);
 			}

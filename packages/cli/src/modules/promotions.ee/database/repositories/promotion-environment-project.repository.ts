@@ -3,6 +3,7 @@ import {
 	BaseRepository,
 	isForeignKeyConstraintError,
 	isUniqueConstraintError,
+	type OperationContext,
 	Project,
 	TransactionRunner,
 } from '@n8n/db';
@@ -37,6 +38,9 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 	 * the (projectId, direction) primary key, and the losers read the link that won.
 	 * A link held by another environment is a conflict; the same link again reports
 	 * `created: false`. Returns null when the environment or the project is gone.
+	 *
+	 * An environment links one project, and no index enforces it. Callers must hold the lock of
+	 * the environment and check that it links no other project before they call this.
 	 */
 	async linkProject(
 		projectId: string,
@@ -78,23 +82,25 @@ export class PromotionEnvironmentProjectRepository extends BaseRepository<Promot
 		return rows.map((row) => row.projectId);
 	}
 
-	/** Team projects without their own environment for a direction, ordered for a stable export. */
-	async findTeamProjectIdsWithoutOwnEnvironment(direction: PromotionDirection): Promise<string[]> {
-		const ownEnvironment = this.createQueryBuilder()
-			.subQuery()
-			.select('1')
-			.from(PromotionEnvironmentProject, 'link')
-			.where('link.projectId = project.id')
-			.andWhere('link.direction = :direction')
-			.getQuery();
-		const rows = await this.manager
-			.createQueryBuilder(Project, 'project')
-			.select('project.id', 'id')
-			.where('project.type = :type', { type: 'team' })
-			.andWhere(`NOT EXISTS ${ownEnvironment}`, { direction })
-			.orderBy('project.id', 'ASC')
-			.getRawMany<{ id: string }>();
-		return rows.map(({ id }) => id);
+	async lockProjectIdsForEnvironmentDelete(
+		environmentId: string,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const manager = this.managerFor(ctx);
+		const rows = await manager.find(PromotionEnvironmentProject, {
+			select: { projectId: true },
+			where: { environmentId },
+			order: { projectId: 'ASC' },
+			// SQLite cannot lock rows.
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+		return rows.map((row) => row.projectId);
+	}
+
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<string[]> {
+		const rows = await this.find({ where: { direction }, select: { projectId: true } });
+		return rows.map((row) => row.projectId);
 	}
 
 	/** Joins the team project of each link for its name, ordered by project ID. */

@@ -84,6 +84,8 @@ const emit = defineEmits<{
 	'update:title': [value: string];
 	back: [];
 	interactOutside: [event: Event];
+	/** Emitted after the dialog closes. Prevent it to move focus somewhere else than the opener. */
+	closeAutoFocus: [event: Event];
 }>();
 
 const slots = useSlots();
@@ -162,6 +164,7 @@ function onOpenAutoFocus(event: Event) {
 		@escape-key-down="onEscapeKeyDown"
 		@interact-outside="onInteractOutside"
 		@open-auto-focus="onOpenAutoFocus"
+		@close-auto-focus="emit('closeAutoFocus', $event)"
 		@update:open="onOpenChange"
 	>
 		<N8nDialogHeader
@@ -255,6 +258,7 @@ function onOpenAutoFocus(event: Event) {
 						$style.body,
 						props.stableHeight && $style.bodyStableHeight,
 						props.bodyTone === 'subtle' && $style.bodySubtle,
+						props.bodyTone === 'subtle' && $slots.headerNotice && $style.bodySubtleUnderNotice,
 					]"
 					:style="props.bodyMaxHeight ? { maxHeight: props.bodyMaxHeight } : undefined"
 					:data-flush="props.bodyFlush ? 'true' : undefined"
@@ -377,7 +381,8 @@ function onOpenAutoFocus(event: Event) {
 	padding: 0 var(--spacing--lg) var(--spacing--md);
 }
 
-/* The tint joins the body, which adds its own top padding under the notices. */
+/* The tint joins the body. The body adds no top padding under the notices,
+   so the notices have the same space above and below. */
 .headerNoticeSubtle {
 	padding-block: var(--spacing--xs);
 	background-color: var(--agent-modal--subtle-background);
@@ -483,6 +488,8 @@ function onOpenAutoFocus(event: Event) {
 		flex-direction: column;
 		flex: 1;
 		min-width: 0;
+		/* In a narrow window the panel goes under the body, so the body must be able to shrink. */
+		min-height: 0;
 	}
 }
 
@@ -563,6 +570,10 @@ function onOpenAutoFocus(event: Event) {
 		border-end-start-radius: var(--radius--lg);
 		border-end-end-radius: var(--radius--lg);
 	}
+}
+
+.body[data-slot='dialog-body'].bodySubtleUnderNotice {
+	padding-block-start: 0;
 }
 
 .bodyStableHeight {

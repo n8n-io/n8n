@@ -1,4 +1,8 @@
-import { ExecutionLimitsService } from '@n8n/backend-module-execution-limits';
+import {
+	ExecutionLimitsService,
+	ExecutionLimitsSnapshot,
+} from '@n8n/backend-module-execution-limits';
+import { PubSubEventBus } from '@n8n/backend-services';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
@@ -6,6 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
 import { cleanupRolesAndScopes, createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
@@ -64,8 +69,31 @@ afterAll(async () => {
 	await cleanupRolesAndScopes();
 });
 
+test('a main reloads its instance limit when it receives reload-execution-limits', async () => {
+	Container.get(PubSubRegistry).init();
+	const snapshot = Container.get(ExecutionLimitsSnapshot);
+	await testServer
+		.authAgentFor(owner)
+		.put(INSTANCE_PATH)
+		.send({ periodUnit: 'week', maxExecutions: 10 })
+		.expect(200);
+	// Only the command can refresh the snapshot while the periodic reload is off.
+	snapshot.stop();
+	onTestFinished(async () => await snapshot.start());
+
+	// A write on another main changes the database but not this process's snapshot.
+	await Container.get(DataSource)
+		.getRepository('ExecutionLimitPolicy')
+		.update({ maxExecutions: 10 }, { maxExecutions: 20 });
+	expect(snapshot.read(null, null)?.instance?.maxExecutions).toBe(10);
+
+	Container.get(PubSubEventBus).emit('reload-execution-limits');
+
+	await vi.waitFor(() => expect(snapshot.read(null, null)?.instance?.maxExecutions).toBe(20));
+});
+
 describe('Internal API /rest/execution-limits/instance', () => {
-	test('reads default settings on a fresh instance', async () => {
+	test('reads a month with no maximum when no limit was ever set', async () => {
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
 
 		expect(response.statusCode).toBe(200);
@@ -75,7 +103,7 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		});
 	});
 
-	test('allows an admin to read and write', async () => {
+	test('allows an admin to create the instance limit with a write and read it back', async () => {
 		const write = await testServer.authAgentFor(admin).put(INSTANCE_PATH).send({
 			periodUnit: 'week',
 			maxExecutions: 100_000,
@@ -95,6 +123,24 @@ describe('Internal API /rest/execution-limits/instance', () => {
 		const roundTrip = await testServer.authAgentFor(admin).put(INSTANCE_PATH).send(read.body.data);
 		expect(roundTrip.statusCode).toBe(200);
 		expect(roundTrip.body.data).toEqual(read.body.data);
+	});
+
+	test('keeps the period when a write sets no maximum', async () => {
+		await testServer
+			.authAgentFor(owner)
+			.put(INSTANCE_PATH)
+			.send({ periodUnit: 'week', maxExecutions: 100 });
+
+		const write = await testServer
+			.authAgentFor(owner)
+			.put(INSTANCE_PATH)
+			.send({ periodUnit: 'week', maxExecutions: null });
+		expect(write.statusCode).toBe(200);
+		expect(write.body.data).toEqual({ periodUnit: 'week', maxExecutions: null });
+
+		const read = await testServer.authAgentFor(owner).get(INSTANCE_PATH);
+		expect(read.statusCode).toBe(200);
+		expect(read.body.data).toEqual({ periodUnit: 'week', maxExecutions: null });
 	});
 
 	test.each([

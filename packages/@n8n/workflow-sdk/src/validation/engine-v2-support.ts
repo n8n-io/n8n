@@ -29,7 +29,7 @@ const V1_FALLBACK = "set `engineType: 'v1'` in the workflow settings";
 /** Node settings that engine v2 does not support yet, but that have a v2 way. */
 export type EngineV2NodeSettingCode = Extract<
 	EngineV2ReasonCode,
-	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT' | 'EXECUTE_ONCE'
+	'RETRY_ON_FAIL' | 'CONTINUE_ERROR_OUTPUT'
 >;
 
 export interface EngineV2NodeSettingRule {
@@ -62,19 +62,25 @@ export const ENGINE_V2_NODE_SETTING_RULES: Record<
 			"Set `onError: 'continueRegularOutput'` and connect an IF node that checks for the `error` field in the output. " +
 			`If the workflow must have a separate error output, ${V1_FALLBACK}.`,
 	},
-	EXECUTE_ONCE: {
-		setting: '`executeOnce: true`',
-		text:
-			'engine v2 does not support Execute Once yet. Remove `executeOnce`. ' +
-			'To use only the first item, add a Limit node (1 item) before this node. ' +
-			'To use all items in one run, add an Aggregate node before this node. The Aggregate node combines the items into one item, so update the expressions of this node. ' +
-			`If the workflow must use Execute Once, ${V1_FALLBACK}.`,
-	},
 };
 
 export function isEngineV2NodeSettingCode(code: string): code is EngineV2NodeSettingCode {
 	return Object.hasOwn(ENGINE_V2_NODE_SETTING_RULES, code);
 }
+
+/**
+ * Settings that engine v2 does not support on a sub-node yet. The only v2 way is to
+ * remove the setting: the error settings that the node rules give as the v2 way are
+ * not supported on a tool either.
+ */
+const SUB_NODE_SETTING_TEXT: Partial<Record<EngineV2ReasonCode, string>> = {
+	SUB_NODE_RETRY_ON_FAIL:
+		'engine v2 does not support Retry On Fail on a sub-node yet. Remove `retryOnFail` from this node. ' +
+		`If the workflow must retry, ${V1_FALLBACK}.`,
+	SUB_NODE_EXECUTE_ONCE:
+		'engine v2 does not support Execute Once on a sub-node yet. Remove `executeOnce` from this node. ' +
+		`If the node must run only once, ${V1_FALLBACK}.`,
+};
 
 /**
  * Selects the engine to validate for. The workflow's `settings.engineType` wins, because
@@ -113,6 +119,10 @@ export function formatEngineV2Message(reason: EngineV2Reason): string {
 	if (isEngineV2NodeSettingCode(reason.code)) {
 		const alternative = ENGINE_V2_NODE_SETTING_RULES[reason.code].text;
 		return `${nodePrefix(reason, alternative)}${alternative}`;
+	}
+	const subNodeText = SUB_NODE_SETTING_TEXT[reason.code];
+	if (subNodeText !== undefined) {
+		return `${nodePrefix(reason, subNodeText)}${subNodeText}`;
 	}
 
 	const message = `${nodePrefix(reason, reason.message)}${reason.message}`;

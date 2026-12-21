@@ -20,6 +20,9 @@ import { useAgentPermissions } from '../composables/useAgentPermissions';
 import { useAgentProjectBreadcrumb } from '../composables/useAgentProjectBreadcrumb';
 import { isNotFoundError } from '../utils/errors';
 import AgentChatPanel from '../components/AgentChatPanel.vue';
+import AgentSessionFilesDropdown from '../components/AgentSessionFilesDropdown.vue';
+import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
+import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 import { AGENT_SUB_AGENT_NAMES_KEY } from '../components/agentChatInjectionKeys';
 import AgentPersonalisationIcon from '../components/AgentPersonalisationIcon.vue';
 import N8nChatPageLayout from './components/N8nChatPageLayout.vue';
@@ -145,8 +148,10 @@ function onSessionCreated(sessionId: string): void {
 // `update:streaming` going false is this chat's "turn finished" signal — refresh the
 // sidebar every turn, since a title or an order can change on any of them, not just
 // the first.
+const isStreaming = ref(false);
 let wasStreaming = false;
 function onStreamingChange(streaming: boolean): void {
+	isStreaming.value = streaming;
 	if (wasStreaming && !streaming) {
 		void threadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
 	}
@@ -157,6 +162,21 @@ function onStreamingChange(streaming: boolean): void {
 // URL — so every API call derives it from the agent the cross-project lookup
 // already resolved.
 const projectId = computed(() => agent.value?.project.id ?? '');
+
+const sessionFilesFlag = useAgentSandboxFilesFlag();
+const sessionFiles = useAgentSessionFiles({
+	projectId,
+	agentId: () => props.agentId,
+	channel: 'n8n-chat',
+	threadId: continueSessionId,
+	// After a switch to another agent, `agent` keeps the previous agent (and its project)
+	// until the new one loads. Wait for it, so the request does not mix the two.
+	enabled: computed(
+		() => sessionFilesFlag.value && agent.value?.id === props.agentId && Boolean(projectId.value),
+	),
+	isNewSession,
+	isStreaming,
+});
 
 const subAgentNameById = computed(() => {
 	const map = new Map<string, string>();
@@ -213,6 +233,12 @@ const agentPageRoute = computed(() => {
 	<N8nChatPageLayout fill>
 		<template v-if="agent" #leading>
 			<N8nChatThreadHistory :agent-id="agentId" :title="threadTitle" />
+		</template>
+		<template v-if="sessionFiles.files.value.length > 0" #trailing>
+			<AgentSessionFilesDropdown
+				:files="sessionFiles.files.value"
+				:file-href="sessionFiles.fileHref"
+			/>
 		</template>
 
 		<div v-if="isLoading" :class="$style.centered" data-testid="agent-n8n-chat-loading">

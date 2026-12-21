@@ -11,6 +11,7 @@ import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.ty
 import { getSdkReferenceHint } from '../workflow-validation.utils';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { CODE_BUILDER_VALIDATE_TOOL, MAX_WORKFLOW_CODE_LENGTH } from './constants';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
 
 const buildInputSchema = (maxWorkflowCodeLength: number) =>
@@ -60,11 +61,12 @@ export const createValidateWorkflowCodeTool = (
 	telemetry: TelemetryProxy,
 	nodeTypes: INodeTypes,
 	maxWorkflowCodeLength: number = MAX_WORKFLOW_CODE_LENGTH,
+	readCredential?: ReadCredential,
 ): ToolDefinition<ValidateWorkflowCodeInputSchema> => ({
 	name: CODE_BUILDER_VALIDATE_TOOL.toolName,
 	config: {
 		description:
-			'Validate n8n Workflow SDK code. Required before creating or updating workflows from code. If you have not already read get_workflow_sdk_reference, call that first; guessing SDK syntax commonly creates invalid workflows.',
+			'Validate n8n Workflow SDK code without saving it. create_workflow_from_code runs the same code checks before it saves, so do not call this before it. One difference: this tool reports invalid node groups as errors, and create_workflow_from_code skips them and lists them in skippedGroups. If you have not already read get_workflow_sdk_reference, call that first; guessing SDK syntax commonly creates invalid workflows.',
 		inputSchema: buildInputSchema(maxWorkflowCodeLength),
 		outputSchema,
 		annotations: {
@@ -138,6 +140,8 @@ export const createValidateWorkflowCodeTool = (
 				}
 			}
 
+			const checkCredentials = createHttpCredentialCheck(readCredential);
+			result.warnings.push(...(await checkCredentials(result.workflow.nodes)));
 			telemetryPayload.results = {
 				success: true,
 				data: {

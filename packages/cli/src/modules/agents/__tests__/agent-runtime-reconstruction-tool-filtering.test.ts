@@ -438,12 +438,16 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailApproval).toBeUndefined();
 	});
 
-	it('forwards the production n8n Chat marker to workflow tools', async () => {
+	it('forwards the production n8n Chat marker and uses publishedById as actingUserId for workflow tools', async () => {
 		const { service } = makeService({});
 		setupN8nChatToolDependencies();
 		buildFromJsonResolvingTools([]);
+		const runSource = makeAgentEntity([workflowTool]);
+		runSource.agent.activeVersion = {
+			publishedById: 'publisher-1',
+		} as ProjectAgent['activeVersion'];
 		await service.reconstructFromAgentEntity(
-			makeAgentEntity([workflowTool]),
+			runSource,
 			mock<CredentialProvider>(),
 			'production',
 			N8N_CHAT_INTEGRATION_TYPE,
@@ -459,6 +463,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				userId,
+				actingUserId: 'publisher-1',
 				publishedN8nChat: true,
 			}),
 		);
@@ -576,7 +581,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(toolNamesPassedToBuildFromJson()).toEqual(['Get date']);
 			expect(result.userToolAccessSnapshot?.credentialIds).toEqual([]);
@@ -835,7 +840,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(integrationsPassedToDescriptors()).toEqual([slackIntegration('cred-1')]);
 		});
@@ -1122,7 +1127,7 @@ describe('AgentRuntimeReconstructionService — workflow tool attribution', () =
 		expect(context.delegatingAgentId).toBeUndefined();
 	});
 
-	it('gives workflow tools no service account when agent service accounts are off', async () => {
+	it('gives workflow tools the service account also when agent service accounts are off', async () => {
 		const { service } = makeService({});
 		buildFromJsonResolvingTools([]);
 
@@ -1132,7 +1137,7 @@ describe('AgentRuntimeReconstructionService — workflow tool attribution', () =
 			'test',
 		);
 
-		expect(workflowToolContext().agentServiceAccountId).toBeUndefined();
+		expect(workflowToolContext().agentServiceAccountId).toBe('sa-1');
 	});
 
 	it('gives workflow tools no service account when the agent has none', async () => {

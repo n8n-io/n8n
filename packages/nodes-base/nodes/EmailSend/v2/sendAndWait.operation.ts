@@ -55,7 +55,7 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 	};
 
 	const credentials = await this.getCredentials('smtp');
-	const transporter = configureTransport(credentials, {});
+	const transporter = configureTransport(credentials, {}, this.helpers.getSecureEgressFilter());
 
 	try {
 		await transporter.sendMail(mailOptions);

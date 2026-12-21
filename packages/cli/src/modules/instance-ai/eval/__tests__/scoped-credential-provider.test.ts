@@ -39,6 +39,59 @@ describe('scopeCredentialProvider', () => {
 		expect(withoutGateway.resolveAiGatewayModelCredential).toBeUndefined();
 	});
 
+	it('keeps the Gateway MCP, search, chat model and token refresh capabilities', async () => {
+		const mcpData = { apiKey: 'minted' };
+		const fetchFn = vi.fn();
+		const modelConfig = { id: 'openai/gpt-4o' };
+		const inner = {
+			resolve: vi.fn(),
+			list: vi.fn(),
+			resolveAiGatewayMcpCredential: vi.fn().mockResolvedValue(mcpData),
+			resolveAiGatewaySearchCredential: vi.fn().mockResolvedValue(resolved),
+			resolveChatModelNode: vi.fn().mockResolvedValue(modelConfig),
+			createAiGatewayTokenRefreshFetch: vi.fn().mockReturnValue(fetchFn),
+		};
+		const scoped = scopeCredentialProvider(inner, () => ['cred-1']);
+
+		expect(await scoped.resolveAiGatewayMcpCredential?.('notionMcpAiGatewayApi')).toBe(mcpData);
+		expect(inner.resolveAiGatewayMcpCredential).toHaveBeenCalledWith('notionMcpAiGatewayApi');
+		expect(await scoped.resolveAiGatewaySearchCredential?.('braveSearchApi')).toBe(resolved);
+		expect(inner.resolveAiGatewaySearchCredential).toHaveBeenCalledWith('braveSearchApi');
+		expect(await scoped.resolveChatModelNode?.('openai/gpt-4o', 'cred-1')).toBe(modelConfig);
+		expect(inner.resolveChatModelNode).toHaveBeenCalledWith('openai/gpt-4o', 'cred-1');
+		expect(scoped.createAiGatewayTokenRefreshFetch?.(fetch)).toBe(fetchFn);
+		expect(inner.createAiGatewayTokenRefreshFetch).toHaveBeenCalledWith(fetch);
+	});
+
+	it('calls each forwarded capability on the inner provider', async () => {
+		class Inner {
+			private readonly minted = { apiKey: 'minted' };
+
+			async resolve() {
+				return resolved;
+			}
+
+			async list() {
+				return credentials;
+			}
+
+			async resolveAiGatewayMcpCredential() {
+				return this.minted;
+			}
+		}
+		const scoped = scopeCredentialProvider(new Inner(), () => []);
+
+		expect(await scoped.resolveAiGatewayMcpCredential?.('notionMcpAiGatewayApi')).toEqual({
+			apiKey: 'minted',
+		});
+	});
+
+	it('adds no capability the inner provider does not have', () => {
+		const scoped = scopeCredentialProvider({ resolve: vi.fn(), list: vi.fn() }, () => []);
+
+		expect(Object.keys(scoped).sort()).toEqual(['list', 'resolve']);
+	});
+
 	it('reads the allowlist on every list call', async () => {
 		const provider = { resolve: vi.fn(), list: vi.fn().mockResolvedValue(credentials) };
 		let allowed = ['cred-1'];

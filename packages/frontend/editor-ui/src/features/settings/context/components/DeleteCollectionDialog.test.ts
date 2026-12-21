@@ -7,7 +7,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import DeleteCollectionDialog from './DeleteCollectionDialog.vue';
 
@@ -16,6 +16,11 @@ const showMessage = vi.fn();
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ resolve: () => ({ href: '/agent' }) }),
 }));
 
 // N8nDialog teleports out of the tree (Reka UI's DialogPortal), so replace it with a

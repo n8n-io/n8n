@@ -1,5 +1,8 @@
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+
+// Give declaration emit a local name for the OAuth client contract.
+interface OAuthBridge extends NonNullable<ClientOAuth2Options['ssrfBridge']> {}
 
 const apiKeyCreds = z.object({
 	apiKey: z.string().optional(),
@@ -104,9 +107,7 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 			oauthTokenData: z.object({ access_token: z.string() }).passthrough().optional(),
 			/** Validates the Entra token URL against the instance's outbound policy. */
 			ssrfBridge: z
-				.custom<NonNullable<ClientOAuth2Options['ssrfBridge']>>(
-					(value) => typeof value === 'object' && value !== null,
-				)
+				.custom<OAuthBridge>((value) => typeof value === 'object' && value !== null)
 				.optional(),
 		})
 		.superRefine((data, ctx) => {
@@ -167,16 +168,46 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 				});
 			}
 		}),
-	'aws-bedrock': z.object({
-		region: z
-			.string()
-			.min(1, 'AWS region is required')
-			.regex(/^[a-z]{2}(-[a-z]+)+-\d+$/, 'Use an AWS region such as us-east-1'),
-		accessKeyId: z.string().min(1, 'AWS accessKeyId is required'),
-		secretAccessKey: z.string().min(1, 'AWS secretAccessKey is required'),
-		sessionToken: z.string().optional(),
-	}),
+	'aws-bedrock': z
+		.object({
+			region: z
+				.string()
+				.min(1, 'AWS region is required')
+				.regex(/^[a-z]{2}(-[a-z]+)+-\d+$/, 'Use an AWS region such as us-east-1'),
+			accessKeyId: z.string().optional(),
+			secretAccessKey: z.string().optional(),
+			sessionToken: z.string().optional(),
+			/** Returns fresh credentials on each call, for an assumed role or the host identity. */
+			credentialProvider: z
+				.custom<AwsCredentialProvider>((value) => typeof value === 'function')
+				.optional(),
+			/** Bedrock runtime endpoint, for example a VPC interface endpoint. */
+			baseURL: z.string().optional(),
+		})
+		.superRefine((data, ctx) => {
+			if (data.credentialProvider) {
+				if ([data.accessKeyId, data.secretAccessKey, data.sessionToken].some(isNonEmptyString)) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['credentialProvider'],
+						message: 'Use only one of AWS access keys or a credentialProvider',
+					});
+				}
+				return;
+			}
+			for (const field of ['accessKeyId', 'secretAccessKey'] as const) {
+				if (!isNonEmptyString(data[field])) {
+					ctx.addIssue({ code: 'custom', path: [field], message: `AWS ${field} is required` });
+				}
+			}
+		}),
 } as const;
+
+type AwsCredentialProvider = () => Promise<{
+	accessKeyId: string;
+	secretAccessKey: string;
+	sessionToken?: string;
+}>;
 
 export type ProviderId = keyof typeof PROVIDER_CREDENTIAL_SCHEMAS;
 export type ProviderCredentials<P extends ProviderId> = z.infer<

@@ -1,5 +1,7 @@
 import type {
+	ActionsDeclaration,
 	CallerContext,
+	Continuation,
 	ItemSource,
 	SubExecutionResumeCause,
 	ExecutionMode,
@@ -9,6 +11,7 @@ import type {
 	ExecutorWaitDeclaration,
 	WorkflowDocument,
 } from '../execution';
+import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
 import type { LifecycleEventCallback } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
@@ -48,6 +51,13 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
 
 /**
@@ -56,6 +66,16 @@ export interface StepExecutionContext {
  * so an executor that links items to their origin reads this.
  */
 export type StepInputSources = ItemSource[][];
+
+/**
+ * Appends entries to the journal of the step that runs. The engine labels each
+ * entry with the step, the attempt and the round. Each call is one insert,
+ * separate from the write of the step result, so the entries stay whatever
+ * status the step ends in. A failed insert rejects the promise. The executor
+ * must await each call before its run ends. The engine does not wait for a
+ * pending call.
+ */
+export type StepJournalAppender = (payloads: JsonValue[]) => Promise<void>;
 
 /** A single step handed to an executor. */
 export interface StepExecutionRequest {
@@ -76,6 +96,10 @@ export interface StepExecutionRequest {
 	 * answers the node's sub-execution call from it instead of asking for a sub-execution again.
 	 */
 	resume?: SubExecutionResumeCause;
+	/** Set when the step continues after a round of actions. */
+	continuation?: Continuation;
+	/** The executor can call it at any time during the run. */
+	appendToJournal: StepJournalAppender;
 }
 
 /**
@@ -89,6 +113,11 @@ export type SubExecutionDeclaration = {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs?: TriggerOutputs | null;
+	/**
+	 * The sub-execution's own deadline, ISO-8601, from its workflow's settings.
+	 * The engine caps it at the parent's deadline. Missing or `null` means none.
+	 */
+	deadline?: string | null;
 	/** Whether a failure of the sub-execution resolves an error workflow. See `StartExecutionRequest`. */
 	resolveErrorWorkflowOnFailure?: boolean;
 } & SubExecutionMode;
@@ -108,9 +137,9 @@ export type SubExecutionMode =
 	  };
 
 /**
- * What running a step produced: its output slots, a wait, or a sub-execution.
- * Exclusive — a step that waits has no outputs yet, and the outputs a deadline
- * or a detached sub-execution would emit ride inside the declaration.
+ * What running a step produced: its output slots, a wait, a sub-execution, or
+ * actions. Exclusive — a step that waits has no outputs yet, and the outputs a
+ * deadline or a detached sub-execution would emit ride inside the declaration.
  *
  * The `?: never` members give every branch the same keys, so `result.wait`
  * reads on the union and narrows it — without them a caller could only test
@@ -122,16 +151,25 @@ export type StepExecutionResult =
 			outputs: StepSlots;
 			wait?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			wait: ExecutorWaitDeclaration;
 			outputs?: never;
 			subExecution?: never;
+			actions?: never;
 	  }
 	| {
 			subExecution: SubExecutionDeclaration;
 			outputs?: never;
 			wait?: never;
+			actions?: never;
+	  }
+	| {
+			actions: ActionsDeclaration;
+			outputs?: never;
+			wait?: never;
+			subExecution?: never;
 	  };
 
 /**
@@ -201,6 +239,11 @@ export interface ErrorWorkflowStart {
 	callerContext: CallerContext;
 	/** Whether a failure of the error execution resolves an error workflow of its own. */
 	resolveErrorWorkflowOnFailure: boolean;
+	/**
+	 * The error execution's own deadline, ISO-8601, from its workflow's settings.
+	 * Missing or `null` means none.
+	 */
+	deadline?: string | null;
 }
 
 /** No error workflow runs. The decision is final, so the engine does not ask again. */

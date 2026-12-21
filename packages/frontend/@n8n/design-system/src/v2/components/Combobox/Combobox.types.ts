@@ -1,5 +1,5 @@
 import type { ComboboxContentProps, ComboboxRootEmits, ComboboxRootProps } from './reka-ui';
-import type { IconOrEmoji } from '../../../components/N8nIconPicker/types';
+import type { IconOrEmoji } from '../../../utils/iconOrEmoji';
 import type { InputSize } from '../../../components/N8nInput/Input.types';
 import type { IconSize } from '../../../types/icon';
 

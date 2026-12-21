@@ -41,6 +41,11 @@ export const inTimeZone = (timezone: string, data: WorkflowTestData): WorkflowTe
 	input: { workflowData: { ...data.input.workflowData, settings: { timezone } } },
 });
 
+export const failsWith = (error: string, data: WorkflowTestData): WorkflowTestData => ({
+	...data,
+	output: { nodeData: {}, error },
+});
+
 export function setupN8nV2Harness() {
 	const harness = new NodeTestHarness();
 	const getNodeType = NodeTypes.prototype.getByNameAndVersion;

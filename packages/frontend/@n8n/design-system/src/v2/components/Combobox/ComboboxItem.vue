@@ -3,7 +3,7 @@ import { computed, useCssModule } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
-import type { IconOrEmojiGlyphProps } from '@n8n/design-system/components/N8nIconPicker/types';
+import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 
 import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
 import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
@@ -43,6 +43,7 @@ const leadingUi = computed(() => ({
 </script>
 
 <template>
+	<!-- @vue-expect-error Vize 0.715.0 checks this fallthrough attribute as a prop. Remove this line when the Vize pin goes up. -->
 	<ComboboxItem
 		v-if="props.value !== ''"
 		:class="$style.root"

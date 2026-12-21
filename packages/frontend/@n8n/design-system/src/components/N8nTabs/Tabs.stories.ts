@@ -4,6 +4,7 @@ import { ref, watch } from 'vue';
 
 import type { TabOptions } from '../../types/tabs';
 import N8nButton from '../N8nButton';
+import N8nCount from '../N8nCount';
 import N8nTabs from './Tabs.vue';
 
 export default {
@@ -91,6 +92,52 @@ Default.args = {
 	justified: false,
 	showBorder: false,
 };
+
+export const WithTrailingCounters: StoryFn = () => ({
+	components: { N8nCount, N8nTabs },
+	setup() {
+		const val = ref<'open' | 'closed'>('open');
+		const options: Array<TabOptions<'open' | 'closed'>> = [
+			{ label: 'Open', value: 'open' },
+			{ label: 'Closed', value: 'closed' },
+		];
+		const counts = { open: 3, closed: 1 };
+		return { val, options, counts };
+	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs);"
+		>
+			<template #trailing="{ option }">
+				<N8nCount :count="counts[option.value]" />
+			</template>
+		</n8n-tabs>
+	`,
+});
+
+export const WithCustomProperties: StoryFn = () => ({
+	components: { N8nTabs },
+	setup() {
+		const val = ref<DefaultTab>('overview');
+		return { val, options: defaultTabs };
+	},
+	template: `
+		<n8n-tabs
+			v-model="val"
+			:options="options"
+			style="
+				--n8n-tabs--height: var(--height--xl);
+				--n8n-tabs--tab--padding: 0 var(--spacing--md);
+				--n8n-tabs--tab--gap: var(--spacing--xs);
+				--n8n-tabs--font-size: var(--font-size--md);
+				--n8n-tabs--tab--color--active: var(--color--secondary);
+				--n8n-tabs--indicator--width: var(--focus--border-width);
+			"
+		/>
+	`,
+});
 
 const playgroundItemCounts = [2, 3, 4, 5] as const;
 type PlaygroundItemCount = (typeof playgroundItemCounts)[number];

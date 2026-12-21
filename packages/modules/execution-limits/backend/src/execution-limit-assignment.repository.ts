@@ -16,8 +16,8 @@ import {
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type {
+	ExecutionLimitPolicyValues,
 	ExecutionLimits,
-	LimitPolicyRef,
 	Page,
 	PageRequest,
 	ProjectOfPolicy,
@@ -253,23 +253,35 @@ export class ExecutionLimitAssignmentRepository {
 
 	/**
 	 * Writes the period and the maximum of the instance policy, a policy with no name. Creates the
-	 * policy when the instance has none.
+	 * policy when the instance has none. Returns the id of the policy.
 	 */
-	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<void> {
+	async setInstanceLimits(limits: ExecutionLimits, ctx: OperationContext): Promise<string> {
 		const currentId = await this.findScopePolicyId('instance', ctx);
 		const policyId = await this.writePolicyWithNoName(currentId, limits, ctx);
 		// Stryker disable next-line ConditionalExpression: a second replace writes the same scope row.
 		if (!currentId) await this.replaceScopeAssignment(policyId, 'instance', ctx);
+
+		return policyId;
 	}
 
 	/** Reads a shared policy, or scoped limits (project or instance): a `null` name. */
-	async findPolicyRef(policyId: string, ctx: OperationContext): Promise<LimitPolicyRef | null> {
+	async findPolicyRef(
+		policyId: string,
+		ctx: OperationContext,
+	): Promise<(ExecutionLimitPolicyValues & { id: string }) | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
-			select: { id: true, name: true },
+			select: { id: true, name: true, periodUnit: true, maxExecutions: true },
 		});
 
-		return row && { id: row.id, name: row.name };
+		return (
+			row && {
+				id: row.id,
+				name: row.name,
+				periodUnit: row.periodUnit,
+				maxExecutions: row.maxExecutions,
+			}
+		);
 	}
 
 	async deleteScopeAssignment(

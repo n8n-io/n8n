@@ -1,10 +1,10 @@
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, Not } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
-import { WorkflowPublicationRetryState } from '../entities';
+import { UNPUBLISH_VERSION_SENTINEL, WorkflowPublicationRetryState } from '../entities';
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
 
@@ -45,11 +45,56 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 		super(WorkflowPublicationRetryState, dataSource.manager, transactionRunner);
 	}
 
+	/**
+	 * The target of an unresolved failure that a user publish or unpublish
+	 * caused, or `null`. A successful apply deletes the note.
+	 */
+	async findUserRequestRetryTarget(
+		workflowId: string,
+		ctx: OperationContext = {},
+	): Promise<string | null> {
+		const note = await this.managerFor(ctx).findOne(WorkflowPublicationRetryState, {
+			select: { workflowId: true, targetVersionId: true },
+			where: { workflowId, fromUserRequest: true },
+		});
+		return note?.targetVersionId ?? null;
+	}
+
+	/** Records that a user request of `targetVersionId` failed. Call it after the note is written. */
+	async markFromUserRequest(
+		workflowId: string,
+		targetVersionId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		await this.managerFor(ctx).update(
+			WorkflowPublicationRetryState,
+			{ workflowId, targetVersionId },
+			// `updatedAt` is the retry clock, so the mark must not move it.
+			{ fromUserRequest: true, updatedAt: () => '"updatedAt"' },
+		);
+	}
+
+	/** Records that a hook already reported the failed user request, so later retries do not report it again. */
+	async unmarkFromUserRequest(workflowId: string, ctx: OperationContext = {}): Promise<void> {
+		await this.managerFor(ctx).update(
+			WorkflowPublicationRetryState,
+			{ workflowId, fromUserRequest: true },
+			// `updatedAt` is the retry clock, so this must not move it.
+			{ fromUserRequest: false, updatedAt: () => '"updatedAt"' },
+		);
+	}
+
 	async suppressRetry(
 		workflowId: string,
 		targetVersionId: string,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		targetVersionId = await this.resolveTarget(workflowId, targetVersionId, ctx);
+		// A note for another target starts over, so it does not keep the old `fromUserRequest`.
+		await this.managerFor(ctx).delete(WorkflowPublicationRetryState, {
+			workflowId,
+			targetVersionId: Not(targetVersionId),
+		});
 		await this.managerFor(ctx).upsert(
 			WorkflowPublicationRetryState,
 			{ workflowId, targetVersionId, retryDelaySeconds: null },
@@ -60,19 +105,21 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 	/**
 	 * Doubles the delay of a due retry of the same target, up to the cap, and
 	 * stops the retries once the target has failed for the retry period. Starts
-	 * a note for another target at the first delay. A note that is not due yet,
-	 * or that has no delay, stays as it is.
+	 * a note for another target at the first delay, with `fromUserRequest` unset.
+	 * A note that is not due yet, or that has no delay, stays as it is.
 	 */
 	async scheduleRetry(
 		workflowId: string,
 		targetVersionId: string,
 		ctx: OperationContext = {},
 	): Promise<void> {
+		targetVersionId = await this.resolveTarget(workflowId, targetVersionId, ctx);
 		const { type } = this.globalConfig.database;
 		const tableName = this.getTableName('workflow_publication_retry_state');
 		const params = type === 'postgresdb' ? '$1, $2' : '?, ?';
 		const startsNewNote = 'retry."targetVersionId" <> excluded."targetVersionId"';
 		const retryPeriodEndsAt = plusSeconds(type, 'retry."createdAt"', `${RETRY_PERIOD_SECONDS}`);
+		const falseLiteral = type === 'postgresdb' ? 'FALSE' : '0';
 
 		await this.managerFor(ctx).query(
 			`INSERT INTO ${tableName} AS retry ("workflowId", "targetVersionId", "retryDelaySeconds")
@@ -91,6 +138,10 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 					 WHEN ${startsNewNote} THEN ${databaseNow(type)}
 					 ELSE retry."createdAt"
 				 END,
+				 "fromUserRequest" = CASE
+					 WHEN ${startsNewNote} THEN ${falseLiteral}
+					 ELSE retry."fromUserRequest"
+				 END,
 				 "targetVersionId" = excluded."targetVersionId",
 				 "updatedAt" = ${databaseNow(type)}
 			 WHERE ${startsNewNote}
@@ -101,6 +152,20 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 
 	async clearRetrySuppression(workflowId: string, ctx: OperationContext = {}): Promise<void> {
 		await this.managerFor(ctx).delete(WorkflowPublicationRetryState, { workflowId });
+	}
+
+	/**
+	 * A retry of a failed user unpublish carries the unpublish sentinel, but the
+	 * note of the user request holds the unpublished version. Its failure keeps
+	 * that note, so the retry that works still reports the user request.
+	 */
+	private async resolveTarget(
+		workflowId: string,
+		targetVersionId: string,
+		ctx: OperationContext,
+	): Promise<string> {
+		if (targetVersionId !== UNPUBLISH_VERSION_SENTINEL) return targetVersionId;
+		return (await this.findUserRequestRetryTarget(workflowId, ctx)) ?? targetVersionId;
 	}
 
 	private getTableName(name: string): string {

@@ -1,5 +1,6 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
+import { z } from 'zod';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
 import type { AgentJsonConfig, AgentPublishHistoryItemDto } from '@n8n/api-types';
 import {
@@ -14,6 +15,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type OperationContext,
 	User,
 	type WorkflowRepository,
@@ -80,6 +82,7 @@ import type { AgentRepository } from '@/modules/agents/repositories/agent.reposi
 import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtime';
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import type { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import type { RegisterToolFn } from '@/modules/mcp/mcp.types';
 import { OauthService } from '@/oauth/oauth.service';
@@ -105,7 +108,11 @@ type ToolResult = {
 };
 
 type RegisteredTool = {
-	config: { description?: string; annotations?: Record<string, unknown> };
+	config: {
+		description?: string;
+		annotations?: Record<string, unknown>;
+		inputSchema?: z.ZodType | z.ZodRawShape;
+	};
 	handler: (input: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<ToolResult>;
 };
 
@@ -176,6 +183,7 @@ describe('McpAgentToolsService', () => {
 	const slackManagedSetup = mockInstance(SlackManagedSetupService);
 	const slackManualSetup = mockInstance(SlackManualSetupService);
 	const credentialsFinderService = mockInstance(CredentialsFinderService);
+	const gatewayActionsFlagGate = mockInstance(GatewayActionsFlagGate);
 	const slackManifest = {
 		settings: {
 			event_subscriptions: {
@@ -210,6 +218,7 @@ describe('McpAgentToolsService', () => {
 		new McpAgentSlackSetup(slackManagedSetup, slackManualSetup, mockLogger()),
 		agentSkillRefs,
 		credentialsFinderService,
+		gatewayActionsFlagGate,
 	);
 
 	let tools: Map<string, RegisteredTool>;
@@ -219,6 +228,7 @@ describe('McpAgentToolsService', () => {
 		agentSkillRefs.draftRefs.clear();
 		vi.clearAllMocks();
 		userHasScopesMock.mockResolvedValue(true);
+		gatewayActionsFlagGate.isEnabled.mockResolvedValue(false);
 		agentsService.findByIdForUser.mockResolvedValue(agentEntity());
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([] as never);
 		urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.test');
@@ -257,6 +267,7 @@ describe('McpAgentToolsService', () => {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			mock<EventService>(),
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		);
 		const localCredentialsService = mock<CredentialsService>();
 		const workflowRepository = mock<WorkflowRepository>();
@@ -301,7 +312,7 @@ describe('McpAgentToolsService', () => {
 				agentRepository,
 				agentTaskRepository,
 				agentSkillRefs,
-				new AgentPolicyService(new PolicyEnforcementService()),
+				new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 				mock<CredentialsFinderService>({
 					findCredentialForUser: async (id: string) => ({ id }) as never,
 				}),
@@ -1307,6 +1318,25 @@ describe('McpAgentToolsService', () => {
 	});
 
 	describe('call_agent', () => {
+		it('validates an approval request and builds its JSON Schema, as the MCP SDK does', () => {
+			const shape = tools.get('call_agent')?.config.inputSchema;
+			expect(shape).toBeDefined();
+			if (!shape) return;
+			const schema = shape instanceof z.ZodType ? shape : z.object(shape);
+
+			const result = schema.safeParse({
+				agentId: 'agent-1',
+				request: {
+					type: 'approval',
+					approved: true,
+					continuation: { runId: 'run-1', toolCallId: 'call-1', sessionId: 's-1', response: 'Ok' },
+				},
+			});
+
+			expect(result.success).toBe(true);
+			expect(() => z.toJSONSchema(schema, { io: 'input' })).not.toThrow();
+		});
+
 		it('starts a new session when the sessionId is not found', async () => {
 			userHasScopesMock.mockImplementation(async (_user, scopes) =>
 				scopes.includes('agent:execute'),
@@ -2245,7 +2275,7 @@ describe('McpAgentToolsService', () => {
 				kind: 'mcpServers',
 			});
 
-			expect(mcpRegistryService.list).toHaveBeenCalledWith(20);
+			expect(mcpRegistryService.list).toHaveBeenCalledWith(20, { includeGatewayActions: false });
 			expect(mcpRegistryService.search).not.toHaveBeenCalled();
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
@@ -2263,8 +2293,20 @@ describe('McpAgentToolsService', () => {
 				query: 'github',
 			});
 
-			expect(mcpRegistryService.search).toHaveBeenCalledWith(['github']);
+			expect(mcpRegistryService.search).toHaveBeenCalledWith(['github'], {
+				includeGatewayActions: false,
+			});
 			expect(mcpRegistryService.list).not.toHaveBeenCalled();
+		});
+
+		// Gateway credits actions are part of an experiment, so only its variant group finds them.
+		it('includes Gateway credits actions only for the experiment variant', async () => {
+			gatewayActionsFlagGate.isEnabled.mockResolvedValue(true);
+			mcpRegistryService.list.mockResolvedValue([]);
+
+			await callTool('discover_agent_assets', { projectId: 'project-1', kind: 'mcpServers' });
+
+			expect(mcpRegistryService.list).toHaveBeenCalledWith(20, { includeGatewayActions: true });
 		});
 	});
 
@@ -2425,6 +2467,18 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				tools: [{ name: 'genie_ask', description: 'Ask' }],
 			});
+		});
+
+		// Discovery returns a registry server by its title, which can have spaces, and the
+		// guide says to verify with the same name. The Agent config accepts such a name.
+		it('accepts the name that discovery returns, spaces included', () => {
+			const schema = z.object(
+				tools.get('verify_agent_mcp_server')!.config.inputSchema as z.ZodRawShape,
+			);
+
+			expect(schema.safeParse({ ...input, name: 'Read web page' }).success).toBe(true);
+			expect(schema.safeParse({ ...input, name: '   ' }).success).toBe(false);
+			expect(schema.safeParse({ ...input, name: 'x'.repeat(65) }).success).toBe(false);
 		});
 
 		it('rejects a templated URL with no registry node to resolve it', async () => {

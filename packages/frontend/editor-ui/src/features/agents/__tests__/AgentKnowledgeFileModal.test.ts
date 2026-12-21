@@ -45,7 +45,7 @@ function renderViewer({
 	file?: KnowledgeFileSummary;
 	loadContent?: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 	canDelete?: boolean;
-	source?: 'agent' | 'collection';
+	source?: 'agent' | 'collection' | 'mcp_server';
 } = {}) {
 	const pinia = createTestingPinia();
 	mockedStore(useRootStore).pushRef = 'push-ref-1';
@@ -123,6 +123,33 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(screen.queryByTestId('agent-knowledge-file-content')).not.toBeInTheDocument();
 	});
 
+	it('tells about AI clients, not agents, for a file of a custom MCP server', async () => {
+		const pdf = { ...readme, fileName: 'guide.pdf', mimeType: 'application/pdf' };
+		renderViewer({
+			file: pdf,
+			source: 'mcp_server',
+			loadContent: vi.fn().mockResolvedValue({ content: 'Refunds', truncated: true }),
+		});
+
+		expect(await screen.findByTestId('agent-knowledge-file-pdf-note')).toHaveTextContent(
+			'This is the text that AI clients read.',
+		);
+		expect(screen.getByTestId('agent-knowledge-file-truncated-note')).toHaveTextContent(
+			'AI clients also read only this part.',
+		);
+	});
+
+	it('says that an empty file of a custom MCP server gives AI clients no text', async () => {
+		renderViewer({
+			source: 'mcp_server',
+			loadContent: vi.fn().mockResolvedValue({ content: '', truncated: false }),
+		});
+
+		expect(
+			await screen.findByText('This file is empty. AI clients get no text from it.'),
+		).toBeInTheDocument();
+	});
+
 	it('does not call a long file empty when its first part has only spaces', async () => {
 		renderViewer({ loadContent: vi.fn().mockResolvedValue({ content: ' \n', truncated: true }) });
 
@@ -187,13 +214,21 @@ describe('AgentKnowledgeFileModal', () => {
 		expect(await contentText()).toBe('Handbook text');
 	});
 
-	it('offers Delete file only when the user can delete, and asks the host to delete', async () => {
-		const { emitted, rerender } = renderViewer();
+	it('offers Delete file only when the user can delete', async () => {
+		const { rerender } = renderViewer();
 		await contentText();
 
 		expect(screen.queryByRole('button', { name: 'Delete file' })).not.toBeInTheDocument();
 
 		await rerender({ canDelete: true });
+
+		expect(screen.getByRole('button', { name: 'Delete file' })).toBeInTheDocument();
+	});
+
+	it('asks the host to delete, so the host shows the confirmation', async () => {
+		const { emitted } = renderViewer({ canDelete: true });
+		await contentText();
+
 		await userEvent.click(screen.getByRole('button', { name: 'Delete file' }));
 
 		expect(emitted().delete).toEqual([[]]);
