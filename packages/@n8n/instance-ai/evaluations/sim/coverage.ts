@@ -258,6 +258,22 @@ const GENERIC_AUTH_TYPES = new Set([
 	'httpTemplatedCustomAuth',
 ]);
 
+const credentialTypesByIndex = new WeakMap<NodeTypeIndex, Set<string>>();
+
+/** Every credential type that some node type of the index takes. */
+function knownCredentialTypes(nodeTypes: NodeTypeIndex): Set<string> {
+	let known = credentialTypesByIndex.get(nodeTypes);
+	if (!known) {
+		known = new Set(
+			[...nodeTypes.values()].flatMap((info) =>
+				[...info.versions.values()].flatMap((v) => v.credentials.map((c) => c.type)),
+			),
+		);
+		credentialTypesByIndex.set(nodeTypes, known);
+	}
+	return known;
+}
+
 /**
  * How an HTTP Request node with a generic credential signs in to a simulated service: with a
  * generic credential that the service issues, else with a credential type of the service that
@@ -275,11 +291,7 @@ function httpSignIn(
 		issued.find((c) => c.type === genericAuthType) ??
 		issued.find((c) => GENERIC_AUTH_TYPES.has(c.type));
 	if (generic) return { credentialType: generic.type, signIn: { genericAuthType: generic.type } };
-	const known = new Set(
-		[...nodeTypes.values()].flatMap((info) =>
-			[...info.versions.values()].flatMap((v) => v.credentials.map((c) => c.type)),
-		),
-	);
+	const known = knownCredentialTypes(nodeTypes);
 	const usable = issued.filter((c) => known.has(c.type));
 	const predefined = usable.find((c) => c.isDefault) ?? usable[0];
 	if (!predefined) return undefined;

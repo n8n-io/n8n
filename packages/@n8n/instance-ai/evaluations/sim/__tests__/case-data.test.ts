@@ -307,6 +307,22 @@ describe('calledServicesData', () => {
 			'could not hold this part of the scenario: search: the service sorts by date only',
 		);
 	});
+
+	it('leaves the services empty when the writer fails', async () => {
+		const search = service('search');
+		vi.mocked(authorScenario).mockRejectedValue(new Error('model error'));
+
+		const data = await calledServicesData(
+			{ admin: mock<SimAdminClient>(), services: [search], dataDir: '', request: vi.fn() },
+			caseInfo,
+			scenario('fails'),
+			[search],
+			[],
+			logger,
+		);
+
+		expect(data).toEqual({ worlds: {}, arrivals: [], faults: [], notes: '' });
+	});
 });
 
 describe('seededHistory', () => {

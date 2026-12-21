@@ -103,6 +103,7 @@ describe('classifyNode', () => {
 			catalog,
 		);
 		expect(coverage).toMatchObject({ kind: 'service', credentialType: 'gmailOAuth2' });
+		expect(coverage).not.toHaveProperty('signIn');
 	});
 
 	it('treats a node whose authentication needs no credential as internal', () => {
