@@ -412,7 +412,7 @@ export const properties: INodeProperties[] = [
 				name: "customFields",
 				type: "json",
 				default: "{}",
-				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, `{ \"id\": \"...\" }`, or `{ \"label\": \"...\" }` for an option. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
 				routing: {
 					send: {
 						type: "body",
@@ -2087,7 +2087,7 @@ export const properties: INodeProperties[] = [
 				name: "customFields",
 				type: "json",
 				default: "{}",
-				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, `{ \"id\": \"...\" }`, or `{ \"label\": \"...\" }` for an option. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
 				routing: {
 					send: {
 						type: "body",
