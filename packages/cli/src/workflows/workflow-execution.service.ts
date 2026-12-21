@@ -888,6 +888,7 @@ export class WorkflowExecutionService {
 				return null;
 			}
 			const workflowData = publishedData.workflow;
+			workflowData.versionId = publishedData.publishedVersion.versionId;
 			workflowData.nodes = publishedData.publishedVersion.nodes;
 			workflowData.connections = publishedData.publishedVersion.connections;
 			workflowData.settings = this.workflowVersionedSettings.forPublishedRun(
@@ -912,6 +913,7 @@ export class WorkflowExecutionService {
 			this.logger.error(notActiveError, { workflowId });
 			return null;
 		}
+		loaded.versionId = loaded.activeVersion.versionId;
 		loaded.nodes = loaded.activeVersion.nodes;
 		loaded.connections = loaded.activeVersion.connections;
 		loaded.settings = this.workflowVersionedSettings.forPublishedRun(

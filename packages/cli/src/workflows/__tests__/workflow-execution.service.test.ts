@@ -2662,6 +2662,7 @@ describe('WorkflowExecutionService', () => {
 				},
 			};
 			const publishedVersion = {
+				versionId: 'published-version-id',
 				nodes: [errorTriggerNode],
 				connections: {},
 				settings: { engineType: 'v1' as const },
@@ -2671,7 +2672,8 @@ describe('WorkflowExecutionService', () => {
 				const errorWorkflow = mock<WorkflowEntity>({
 					id: 'error-workflow-id',
 					name: 'Error Workflow',
-					activeVersionId: 'active-version-id',
+					versionId: 'draft-version-id',
+					activeVersionId: publishedVersion.versionId,
 					isArchived: false,
 					pinData: {},
 					staticData: {},
@@ -2725,14 +2727,15 @@ describe('WorkflowExecutionService', () => {
 				);
 
 				expect(workflowRunnerMock.run).toHaveBeenCalledTimes(1);
-				return workflowRunnerMock.run.mock.calls[0][0].workflowData.settings;
+				return workflowRunnerMock.run.mock.calls[0][0].workflowData;
 			};
 
 			test.each([true, false])(
-				'runs on the engine of the published version, not the draft (publication service: %s)',
+				'uses the published version ID and engine for the error workflow (publication service: %s)',
 				async (useWorkflowPublicationService) => {
-					const settings = await runErrorWorkflow(useWorkflowPublicationService);
+					const { settings, versionId } = await runErrorWorkflow(useWorkflowPublicationService);
 
+					expect(versionId).toBe(publishedVersion.versionId);
 					expect(settings).toEqual({ engineType: 'v1', timezone: 'Europe/Berlin' });
 				},
 			);
