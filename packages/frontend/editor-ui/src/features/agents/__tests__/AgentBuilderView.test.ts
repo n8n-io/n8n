@@ -3916,35 +3916,30 @@ describe('AgentBuilderView — preview routing', () => {
 				artifactAgentId: 'a2',
 			},
 		});
-		const mcpSave = Promise.withResolvers<{
-			updatedCount: number;
-			updatedIds: string[];
-			unchangedIds: string[];
+		const save = Promise.withResolvers<{
+			config: TestAgentConfig;
+			versionId: string;
+			stale: boolean;
 		}>();
-		const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-		const toggleAgentMcpAccess = vi
-			.spyOn(useMCPStore(), 'toggleAgentMcpAccess')
-			.mockReturnValueOnce(mcpSave.promise);
-
-		// A failed initialize() only shows a toast, then renders the editor with a
-		// null agent — which silently drops the toggle below and surfaces three
-		// asserts later as an autosave spy with zero calls. Fail here instead,
-		// with the swallowed error visible in the spy's recorded calls.
-		expect(showErrorMock).not.toHaveBeenCalled();
-		const editorColumn = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editorColumn.props('agent')).toBeTruthy();
-
-		editorColumn.vm.$emit('toggle-mcp-access', true);
-		await nextTick();
-
-		// Switching agents flushes the pending MCP debounce — same path as
-		// production, and not dependent on fake timers + nextTick.
-		await wrapper.setProps({ artifactAgentId: 'a3', artifactAgentPending: true });
-		await flushPromises();
-		expect(toggleAgentMcpAccess).toHaveBeenCalledExactlyOnceWith('a2', true);
-
-		await wrapper.setProps({ artifactAgentPending: false });
-		mcpSave.resolve({ updatedCount: 1, updatedIds: ['a2'], unchangedIds: [] });
+		updateConfigMock.mockImplementationOnce(() => save.promise);
+		vi.useFakeTimers();
+		try {
+			wrapper
+				.findComponent({ name: 'AgentBuilderEditorColumn' })
+				.vm.$emit('update:config', { name: 'Agent A edit' });
+			await nextTick();
+			await vi.advanceTimersByTimeAsync(500);
+			expect(updateConfigMock).toHaveBeenCalled();
+			await wrapper.setProps({ artifactAgentId: 'a3', artifactAgentPending: true });
+			await wrapper.setProps({ artifactAgentPending: false });
+		} finally {
+			vi.useRealTimers();
+		}
+		save.resolve({
+			config: { name: 'Agent A edit', instructions: 'Updated', config: {} },
+			versionId: 'v1',
+			stale: false,
+		});
 		await flushPromises();
 
 		expect(getAgentMock).toHaveBeenCalledWith({ baseUrl: 'http://localhost:5678' }, 'p2', 'a3');
@@ -6097,120 +6092,6 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(updateConfigMock).not.toHaveBeenCalled();
 	});
 
-	it('drops a queued MCP toggle when the artifact lock engages instead of persisting it', async () => {
-		const wrapper = await renderView({
-			props: {
-				artifactMode: true,
-				artifactProjectId: 'p2',
-				artifactAgentId: 'a2',
-				artifactEditingLocked: false,
-			},
-		});
-		const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-		const toggleAgentMcpAccess = vi
-			.spyOn(useMCPStore(), 'toggleAgentMcpAccess')
-			.mockResolvedValue({ updatedCount: 1, updatedIds: ['a2'], unchangedIds: [] });
-
-		// See the sibling MCP test below: a failed initialize() drops the toggle
-		// silently, so guard the mount before emitting.
-		const editorColumn = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editorColumn.props('agent')).toBeTruthy();
-
-		vi.useFakeTimers();
-		try {
-			editorColumn.vm.$emit('toggle-mcp-access', true);
-
-			await wrapper.setProps({ artifactEditingLocked: true });
-			await vi.advanceTimersByTimeAsync(500);
-		} finally {
-			vi.useRealTimers();
-		}
-		await flushPromises();
-
-		expect(toggleAgentMcpAccess).not.toHaveBeenCalled();
-	});
-
-	it('resets the optimistic MCP override when a queued toggle is dropped by the artifact lock', async () => {
-		const wrapper = await renderView({
-			props: {
-				artifactMode: true,
-				artifactProjectId: 'p2',
-				artifactAgentId: 'a2',
-				artifactEditingLocked: false,
-			},
-		});
-		const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-		vi.spyOn(useMCPStore(), 'toggleAgentMcpAccess').mockResolvedValue({
-			updatedCount: 1,
-			updatedIds: ['a2'],
-			unchangedIds: [],
-		});
-
-		expect(
-			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('agentAvailableInMcp'),
-		).toBe(false);
-
-		vi.useFakeTimers();
-		try {
-			wrapper
-				.findComponent({ name: 'AgentBuilderEditorColumn' })
-				.vm.$emit('toggle-mcp-access', true);
-			await nextTick();
-			// The optimistic toggle shows immediately, before the lock drops it.
-			expect(
-				wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('agentAvailableInMcp'),
-			).toBe(true);
-
-			await wrapper.setProps({ artifactEditingLocked: true });
-			await vi.advanceTimersByTimeAsync(500);
-		} finally {
-			vi.useRealTimers();
-		}
-		await flushPromises();
-
-		// The queued save was dropped — the override must not keep showing an
-		// unsaved value after the lock releases.
-		expect(
-			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('agentAvailableInMcp'),
-		).toBe(false);
-	});
-
-	it('flushes a pending MCP toggle before switching agents', async () => {
-		const wrapper = await renderView({
-			props: {
-				artifactMode: true,
-				artifactProjectId: 'p1',
-				artifactAgentId: 'a1',
-			},
-		});
-		const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-		const toggleAgentMcpAccess = vi.spyOn(useMCPStore(), 'toggleAgentMcpAccess').mockResolvedValue({
-			updatedCount: 1,
-			updatedIds: ['a1'],
-			unchangedIds: [],
-		});
-
-		// See the sibling MCP test above: a failed initialize() drops the toggle
-		// silently, so guard the mount before emitting.
-		expect(showErrorMock).not.toHaveBeenCalled();
-		const editorColumn = wrapper.findComponent({ name: 'AgentBuilderEditorColumn' });
-		expect(editorColumn.props('agent')).toBeTruthy();
-
-		vi.useFakeTimers();
-		try {
-			editorColumn.vm.$emit('toggle-mcp-access', true);
-			await nextTick();
-
-			await wrapper.setProps({ artifactAgentId: 'a2' });
-			await flushPromises();
-
-			expect(toggleAgentMcpAccess).toHaveBeenCalledExactlyOnceWith('a1', true);
-		} finally {
-			vi.useRealTimers();
-			wrapper.unmount();
-		}
-	});
-
 	it('resets the autosave save status when the artifact agent target changes', async () => {
 		const wrapper = await renderView({
 			props: {
@@ -6258,8 +6139,6 @@ describe('AgentBuilderView — three-column shell', () => {
 			},
 		});
 		const header = wrapper.findComponent({ name: 'AgentBuilderHeader' });
-		const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-		vi.spyOn(useMCPStore(), 'toggleAgentMcpAccess').mockRejectedValue(new Error('mcp save failed'));
 
 		vi.useFakeTimers();
 		try {
@@ -6271,10 +6150,14 @@ describe('AgentBuilderView — three-column shell', () => {
 			await flushPromises();
 			expect(header.props('saveStatus')).toBe('saved');
 
+			updateConfigMock.mockRejectedValueOnce(new Error('save failed'));
 			wrapper
 				.findComponent({ name: 'AgentBuilderEditorColumn' })
-				.vm.$emit('toggle-mcp-access', true);
+				.vm.$emit('update:config', { name: 'Another edit' });
 			await nextTick();
+			await vi.advanceTimersByTimeAsync(500);
+			await flushPromises();
+			expect(showErrorMock).toHaveBeenCalled();
 
 			await wrapper.setProps({ artifactAgentId: 'a3' });
 			await flushPromises();
@@ -8122,7 +8005,7 @@ describe(
 			wrapper.unmount();
 		});
 
-		it('lifts the budget stop when the cap persists after an MCP save failed', async () => {
+		it('lifts the budget stop when the cap persists after a config save failed', async () => {
 			intendedConfig = {
 				name: 'Agent One',
 				instructions: 'You are a helpful assistant.',
@@ -8130,17 +8013,12 @@ describe(
 			};
 			const wrapper = await renderView();
 			await flushPromises();
-			const { useMCPStore } = await import('@n8n/frontend-module-mcp');
-			vi.spyOn(useMCPStore(), 'toggleAgentMcpAccess').mockRejectedValue(
-				new Error('mcp save failed'),
-			);
-
-			// The failed MCP save leaves its loop rejecting later flushes.
+			updateConfigMock.mockRejectedValueOnce(new Error('save failed'));
 			vi.useFakeTimers();
 			try {
 				wrapper
 					.findComponent({ name: 'AgentBuilderEditorColumn' })
-					.vm.$emit('toggle-mcp-access', true);
+					.vm.$emit('update:config', { name: 'Changed agent' });
 				await vi.advanceTimersByTimeAsync(500);
 				await flushPromises();
 			} finally {

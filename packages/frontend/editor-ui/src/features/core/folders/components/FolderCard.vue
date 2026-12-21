@@ -21,14 +21,12 @@ type Props = {
 	actions?: FolderCardAction[];
 	readOnly?: boolean;
 	showOwnershipBadge?: boolean;
-	showMcpAccessActions?: boolean;
 };
 
 const props = withDefaults(defineProps<Props>(), {
 	actions: () => [],
 	readOnly: true,
 	showOwnershipBadge: false,
-	showMcpAccessActions: false,
 });
 
 const i18n = useI18n();
@@ -196,12 +194,7 @@ const onBreadcrumbItemClick = async (item: PathItem) => {
 								</div>
 							</ProjectCardBadge>
 						</div>
-						<FolderCardActions
-							:folder="data"
-							:actions="actions"
-							:show-mcp-access-actions="showMcpAccessActions"
-							@action="onAction"
-						/>
+						<FolderCardActions :folder="data" :actions="actions" @action="onAction" />
 					</div>
 				</template>
 			</N8nCard>

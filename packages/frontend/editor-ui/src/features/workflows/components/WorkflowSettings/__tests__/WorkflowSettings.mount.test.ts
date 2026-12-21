@@ -126,7 +126,6 @@ describe('WorkflowSettings mount', () => {
 				executionTimeout: -1,
 				executionOrder: 'v1',
 				binaryMode: 'separate',
-				availableInMCP: false,
 				redactCallerExecutions: true,
 			});
 		});

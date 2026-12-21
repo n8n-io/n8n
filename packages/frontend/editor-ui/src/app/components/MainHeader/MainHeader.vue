@@ -9,7 +9,6 @@ import { useExecutionsStore } from '@/features/execution/executions/executions.s
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { computed, inject, onBeforeMount, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { RouteLocation, RouteLocationRaw } from 'vue-router';
 import { useRoute, useRouter } from 'vue-router';
@@ -17,8 +16,6 @@ import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 
 import type { FolderShortInfo } from '@/features/core/folders/folders.types';
-
-import { useToast } from '@n8n/composables/useToast';
 
 defineProps<{
 	showExecutionsMenu?: boolean;
@@ -28,12 +25,10 @@ const router = useRouter();
 const route = useRoute();
 const locale = useI18n();
 const pushConnection = usePushConnection({ router });
-const toast = useToast();
 // The editor header renders before a workflow document is loaded (e.g. the
 // blank-canvas boot window), so use the non-throwing accessor and guard reads.
 const ndvStore = injectNDVStoreIfProvided();
 const uiStore = useUIStore();
-const workflowsListStore = useWorkflowsListStore();
 const executionsStore = useExecutionsStore();
 const settingsStore = useSettingsStore();
 
@@ -253,26 +248,6 @@ async function navigateToEvaluationsView(openInNewTab: boolean) {
 		await router.push(routeToNavigateTo);
 	}
 }
-
-async function onWorkflowDeactivated() {
-	if (
-		settingsStore.isModuleActive('mcp') &&
-		workflowDocumentStore?.value?.settings?.availableInMCP
-	) {
-		try {
-			// Fetch the updated workflow to get the latest settings after backend processing
-			const updatedWorkflow = await workflowsListStore.fetchWorkflow(workflowId.value);
-			workflowDocumentStore?.value?.hydrate(updatedWorkflow);
-			toast.showToast({
-				title: locale.baseText('mcp.workflowDeactivated.title'),
-				message: locale.baseText('mcp.workflowDeactivated.message'),
-				type: 'info',
-			});
-		} catch (error) {
-			toast.showError(error, locale.baseText('workflowSettings.showError.fetchSettings.title'));
-		}
-	}
-}
 </script>
 
 <template>
@@ -295,7 +270,6 @@ async function onWorkflowDeactivated() {
 						:is-archived="workflowIsArchived"
 						:description="workflowDescription"
 						:show-executions-menu="showExecutionsMenu"
-						@workflow:deactivated="onWorkflowDeactivated"
 					/>
 				</div>
 			</template>

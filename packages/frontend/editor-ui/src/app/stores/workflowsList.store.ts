@@ -17,7 +17,6 @@ export type WorkflowListFilters = {
 	active?: boolean;
 	isArchived?: boolean;
 	parentFolderId?: string;
-	availableInMCP?: boolean;
 	triggerNodeTypes?: string[];
 	executionBlockedBy?: WorkflowExecutionBlockCause[];
 };

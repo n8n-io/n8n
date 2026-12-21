@@ -50,20 +50,10 @@ const toolResultBlockSchema = z.object({
 	is_error: z.boolean().optional(),
 });
 
-const CREATE_WORKFLOW_TOOL = 'create_workflow_from_code';
-const CREATE_AGENT_TOOL = 'create_agent';
-const UPDATE_WORKFLOW_TOOL = 'update_workflow';
-const MUTATE_AGENT_TOOL = 'mutate_agent';
+type ToolCall = Extract<TranscriptStep, { kind: 'tool-call' }>;
 
-const createAgentResultSchema = z.object({
-	ok: z.literal(true),
-	agent: z.object({ id: z.string(), projectId: z.string().optional() }),
-});
-
-export interface CreatedAgent {
-	id: string;
-	projectId?: string;
-}
+const createdAgentSchema = z.object({ id: z.string(), projectId: z.string().optional() });
+export type CreatedAgent = z.infer<typeof createdAgentSchema>;
 
 export interface ClaudeTurnCapture {
 	/** The closing `result` event, or undefined when the stream never finished. */
@@ -74,14 +64,78 @@ export interface ClaudeTurnCapture {
 	steps: TranscriptStep[];
 	/** All assistant text of the turn, joined in order. */
 	agentText: string;
-	/** Ids returned by successful `create_workflow_from_code` calls, in order. */
+	/** Workflow IDs from successful JSON and SDK creation calls, in order. */
 	createdWorkflowIds: string[];
 	/** Agents returned by successful `create_agent` calls, in order. */
 	createdAgents: CreatedAgent[];
-	/** Existing workflows changed by successful `update_workflow` calls, in order. */
+	/** Workflow IDs from successful edits, in order. */
 	updatedWorkflowIds: string[];
-	/** Existing Agents changed by successful `mutate_agent` calls, in order. */
+	/** Agent IDs from successful edits, in order. */
 	updatedAgentIds: string[];
+}
+
+// Keep the original tool call in the transcript. Only unwrap it to identify the edit.
+function editOperation({ toolName, args }: ToolCall) {
+	if (
+		(toolName === 'write_operation' || toolName === 'destructive_operation') &&
+		typeof args?.name === 'string' &&
+		isRecord(args.input)
+	) {
+		return { name: args.name, input: args.input };
+	}
+	return { name: toolName, input: args };
+}
+
+function recordArtifact(capture: ClaudeTurnCapture, step: ToolCall) {
+	const { name, input } = editOperation(step);
+	const params = isRecord(input?.params) ? input.params : undefined;
+	const result = isRecord(step.result) ? step.result : undefined;
+	if (result?.ok === false || result?.success === false) return;
+	// Only legacy calls can confirm an edit with text instead of JSON.
+	const legacy =
+		name === 'mutate_agent' ||
+		(name === 'update_workflow' && typeof input?.workflowId === 'string');
+	if (!result && !legacy) return;
+
+	switch (name) {
+		case 'create_workflow':
+		case 'create_workflow_from_code': {
+			const id = name === 'create_workflow' ? result?.id : result?.workflowId;
+			if (typeof id === 'string') capture.createdWorkflowIds.push(id);
+			break;
+		}
+		case 'update_workflow':
+		case 'update_workflow_from_code':
+		case 'update_workflow_tags': {
+			// Older calls can skip all edits. A recovery result can omit the count.
+			if (result?.appliedOperations === 0) return;
+			const id = result?.workflowId ?? params?.workflowId ?? input?.workflowId;
+			if (typeof id === 'string') capture.updatedWorkflowIds.push(id);
+			break;
+		}
+		case 'create_agent': {
+			// Older servers returned { ok: true, agent } instead of the agent itself.
+			const created = createdAgentSchema.safeParse(result?.ok === true ? result.agent : result);
+			if (created.success) capture.createdAgents.push(created.data);
+			break;
+		}
+		case 'update_agent': {
+			if (isRecord(input?.body) && input.body.config === null) return;
+			const id = result?.id ?? params?.agentId;
+			if (typeof id === 'string') capture.updatedAgentIds.push(id);
+			break;
+		}
+		case 'mutate_agent':
+		case 'create_agent_task':
+		case 'update_agent_task':
+		case 'delete_agent_task':
+		case 'create_agent_skill':
+		case 'detach_agent_skill': {
+			const id = input?.agentId;
+			if (typeof id === 'string') capture.updatedAgentIds.push(id);
+			break;
+		}
+	}
 }
 
 function toolResultText(content: unknown): string {
@@ -135,7 +189,7 @@ export function parseClaudeStream(
 		updatedAgentIds: [],
 	};
 	const textParts: string[] = [];
-	const toolCallsById = new Map<string, Extract<TranscriptStep, { kind: 'tool-call' }>>();
+	const toolCallsById = new Map<string, ToolCall>();
 
 	for (const line of stdout.split('\n')) {
 		const trimmed = line.trim();
@@ -172,7 +226,7 @@ export function parseClaudeStream(
 				const toolUse = toolUseBlockSchema.safeParse(rawBlock);
 				if (toolUse.success) {
 					const name = toolUse.data.name;
-					const step: Extract<TranscriptStep, { kind: 'tool-call' }> = {
+					const step: ToolCall = {
 						kind: 'tool-call',
 						toolName: name.startsWith(toolPrefix) ? name.slice(toolPrefix.length) : name,
 						toolCallId: toolUse.data.id,
@@ -192,30 +246,7 @@ export function parseClaudeStream(
 					continue;
 				}
 				step.result = parseMaybeJson(text);
-				if (
-					step.toolName === CREATE_WORKFLOW_TOOL &&
-					isRecord(step.result) &&
-					typeof step.result.workflowId === 'string'
-				) {
-					capture.createdWorkflowIds.push(step.result.workflowId);
-				}
-				// An update whose operations were all skipped changed nothing. A result
-				// without the count (a post-save recovery) still saved the workflow.
-				const appliedNothing = isRecord(step.result) && step.result.appliedOperations === 0;
-				if (
-					step.toolName === UPDATE_WORKFLOW_TOOL &&
-					typeof step.args?.workflowId === 'string' &&
-					!appliedNothing
-				) {
-					capture.updatedWorkflowIds.push(step.args.workflowId);
-				}
-				if (step.toolName === MUTATE_AGENT_TOOL && typeof step.args?.agentId === 'string') {
-					capture.updatedAgentIds.push(step.args.agentId);
-				}
-				if (step.toolName === CREATE_AGENT_TOOL) {
-					const created = createAgentResultSchema.safeParse(step.result);
-					if (created.success) capture.createdAgents.push(created.data.agent);
-				}
+				recordArtifact(capture, step);
 			}
 		}
 	}

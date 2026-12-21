@@ -54,7 +54,7 @@ interface McpJsonRpcRequest {
 	jsonrpc: '2.0';
 	id: string;
 	method: string;
-	params?: unknown;
+	params?: Record<string, unknown>;
 }
 
 interface McpJsonRpcResponse {
@@ -68,106 +68,19 @@ interface McpJsonRpcResponse {
 	};
 }
 
-/** Internal MCP session for the /mcp-server/http endpoint */
-export interface InternalMcpSession {
-	apiKey: string;
-}
+const instanceProtocolVersion = '2026-07-28';
+
+// Allow tests to omit the JSON-RPC version to exercise invalid requests.
+type InstanceRequest = Omit<McpJsonRpcRequest, 'jsonrpc'> & { jsonrpc?: '2.0' };
 
 /** Response from the internal MCP tools/list */
 export interface InternalMcpToolsListResult {
 	tools: McpToolDefinition[];
 }
 
-/**
- * Arguments accepted by the search_workflows tool. A type alias rather than an
- * interface so it still satisfies the `Record<string, unknown>` tool-call payload.
- */
-export type SearchWorkflowsArgs = {
-	limit?: number;
-	query?: string;
-	projectId?: string;
-	folderId?: string;
-	includeSubfolders?: boolean;
-};
-
-/** Response from search_workflows tool */
-export interface SearchWorkflowsResult {
-	data: Array<{
-		id: string;
-		name: string | null;
-		description?: string | null;
-		active: boolean | null;
-		createdAt: string | null;
-		updatedAt: string | null;
-		triggerCount: number | null;
-		availableInMCP: boolean;
-		parentFolderId: string | null;
-		tags: Array<{ id: string; name: string }>;
-	}>;
-	count: number;
-	error?: string;
-}
-
-/** Response from get_workflow_details tool */
-export interface WorkflowDetailsResult {
-	workflow: {
-		id: string;
-		name: string;
-		active: boolean;
-		isArchived: boolean;
-		versionId: string;
-		triggerCount: number;
-		createdAt: string;
-		updatedAt: string;
-		settings: Record<string, unknown> | null;
-		connections: Record<string, unknown>;
-		nodes: Array<Record<string, unknown>>;
-		tags: Array<{ id: string; name: string }>;
-		meta: Record<string, unknown> | null;
-		parentFolderId: string | null;
-		description?: string;
-		canExecute: boolean;
-	};
-	triggerInfo: unknown;
-}
-
-/** Response from execute_workflow tool */
-export interface ExecuteWorkflowResult {
-	executionId: string | null;
-	status: 'started' | 'error';
-	error?: string;
-}
-
-/** Response from get_workflow_execution tool */
-export interface GetExecutionResult {
-	execution: {
-		id: string;
-		workflowId: string;
-		mode: string;
-		status: string;
-		startedAt: string | null;
-		stoppedAt: string | null;
-		retryOf?: string | null;
-		retrySuccessId?: string | null;
-		waitTill?: string | null;
-	} | null;
-	data?: unknown;
-	error?: string;
-}
-
-/** Response from publish_workflow tool */
-export interface PublishWorkflowResult {
-	success: boolean;
-	workflowId: string;
-	activeVersionId: string | null;
-	error?: string;
-}
-
-/** Response from unpublish_workflow tool */
-export interface UnpublishWorkflowResult {
-	success: boolean;
-	workflowId: string;
-	error?: string;
+interface WorkflowPage {
+	data: Array<{ id: string; name: string; active: boolean; activeVersionId: string | null }>;
+	nextCursor: string | null;
 }
 
 /**
@@ -721,7 +634,7 @@ export class McpApiHelper {
 	 * @param id - Optional message ID (auto-generated if not provided)
 	 * @returns The JSON-RPC message object
 	 */
-	createMessage(method: string, params?: unknown, id?: string): McpJsonRpcRequest {
+	createMessage(method: string, params?: Record<string, unknown>, id?: string): McpJsonRpcRequest {
 		return {
 			jsonrpc: '2.0',
 			id: id ?? nanoid(),
@@ -818,74 +731,6 @@ export class McpApiHelper {
 	}
 
 	/**
-	 * Parses an SSE event stream for tool call responses.
-	 * Extracts the McpToolCallResponse from the SSE body.
-	 */
-	private parseSSEToolResponse(body: string): McpToolCallResponse {
-		const lines = body.split('\n');
-		let jsonData = '';
-
-		for (const line of lines) {
-			if (line.startsWith('data:')) {
-				jsonData = line.slice(5).trim();
-				break;
-			}
-		}
-
-		if (!jsonData) {
-			throw new Error(`Could not extract data from SSE response: ${body}`);
-		}
-
-		const parsed = JSON.parse(jsonData) as McpJsonRpcResponse;
-
-		if (parsed.error) {
-			throw new Error(`MCP Error ${parsed.error.code}: ${parsed.error.message}`);
-		}
-
-		return parsed.result as McpToolCallResponse;
-	}
-
-	/**
-	 * Calls an internal MCP tool and parses the JSON response.
-	 * Handles both SSE and JSON response formats.
-	 */
-	private async callInternalMcpTool<T>(
-		apiKey: string,
-		toolName: string,
-		args: Record<string, unknown>,
-	): Promise<T> {
-		const message = this.createMessage('tools/call', { name: toolName, arguments: args });
-		const response = await this.internalMcpSendMessage(apiKey, message);
-		const contentType = response.headers()['content-type'] ?? '';
-		const body = await response.text();
-
-		const result = contentType.includes('text/event-stream')
-			? this.parseSSEToolResponse(body)
-			: this.parseJsonToolResponse(body);
-
-		if (result?.isError) {
-			throw new Error(result.content?.[0]?.text ?? JSON.stringify(result));
-		}
-
-		const text = result?.content?.[0]?.text;
-		if (!text) {
-			throw new Error(
-				`Unexpected response format from ${toolName}: ${JSON.stringify(result ?? body)}`,
-			);
-		}
-
-		return JSON.parse(text) as T;
-	}
-
-	private parseJsonToolResponse(body: string): McpToolCallResponse {
-		const parsed = JSON.parse(body) as { result?: McpToolCallResponse; error?: unknown };
-		if (parsed.error) {
-			throw new Error(`MCP Error: ${JSON.stringify(parsed.error)}`);
-		}
-		return parsed.result as McpToolCallResponse;
-	}
-
-	/**
 	 * Triggers an HTTP request to the MCP endpoint with retry logic for 404s.
 	 * Based on WebhookApiHelper.trigger().
 	 */
@@ -923,16 +768,8 @@ export class McpApiHelper {
 	 * @param message - The JSON-RPC message to send
 	 * @returns The API response
 	 */
-	async internalMcpSendMessage(apiKey: string, message: unknown): Promise<APIResponse> {
-		return await this.api.request.fetch('/mcp-server/http', {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				Accept: 'application/json, text/event-stream',
-				Authorization: `Bearer ${apiKey}`,
-			},
-			data: message,
-		});
+	async internalMcpSendMessage(apiKey: string, message: InstanceRequest): Promise<APIResponse> {
+		return await this.internalMcpSendMessageNoAuth(message, { Authorization: `Bearer ${apiKey}` });
 	}
 
 	/**
@@ -944,26 +781,35 @@ export class McpApiHelper {
 	 * @returns The API response
 	 */
 	async internalMcpSendMessageNoAuth(
-		message: unknown,
+		message: InstanceRequest,
 		headers?: Record<string, string>,
 	): Promise<APIResponse> {
-		return await this.api.request.fetch('/mcp-server/http', {
-			method: 'POST',
+		const name = message.params?.name;
+		return await this.api.request.post('/mcp-server/http', {
 			headers: {
 				'Content-Type': 'application/json',
 				Accept: 'application/json, text/event-stream',
+				'Mcp-Protocol-Version': instanceProtocolVersion,
+				'Mcp-Method': message.method,
+				...(typeof name === 'string' && { 'Mcp-Name': name }),
 				...headers,
 			},
-			data: message,
+			data: {
+				...message,
+				params: {
+					...message.params,
+					_meta: {
+						'io.modelcontextprotocol/protocolVersion': instanceProtocolVersion,
+						'io.modelcontextprotocol/clientCapabilities': {},
+						'io.modelcontextprotocol/clientInfo': { name: 'n8n-e2e-test', version: '1.0.0' },
+					},
+				},
+			},
 		});
 	}
 
-	/**
-	 * Sends `initialize` to the internal MCP service with a bearer token, or with
-	 * no credential when the token is omitted. Returns the raw response.
-	 */
-	async internalMcpInitialize(token?: string): Promise<APIResponse> {
-		const message = this.createInitializeMessage();
+	async internalMcpDiscover(token?: string): Promise<APIResponse> {
+		const message = this.createMessage('server/discover');
 		return token
 			? await this.internalMcpSendMessage(token, message)
 			: await this.internalMcpSendMessageNoAuth(message);
@@ -982,114 +828,25 @@ export class McpApiHelper {
 		return result.tools;
 	}
 
-	/**
-	 * Calls search_workflows tool on the internal MCP service.
-	 */
-	async internalMcpSearchWorkflows(
-		apiKey: string,
-		args: SearchWorkflowsArgs = {},
-	): Promise<SearchWorkflowsResult> {
-		return await this.callInternalMcpTool<SearchWorkflowsResult>(apiKey, 'search_workflows', args);
+	async callInternalMcpTool<T = unknown>(
+		token: string,
+		name: string,
+		args: Record<string, unknown>,
+	): Promise<T> {
+		const message = this.createMessage('tools/call', { name, arguments: args });
+		const response = await this.internalMcpSendMessage(token, message);
+		const result = await this.parseResponse<McpToolCallResponse & { structuredContent?: T }>(
+			response,
+		);
+		if (result.isError) throw new Error(result.content[0].text);
+		if (result.structuredContent === undefined) throw new Error(`No structured result for ${name}`);
+		return result.structuredContent;
 	}
 
-	/**
-	 * Calls get_workflow_details tool on the internal MCP service.
-	 */
-	async internalMcpGetWorkflowDetails(
-		apiKey: string,
-		workflowId: string,
-	): Promise<WorkflowDetailsResult> {
-		return await this.callInternalMcpTool<WorkflowDetailsResult>(apiKey, 'get_workflow_details', {
-			workflowId,
-		});
-	}
-
-	/**
-	 * Calls execute_workflow tool on the internal MCP service.
-	 *
-	 * @param apiKey - The MCP API key for authentication
-	 * @param workflowId - The workflow ID to execute
-	 * @param executionMode - Whether to execute the current or published workflow version
-	 * @param inputs - Optional inputs for the workflow
-	 * @param triggerNodeName - Optional trigger node to execute
-	 * @returns Execution result
-	 */
-	async internalMcpExecuteWorkflow(
-		apiKey: string,
-		workflowId: string,
-		executionMode: 'manual' | 'production',
-		inputs?: Record<string, unknown>,
-		triggerNodeName?: string,
-	): Promise<ExecuteWorkflowResult> {
-		const args: Record<string, unknown> = { workflowId, executionMode };
-		if (inputs) {
-			args.inputs = inputs;
-		}
-		if (triggerNodeName) {
-			args.triggerNodeName = triggerNodeName;
-		}
-		try {
-			return await this.callInternalMcpTool<ExecuteWorkflowResult>(
-				apiKey,
-				'execute_workflow',
-				args,
-			);
-		} catch (error) {
-			return {
-				executionId: null,
-				status: 'error',
-				error: error instanceof Error ? error.message : String(error),
-			};
-		}
-	}
-
-	/**
-	 * Calls get_workflow_execution tool on the internal MCP service.
-	 */
-	async internalMcpGetExecution(
-		apiKey: string,
-		workflowId: string,
-		executionId: string,
-		options?: { includeData?: boolean; nodeNames?: string[]; truncateData?: number },
-	): Promise<GetExecutionResult> {
-		try {
-			return await this.callInternalMcpTool<GetExecutionResult>(apiKey, 'get_workflow_execution', {
-				workflowId,
-				executionId,
-				...options,
-			});
-		} catch (error) {
-			return {
-				execution: null,
-				error: error instanceof Error ? error.message : String(error),
-			};
-		}
-	}
-
-	/**
-	 * Calls publish_workflow tool on the internal MCP service.
-	 */
-	async internalMcpPublishWorkflow(
-		apiKey: string,
-		workflowId: string,
-		versionId?: string,
-	): Promise<PublishWorkflowResult> {
-		const args: Record<string, unknown> = { workflowId };
-		if (versionId) {
-			args.versionId = versionId;
-		}
-		return await this.callInternalMcpTool<PublishWorkflowResult>(apiKey, 'publish_workflow', args);
-	}
-
-	/**
-	 * Calls unpublish_workflow tool on the internal MCP service.
-	 */
-	async internalMcpUnpublishWorkflow(
-		apiKey: string,
-		workflowId: string,
-	): Promise<UnpublishWorkflowResult> {
-		return await this.callInternalMcpTool<UnpublishWorkflowResult>(apiKey, 'unpublish_workflow', {
-			workflowId,
-		});
+	async internalMcpGetWorkflows(
+		token: string,
+		query: { name?: string; limit?: string; cursor?: string } = {},
+	): Promise<WorkflowPage> {
+		return await this.callInternalMcpTool<WorkflowPage>(token, 'get_workflows', { query });
 	}
 }

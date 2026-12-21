@@ -979,29 +979,6 @@ export class N8nClient {
 	}
 
 	/**
-	 * Expose workflows to MCP. MCP tools skip a workflow whose `availableInMCP`
-	 * is off, and a restored seed workflow starts with it off.
-	 * PATCH /rest/mcp/workflows/toggle-access
-	 */
-	async setWorkflowsAvailableInMcp(workflowIds: string[]): Promise<void> {
-		await this.fetch('/rest/mcp/workflows/toggle-access', {
-			method: 'PATCH',
-			body: { availableInMCP: true, workflowIds },
-		});
-	}
-
-	/**
-	 * Expose Agents to MCP, for the same reason as workflows.
-	 * PATCH /rest/mcp/agents/toggle-access
-	 */
-	async setAgentsAvailableInMcp(agentIds: string[]): Promise<void> {
-		await this.fetch('/rest/mcp/agents/toggle-access', {
-			method: 'PATCH',
-			body: { availableInMCP: true, agentIds },
-		});
-	}
-
-	/**
 	 * Delete a credential by ID.
 	 * DELETE /rest/credentials/:id
 	 */

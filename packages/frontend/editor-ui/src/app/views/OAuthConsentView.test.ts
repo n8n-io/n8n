@@ -103,7 +103,7 @@ describe('OAuthConsentView', () => {
 		await waitAllPromises();
 
 		expect(getByText('Test MCP Client requests access to n8n public API')).toBeVisible();
-		expect(getByText(/Choose what Test MCP Client is allowed to do/)).toBeVisible();
+		expect(getByText(/Choose what Test MCP Client can do/)).toBeVisible();
 		expect(getByTestId('consent-scopes')).toBeVisible();
 		expect(queryByText(/access this workflow on your behalf/)).toBeNull();
 	});
@@ -598,6 +598,39 @@ describe('OAuthConsentView', () => {
 			await waitAllPromises();
 
 			expect(getByTestId('scopes-count')).toHaveTextContent('1 of 3 scopes selected');
+		});
+
+		it('labels instance grants and submits the original read-only permissions', async () => {
+			const details = {
+				...scopedDetails,
+				scopes: [
+					'instance:workflow:list',
+					'instance:workflow:update',
+					'instance:user:changeRole',
+					'instance:promotions:readReviews',
+				],
+				previousScopes: ['workflow:read'],
+			};
+			consentStore.consentDetails = details;
+			consentStore.fetchConsentDetails.mockResolvedValue(details);
+			consentStore.approveConsent.mockResolvedValue({
+				status: 'approved',
+				redirectUrl: details.redirectUri,
+			});
+			const { getByTestId, getByLabelText, findByText } = renderComponent();
+			await waitAllPromises();
+			expect(getByTestId('scopes-count')).toHaveTextContent('0 of 4 scopes selected');
+			await userEvent.click(getByTestId('scope-group-toggle-workflows'));
+			expect(await findByText('Update workflows')).toBeVisible();
+			await userEvent.click(getByTestId('scope-group-toggle-usersAndRoles'));
+			expect(await findByText('Change user roles')).toBeVisible();
+			await userEvent.click(getByTestId('scopes-mode-read-only'));
+			await userEvent.click(getByLabelText('I recognize and trust this URL'));
+			await userEvent.click(getByTestId('consent-allow-button'));
+			expect(consentStore.approveConsent).toHaveBeenCalledWith(FLOW_ID, true, [
+				'instance:workflow:list',
+				'instance:promotions:readReviews',
+			]);
 		});
 
 		it('should send the selected scopes on approval', async () => {

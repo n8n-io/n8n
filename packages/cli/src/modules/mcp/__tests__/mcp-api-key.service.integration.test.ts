@@ -1,191 +1,121 @@
-import { testDb } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
-import { ApiKey, ApiKeyRepository, UserRepository } from '@n8n/db';
-import { Container } from '@n8n/di';
-import { randomString } from 'n8n-workflow';
-
-import { AuthService } from '@/auth/auth.service';
-import { ScopedJwtStrategy } from '@/modules/token-exchange/services/scoped-jwt.strategy';
-import { TOKEN_EXCHANGE_ISSUER } from '@/modules/token-exchange/token-exchange.types';
-import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
-import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { JwtService } from '@n8n/backend-services';
-import { SessionCookieAuthStrategy } from '@/services/session-cookie-auth.strategy';
-import { createMember, createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
+import { testDb } from '@n8n/backend-test-utils';
+import { ApiKeyRepository } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
+import { getApiKeyScopesForRole } from '@n8n/permissions';
+
+import { createMember, createOwnerWithApiKey } from '@test-integration/db/users';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
+import { McpProtectedResource } from '../mcp-protected-resource';
+import { McpSettingsService } from '../mcp.settings.service';
 
-function makeScopedJwt(
-	jwtService: JwtService,
-	sub: string,
-	opts: { actSub?: string; expired?: boolean } = {},
-): string {
-	const now = Math.floor(Date.now() / 1000);
-	return jwtService.sign('tokenExchange', {
-		iss: TOKEN_EXCHANGE_ISSUER,
-		sub,
-		...(opts.actSub && { act: { sub: opts.actSub } }),
-		iat: opts.expired ? now - 7200 : now,
-		exp: opts.expired ? now - 1 : now + 3600,
-		jti: `jti-${randomString(8)}`,
-	});
-}
-
-async function createMcpApiKey(user: User): Promise<string> {
-	return (await Container.get(McpServerApiKeyService).createMcpServerApiKey(user)).apiKey;
-}
-
-describe('McpServerApiKeyService.verifyApiKey (integration)', () => {
-	let service: McpServerApiKeyService;
-	let jwtService: JwtService;
-
+describe('Instance MCP key rotation', () => {
 	beforeAll(async () => {
 		await testDb.init();
-
-		// Mirror the registration order set up by server.ts + token-exchange module init.
-		const registry = Container.get(AuthStrategyRegistry);
-		jwtService = Container.get(JwtService);
-		registry.register(Container.get(ApiKeyAuthStrategy));
-		registry.register(Container.get(SessionCookieAuthStrategy));
-		registry.register(Container.get(ScopedJwtStrategy));
-
-		service = Container.get(McpServerApiKeyService);
-	});
-
-	beforeEach(async () => {
-		await testDb.truncate(['User']);
+		await Container.get(McpSettingsService).setEnabled(true);
 	});
 
 	afterAll(async () => {
 		await testDb.terminate();
 	});
 
-	it('accepts a valid MCP API key and returns the owning user', async () => {
-		const owner = await createOwner();
-		const apiKey = await createMcpApiKey(owner);
+	it('limits the signed editor grant to enabled scopes at rotation and at use', async () => {
+		const member = await createMember();
+		const service = Container.get(McpServerApiKeyService);
+		let enabled = true;
+		Container.get(McpProtectedResource).registerOperations([
+			{ name: 'list_apps', scope: { editor: 'app:list' }, enabled: () => enabled },
+			{ name: 'read_app', scope: { editor: 'app:read' }, enabled: () => !enabled },
+			{ name: 'usage', scope: { editor: 'modelUsage:read' } },
+			{ name: 'changes', scope: { editor: 'breakingChanges:list' } },
+		]);
 
-		const result = await service.verifyApiKey(apiKey);
-
-		expect(result?.user?.id).toBe(owner.id);
-		expect(result?.actor).toBeUndefined();
-		expect(result?.context).toBeUndefined();
-		expect(result?.authMethod).toBe('api-key');
-	});
-
-	it('accepts a scoped JWT and returns the subject when no actor is present', async () => {
-		const subject = await createOwner();
-
-		const result = await service.verifyApiKey(makeScopedJwt(jwtService, subject.id));
-
-		expect(result?.user?.id).toBe(subject.id);
-		expect(result?.actor).toBeUndefined();
-		expect(result?.context).toBeUndefined();
-		expect(result?.authMethod).toBe('scoped-jwt');
-	});
-
-	it('accepts a scoped JWT with delegation and returns the actor as user', async () => {
-		const subject = await createOwner();
-		const actor = await createMember();
-
-		const result = await service.verifyApiKey(
-			makeScopedJwt(jwtService, subject.id, { actSub: actor.id }),
-		);
-
-		expect(result?.user?.id).toBe(actor.id);
-		expect(result?.actor?.id).toBe(actor.id);
-	});
-
-	it('abstains on a valid browser session JWT, so the caller can send it down another path', async () => {
-		// SessionCookieAuthStrategy is registered into the same registry above, so this proves
-		// its buildTokenGrant genuinely abstains: the mcp-server-api audience is never satisfied.
-		const owner = await createOwner();
-
-		const result = await service.verifyApiKey(Container.get(AuthService).issueJWT(owner, false));
-
-		expect(result).toBeNull();
-	});
-
-	describe('rejects tokens that fail validation', () => {
-		it.each([
-			{
-				name: 'garbage string',
-				token: () => 'not-a-real-token',
-			},
-			{
-				name: 'public API key (audience=public-api)',
-				token: async () => {
-					const owner = await createOwnerWithApiKey();
-					return owner.apiKeys[0].apiKey;
-				},
-			},
-			{
-				name: 'MCP API key whose DB record was deleted',
-				token: async () => {
-					const owner = await createOwner();
-					const apiKey = await createMcpApiKey(owner);
-					await Container.get(ApiKeyRepository).delete({ apiKey });
-					return apiKey;
-				},
-			},
-			{
-				name: 'expired scoped JWT',
-				token: async () => {
-					const subject = await createOwner();
-					return makeScopedJwt(jwtService, subject.id, { expired: true });
-				},
-			},
-			{
-				name: 'scoped JWT whose subject is disabled',
-				token: async () => {
-					const subject = await createOwner();
-					await Container.get(UserRepository).update({ id: subject.id }, { disabled: true });
-					return makeScopedJwt(jwtService, subject.id);
-				},
-			},
-			{
-				name: 'scoped JWT whose actor is disabled',
-				token: async () => {
-					const subject = await createOwner();
-					const actor = await createMember();
-					await Container.get(UserRepository).update({ id: actor.id }, { disabled: true });
-					return makeScopedJwt(jwtService, subject.id, { actSub: actor.id });
-				},
-			},
-			{
-				name: 'scoped JWT whose subject is not in the database',
-				token: () => makeScopedJwt(jwtService, '00000000-0000-0000-0000-000000000000'),
-			},
-		])('rejects $name', async ({ token }) => {
-			const result = await service.verifyApiKey(await token());
-
-			expect(result?.user).toBeNull();
-			expect(result?.context?.reason).toBe('invalid_token');
+		const { apiKey, scopes } = await service.rotateApiKey(member);
+		expect(Container.get(JwtService).verify('mcpApiKey', apiKey)).toMatchObject({
+			editorScopes: ['app:list', 'breakingChanges:list'],
 		});
+		expect(scopes).not.toContain('app:list');
+		enabled = false;
+		expect((await service.authenticate(apiKey))?.editorScopes).toEqual(['breakingChanges:list']);
 	});
 
-	it('rejects an MCP DB row whose stored JWT has a tampered audience', async () => {
-		// Defense-in-depth: even if a row is manually altered to have audience=mcp-server-api,
-		// the JWT verify step (with the expected audience) must still reject a token signed
-		// with a different aud claim.
-		const owner = await createOwner();
-		const jwt = jwtService.sign('publicApiKey', {
-			sub: owner.id,
-			iss: 'n8n',
-			jti: 'tampered',
-		});
+	it('stores only eligible preset scopes and checks the current operations on each use', async () => {
+		const member = await createMember();
+		const service = Container.get(McpServerApiKeyService);
+		const resource = Container.get(McpProtectedResource);
+		let changed = false;
+		resource.registerOperations([
+			{ name: 'list', scope: 'workflow:list', risk: 'read' },
+			{ name: 'get', scope: 'workflow:read', risk: 'read' },
+			{ name: 'create', scope: 'workflow:create', risk: 'write' },
+			{ name: 'update', scope: { allOf: ['workflow:read', 'workflow:update'] }, risk: 'write' },
+			{ name: 'delete', scope: 'workflow:delete', risk: 'destructive' },
+			{ name: 'list_apps', scope: { editor: 'app:list' }, risk: 'read' },
+			{ name: 'create_app', scope: { editor: 'app:create' }, risk: 'write' },
+			{ name: 'share', scope: { editor: 'workflow:share' }, risk: 'admin' },
+			{ name: 'unavailable', scope: 'agent:read', risk: 'read', enabled: () => false },
+			{ name: 'unknown', scope: 'agent:list' },
+			{ name: 'changed', scope: 'workflow:read', risk: 'write', enabled: () => changed },
+		]);
 
-		const entity = Container.get(ApiKeyRepository).create({
-			userId: owner.id,
-			apiKey: jwt,
-			audience: 'mcp-server-api',
-			scopes: [],
-			label: `Tampered ${randomString(6)}`,
-		});
-		await Container.get(ApiKeyRepository).manager.insert(ApiKey, entity);
+		const readOnly = await service.rotateApiKey(member, 'read-only');
+		expect(readOnly.scopes.sort()).toEqual(['workflow:list', 'workflow:read']);
+		expect((await service.authenticate(readOnly.apiKey))?.editorScopes).toEqual(['app:list']);
+		changed = true;
+		expect((await service.authenticate(readOnly.apiKey))?.scopes).toEqual(['workflow:list']);
 
-		const result = await service.verifyApiKey(jwt);
+		const build = await service.rotateApiKey(member, 'build');
+		expect(build.scopes.sort()).toEqual([
+			'workflow:create',
+			'workflow:list',
+			'workflow:read',
+			'workflow:update',
+		]);
+		expect((await service.authenticate(build.apiKey))?.editorScopes).toEqual([
+			'app:list',
+			'app:create',
+		]);
 
-		expect(result?.user).toBeNull();
-		expect(result?.context?.reason).toBe('invalid_token');
+		const full = await service.rotateApiKey(member, 'full');
+		expect(full.scopes).toContain('workflow:delete');
+		expect(full.scopes).not.toContain('agent:read');
+		expect((await service.authenticate(full.apiKey))?.editorScopes).toContain('workflow:share');
+	});
+
+	it('lets a read-only owner view execution limits and model usage', async () => {
+		const owner = await createOwnerWithApiKey({ scopes: ['workflow:read'] });
+		const service = Container.get(McpServerApiKeyService);
+		Container.get(McpProtectedResource).registerOperations([
+			{ name: 'list', scope: 'workflow:list', risk: 'read' },
+			{ name: 'limits', scope: 'executionLimit:read', risk: 'read' },
+			{ name: 'usage', scope: { editor: 'modelUsage:read' }, risk: 'read' },
+			{ name: 'delete', scope: 'workflow:delete', risk: 'destructive' },
+		]);
+		const { apiKey } = await service.rotateApiKey(owner, 'read-only');
+		const grant = await service.authenticate(apiKey);
+		expect(grant?.scopes.slice().sort()).toEqual(['executionLimit:read', 'workflow:list']);
+		expect(grant?.editorScopes).toEqual(['modelUsage:read']);
+	});
+
+	it('issues once per rotation, redacts reads and leaves the public key intact', async () => {
+		const owner = await createOwnerWithApiKey({ scopes: ['workflow:read'] });
+		const service = Container.get(McpServerApiKeyService);
+		const repository = Container.get(ApiKeyRepository);
+		const where = { userId: owner.id, audience: 'mcp-server-api' } as const;
+		await expect(service.getApiKey(owner)).rejects.toThrow(NotFoundError);
+		expect(await repository.countBy(where)).toBe(0);
+
+		const first = await service.rotateApiKey(owner);
+		expect((await repository.findOneByOrFail(where)).scopes).toEqual(getApiKeyScopesForRole(owner));
+		expect((await service.getApiKey(owner)).apiKey).toBe('******' + first.apiKey.slice(-4));
+		const second = await service.rotateApiKey(owner);
+		expect(await service.authenticate(first.apiKey)).toBeUndefined();
+		const result = await service.authenticate(second.apiKey);
+		expect(result?.user.id).toBe(owner.id);
+		expect(result?.scopes).toContain('workflow:read');
+		expect(await repository.countBy(where)).toBe(1);
+		expect(await repository.countBy({ apiKey: owner.apiKeys[0].apiKey })).toBe(1);
 	});
 });

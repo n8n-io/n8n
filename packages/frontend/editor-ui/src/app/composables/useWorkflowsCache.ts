@@ -6,7 +6,6 @@ export const actionTypes = [
 	'evaluations',
 	'errorWorkflow',
 	'timeSaved',
-	'workflow-mcp-access',
 	'instance-mcp-access',
 	'gatewayCredits',
 ] as const;

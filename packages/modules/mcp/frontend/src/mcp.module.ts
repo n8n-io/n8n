@@ -1,16 +1,9 @@
 import { useI18n } from '@n8n/i18n';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { useRBACStore } from '@n8n/stores/rbac.store';
-import {
-	MCP_AGENTS_VIEW,
-	MCP_CLIENTS_VIEW,
-	MCP_SETTINGS_VIEW,
-	MCP_WORKFLOWS_VIEW,
-} from './mcp.constants';
+import { MCP_CLIENTS_VIEW, MCP_SETTINGS_VIEW } from './mcp.constants';
 
 const SettingsMCPView = async () => await import('./SettingsMCPView.vue');
-const SettingsMCPWorkflowsView = async () => await import('./SettingsMCPWorkflowsView.vue');
-const SettingsMCPAgentsView = async () => await import('./SettingsMCPAgentsView.vue');
 const SettingsMCPClientsView = async () => await import('./SettingsMCPClientsView.vue');
 
 export const MCPModule = defineFrontendModule({
@@ -23,30 +16,6 @@ export const MCPModule = defineFrontendModule({
 			path: 'mcp',
 			name: MCP_SETTINGS_VIEW,
 			component: SettingsMCPView,
-			meta: {
-				layout: 'settings',
-				middleware: ['authenticated', 'custom'],
-				telemetry: {
-					pageCategory: 'settings',
-				},
-			},
-		},
-		{
-			path: 'mcp/workflows',
-			name: MCP_WORKFLOWS_VIEW,
-			component: SettingsMCPWorkflowsView,
-			meta: {
-				layout: 'settings',
-				middleware: ['authenticated', 'custom'],
-				telemetry: {
-					pageCategory: 'settings',
-				},
-			},
-		},
-		{
-			path: 'mcp/agents',
-			name: MCP_AGENTS_VIEW,
-			component: SettingsMCPAgentsView,
 			meta: {
 				layout: 'settings',
 				middleware: ['authenticated', 'custom'],

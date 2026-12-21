@@ -1,4 +1,3 @@
-import type { McpScope } from '@n8n/api-types';
 import type { ApiKeyScope } from '@n8n/permissions';
 import { request, type APIResponse } from '@playwright/test';
 import type { ServiceHelpers } from 'n8n-containers/services/types';
@@ -117,11 +116,9 @@ export const test = base.extend<InboundAuthFixtures, InboundAuthWorkerFixtures>(
 				await owner.setMcpAccess(true);
 
 				const { keycloak } = n8nContainer.services;
-				// Instance MCP lists only the tools that an MCP scope in the token unlocks.
-				const mcpScope: McpScope = 'workflow:read';
-				// The public API narrows the grant to the API key scopes in the token. Listing needs this one.
+				// The public API and instance MCP use separate grants for the same operation.
 				const publicApiScope: ApiKeyScope = 'workflow:list';
-				await keycloak.addDefaultClientScopes([mcpScope, publicApiScope]);
+				await keycloak.addDefaultClientScopes([`instance:${publicApiScope}`, publicApiScope]);
 				const created = await owner.trustedSources.create(keycloakSourceInput(keycloak));
 				// n8n checks the built-in source once at boot, in the background, and the gate refuses
 				// it until a check passes.

@@ -1,6 +1,6 @@
 import { h, type Component } from 'vue';
 
-import { MCP_CLIENT_BRAND_MATCHERS, MCP_INSTANCE_SCOPES } from '@n8n/api-types';
+import { MCP_CLIENT_BRAND_MATCHERS } from '@n8n/api-types';
 import type {
 	McpClientBrandName,
 	McpClientConnectedPeriod,
@@ -50,11 +50,10 @@ export function getClientBrand(clientName: string): McpClientBrand {
 }
 
 /**
- * i18n key suffix for a granted scope's human label, e.g. `workflow:read` →
- * `workflow.read`. Unknown scopes have no label and are rendered verbatim.
+ * Keep the namespace: instance grants can differ from older grants for the same action.
  */
 export function scopeLabelKeySuffix(scope: string): string {
-	return scope.replace(':', '.');
+	return scope.replaceAll(':', '.');
 }
 
 /**
@@ -72,15 +71,11 @@ export function scopeLabel(
 
 /**
  * Whether a grant covers every scope the instance currently offers.
- * Older grants need fresh consent for scopes introduced after they were made.
- *
- * `offeredScopes` comes from the backend, which drops scopes this instance
- * cannot serve (agent scopes when the agents module is off). Without it a
- * full grant on such an instance would never count as full access.
+ * Only the server knows which permissions are available. Do not infer full
+ * access from the static list of grants for previous versions of MCP.
  */
 export function isFullAccessGrant(scopes: string[], offeredScopes?: string[]): boolean {
-	const required = offeredScopes?.length ? offeredScopes : MCP_INSTANCE_SCOPES;
-	return scopes.length > 0 && required.every((scope) => scopes.includes(scope));
+	return !!offeredScopes?.length && offeredScopes.every((scope) => scopes.includes(scope));
 }
 
 /** Scopes spelled out in a one-line grant summary before the rest collapse into "+N". */

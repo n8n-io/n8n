@@ -5,11 +5,7 @@ import { test, expect } from '../../../fixtures/base';
 /**
  * E2E tests for the instance-level MCP OAuth2 server.
  *
- * Baseline coverage for the full authorization code + PKCE flow before the
- * OAuth server is extracted into a reusable package (for the MCP Trigger
- * node). The per-endpoint validation logic is already covered by integration
- * tests in packages/cli/src/modules/mcp/__tests__; these tests focus on the
- * cross-endpoint glue that only exists on a running instance:
+ * Check the full authorization code + PKCE flow on a running instance:
  *
  *   discovery → dynamic client registration → /mcp-oauth/authorize (session
  *   cookie + redirect) → consent (REST + UI) → code exchange with PKCE →
@@ -115,9 +111,18 @@ test.describe(
 				const details = await detailsResponse.json();
 				expect(details.data.clientName).toBe(client.client_name);
 				expect(details.data.clientId).toBe(client.client_id);
+				expect(details.data.scopes).toEqual(
+					expect.arrayContaining([
+						'instance:workflow:list',
+						'instance:workflow:read',
+						'instance:workflow:update',
+					]),
+				);
 
-				// Approving returns the client callback URL with code and state
-				const callbackUrl = await api.mcpOauth.submitConsentOrFail(true);
+				// Grant list access, but not permission to read an individual workflow.
+				const callbackUrl = await api.mcpOauth.submitConsentOrFail(true, [
+					'instance:workflow:list',
+				]);
 				expect(callbackUrl.href).toContain(redirectUri);
 				expect(callbackUrl.searchParams.get('state')).toBe(state);
 				const code = callbackUrl.searchParams.get('code');
@@ -135,12 +140,16 @@ test.describe(
 				expect(tokens.refresh_token).toBeTruthy();
 				expect(tokens.expires_in).toBeGreaterThan(0);
 
-				// The access token authenticates against the MCP server endpoint
-				const message = api.mcp.createMessage('tools/list');
-				const mcpResponse = await api.mcp.internalMcpSendMessageNoAuth(message, {
-					Authorization: `Bearer ${tokens.access_token}`,
-				});
-				expect(mcpResponse.status()).toBeLessThan(300);
+				expect(tokens.scope).toBe('instance:workflow:list');
+				const tools = await api.mcp.internalMcpListTools(tokens.access_token);
+				const names = tools.map((tool) => tool.name);
+				expect(names).toContain('get_workflows');
+				expect(names).not.toContain('get_workflow');
+				await expect(
+					api.mcp.callInternalMcpTool(tokens.access_token, 'get_workflow', {
+						params: { workflowId: nanoid(16) },
+					}),
+				).rejects.toThrow('Operation not available.');
 			});
 
 			test('should redirect back with access_denied when the user denies consent', async ({
@@ -533,37 +542,26 @@ test.describe(
 					redirectUri,
 				});
 
-				// The token response echoes the granted (read-only) scopes
-				expect(tokens.scope).toContain('workflow:read');
-				expect(tokens.scope).not.toContain('workflow:write');
+				const scopes = tokens.scope.split(' ');
+				expect(scopes).toContain('instance:workflow:list');
+				expect(scopes).toContain('instance:workflow:read');
+				expect(scopes).not.toContain('instance:workflow:update');
+				expect(scopes).not.toContain('instance:workflow:execute');
 
-				// tools/list only exposes tools covered by the read scopes
-				const listResponse = await api.mcp.internalMcpSendMessageNoAuth(
-					api.mcp.createMessage('tools/list'),
-					{ Authorization: `Bearer ${tokens.access_token}` },
-				);
-				const { tools } = await api.mcp.parseResponse<{ tools: Array<{ name: string }> }>(
-					listResponse,
-				);
+				const tools = await api.mcp.internalMcpListTools(tokens.access_token);
 				const toolNames = tools.map((tool) => tool.name);
-				expect(toolNames).toContain('search_workflows');
+				expect(toolNames).toContain('get_workflows');
+				expect(toolNames).toContain('get_workflow');
 				expect(toolNames).not.toContain('execute_workflow');
 				expect(toolNames).not.toContain('create_data_table');
 				expect(toolNames).not.toContain('publish_workflow');
 
-				// Calling a write tool is rejected because it is not registered for
-				// this grant. The tool isn't in the server, so the v2 SDK answers with
-				// a JSON-RPC "not found" error (-32602) rather than an isError result.
-				const callResponse = await api.mcp.internalMcpSendMessageNoAuth(
-					api.mcp.createMessage('tools/call', {
-						name: 'create_data_table',
-						arguments: { name: `e2e table ${nanoid(8)}`, columns: [] },
+				// The catalog checks the grant again when the client calls a tool by name.
+				await expect(
+					api.mcp.callInternalMcpTool(tokens.access_token, 'create_data_table', {
+						body: { name: `e2e table ${nanoid(8)}`, columns: [{ name: 'item', type: 'string' }] },
 					}),
-					{ Authorization: `Bearer ${tokens.access_token}` },
-				);
-				const callEnvelope = await api.mcp.parseResponseEnvelope(callResponse);
-				expect(callEnvelope.error?.code).toBe(-32602);
-				expect(callEnvelope.error?.message).toContain('create_data_table');
+				).rejects.toThrow('Operation not available.');
 			});
 		});
 	},

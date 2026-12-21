@@ -145,11 +145,11 @@ export async function startInstance({ env = {}, enableMcp = true, readyTimeoutMs
 			}
 			return { status: res.status, ok: res.ok, data: json?.data ?? json };
 		},
-		/** Create a workflow the MCP server may see (`availableInMCP` on). */
+		/** Create a workflow as the owner. Do not set any legacy exposure flags. */
 		async createWorkflow(workflow) {
 			const { data } = await instance.rest('/rest/workflows', {
 				method: 'POST',
-				body: { ...workflow, settings: { availableInMCP: true, ...workflow.settings } },
+				body: { settings: {}, ...workflow },
 			});
 			return data;
 		},
@@ -159,7 +159,7 @@ export async function startInstance({ env = {}, enableMcp = true, readyTimeoutMs
 				body: { mcpAccessEnabled: enabled },
 			});
 			if (enabled) {
-				const { data } = await instance.rest('/rest/mcp/api-key');
+				const { data } = await instance.rest('/rest/mcp/api-key/rotate', { method: 'POST' });
 				instance.apiKey = data.apiKey;
 			}
 		},

@@ -1,21 +1,13 @@
 {
-	"name": "MCP Unavailable Test",
+	"name": "MCP Draft Test",
 	"active": false,
 	"nodes": [
 		{
-			"parameters": {
-				"rule": {
-					"interval": [
-						{
-							"field": "hours"
-						}
-					]
-				}
-			},
-			"id": "schedule-trigger",
-			"name": "Schedule Trigger",
-			"type": "n8n-nodes-base.scheduleTrigger",
-			"typeVersion": 1.2,
+			"parameters": {},
+			"id": "manual-trigger",
+			"name": "Manual Trigger",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
 			"position": [300, 300]
 		},
 		{
@@ -25,7 +17,7 @@
 						{
 							"id": "set-data-1",
 							"name": "message",
-							"value": "This workflow is NOT available in MCP",
+							"value": "={{ $json.message }}",
 							"type": "string"
 						}
 					]
@@ -39,7 +31,7 @@
 		}
 	],
 	"connections": {
-		"Schedule Trigger": {
+		"Manual Trigger": {
 			"main": [
 				[
 					{
@@ -52,8 +44,7 @@
 		}
 	},
 	"settings": {
-		"executionOrder": "v1",
-		"availableInMCP": false
+		"executionOrder": "v1"
 	},
 	"staticData": null,
 	"meta": null,

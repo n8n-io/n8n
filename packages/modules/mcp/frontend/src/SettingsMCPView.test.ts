@@ -3,9 +3,8 @@ import { createTestingPinia } from '@pinia/testing';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
-import type { McpExposeAllOffer, McpPreferencesEntryPoints } from '@n8n/frontend-module-sdk';
+import type { McpPreferencesEntryPoints } from '@n8n/frontend-module-sdk';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import type { Mock } from 'vitest';
 import {
 	createComponentRenderer,
 	mockedStore,
@@ -17,21 +16,14 @@ import { useMCPStore } from './mcp.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings, OAuthClientResponseDto } from '@n8n/api-types';
-import { MCP_CLIENTS_VIEW, MCP_WORKFLOWS_VIEW, UNKNOWN_COUNT_VALUE } from './mcp.constants';
-import type { McpAgent, McpWorkflow } from './mcp.types';
+import { MCP_CLIENTS_VIEW, UNKNOWN_COUNT_VALUE } from './mcp.constants';
 
 import { createOAuthClient } from './mcp.test.utils';
 import { useToast } from '@n8n/composables/useToast';
 
 const { routerPush } = vi.hoisted(() => ({ routerPush: vi.fn() }));
-const {
-	trackSpy,
-	trackAutoExposeToggledSpy,
-	trackConnectClientClickedSpy,
-	trackClientAccessRevokedSpy,
-} = vi.hoisted(() => ({
+const { trackSpy, trackConnectClientClickedSpy, trackClientAccessRevokedSpy } = vi.hoisted(() => ({
 	trackSpy: vi.fn(),
-	trackAutoExposeToggledSpy: vi.fn(),
 	trackConnectClientClickedSpy: vi.fn(),
 	trackClientAccessRevokedSpy: vi.fn(),
 }));
@@ -68,7 +60,6 @@ vi.mock('@n8n/composables/useDocumentTitle', () => ({
 vi.mock('./composables/useMcp', () => ({
 	useMcp: () => ({
 		trackUserToggledMcpAccess: vi.fn(),
-		trackAutoExposeToggled: trackAutoExposeToggledSpy,
 		trackConnectClientClicked: trackConnectClientClickedSpy,
 		trackClientAccessRevoked: trackClientAccessRevokedSpy,
 	}),
@@ -78,10 +69,6 @@ let pinia: ReturnType<typeof createTestingPinia>;
 let mcpStore: MockedStore<typeof useMCPStore>;
 let settingsStore: MockedStore<typeof useSettingsStore>;
 let rbacStore: MockedStore<typeof useRBACStore>;
-let exposeAllOffer: {
-	isEnabled: Mock<McpExposeAllOffer['isEnabled']>;
-	offer: Mock<McpExposeAllOffer['offer']>;
-};
 
 const createComponent = createComponentRenderer(SettingsMCPView, {
 	global: {
@@ -112,8 +99,6 @@ const createComponent = createComponentRenderer(SettingsMCPView, {
 	},
 });
 
-const workflowPage = (data: McpWorkflow[] = [], count = data.length) => ({ data, count });
-
 const enableMcpSettings = () => {
 	settingsStore.moduleSettings = {
 		mcp: {
@@ -133,11 +118,6 @@ describe('SettingsMCPView', () => {
 		rbacStore.hasScope.mockReturnValue(true);
 		mcpStore = mockedStore(useMCPStore);
 		settingsStore = mockedStore(useSettingsStore);
-		exposeAllOffer = {
-			isEnabled: vi.fn(() => false),
-			offer: vi.fn(async () => false),
-		};
-		capabilityRegistry.provide(capabilities.mcpExposeAllOffer, exposeAllOffer);
 
 		settingsStore.settings = {
 			enterprise: {},
@@ -158,7 +138,6 @@ describe('SettingsMCPView', () => {
 		mcpStore.oauthClientTotals = { mine: 0 };
 		mcpStore.oauthClientsPreview = [];
 		mcpStore.fetchOAuthClientsPreview.mockResolvedValue([]);
-		mcpStore.fetchWorkflowsAvailableForMCP.mockResolvedValue(workflowPage());
 		mcpStore.fetchAllowedRedirectUris.mockResolvedValue([]);
 	});
 
@@ -174,6 +153,7 @@ describe('SettingsMCPView', () => {
 
 			expect(getByTestId('mcp-settings-header')).toBeVisible();
 			expect(getByTestId('mcp-empty-state')).toBeVisible();
+			expect(getByTestId('mcp-access-notice')).toHaveTextContent(/all resources/i);
 			expect(queryByTestId('mcp-enabled-section')).not.toBeInTheDocument();
 		});
 	});
@@ -190,7 +170,9 @@ describe('SettingsMCPView', () => {
 
 			expect(getByTestId('mcp-settings-header')).toBeVisible();
 			expect(getByTestId('mcp-enabled-section')).toBeVisible();
-			expect(getByTestId('mcp-workflows-exposed-row')).toBeVisible();
+			expect(queryByTestId('mcp-workflows-exposed-row')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-agents-exposed-row')).not.toBeInTheDocument();
+			expect(getByTestId('mcp-access-notice')).toHaveTextContent(/all resources/i);
 			expect(getByTestId('mcp-clients-view-all-row')).toBeVisible();
 			expect(queryByTestId('mcp-empty-state')).not.toBeInTheDocument();
 		});
@@ -238,24 +220,13 @@ describe('SettingsMCPView', () => {
 			});
 		});
 
-		it('should show the exposed workflows count on the access row', async () => {
-			mcpStore.fetchWorkflowsAvailableForMCP.mockResolvedValue(workflowPage([], 3));
-
-			const { getByTestId } = createComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByTestId('mcp-workflows-exposed-row').textContent).toContain('3 workflows');
-			});
-			expect(mcpStore.fetchWorkflowsAvailableForMCP).toHaveBeenCalledWith(1, 1);
-		});
-
-		it('should navigate to the workflows sub-view when the row is clicked', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await nextTick();
-
-			await userEvent.click(getByTestId('mcp-workflows-exposed-row'));
-
-			expect(routerPush).toHaveBeenCalledWith({ name: MCP_WORKFLOWS_VIEW });
+		it('does not show OAuth clients or connection actions for management-only users', async () => {
+			rbacStore.hasScope.mockImplementation((scope) => scope === 'mcp:manage');
+			const { queryByTestId } = createComponent({ pinia });
+			await waitAllPromises();
+			expect(queryByTestId('mcp-clients-view-all-row')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-connect-client-button')).not.toBeInTheDocument();
+			expect(mcpStore.fetchOAuthClientsPreview).not.toHaveBeenCalled();
 		});
 
 		it('should open the connect dialog from the Your client row', async () => {
@@ -441,86 +412,6 @@ describe('SettingsMCPView', () => {
 		});
 	});
 
-	describe('Workflows and agents loading state', () => {
-		beforeEach(() => {
-			enableMcpSettings();
-			settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
-			settingsStore.isAgentsEnabled = true;
-			mcpStore.fetchAgentsAvailableForMCP.mockResolvedValue({ data: [], count: 0 });
-		});
-
-		it('should show placeholder while fetchWorkflowsAvailableForMCP is pending', async () => {
-			let resolveWorkflows!: (value: { data: McpWorkflow[]; count: number }) => void;
-			const workflowsPromise = new Promise<{ data: McpWorkflow[]; count: number }>((res) => {
-				resolveWorkflows = res;
-			});
-			mcpStore.fetchWorkflowsAvailableForMCP.mockReturnValue(workflowsPromise);
-
-			const { getByTestId } = createComponent({ pinia });
-			await nextTick();
-
-			expect(getByTestId('mcp-workflows-exposed-row')).toHaveTextContent(UNKNOWN_COUNT_VALUE);
-
-			resolveWorkflows({ data: [], count: 3 });
-			await waitFor(() => {
-				expect(getByTestId('mcp-workflows-exposed-row')).toHaveTextContent('3 workflows');
-			});
-		});
-
-		it('should show 0 after fetchWorkflowsAvailableForMCP resolves with zero', async () => {
-			mcpStore.fetchWorkflowsAvailableForMCP.mockResolvedValue({ data: [], count: 0 });
-
-			const { getByTestId } = createComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByTestId('mcp-workflows-exposed-row')).not.toHaveTextContent(UNKNOWN_COUNT_VALUE);
-				expect(getByTestId('mcp-workflows-exposed-row')).toHaveTextContent('0');
-			});
-		});
-
-		it('should keep — when fetchWorkflowsAvailableForMCP fails', async () => {
-			mcpStore.fetchWorkflowsAvailableForMCP.mockRejectedValue(new Error('network error'));
-
-			const { getByTestId } = createComponent({ pinia });
-
-			await waitFor(() => {
-				expect(mcpStore.fetchWorkflowsAvailableForMCP).toHaveBeenCalled();
-			});
-
-			expect(getByTestId('mcp-workflows-exposed-row')).toHaveTextContent(UNKNOWN_COUNT_VALUE);
-		});
-
-		it('should show placeholder while fetchAgentsAvailableForMCP is pending', async () => {
-			let resolveAgents!: (value: { data: McpAgent[]; count: number }) => void;
-			const agentsPromise = new Promise<{ data: McpAgent[]; count: number }>((res) => {
-				resolveAgents = res;
-			});
-
-			mcpStore.fetchAgentsAvailableForMCP.mockReturnValue(agentsPromise);
-
-			const { getByTestId } = createComponent({ pinia });
-			await nextTick();
-
-			expect(getByTestId('mcp-agents-exposed-row')).toHaveTextContent(UNKNOWN_COUNT_VALUE);
-
-			resolveAgents({ data: [], count: 2 });
-			await waitFor(() => {
-				expect(getByTestId('mcp-agents-exposed-row')).toHaveTextContent('2');
-			});
-		});
-
-		it('should keep — when fetchAgentsAvailableForMCP fails', async () => {
-			mcpStore.fetchAgentsAvailableForMCP.mockRejectedValue(new Error('network error'));
-
-			const { getByTestId } = createComponent({ pinia });
-			await waitFor(() => {
-				expect(mcpStore.fetchAgentsAvailableForMCP).toHaveBeenCalled();
-			});
-
-			expect(getByTestId('mcp-agents-exposed-row')).toHaveTextContent(UNKNOWN_COUNT_VALUE);
-		});
-	});
-
 	describe('Allowed callback URLs', () => {
 		beforeEach(() => {
 			enableMcpSettings();
@@ -598,7 +489,7 @@ describe('SettingsMCPView', () => {
 			expect(mcpStore.setMcpAccessEnabled).toHaveBeenCalledWith(true);
 		});
 
-		it('should fetch the workflow count and oauth clients after enabling MCP', async () => {
+		it('should fetch the callback URLs and OAuth clients after enabling MCP', async () => {
 			mcpStore.setMcpAccessEnabled.mockResolvedValue(true);
 
 			const { getByTestId } = createComponent({ pinia });
@@ -606,7 +497,7 @@ describe('SettingsMCPView', () => {
 
 			await userEvent.click(getByTestId('enable-mcp-button'));
 
-			expect(mcpStore.fetchWorkflowsAvailableForMCP).toHaveBeenCalledWith(1, 1);
+			expect(mcpStore.fetchAllowedRedirectUris).toHaveBeenCalled();
 			expect(mcpStore.fetchOAuthClientsPreview).toHaveBeenCalled();
 		});
 
@@ -678,42 +569,6 @@ describe('SettingsMCPView', () => {
 		});
 	});
 
-	describe('Expose all workflows experiment', () => {
-		beforeEach(() => {
-			rbacStore.hasScope.mockReturnValue(true);
-			mcpStore.setMcpAccessEnabled.mockResolvedValue(true);
-		});
-
-		it('should offer to expose all workflows after enabling MCP', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await nextTick();
-
-			await userEvent.click(getByTestId('enable-mcp-button'));
-
-			await waitFor(() => {
-				expect(exposeAllOffer.offer).toHaveBeenCalledWith(expect.any(Function));
-			});
-			// The connect dialog must not stack on top of the expose-all modal
-			expect(mcpStore.openConnectPopover).not.toHaveBeenCalled();
-		});
-
-		it('should enable MCP without an offer when the shell provides none', async () => {
-			capabilityRegistry.clear();
-
-			const { getByTestId } = createComponent({ pinia });
-			await nextTick();
-
-			await userEvent.click(getByTestId('enable-mcp-button'));
-
-			await waitFor(() => {
-				expect(mcpStore.setMcpAccessEnabled).toHaveBeenCalledWith(true);
-			});
-			expect(exposeAllOffer.offer).not.toHaveBeenCalled();
-			// Enabling MCP no longer auto-opens the connect dialog.
-			expect(mcpStore.openConnectPopover).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('Instance capacity notice', () => {
 		beforeEach(() => {
 			enableMcpSettings();
@@ -767,74 +622,6 @@ describe('SettingsMCPView', () => {
 			await nextTick();
 
 			expect(mcpStore.getInstanceClientStats).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('auto-expose toggle', () => {
-		beforeEach(() => {
-			enableMcpSettings();
-		});
-
-		it('renders for a user with mcp:manage when the experiment is on', async () => {
-			rbacStore.hasScope.mockReturnValue(true);
-			exposeAllOffer.isEnabled.mockReturnValue(true);
-
-			const { getByTestId } = createComponent({ pinia });
-			await waitAllPromises();
-
-			expect(getByTestId('mcp-auto-expose-toggle')).toBeTruthy();
-		});
-
-		it('is hidden without the experiment flag', async () => {
-			rbacStore.hasScope.mockReturnValue(true);
-			exposeAllOffer.isEnabled.mockReturnValue(false);
-
-			const { queryByTestId } = createComponent({ pinia });
-			await waitAllPromises();
-
-			expect(queryByTestId('mcp-auto-expose-toggle')).toBeNull();
-		});
-
-		it('is hidden for a user without mcp:manage', async () => {
-			rbacStore.hasScope.mockReturnValue(false);
-			exposeAllOffer.isEnabled.mockReturnValue(true);
-
-			const { queryByTestId } = createComponent({ pinia });
-			await waitAllPromises();
-
-			expect(queryByTestId('mcp-auto-expose-toggle')).toBeNull();
-		});
-
-		it('persists the new state and tracks the resulting value', async () => {
-			rbacStore.hasScope.mockReturnValue(true);
-			exposeAllOffer.isEnabled.mockReturnValue(true);
-			mcpStore.setAutoExposeNewWorkflows.mockResolvedValue(true);
-
-			const { getByTestId } = createComponent({ pinia });
-			await waitAllPromises();
-
-			await userEvent.click(getByTestId('mcp-auto-expose-toggle'));
-
-			expect(mcpStore.setAutoExposeNewWorkflows).toHaveBeenCalledWith(true);
-			expect(trackAutoExposeToggledSpy).toHaveBeenCalledWith({ enabled: true, source: 'settings' });
-		});
-
-		it('shows a toast error and does not track when persisting fails', async () => {
-			rbacStore.hasScope.mockReturnValue(true);
-			exposeAllOffer.isEnabled.mockReturnValue(true);
-			mcpStore.setAutoExposeNewWorkflows.mockRejectedValueOnce(new Error('nope'));
-
-			const { getByTestId } = createComponent({ pinia });
-			await waitAllPromises();
-
-			await userEvent.click(getByTestId('mcp-auto-expose-toggle'));
-			await waitAllPromises();
-
-			expect(trackAutoExposeToggledSpy).not.toHaveBeenCalled();
-			expect(useToast().showError).toHaveBeenCalledWith(
-				expect.anything(),
-				'Could not update setting',
-			);
 		});
 	});
 

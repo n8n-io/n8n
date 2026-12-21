@@ -35,7 +35,6 @@ import type { PublicApiClient } from '@/public-api/public-api-client';
 import type { PublicApiResult } from '@/public-api/types';
 
 import { SourceControlPreferencesService } from '../modules/source-control.ee/source-control-preferences.service.ee';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../modules/mcp/mcp.constants';
 import { summarizeFootprint } from './cluster-footprint';
 
 /** A full queue of 500 events takes under 2 s on a healthy server. */
@@ -678,7 +677,7 @@ export class Telemetry implements TelemetryTracker {
 		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
 		const updatedProperties = {
-			...(eventName === USER_CALLED_MCP_TOOL_EVENT
+			...(eventName === TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL.name
 				? redactTelemetryProperties(properties)
 				: properties),
 			instance_id: instanceId,

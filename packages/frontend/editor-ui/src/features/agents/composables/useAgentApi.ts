@@ -150,7 +150,6 @@ export type ListAgentsOptions = {
 	filter?: {
 		query?: string;
 		ids?: string[];
-		availableInMCP?: boolean;
 		includeArchived?: boolean;
 		parentFolderId?: string | null;
 		includeDescendants?: boolean;

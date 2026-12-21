@@ -32,6 +32,8 @@ import { OAuthTokenService } from '../oauth-token.service';
  * but the network: the token endpoint, the pipeline and the two surfaces are the real ones.
  */
 const testServer = setupTestServer({
+	// Use one listening socket so Supertest does not select a new port for each request.
+	reuseServer: true,
 	// Production order: the MCP middleware resolves the inbound-auth contracts when it is built.
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp'],
 	endpointGroups: ['mcp', 'jwks', 'publicApi'],
@@ -131,10 +133,11 @@ beforeAll(async () => {
 	refreshTokens = dataSource.getRepository(RefreshToken);
 	publicApi = Container.get(PublicApiProtectedResource);
 	mcp = Container.get(McpProtectedResource);
-	mcpScopes = await mcp.getAdvertisedScopes();
 
 	await Container.get(CacheService).init();
 	await Container.get(McpSettingsService).setEnabled(true);
+	// The settings refresh can change which operations are available.
+	mcpScopes = await mcp.getAdvertisedScopes();
 
 	// The module seeded `n8n-internal` at init; discovery normally runs as a system task. Run it
 	// once here, reading the local authorization server in process, never over HTTP.

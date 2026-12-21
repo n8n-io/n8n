@@ -4,7 +4,6 @@ import path from 'node:path';
 import { mergeConfig } from 'vite';
 import { configDefaults } from 'vitest/config';
 
-import { mcpToolConformance } from './vitest.mcp-tool-conformance';
 import { workspaceDistExternals } from './vitest.workspace-externals';
 
 /**
@@ -88,7 +87,6 @@ const alias = {
 		'../modules/apps/backend/src/apps.module.ts',
 	),
 	'@n8n/backend-module-apps': path.resolve(__dirname, '../modules/apps/backend/src/index.ts'),
-	'@n8n/mcp-apps/server': path.resolve(__dirname, '../@n8n/mcp-apps/src/server/index.ts'),
 	'@n8n/telemetry': path.resolve(__dirname, '../@n8n/telemetry/src'),
 	'@': path.resolve(__dirname, 'src'),
 };
@@ -105,7 +103,6 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 	plugins: [
 		workspaceDistExternals(),
 		tscDecoratorTransform({ filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName) }),
-		mcpToolConformance(),
 	],
 	resolve: { alias },
 	test: {

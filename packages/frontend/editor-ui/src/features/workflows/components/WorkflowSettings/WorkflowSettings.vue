@@ -77,7 +77,6 @@ import { getResourcePermissions } from '@n8n/permissions';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
-import { useMcp } from '@n8n/frontend-module-mcp';
 import RedactionMembersModal from '@/features/workflows/components/WorkflowSettings/RedactionMembersModal.vue';
 import { useGlobalLinkActions } from '@/app/composables/useGlobalLinkActions';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
@@ -104,7 +103,6 @@ const i18n = useI18n();
 const externalHooks = useExternalHooks();
 const toast = useToast();
 const telemetry = useTelemetry();
-const { trackMcpAccessEnabledForWorkflow } = useMcp();
 const { registerCustomAction, unregisterCustomAction } = useGlobalLinkActions();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const { isEnabled: isCredentialResolverEnabled } = useDynamicCredentials();
@@ -260,7 +258,6 @@ const defaultValues = ref({
 	saveExecutionProgress: false,
 	saveManualExecutions: false,
 	workflowCallerPolicy: 'workflowsFromSameOwner',
-	availableInMCP: false,
 	redactCallerExecutions: true,
 });
 
@@ -350,9 +347,6 @@ function onTimeSavedModeChange(value: string | number | undefined) {
 	if (value === 'fixed' || value === 'dynamic') workflowSettings.value.timeSavedMode = value;
 }
 
-const isMCPEnabled = computed(
-	() => settingsStore.isModuleActive('mcp') && settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
-);
 const readOnlyEnv = computed(
 	() => sourceControlStore.preferences.branchReadOnly || collaborationStore.shouldBeReadOnly,
 );
@@ -657,14 +651,6 @@ watch(
 		}
 	},
 );
-
-const mcpToggleDisabled = computed(() => {
-	return readOnlyEnv.value || !workflowPermissions.value.update;
-});
-
-const mcpToggleTooltip = computed(() => {
-	return i18n.baseText('workflowSettings.availableInMCP.tooltip');
-});
 
 const savedTimeNodes = computed(() => {
 	if (!workflow?.value?.nodes) return [];
@@ -1188,10 +1174,6 @@ const saveSettings = async (): Promise<boolean> => {
 		error_workflow: data.settings.errorWorkflow ?? '',
 	});
 
-	if (isMCPEnabled.value && workflowSettings.value.availableInMCP) {
-		trackMcpAccessEnabledForWorkflow(workflowId.value);
-	}
-
 	if (workflowSettings.value.binaryMode !== originalBinaryMode.value) {
 		toast.showMessage({
 			title: i18n.baseText('workflowSettings.executionLogic.changed.title'),
@@ -1217,10 +1199,6 @@ const saveSettings = async (): Promise<boolean> => {
 
 const toggleTimeout = () => {
 	workflowSettings.value.executionTimeout = workflowSettings.value.executionTimeout === -1 ? 0 : -1;
-};
-
-const toggleAvailableInMCP = () => {
-	workflowSettings.value.availableInMCP = !workflowSettings.value.availableInMCP;
 };
 
 const toggleRedactCallerExecutions = () => {
@@ -1350,9 +1328,6 @@ onMounted(async () => {
 	}
 	if (workflowSettingsData.binaryMode === undefined) {
 		workflowSettingsData.binaryMode = BINARY_MODE_SEPARATE;
-	}
-	if (workflowSettingsData.availableInMCP === undefined) {
-		workflowSettingsData.availableInMCP = defaultValues.value.availableInMCP;
 	}
 	if (workflowSettingsData.redactCallerExecutions === undefined) {
 		workflowSettingsData.redactCallerExecutions = defaultValues.value.redactCallerExecutions;
@@ -1755,7 +1730,7 @@ onBeforeUnmount(() => {
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
 					<N8nSettingsSection
-						v-if="isSharingEnabled || isMCPEnabled"
+						v-if="isSharingEnabled"
 						:class="$style.section"
 						:title="i18n.baseText('workflowSettings.sections.access')"
 					>
@@ -1812,36 +1787,6 @@ onBeforeUnmount(() => {
 									</template>
 								</N8nSettingsRow>
 							</template>
-							<N8nSettingsRow
-								v-if="isMCPEnabled"
-								v-bind="rowProps"
-								data-test-id="workflow-settings-available-in-mcp"
-							>
-								<template #info>
-									<WorkflowSettingsRowTitle
-										:title="i18n.baseText('workflowSettings.availableInMCP')"
-										:tooltip="mcpToggleTooltip"
-										label-for="availableInMCP"
-									/>
-								</template>
-								<template #action>
-									<div :class="$style.control">
-										<N8nTooltip placement="top" :disabled="!mcpToggleDisabled">
-											<template #content>
-												{{ mcpToggleTooltip }}
-											</template>
-											<N8nSwitch
-												id="availableInMCP"
-												size="large"
-												:disabled="mcpToggleDisabled"
-												:model-value="workflowSettings.availableInMCP ?? false"
-												data-test-id="workflow-settings-available-in-mcp"
-												@update:model-value="toggleAvailableInMCP"
-											/>
-										</N8nTooltip>
-									</div>
-								</template>
-							</N8nSettingsRow>
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
 					<N8nSettingsSection

@@ -79,7 +79,6 @@ const CONTROLS: SettingsControl[] = [
 	{ name: 'timeout hours', testId: 'workflow-settings-timeout-hours' },
 	{ name: 'timeout minutes', testId: 'workflow-settings-timeout-minutes' },
 	{ name: 'timeout seconds', testId: 'workflow-settings-timeout-seconds' },
-	{ name: 'available in MCP', testId: 'workflow-settings-available-in-mcp' },
 	{ name: 'time saved mode', testId: 'workflow-settings-time-saved-mode' },
 	{ name: 'time saved minutes', testId: 'workflow-settings-time-saved-per-execution' },
 ];

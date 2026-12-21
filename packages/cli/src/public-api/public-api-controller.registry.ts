@@ -3,7 +3,7 @@ import { EventService, loginOf } from '@n8n/backend-services';
 import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
 import { N8N_CLIENT_HEADER, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import type { BooleanLicenseFeature } from '@n8n/constants';
-import type { AuthenticatedRequest } from '@n8n/db';
+import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import type {
 	AccessScope,
@@ -74,6 +74,18 @@ function presentedCredentialRejection(req: Request): AuthRequestRejectionReason 
 	const cookies: unknown = req.cookies;
 	if (isRecord(cookies) && cookies[AUTH_COOKIE_NAME] !== undefined) return 'session_invalid';
 	return undefined;
+}
+
+export async function hasPublicApiAccess(
+	user: User,
+	access: AccessScope,
+	params: Request['params'],
+) {
+	return await userHasScopes(user, [access.scope], access.globalOnly, params);
+}
+
+export function hasPublicApiUserQuota() {
+	return Container.get(LicenseState).getMaxUsers() === UNLIMITED_LICENSE_QUOTA;
 }
 
 @Service()
@@ -436,7 +448,7 @@ export class PublicApiControllerRegistry {
 
 	private createUserQuotaMiddleware(gate: GateTarget): RequestHandler {
 		return (req, res, next) => {
-			if (Container.get(LicenseState).getMaxUsers() !== UNLIMITED_LICENSE_QUOTA) {
+			if (!hasPublicApiUserQuota()) {
 				this.reportRejectedRequest(req, gate, 'quota', 403);
 				res.status(403).json({ message: USER_QUOTA_FORBIDDEN_MESSAGE });
 				return;
@@ -532,14 +544,7 @@ export class PublicApiControllerRegistry {
 			}
 
 			try {
-				if (
-					!(await userHasScopes(
-						authReq.user,
-						[accessScope.scope],
-						accessScope.globalOnly,
-						req.params,
-					))
-				) {
+				if (!(await hasPublicApiAccess(authReq.user, accessScope, req.params))) {
 					this.reportRejectedRequest(req, gate, 'scope', 403);
 					res.status(403).json({ message: 'Forbidden' });
 					return;

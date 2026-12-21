@@ -591,7 +591,6 @@ describe('WorkflowProductionChecklist', () => {
 					'evaluations',
 					'errorWorkflow',
 					'timeSaved',
-					'workflow-mcp-access',
 					'instance-mcp-access',
 					'gatewayCredits',
 				]);
@@ -1368,7 +1367,7 @@ describe('WorkflowProductionChecklist', () => {
 			]);
 		});
 
-		it('should reactively update workflow MCP access completion when workflow settings are saved', async () => {
+		it('ignores legacy workflow access settings when MCP is enabled', async () => {
 			const pinia = createTestingPinia();
 			settingsStore = useSettingsStore(pinia);
 
@@ -1386,13 +1385,9 @@ describe('WorkflowProductionChecklist', () => {
 			renderComponent({ pinia });
 			await flushPromises();
 
-			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
-				id: 'workflow-mcp-access',
-				title: 'mcp.productionChecklist.title',
-				description: 'mcp.productionChecklist.workflow.description',
-				moreInfoLink: MCP_DOCS_PAGE_URL,
-				completed: false,
-			});
+			expect(mockN8nSuggestedActionsProps.actions).not.toContainEqual(
+				expect.objectContaining({ id: 'workflow-mcp-access' }),
+			);
 
 			workflowDocumentStoreRef.value?.setSettings({
 				executionOrder: 'v1',
@@ -1400,13 +1395,9 @@ describe('WorkflowProductionChecklist', () => {
 			});
 			await nextTick();
 
-			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
-				id: 'workflow-mcp-access',
-				title: 'mcp.productionChecklist.title',
-				description: 'mcp.productionChecklist.workflow.description',
-				moreInfoLink: MCP_DOCS_PAGE_URL,
-				completed: true,
-			});
+			expect(mockN8nSuggestedActionsProps.actions).not.toContainEqual(
+				expect.objectContaining({ id: 'workflow-mcp-access' }),
+			);
 
 			workflowDocumentStoreRef.value?.setSettings({
 				executionOrder: 'v1',
@@ -1414,13 +1405,9 @@ describe('WorkflowProductionChecklist', () => {
 			});
 			await nextTick();
 
-			expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
-				id: 'workflow-mcp-access',
-				title: 'mcp.productionChecklist.title',
-				description: 'mcp.productionChecklist.workflow.description',
-				moreInfoLink: MCP_DOCS_PAGE_URL,
-				completed: false,
-			});
+			expect(mockN8nSuggestedActionsProps.actions).not.toContainEqual(
+				expect.objectContaining({ id: 'workflow-mcp-access' }),
+			);
 		});
 	});
 
@@ -1541,97 +1528,6 @@ describe('WorkflowProductionChecklist', () => {
 			});
 		});
 
-		it('should show workflow-level MCP action when workflow is eligible', async () => {
-			const pinia = createTestingPinia();
-			settingsStore = useSettingsStore(pinia);
-
-			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
-			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: {
-					mcpAccessEnabled: true,
-					mcpManagedByEnv: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			});
-
-			renderComponent({ pinia });
-
-			await vi.waitFor(() => {
-				expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
-					id: 'workflow-mcp-access',
-					title: 'mcp.productionChecklist.title',
-					description: 'mcp.productionChecklist.workflow.description',
-					moreInfoLink: MCP_DOCS_PAGE_URL,
-					completed: false,
-				});
-			});
-		});
-
-		it('should mark workflow-level MCP action as completed when enabled in workflow settings', async () => {
-			const pinia = createTestingPinia();
-			settingsStore = useSettingsStore(pinia);
-
-			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
-			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: {
-					mcpAccessEnabled: true,
-					mcpManagedByEnv: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			});
-
-			workflowDocumentStoreRef.value?.setSettings({
-				executionOrder: 'v1',
-				availableInMCP: true,
-			});
-
-			renderComponent({ pinia });
-
-			await vi.waitFor(() => {
-				expect(mockN8nSuggestedActionsProps.actions).toContainEqual({
-					id: 'workflow-mcp-access',
-					title: 'mcp.productionChecklist.title',
-					description: 'mcp.productionChecklist.workflow.description',
-					moreInfoLink: MCP_DOCS_PAGE_URL,
-					completed: true,
-				});
-			});
-		});
-
-		it('should not show workflow-level MCP action when ignored', async () => {
-			const pinia = createTestingPinia();
-			settingsStore = useSettingsStore(pinia);
-
-			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
-			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: {
-					mcpAccessEnabled: true,
-					mcpManagedByEnv: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			});
-
-			workflowsCache.getMergedWorkflowSettings = vi.fn().mockResolvedValue({
-				suggestedActions: {
-					'workflow-mcp-access': { ignored: true },
-				},
-			});
-
-			renderComponent({ pinia });
-
-			await vi.waitFor(() => {
-				const actions = mockN8nSuggestedActionsProps.actions;
-				expect(actions).toBeDefined();
-				expect(actions.find((a: { id: string }) => a.id === 'workflow-mcp-access')).toBeUndefined();
-			});
-		});
-
 		it('should navigate to MCP settings when instance-mcp-access action is clicked', async () => {
 			const pinia = createTestingPinia();
 			settingsStore = useSettingsStore(pinia);
@@ -1659,36 +1555,6 @@ describe('WorkflowProductionChecklist', () => {
 
 			await vi.waitFor(() => {
 				expect(router.push).toHaveBeenCalledWith({ name: MCP_SETTINGS_VIEW });
-			});
-		});
-
-		it('should open workflow settings modal when workflow-mcp-access action is clicked', async () => {
-			const pinia = createTestingPinia();
-			settingsStore = useSettingsStore(pinia);
-			uiStore = useUIStore(pinia);
-			const openModalSpy = vi.spyOn(uiStore, 'openModal');
-
-			vi.spyOn(settingsStore, 'isModuleActive').mockReturnValue(true);
-			vi.spyOn(settingsStore, 'moduleSettings', 'get').mockReturnValue({
-				mcp: {
-					mcpAccessEnabled: true,
-					mcpManagedByEnv: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			});
-
-			renderComponent({ pinia });
-
-			await vi.waitFor(() => {
-				expect(mockN8nSuggestedActionsProps.actions).toBeDefined();
-			});
-
-			mockN8nSuggestedActionsEmits['action-click']('workflow-mcp-access');
-
-			await vi.waitFor(() => {
-				expect(openModalSpy).toHaveBeenCalledWith(WORKFLOW_SETTINGS_MODAL_KEY);
 			});
 		});
 	});

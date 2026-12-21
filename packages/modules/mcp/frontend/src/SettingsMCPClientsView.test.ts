@@ -66,7 +66,7 @@ describe('SettingsMCPClientsView', () => {
 		settingsStore = mockedStore(useSettingsStore);
 		usersStore = mockedStore(useUsersStore);
 		rbacStore = mockedStore(useRBACStore);
-		rbacStore.hasScope.mockReturnValue(false);
+		rbacStore.hasScope.mockImplementation((scope) => scope === 'mcp:oauth');
 		route.query = {};
 		mcpStore.oauthClientsOwnership = 'mine';
 
@@ -122,6 +122,16 @@ describe('SettingsMCPClientsView', () => {
 		await nextTick();
 
 		expect(routerReplace).toHaveBeenCalledWith({ name: MCP_SETTINGS_VIEW });
+		expect(mcpStore.getAllOAuthClients).not.toHaveBeenCalled();
+	});
+
+	it('redirects users without OAuth access without showing cached clients', async () => {
+		rbacStore.hasScope.mockReturnValue(false);
+		const { queryByTestId } = createComponent({ pinia });
+		await nextTick();
+
+		expect(routerReplace).toHaveBeenCalledWith({ name: MCP_SETTINGS_VIEW });
+		expect(queryByTestId('mcp-oauth-clients-table')).not.toBeInTheDocument();
 		expect(mcpStore.getAllOAuthClients).not.toHaveBeenCalled();
 	});
 
@@ -245,7 +255,7 @@ describe('SettingsMCPClientsView', () => {
 		});
 
 		it("should stay on the user's own clients without mcp:manage", async () => {
-			rbacStore.hasScope.mockReturnValue(false);
+			rbacStore.hasScope.mockImplementation((scope) => scope === 'mcp:oauth');
 			route.query = { tab: 'all' };
 
 			createComponent({ pinia });

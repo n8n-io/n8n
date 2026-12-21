@@ -1,5 +1,5 @@
 {
-	"name": "MCP Available Basic Test",
+	"name": "MCP Schedule Test",
 	"active": false,
 	"nodes": [
 		{
@@ -52,8 +52,7 @@
 		}
 	},
 	"settings": {
-		"executionOrder": "v1",
-		"availableInMCP": true
+		"executionOrder": "v1"
 	},
 	"staticData": null,
 	"meta": null,

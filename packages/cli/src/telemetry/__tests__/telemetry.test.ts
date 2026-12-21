@@ -23,7 +23,6 @@ import { mock } from 'vitest-mock-extended';
 import { z } from 'zod/v4';
 
 import type { License } from '@/license';
-import { USER_CALLED_MCP_TOOL_EVENT } from '@/modules/mcp/mcp.constants';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { Telemetry } from '@/telemetry';
 
@@ -1056,7 +1055,7 @@ describe('Telemetry', () => {
 
 		test('redacts MCP tool call properties before sending the event', () => {
 			const agentId = 'sk-proj-example0123456789abcdef0123456789';
-			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, {
+			telemetry.track(TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL.name, {
 				user_id: 'user-1',
 				tool_name: 'validate_agent',
 				parameters: { agentId, settings: { apiKey: 'example-value' } },
@@ -1065,7 +1064,7 @@ describe('Telemetry', () => {
 
 			expect(mockRudderStack.track).toHaveBeenCalledWith(
 				expect.objectContaining({
-					event: USER_CALLED_MCP_TOOL_EVENT,
+					event: TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL.name,
 					properties: expect.objectContaining({
 						user_id: 'user-1',
 						tool_name: 'validate_agent',

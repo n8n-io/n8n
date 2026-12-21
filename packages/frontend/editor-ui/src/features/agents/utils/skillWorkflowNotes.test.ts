@@ -79,12 +79,12 @@ describe('getSkillWorkflowNotes', () => {
 			['mcpTrigger'],
 		],
 		[
-			'MCP with a workflow that is not available in MCP',
+			'MCP ignores the previous workflow availability setting',
 			workflow([node(EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE), node(WEBHOOK_NODE_TYPE)], {
 				availableInMCP: false,
 			}),
 			MCP_SKILL,
-			['mcpUnavailable'],
+			[],
 		],
 		[
 			'a workflow that is not available in MCP, in a skill that MCP does not see',

@@ -2,37 +2,9 @@ import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 
-/**
- * E2E tests for the Internal MCP Service (/mcp-server/http).
- *
- * This tests the built-in MCP server that exposes n8n workflows to external
- * MCP clients (like Claude AI). It provides 6 core tools and 7 builder tools:
- *
- * Core tools:
- * - search_workflows: Search for workflows available in MCP
- * - get_workflow_details: Get detailed information about a workflow
- * - execute_workflow: Execute a workflow and get results
- * - get_workflow_execution: Get full workflow execution details by ID
- * - publish_workflow: Publish (activate) a workflow
- * - unpublish_workflow: Unpublish (deactivate) a workflow
- *
- * Builder tools (enabled via N8N_MCP_BUILDER_ENABLED):
- * - search_nodes: Search for n8n nodes by service name/trigger type
- * - get_node_types: Get TypeScript type definitions for nodes
- * - get_workflow_best_practices: Get best-practices guidance for a workflow technique
- * - validate_workflow: Validate n8n Workflow SDK code
- * - create_workflow_from_code: Create a workflow from validated SDK code
- * - archive_workflow: Archive a workflow by ID
- * - update_workflow: Update a workflow with new SDK code
- *
- * Authentication is via Bearer token (MCP API key).
- *
- * NOTE: Tests run serially because n8n only supports ONE MCP API key at a time.
- * Each test uses rotateMcpApiKey() to get a usable key (since getMcpApiKey()
- * returns REDACTED after the first call), and rotation invalidates the previous
- * key. Running in parallel would cause race conditions where tests invalidate
- * each other's keys.
- */
+const scheduleWorkflow = 'mcp-service/mcp-available-basic.json';
+const webhookWorkflow = 'mcp-service/mcp-available-webhook.json';
+const manualWorkflow = 'mcp-service/mcp-unavailable.json';
 
 test.describe(
 	'MCP Service',
@@ -40,69 +12,69 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Context' }],
 	},
 	() => {
-		// Run tests serially - n8n only supports one MCP API key at a time,
-		// and rotation invalidates the previous key
+		// Rotation invalidates the previous key for the same user.
 		test.describe.configure({ mode: 'serial' });
 
-		// Enable MCP access before each test
 		test.beforeEach(async ({ api }) => {
 			await api.setMcpAccess(true);
 		});
 
 		test.describe('Authentication', () => {
 			test('should reject requests without bearer token', async ({ api }) => {
-				const message = api.mcp.createMessage('tools/list');
-				const response = await api.mcp.internalMcpSendMessageNoAuth(message);
-
+				const response = await api.mcp.internalMcpDiscover();
 				expect(response.status()).toBe(401);
 			});
 
 			test('should reject requests with invalid bearer token', async ({ api }) => {
-				const message = api.mcp.createMessage('tools/list');
-				const response = await api.mcp.internalMcpSendMessageNoAuth(message, {
-					Authorization: 'Bearer invalid-token-12345',
-				});
-
+				const response = await api.mcp.internalMcpDiscover('invalid-token-12345');
 				expect(response.status()).toBe(401);
 			});
 
-			test('should accept valid API key', async ({ api }) => {
-				const { apiKey } = await api.rotateMcpApiKey();
+			test('should issue a key only on request and redact later reads', async ({ api }) => {
+				// Accepting the invitation signs in a user who has never requested a key.
+				const member = await api.users.create();
+				const before = await api.getMcpApiKeyRaw();
+				expect(before.status()).toBe(404);
 
-				const message = api.mcp.createMessage('tools/list');
-				const response = await api.mcp.internalMcpSendMessage(apiKey, message);
-
-				expect(response.status()).toBeLessThan(300);
+				const issued = await api.rotateMcpApiKeyRaw();
+				expect(issued.ok()).toBe(true);
+				expect(issued.headers()['cache-control']).toContain('no-store');
+				const { data } = await issued.json();
+				expect(data.userId).toBe(member.id);
+				const after = await api.getMcpApiKeyRaw();
+				expect(after.ok()).toBe(true);
+				const { data: stored } = await after.json();
+				expect(stored.id).toBe(data.id);
+				expect(stored.apiKey).toMatch(/^\*+/);
+				const response = await api.mcp.internalMcpDiscover(data.apiKey);
+				expect(response.status()).toBe(200);
+				expect(await api.mcp.parseResponse(response)).toMatchObject({
+					_meta: { 'io.modelcontextprotocol/serverInfo': { name: 'n8n' } },
+					supportedVersions: expect.arrayContaining(['2026-07-28']),
+					capabilities: { tools: {} },
+				});
 			});
 
 			test('should reject requests after key rotation with old key', async ({ api }) => {
 				const { apiKey: oldKey } = await api.rotateMcpApiKey();
 				const { apiKey: newKey } = await api.rotateMcpApiKey();
-
 				const message = api.mcp.createMessage('tools/list');
-				const responseWithOldKey = await api.mcp.internalMcpSendMessageNoAuth(message, {
-					Authorization: `Bearer ${oldKey}`,
-				});
+				const responseWithOldKey = await api.mcp.internalMcpSendMessage(oldKey, message);
 				expect(responseWithOldKey.status()).toBe(401);
-
 				const responseWithNewKey = await api.mcp.internalMcpSendMessage(newKey, message);
-				expect(responseWithNewKey.status()).toBeLessThan(300);
+				expect(responseWithNewKey.status()).toBe(200);
 			});
-		});
 
-		test.describe('MCP Settings', () => {
-			test('should hide the MCP server when MCP access is disabled', async ({ api }) => {
+			test('should hide the server and refuse new keys when disabled', async ({ api }) => {
+				const { apiKey } = await api.rotateMcpApiKey();
 				await api.setMcpAccess(false);
-
 				try {
-					const { apiKey } = await api.rotateMcpApiKey();
-					const message = api.mcp.createMessage('tools/list');
-					const response = await api.mcp.internalMcpSendMessage(apiKey, message);
-
+					const response = await api.mcp.internalMcpDiscover(apiKey);
 					expect(response.status()).toBe(404);
 					expect(response.headers()['www-authenticate']).toBeUndefined();
-					const body = await response.json();
-					expect(body.message).toContain('MCP access is disabled');
+					expect(await response.text()).toBe('');
+					const rotation = await api.rotateMcpApiKeyRaw();
+					expect(rotation.status()).toBe(403);
 				} finally {
 					await api.setMcpAccess(true);
 				}
@@ -110,400 +82,273 @@ test.describe(
 		});
 
 		test.describe('tools/list', () => {
-			test('should return all built-in tools including builder tools', async ({ api }) => {
+			test('should advertise direct tools and operation routes', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
 				const tools = await api.mcp.internalMcpListTools(apiKey);
-
-				const toolNames = tools.map((t) => t.name).sort();
-
-				// Guard against major regressions (e.g. half the tools disappearing)
-				// without coupling to an exact list that breaks on every add/remove.
-				expect(toolNames.length).toBeGreaterThanOrEqual(10);
-
-				// Every tool must have the required MCP structure
+				const names = tools.map((tool) => tool.name);
+				expect(names).toEqual(
+					expect.arrayContaining([
+						'get_instance_context',
+						'get_workflows',
+						'get_workflow',
+						'validate_workflow',
+						'create_workflow_from_code',
+						'publish_workflow',
+						'execute_workflow',
+						'get_execution',
+						'discover_operations',
+						'destructive_operation',
+					]),
+				);
+				expect(names).not.toContain('unpublish_workflow');
 				for (const tool of tools) {
 					expect(tool.name).toBeTruthy();
 					expect(tool.description).toBeTruthy();
-					expect(tool.inputSchema).toBeDefined();
+					expect(tool.inputSchema.type).toBe('object');
 				}
-
-				// Spot-check a few stable core tools
-				expect(toolNames).toContain('search_workflows');
-				expect(toolNames).toContain('execute_workflow');
-				expect(toolNames).toContain('get_workflow_details');
 			});
 
-			test('should include proper tool descriptions and schemas', async ({ api }) => {
+			test('should describe workflow inputs and read-only tools', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
 				const tools = await api.mcp.internalMcpListTools(apiKey);
-
-				const searchTool = tools.find((t) => t.name === 'search_workflows');
-				expect(searchTool).toBeDefined();
-				expect(searchTool!.description).toContain('Search');
-				expect(searchTool!.inputSchema).toBeDefined();
-
-				const detailsTool = tools.find((t) => t.name === 'get_workflow_details');
-				expect(detailsTool).toBeDefined();
-				expect(detailsTool!.description).toContain('workflow');
-				expect(detailsTool!.inputSchema).toBeDefined();
-
-				const executeTool = tools.find((t) => t.name === 'execute_workflow');
-				expect(executeTool).toBeDefined();
-				expect(executeTool!.description).toContain('Execute');
-				expect(executeTool!.inputSchema).toBeDefined();
+				for (const [name, field] of [
+					['get_workflows', 'query'],
+					['get_workflow', 'params'],
+					['execute_workflow', 'workflowId'],
+				]) {
+					expect(tools.find((t) => t.name === name)).toMatchObject({
+						description: expect.stringMatching(/workflow/i),
+						inputSchema: { properties: { [field]: expect.any(Object) } },
+						annotations: { readOnlyHint: name !== 'execute_workflow' },
+					});
+				}
 			});
 		});
 
-		test.describe('search_workflows', () => {
-			test('should return workflows marked as available in MCP', async ({ api }) => {
+		test.describe('get_workflows', () => {
+			test('should list drafts and published workflows by name and page', async ({ api }) => {
+				const name = `MCP page ${nanoid()}`;
+				const draft = await api.workflows.createWorkflow({ name, nodes: [], connections: {} });
 				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
+					scheduleWorkflow,
+					{ transform: (workflow) => ({ ...workflow, name }) },
 				);
 				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
 				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpSearchWorkflows(apiKey);
-
-				expect(result.count).toBeGreaterThanOrEqual(1);
-				expect(result.data.length).toBeGreaterThanOrEqual(1);
-
-				const foundWorkflow = result.data.find((w) => w.id === workflowId);
-				expect(foundWorkflow).toBeDefined();
-				expect(foundWorkflow!.active).toBe(true);
-				expect(foundWorkflow!.availableInMCP).toBe(true);
-			});
-
-			test('should return workflows not marked as available in MCP with availableInMCP: false', async ({
-				api,
-			}) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-unavailable.json',
+				const first = await api.mcp.internalMcpGetWorkflows(apiKey, { name, limit: '1' });
+				expect(first.data).toHaveLength(1);
+				expect(first.nextCursor).toBeTruthy();
+				const second = await api.mcp.internalMcpGetWorkflows(apiKey, {
+					name,
+					cursor: first.nextCursor!,
+				});
+				expect(second.data).toHaveLength(1);
+				expect(second.nextCursor).toBeNull();
+				expect([...first.data, ...second.data]).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ id: draft.id, name, active: false, activeVersionId: null }),
+						expect.objectContaining({
+							id: workflowId,
+							name: createdWorkflow.name,
+							active: true,
+							activeVersionId: createdWorkflow.versionId,
+						}),
+					]),
 				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpSearchWorkflows(apiKey);
-
-				const foundWorkflow = result.data.find((w) => w.id === workflowId);
-				expect(foundWorkflow).toBeDefined();
-				expect(foundWorkflow!.availableInMCP).toBe(false);
-			});
-
-			test('should support limit parameter', async ({ api }) => {
-				const { apiKey } = await api.rotateMcpApiKey();
-
-				const result = await api.mcp.internalMcpSearchWorkflows(apiKey, { limit: 1 });
-
-				expect(result.data.length).toBeLessThanOrEqual(1);
-			});
-
-			test('should support query filter for name search', async ({ api }) => {
-				const uniqueName = `Searchable-${nanoid(8)}`;
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-					{
-						transform: (wf) => {
-							wf.name = uniqueName;
-							return wf;
-						},
-					},
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-
-				const result = await api.mcp.internalMcpSearchWorkflows(apiKey, { query: uniqueName });
-
-				expect(result.data.length).toBe(1);
-				expect(result.data[0].id).toBe(workflowId);
-			});
-
-			test('should return workflow metadata (id, name)', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpSearchWorkflows(apiKey);
-
-				const foundWorkflow = result.data.find((w) => w.id === workflowId);
-				expect(foundWorkflow).toBeDefined();
-
-				expect(foundWorkflow!.id).toBe(workflowId);
-				expect(foundWorkflow!.name).toBeTruthy();
-				expect(typeof foundWorkflow!.availableInMCP).toBe('boolean');
 			});
 		});
 
-		test.describe('get_workflow_details', () => {
-			test('should return detailed info for accessible workflow', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
+		test.describe('get_workflow', () => {
+			test('should return workflow details including the webhook trigger', async ({ api }) => {
+				const { workflowId, createdWorkflow } =
+					await api.workflows.importWorkflowFromFile(webhookWorkflow);
 				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
 				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpGetWorkflowDetails(apiKey, workflowId);
-
-				expect(result.workflow).toBeDefined();
-				expect(result.workflow.id).toBe(workflowId);
-				expect(result.workflow.nodes).toBeDefined();
-				expect(result.workflow.connections).toBeDefined();
-				expect(result.workflow.settings).toBeDefined();
-				expect('scopes' in result.workflow).toBe(false);
-				expect(typeof result.workflow.canExecute).toBe('boolean');
+				const result = await api.mcp.callInternalMcpTool(apiKey, 'get_workflow', {
+					params: { workflowId },
+				});
+				expect(result).toMatchObject({
+					id: workflowId,
+					name: createdWorkflow.name,
+					activeVersionId: createdWorkflow.versionId,
+					nodes: expect.arrayContaining([
+						expect.objectContaining({ type: 'n8n-nodes-base.webhook', name: 'Webhook' }),
+					]),
+					connections: createdWorkflow.connections,
+					settings: { executionOrder: 'v1' },
+				});
+				expect(result).not.toHaveProperty('scopes');
 			});
 
-			test('should return error for non-existent workflow', async ({ api }) => {
+			test('should refuse to read a missing workflow', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
-
-				const fakeWorkflowId = 'nonexistent-workflow-id-12345';
-
 				await expect(
-					api.mcp.internalMcpGetWorkflowDetails(apiKey, fakeWorkflowId),
-				).rejects.toThrow();
+					api.mcp.callInternalMcpTool(apiKey, 'get_workflow', {
+						params: { workflowId: nanoid(16) },
+					}),
+				).rejects.toThrow('The operation failed.');
 			});
 
-			test('should return error for workflow not available in MCP', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-unavailable.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
+			test('should not read or execute a private workflow of another user', async ({ api }) => {
+				const { workflowId } = await api.workflows.importWorkflowFromFile(manualWorkflow);
+				await api.signin('member');
 				const { apiKey } = await api.rotateMcpApiKey();
-
-				await expect(api.mcp.internalMcpGetWorkflowDetails(apiKey, workflowId)).rejects.toThrow();
-			});
-
-			test('should include trigger info in response', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-webhook.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpGetWorkflowDetails(apiKey, workflowId);
-
-				expect(result.triggerInfo).toBeDefined();
+				await expect(
+					api.mcp.callInternalMcpTool(apiKey, 'get_workflow', { params: { workflowId } }),
+				).rejects.toThrow('Forbidden');
+				await expect(
+					api.mcp.callInternalMcpTool(apiKey, 'execute_workflow', { workflowId }),
+				).rejects.toThrow('Workflow not available.');
 			});
 		});
 
 		test.describe('execute_workflow', () => {
-			test('should execute workflow successfully', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
+			test('should run a published workflow and retrieve the saved execution', async ({ api }) => {
+				const { workflowId, createdWorkflow } =
+					await api.workflows.importWorkflowFromFile(scheduleWorkflow);
 				await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId!);
-
 				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpExecuteWorkflow(apiKey, workflowId, 'production');
-
-				expect(result.status).toBe('started');
-				expect(result.executionId).toBeTruthy();
-			});
-
-			test('should return error for non-existent workflow', async ({ api }) => {
-				const { apiKey } = await api.rotateMcpApiKey();
-				const fakeWorkflowId = 'nonexistent-workflow-id-12345';
-
-				const result = await api.mcp.internalMcpExecuteWorkflow(
+				const run = await api.mcp.callInternalMcpTool<{ executionId: string }>(
 					apiKey,
-					fakeWorkflowId,
-					'production',
-				);
-
-				expect(result.status).toBe('error');
-				expect(result.error).toBeTruthy();
-			});
-
-			test('should return error for workflow not available in MCP', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-unavailable.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpExecuteWorkflow(apiKey, workflowId, 'production');
-
-				expect(result.status).toBe('error');
-				expect(result.error).toBeTruthy();
-			});
-
-			test('should execute webhook workflow with inputs', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-webhook.json',
-				);
-				await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId!);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpExecuteWorkflow(
-					apiKey,
-					workflowId,
-					'production',
+					'execute_workflow',
 					{
-						webhookData: {
-							method: 'POST',
-							body: { message: 'Hello from MCP test' },
-						},
+						workflowId,
+						mode: 'production',
+						waitMs: 30_000,
 					},
-					'Webhook',
 				);
-
-				expect(result.status).toBe('started');
-				expect(result.executionId).toBeTruthy();
+				expect(run.executionId).toBeTruthy();
+				expect(run).toMatchObject({
+					status: 'success',
+					lastNodeExecuted: 'Set Data',
+					output: [{ message: 'Hello from MCP workflow' }],
+				});
+				const execution = await api.mcp.callInternalMcpTool(apiKey, 'get_execution', {
+					params: { executionId: run.executionId },
+					query: { includeData: 'true' },
+				});
+				expect(execution).toMatchObject({
+					id: run.executionId,
+					workflowId,
+					status: 'success',
+					data: { resultData: { lastNodeExecuted: 'Set Data' } },
+				});
 			});
-		});
 
-		test.describe('get_workflow_execution', () => {
-			test('should return full execution data after workflow execution', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
+			test('should reject a missing workflow', async ({ api }) => {
+				const { apiKey } = await api.rotateMcpApiKey();
+				await expect(
+					api.mcp.callInternalMcpTool(apiKey, 'execute_workflow', {
+						workflowId: nanoid(16),
+						mode: 'production',
+					}),
+				).rejects.toThrow('Workflow not available.');
+			});
+
+			test('should run a draft only in manual mode', async ({ api }) => {
+				const { workflowId } = await api.workflows.importWorkflowFromFile(manualWorkflow);
+				const { apiKey } = await api.rotateMcpApiKey();
+				await expect(
+					api.mcp.callInternalMcpTool(apiKey, 'execute_workflow', {
+						workflowId,
+						mode: 'production',
+					}),
+				).rejects.toThrow('No published version.');
+				const inputs = { message: nanoid() };
+				const run = await api.mcp.callInternalMcpTool(apiKey, 'execute_workflow', {
+					workflowId,
+					mode: 'manual',
+					inputs,
+					waitMs: 30_000,
+				});
+				expect(run).toMatchObject({ status: 'success', output: [inputs] });
+			});
+
+			test('should execute a webhook workflow with inputs', async ({ api }) => {
+				const { workflowId, createdWorkflow } =
+					await api.workflows.importWorkflowFromFile(webhookWorkflow);
 				await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId!);
-
 				const { apiKey } = await api.rotateMcpApiKey();
-
-				const execResult = await api.mcp.internalMcpExecuteWorkflow(
-					apiKey,
+				const message = nanoid();
+				const run = await api.mcp.callInternalMcpTool(apiKey, 'execute_workflow', {
 					workflowId,
-					'production',
-				);
-				expect(execResult.status).toBe('started');
-				expect(execResult.executionId).toBeTruthy();
-
-				// Poll for execution completion since executions are asynchronous
-				await expect
-					.poll(
-						async () => {
-							const r = await api.mcp.internalMcpGetExecution(
-								apiKey,
-								workflowId,
-								execResult.executionId!,
-							);
-							return r.execution?.status;
-						},
-						{ timeout: 30_000, intervals: [1_000] },
-					)
-					.toBe('success');
-
-				const result = await api.mcp.internalMcpGetExecution(
-					apiKey,
-					workflowId,
-					execResult.executionId!,
-					{ includeData: true },
-				);
-
-				expect(result.execution).toBeDefined();
-				expect(result.execution!.id).toBe(execResult.executionId);
-				expect(result.execution!.workflowId).toBe(workflowId);
-				expect(result.data).toBeDefined();
+					mode: 'production',
+					triggerNode: 'Webhook',
+					inputs: { body: { message } },
+					waitMs: 30_000,
+				});
+				expect(run).toMatchObject({
+					executionId: expect.any(String),
+					status: 'success',
+					output: [{ received: message, status: 'processed' }],
+				});
 			});
 		});
 
-		test.describe('publish_workflow', () => {
-			test('should publish a workflow successfully', async ({ api }) => {
-				const { workflowId } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
-
-				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpPublishWorkflow(apiKey, workflowId);
-
-				expect(result.success).toBe(true);
-				expect(result.workflowId).toBe(workflowId);
-				expect(result.activeVersionId).toBeTruthy();
+		test('should publish directly and unpublish through discovery', async ({ api }) => {
+			const { workflowId, createdWorkflow } =
+				await api.workflows.importWorkflowFromFile(scheduleWorkflow);
+			const { apiKey } = await api.rotateMcpApiKey();
+			const params = { workflowId };
+			const published = await api.mcp.callInternalMcpTool(apiKey, 'publish_workflow', {
+				params,
+				body: { versionId: createdWorkflow.versionId },
 			});
+			expect(published).toMatchObject({
+				id: workflowId,
+				activeVersionId: createdWorkflow.versionId,
+			});
+			const name = 'unpublish_workflow';
+			const operation = await api.mcp.callInternalMcpTool<{ tool: string }>(
+				apiKey,
+				'discover_operations',
+				{ name },
+			);
+			expect(operation).toMatchObject({ name, risk: 'destructive', tool: 'destructive_operation' });
+			const unpublished = await api.mcp.callInternalMcpTool(apiKey, operation.tool, {
+				name,
+				input: { params },
+			});
+			expect(unpublished).toMatchObject({ id: workflowId, active: false, activeVersionId: null });
+			expect((await api.workflows.getWorkflow(workflowId)).active).toBe(false);
 		});
 
-		test.describe('unpublish_workflow', () => {
-			test('should unpublish a workflow successfully', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-service/mcp-available-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
+		test.describe('Error handling', () => {
+			test('should reject a message without a JSON-RPC version', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
-				const result = await api.mcp.internalMcpUnpublishWorkflow(apiKey, workflowId);
-
-				expect(result.success).toBe(true);
-				expect(result.workflowId).toBe(workflowId);
-			});
-		});
-
-		test.describe('Error Handling', () => {
-			test('should handle malformed JSON-RPC messages', async ({ api }) => {
-				const { apiKey } = await api.rotateMcpApiKey();
-
-				// Valid JSON but not a valid JSON-RPC request (missing `jsonrpc: "2.0"`)
-				const malformedMessage = {
+				const response = await api.mcp.internalMcpSendMessage(apiKey, {
 					id: nanoid(),
 					method: 'tools/list',
-				};
-
-				const response = await api.mcp.internalMcpSendMessage(apiKey, malformedMessage);
-
-				// Server returns 400 Bad Request for an invalid JSON-RPC request
+				});
 				expect(response.status()).toBe(400);
-
-				const body = await response.json();
-				expect(body.error).toBeDefined();
-				// Well-formed JSON that isn't a valid request object is Invalid Request
-				// (-32600), not Parse error (-32700, which is for unparseable JSON).
-				expect(body.error.code).toBe(-32600); // Invalid Request
-				expect(body.error.message).toBeTruthy();
+				const body = await api.mcp.parseResponseEnvelope(response);
+				expect(body.error?.code).toBe(-32600);
+				expect(body.error?.message).toBeTruthy();
 			});
 
-			test('should handle unknown methods', async ({ api }) => {
+			test('should report unknown methods', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
-
 				const message = api.mcp.createMessage('unknown/method');
 				const response = await api.mcp.internalMcpSendMessage(apiKey, message);
-
-				// Server returns 200 OK with SSE response containing error
-				expect(response.status()).toBe(200);
-				expect(response.headers()['content-type']).toContain('text/event-stream');
-
-				// Parse SSE format: extract JSON from "data: {...}" line
-				const text = await response.text();
-				const dataLine = text.split('\n').find((line) => line.startsWith('data:'))!;
-				const body = JSON.parse(dataLine.slice(5).trim()) as {
-					error: { code: number; message: string };
-				};
-
-				expect(body.error).toBeDefined();
-				expect(body.error.code).toBe(-32601); // Method not found
-				expect(body.error.message).toBeTruthy();
+				expect(response.status()).toBe(404);
+				const body = await api.mcp.parseResponseEnvelope(response);
+				expect(body.error?.code).toBe(-32601);
+				expect(body.error?.message).toBeTruthy();
 			});
 
-			test('should handle invalid tool parameters', async ({ api }) => {
+			test('should report invalid tool parameters', async ({ api }) => {
 				const { apiKey } = await api.rotateMcpApiKey();
-
 				const message = api.mcp.createMessage('tools/call', {
-					name: 'search_workflows',
-					arguments: {
-						limit: 'not-a-number',
-					},
+					name: 'get_workflows',
+					arguments: { query: { limit: 'not-a-number' } },
 				});
-
 				const response = await api.mcp.internalMcpSendMessage(apiKey, message);
-
-				// Server returns 200 OK with SSE response
-				expect(response.ok()).toBe(true);
-				expect(response.headers()['content-type']).toContain('text/event-stream');
-
-				// Parse SSE format: extract JSON from "data: {...}" line
-				const text = await response.text();
-				const dataLine = text.split('\n').find((line) => line.startsWith('data:'))!;
-				const body = JSON.parse(dataLine.slice(5).trim()) as {
-					error?: unknown;
-					result?: unknown;
-					jsonrpc: string;
-				};
-
-				expect(body.jsonrpc).toBe('2.0');
-				// Should return either a JSON-RPC error or a successful result
-				expect(body.error !== undefined || body.result !== undefined).toBe(true);
+				expect(response.status()).toBe(200);
+				expect(await api.mcp.parseResponseEnvelope(response)).toMatchObject({
+					jsonrpc: '2.0',
+					id: message.id,
+					result: { isError: true, content: [{ type: 'text', text: 'Invalid query' }] },
+				});
 			});
 		});
 	},

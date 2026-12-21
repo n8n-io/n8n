@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 
-import { MCP_INSTANCE_SCOPES } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
 
-import { getAccessSummary, getClientBrand, isFullAccessGrant } from './clients.utils';
+import { getAccessSummary, getClientBrand, isFullAccessGrant, scopeLabel } from './clients.utils';
+import { MCP_SCOPE_GROUPS } from './mcp.constants';
 
 describe('getClientBrand', () => {
 	it.each([
@@ -36,10 +36,11 @@ describe('getClientBrand', () => {
 });
 
 describe('isFullAccessGrant', () => {
-	const nonAgentScopes = MCP_INSTANCE_SCOPES.filter((scope) => !scope.startsWith('agent:'));
+	const offeredScopes = ['instance:workflow:list', 'instance:execution:read'];
 
-	it('treats a grant covering every scope as full access', () => {
-		expect(isFullAccessGrant([...MCP_INSTANCE_SCOPES])).toBe(true);
+	it('does not infer full access when the server omits the offered scopes', () => {
+		expect(isFullAccessGrant(offeredScopes)).toBe(false);
+		expect(isFullAccessGrant(offeredScopes, [])).toBe(false);
 	});
 
 	it('treats an empty or partial grant as not full access', () => {
@@ -48,11 +49,30 @@ describe('isFullAccessGrant', () => {
 	});
 
 	it('counts a grant as full access when it covers every scope the instance offers', () => {
-		expect(isFullAccessGrant(nonAgentScopes, nonAgentScopes)).toBe(true);
+		expect(isFullAccessGrant(offeredScopes, offeredScopes)).toBe(true);
 	});
 
 	it('still reports missing scopes that the instance does offer', () => {
-		expect(isFullAccessGrant(['workflow:read'], nonAgentScopes)).toBe(false);
+		expect(isFullAccessGrant(['instance:workflow:list'], offeredScopes)).toBe(false);
+	});
+});
+
+describe('instance consent scopes', () => {
+	it.each([
+		['app', 'apps', 'create read update delete list'],
+		['knowledge', 'knowledge', 'create read update delete list'],
+		['mcpServer', 'mcpServers', 'create read update delete list publish'],
+		['workflow', 'workflows', 'share unshare'],
+		['credential', 'credentials', 'read share unshare connect'],
+		['modelUsage', 'administration', 'read'],
+		['workersView', 'administration', 'manage'],
+		['breakingChanges', 'migrationReport', 'list migrate'],
+	])('shows labels and a consent group for %s', (resource, group, actions) => {
+		expect(MCP_SCOPE_GROUPS.find(({ resources }) => resources.includes(resource))?.key).toBe(group);
+		for (const action of actions.split(' ')) {
+			const scope = `instance:${resource}:${action}`;
+			expect(scopeLabel(i18n, scope)).not.toBe(scope);
+		}
 	});
 });
 
@@ -62,7 +82,6 @@ describe('getAccessSummary', () => {
 	});
 
 	it('reports a grant covering every offered scope as full access', () => {
-		expect(getAccessSummary(i18n, { scopes: [...MCP_INSTANCE_SCOPES] })).toBe('Full access');
 		expect(
 			getAccessSummary(i18n, { scopes: ['workflow:read', 'execution:read'] }, [
 				'workflow:read',
@@ -84,6 +103,15 @@ describe('getAccessSummary', () => {
 				scopes: ['workflow:read', 'execution:read', 'workflow:write', 'workflow:execute'],
 			}),
 		).toBe('List workflows, Get execution details +2');
+	});
+
+	it('labels atomic instance scopes without combining separate permissions', () => {
+		expect(
+			getAccessSummary(i18n, { scopes: ['instance:workflow:update', 'instance:user:changeRole'] }),
+		).toBe('Update workflows, Change user roles');
+		expect(getAccessSummary(i18n, { scopes: ['instance:custom:thing'] })).toBe(
+			'instance:custom:thing',
+		);
 	});
 
 	it('renders unknown scopes verbatim', () => {

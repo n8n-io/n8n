@@ -29,6 +29,8 @@ import { pendingFlowFrom } from './oauth-flow-test-utils';
 // This suite starts backend modules and a database. The integration runner reuses
 // the migrated SQLite template in CI.
 const testServer = setupTestServer({
+	// Send all 101 requests in the rate limit test to the same listening socket.
+	reuseServer: true,
 	// Production order: the MCP middleware and metadata need the inbound-auth contracts.
 	modules: ['inbound-auth-core', 'oauth-server', 'mcp'],
 	endpointGroups: ['mcp'],
@@ -45,7 +47,6 @@ beforeAll(async () => {
 	owner = await createOwner();
 	mcpSettingsService = Container.get(McpSettingsService);
 	supportedScopes = await Container.get(ProtectedResourceRegistry).getAllAdvertisedScopes();
-	mcpScopes = Container.get(McpProtectedResource).scopes;
 });
 
 afterEach(async () => {
@@ -138,6 +139,7 @@ describe('GET /.well-known/oauth-authorization-server', () => {
 describe('GET /.well-known/oauth-protected-resource/mcp-server/http', () => {
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
+		mcpScopes = await Container.get(McpProtectedResource).getAdvertisedScopes();
 	});
 
 	afterEach(async () => {
@@ -200,6 +202,8 @@ describe('GET /.well-known/oauth-protected-resource/mcp-server/http', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.scopes_supported).toEqual(mcpScopes);
+		expect(response.body.scopes_supported).toContain('instance:workflow:list');
+		expect(response.body.scopes_supported).not.toContain('workflow:list');
 	});
 
 	test('should be accessible without authentication', async () => {
@@ -214,6 +218,7 @@ describe('GET /.well-known/oauth-protected-resource/mcp-server/http', () => {
 describe('GET /.well-known/oauth-protected-resource (bare path)', () => {
 	beforeEach(async () => {
 		await mcpSettingsService.setEnabled(true);
+		mcpScopes = await Container.get(McpProtectedResource).getAdvertisedScopes();
 	});
 
 	afterEach(async () => {
@@ -893,17 +898,8 @@ describe('Full authorization-code flow (PKCE)', () => {
 		expect(authorizeResponse.headers.location).toBe(`/oauth/consent?flow=${flowId}`);
 		expect(sessionCookie).toBeDefined();
 
-		// 3. Consent approval as an authenticated user.
-		//
-		// Approving a scope the user cannot grant is rejected, so this approves the
-		// grantable subset. `communityPackage:install` is advertised in discovery,
-		// which is unauthenticated and describes what the resource supports, but it
-		// is withheld at consent here because the community-packages module is
-		// inactive in the test instance. `aiPreference:*` is withheld too: the test
-		// instance has no PostHog, so no user is in the preferences experiment arm.
-		const grantedScopes = mcpScopes.filter(
-			(scope) => scope !== 'communityPackage:install' && !scope.startsWith('aiPreference:'),
-		);
+		// 3. Approve only the permission to read a workflow on this instance.
+		const grantedScopes = ['instance:workflow:read'];
 		const authAgent = testServer.authAgentFor(owner);
 		authAgent.jar.setCookie(sessionCookie ?? '');
 		const consentResponse = await authAgent
@@ -939,6 +935,12 @@ describe('Full authorization-code flow (PKCE)', () => {
 		});
 		expect(tokenResponse.statusCode).toBe(200);
 		expect(await expiryDistance(tokenResponse.body.access_token)).toBeLessThan(5_000);
+
+		// GET is not supported. The transport returns 405 only after authentication.
+		await testServer.restlessAgent
+			.get('/mcp-server/http')
+			.set('Authorization', `Bearer ${tokenResponse.body.access_token}`)
+			.expect(405);
 
 		// 5. Refresh-token rotation
 		const refreshResponse = await testServer.restlessAgent
@@ -1343,7 +1345,7 @@ describe('IP rate limit configuration', () => {
 
 	test('applies the configured limits to the shared OAuth endpoints', () => {
 		const config = Container.get(OAuthServerConfig);
-		const limitsBySuffix: Array<[suffix: string, limit: number]> = [
+		const limitsBySuffix: [suffix: string, limit: number][] = [
 			['/register', config.rateLimitRegister],
 			['/authorize', config.rateLimitAuthorize],
 			['/revoke', config.rateLimitRevoke],
@@ -1394,7 +1396,8 @@ describe('IP rate limit configuration', () => {
 			const response = await testServer.restlessAgent
 				.get('/mcp-oauth/authorize')
 				.query(authorizeParams);
-			expect(response.statusCode).toBe(400);
+			expect(response.statusCode, `Request ${attempt + 1}`).toBe(400);
+			expect(response.body.error).toBe('invalid_request');
 		}
 	});
 
