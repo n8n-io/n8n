@@ -1,14 +1,21 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { ExecutionRepository, WorkflowRepository, SharedWorkflowRepository } from '@n8n/db';
+import { WorkflowProjectService } from '@n8n/backend-services';
+import {
+	ExecutionRepository,
+	WorkflowRepository,
+	SharedWorkflowRepository,
+	TransactionRunner,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { registerApprovalRuntime } from '@/modules/agents/approval/register-approval-runtime';
 import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentHitlWorkflowRepository } from '@/modules/agents/repositories/agent-hitl-workflow.repository';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
-import { createAgent } from '../shared/db/agents';
+import { createAgent, createAgentIdentity } from '../shared/db/agents';
 
 describe('Private approval execution ownership', () => {
 	beforeAll(async () => {
@@ -46,6 +53,27 @@ describe('Private approval execution ownership', () => {
 		expect(await owners.ensureExecutionOwner(project.id, agent.id)).toBe(id);
 		expect(await Container.get(AgentRepository).findOneBy({ id: agent.id })).toMatchObject({
 			updatedAt: agent.updatedAt,
+		});
+	});
+
+	it('resolves an approval owner before the transaction commits the Agent', async () => {
+		registerApprovalRuntime();
+		const project = await createTeamProject();
+		const identityId = await createAgentIdentity();
+		const agents = Container.get(AgentRepository);
+		const projects = Container.get(WorkflowProjectService);
+
+		await Container.get(TransactionRunner).run({}, async (ctx) => {
+			const workflowId = await Container.get(WorkflowRepository).createPrivateExecutionOwner(ctx);
+			const agent = agents.create({
+				name: 'Approver',
+				projectId: project.id,
+				identityId,
+				approvalWorkflowId: workflowId,
+			});
+			await agents.insertNew(agent, ctx);
+
+			await expect(projects.findWorkflowProjectId(workflowId, ctx)).resolves.toBe(project.id);
 		});
 	});
 
