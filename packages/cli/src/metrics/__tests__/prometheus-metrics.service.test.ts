@@ -60,8 +60,8 @@ class MetricsModule {
 
 @Service()
 class McpMetricsModule {
-	prometheusMetrics() {
-		return new McpModule().prometheusMetrics();
+	async prometheusMetrics() {
+		return await new McpModule().prometheusMetrics();
 	}
 }
 

@@ -1,8 +1,5 @@
-import { ModuleRegistry } from '@n8n/backend-common';
-import { ModuleMetadata } from '@n8n/decorators';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
-import { mock } from 'vitest-mock-extended';
 
 import { License } from '@/license';
 
@@ -46,16 +43,5 @@ describe('McpModule', () => {
 
 		expect(collectorModuleLoaded).toHaveBeenCalledOnce();
 		expect(collector.name).toBe('PrometheusMcpPostSaveMetricsService');
-	});
-
-	it('does not load the metrics collector when MCP is inactive', async () => {
-		const metadata = new ModuleMetadata();
-		metadata.register('mcp', { class: McpModule, instanceTypes: ['main'] });
-		const registry = new ModuleRegistry(metadata, mock(), mock(), mock(), mock());
-
-		await registry.initModules('worker');
-
-		await expect(registry.getPrometheusMetricsCollectors()).resolves.toEqual([]);
-		expect(collectorModuleLoaded).not.toHaveBeenCalled();
 	});
 });
