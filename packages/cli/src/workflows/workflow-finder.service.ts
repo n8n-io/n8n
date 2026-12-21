@@ -35,6 +35,7 @@ export type FindWorkflowsForUserOptions = {
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
+		customFields?: Record<string, string>;
 	};
 	offset?: number;
 	limit?: number;
@@ -458,7 +459,7 @@ export class WorkflowFinderService {
 			includeActiveVersion = false,
 			includeParentFolder = false,
 		} = options;
-		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId, customFields } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -506,6 +507,7 @@ export class WorkflowFinderService {
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
 					...(parentFolderIds && { parentFolderIds }),
+					...(customFields && { customFields }),
 				},
 				select,
 				sortBy,

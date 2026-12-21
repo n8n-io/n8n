@@ -408,6 +408,20 @@ export const properties: INodeProperties[] = [
 		},
 		options: [
 			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "json",
+				default: "{}",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, `{ \"id\": \"...\" }`, or `{ \"label\": \"...\" }` for an option. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
+				routing: {
+					send: {
+						type: "body",
+						property: "customFields",
+						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+					}
+				}
+			},
+			{
 				displayName: "Description",
 				name: "description",
 				type: "string",
@@ -1080,6 +1094,7 @@ export const properties: INodeProperties[] = [
 								includeParentFolder: "={{ $request.qs?.[\"includeParentFolder\"] }}",
 								sortBy: "={{ $request.qs?.[\"sortBy\"] }}",
 								sortOrder: "={{ $request.qs?.[\"sortOrder\"] }}",
+								customFields: "={{ $request.qs?.[\"customFields\"] }}",
 								cursor: "={{ $response.body?.nextCursor }}"
 							}
 						}
@@ -1155,6 +1170,19 @@ export const properties: INodeProperties[] = [
 						type: "query",
 						property: "active",
 						value: "={{ String($value) }}"
+					}
+				}
+			},
+			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "string",
+				default: "",
+				description: "Filter by custom field values. A JSON object from custom field key to the value to match, for example `{\"department\":\"Finance\"}`. A value matches an option label (case-insensitive), an option ID or a user ID. All keys must match. Ignored when custom fields are disabled.",
+				routing: {
+					send: {
+						type: "query",
+						property: "customFields"
 					}
 				}
 			},
@@ -2054,6 +2082,20 @@ export const properties: INodeProperties[] = [
 			}
 		},
 		options: [
+			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "json",
+				default: "{}",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, `{ \"id\": \"...\" }`, or `{ \"label\": \"...\" }` for an option. A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.",
+				routing: {
+					send: {
+						type: "body",
+						property: "customFields",
+						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+					}
+				}
+			},
 			{
 				displayName: "Description",
 				name: "description",

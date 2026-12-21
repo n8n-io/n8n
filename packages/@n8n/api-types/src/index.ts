@@ -202,6 +202,7 @@ export {
 	roleMappingRuleIdParamSchema,
 	roleSlugParamSchema,
 	tagIdParamSchema,
+	customFieldIdParamSchema,
 	testRunIdParamSchema,
 	userIdParamSchema,
 	userIdentifierParamSchema,
