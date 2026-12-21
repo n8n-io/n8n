@@ -7,8 +7,9 @@ describe('getMcpClientCatalog', () => {
 	const clients = catalog.flatMap((group) => group.clients);
 
 	it('should group the clients by category in picker order', () => {
-		expect(catalog.map((group) => group.id)).toEqual(['cli', 'web', 'ide']);
+		expect(catalog.map((group) => group.id)).toEqual(['desktop', 'cli', 'web', 'ide']);
 		expect(catalog.map((group) => group.clients.map((client) => client.id))).toEqual([
+			['loop', 'nod'],
 			['claude-code', 'codex', 'gemini-cli'],
 			['claude-ai', 'chatgpt', 'mistral-vibe'],
 			['antigravity', 'cursor', 'devin', 'vscode'],

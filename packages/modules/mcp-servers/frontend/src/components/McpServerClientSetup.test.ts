@@ -50,6 +50,7 @@ function expectTracked(client: string, method: string) {
 
 beforeEach(() => {
 	track.mockReset();
+	copy.mockClear();
 });
 
 afterEach(() => {
@@ -83,13 +84,14 @@ describe('McpServerClientSetup', () => {
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
 	});
 
-	it('groups all clients by CLI, Web and IDE', async () => {
+	it('groups clients by Desktop, CLI, Web, and IDE', async () => {
 		render();
 
 		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
 
 		const menu = await screen.findByRole('menu');
 		for (const label of [
+			'Desktop',
 			'CLI',
 			'Web',
 			'IDE',
@@ -192,19 +194,21 @@ describe('McpServerClientSetup', () => {
 		);
 	});
 
-	it('gives ChatGPT its steps and the server URL, without a link', async () => {
-		const user = userEvent.setup();
+	it.each([
+		['Loop/Werk', 'loop', 'remote MCP server'],
+		['Nod', 'nod', 'Connect MCP'],
+		['ChatGPT', 'chatgpt', 'Add custom MCP server'],
+	])('shows the setup steps for %s and copies the server URL', async (name, client, step) => {
 		render();
-		await selectClient('ChatGPT');
+		await selectClient(name);
 
+		const steps = screen.getByTestId('mcp-client-setup-steps');
+		expect(steps).toHaveTextContent(step);
 		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
-		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom MCP server');
-		await user.click(
-			within(screen.getByTestId('mcp-client-setup-steps')).getByTestId(
-				'mcp-server-copy-field-button',
-			),
-		);
-		expectTracked('chatgpt', 'copy_url');
+		await userEvent.click(within(steps).getByRole('button', { name: 'Copy' }));
+
+		expect(copy).toHaveBeenCalledWith(SERVER_URL);
+		expectTracked(client, 'copy_url');
 	});
 
 	it('gives Mistral Vibe its custom connector steps, without the n8n template link', async () => {

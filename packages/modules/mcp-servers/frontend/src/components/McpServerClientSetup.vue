@@ -19,7 +19,7 @@ import {
 } from '@n8n/frontend-utils/mcpClients';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
-import { computed, ref, type Component } from 'vue';
+import { computed, h, ref, type Component } from 'vue';
 
 import McpServerCopyField from './McpServerCopyField.vue';
 import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
@@ -38,7 +38,10 @@ const CONNECT_MODAL_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL;
 type ClientClickMethod = InferTelemetryProps<typeof CONNECT_MODAL_CLICKED>['method'];
 
+const N8nBrandIcon = () => h(N8nIcon, { icon: 'n8n' });
 const ICONS: Record<McpClientId, Component> = {
+	loop: N8nBrandIcon,
+	nod: N8nBrandIcon,
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,
@@ -80,6 +83,7 @@ const activeClient = computed(() =>
 );
 
 const categoryLabels = computed<Record<McpSetupCategory, string>>(() => ({
+	desktop: i18n.baseText('mcpServers.share.category.desktop'),
 	cli: i18n.baseText('mcpServers.share.category.cli'),
 	web: i18n.baseText('mcpServers.share.category.web'),
 	ide: i18n.baseText('mcpServers.share.category.ide'),
@@ -133,6 +137,8 @@ const oneClickDescription = computed(() =>
 
 const serverUrlDescription = computed(() => {
 	const client = activeClient.value;
+	if (client?.id === 'loop') return i18n.baseText('mcpServers.share.loop.steps');
+	if (client?.id === 'nod') return i18n.baseText('mcpServers.share.nod.steps');
 	if (client?.id === 'claude-ai') return i18n.baseText('mcpServers.share.claude.steps');
 	if (client?.id === 'chatgpt') return i18n.baseText('mcpServers.share.chatgpt.steps');
 	if (client?.id === 'mistral-vibe') return i18n.baseText('mcpServers.share.mistral.steps');

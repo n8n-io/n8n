@@ -152,11 +152,14 @@ const configureDescription = computed(() =>
 			'settings.mcp.connectDialog.configure.description',
 	),
 );
-const serverUrlDescription = computed(() =>
-	i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
-		interpolate: { client: activeClient.value?.name ?? '' },
-	}),
-);
+const serverUrlDescription = computed(() => {
+	const client = activeClient.value;
+	if (client?.id === 'loop') return i18n.baseText('mcpServers.share.loop.steps');
+	if (client?.id === 'nod') return i18n.baseText('mcpServers.share.nod.steps');
+	return i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
+		interpolate: { client: client?.name ?? '' },
+	});
+});
 
 const preferencesEntryPoints = capabilityRegistry.tryUse(capabilities.mcpPreferencesEntryPoints);
 const showPreferencesPrompt = computed(() => !!preferencesEntryPoints?.entryPoint());
@@ -321,8 +324,10 @@ const onPreferencesLinkClick = () => {
 					@copy="trackCopy"
 				/>
 
-				<!-- Web: one-click connector (when supported) + the mandatory server URL to paste in. -->
-				<template v-else-if="activeClient?.category === 'web'">
+				<!-- Web and desktop clients use the server URL and an optional connector link. -->
+				<template
+					v-else-if="activeClient?.category === 'web' || activeClient?.category === 'desktop'"
+				>
 					<N8nItem
 						v-if="activeClient.addUrl"
 						data-divider="none"
@@ -351,6 +356,7 @@ const onPreferencesLinkClick = () => {
 						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.serverUrl')"
 						:description="serverUrlDescription"
+						:description-lines="3"
 					>
 						<template #actions>
 							<ConnectionParameter
