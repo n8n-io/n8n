@@ -471,7 +471,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	private async loadLeasedTriggerWiring() {
 		if (!this.globalConfig.workflows.useWorkflowPublicationService) return undefined;
-		if (!this.moduleRegistry.isActive('durable-leases')) return undefined;
+		if (!this.moduleRegistry.isActive('durable-leases')) {
+			if (this.globalConfig.workflows.leasedTriggerNodeTypes.length > 0) {
+				this.logger.warn(
+					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+				);
+			}
+			return undefined;
+		}
 		const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
 		return Container.get(LeasedTriggerWiring);
 	}

@@ -429,7 +429,7 @@ describe('Start - AuthRolesService initialization', () => {
 				...start['globalConfig'],
 				executions: { mode: 'queue' },
 				database: { type: 'postgresdb' },
-				workflows: { useWorkflowPublicationService: true },
+				workflows: { useWorkflowPublicationService: true, leasedTriggerNodeTypes: [] },
 			};
 			// @ts-expect-error - Accessing protected property for testing
 			start.flags = {};
@@ -473,6 +473,35 @@ describe('Start - AuthRolesService initialization', () => {
 			expect(leasedTriggerWiring.registerLeaseKind).not.toHaveBeenCalled();
 			expect(outboxConsumer.init).toHaveBeenCalledTimes(1);
 		});
+
+		it.each([
+			{
+				listed: 'a leased type',
+				leasedTriggerNodeTypes: [{ nodeType: 'custom.trigger', minVersion: 1 }],
+				warnings: 1,
+			},
+			{ listed: 'no leased type', leasedTriggerNodeTypes: [], warnings: 0 },
+		])(
+			'should log $warnings inactive module warning with $listed listed',
+			async ({ leasedTriggerNodeTypes, warnings }) => {
+				// @ts-expect-error - Accessing protected property for testing
+				start.globalConfig.workflows.leasedTriggerNodeTypes = leasedTriggerNodeTypes;
+				// @ts-expect-error - Accessing protected property for testing
+				start.moduleRegistry = {
+					initModules: vi.fn().mockResolvedValue(undefined),
+					isActive: vi.fn().mockReturnValue(false),
+				};
+				// @ts-expect-error - Accessing protected property for testing
+				const warn = vi.spyOn(start.logger, 'warn');
+
+				await start.run();
+
+				const moduleWarnings = warn.mock.calls.filter(([message]) =>
+					String(message).startsWith('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set'),
+				);
+				expect(moduleWarnings).toHaveLength(warnings);
+			},
+		);
 	});
 
 	describe.each(['task-runners', 'sandbox'] as const)('init - %s code execution', (backend) => {

@@ -1,4 +1,3 @@
-import { ModuleRegistry } from '@n8n/backend-common';
 import {
 	createWorkflowWithHistory,
 	mockInstance,
@@ -96,12 +95,6 @@ beforeAll(async () => {
 	outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
 	publishedVersionRepository = Container.get(WorkflowPublishedVersionRepository);
 	registrationRepository = Container.get(WorkflowTriggerRegistrationRepository);
-});
-
-beforeEach(() => {
-	vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockImplementation(
-		(name) => name === 'durable-leases',
-	);
 });
 
 afterEach(async () => {
