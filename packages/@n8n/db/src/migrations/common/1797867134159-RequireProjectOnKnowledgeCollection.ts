@@ -19,14 +19,16 @@ const childTables = [
  * shared collection.
  *
  * Before this migration, the owner check forbids a project on a private
- * collection, and no code writes a private collection. Thus no row has a NULL
- * `projectId`, and the migration changes only the schema.
+ * collection, and no code writes a private collection. Thus no row should have
+ * a NULL `projectId`. If a row has one, `up` deletes it with a warning, so the
+ * NOT NULL cannot stop the start.
  */
 export class RequireProjectOnKnowledgeCollection1797867134159 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const { kind, agentId, isGlobal, falseValue } = this.names(context);
 
 		await this.dropOwnerCheck(context);
+		await this.deleteCollectionsWithoutProject(context);
 		await context.schemaBuilder.addNotNull(table, 'projectId', { recreatesOnSqlite: true });
 		await this.createOwnerCheck(
 			context,
@@ -42,7 +44,8 @@ export class RequireProjectOnKnowledgeCollection1797867134159 implements Reversi
 		const { kind, agentId, projectId, isGlobal, falseValue } = this.names(context);
 
 		await this.dropOwnerCheck(context);
-		await this.deletePrivateCollections(context);
+		// The old check forbids a project on a private collection.
+		await this.deleteCollections(context, `${kind} = 'agent'`);
 		await context.schemaBuilder.dropNotNull(table, 'projectId', { recreatesOnSqlite: true });
 		await this.createOwnerCheck(
 			context,
@@ -65,22 +68,38 @@ export class RequireProjectOnKnowledgeCollection1797867134159 implements Reversi
 	}
 
 	/**
-	 * The old owner check forbids a project on a private collection, and a NULL
-	 * project would make the next `up` fail. Thus `down` deletes the private
-	 * collections. On SQLite the foreign keys are off, so no cascade runs: the
-	 * rows that refer to a private collection go first.
+	 * Only a private collection can have a NULL project. No code reads such a
+	 * collection, so `up` deletes it.
 	 */
-	private async deletePrivateCollections({ runQuery, escape }: MigrationContext) {
-		const privateIds = `SELECT ${escape.columnName('id')} FROM ${escape.tableName(table)} WHERE ${escape.columnName('kind')} = 'agent'`;
+	private async deleteCollectionsWithoutProject(context: MigrationContext) {
+		const { runQuery, escape, logger, migrationName } = context;
+		const condition = `${escape.columnName('projectId')} IS NULL`;
+		const [{ count }] = await runQuery<Array<{ count: number | string }>>(
+			`SELECT COUNT(*) AS ${escape.columnName('count')} FROM ${escape.tableName(table)} WHERE ${condition}`,
+		);
+		if (Number(count) === 0) {
+			return;
+		}
+
+		logger.warn(
+			`[${migrationName}] Deleting ${count} private knowledge collection(s) without a project`,
+		);
+		await this.deleteCollections(context, condition);
+	}
+
+	/**
+	 * On SQLite the foreign keys are off, so no cascade runs: the rows that refer
+	 * to a collection go first.
+	 */
+	private async deleteCollections({ runQuery, escape }: MigrationContext, condition: string) {
+		const ids = `SELECT ${escape.columnName('id')} FROM ${escape.tableName(table)} WHERE ${condition}`;
 
 		for (const childTable of childTables) {
 			await runQuery(
-				`DELETE FROM ${escape.tableName(childTable)} WHERE ${escape.columnName('knowledgeCollectionId')} IN (${privateIds})`,
+				`DELETE FROM ${escape.tableName(childTable)} WHERE ${escape.columnName('knowledgeCollectionId')} IN (${ids})`,
 			);
 		}
-		await runQuery(
-			`DELETE FROM ${escape.tableName(table)} WHERE ${escape.columnName('kind')} = 'agent'`,
-		);
+		await runQuery(`DELETE FROM ${escape.tableName(table)} WHERE ${condition}`);
 	}
 
 	private async dropOwnerCheck({ queryRunner, tablePrefix }: MigrationContext) {

@@ -95,16 +95,41 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 			projectId,
 			isGlobal: false,
 		});
+		// The old check permits a private collection without a project.
+		const withoutProjectId = generateNanoId();
+		await insert('knowledge_collection', {
+			id: withoutProjectId,
+			name: 'Private',
+			slug: `kc-${withoutProjectId}`,
+			kind: 'agent',
+			projectId: null,
+			agentId,
+			isGlobal: false,
+		});
+		await insert('shared_knowledge_collection', {
+			knowledgeCollectionId: withoutProjectId,
+			projectId,
+			role: 'knowledgeCollection:owner',
+		});
 	});
 
 	afterAll(async () => {
 		await Container.get(DbConnection).close();
 	});
 
-	it('requires a project, deletes private collections on down, and applies again', async () => {
+	const shareRowCount = async () =>
+		await withContext(async (ctx) => {
+			const rows = await ctx.runQuery<unknown[]>(
+				`SELECT 1 FROM ${ctx.escape.tableName('shared_knowledge_collection')}`,
+			);
+			return rows.length;
+		});
+
+	it('deletes collections without a project, requires a project, deletes private collections on down, and applies again', async () => {
 		await runSingleMigration(MIGRATION);
 
 		expect(await collectionIds()).toEqual([sharedId]);
+		expect(await shareRowCount()).toBe(0);
 		const privateId = await insertCollection({ kind: 'agent', agentId });
 		expect(await collectionIds()).toEqual([sharedId, privateId].sort());
 
@@ -122,13 +147,7 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 		await undoLastSingleMigration();
 
 		expect(await collectionIds()).toEqual([sharedId]);
-		const shareRows = await withContext(
-			async (ctx) =>
-				await ctx.runQuery<unknown[]>(
-					`SELECT 1 FROM ${ctx.escape.tableName('shared_knowledge_collection')}`,
-				),
-		);
-		expect(shareRows).toEqual([]);
+		expect(await shareRowCount()).toBe(0);
 		// The old check forbids a project on a private collection.
 		await expect(insertCollection({ kind: 'agent', agentId })).rejects.toThrow();
 
