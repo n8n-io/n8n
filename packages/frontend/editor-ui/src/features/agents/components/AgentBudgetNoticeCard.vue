@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useRoute } from 'vue-router';
+import { I18nT } from 'vue-i18n';
 import { N8nButton, N8nCard, N8nInputNumber, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 
+import { agentsEventBus } from '../agents.eventBus';
 import { AGENT_BUILDER_VIEW, PENDING_BUDGET_FOCUS_STATE } from '../constants';
 import {
 	parseBudgetAmount,
@@ -76,8 +79,21 @@ const guardrailsRoute = computed(() =>
 			}
 		: undefined,
 );
-/** Dismissed copy around the `{link}` placeholder; no placeholder, no link. */
-const dismissedParts = computed(() => i18n.baseText(copy.value.dismissed).split('{link}'));
+const route = useRoute();
+/** True when the Guardrails link points at the page the user is already on. */
+const isOnBuilder = computed(
+	() =>
+		route.name === AGENT_BUILDER_VIEW &&
+		route.params.projectId === props.projectId &&
+		route.params.agentId === props.agentId,
+);
+
+function onGuardrailsLinkClick(event: MouseEvent) {
+	if (!isOnBuilder.value) return; // RouterLink navigates, carrying the focus marker.
+	// A same-URL navigation is dropped as redundant, so ask the builder directly.
+	event.preventDefault();
+	agentsEventBus.emit('budgetFocusRequested', { agentId: props.agentId as string });
+}
 const field = computed<BudgetAmountField>(() =>
 	props.code === 'budget.session' ? 'sessionCostCapUsd' : 'monthlyBudgetUsd',
 );
@@ -107,18 +123,19 @@ function topUp() {
 				{{ i18n.baseText(copy.message) }}
 			</N8nText>
 			<N8nText v-if="dismissed" size="small" data-testid="agent-budget-notice-dismissed">
-				{{ dismissedParts[0] }}
-				<template v-if="dismissedParts.length > 1">
-					<RouterLink
-						v-if="guardrailsRoute"
-						:to="guardrailsRoute"
-						data-testid="agent-budget-notice-guardrails-link"
-					>
-						{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}
-					</RouterLink>
-					<template v-else>{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}</template>
-					{{ dismissedParts[1] }}
-				</template>
+				<I18nT :keypath="copy.dismissed" scope="global">
+					<template #link>
+						<RouterLink
+							v-if="guardrailsRoute"
+							:to="guardrailsRoute"
+							data-testid="agent-budget-notice-guardrails-link"
+							@click="onGuardrailsLinkClick"
+						>
+							{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}
+						</RouterLink>
+						<template v-else>{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}</template>
+					</template>
+				</I18nT>
 			</N8nText>
 			<template v-else>
 				<label v-if="canIncrease && copy.input !== undefined" :class="$style.amount">

@@ -31,10 +31,10 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
-		/** Open the usage disclosure and scroll to it, from a budget notice link. */
-		focus?: boolean;
+		/** Open the usage disclosure and scroll to it; a nonce, so repeats re-focus. */
+		focus?: number;
 	}>(),
-	{ disabled: false, embedded: false, focus: false },
+	{ disabled: false, embedded: false, focus: 0 },
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -46,11 +46,20 @@ const { dismissed: coverageCaptionDismissed, dismiss: dismissCoverageCaption } =
 const monthlyOpen = ref(false);
 const sessionOpen = ref(false);
 const rootEl = ref<ComponentPublicInstance | null>(null);
-onMounted(() => {
-	if (!props.focus) return;
+function scrollIntoView() {
 	const el = rootEl.value?.$el as HTMLElement | undefined;
 	el?.scrollIntoView({ block: 'start' });
+}
+onMounted(() => {
+	if (props.focus) scrollIntoView();
 });
+// Later requests (the notice link clicked while the builder is open) re-scroll.
+watch(
+	() => props.focus,
+	(value, previous) => {
+		if (value && value !== previous) scrollIntoView();
+	},
+);
 const spentUsd = ref<number | undefined>();
 const spendState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
 let spendRequest = 0;
@@ -146,7 +155,7 @@ const sessionValue = computed(() => {
 				? {
 						title: i18n.baseText('agents.builder.budget.usage.label'),
 						description: usageDescription,
-						defaultOpen: focus || monthlyBudget !== undefined || sessionCap !== undefined,
+						defaultOpen: focus > 0 || monthlyBudget !== undefined || sessionCap !== undefined,
 					}
 				: {
 						header: i18n.baseText('agents.builder.budget.title'),

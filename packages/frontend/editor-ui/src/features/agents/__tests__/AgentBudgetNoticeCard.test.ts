@@ -1,8 +1,14 @@
-import { defineComponent } from 'vue';
+import { defineComponent, reactive } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
+import { agentsEventBus } from '../agents.eventBus';
 import AgentBudgetNoticeCard from '../components/AgentBudgetNoticeCard.vue';
+
+const routeState = reactive({ name: 'OtherView', params: {} as Record<string, string> });
+vi.mock('vue-router', () => ({
+	useRoute: () => routeState,
+}));
 
 const openTopUpMock = vi.fn();
 vi.mock('@/app/composables/useAiGatewayTopUp', () => ({
@@ -39,6 +45,20 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
+/** Minimal I18nT: renders the translation with the {link} slot in place. */
+const I18nT = defineComponent({
+	name: 'I18nT',
+	props: { keypath: { type: String, required: true } },
+	setup(props, { slots }) {
+		return () => {
+			const [before = '', after = ''] = (translations[props.keypath] ?? props.keypath).split(
+				'{link}',
+			);
+			return [before, slots.link?.(), after];
+		};
+	},
+});
+
 const RouterLink = defineComponent({
 	name: 'RouterLink',
 	props: { to: { type: [String, Object], required: true } },
@@ -59,7 +79,7 @@ describe('AgentBudgetNoticeCard', () => {
 	) {
 		return mount(AgentBudgetNoticeCard, {
 			props: { code, canIncrease: true, ...props },
-			global: { stubs: { N8nInputNumber, RouterLink } },
+			global: { stubs: { N8nInputNumber, I18nT, RouterLink } },
 		});
 	}
 
@@ -114,6 +134,23 @@ describe('AgentBudgetNoticeCard', () => {
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
 			'You can increase the monthly cap at any time from the Guardrails section of the Agent.',
 		);
+	});
+
+	it('asks the mounted builder to focus the budget section when already on it', async () => {
+		routeState.name = 'AgentBuilderView';
+		routeState.params = { projectId: 'p1', agentId: 'a1' };
+		const onFocus = vi.fn();
+		agentsEventBus.on('budgetFocusRequested', onFocus);
+		try {
+			const wrapper = mountCard('budget.monthly', { projectId: 'p1', agentId: 'a1' });
+			await wrapper.get('[data-testid="agent-budget-notice-not-now"]').trigger('click');
+			await wrapper.get('[data-testid="agent-budget-notice-guardrails-link"]').trigger('click');
+			expect(onFocus).toHaveBeenCalledExactlyOnceWith({ agentId: 'a1' });
+		} finally {
+			agentsEventBus.off('budgetFocusRequested', onFocus);
+			routeState.name = 'OtherView';
+			routeState.params = {};
+		}
 	});
 
 	it('emits the new amount from Increase cap and stays visible until the parent clears it', async () => {

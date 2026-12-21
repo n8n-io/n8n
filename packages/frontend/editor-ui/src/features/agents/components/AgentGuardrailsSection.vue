@@ -44,8 +44,8 @@ const props = withDefaults(
 		approvalContext?: AgentHitlContext;
 		/** Whether tool guardrails are available on this instance (the approvals module). */
 		toolGuardrailsEnabled?: boolean;
-		/** Open and scroll to the budget ("Monthly usage") disclosure, from a budget notice link. */
-		focusBudget?: boolean;
+		/** Open and scroll to the budget ("Monthly usage") disclosure; a nonce, so repeats re-focus. */
+		focusBudget?: number;
 	}>(),
 	{
 		tools: () => [],
@@ -53,7 +53,7 @@ const props = withDefaults(
 		validationIssues: () => [],
 		approvalContext: undefined,
 		toolGuardrailsEnabled: true,
-		focusBudget: false,
+		focusBudget: 0,
 	},
 );
 
