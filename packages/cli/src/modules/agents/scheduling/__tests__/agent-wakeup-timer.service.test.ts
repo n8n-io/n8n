@@ -514,27 +514,17 @@ describe('AgentWakeupTimerService', () => {
 			).rejects.toThrow(UserError);
 		});
 
-		it('filters out metadata.hidden timers by default and applies limit after filtering', async () => {
+		it('returns timers with opaque metadata unchanged from listWakeups', async () => {
 			const hidden = makeTimer({ id: 't1', metadata: { hidden: true, source_app: 'cleanup' } });
-			const visibleA = makeTimer({ id: 't2', metadata: { source_app: 'calendar' } });
-			const visibleB = makeTimer({ id: 't3', metadata: { source_app: 'calendar' } });
-			timerRepository.findByFilter.mockResolvedValue([hidden, visibleA, visibleB]);
+			const visible = makeTimer({ id: 't2', metadata: { source_app: 'calendar' } });
+			timerRepository.findByFilter.mockResolvedValue([hidden, visible]);
 
-			const defaultList = await service.listWakeups({ projectId: 'project-1', limit: 1 });
-			expect(timerRepository.findByFilter).toHaveBeenLastCalledWith({ projectId: 'project-1' });
-			expect(defaultList.map((t) => t.id)).toEqual(['t2']);
-
-			const allList = await service.listWakeups({
+			const result = await service.listWakeups({ projectId: 'project-1', limit: 2 });
+			expect(timerRepository.findByFilter).toHaveBeenCalledWith({
 				projectId: 'project-1',
-				includeHidden: true,
 				limit: 2,
 			});
-			expect(timerRepository.findByFilter).toHaveBeenLastCalledWith({
-				projectId: 'project-1',
-				includeHidden: true,
-				limit: 2,
-			});
-			expect(allList.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
+			expect(result.map((t) => t.id)).toEqual(['t1', 't2']);
 		});
 
 		it('re-provisions execution when updateWakeup changes wakeAt', async () => {

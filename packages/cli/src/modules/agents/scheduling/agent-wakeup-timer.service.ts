@@ -84,9 +84,6 @@ export interface ScheduleWakeupParams {
 	metadata?: Record<string, unknown> | null;
 }
 
-export interface ListWakeupsParams extends AgentWakeupTimerListFilter {
-	includeHidden?: boolean;
-}
 export type WakeupFireOutcome = 'dispatched' | 'stale' | 'duplicate';
 export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimerDto {
 	return {
@@ -248,15 +245,8 @@ export class AgentWakeupTimerService {
 		return await this.timerRepository.findByIdForAgent(timerId, projectId, agentId);
 	}
 
-	async listWakeups(params: ListWakeupsParams): Promise<AgentWakeupTimer[]> {
-		if (params.includeHidden) {
-			return await this.timerRepository.findByFilter(params);
-		}
-		const { limit, includeHidden: _includeHidden, ...filter } = params;
-		const visible = (await this.timerRepository.findByFilter(filter)).filter(
-			(t) => t.metadata?.hidden !== true,
-		);
-		return limit !== undefined ? visible.slice(0, limit) : visible;
+	async listWakeups(params: AgentWakeupTimerListFilter): Promise<AgentWakeupTimer[]> {
+		return await this.timerRepository.findByFilter(params);
 	}
 
 	async listPendingForThread(threadId: string) {
