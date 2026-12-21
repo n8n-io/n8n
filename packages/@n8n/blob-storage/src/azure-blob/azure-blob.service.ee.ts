@@ -153,8 +153,10 @@ export class AzureBlobService {
 						abortSignal,
 						onProgress,
 					});
-					// 0 turns off the body read timeout. The stall guard covers this read.
-					return await streamToBuffer(this.toReadable(response.readableStreamBody), 0);
+					return await this.readToBuffer(
+						this.toReadable(response.readableStreamBody),
+						response.contentLength,
+					);
 				},
 			);
 		} catch (e) {
@@ -224,6 +226,35 @@ export class AzureBlobService {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	/**
+	 * Copies the body into one buffer of the expected size, so that the read keeps
+	 * only one copy of the blob in memory. The stall guard covers this read, thus
+	 * the HTTP body read timeout is off (0).
+	 */
+	private async readToBuffer(body: Readable, contentLength: number | undefined): Promise<Buffer> {
+		if (contentLength === undefined) return await streamToBuffer(body, 0);
+
+		const buffer = Buffer.alloc(contentLength);
+		let received = 0;
+		for await (const chunk of body) {
+			const bytes = chunk as Buffer;
+			if (received + bytes.length > contentLength) {
+				throw new UnexpectedError('Received more bytes than expected', {
+					extra: { expected: contentLength },
+				});
+			}
+			bytes.copy(buffer, received);
+			received += bytes.length;
+		}
+
+		if (received !== contentLength) {
+			throw new UnexpectedError('Received fewer bytes than expected', {
+				extra: { expected: contentLength, received },
+			});
+		}
+		return buffer;
 	}
 
 	private toReadable(body: NodeJS.ReadableStream | undefined): Readable {

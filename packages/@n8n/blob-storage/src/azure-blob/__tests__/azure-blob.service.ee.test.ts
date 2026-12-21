@@ -34,6 +34,7 @@ type Options = { abortSignal: AbortSignal };
 
 const downloadResponse = (text: string) => ({
 	readableStreamBody: Readable.from([Buffer.from(text)]),
+	contentLength: Buffer.byteLength(text),
 });
 
 async function hangUntilAborted(_body: unknown, { abortSignal }: Options) {
@@ -50,6 +51,10 @@ async function stalledBody(_offset: number, _count: undefined, { abortSignal }: 
 		body.destroy(new Error('The operation was aborted.')),
 	);
 	return await Promise.resolve({ readableStreamBody: body });
+}
+
+async function stalledBodyWithLength(_offset: number, _count: undefined, options: Options) {
+	return { ...(await stalledBody(_offset, _count, options)), contentLength: 5 };
 }
 
 describe('AzureBlobService', () => {
@@ -222,6 +227,51 @@ describe('AzureBlobService', () => {
 			});
 		});
 
+		it('should join a body that arrives in several chunks', async () => {
+			mockBlockBlobClient.download.mockResolvedValue({
+				readableStreamBody: Readable.from([Buffer.from('hel'), Buffer.from('lo')]),
+				contentLength: 5,
+			});
+
+			const result = await service.get('blob-name', { mode: 'buffer' });
+
+			expect(result.toString()).toBe('hello');
+		});
+
+		it('should fail in buffer mode when the body is shorter than its content length', async () => {
+			mockBlockBlobClient.download.mockResolvedValue({
+				readableStreamBody: Readable.from([Buffer.from('hel')]),
+				contentLength: 5,
+			});
+
+			await expect(service.get('blob-name', { mode: 'buffer' })).rejects.toMatchObject({
+				message: 'Received fewer bytes than expected',
+				extra: { expected: 5, received: 3 },
+			});
+		});
+
+		it('should fail in buffer mode when the body is longer than its content length', async () => {
+			mockBlockBlobClient.download.mockResolvedValue({
+				readableStreamBody: Readable.from([Buffer.from('hel'), Buffer.from('lo!')]),
+				contentLength: 5,
+			});
+
+			await expect(service.get('blob-name', { mode: 'buffer' })).rejects.toMatchObject({
+				message: 'Received more bytes than expected',
+				extra: { expected: 5 },
+			});
+		});
+
+		it('should read the whole body in buffer mode when the content length is not known', async () => {
+			mockBlockBlobClient.download.mockResolvedValue({
+				readableStreamBody: Readable.from([Buffer.from('hel'), Buffer.from('lo')]),
+			});
+
+			const result = await service.get('blob-name', { mode: 'buffer' });
+
+			expect(result.toString()).toBe('hello');
+		});
+
 		it('should fail in buffer mode when the response has no body', async () => {
 			mockBlockBlobClient.download.mockResolvedValue({ readableStreamBody: undefined });
 
@@ -324,7 +374,7 @@ describe('AzureBlobService', () => {
 
 			it('should abort a body that stalls after the headers and retry once', async () => {
 				mockBlockBlobClient.download
-					.mockImplementationOnce(stalledBody)
+					.mockImplementationOnce(stalledBodyWithLength)
 					.mockResolvedValueOnce(downloadResponse('hello'));
 
 				const result = service.get('blob-name', { mode: 'buffer' });
@@ -336,7 +386,7 @@ describe('AzureBlobService', () => {
 				expect(mockBlockBlobClient.download).toHaveBeenCalledTimes(2);
 			});
 
-			it('should retry a stalled body when the HTTP body read timeout is shorter', async () => {
+			it('should retry a stalled body without content length when the HTTP body read timeout is shorter', async () => {
 				const originalConfig = Container.get(HttpRequestConfig);
 				Container.set(HttpRequestConfig, { ...originalConfig, responseBodyReadTimeout: 5_000 });
 				try {
