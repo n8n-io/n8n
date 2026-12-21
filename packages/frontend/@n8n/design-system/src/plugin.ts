@@ -10,7 +10,7 @@ export interface N8nPluginOptions {
 	 * Translates the design-system texts. The design system shows its English text when the
 	 * handler returns the path unchanged.
 	 */
-	i18n?: N8nLocaleTranslateFn;
+	translateText?: N8nLocaleTranslateFn;
 }
 
 export const N8nPlugin: Plugin<[N8nPluginOptions?]> = {
@@ -19,8 +19,8 @@ export const N8nPlugin: Plugin<[N8nPluginOptions?]> = {
 			app.directive(name, directive);
 		}
 
-		if (options?.i18n) {
-			setI18nHandler(options.i18n);
+		if (options?.translateText) {
+			setI18nHandler(options.translateText);
 		}
 	},
 };

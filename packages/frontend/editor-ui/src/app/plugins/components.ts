@@ -11,7 +11,7 @@ export const GlobalComponentsPlugin: Plugin = {
 	install(app) {
 		const messageService = useMessage();
 
-		app.use(N8nPlugin, { i18n: translateDesignSystemText });
+		app.use(N8nPlugin, { translateText: translateDesignSystemText });
 
 		app.use(ElLoading);
 
