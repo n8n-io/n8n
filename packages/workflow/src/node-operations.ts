@@ -1,8 +1,7 @@
 import { checkConditions } from './node-helpers';
 import type { INodeProperties, INodePropertyOptions, INodeTypeDescription } from './interfaces';
+import { CUSTOM_API_CALL_KEY } from './special-node-parameters';
 import { isINodePropertyOptions } from './type-guards';
-
-const CUSTOM_API_CALL_KEY = '__CUSTOM_API_CALL__';
 
 export interface INodeOperationGroup {
 	/** The resource that the operations belong to. It is `undefined` for a node without resources. */
