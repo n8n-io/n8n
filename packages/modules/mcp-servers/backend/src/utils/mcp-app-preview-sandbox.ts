@@ -1,3 +1,5 @@
+import { APP_INSPECTOR_MESSAGE_SOURCE } from '@n8n/api-types';
+
 // The editor's nonce policy does not apply to this document. Its child inherits this policy.
 export const previewPolicy =
 	"sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
@@ -11,6 +13,8 @@ export const previewSandbox = `<!doctype html>
 <body>
 <script>
 	let app;
+	const inspector = '${APP_INSPECTOR_MESSAGE_SOURCE}';
+	const commands = new Set(['inspect:enable', 'inspect:disable', 'inspect:clear']);
 	const fromHost = new Set([
 		'ui/notifications/tool-input',
 		'ui/notifications/tool-result',
@@ -23,8 +27,12 @@ export const previewSandbox = `<!doctype html>
 		'tools/call',
 	]);
 	addEventListener('message', ({ source, origin, data }) => {
-		if (data?.jsonrpc !== '2.0') return;
 		if (source === parent && parent !== window) {
+			if (app && data?.source === inspector && commands.has(data.type)) {
+				app.contentWindow.postMessage({ source: inspector, type: data.type }, '*');
+				return;
+			}
+			if (data?.jsonrpc !== '2.0') return;
 			if (!app && data.method === 'ui/notifications/sandbox-resource-ready') {
 				app = document.createElement('iframe');
 				app.sandbox = 'allow-scripts';
@@ -36,14 +44,20 @@ export const previewSandbox = `<!doctype html>
 			}
 			return;
 		}
-		if (!app || source !== app.contentWindow || origin !== 'null' || !fromApp.has(data.method)) return;
+		if (!app || source !== app.contentWindow || origin !== 'null') return;
 		// Pass only JSON, without transferables or app-specific message fields.
-		const { id, method, params } = data;
+		let message;
+		if (data?.source === inspector && (data.type === 'inspect:selected' || data.type === 'inspect:cancelled')) {
+			message = { source: inspector, type: data.type, element: data.element };
+		} else if (data?.jsonrpc === '2.0' && fromApp.has(data.method)) {
+			const { id, method, params } = data;
+			message = { jsonrpc: '2.0', id, method, params };
+		} else return;
 		try {
-			const json = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+			const json = JSON.stringify(message);
 			if (json.length <= 262144) parent.postMessage(JSON.parse(json), '*');
 		} catch {
-			// Ignore values that the JSON-RPC protocol cannot represent.
+			// Ignore values that JSON cannot represent.
 		}
 	});
 	parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} }, '*');

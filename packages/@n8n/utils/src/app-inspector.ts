@@ -1,4 +1,4 @@
-import { APP_INSPECTOR_MESSAGE_SOURCE } from '@n8n/api-types';
+export const APP_INSPECTOR_MESSAGE_SOURCE = 'n8n-app-inspector';
 
 const INSPECTOR_SOURCE = String.raw`function (editorOrigin, messageSource) {
 	var INTERACTIVE = 'button, a, input, select, textarea, summary, [role="button"], [onclick]';
@@ -91,7 +91,8 @@ const INSPECTOR_SOURCE = String.raw`function (editorOrigin, messageSource) {
 	}
 
 	function post(type, element) {
-		window.parent.postMessage({ source: messageSource, type: type, element: element }, editorOrigin);
+		// The MCP preview proxy has an opaque origin. Only the parent can send commands.
+		window.parent.postMessage({ source: messageSource, type: type, element: element }, editorOrigin === 'null' ? '*' : editorOrigin);
 	}
 
 	function identifies(selector, element) {

@@ -349,12 +349,19 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		pendingComposerAttachments.value = [...pendingComposerAttachments.value, element];
 	}
 
-	const composerElementAppId = ref<string | null>(null);
-	function setComposerElementAppId(appId: string | null): void {
-		composerElementAppId.value = appId;
+	// An MCP app ID is unique only within its server.
+	const composerElementApp = ref<Pick<InstanceAiElementAttachment, 'appId' | 'mcpServerId'> | null>(
+		null,
+	);
+	function setComposerElementAppId(appId: string | null, mcpServerId?: string): void {
+		composerElementApp.value = appId === null ? null : { appId, mcpServerId };
+	}
+	function composerElementAppIdFor(mcpServerId?: string): string | null {
+		const app = composerElementApp.value;
+		return app && app.mcpServerId === mcpServerId ? app.appId : null;
 	}
 	function hasComposerElementFor(appId: string): boolean {
-		return composerElementAppId.value === appId;
+		return composerElementAppIdFor() === appId;
 	}
 
 	function consumePendingAttachments(): InstanceAiAttachment[] {
@@ -431,6 +438,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		stageNodeSets,
 		stageElement,
 		setComposerElementAppId,
+		composerElementAppIdFor,
 		hasComposerElementFor,
 		consumePendingAttachments,
 		composerFocusRequest,

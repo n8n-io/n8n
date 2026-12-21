@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+	AppPreviewElement,
 	InstanceAiPrefillPayload,
 	McpServerApp,
 	McpServerDetailResponse,
@@ -73,16 +74,19 @@ const props = withDefaults(
 		artifactMode?: boolean;
 		artifactProjectId?: string;
 		artifactServerId?: string;
+		selectedElementAppId?: string | null;
 	}>(),
 	{
 		artifactMode: false,
 		artifactProjectId: undefined,
 		artifactServerId: undefined,
+		selectedElementAppId: null,
 	},
 );
 
 const emit = defineEmits<{
 	deleted: [serverId: string];
+	'element-selected': [appId: string, element: AppPreviewElement];
 	/** The name of the loaded server: after each load, and after a rename. */
 	nameChange: [name: string];
 }>();
@@ -648,8 +652,10 @@ defineExpose({ refresh });
 						:assistant-available="canUseAssistant"
 						:artifact-mode="props.artifactMode"
 						:refresh-key="contentsRefreshKey"
+						:element-selected="props.selectedElementAppId === appId"
 						@back="closeApp"
 						@server-updated="applyResponse"
+						@element-selected="emit('element-selected', appId, $event)"
 						@edit-with-assistant="onEditAppWithAssistant"
 					/>
 				</div>

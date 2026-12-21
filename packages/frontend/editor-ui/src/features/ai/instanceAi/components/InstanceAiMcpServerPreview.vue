@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { AppPreviewElement } from '@n8n/api-types';
 import { loadMcpServerView } from '@n8n/frontend-module-mcp-servers';
 import { computed, defineAsyncComponent, useTemplateRef, watch } from 'vue';
 
 import { useArtifactThread } from '@/features/ai/instanceAi/artifactThread';
 import { isMcpServerInLiveTurn } from '@/features/ai/instanceAi/canvasPreview.utils';
+import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 import AgentBuildingIndicator from './AgentBuildingIndicator.vue';
 
 const props = defineProps<{
@@ -21,6 +23,12 @@ const McpServerView = defineAsyncComponent(loadMcpServerView);
 const serverView = useTemplateRef<{ refresh: () => Promise<void> }>('serverView');
 
 const thread = useArtifactThread();
+const store = useInstanceAiStore();
+
+function addElementToChat(appId: string, element: AppPreviewElement) {
+	store.stageElement({ ...element, type: 'element', appId, mcpServerId: props.serverId });
+	store.requestComposerFocus();
+}
 
 // The prompt starts processing before the first server tool call arrives.
 const showBuildingIndicator = computed(
@@ -46,7 +54,9 @@ watch(
 			artifact-mode
 			:artifact-project-id="projectId"
 			:artifact-server-id="serverId"
+			:selected-element-app-id="store.composerElementAppIdFor(serverId)"
 			data-test-id="instance-ai-mcp-server-preview"
+			@element-selected="addElementToChat"
 			@deleted="emit('deleted', $event)"
 			@name-change="emit('nameChange', $event)"
 		/>

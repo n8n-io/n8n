@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge';
-import type { McpServerApp, McpServerDetailResponse } from '@n8n/api-types';
+import type { AppPreviewElement, McpServerApp, McpServerDetailResponse } from '@n8n/api-types';
+import { useAppPreviewInspector } from '@n8n/composables/useAppPreviewInspector';
 import {
 	N8nBadge,
 	N8nButton,
@@ -16,6 +17,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { buildMcpAppHtml } from '@n8n/mcp-apps/builder';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { injectInspectorScript } from '@n8n/utils/app-inspector';
 import {
 	computed,
 	nextTick,
@@ -44,10 +46,13 @@ const props = defineProps<{
 	samples?: McpServerApp['samples'];
 	/** Shows the action that takes the user to the sample data of a tool. */
 	canEditSamples?: boolean;
+	inspectable?: boolean;
+	elementSelected?: boolean;
 }>();
 
 const emit = defineEmits<{
 	'edit-sample': [toolName: string];
+	'element-selected': [element: AppPreviewElement];
 }>();
 
 const i18n = useI18n();
@@ -59,12 +64,18 @@ const sandboxUrl = computed(
 const { entries, entryId, session, missingSamples, sampleRevision, restart } =
 	useMcpServerAppPreview(props);
 
-const titleId = useId();
 const entrySelectId = useId();
 const frame = useTemplateRef<HTMLIFrameElement>('frame');
 const height = ref(DEFAULT_HEIGHT);
 const status = ref<'loading' | 'ready' | 'failed'>('loading');
 const bridge = shallowRef<AppBridge | null>(null);
+const { inspecting, setInspecting } = useAppPreviewInspector({
+	frame,
+	origin: () => (props.inspectable && status.value === 'ready' ? 'null' : undefined),
+	elementSelected: () => props.elementSelected,
+	// The app is an inline document. Its srcdoc URL is not an app route.
+	onSelect: ({ tagName, text, selector }) => emit('element-selected', { tagName, text, selector }),
+});
 
 const preference = window.matchMedia('(prefers-color-scheme: dark)');
 function editorTheme(): Theme {
@@ -132,7 +143,12 @@ function connect() {
 	};
 
 	host.onsandboxready = () => {
-		void host.sendSandboxResourceReady({ html: buildMcpAppHtml(props.app.html) }).catch(fail);
+		const html = buildMcpAppHtml(props.app.html);
+		void host
+			.sendSandboxResourceReady({
+				html: props.inspectable ? injectInspectorScript(html, 'null') : html,
+			})
+			.catch(fail);
 	};
 	host.onsizechange = (size) => {
 		if (size.height) height.value = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, size.height));
@@ -140,6 +156,7 @@ function connect() {
 	host.oninitialized = () => {
 		if (active !== session.value || status.value !== 'loading' || !host.getAppVersion()) return;
 		status.value = 'ready';
+		if (inspecting.value) setInspecting(true);
 		window.clearTimeout(timeout);
 		// The app shows the sample of the tool that opens it, as a client does after the call.
 		void host
@@ -185,10 +202,32 @@ onBeforeUnmount(() => disconnect?.());
 </script>
 
 <template>
-	<section :class="$style.preview" :aria-labelledby="titleId" data-test-id="mcp-app-preview">
+	<section
+		:class="$style.preview"
+		:aria-label="i18n.baseText('mcpServers.apps.preview.title')"
+		data-test-id="mcp-app-preview"
+	>
 		<header :class="$style.toolbar">
-			<div :class="$style.title">
-				<N8nText :id="titleId" tag="h2" step="sm" bold>
+			<div v-if="inspecting" :class="$style.title">
+				<N8nText
+					size="small"
+					color="text-light"
+					:class="$style.hint"
+					data-test-id="app-preview-inspect-hint"
+				>
+					{{ i18n.baseText('apps.preview.inspect.hint') }}
+				</N8nText>
+				<N8nButton
+					variant="outline"
+					size="xsmall"
+					data-test-id="app-preview-inspect-cancel"
+					@click="setInspecting(false)"
+				>
+					{{ i18n.baseText('generic.cancel') }}
+				</N8nButton>
+			</div>
+			<div v-else :class="$style.title">
+				<N8nText tag="h2" step="sm" bold>
 					{{ i18n.baseText('mcpServers.apps.preview.title') }}
 				</N8nText>
 				<N8nTooltip :content="i18n.baseText('mcpServers.apps.preview.sampleHint')">
@@ -212,11 +251,26 @@ onBeforeUnmount(() => disconnect?.());
 				</label>
 				<N8nSegmentControl
 					v-model="theme"
+					:class="{ [$style.hideOnNarrow]: inspecting && entries.length === 1 }"
 					:options="themes"
 					size="small"
 					:aria-label="i18n.baseText('mcpServers.apps.preview.theme')"
 					data-test-id="mcp-app-preview-theme"
 				/>
+				<N8nTooltip v-if="inspectable" :content="i18n.baseText('apps.preview.inspect.select')">
+					<N8nButton
+						icon="mouse-pointer"
+						variant="ghost"
+						size="small"
+						:class="{ [$style.active]: inspecting }"
+						:aria-pressed="inspecting"
+						:disabled="status !== 'ready'"
+						data-test-id="app-preview-select"
+						@click="setInspecting(!inspecting)"
+					>
+						{{ i18n.baseText('apps.preview.inspect.selectLabel') }}
+					</N8nButton>
+				</N8nTooltip>
 				<N8nTooltip :content="i18n.baseText('mcpServers.apps.preview.reload')">
 					<N8nIconButton
 						icon="refresh-cw"
@@ -337,8 +391,31 @@ onBeforeUnmount(() => disconnect?.());
 	gap: var(--spacing--2xs);
 }
 
+// Keep the frame in place when the selection hint replaces the title.
+.title {
+	flex: 1 0 10rem;
+	min-width: 0;
+}
+
+.hint {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .actions {
 	flex-wrap: wrap;
+	margin-inline-start: auto;
+}
+
+@container mcp-server-editor (max-width: 36rem) {
+	.hideOnNarrow {
+		display: none;
+	}
+}
+
+.active {
+	background: var(--background--active);
 }
 
 .stage {

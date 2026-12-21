@@ -42,6 +42,16 @@ describe('element attachment', () => {
 		expect(instanceAiAttachmentSchema.parse(attachment)).toEqual(attachment);
 	});
 
+	it('keeps the server that owns the selected MCP app', () => {
+		const attachment = {
+			type: 'element',
+			appId: 'orders',
+			mcpServerId: '01a298e2-3352-755a-b147-d391fb30e61c',
+			tagName: 'button',
+		};
+		expect(instanceAiAttachmentSchema.parse(attachment)).toEqual(attachment);
+	});
+
 	it('needs the app and the tag name', () => {
 		expect(instanceAiAttachmentSchema.safeParse({ type: 'element', tagName: 'p' }).success).toBe(
 			false,

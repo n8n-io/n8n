@@ -1,3 +1,4 @@
+import { APP_INSPECTOR_MESSAGE_SOURCE } from '@n8n/utils/app-inspector';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
 
@@ -56,7 +57,7 @@ export type AppPreviewResponse = z.infer<typeof appPreviewResponseSchema>;
 /** Marks a frame load of the preview URL. Browsers omit `Sec-Fetch-Dest` on plain HTTP. */
 export const APP_PREVIEW_FRAME_PARAM = 'frame';
 
-export const APP_INSPECTOR_MESSAGE_SOURCE = 'n8n-app-inspector';
+export { APP_INSPECTOR_MESSAGE_SOURCE };
 
 export const appPreviewElementSchema = z.object({
 	route: z.string().max(500).optional(),

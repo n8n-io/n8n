@@ -27,11 +27,11 @@ export function toElementComposerAttachment(
 	};
 }
 
-export function stagedElementAppId(staged: readonly StagedChip[]): string | null {
+export function stagedElement(staged: readonly StagedChip[]): InstanceAiElementAttachment | null {
 	const element = staged.find(({ chip }) => chip.id === ELEMENT_CHIP_ID);
 	const attachments = element?.clientContextPatch?.attachments;
 	const parsed = instanceAiElementAttachmentSchema.safeParse(
 		Array.isArray(attachments) ? attachments[0] : undefined,
 	);
-	return parsed.success ? parsed.data.appId : null;
+	return parsed.success ? parsed.data : null;
 }

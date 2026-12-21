@@ -1930,6 +1930,8 @@ export type InstanceAiNodesAttachment = z.infer<typeof instanceAiNodesAttachment
 export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend({
 	type: z.literal('element'),
 	appId: z.string().min(1).max(64),
+	/** MCP app IDs are local to their server. Standalone apps have no server. */
+	mcpServerId: z.guid().optional(),
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 

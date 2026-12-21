@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { McpServerApp, McpServerDetailResponse, McpServerResponse } from '@n8n/api-types';
+import type {
+	AppPreviewElement,
+	McpServerApp,
+	McpServerDetailResponse,
+	McpServerResponse,
+} from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -33,6 +38,7 @@ const props = defineProps<{
 	/** Shows "Edit with Assistant". Off inside the Assistant, where the chat is next to this page. */
 	assistantAvailable: boolean;
 	artifactMode: boolean;
+	elementSelected?: boolean;
 	/** A new value loads the app again, after the Assistant changed the server. */
 	refreshKey: number;
 }>();
@@ -41,6 +47,7 @@ const emit = defineEmits<{
 	back: [];
 	'server-updated': [server: McpServerResponse];
 	'edit-with-assistant': [app: McpServerApp];
+	'element-selected': [element: AppPreviewElement];
 }>();
 
 const i18n = useI18n();
@@ -247,6 +254,9 @@ async function remove() {
 				:server="server"
 				:samples="editedSamples ?? undefined"
 				:can-edit-samples="canUpdate"
+				:inspectable="artifactMode && canUpdate"
+				:element-selected="elementSelected"
+				@element-selected="emit('element-selected', $event)"
 				@edit-sample="samplesPanel?.focus($event)"
 			/>
 

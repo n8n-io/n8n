@@ -866,11 +866,9 @@ watch(
 );
 
 watch(
-	() => {
-		const element = attachedResources.value.find((a) => a.type === 'element');
-		return element?.type === 'element' ? element.appId : null;
-	},
-	(appId) => instanceAiStore.setComposerElementAppId(appId),
+	() => attachedResources.value.find((a) => a.type === 'element'),
+	(element) =>
+		instanceAiStore.setComposerElementAppId(element?.appId ?? null, element?.mcpServerId),
 	{ immediate: true },
 );
 

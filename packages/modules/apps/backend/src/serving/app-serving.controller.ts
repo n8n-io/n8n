@@ -2,6 +2,7 @@ import { classifyRestError, EventService, serializePublicApiError } from '@n8n/b
 import { createIpRateLimit, Get, Middleware, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { NotFoundError, UnexpectedError } from '@n8n/errors';
+import { injectInspectorScript } from '@n8n/utils/app-inspector';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
@@ -11,7 +12,6 @@ import path from 'node:path';
 import { AppBundleCache, etagOf } from './app-bundle-cache';
 import { APP_FAVICON } from './app-favicon';
 import { AppHostService } from './app-host.service';
-import { injectInspectorScript } from './inspector-script';
 import { AppsConfig } from '../apps.config';
 import { AppAuthService, type AppRequest } from '../auth/app-auth.service';
 import { AppPreviewService } from '../preview/app-preview.service';

@@ -81,6 +81,40 @@ describe('McpServerAppPreview', () => {
 		]);
 	});
 
+	it('accepts a selection only from the active preview and clears it with the chat attachment', async () => {
+		const { container, emitted, rerender } = renderComponent({
+			props: { app, server, inspectable: true },
+		});
+		const select = screen.getByRole('button', { name: 'Select' });
+		expect(select).toBeDisabled();
+		const { source, send, messages } = await startApp(container);
+		expect(messages()[0].params.html).toContain('inspect:enable');
+		const channel = 'n8n-app-inspector';
+		const data = {
+			source: channel,
+			type: 'inspect:selected',
+			element: { tagName: 'button', text: 'Order', appId: 'other', route: 'srcdoc' },
+		};
+		const pick = (from: Window, origin: string) =>
+			window.dispatchEvent(new MessageEvent('message', { source: from, origin, data }));
+		pick(source, 'null');
+		await userEvent.click(select);
+		expect(screen.getByRole('region', { name: 'Preview' })).toHaveTextContent(
+			'Click an element to add it to the chat',
+		);
+		expect(send).toHaveBeenLastCalledWith({ source: channel, type: 'inspect:enable' }, '*');
+		pick(window, 'null');
+		pick(source, 'https://example.com');
+		expect(emitted('element-selected')).toBeUndefined();
+		pick(source, 'null');
+		await nextTick();
+		expect(emitted('element-selected')).toEqual([[{ tagName: 'button', text: 'Order' }]]);
+		expect(select).toHaveAttribute('aria-pressed', 'false');
+		await rerender({ elementSelected: true });
+		await rerender({ elementSelected: false });
+		expect(send).toHaveBeenLastCalledWith({ source: channel, type: 'inspect:clear' }, '*');
+	});
+
 	it('answers a call of the app with sample data and shows no log of the calls', async () => {
 		const { container } = renderComponent({ props: { app, server } });
 		const { source, send, messages } = await startApp(container);
