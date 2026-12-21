@@ -179,6 +179,34 @@ describe('forceFirstWorkflow store', () => {
 				expect(store.shouldForceFlow).toBe(false);
 			});
 
+			it('is pending while the list is read, and not before or after', async () => {
+				let answer: (value: { data: never[]; count: number }) => void = () => {};
+				getWorkflowsAndFolders.mockReturnValue(
+					new Promise((resolve) => {
+						answer = resolve;
+					}),
+				);
+				const store = useForceFirstWorkflowStore();
+				expect(store.isEligibilityPending).toBe(false);
+
+				const loading = store.loadEligibility();
+				expect(store.isEligibilityPending).toBe(true);
+				answer({ data: [], count: 0 });
+				await loading;
+
+				expect(store.isEligibilityPending).toBe(false);
+				expect(store.shouldForceFlow).toBe(true);
+			});
+
+			it('is not pending after a failed read', async () => {
+				getWorkflowsAndFolders.mockRejectedValue(new Error('offline'));
+				const store = useForceFirstWorkflowStore();
+
+				await store.loadEligibility();
+
+				expect(store.isEligibilityPending).toBe(false);
+			});
+
 			it('makes no request for a user outside the experiment', async () => {
 				getVariant.mockReturnValue(undefined);
 

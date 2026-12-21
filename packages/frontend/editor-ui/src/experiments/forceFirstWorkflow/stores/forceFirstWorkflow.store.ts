@@ -82,10 +82,24 @@ export const useForceFirstWorkflowStore = defineStore(
 		const hasBuiltBefore = ref<boolean>();
 		const isEligible = computed(() => isEligibleAccount.value && hasBuiltBefore.value === false);
 
-		/** Reads the workflows of the user once for each visit to `/`. Await it before the guards. */
+		// True while the list is read. The decision is open then, so other experiments that would open
+		// a modal over the flow wait for it.
+		const isEligibilityPending = ref(false);
+		let eligibilityRead: Promise<void> | undefined;
+
+		/** Reads the workflows of the user for a visit to `/`. Await it before the guards. */
 		async function loadEligibility() {
 			if (experimentVariant.value === null || !isEligibleAccount.value) return;
 
+			// Two guards at the same time share one request.
+			eligibilityRead ??= readEligibility().finally(() => {
+				eligibilityRead = undefined;
+			});
+			await eligibilityRead;
+		}
+
+		async function readEligibility() {
+			isEligibilityPending.value = true;
 			try {
 				const { data } = await getWorkflowsAndFolders(rootStore.restApiContext, undefined, {
 					take: 2,
@@ -97,6 +111,8 @@ export const useForceFirstWorkflowStore = defineStore(
 			} catch {
 				// Without the list the user gets the usual landing.
 				hasBuiltBefore.value = undefined;
+			} finally {
+				isEligibilityPending.value = false;
 			}
 		}
 
@@ -175,6 +191,7 @@ export const useForceFirstWorkflowStore = defineStore(
 			currentVariant,
 			isVariantEnabled,
 			isEligible,
+			isEligibilityPending,
 			loadEligibility,
 			isFinished,
 			shouldForceFlow,

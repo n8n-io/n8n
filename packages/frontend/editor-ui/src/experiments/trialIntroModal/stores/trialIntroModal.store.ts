@@ -66,7 +66,11 @@ export const useTrialIntroModalStore = defineStore(STORES.EXPERIMENT_TRIAL_INTRO
 	// Experiment cleanup (151_force_first_workflow): no modal over the guided first-workflow flow.
 	// Restore: `computed(() => isVariantEnabled.value && isEligible.value)`.
 	const shouldShowModal = computed(
-		() => isVariantEnabled.value && isEligible.value && !forceFirstWorkflowStore.shouldForceFlow,
+		() =>
+			isVariantEnabled.value &&
+			isEligible.value &&
+			!forceFirstWorkflowStore.shouldForceFlow &&
+			!forceFirstWorkflowStore.isEligibilityPending,
 	);
 	// EOF Experiment cleanup
 	const hasAttemptedModalOpen = ref(false);
