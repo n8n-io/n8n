@@ -18,7 +18,7 @@ const valueTables = [
 	},
 ] as const;
 
-export class CreateCustomFieldTables1797604361135 implements ReversibleMigration {
+export class CreateCustomFieldTables1797862717000 implements ReversibleMigration {
 	async up({
 		schemaBuilder: { createTable, createIndex, column },
 		escape,

@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'CreateCustomFieldTables1797604361135';
+const MIGRATION_NAME = 'CreateCustomFieldTables1797862717000';
 const TABLES = [
 	'custom_field_definition',
 	'custom_field_option',
