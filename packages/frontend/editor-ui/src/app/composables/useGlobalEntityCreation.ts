@@ -29,6 +29,7 @@ import type { RouteLocationRaw } from 'vue-router';
 import { updatedIconSet, type IconName } from '@n8n/design-system';
 import { useCreateApp } from '@n8n/frontend-module-apps';
 import { useOpenCreateMcpServerDialog } from '@n8n/frontend-module-mcp-servers';
+import { useCustomMcpServerNaming } from '@/experiments/customMcpServers/customMcpServerNaming';
 import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 
 type ProjectIcon = IconName | { type: 'icon'; value: IconName } | { type: 'emoji'; value: string };
@@ -85,6 +86,7 @@ export const useGlobalEntityCreation = () => {
 	const { createAgent } = useCreateAgent();
 	const { createApp } = useCreateApp();
 	const openCreateMcpServerDialog = useOpenCreateMcpServerDialog();
+	const mcpServerNaming = useCustomMcpServerNaming();
 
 	const isCreatingProject = ref(false);
 
@@ -250,7 +252,7 @@ export const useGlobalEntityCreation = () => {
 		const credentialTitle = i18n.baseText('projects.menu.create.credential');
 		const agentTitle = i18n.baseText('projects.menu.create.agent');
 		const appTitle = i18n.baseText('projects.menu.create.app');
-		const mcpServerTitle = i18n.baseText('projects.menu.create.mcpServer');
+		const mcpServerTitle = mcpServerNaming.text('menuCreate');
 		const projectTitle = i18n.baseText('projects.menu.create.project');
 		const instanceAiTrailing = instanceAiThreadItem.value ? [instanceAiThreadItem.value] : [];
 		const variableTrailing = variableItem.value ? [variableItem.value] : [];

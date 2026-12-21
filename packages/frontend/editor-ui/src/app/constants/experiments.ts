@@ -334,6 +334,17 @@ export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publi
 });
 // EOF Experiment cleanup
 
+// Experiment cleanup (176_custom_mcp_server_naming)
+export const CUSTOM_MCP_SERVER_NAMING_EXPERIMENT = createExperiment(
+	'176_custom_mcp_server_naming',
+	{
+		control: 'control',
+		mcpToolkit: 'mcp_toolkit',
+		mcp: 'mcp',
+	},
+);
+// EOF Experiment cleanup
+
 export const FORCE_FIRST_WORKFLOW_EXPERIMENT = createExperiment('151_force_first_workflow');
 
 export const EXPERIMENTS_TO_TRACK = [
@@ -405,5 +416,8 @@ export const EXPERIMENTS_TO_TRACK = [
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
 	// Experiment cleanup (169_clarify_publishing)
 	CLARIFY_PUBLISHING_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (176_custom_mcp_server_naming)
+	CUSTOM_MCP_SERVER_NAMING_EXPERIMENT.name,
 	// EOF Experiment cleanup
 ];

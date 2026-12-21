@@ -12,6 +12,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { useMcpServerNaming } from '../mcp-servers.naming';
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import { useMcpServerSlugField } from '../composables/useMcpServerSlugField';
@@ -40,6 +41,7 @@ const slugConflict = defineModel<{ slug: string; reason: 'taken' | 'reserved' } 
 );
 
 const i18n = useI18n();
+const naming = useMcpServerNaming();
 const { serverUrl } = useMcpServerUrl();
 const nameErrorId = useId();
 const confirmErrorId = useId();
@@ -258,7 +260,7 @@ async function onSubmit() {
 <template>
 	<N8nDialog
 		:open="open"
-		:header="i18n.baseText('mcpServers.rename.title')"
+		:header="naming.text('renameTitle')"
 		:aria-description="i18n.baseText('mcpServers.rename.ariaDescription')"
 		size="medium"
 		data-test-id="rename-mcp-server-dialog"

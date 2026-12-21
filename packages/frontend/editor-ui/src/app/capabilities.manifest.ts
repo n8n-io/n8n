@@ -40,6 +40,7 @@ import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiS
 import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscoverySettings';
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
+import { customMcpServerNamingVariant } from '@/experiments/customMcpServers/customMcpServerNaming';
 import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
 
@@ -288,6 +289,12 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
 	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
+	// Experiment cleanup (176_custom_mcp_server_naming)
+	capabilityRegistry.provide(
+		capabilities.customMcpServerNamingVariant,
+		customMcpServerNamingVariant,
+	);
+	// EOF Experiment cleanup
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);

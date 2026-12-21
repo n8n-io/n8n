@@ -420,6 +420,23 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('custom MCP server naming variant', () => {
+		it.each([
+			['control', 'control'],
+			['mcp_toolkit', 'mcp_toolkit'],
+			['mcp', 'mcp'],
+			[true, 'control'],
+			[undefined, 'control'],
+		])('reads the variant %j of the naming flag as %j', (variant, expected) => {
+			registerShellCapabilities();
+			const posthog = mockedStore(usePostHog);
+			posthog.getVariant.mockReturnValue(variant);
+
+			expect(capabilityRegistry.use(capabilities.customMcpServerNamingVariant)()).toBe(expected);
+			expect(posthog.getVariant).toHaveBeenCalledWith('176_custom_mcp_server_naming');
+		});
+	});
+
 	describe('Assistant usage availability', () => {
 		it.each([true, false])('reads %j from the Assistant settings', (canViewUsage) => {
 			registerShellCapabilities();

@@ -1,7 +1,6 @@
 import { AGENTS_LIST_VIEW, PROJECT_AGENTS } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
-import { i18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { NavigationGuard } from 'vue-router';
 
@@ -15,6 +14,7 @@ import {
 	MCP_SERVERS_SETTINGS_VIEW,
 	PROJECT_MCP_SERVERS,
 } from './mcp-servers.constants';
+import { getMcpServerNamingText } from './mcp-servers.naming';
 import {
 	getMcpServerPermissions,
 	isCustomMcpServersEnabled,
@@ -123,7 +123,7 @@ export const McpServersModule = defineFrontendModule({
 			section: 'ai',
 			icon: 'mcp',
 			get label() {
-				return i18n.baseText('settings.mcpServers');
+				return getMcpServerNamingText('settingsTitle');
 			},
 			position: 'top',
 			route: { to: { name: MCP_SERVERS_SETTINGS_VIEW } },
@@ -138,7 +138,7 @@ export const McpServersModule = defineFrontendModule({
 			{
 				// A getter: the shell reads the label at render time, after it loads the locale.
 				get label() {
-					return i18n.baseText('mcpServers.tab');
+					return getMcpServerNamingText('tab');
 				},
 				value: MCP_SERVERS_LIST_VIEW,
 				hasPreviewBadge: true,
@@ -151,7 +151,7 @@ export const McpServersModule = defineFrontendModule({
 		project: [
 			{
 				get label() {
-					return i18n.baseText('mcpServers.tab');
+					return getMcpServerNamingText('tab');
 				},
 				value: PROJECT_MCP_SERVERS,
 				hasPreviewBadge: true,

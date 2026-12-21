@@ -4,6 +4,9 @@ export { createAppAssistantHandoff } from './createAppAssistantHandoff';
 export { createMcpServerAssistantHandoff } from './createMcpServerAssistantHandoff';
 export { createSampleSubworkflow } from './createSampleSubworkflow';
 export { createSelfHealingChatHandoff } from './createSelfHealingChatHandoff';
+// Experiment cleanup (176_custom_mcp_server_naming)
+export { customMcpServerNamingVariant } from './customMcpServerNamingVariant';
+// EOF Experiment cleanup
 export { customMcpServersEnabled } from './customMcpServersEnabled';
 export { dataWorker } from './dataWorker';
 export { environmentsSettings } from './environmentsSettings';
