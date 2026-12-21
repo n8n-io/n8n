@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/app/stores/nodeTypes.store.ts
+  h_8a472ace01776f 482-487,648
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldNodeParameterLists.test.ts
+  h_8a472ace01776f 153-165,169,180,184-191
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.test.ts
+  h_8a472ace01776f 1563-1592
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.vue
+  h_8a472ace01776f 1492-1493
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocator.test.ts
+  h_8a472ace01776f 1319-1360
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocator.vue
+  h_8a472ace01776f 633-634
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c03d82ef5e06cdef8ab716681d250ae7695daa8",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

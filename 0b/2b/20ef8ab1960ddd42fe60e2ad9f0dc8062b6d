@@ -1,0 +1,56 @@
+packages/@n8n/backend-common/src/index.ts
+  h_8fb27e0cdf6d1e 34-35
+packages/@n8n/backend-common/src/modules/__tests__/module-registry.test.ts
+  h_8fb27e0cdf6d1e 1-2,35-64
+packages/@n8n/backend-common/src/modules/module-registry.ts
+  h_8fb27e0cdf6d1e 3-8,287-298
+packages/@n8n/backend-common/src/prometheus.ts
+  h_8fb27e0cdf6d1e 1-30
+packages/@n8n/decorators/src/module/index.ts
+  h_8fb27e0cdf6d1e 7-10
+packages/@n8n/decorators/src/module/module.ts
+  h_8fb27e0cdf6d1e 6,99-101
+packages/@n8n/decorators/src/module/prometheus-metrics.ts
+  h_8fb27e0cdf6d1e 1-10
+packages/cli/src/__tests__/server.test.ts
+  h_8fb27e0cdf6d1e 19,68-75
+packages/cli/src/commands/__tests__/start-system-task-metrics.test.ts
+  h_8fb27e0cdf6d1e 99
+packages/cli/src/metrics/__tests__/fixtures/module-collectors.ts
+  h_8fb27e0cdf6d1e 1-29
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  h_8fb27e0cdf6d1e 3-5,40,48-56,99-100,140,189-190,195,200-201,239,245,257-263,265,267-270,272-277,279-281,283,286,289-291,294,297,303,315,322
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  h_8fb27e0cdf6d1e 1,122,178,180,184,203,229,238,261,268
+packages/cli/src/metrics/prometheus/base.ts
+  h_8fb27e0cdf6d1e 1
+packages/cli/src/metrics/prometheus/cached-metric-query.ts
+  h_8fb27e0cdf6d1e 15
+packages/cli/src/metrics/prometheus/constant.ts
+  h_8fb27e0cdf6d1e 3-8
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  h_8fb27e0cdf6d1e 1,88,129,133,141-143
+packages/cli/src/scaling/__tests__/worker-server.test.ts
+  h_8fb27e0cdf6d1e 118-131,189,201,205
+packages/cli/src/scaling/worker-server.ts
+  h_8fb27e0cdf6d1e 141
+packages/cli/src/server.ts
+  h_8fb27e0cdf6d1e 203
+packages/cli/src/webhooks/__tests__/webhook-server.test.ts
+  h_8fb27e0cdf6d1e 14,48,128-135
+packages/cli/src/webhooks/webhook-server.ts
+  h_8fb27e0cdf6d1e 14
+packages/cli/test/integration/shared/utils/test-server.ts
+  h_8fb27e0cdf6d1e 270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b2b20ef8ab1960ddd42fe60e2ad9f0dc8062b6d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

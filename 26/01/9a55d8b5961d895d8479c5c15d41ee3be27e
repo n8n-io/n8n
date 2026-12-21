@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiThreadList.vue
+  s_d00c5843e325f9::t_4982ca93d253d8 42,91-92,208
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiThreadList.test.ts
+  s_d00c5843e325f9::t_4982ca93d253d8 165-166,191,201,283-284,562,575,583,613
+packages/frontend/editor-ui/src/features/ai/shared/components/ChatHistoryDropdown.test.ts
+  s_d00c5843e325f9::t_52f1f81bf3bc1b 63-64,66,106-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26019a55d8b5961d895d8479c5c15d41ee3be27e",
+  "prompts": {},
+  "sessions": {
+    "s_d00c5843e325f9": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a298b5-f3cc-7404-bfb4-20fe653506ae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

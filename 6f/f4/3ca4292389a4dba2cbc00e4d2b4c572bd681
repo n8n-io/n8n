@@ -1,0 +1,20 @@
+packages/@n8n/decorators/package.json
+  h_8fb27e0cdf6d1e 58
+packages/cli/package.json
+  h_8fb27e0cdf6d1e 298
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 819-821,2989,5764
+pnpm-workspace.yaml
+  h_8fb27e0cdf6d1e 303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ff43ca4292389a4dba2cbc00e4d2b4c572bd681",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
