@@ -2,7 +2,9 @@ import { testDb } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import type { NewLeaseSession } from '@n8n/db';
 import {
+	DbConnectionOptions,
 	dbTxNowLiteral,
+	dbTxNowPlusMsLiteral,
 	LeaseKind,
 	LeaseSession,
 	LeaseSessionRepository,
@@ -181,5 +183,125 @@ describe('LeaseSessionRepository', () => {
 
 			await expect(repository.countUnexpired('test-kind', {})).resolves.toBe(2);
 		});
+	});
+
+	describe('deleteLongExpiredBatch', () => {
+		const MINUTE_MS = 60_000;
+		const BATCH_LIMIT = 1000;
+
+		const insertSessionExpiringIn = async (expiresInMs: number, leaseKind = 'test-kind') => {
+			const session = { ...newSession(20), leaseKind };
+			await repository.insertSession(session, {});
+			const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
+			await Container.get(DataSource)
+				.createQueryBuilder()
+				.update(LeaseSession)
+				.set({ expiresAt: () => dbTxNowPlusMsLiteral(isPostgres, expiresInMs) })
+				.where('id = :id', { id: session.id })
+				.execute();
+			return session.id;
+		};
+
+		const insertLongExpired = async (count: number, leaseKind = 'test-kind') =>
+			await Promise.all(
+				Array.from(
+					{ length: count },
+					async () => await insertSessionExpiringIn(-11 * MINUTE_MS, leaseKind),
+				),
+			);
+
+		const countRows = async () =>
+			await Container.get(DataSource).getRepository(LeaseSession).count();
+
+		it('deletes rows that expired more than 10 minutes ago', async () => {
+			const ids = await insertLongExpired(3);
+
+			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+
+			expect(deleted).toBe(3);
+			for (const id of ids) expect(await findRow(id)).toBeNull();
+		});
+
+		it('keeps live rows and rows that expired less than 10 minutes ago, and renewLive still extends the live row', async () => {
+			const live = await insertSessionExpiringIn(20_000);
+			const recentlyExpired = await insertSessionExpiringIn(-9 * MINUTE_MS);
+
+			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+
+			expect(deleted).toBe(0);
+			expect(await findRow(live)).not.toBeNull();
+			expect(await findRow(recentlyExpired)).not.toBeNull();
+			await expect(repository.renewLive(live, 20, {})).resolves.toBe(true);
+		});
+
+		it('deletes at most the limit and returns the count', async () => {
+			await insertLongExpired(5);
+
+			const deleted = await repository.deleteLongExpiredBatch('test-kind', 3, {});
+
+			expect(deleted).toBe(3);
+			expect(await countRows()).toBe(2);
+		});
+
+		it('deletes only rows of the given kind', async () => {
+			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+			const [otherKindId] = await insertLongExpired(1, 'other-kind');
+			await insertLongExpired(2);
+
+			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+
+			expect(deleted).toBe(2);
+			expect(await findRow(otherKindId)).not.toBeNull();
+		});
+
+		it('resolves both of two overlapping calls, deletes each row once, and keeps the live row', async () => {
+			const longExpiredCount = 50;
+			await insertLongExpired(longExpiredCount);
+			const live = await insertSessionExpiringIn(20_000);
+
+			const deleted = await Promise.all([
+				repository.deleteLongExpiredBatch('test-kind', 100, {}),
+				repository.deleteLongExpiredBatch('test-kind', 100, {}),
+			]);
+
+			expect(deleted[0] + deleted[1]).toBe(longExpiredCount);
+			expect(await findRow(live)).not.toBeNull();
+			expect(await countRows()).toBe(1);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'skips a row that another transaction holds locked, without waiting',
+			async () => {
+				const [lockedId] = await insertLongExpired(2);
+				const lockHolder = new DataSource(Container.get(DbConnectionOptions).getOptions());
+				await lockHolder.initialize();
+				const queryRunner = lockHolder.createQueryRunner();
+				try {
+					await queryRunner.connect();
+					await queryRunner.startTransaction();
+					await queryRunner.manager
+						.createQueryBuilder(LeaseSession, 's')
+						.where('s.id = :id', { id: lockedId })
+						.setLock('pessimistic_write')
+						.getOne();
+
+					const timeout = new Promise<'timed out'>((resolve) =>
+						setTimeout(() => resolve('timed out'), 2000),
+					);
+					const result = await Promise.race([
+						repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {}),
+						timeout,
+					]);
+
+					expect(result).toBe(1);
+					await queryRunner.rollbackTransaction();
+					expect(await findRow(lockedId)).not.toBeNull();
+				} finally {
+					if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+					await lockHolder.destroy();
+				}
+			},
+		);
 	});
 });

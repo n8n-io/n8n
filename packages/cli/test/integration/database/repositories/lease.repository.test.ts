@@ -203,6 +203,18 @@ describe('LeaseRepository', () => {
 		});
 	});
 
+	describe('session row deletion', () => {
+		it('deleting a session row changes no lease row', async () => {
+			const sessionId = await insertSession(-60_000);
+			await insertLease('a', { leaseSessionId: sessionId, fencingToken: 4 });
+			const before = await findRow('a');
+
+			await Container.get(LeaseSessionRepository).deleteSession(sessionId, {});
+
+			expect(await findRow('a')).toEqual(before);
+		});
+	});
+
 	describe('lockAndFetchClaimable', () => {
 		it.each([
 			['a session that expired', async () => await insertSession(-60_000)],

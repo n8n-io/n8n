@@ -7,6 +7,8 @@ import { dbClockNowLiteral, dbTxNowLiteral, dbTxNowPlusMsLiteral } from '../util
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
+const LONG_EXPIRED_SESSION_AGE_MS = 10 * 60 * 1000;
+
 class LeaseSessionTable extends BaseRepository<LeaseSession> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(LeaseSession, dataSource.manager, transactionRunner);
@@ -91,5 +93,28 @@ export class LeaseSessionRepository {
 
 	async deleteSession(id: string, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).delete(LeaseSession, { id });
+	}
+
+	/** Deletes up to `limit` sessions of a lease kind that expired more than 10 minutes ago, and returns the count. */
+	async deleteLongExpiredBatch(
+		leaseKind: string,
+		limit: number,
+		ctx: OperationContext,
+	): Promise<number> {
+		const cutoff = dbTxNowPlusMsLiteral(this.isPostgres, -LONG_EXPIRED_SESSION_AGE_MS);
+		const manager = this.table.managerFor(ctx);
+		const batch = manager
+			.createQueryBuilder(LeaseSession, 's')
+			.select('s.id')
+			.where(`s.leaseKind = :leaseKind AND s.expiresAt < ${cutoff}`)
+			.limit(limit);
+		if (this.isPostgres) batch.setLock('pessimistic_write').setOnLocked('skip_locked');
+		const result = await manager
+			.createQueryBuilder()
+			.delete()
+			.from(LeaseSession)
+			.where(`id IN (${batch.getQuery()}) AND "expiresAt" < ${cutoff}`, { leaseKind })
+			.execute();
+		return result.affected ?? 0;
 	}
 }
