@@ -269,6 +269,22 @@ export default defineConfig({
 				],
 			},
 		},
+		// Remove each legacy path when its warnings are fixed. All other suites fail on errors.
+		{
+			files: [
+				'src/app/composables/useCanvasOperations.test.ts',
+				'src/app/composables/useNodeDirtiness.test.ts',
+				'src/app/composables/usePushConnection/handlers/executionFinished.test.ts',
+				'src/app/stores/nodeTypes.store.test.ts',
+				'src/features/agents/__tests__/useAgentCapabilitiesActions.test.ts',
+				'src/features/ai/assistant/components/Agent/CreditsSettingsDropdown.test.ts',
+				'src/features/ai/instanceAi/__tests__/InstanceAiPreviewTabBar.test.ts',
+				'src/features/ai/instanceAi/__tests__/useTabDragReorder.test.ts',
+				'src/features/shared/commandBar/composables/useAgentNavigationCommands.test.ts',
+				'src/features/workflows/workflowHistory/components/WorkflowPublishTimelineContent.test.ts',
+			],
+			rules: { 'typescript/no-floating-promises': 'warn' },
+		},
 		{
 			// The old Oxlint pass skipped `*.test.ts`, and ESLint ran on them only the
 			// rules that Oxlint did not run. Test files keep that coverage and no more,
@@ -322,7 +338,6 @@ export default defineConfig({
 				'typescript/no-duplicate-type-constituents': 'off',
 				'typescript/no-explicit-any': 'off',
 				'typescript/no-extra-non-null-assertion': 'off',
-				'typescript/no-floating-promises': 'off',
 				'typescript/no-implied-eval': 'off',
 				'typescript/no-invalid-void-type': 'off',
 				'typescript/no-misused-new': 'off',
