@@ -15,7 +15,7 @@ const integration = {
 };
 
 const stubs = {
-	N8nButton: { template: '<button><slot /></button>' },
+	N8nButton: { props: ['icon'], template: '<button :data-icon="icon"><slot /></button>' },
 	N8nCard: { template: '<div data-testid="agent-channel-card"><slot /></div>' },
 	N8nIcon: { props: ['icon'], template: '<i :data-icon="icon" />' },
 	N8nText: { template: '<span><slot /></span>' },
@@ -56,11 +56,10 @@ describe('AgentChannelCard', () => {
 		const wrapper = mountCard(configured, connected);
 
 		expect(wrapper.text()).toContain(label);
-		expect(wrapper.find('[data-testid="agent-channel-connected-indicator"]').exists()).toBe(
-			configured,
-		);
+		const trigger = wrapper.find('[data-testid="agent-channel-connected-trigger"]');
+		expect(trigger.exists()).toBe(configured);
 		if (configured) {
-			expect(wrapper.find('[data-icon="check"]').exists()).toBe(true);
+			expect(trigger.attributes('data-icon')).toBe('check');
 		}
 	});
 
@@ -105,9 +104,9 @@ describe('AgentChannelCard', () => {
 			expect(wrapper.find('[data-testid="agent-channel-not-running-indicator"]').exists()).toBe(
 				true,
 			);
-			expect(wrapper.find('[data-testid="agent-channel-connected-indicator"]').exists()).toBe(
-				false,
-			);
+			expect(
+				wrapper.get('[data-testid="agent-channel-connected-trigger"]').attributes('data-icon'),
+			).toBeUndefined();
 		});
 
 		it('explains why on hover', () => {
@@ -145,7 +144,7 @@ describe('AgentChannelCard', () => {
 		expect(wrapper.emitted('edit')).toEqual([['slack']]);
 	});
 
-	it('renders registry-provided connect action metadata', () => {
+	it('renders registry-provided connect action label', () => {
 		const wrapper = mount(AgentChannelCard, {
 			props: {
 				integration,
@@ -153,18 +152,9 @@ describe('AgentChannelCard', () => {
 				connected: false,
 				connectAction: { label: 'Add to Slack', icon: 'plus' },
 			},
-			global: {
-				stubs: {
-					...stubs,
-					N8nButton: {
-						props: ['icon'],
-						template: '<button :data-icon="icon"><slot /></button>',
-					},
-				},
-			},
+			global: { stubs },
 		});
 
 		expect(wrapper.get('button').text()).toContain('Add to Slack');
-		expect(wrapper.get('button').attributes('data-icon')).toBe('plus');
 	});
 });

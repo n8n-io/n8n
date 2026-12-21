@@ -109,7 +109,7 @@ const statusTooltip = computed(() => {
 						:class="$style.requirement"
 						data-testid="agent-channel-requirement"
 					>
-						<N8nText size="small" color="text-xlight">{{ requirement }}</N8nText>
+						<N8nText size="small" color="text-light">{{ requirement }}</N8nText>
 					</div>
 				</div>
 
@@ -194,10 +194,11 @@ const statusTooltip = computed(() => {
 	color: var(--icon-color--strong);
 }
 
-.name,
-.description {
+.name {
 	text-wrap: balance;
 }
+
+.description,
 .requirement {
 	text-wrap: pretty;
 }
@@ -214,7 +215,7 @@ const statusTooltip = computed(() => {
 	white-space: nowrap;
 }
 
-[data-icon='check'] {
+.connected [data-icon='check'] {
 	color: var(--color--success);
 }
 
