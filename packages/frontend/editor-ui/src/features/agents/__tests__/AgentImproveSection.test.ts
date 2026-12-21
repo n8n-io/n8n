@@ -1216,4 +1216,136 @@ describe('AgentImproveSection', () => {
 		);
 		expect(state.load).not.toHaveBeenCalledWith('p-1', 'a-1', 'cmp-old');
 	});
+
+	it('keeps the rows of the same model in two comparisons apart, in any order of finishing', async () => {
+		vi.useFakeTimers();
+		// Both comparisons test gpt-4o. The older one still runs.
+		const older = summary('cmp-old', {
+			status: 'running',
+			finishedRuns: 1,
+			createdAt: '2026-12-04T09:00:00.000Z',
+		});
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-new', { status: 'running', finishedRuns: 1 }), older],
+		});
+		const oldRow = () => wrapper.find(testId('agent-improve-model-cmp-old:openai/gpt-4o@c1'));
+		const newRow = () => wrapper.find(testId('agent-improve-model-cmp-new:openai/gpt-4o@c1'));
+		expect(oldRow().exists()).toBe(true);
+		expect(newRow().exists()).toBe(true);
+
+		// The newer comparison completes while the older one runs: its result shows.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new'), older];
+			live.reports = { 'cmp-new': report('cmp-new') };
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(newRow().find(testId('agent-improve-model-running')).exists()).toBe(false);
+		expect(newRow().text()).toContain('agentImprove.delta.up');
+		expect(oldRow().find(testId('agent-improve-model-running')).exists()).toBe(true);
+
+		// Then the older one fails on its final poll: its failure shows, and the result stays.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new'), { ...older, status: 'failed', finishedRuns: 2 }];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(oldRow().get(testId('agent-improve-model-ended')).text()).toBe(
+			'agentComparison.status.failed',
+		);
+		expect(newRow().text()).toContain('agentImprove.delta.up');
+	});
+
+	it('keeps two overlapping starts pending until each one shows, when the first callback arrives last', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const first = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		const second = state.openModalWithData.mock.calls[1][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		const pending = (id: string) => wrapper.find(testId(`agent-improve-model-${id}:pending`));
+		const running = (id: string) => ({
+			...summary(id, { status: 'running', finishedRuns: 0, modelKeys: [`openai/${id}@c1`] }),
+		});
+
+		// The second start ends first. The list does not show it yet.
+		second.data.onStarted('cmp-b');
+		await flushPromises();
+		// The first callback arrives last. It does not replace the newer start.
+		first.data.onStarted('cmp-a');
+		await flushPromises();
+		expect(pending('cmp-a').exists()).toBe(true);
+		expect(pending('cmp-b').exists()).toBe(true);
+
+		// The list shows the first run only. The second start still waits, and polling goes on.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [running('cmp-a'), summary('cmp-1')];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(pending('cmp-a').exists()).toBe(false);
+		expect(pending('cmp-b').exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-model-cmp-a:openai/cmp-a@c1')).exists()).toBe(true);
+
+		state.list.mockImplementation(async () => {
+			live.summaries = [running('cmp-b'), running('cmp-a'), summary('cmp-1')];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(pending('cmp-b').exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-cmp-b:openai/cmp-b@c1')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+	});
+
+	it('ends only the wait of a start that does not show, and Retry waits for it again', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		data.onStarted('cmp-a');
+		await flushPromises();
+		// A second start, three polls later, has its own wait.
+		await vi.advanceTimersByTimeAsync(5000 * 3);
+		data.onStarted('cmp-b');
+		await flushPromises();
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		// cmp-a reaches its limit first. The tab shows the error with Retry.
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+
+		state.list.mockImplementation(async () => {
+			live.summaries = [
+				summary('cmp-a', { status: 'running', finishedRuns: 0, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-b', {
+					status: 'running',
+					finishedRuns: 0,
+					modelKeys: ['anthropic/claude-sonnet-4@c2'],
+				}),
+				summary('cmp-1'),
+			];
+		});
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-cmp-a:openai/o3@c1')).exists()).toBe(true);
+		expect(
+			wrapper.find(testId('agent-improve-model-cmp-b:anthropic/claude-sonnet-4@c2')).exists(),
+		).toBe(true);
+	});
 });

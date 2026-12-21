@@ -168,18 +168,30 @@ const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
 );
 /**
- * The comparison that this page started, until the list shows it. The list can lag behind the
- * start, so the tab shows it as a pending row for a bounded number of list loads.
+ * The comparisons that this page started, until the list shows them, by id, with the list loads
+ * that came back without each one. Several starts can overlap, and their callbacks can arrive in
+ * any order. Each one leaves only when the list shows its own run, or when its own bounded wait
+ * ends: then the tab shows an error with Retry.
  */
-const startedId = ref<string | null>(null);
-/** The list loads, also the failed ones, that came back without the started comparison. */
-const startMisses = ref(0);
+const pendingStarts = ref(new Map<string, number>());
 const MAX_START_MISSES = 6;
-/** Pending while the list can still show the started comparison, then an error with Retry. */
+const pendingIds = computed(() =>
+	[...pendingStarts.value].filter(([, misses]) => misses < MAX_START_MISSES).map(([id]) => id),
+);
+const failedStartIds = computed(() =>
+	[...pendingStarts.value].filter(([, misses]) => misses >= MAX_START_MISSES).map(([id]) => id),
+);
+/** An error with Retry when a started run did not show in time, else pending while one waits. */
 const startState = computed<'pending' | 'error' | null>(() => {
-	if (startedId.value === null) return null;
-	return startMisses.value >= MAX_START_MISSES ? 'error' : 'pending';
+	if (failedStartIds.value.length) return 'error';
+	return pendingIds.value.length ? 'pending' : null;
 });
+function setStartMisses(ids: string[], misses: number) {
+	if (!ids.length) return;
+	const next = new Map(pendingStarts.value);
+	for (const id of ids) if (next.has(id)) next.set(id, misses);
+	pendingStarts.value = next;
+}
 /**
  * The comparisons that this page saw run, by id. A run can end in any order: an older run can fail
  * or complete after a newer one completed. Its rows stay, so it does not disappear on its final
@@ -263,18 +275,22 @@ async function loadList(): Promise<{ status: string }> {
 		failedAgentId.value = null;
 	}
 
-	// The comparison that this page started. Every load without it, also a failed load, counts
-	// toward the limit. At the limit, polling stops and the tab shows an error with Retry.
-	if (startedId.value !== null) {
-		if (summaries.value.some((summary) => summary.id === startedId.value)) {
-			startedId.value = null;
-			startMisses.value = 0;
-		} else {
-			startMisses.value += 1;
-			if (startMisses.value >= MAX_START_MISSES) polling.stop();
+	// The comparisons that this page started. A run that the list shows leaves the set. Every load
+	// without it, also a failed load, counts toward its own limit. At the limit, the tab shows an
+	// error with Retry. Polling goes on while another start still waits.
+	if (pendingStarts.value.size) {
+		const shown = new Set(summaries.value.map((summary) => summary.id));
+		const next = new Map<string, number>();
+		for (const [id, misses] of pendingStarts.value) {
+			if (shown.has(id)) continue;
+			next.set(id, misses >= MAX_START_MISSES ? misses : misses + 1);
+		}
+		pendingStarts.value = next;
+		if (pendingIds.value.length) {
 			if (failure) throw failure.error;
 			return { status: 'running' };
 		}
+		if (failedStartIds.value.length) polling.stop();
 	}
 
 	if (failure) throw failure.error;
@@ -292,7 +308,9 @@ function refresh() {
 async function retry() {
 	const agentId = props.agentId;
 	retrying.value = true;
-	startMisses.value = 0;
+	// Retry gives the starts that did not show a new wait.
+	const retried = failedStartIds.value;
+	setStartMisses(retried, 0);
 	const load = loadList();
 	const generation = listGeneration;
 	// The page can close, the agent can change, or a newer load can start while Retry waits. Then
@@ -304,7 +322,7 @@ async function retry() {
 	} catch {
 		// The error state comes back. A started comparison that the list still does not show
 		// must not stay pending while nothing polls.
-		if (current() && startState.value === 'pending') startMisses.value = MAX_START_MISSES;
+		if (current()) setStartMisses(retried, MAX_START_MISSES);
 	} finally {
 		retrying.value = false;
 	}
@@ -352,8 +370,7 @@ watch(
 		localComparisonId.value = null;
 		reportFailedId.value = null;
 		stopReportRetries();
-		startedId.value = null;
-		startMisses.value = 0;
+		pendingStarts.value = new Map();
 		seenRunningIds.value = new Set();
 		// The list of the other agent must load again before the tab shows it.
 		loadedAgentId.value = null;
@@ -495,8 +512,10 @@ function openCompareModal() {
 						});
 					}
 				}
-				startedId.value = comparisonId;
-				startMisses.value = 0;
+				// Add the start. A start that arrives late never replaces a newer one.
+				if (!pendingStarts.value.has(comparisonId)) {
+					pendingStarts.value = new Map(pendingStarts.value).set(comparisonId, 0);
+				}
 				refresh();
 			},
 		},
@@ -594,16 +613,16 @@ interface TriedModel {
 /**
  * The models you test: the comparison that this page started, then the candidates of the
  * comparisons that run, then of the comparisons that ended after the newest completed one started,
- * then of the newest completed one, then of older comparisons that this page saw end. A model
- * shows once, with its newest result.
+ * then of the newest completed one, then of older comparisons that this page saw end. Each row
+ * belongs to one comparison and one model, so the same model in two comparisons shows twice, and
+ * one run never hides the result or the failure of another.
  */
 const triedModels = computed<TriedModel[]>(() => {
-	const seen = new Set<string>();
 	const rows: TriedModel[] = [];
-	if (startState.value === 'pending' && startedId.value !== null) {
+	for (const id of pendingIds.value) {
 		rows.push({
-			id: `${startedId.value}${PENDING_SUFFIX}`,
-			comparisonId: startedId.value,
+			id: `${id}${PENDING_SUFFIX}`,
+			comparisonId: id,
 			modelKey: '',
 			pending: true,
 			running: i18n.baseText('agentComparison.status.queued'),
@@ -611,8 +630,6 @@ const triedModels = computed<TriedModel[]>(() => {
 	}
 	for (const summary of activeSummaries.value) {
 		for (const modelKey of summary.modelKeys) {
-			if (seen.has(modelKey)) continue;
-			seen.add(modelKey);
 			rows.push({
 				id: `${summary.id}:${modelKey}`,
 				comparisonId: summary.id,
@@ -628,8 +645,6 @@ const triedModels = computed<TriedModel[]>(() => {
 	}
 	const addEnded = (summary: ModelComparisonSummary) => {
 		for (const modelKey of summary.modelKeys) {
-			if (seen.has(modelKey)) continue;
-			seen.add(modelKey);
 			rows.push({
 				id: `${summary.id}:${modelKey}`,
 				comparisonId: summary.id,
@@ -646,8 +661,7 @@ const triedModels = computed<TriedModel[]>(() => {
 	newerEndedSummaries.value.forEach(addEnded);
 	const report = latestReport.value;
 	for (const model of report?.models ?? []) {
-		if (model.isBaseline || seen.has(model.modelKey) || !report) continue;
-		seen.add(model.modelKey);
+		if (model.isBaseline || !report) continue;
 		rows.push({
 			id: `${report.id}:${model.modelKey}`,
 			comparisonId: report.id,
