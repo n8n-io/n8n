@@ -244,7 +244,7 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 	max-height: calc(100dvh - var(--spacing--lg));
 
 	border-radius: var(--radius--lg);
-	background-color: light-dark(var(--background--surface), var(--background--subtle));
+	background-color: var(--background--surface);
 	outline: 1px solid var(--border-color);
 	box-shadow:
 		0 0 0 0.5px light-dark(transparent, var(--color--black-alpha-500)),
