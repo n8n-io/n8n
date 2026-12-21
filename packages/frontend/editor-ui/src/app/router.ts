@@ -191,14 +191,19 @@ export const routes: RouteRecordRaw[] = [
 				(instanceAiSettings?.setupCompleted === true || canManageInstanceAi()) &&
 				canMessageInstanceAi()
 			) {
+				// Experiment cleanup (151_force_first_workflow)
+				// The read starts before the first-landing check below, which can take 2 s. The trial intro
+				// modal waits while it runs.
+				const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+				const eligibilityRead = forceFirstWorkflowStore.loadEligibility();
+				// EOF Experiment cleanup
 				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
 				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
 				// EOF Experiment cleanup
 				// Experiment cleanup (151_force_first_workflow)
 				// An eligible treatment user builds one first workflow before the assistant. Every visit to
 				// `/` leads there until they skip or finish, and the flow ends in the assistant.
-				const forceFirstWorkflowStore = useForceFirstWorkflowStore();
-				await forceFirstWorkflowStore.loadEligibility();
+				await eligibilityRead;
 				forceFirstWorkflowStore.trackExposure();
 				if (forceFirstWorkflowStore.shouldForceFlow)
 					return next({ path: FORCE_FIRST_WORKFLOW_ROUTE });

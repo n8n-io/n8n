@@ -217,6 +217,7 @@ let activationModalFlagBefore: string | null = null;
 onMounted(async () => {
 	// This route has no layout that opens the push connection. A test run fails without it.
 	pushConnectionStore.pushConnect();
+	forceFirstWorkflowStore.isFlowOpen = true;
 	forceFirstWorkflowStore.trackExposure();
 	const flag = activationModalFlag();
 	activationModalFlagBefore = flag.value;
@@ -913,6 +914,8 @@ async function goBackFromStep() {
 
 onBeforeUnmount(() => {
 	stopWatchingCredentials?.();
+	pushConnectionStore.pushDisconnect();
+	forceFirstWorkflowStore.isFlowOpen = false;
 	activationModalFlag().value = activationModalFlagBefore;
 });
 

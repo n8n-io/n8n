@@ -35,6 +35,8 @@ export const useForceFirstWorkflowStore = defineStore(
 		const settingsStore = useSettingsStore();
 
 		const hasTrackedExposure = ref(false);
+		// True while the view of the flow is open. A modal of another experiment waits for it to close.
+		const isFlowOpen = ref(false);
 		// The user skipped or published in this session. A new user can have no settings yet, and the
 		// users store has no place to keep the callout then.
 		const isFinishedInSession = ref(false);
@@ -192,6 +194,7 @@ export const useForceFirstWorkflowStore = defineStore(
 			isVariantEnabled,
 			isEligible,
 			isEligibilityPending,
+			isFlowOpen,
 			loadEligibility,
 			isFinished,
 			shouldForceFlow,

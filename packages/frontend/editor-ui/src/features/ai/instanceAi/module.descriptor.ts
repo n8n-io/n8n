@@ -212,6 +212,12 @@ export const InstanceAiModule = defineFrontendModule({
 					// answers the team question from the URL, so one account can run it again.
 					beforeEnter: async (to) => {
 						if (to.query[INSTANCE_AI_SOURCE_QUERY] !== 'onboarding') return true;
+						// Experiment cleanup (151_force_first_workflow)
+						// The read starts before the first-landing check below, which can take 2 s. The trial
+						// intro modal waits while it runs.
+						const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+						const eligibilityRead = forceFirstWorkflowStore.loadEligibility();
+						// EOF Experiment cleanup
 						// Experiment cleanup (158_build_manually_by_default)
 						// The canvas arms replace this landing, so they get no onboarding thread.
 						// The redirect drops the query, so the back button creates none later.
@@ -221,8 +227,7 @@ export const InstanceAiModule = defineFrontendModule({
 						// An eligible treatment user builds one first workflow before the assistant.
 						// The flow ends in the assistant, so whoever cannot use it yet keeps the old path.
 						if (useInstanceAiReady().value) {
-							const forceFirstWorkflowStore = useForceFirstWorkflowStore();
-							await forceFirstWorkflowStore.loadEligibility();
+							await eligibilityRead;
 							forceFirstWorkflowStore.trackExposure();
 							if (forceFirstWorkflowStore.shouldForceFlow)
 								return { path: FORCE_FIRST_WORKFLOW_ROUTE };

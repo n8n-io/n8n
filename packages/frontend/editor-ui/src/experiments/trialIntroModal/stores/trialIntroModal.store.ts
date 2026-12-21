@@ -70,7 +70,8 @@ export const useTrialIntroModalStore = defineStore(STORES.EXPERIMENT_TRIAL_INTRO
 			isVariantEnabled.value &&
 			isEligible.value &&
 			!forceFirstWorkflowStore.shouldForceFlow &&
-			!forceFirstWorkflowStore.isEligibilityPending,
+			!forceFirstWorkflowStore.isEligibilityPending &&
+			!forceFirstWorkflowStore.isFlowOpen,
 	);
 	// EOF Experiment cleanup
 	const hasAttemptedModalOpen = ref(false);
