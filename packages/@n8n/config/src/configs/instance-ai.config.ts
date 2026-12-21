@@ -267,10 +267,11 @@ export class InstanceAiConfig {
 
 	/**
 	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
-	 * the choice in Settings > Assistant, and admins can't change it there.
+	 * the choice in Settings > Assistant, and admins can't change it there. Off by default on the
+	 * Enterprise plan.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
-	cloudBrowserEnabled: boolean = true;
+	cloudBrowserEnabled?: boolean;
 
 	/**
 	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it

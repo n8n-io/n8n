@@ -1644,9 +1644,10 @@ export class InstanceAiSettingsService {
 		return this.config.browserUseEnabled;
 	}
 
-	/** Whether the cloud browser is turned on by the admin. */
+	/** Whether the cloud browser is turned on. Enterprise defaults to off until an admin turns it on. */
 	isCloudBrowserEnabled(): boolean {
-		return this.config.cloudBrowserEnabled;
+		// Resolved on every read because the license plan can change at runtime.
+		return this.config.cloudBrowserEnabled ?? !this.license.isEnterprisePlan();
 	}
 
 	/** Whether the admin lets users save cloud browser logins on at least one site. */

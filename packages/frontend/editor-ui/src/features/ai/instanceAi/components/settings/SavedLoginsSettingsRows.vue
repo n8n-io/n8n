@@ -4,7 +4,9 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { instanceAiSavedLoginsModeSchema, type InstanceAiSavedLoginsMode } from '@n8n/api-types';
 import {
 	N8nButton,
+	N8nExternalLink,
 	N8nInput,
+	N8nPreviewBadge,
 	N8nSelect2,
 	N8nSettingsRow,
 	N8nText,
@@ -24,6 +26,9 @@ const props = defineProps<{
 const i18n = useI18n();
 const message = useMessage();
 const store = useInstanceAiSettingsStore();
+
+const SAVED_LOGINS_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser#save-logins-for-later-tasks';
 
 const SAVED_LOGINS_MODE_LABEL: Record<InstanceAiSavedLoginsMode, BaseTextKey> = {
 	off: 'settings.n8nAgent.savedLogins.mode.off',
@@ -176,8 +181,19 @@ function invalidSitesMessage(error: unknown): string | undefined {
 	<N8nSettingsRow
 		:class="{ [$style.dim]: disabled }"
 		:title="i18n.baseText('settings.n8nAgent.savedLogins.label')"
-		:description="i18n.baseText('settings.n8nAgent.savedLogins.description')"
 	>
+		<template #info>
+			<N8nText bold size="medium" color="text-dark">
+				{{ i18n.baseText('settings.n8nAgent.savedLogins.label') }}
+				<N8nPreviewBadge class="ml-4xs" />
+			</N8nText>
+			<N8nText size="small" color="text-light">
+				{{ i18n.baseText('settings.n8nAgent.savedLogins.description') }}
+				<N8nExternalLink inline size="xsmall" :href="SAVED_LOGINS_DOCS_URL">
+					{{ i18n.baseText('generic.learnMore') }}
+				</N8nExternalLink>
+			</N8nText>
+		</template>
 		<template #action>
 			<N8nSelect2
 				:class="$style.modeSelect"

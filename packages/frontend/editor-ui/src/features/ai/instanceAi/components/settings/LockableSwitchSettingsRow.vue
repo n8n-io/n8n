@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
-import { N8nSettingsRow, N8nSwitch, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nExternalLink,
+	N8nPreviewBadge,
+	N8nSettingsRow,
+	N8nSwitch,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
 
 /**
  * A settings row with a switch that something outside the page can lock, such as an env var.
@@ -17,9 +25,15 @@ const props = withDefaults(
 		lockReason?: string;
 		switchTestId?: string;
 		reasonTestId?: string;
+		/** Shows a Preview badge next to the title. */
+		preview?: boolean;
+		/** Adds a "Learn more" link after the description. */
+		docsUrl?: string;
 	}>(),
 	{
 		disabled: false,
+		preview: false,
+		docsUrl: undefined,
 		maxDescriptionLines: undefined,
 		lockReason: undefined,
 		switchTestId: undefined,
@@ -29,6 +43,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:enabled': [value: boolean] }>();
 
+const i18n = useI18n();
 const reasonId = useId();
 
 // The locked row replaces the row's own description, so it clamps the text the same way.
@@ -45,8 +60,11 @@ const descriptionLines = computed(() =>
 		:description="props.description"
 		:max-description-lines="props.maxDescriptionLines"
 	>
-		<template v-if="lockReason" #info>
-			<N8nText bold size="medium" color="text-dark">{{ title }}</N8nText>
+		<template v-if="lockReason || preview || docsUrl" #info>
+			<N8nText bold size="medium" color="text-dark">
+				{{ title }}
+				<N8nPreviewBadge v-if="preview" class="ml-4xs" />
+			</N8nText>
 			<N8nText
 				:class="{ [$style.clamped]: descriptionLines }"
 				:style="
@@ -57,8 +75,17 @@ const descriptionLines = computed(() =>
 				data-test-id="lockable-row-description"
 			>
 				{{ description }}
+				<N8nExternalLink v-if="docsUrl" inline size="xsmall" :href="docsUrl">
+					{{ i18n.baseText('generic.learnMore') }}
+				</N8nExternalLink>
 			</N8nText>
-			<N8nText :id="reasonId" size="small" color="text-light" :data-test-id="reasonTestId">
+			<N8nText
+				v-if="lockReason"
+				:id="reasonId"
+				size="small"
+				color="text-light"
+				:data-test-id="reasonTestId"
+			>
 				{{ lockReason }}
 			</N8nText>
 		</template>

@@ -58,6 +58,19 @@ describe('LockableSwitchSettingsRow', () => {
 		expect(description.style.getPropertyValue('--lockable-row--description-lines')).toBe('');
 	});
 
+	it('shows a Preview badge and a docs link without a lock reason', () => {
+		const { getByText, getByRole, queryByTestId } = renderComponent({
+			props: { preview: true, docsUrl: 'https://docs.n8n.io/virtual-browser' },
+		});
+
+		expect(getByText('Preview')).toBeVisible();
+		expect(getByRole('link', { name: /Learn more/ })).toHaveAttribute(
+			'href',
+			'https://docs.n8n.io/virtual-browser',
+		);
+		expect(queryByTestId('row-reason')).toBeNull();
+	});
+
 	it('disables the switch without a reason when only disabled is set', () => {
 		const { getByTestId, queryByTestId } = renderComponent({ props: { disabled: true } });
 

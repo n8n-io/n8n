@@ -1647,6 +1647,25 @@ describe('SettingsInstanceAiView', () => {
 			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeVisible();
 		});
 
+		it('names the browser use row "Local browser" next to the cloud browser row', () => {
+			enableGatewayCredits();
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.localBrowser.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.browserUse.label')).toBeNull();
+		});
+
+		it('keeps the browser use row name when the cloud browser row is hidden', () => {
+			enableGatewayCredits();
+			cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(false) });
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.browserUse.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.localBrowser.label')).toBeNull();
+		});
+
 		it('hides the cloud browser toggle when the flag is off', () => {
 			enableGatewayCredits();
 			cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(false) });
@@ -1677,6 +1696,21 @@ describe('SettingsInstanceAiView', () => {
 			const { queryByTestId } = renderComponent();
 
 			expect(queryByTestId('n8n-agent-cloud-browser-toggle')).toBeNull();
+		});
+
+		it('links the cloud browser and saved logins rows to the virtual browser docs', () => {
+			enableGatewayCredits();
+
+			const { getAllByRole } = renderComponent();
+
+			expect(
+				getAllByRole('link', { name: /generic.learnMore/ }).map((link) =>
+					link.getAttribute('href'),
+				),
+			).toEqual([
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser',
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser#save-logins-for-later-tasks',
+			]);
 		});
 
 		it('persists turning off the cloud browser, which is on by default', async () => {

@@ -136,7 +136,7 @@ describe('InstanceAiSettingsService', () => {
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
 			enabled: undefined,
-			cloudBrowserEnabled: true,
+			cloudBrowserEnabled: undefined,
 			mcpAccessEnabled: true,
 			permissions: '',
 			utilityModel: '',
@@ -3153,13 +3153,49 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserService.isAvailable.mockResolvedValue(true);
 		});
 
-		it('uses the environment value when the admin has not saved one', async () => {
+		it('is on by default outside Enterprise', async () => {
 			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(true);
 			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
 
+		it('is off by default on Enterprise', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(false);
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('uses the env var value over the Enterprise default', () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED', 'true');
+			globalConfig.instanceAi.cloudBrowserEnabled = true;
+
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('uses the env var value when the admin has not saved one', () => {
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED', 'false');
 			globalConfig.instanceAi.cloudBrowserEnabled = false;
 
 			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns on on Enterprise when an admin saves it', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(true);
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('loads a saved value on Enterprise over the Enterprise default', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			persistedSettingsValue = JSON.stringify({ cloudBrowserEnabled: true });
+
+			await service.loadFromDb();
+
+			expect(service.isCloudBrowserEnabled()).toBe(true);
 		});
 
 		it('turns off and is saved', async () => {

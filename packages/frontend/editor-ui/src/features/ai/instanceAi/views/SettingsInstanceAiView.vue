@@ -95,6 +95,8 @@ const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefi
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
 const DOCS_URL = 'https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant';
+const VIRTUAL_BROWSER_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser';
 const DATA_SHARING_DOCS_URL =
 	'https://docs.n8n.io/build/ways-of-building-workflows/use-the-ai-assistant#ai-usage-settings';
 
@@ -113,6 +115,18 @@ const showCloudBrowserRow = computed(
 		settingsStore.isAiGatewayEnabled &&
 		settingsStore.isAiGatewayCloudUbbEnabled &&
 		!settingsStore.isMultiMain,
+);
+// Next to the virtual browser row, the browser use row is named "Local browser".
+const browserUseText = computed(() =>
+	showCloudBrowserRow.value
+		? {
+				label: i18n.baseText('settings.n8nAgent.localBrowser.label'),
+				description: i18n.baseText('settings.n8nAgent.localBrowser.description'),
+			}
+		: {
+				label: i18n.baseText('settings.n8nAgent.browserUse.label'),
+				description: i18n.baseText('settings.n8nAgent.browserUse.description'),
+			},
 );
 const isCloudBrowserOn = computed(
 	() => !isOff.value && (store.settings?.cloudBrowserEnabled ?? true),
@@ -877,8 +891,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 					/>
 
 					<LockableSwitchSettingsRow
-						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
-						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
+						:title="browserUseText.label"
+						:description="browserUseText.description"
 						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('browserUseEnabled')"
@@ -892,6 +906,8 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						:class="{ [$style.dim]: isOff }"
 						:title="i18n.baseText('settings.n8nAgent.cloudBrowser.label')"
 						:description="i18n.baseText('settings.n8nAgent.cloudBrowser.description')"
+						preview
+						:docs-url="VIRTUAL_BROWSER_DOCS_URL"
 						:enabled="!isOff && (store.settings?.cloudBrowserEnabled ?? true)"
 						:disabled="store.isSaving || isOff"
 						:lock-reason="isOff ? undefined : envManagedReason('cloudBrowserEnabled')"

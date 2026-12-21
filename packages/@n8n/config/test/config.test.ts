@@ -401,7 +401,6 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: true,
 			permissions: '',
 			browserUseEnabled: true,
-			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
