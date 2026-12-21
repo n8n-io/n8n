@@ -32,4 +32,17 @@ describe('toMatchZod tells different schemas apart', () => {
 			parseNumber({ type: 'number', minimum: 1, errorMessage: { minimum: 'too small' } }),
 		).not.toMatchZod(z.number().gte(1, 'something else'));
 	});
+
+	it('fails for a different schema reused in the same place', () => {
+		const text = z.string();
+		const count = z.number();
+
+		expect(z.tuple([text, count, text])).not.toMatchZod(z.tuple([text, count, count]));
+	});
+
+	it('passes for a reused schema against equal separate schemas', () => {
+		const text = z.string();
+
+		expect(z.tuple([text, text])).toMatchZod(z.tuple([z.string(), z.string()]));
+	});
 });
