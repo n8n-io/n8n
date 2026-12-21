@@ -1776,7 +1776,7 @@ describe('CollectionView', () => {
 			expect(warningIcons()).toHaveLength(1);
 		});
 
-		it('does not mark the agents of a refusal that ends after the page opens a different collection', async () => {
+		it('neither marks the agents nor shows the message of a refusal that ends after the page opens a different collection', async () => {
 			const rendered = await setup({ agents: [agent('a1', 'Support agent', 1 * MB)] });
 			const upload = Promise.withResolvers<KnowledgeCollectionFileDto[]>();
 			collectionsStore.uploadCollectionFiles.mockReturnValue(upload.promise);
@@ -1791,6 +1791,7 @@ describe('CollectionView', () => {
 			await flushPromises();
 
 			expect(warningIcons()).toHaveLength(0);
+			expect(showErrorMock).not.toHaveBeenCalled();
 		});
 
 		it('reads the agents again after a replace falls back to a new upload', async () => {

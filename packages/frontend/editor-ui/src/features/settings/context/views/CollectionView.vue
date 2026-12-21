@@ -348,11 +348,11 @@ async function refreshAgents(
 	}
 }
 
-/** Marks the refused agents on the page the refusal is for, and shows the message. */
+/** Marks the refused agents and shows the message, only on the page the refusal is for. */
 function showRefusal(projectId: string, collectionId: string, meta: KnowledgeStorageLimitMeta) {
-	if (meta.scope === 'agents' && isCurrent(projectId, collectionId)) {
-		storage.markRefused(meta.agents);
-	}
+	// The message does not name the collection, so on another page it would read as its own.
+	if (!isCurrent(projectId, collectionId)) return;
+	if (meta.scope === 'agents') storage.markRefused(meta.agents);
 	showStorageLimit(meta);
 }
 
