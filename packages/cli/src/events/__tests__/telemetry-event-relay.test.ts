@@ -2,7 +2,7 @@ import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EMPTY_CANVAS_GROUPS_FLAG } from '@n8n/api-types';
-import type { GlobalConfig } from '@n8n/config';
+import { EngineConfig, type GlobalConfig } from '@n8n/config';
 import {
 	type CredentialsEntity,
 	type CredentialsRepository,
@@ -52,6 +52,7 @@ import type { NodeTypes } from '@/node-types';
 import type { OwnershipService } from '@/services/ownership.service';
 import type { Telemetry } from '@/telemetry';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 
 // The runner may itself run in a container with limits.
 vi.mock('@/utils/container-limits', () => ({
@@ -153,8 +154,14 @@ describe('TelemetryEventRelay', () => {
 		multiMainSetup: {
 			enabled: false,
 		},
+		queue: {
+			workerPool: { enabled: false },
+		},
 		taskRunners: {
 			mode: 'external',
+		},
+		codeExecution: {
+			backend: 'task-runners',
 		},
 		templates: {
 			enabled: true,
@@ -1695,6 +1702,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'n8n',
 						matchedRuleId: 'rule-1',
 					},
 				],
@@ -1719,6 +1727,7 @@ describe('TelemetryEventRelay', () => {
 						subject_type: 'nodeType',
 						subject: 'n8n-nodes-base.executeCommand',
 						scope: 'instance',
+						managed_by: 'n8n',
 						matched_rule: true,
 					},
 				],
@@ -1747,6 +1756,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: 'rule-1',
 					},
 				],
@@ -1814,6 +1824,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'internal.acme.com',
 						subjectType: 'domain',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: null,
 					},
 				],
@@ -1846,6 +1857,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: null,
 					},
 				],
@@ -1919,6 +1931,7 @@ describe('TelemetryEventRelay', () => {
 				subject: `n8n-nodes-base.node${index}`,
 				subjectType: 'nodeType',
 				scope: 'instance',
+				managedBy: 'admin' as const,
 				matchedRuleId: null,
 			}));
 
@@ -5129,6 +5142,10 @@ describe('TelemetryEventRelay', () => {
 
 	describe('lifecycle events', () => {
 		beforeEach(() => {
+			mockInstance(WorkflowEngineDefaults, {
+				getSetup: () => ({ engineV2Available: false, newWorkflowEngine: 'v1' }),
+			});
+			mockInstance(EngineConfig, { mode: 'in-process' });
 			dbConnection.getDbVersion.mockResolvedValue(null);
 			license.getPlanName.mockReturnValue('Community');
 			// The runner may itself run on a platform that sets these.
@@ -5182,7 +5199,10 @@ describe('TelemetryEventRelay', () => {
 					type: 'postgresdb',
 					postgresdb: { host: 'db.abc.eu-west-1.rds.amazonaws.com' },
 				},
-				queue: { bull: { redis: { host: 'n8n.abc.cache.amazonaws.com', clusterNodes: '' } } },
+				queue: {
+					...globalConfig.queue,
+					bull: { redis: { host: 'n8n.abc.cache.amazonaws.com', clusterNodes: '' } },
+				},
 			});
 			globalConfig.executions.mode = 'queue';
 			dbConnection.getManagedPostgresMarkers.mockResolvedValue({
@@ -5203,6 +5223,65 @@ describe('TelemetryEventRelay', () => {
 				expect.objectContaining({ db_vendor: 'rds', redis_vendor: 'elasticache' }),
 			);
 			expect(JSON.stringify(telemetry.identify.mock.calls)).not.toContain('amazonaws.com');
+		});
+
+		it('should report the workflow engine, Code tasks backend and worker pools on `server-started`', async () => {
+			mockInstance(WorkflowEngineDefaults, {
+				getSetup: () => ({ engineV2Available: true, newWorkflowEngine: 'v2' }),
+			});
+			mockInstance(EngineConfig, { mode: 'remote' });
+			licenseState.isWorkerPoolsLicensed.mockReturnValue(true);
+			globalConfig.codeExecution.backend = 'sandbox';
+			globalConfig.queue.workerPool.enabled = true;
+			try {
+				eventService.emit('server-started');
+				await flushPromises();
+			} finally {
+				globalConfig.codeExecution.backend = 'task-runners';
+				globalConfig.queue.workerPool.enabled = false;
+				licenseState.isWorkerPoolsLicensed.mockReset();
+			}
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE.INSTANCE_STARTED,
+				expect.objectContaining({
+					workflow_engine: {
+						engine_v2_enabled: true,
+						new_workflow_engine: 'v2',
+						engine_v2_mode: 'remote',
+					},
+					code_tasks_backend: 'sandbox',
+					worker_pools_enabled: true,
+				}),
+			);
+			expect(telemetry.groupIdentify).toHaveBeenCalledWith(
+				expect.objectContaining({
+					traits: expect.objectContaining({
+						code_tasks_backend: 'sandbox',
+						license: expect.objectContaining({
+							features: expect.objectContaining({ workerPools: true }),
+						}),
+					}),
+				}),
+			);
+		});
+
+		it('should leave out the engine v2 mode when the engine-v2 module is off', async () => {
+			eventService.emit('server-started');
+			await flushPromises();
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE.INSTANCE_STARTED,
+				expect.objectContaining({
+					workflow_engine: {
+						engine_v2_enabled: false,
+						new_workflow_engine: 'v1',
+						engine_v2_mode: undefined,
+					},
+					code_tasks_backend: 'task-runners',
+					worker_pools_enabled: false,
+				}),
+			);
 		});
 
 		it('should leave out both vendors on SQLite without queue mode', async () => {
@@ -7621,6 +7700,15 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('should track on `oidc-login-fallback-used` event', () => {
+			eventService.emit('oidc-login-fallback-used', { reason: 'no-holder', stage: 'callback' });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK,
+				{ reason: 'no-holder', stage: 'callback' },
+			);
+		});
+
 		it('never sends the issuer of a trusted source', () => {
 			eventService.emit('trusted-source-created', { user, sourceId: 'source-1', issuer, facets });
 			eventService.emit('trusted-source-updated', { user, sourceId: 'source-1', issuer, facets });
@@ -8317,6 +8405,29 @@ describe('TelemetryEventRelay', () => {
 					first_publish: false,
 					source: 'ui',
 					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks the version a builder unpublished and the source of the action', () => {
+			mcpEventService.emit('mcp-server-unpublished', {
+				serverId: 'server-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				versionNumber: 4,
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'project-1',
+					user_id: 'user-1',
+					version_number: 4,
+					source: 'assistant',
+					thread_id: 'thread-1',
 				},
 			);
 		});

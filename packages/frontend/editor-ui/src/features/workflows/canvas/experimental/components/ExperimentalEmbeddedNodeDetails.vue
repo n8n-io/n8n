@@ -2,7 +2,7 @@
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useVueFlow } from '@vue-flow/core';
+import { storeToRefs, useVueFlow, useVueFlowStore } from '@xyflow/vue';
 import { watchOnce } from '@vueuse/core';
 import { computed, provide, ref } from 'vue';
 import { useExperimentalNdvStore } from '../experimentalNdv.store';
@@ -39,6 +39,7 @@ const nodeType = computed(() => {
 	return null;
 });
 const vf = useVueFlow();
+const { dimensions } = storeToRefs(useVueFlowStore());
 const { isPaneMoving } = useCanvas();
 const isVisible = computed(() =>
 	vf.isNodeIntersecting(
@@ -46,8 +47,8 @@ const isVisible = computed(() =>
 		{
 			x: -vf.viewport.value.x / vf.viewport.value.zoom,
 			y: -vf.viewport.value.y / vf.viewport.value.zoom,
-			width: vf.dimensions.value.width / vf.viewport.value.zoom,
-			height: vf.dimensions.value.height / vf.viewport.value.zoom,
+			width: dimensions.value.width / vf.viewport.value.zoom,
+			height: dimensions.value.height / vf.viewport.value.zoom,
 		},
 	),
 );
@@ -59,7 +60,7 @@ const subTitle = computed(() =>
 		: undefined,
 );
 
-const maxHeightOnFocus = computed(() => vf.dimensions.value.height * 0.8);
+const maxHeightOnFocus = computed(() => dimensions.value.height * 0.8);
 
 const expressionResolveCtx = useExpressionResolveCtx(node);
 

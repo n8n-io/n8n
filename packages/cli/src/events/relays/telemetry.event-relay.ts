@@ -1,7 +1,7 @@
 import { EMPTY_CANVAS_GROUPS_FLAG, getMcpClientBrand, getMcpClientType } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, PostHogClient, EventRelay } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
+import { EngineConfig, GlobalConfig } from '@n8n/config';
 import {
 	CredentialsRepository,
 	DbConnection,
@@ -71,6 +71,7 @@ import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
 import { detectKubernetesProvider, detectRuntime } from '@/utils/detect-runtime';
@@ -444,6 +445,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'sso-trusted-source-startup-checked': (event) => this.ssoTrustedSourceStartupChecked(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
 			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
+			'oidc-login-fallback-used': (event) => this.oidcLoginFallbackUsed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -459,6 +461,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
@@ -758,6 +761,24 @@ export class TelemetryEventRelay extends EventRelay {
 			capability_count: capabilityCount,
 			changed_capability_count: changedCapabilityCount,
 			first_publish: firstPublish,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUnpublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
 			source,
 			thread_id: threadId,
 		});
@@ -1368,6 +1389,13 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private oidcLoginFallbackUsed({ reason, stage }: RelayEventMap['oidc-login-fallback-used']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK, {
+			reason,
+			stage,
+		});
+	}
+
 	// #endregion
 
 	// #region License
@@ -1630,6 +1658,7 @@ export class TelemetryEventRelay extends EventRelay {
 						? violation.subject
 						: null,
 				scope: violation.scope,
+				managed_by: violation.managedBy,
 				matched_rule: violation.matchedRuleId !== null,
 			})),
 			target_type: policedTargetType(event),
@@ -2439,6 +2468,7 @@ export class TelemetryEventRelay extends EventRelay {
 		publicApi,
 		deactivatedVersionId,
 		source = 'ui',
+		reason,
 	}: RelayEventMap['workflow-deactivated']) {
 		this.telemetry.track('User deactivated workflow', {
 			user_id: user.id,
@@ -2446,6 +2476,7 @@ export class TelemetryEventRelay extends EventRelay {
 			...toPublicApiProperties(publicApi),
 			deactivated_version_id: deactivatedVersionId,
 			source,
+			...(reason !== undefined && { reason }),
 		});
 	}
 
@@ -2945,6 +2976,8 @@ export class TelemetryEventRelay extends EventRelay {
 					)
 				: undefined;
 
+		const engineSetup = Container.get(WorkflowEngineDefaults).getSetup();
+
 		const info = {
 			version_cli: N8N_VERSION,
 			db_type: this.globalConfig.database.type,
@@ -3004,6 +3037,15 @@ export class TelemetryEventRelay extends EventRelay {
 			license_tenant_id: this.globalConfig.license.tenantId,
 			binary_data_s3: isS3Available && isS3Selected && isS3Licensed,
 			multi_main_setup_enabled: this.globalConfig.multiMainSetup.enabled,
+			worker_pools_enabled: this.globalConfig.queue.workerPool.enabled,
+			workflow_engine: {
+				engine_v2_enabled: engineSetup.engineV2Available,
+				new_workflow_engine: engineSetup.newWorkflowEngine,
+				engine_v2_mode: engineSetup.engineV2Available
+					? Container.get(EngineConfig).mode
+					: undefined,
+			},
+			code_tasks_backend: this.globalConfig.codeExecution.backend,
 			instance_ai: {
 				// Which model, sandbox and AIA search providers are configured via env vars
 				// (booleans/names only, never key values)
@@ -3096,6 +3138,8 @@ export class TelemetryEventRelay extends EventRelay {
 			personalization_enabled: this.globalConfig.personalization.enabled,
 			multi_main_setup_enabled: this.globalConfig.multiMainSetup.enabled,
 			task_runners_mode: this.globalConfig.taskRunners.mode,
+			// Task runners run Code tasks only when this is `task-runners`.
+			code_tasks_backend: this.globalConfig.codeExecution.backend,
 			templates_enabled: this.globalConfig.templates.enabled,
 			ai_enabled: this.globalConfig.ai.enabled,
 
@@ -3201,6 +3245,7 @@ export class TelemetryEventRelay extends EventRelay {
 			insightsHourlyData: this.licenseState.isInsightsHourlyDataLicensed(),
 			workflowDiffs: this.licenseState.isWorkflowDiffsLicensed(),
 			provisioning: this.licenseState.isProvisioningLicensed(),
+			workerPools: this.licenseState.isWorkerPoolsLicensed(),
 
 			// Quotas
 			maxUsers: this.licenseState.getMaxUsers(),

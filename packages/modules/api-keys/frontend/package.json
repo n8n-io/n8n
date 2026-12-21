@@ -37,8 +37,7 @@
     "pinia": "catalog:frontend",
     "reka-ui": "catalog:frontend",
     "vue": "catalog:frontend",
-    "vue-i18n": "catalog:frontend",
-    "vue-router": "catalog:frontend"
+    "vue-i18n": "catalog:frontend"
   },
   "devDependencies": {
     "@iconify/json": "catalog:",
@@ -57,6 +56,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",

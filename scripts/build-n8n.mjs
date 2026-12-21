@@ -337,20 +337,8 @@ async function prepareApplication() {
 }
 
 async function prepareRunner() {
-	// The runners image and images derived from it extend this closure with `pnpm add`
-	// (docker/images/runners/Dockerfile, docs "Adding extra dependencies"). That flow
-	// was built on the shape the legacy deploy produced, so give the closure that shape:
-	// - package.json keeps the source specifiers (`workspace:*`, `catalog:`), not the
-	//   `file:` and peer-suffixed specifiers the dedicated-lockfile deploy resolves them
-	//   to, which pnpm cannot resolve again outside the workspace.
-	// - The virtual store's lockfile records the closure under the project's workspace
-	//   path, with an empty root importer, as the legacy deploy did. `pnpm add` prunes
-	//   packages no importer needs. It only rewrites the root importer, so the closure
-	//   stays reachable through the other one; keyed under `.` instead, the workspace
-	//   packages (not on the registry) would fall out of the wanted importer and pnpm
-	//   would delete the runner.
-	// - The workspace settings and dedicated lockfile point at patch files that only
-	//   exist in this checkout.
+	// Restore the source specifiers so the Dockerfile can remove workspace and catalog
+	// dependencies before pnpm add. The deployed file: URLs only work in this checkout.
 	echo(chalk.yellow('INFO: Making the task runner closure extendable with pnpm add...'));
 	const runnerProjectDir = 'packages/@n8n/task-runner';
 	const runnerManifestPath = path.join(config.compiledTaskRunnerDir, 'package.json');
@@ -363,20 +351,6 @@ async function prepareRunner() {
 		else delete runnerManifest[field];
 	}
 	await fs.writeJson(runnerManifestPath, runnerManifest, { spaces: 2 });
-
-	const virtualStoreLockfilePath = path.join(
-		config.compiledTaskRunnerDir,
-		'node_modules/.pnpm/lock.yaml',
-	);
-	const virtualStoreLockfile = await fs.readFile(virtualStoreLockfilePath, 'utf8');
-	const rootImporter = /^importers:\n\n {2}\.:\n/m;
-	if (!rootImporter.test(virtualStoreLockfile)) {
-		throw new Error(`Unexpected importers block in ${virtualStoreLockfilePath}`);
-	}
-	await fs.writeFile(
-		virtualStoreLockfilePath,
-		virtualStoreLockfile.replace(rootImporter, `importers:\n\n  .: {}\n\n  ${runnerProjectDir}:\n`),
-	);
 	echo(chalk.green('✅ Task runner closure is extendable'));
 }
 

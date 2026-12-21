@@ -12,6 +12,7 @@ import type { CredentialsEntity, Project, User } from '@n8n/db';
 import {
 	CredentialsRepository,
 	FolderRepository,
+	SharedCredentialsRepository,
 	TagRepository,
 	VariablesRepository,
 	WorkflowRepository,
@@ -1372,4 +1373,154 @@ describe('credential description', () => {
 			expect(created.description).toBe(expected);
 		},
 	);
+});
+
+describe('missing credential that workflows in two projects use', () => {
+	const MISSING_ID = 'missing-cred';
+
+	/** A project package whose workflows in two new projects use one credential. */
+	async function sharedCredentialPackage(credentialId = MISSING_ID): Promise<Buffer> {
+		const workflows = ['P1', 'P2'].map((projectId) =>
+			serializedWorkflowWithCredential({
+				id: `wf-${projectId}`,
+				name: `Uses credential in ${projectId}`,
+				credentialId,
+				credentialName: 'GitHub',
+			}),
+		);
+		return await buildEntityPackageBuffer({
+			projects: ['P1', 'P2'].map((id) => ({
+				target: `projects/${id}`,
+				project: serializedProject({ id, name: id }),
+			})),
+			workflows: workflows.map((workflow, index) => ({
+				target: `projects/P${index + 1}/workflows/wf`,
+				workflow,
+			})),
+			manifestExtras: {
+				requirements: { credentials: credentialRequirementsFromWorkflows(workflows) },
+			},
+		});
+	}
+
+	async function boundCredentialId(workflowId: string) {
+		const workflow = await Container.get(WorkflowRepository).findOneByOrFail({ id: workflowId });
+		return Object.values(workflow.nodes[0].credentials ?? {})[0]?.id;
+	}
+
+	it('blocks before any write under id-only, because the id exists once on the instance', async () => {
+		const issues = await blockingIssuesOf(
+			importPackage({
+				user: owner,
+				packageBuffer: await sharedCredentialPackage(),
+				credentialMissingMode: 'create-stub',
+			}),
+			UnprocessableRequestError,
+		);
+
+		expect(issues).toEqual([
+			expect.objectContaining({
+				type: 'credential-unresolved',
+				kind: 'not_found',
+				reason: 'used-in-several-projects',
+				sourceId: MISSING_ID,
+				usedBy: [{ kind: 'workflow', id: 'wf-P2' }],
+			}),
+		]);
+		expect(await Container.get(CredentialsRepository).count()).toBe(0);
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+	});
+
+	it('creates a credential that each project owns under name-and-type', async () => {
+		await importPackage({
+			user: owner,
+			packageBuffer: await sharedCredentialPackage(),
+			credentialMatchingMode: 'name-and-type',
+			credentialMissingMode: 'create-stub',
+		});
+
+		const sharing = await Container.get(SharedCredentialsRepository).find();
+		expect(sharing.map(({ projectId, role }) => [projectId, role]).sort()).toEqual([
+			['P1', 'credential:owner'],
+			['P2', 'credential:owner'],
+		]);
+		const boundIds = [await boundCredentialId('wf-P1'), await boundCredentialId('wf-P2')];
+		expect(new Set(boundIds).size).toBe(2);
+	});
+
+	it('blocks before any write when id-only names a credential that exists but the project cannot use', async () => {
+		const other = await createTeamProject('Other', owner);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({ name: 'Elsewhere', data: { accessToken: 'secret' } }),
+			{ project: other },
+		);
+		const member = await createMember();
+		await linkUserToProject(member, project, 'project:admin');
+		const workflow = serializedWorkflowWithCredential({
+			id: 'wf-source',
+			name: 'Uses credential',
+			credentialId: credential.id,
+			credentialName: 'GitHub',
+		});
+
+		const issues = await blockingIssuesOf(
+			importPackage({
+				user: member,
+				credentialMissingMode: 'create-stub',
+				packageBuffer: await buildEntityPackageBuffer({
+					projects: [
+						{
+							target: 'projects/target',
+							project: serializedProject({ id: project.id, name: project.name }),
+						},
+					],
+					workflows: [{ target: 'projects/target/workflows/wf', workflow }],
+					manifestExtras: {
+						requirements: { credentials: credentialRequirementsFromWorkflows([workflow]) },
+					},
+				}),
+			}),
+			UnprocessableRequestError,
+		);
+
+		expect(issues).toEqual([
+			expect.objectContaining({
+				type: 'credential-unresolved',
+				kind: 'not_found',
+				sourceId: credential.id,
+			}),
+		]);
+		await expectNothingWritten(credential);
+		expect(await Container.get(CredentialsRepository).count()).toBe(1);
+	});
+
+	it('reports why a credential that exists is not usable to a user who can read all credentials', async () => {
+		const other = await createTeamProject('Other', owner);
+		const credential = await saveOwnedCredential(
+			githubCredentialPayload({ name: 'Elsewhere', data: { accessToken: 'secret' } }),
+			{ project: other },
+		);
+
+		const issues = await blockingIssuesOf(
+			importPackage({
+				user: owner,
+				credentialMissingMode: 'create-stub',
+				packageBuffer: await sharedCredentialPackage(credential.id),
+			}),
+			UnprocessableRequestError,
+		);
+
+		expect(issues).toEqual(
+			['wf-P1', 'wf-P2'].map((id) =>
+				expect.objectContaining({
+					type: 'credential-unresolved',
+					kind: 'not_found',
+					reason: 'access-required',
+					sourceId: credential.id,
+					usedBy: [{ kind: 'workflow', id }],
+				}),
+			),
+		);
+		await expectNothingWritten(credential);
+	});
 });

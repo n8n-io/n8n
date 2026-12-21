@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/unbound-method -- vi mocks */
 import type { Mock, Mocked } from 'vitest';
-import type { Logger } from '@n8n/backend-common';
+import { type Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ModuleMetadata } from '@n8n/decorators';
+import { Service } from '@n8n/di';
 import type express from 'express';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
@@ -36,7 +38,7 @@ import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usa
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
-import type { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
+import { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../prometheus/webhook-and-form-metrics.service';
 import type { PrometheusWorkflowEngineMetricsService } from '../prometheus/workflow-engine-metrics.service';
 import type { PrometheusWorkflowExecutionDurationMetricsService } from '../prometheus/workflow-execution-duration-metrics.service';
@@ -44,7 +46,15 @@ import type { PrometheusWorkflowInfoMetricsService } from '../prometheus/workflo
 import type { PrometheusWorkflowPublicationMetricsService } from '../prometheus/workflow-publication-metrics.service';
 import type { PrometheusWorkflowStatisticsMetricsService } from '../prometheus/workflow-statistics-metrics.service';
 
-vi.mock('prom-client');
+@Service()
+class MetricsModule {
+	async prometheusMetrics() {
+		const { FirstCollector, SecondCollector, DisabledCollector } = await import(
+			'./fixtures/module-collectors.js'
+		);
+		return [FirstCollector, SecondCollector, DisabledCollector, FirstCollector];
+	}
+}
 
 describe('PrometheusMetricsService', () => {
 	let logger: Mocked<Logger>;
@@ -88,6 +98,8 @@ describe('PrometheusMetricsService', () => {
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
+	let metadata: ModuleMetadata;
+	let registry: ModuleRegistry;
 
 	const buildService = () =>
 		new PrometheusMetricsService(
@@ -128,6 +140,7 @@ describe('PrometheusMetricsService', () => {
 			modelUsage,
 			codeSandbox,
 			databaseIndependentRoutes,
+			registry,
 		);
 
 	beforeEach(() => {
@@ -177,61 +190,64 @@ describe('PrometheusMetricsService', () => {
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
 		codeSandbox = mock<PrometheusCodeSandboxMetricsService>({ enabled: true });
 
+		metadata = new ModuleMetadata();
+		registry = new ModuleRegistry(metadata, mock(), logger, mock(), mock());
 		service = buildService();
 	});
 
 	afterEach(() => {
+		promClient.register.clear();
 		vi.clearAllMocks();
 	});
 
 	describe('init', () => {
-		it('should call init on all enabled collectors', () => {
-			service.init(app);
+		it('should call init on all enabled collectors', async () => {
+			await service.init(app);
 
-			expect(cache.init).toHaveBeenCalledWith(app);
-			expect(eventBus.init).toHaveBeenCalledWith(app);
-			expect(queue.init).toHaveBeenCalledWith(app);
-			expect(route.init).toHaveBeenCalledWith(app);
-			expect(roleInstance.init).toHaveBeenCalledWith(app);
-			expect(activeWorkflow.init).toHaveBeenCalledWith(app);
-			expect(workflowEngine.init).toHaveBeenCalledWith(app);
-			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app);
-			expect(workflowStatistics.init).toHaveBeenCalledWith(app);
-			expect(executionData.init).toHaveBeenCalledWith(app);
-			expect(pss.init).toHaveBeenCalledWith(app);
-			expect(version.init).toHaveBeenCalledWith(app);
-			expect(defaultMetrics.init).toHaveBeenCalledWith(app);
-			expect(tokenExchange.init).toHaveBeenCalledWith(app);
-			expect(ssrf.init).toHaveBeenCalledWith(app);
-			expect(dnsCache.init).toHaveBeenCalledWith(app);
-			expect(webhook.init).toHaveBeenCalledWith(app);
-			expect(workflowInfo.init).toHaveBeenCalledWith(app);
-			expect(instanceAi.init).toHaveBeenCalledWith(app);
-			expect(agent.init).toHaveBeenCalledWith(app);
-			expect(mcpPostSave.init).toHaveBeenCalledWith(app);
-			expect(dbPool.init).toHaveBeenCalledWith(app);
-			expect(workflowPublication.init).toHaveBeenCalledWith(app);
-			expect(scheduler.init).toHaveBeenCalledWith(app);
-			expect(pollTrigger.init).toHaveBeenCalledWith(app);
-			expect(encryption.init).toHaveBeenCalledWith(app);
-			expect(systemTask.init).toHaveBeenCalledWith(app);
-			expect(memoryGuard.init).toHaveBeenCalledWith(app);
-			expect(executionLedger.init).toHaveBeenCalledWith(app);
-			expect(executionLimits.init).toHaveBeenCalledWith(app);
-			expect(lease.init).toHaveBeenCalledWith(app);
-			expect(license.init).toHaveBeenCalledWith(app);
-			expect(ssoLogin.init).toHaveBeenCalledWith(app);
-			expect(modelUsage.init).toHaveBeenCalledWith(app);
-			expect(codeSandbox.init).toHaveBeenCalledWith(app);
+			expect(cache.init).toHaveBeenCalledWith(app, promClient);
+			expect(eventBus.init).toHaveBeenCalledWith(app, promClient);
+			expect(queue.init).toHaveBeenCalledWith(app, promClient);
+			expect(route.init).toHaveBeenCalledWith(app, promClient);
+			expect(roleInstance.init).toHaveBeenCalledWith(app, promClient);
+			expect(activeWorkflow.init).toHaveBeenCalledWith(app, promClient);
+			expect(workflowEngine.init).toHaveBeenCalledWith(app, promClient);
+			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app, promClient);
+			expect(workflowStatistics.init).toHaveBeenCalledWith(app, promClient);
+			expect(executionData.init).toHaveBeenCalledWith(app, promClient);
+			expect(pss.init).toHaveBeenCalledWith(app, promClient);
+			expect(version.init).toHaveBeenCalledWith(app, promClient);
+			expect(defaultMetrics.init).toHaveBeenCalledWith(app, promClient);
+			expect(tokenExchange.init).toHaveBeenCalledWith(app, promClient);
+			expect(ssrf.init).toHaveBeenCalledWith(app, promClient);
+			expect(dnsCache.init).toHaveBeenCalledWith(app, promClient);
+			expect(webhook.init).toHaveBeenCalledWith(app, promClient);
+			expect(workflowInfo.init).toHaveBeenCalledWith(app, promClient);
+			expect(instanceAi.init).toHaveBeenCalledWith(app, promClient);
+			expect(agent.init).toHaveBeenCalledWith(app, promClient);
+			expect(mcpPostSave.init).toHaveBeenCalledWith(app, promClient);
+			expect(dbPool.init).toHaveBeenCalledWith(app, promClient);
+			expect(workflowPublication.init).toHaveBeenCalledWith(app, promClient);
+			expect(scheduler.init).toHaveBeenCalledWith(app, promClient);
+			expect(pollTrigger.init).toHaveBeenCalledWith(app, promClient);
+			expect(encryption.init).toHaveBeenCalledWith(app, promClient);
+			expect(systemTask.init).toHaveBeenCalledWith(app, promClient);
+			expect(memoryGuard.init).toHaveBeenCalledWith(app, promClient);
+			expect(executionLedger.init).toHaveBeenCalledWith(app, promClient);
+			expect(executionLimits.init).toHaveBeenCalledWith(app, promClient);
+			expect(lease.init).toHaveBeenCalledWith(app, promClient);
+			expect(license.init).toHaveBeenCalledWith(app, promClient);
+			expect(ssoLogin.init).toHaveBeenCalledWith(app, promClient);
+			expect(modelUsage.init).toHaveBeenCalledWith(app, promClient);
+			expect(codeSandbox.init).toHaveBeenCalledWith(app, promClient);
 		});
 
-		it('should NOT call init on disabled collectors', () => {
+		it('should NOT call init on disabled collectors', async () => {
 			vi.spyOn(cache, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(queue, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(pss, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(lease, 'enabled', 'get').mockReturnValue(false);
 
-			service.init(app);
+			await service.init(app);
 
 			expect(cache.init).not.toHaveBeenCalled();
 			expect(queue.init).not.toHaveBeenCalled();
@@ -239,50 +255,57 @@ describe('PrometheusMetricsService', () => {
 			expect(lease.init).not.toHaveBeenCalled();
 
 			// Still call enabled ones
-			expect(version.init).toHaveBeenCalledWith(app);
-			expect(eventBus.init).toHaveBeenCalledWith(app);
+			expect(version.init).toHaveBeenCalledWith(app, promClient);
+			expect(eventBus.init).toHaveBeenCalledWith(app, promClient);
 		});
 
-		it('should mount GET /metrics endpoint', () => {
-			service.init(app);
+		it.each(['main', 'worker', 'webhook'] as const)(
+			'serves core metrics without module collectors on %s',
+			async (instanceType) => {
+				await registry.initModules(instanceType);
+				const core = new PrometheusVersionMetricsService(mock({ prefix: 'test_' }));
+				version.init.mockImplementation(() => core.init());
+				await service.init(app);
 
-			expect(app.get).toHaveBeenCalledWith('/metrics', expect.any(Function));
-			expect(databaseIndependentRoutes.add).toHaveBeenCalledWith('/metrics');
-		});
+				expect(await promClient.register.metrics()).toContain('test_version_info{');
 
-		it('should return metrics string with correct content-type when /metrics handler is called', async () => {
-			const metricsString = '# HELP n8n_version_info\nn8n_version_info 1';
-			(promClient.register.metrics as Mock).mockResolvedValue(metricsString);
-			vi.spyOn(promClient.register, 'contentType', 'get').mockReturnValue(
-				'text/plain; version=0.0.4; charset=utf-8',
-			);
+				expect(app.get).toHaveBeenCalledWith('/metrics', expect.any(Function));
+				expect(databaseIndependentRoutes.add).toHaveBeenCalledWith('/metrics');
+			},
+		);
 
-			service.init(app);
+		it('serves core and enabled module metrics together once discovery finishes', async () => {
+			metadata.register('insights', { class: MetricsModule });
+			await registry.initModules('main');
+			version.init.mockImplementation(() => {
+				new promClient.Gauge({ name: 'core_version', help: 'Core version' }).set(1);
+			});
+
+			const ready = service.init(app);
+			expect(app.get).not.toHaveBeenCalled();
+			await ready;
 
 			const handler = (app.get as Mock).mock.calls.find((c) => c[0] === '/metrics')?.[1];
-			expect(handler).toBeDefined();
-
-			const req = mock<express.Request>();
 			const res = mock<express.Response>();
 			res.send.mockReturnValue(res);
+			await handler(mock<express.Request>(), res);
 
-			await handler(req, res);
-
-			expect(promClient.register.metrics).toHaveBeenCalled();
 			expect(res.setHeader).toHaveBeenCalledWith('Content-Type', promClient.register.contentType);
-			expect(res.send).toHaveBeenCalledWith(metricsString);
+			for (const sample of ['core_version 1', 'module_first 1', 'module_second 2']) {
+				expect(res.send).toHaveBeenCalledWith(expect.stringContaining(sample));
+			}
 		});
 
-		it('should warn and skip re-initialization when called a second time', () => {
+		it('should warn and skip re-initialization when called a second time', async () => {
 			const scopedLogger = logger.scoped('metrics');
 
-			service.init(app);
+			await service.init(app);
 
 			// Reset init call counts
 			vi.clearAllMocks();
 			app.get.mockClear();
 
-			service.init(app);
+			await service.init(app);
 
 			// Collectors should NOT be re-initialized
 			expect(cache.init).not.toHaveBeenCalled();
@@ -294,14 +317,14 @@ describe('PrometheusMetricsService', () => {
 			);
 		});
 
-		it('should handle a mix of enabled and disabled collectors correctly', () => {
+		it('should handle a mix of enabled and disabled collectors correctly', async () => {
 			vi.spyOn(cache, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(queue, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(defaultMetrics, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(pss, 'enabled', 'get').mockReturnValue(false);
 			vi.spyOn(eventBus, 'enabled', 'get').mockReturnValue(false);
 
-			service.init(app);
+			await service.init(app);
 
 			expect(cache.init).not.toHaveBeenCalled();
 			expect(queue.init).not.toHaveBeenCalled();

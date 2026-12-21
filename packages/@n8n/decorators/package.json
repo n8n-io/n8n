@@ -54,7 +54,8 @@
     "@n8n/errors": "workspace:*",
     "@n8n/permissions": "workspace:*",
     "lodash": "catalog:",
-    "n8n-workflow": "workspace:*"
+    "n8n-workflow": "workspace:*",
+    "prom-client": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

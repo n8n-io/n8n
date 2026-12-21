@@ -12,8 +12,10 @@ export const dataTableFieldDocs = {
 	sizeBytes: {
 		type: 'integer',
 		description:
-			'Physical storage in bytes, including indexes and internal overhead. Not reduced ' +
-			'immediately by row deletion, and may be a few seconds stale.',
+			'Storage in bytes that the table uses, including its indexes. When all data tables ' +
+			'together are near the storage limit, only the rows that exist are counted, so deleting ' +
+			'rows reduces it. Otherwise it can stay the same after rows are deleted. The value may be ' +
+			'a few seconds stale.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
@@ -73,8 +75,8 @@ export const createDataTableFieldDocs = {
 	},
 	hasHeaders: {
 		description:
-			'Set to true if the first row of the CSV file holds the column names. Applies only when ' +
-			'you set `fileId`. The default is true.',
+			'Whether the first row of the CSV file holds the column names. Applies only when you ' +
+			'set `fileId`. The default is true.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
@@ -141,9 +143,8 @@ export const createDataTableRowsFieldDocs = {
 	},
 	returnType: {
 		description:
-			'count: return only the number of rows inserted. ' +
-			'id: return an array of objects with the id of each inserted row. ' +
-			'all: return the full row data for all inserted rows.',
+			'Count returns the number of inserted rows. The ID option returns the ID of each ' +
+			'inserted row. All returns the full data of each inserted row.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
@@ -155,20 +156,20 @@ export const upsertDataTableRowFieldDocs = {
 	data: { description: 'Column values for the row' },
 	returnData: {
 		description:
-			'Set to true to return the upserted row(s): the matching rows if updated, or the new ' +
-			'row if one was inserted. Set to false to return true on success.',
+			'Whether to return the upserted rows. This returns the matching rows after an update, ' +
+			'or the new row after an insert. When this is off, the operation returns true on success.',
 	},
-	dryRun: { description: 'Set to true to preview the change without saving it.' },
+	dryRun: { description: 'Whether to preview the change without saving it' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const updateDataTableRowFieldDocs = {
-	filter: { description: 'Filter conditions to match rows for update.' },
+	filter: { description: 'Filter conditions that select the rows to update' },
 	data: { description: 'Column values to update' },
 	returnData: {
 		description:
-			'Set to true to return the updated row(s). Set to false to return true on success.',
+			'Whether to return the updated rows. When this is off, the operation returns true on success.',
 	},
-	dryRun: { description: 'Set to true to preview the change without saving it.' },
+	dryRun: { description: 'Whether to preview the change without saving it' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const deleteDataTableRowsQueryDocs = {
@@ -183,11 +184,14 @@ export const deleteDataTableRowsQueryDocs = {
 		},
 	},
 	returnData: {
-		param: { description: 'If true, return the deleted rows. If false, return true on success.' },
+		param: {
+			description:
+				'Whether to return the deleted rows. When this is off, the operation returns true on success.',
+		},
 	},
 	dryRun: {
 		param: {
-			description: 'If true, preview which rows would be deleted without actually deleting them.',
+			description: 'Whether to preview which rows would be deleted without deleting them',
 		},
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;

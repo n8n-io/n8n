@@ -104,6 +104,9 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 	'projectSkill:create',
 	'projectSkill:update',
 	'projectSkill:delete',
+	'promotions:promote',
+	'promotions:apply',
+	'promotions:readReviews',
 ];
 
 export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
@@ -267,6 +270,9 @@ export const PROJECT_EDITOR_SCOPES: Scope[] = [
 	'projectSkill:create',
 	'projectSkill:update',
 	'projectSkill:delete',
+	'promotions:promote',
+	'promotions:apply',
+	'promotions:readReviews',
 ];
 
 export const PROJECT_VIEWER_SCOPES: Scope[] = [

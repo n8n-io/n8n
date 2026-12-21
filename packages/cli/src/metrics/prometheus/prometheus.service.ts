@@ -1,4 +1,4 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import type express from 'express';
 import promClient from 'prom-client';
@@ -87,6 +87,7 @@ export class PrometheusMetricsService {
 		modelUsage: PrometheusModelUsageMetricsService,
 		codeSandbox: PrometheusCodeSandboxMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {
 		this.logger = logger.scoped('metrics');
 		this.collectors = [
@@ -128,11 +129,11 @@ export class PrometheusMetricsService {
 		];
 	}
 
-	init(app: express.Application) {
+	async init(app: express.Application) {
 		if (!this.initialized) {
 			this.initialized = true;
 			this.logger.debug('Initialization of prometheus metrics...');
-			this.initCollectors(app);
+			await this.initCollectors(app);
 			this.mountMetricsEndpoint(app);
 			this.logger.debug('Initialization of prometheus metrics: done.');
 		} else {
@@ -140,14 +141,15 @@ export class PrometheusMetricsService {
 		}
 	}
 
-	private initCollectors(app: express.Application) {
-		this.collectors
+	private async initCollectors(app: express.Application) {
+		const moduleCollectors = await this.moduleRegistry.getPrometheusMetricsCollectors();
+		[...this.collectors, ...moduleCollectors]
 			.filter((collector) => collector.enabled)
 			.forEach((collector) => {
 				this.logger.debug(
 					`Initialization of prometheus metrics: init '${collector.constructor.name}'.`,
 				);
-				collector.init(app);
+				collector.init(app, promClient);
 			});
 	}
 

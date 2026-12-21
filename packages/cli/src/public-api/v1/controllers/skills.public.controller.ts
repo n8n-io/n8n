@@ -31,10 +31,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 
 import { SkillService, SkillsGate } from '@/modules/skills';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 @PublicApiController('/skills')
 export class SkillsPublicController {

@@ -6,6 +6,7 @@ import {
 import type { BadgeVariant } from '@n8n/design-system';
 import type { BaseTextKey, useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
+import { approvalDecisionOf } from '@/features/ai/shared/agentsChat/approvalDecision';
 import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
 import { resolveToolCatalogCall } from '@/features/ai/shared/agentsChat/toolCatalogCall';
 import type { ThinkingSegment } from '@/features/ai/shared/agentsChat/types';
@@ -692,9 +693,8 @@ function hitlResponseStatus(
 	response: unknown,
 	isLegacyResponse = false,
 ): HitlResponseStatus {
-	if (requestType === 'approval' && isRecord(response) && typeof response.approved === 'boolean') {
-		return response.approved ? 'approved' : 'declined';
-	}
+	const approved = requestType === 'approval' ? approvalDecisionOf(response) : undefined;
+	if (approved !== undefined) return approved ? 'approved' : 'declined';
 	if (isDeclinedToolOutput(response)) return 'declined';
 	if (isLegacyResponse && requestType === 'approval') return 'approved';
 	return 'responded';

@@ -13,6 +13,15 @@ import AgentTestButton from '../components/AgentTestButton.vue';
 const track = vi.fn();
 const triggerRedesignEnabled = vi.hoisted(() => ({ value: false }));
 const capabilitiesSubSectionsEnabled = vi.hoisted(() => ({ value: false }));
+// The Quality tab reads the comparison and gold case stores. These tests cover the column only.
+vi.mock('../components/AgentQualitySection.vue', () => ({
+	default: {
+		name: 'AgentQualitySection',
+		template: '<div />',
+		props: ['projectId', 'agentId', 'agentName', 'config'],
+	},
+}));
+
 vi.mock('../composables/useAgentCapabilitiesSubSectionsFlag', async () => {
 	const { computed } = await import('vue');
 	return {
@@ -639,13 +648,14 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('outline');
 	});
 
-	it('keeps initialization, programmatic tab changes, and Evals telemetry silent', async () => {
+	it('keeps initialization, programmatic tab changes, and Evals and Quality telemetry silent', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
 		await wrapper.setProps({ activeMainTab: 'settings' });
 		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'evals');
+		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'quality');
 
 		expect(track).not.toHaveBeenCalled();
-		expect(wrapper.emitted('update:activeMainTab')).toEqual([['evals']]);
+		expect(wrapper.emitted('update:activeMainTab')).toEqual([['evals'], ['quality']]);
 	});
 
 	it('renders Build, Knowledge, Sessions, and Settings tabs without Raw', async () => {
@@ -705,6 +715,7 @@ describe('AgentBuilderEditorColumn', () => {
 		['sessions', 'agent-sessions-tab-content'],
 		['settings', 'agent-settings-tab-content'],
 		['evals', 'agent-evals-tab-content'],
+		['quality', 'agent-quality-tab-content'],
 	] as const)('renders the %s tab through the shared tab panel', async (activeMainTab, testId) => {
 		const wrapper = await mountColumn({ activeMainTab });
 
@@ -768,6 +779,18 @@ describe('AgentBuilderEditorColumn', () => {
 
 		expect(section.props('projectId')).toBe('project-1');
 		expect(section.props('agentId')).toBe('agent-1');
+	});
+
+	it('gives the quality section the agent and its config, and passes its config changes on', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'quality' });
+		const section = wrapper.getComponent({ name: 'AgentQualitySection' });
+
+		expect(section.props('projectId')).toBe('project-1');
+		expect(section.props('agentId')).toBe('agent-1');
+
+		section.vm.$emit('update:config', { model: 'openai/gpt-4o' });
+
+		expect(wrapper.emitted('update:config')).toEqual([[{ model: 'openai/gpt-4o' }]]);
 	});
 
 	it('uses embedded session list spacing inside the Sessions tab panel', async () => {

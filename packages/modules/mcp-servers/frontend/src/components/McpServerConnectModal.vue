@@ -22,7 +22,6 @@ const props = defineProps<{
 		McpServerResponse,
 		'id' | 'name' | 'slug' | 'project' | 'publishedSlug' | 'publishState'
 	>;
-	/** The test URL needs the update scope, so a person without it sees only the production URL. */
 	canUseTestUrl: boolean;
 }>();
 
@@ -46,6 +45,7 @@ const TEST_CONNECTOR_NAME_SUFFIX = ' (test)';
 
 const setupServer = computed(() => {
 	const isTest = target.value === 'preview';
+	if (!isTest && !props.server.publishedSlug) return null;
 	return {
 		id: props.server.id,
 		name: isTest ? `${props.server.name}${TEST_CONNECTOR_NAME_SUFFIX}` : props.server.name,
@@ -56,18 +56,28 @@ const setupServer = computed(() => {
 </script>
 
 <template>
-	<N8nDialog v-model:open="open" size="large" data-test-id="mcp-server-connect-modal">
+	<N8nDialog
+		v-model:open="open"
+		:size="setupServer ? 'large' : 'small'"
+		data-test-id="mcp-server-connect-modal"
+	>
 		<N8nDialogHeader>
 			<div :class="$style.headerText">
 				<N8nDialogTitle>
 					{{ i18n.baseText('mcpServers.connect.title', { interpolate: { name: server.name } }) }}
 				</N8nDialogTitle>
 				<N8nDialogDescription>
-					{{ i18n.baseText('mcpServers.connect.description') }}
+					{{
+						i18n.baseText(
+							server.publishedSlug
+								? 'mcpServers.connect.description'
+								: 'mcpServers.share.unpublished',
+						)
+					}}
 				</N8nDialogDescription>
 			</div>
 		</N8nDialogHeader>
-		<N8nDialogBody :class="$style.body">
+		<N8nDialogBody v-if="setupServer" :class="$style.body">
 			<N8nText size="small" color="text-light" tag="p" data-test-id="mcp-server-connect-who">
 				<I18nT
 					v-if="server.project.type === 'team'"

@@ -719,6 +719,7 @@ export const mcpServerPersonSchema = z.object({
 export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
+	target: mcpServerUrlTargetSchema,
 	oauthClientId: z.string(),
 	clientName: z.string(),
 	firstUsedAt: isoDateTime(),
@@ -732,7 +733,11 @@ export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
 });
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
+export const mcpServerPreviewAccessSchema = z.enum(['editors', 'members']);
+export type McpServerPreviewAccess = z.infer<typeof mcpServerPreviewAccessSchema>;
+
 export const mcpServerConnectionsResponseSchema = z.object({
+	previewAccess: mcpServerPreviewAccessSchema,
 	connections: z.array(mcpServerConnectionSchema),
 	blocks: z.array(mcpServerBlockSchema),
 });
@@ -756,6 +761,9 @@ export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSor
 /** One logged tool call on a custom MCP server. */
 export const mcpServerToolCallSchema = z.object({
 	id: z.number().int(),
+	isPreview: z.boolean(),
+	/** Null for test calls and calls before the server had versions. */
+	versionNumber: z.number().int().positive().nullable(),
 	toolId: z.guid().nullable(),
 	toolName: z.string(),
 	toolKind: mcpServerToolKindSchema,
@@ -913,6 +921,8 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	restoreVersion: 'mcpServer:update',
 	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
+	unpublish: 'mcpServer:publish',
+	revert: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',
@@ -929,6 +939,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	uploadFiles: 'mcpServer:update',
 	deleteFile: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	updatePreviewAccess: 'mcpServer:update',
 	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',

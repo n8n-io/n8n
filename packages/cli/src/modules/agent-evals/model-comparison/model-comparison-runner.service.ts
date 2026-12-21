@@ -1,14 +1,15 @@
-import type { ModelRef, StartModelComparisonDto } from '@n8n/api-types';
+import type { ModelRef, ReplayModelComparisonDto, StartModelComparisonDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import { TransactionRunner, type User } from '@n8n/db';
 import { OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { ConflictError, UnexpectedError } from '@n8n/errors';
+import { BadRequestError, ConflictError, NotFoundError, UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import pLimit from 'p-limit';
 
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { ReplayRecording, ReplayStore } from '@/modules/mcp-guard/replay-store';
 
 import { BUDGET_USED_UP, ComparisonBudget } from './comparison-budget';
@@ -26,8 +27,13 @@ import {
 	STOP_TIMEOUT_MS,
 } from './constants';
 import { modelKeyOf } from './model-key';
+import { ReplaySessions } from './replay-sessions';
+import { assertAgentInProject } from '../agent-access';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
-import { ModelComparisonRepository } from '../repositories/model-comparison.repository';
+import {
+	ModelComparisonRepository,
+	type ComparisonRow,
+} from '../repositories/model-comparison.repository';
 import {
 	ModelComparisonRunRepository,
 	type NewRun,
@@ -92,6 +98,9 @@ export class ModelComparisonRunner {
 		private readonly goalChecker: SessionGoalChecker,
 		private readonly threads: AgentExecutionThreadRepository,
 		private readonly budget: ComparisonBudget,
+		private readonly agents: AgentRepository,
+		private readonly txRunner: TransactionRunner,
+		private readonly replaySessions: ReplaySessions,
 	) {}
 
 	/**
@@ -104,8 +113,35 @@ export class ModelComparisonRunner {
 		agentId: string,
 		input: StartModelComparisonDto,
 	): Promise<{ id: string }> {
-		// These checks and the reservation have no `await` between them, so two requests on this instance
-		// cannot both pass. Two mains can: each checks the database before the other one writes its row.
+		return await this.withSlot(agentId, async () => {
+			return await this.admit(user, projectId, agentId, input);
+		});
+	}
+
+	/**
+	 * Runs the tried models of a finished comparison again, on some of its examples (all of them when
+	 * `goldCaseIds` is empty). The runs of the baseline stay: the new runs replay the reads that the
+	 * baseline recorded, so they still compare with it. The old runs of the tried models on these
+	 * examples are replaced. The comparison goes back to `running` until the new runs end.
+	 */
+	async replay(
+		user: User,
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+		input: ReplayModelComparisonDto,
+	): Promise<{ id: string }> {
+		return await this.withSlot(agentId, async () => {
+			return await this.admitReplay(user, projectId, agentId, comparisonId, input);
+		});
+	}
+
+	/**
+	 * Takes the place of one more job for this agent. The checks and the reservation have no `await`
+	 * between them, so two requests on this instance cannot both pass. Across mains, the database claim
+	 * (`createIfIdle`, `claimForReplay`) holds the lock of the agent.
+	 */
+	private async withSlot<T>(agentId: string, admit: () => Promise<T>): Promise<T> {
 		if (this.starting.has(agentId)) throw this.agentBusy();
 		if (this.jobs.size + this.starting.size >= MAX_RUNNING_COMPARISONS) {
 			throw new ConflictError(
@@ -114,7 +150,7 @@ export class ModelComparisonRunner {
 		}
 		this.starting.add(agentId);
 		try {
-			return await this.admit(user, projectId, agentId, input);
+			return await admit();
 		} finally {
 			this.starting.delete(agentId);
 		}
@@ -136,7 +172,8 @@ export class ModelComparisonRunner {
 		await this.sweepStale();
 		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
 		const plan = await this.planner.plan(user, projectId, agentId, input, { resolveGoals: false });
-		const comparison = await this.comparisons.create({
+		// The check above fails fast. This one holds the lock of the agent, so two mains cannot both start.
+		const comparison = await this.comparisons.createIfIdle({
 			agentId,
 			createdBy: user.id,
 			baseline: plan.baseline,
@@ -144,6 +181,7 @@ export class ModelComparisonRunner {
 			repeats: plan.repeats,
 			skipped: [],
 		});
+		if (!comparison) throw this.agentBusy();
 		const controller = new AbortController();
 		const done = this.runJob({
 			comparisonId: comparison.id,
@@ -157,6 +195,91 @@ export class ModelComparisonRunner {
 		}).finally(() => this.jobs.delete(comparison.id));
 		this.jobs.set(comparison.id, { controller, done });
 		return { id: comparison.id };
+	}
+
+	private async admitReplay(
+		user: User,
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+		input: ReplayModelComparisonDto,
+	): Promise<{ id: string }> {
+		await assertAgentInProject(this.agents, projectId, agentId);
+		await this.sweepStale();
+		if (await this.comparisons.hasUnfinished(agentId)) throw this.agentBusy();
+		const comparison = await this.comparisons.find(agentId, comparisonId);
+		if (!comparison) throw new NotFoundError(`Comparison "${comparisonId}" not found`);
+		// The claim comes before the checks below, which await. It holds the lock of the agent, so a second
+		// replay or start of this agent, also on another main, fails and cannot share the budget or
+		// delete the runs of this one.
+		if (!(await this.comparisons.claimForReplay(agentId, comparisonId))) throw this.agentBusy();
+
+		let plan: ComparisonPlan;
+		try {
+			plan = await this.planReplay(user, projectId, agentId, comparison, input);
+		} catch (error) {
+			// Nothing changed yet, so the comparison goes back to how it ended.
+			await this.comparisons.update(comparisonId, {
+				status: comparison.status,
+				error: comparison.error,
+				startedAt: comparison.startedAt,
+				finishedAt: comparison.finishedAt,
+			});
+			throw error;
+		}
+		const controller = new AbortController();
+		const done = this.runReplayJob({
+			comparisonId,
+			user,
+			projectId,
+			agentId,
+			plan,
+			candidatesByKey: new Map(plan.candidates.map((ref) => [modelKeyOf(ref), ref])),
+			signal: controller.signal,
+			budgetUsedUp: false,
+		}).finally(() => this.jobs.delete(comparisonId));
+		this.jobs.set(comparisonId, { controller, done });
+		return { id: comparisonId };
+	}
+
+	/** The plan of a replay: the examples that the tried models ran on, limited to the ones asked for. */
+	private async planReplay(
+		user: User,
+		projectId: string,
+		agentId: string,
+		comparison: ComparisonRow,
+		input: ReplayModelComparisonDto,
+	): Promise<ComparisonPlan> {
+		const wanted = input.goldCaseIds?.length ? new Set(input.goldCaseIds) : undefined;
+		const rows = await this.runs.listByComparison(comparison.id);
+		const goldCaseIds = [
+			...new Set(
+				rows.flatMap((row) =>
+					!row.isBaseline && row.goldCaseId && (!wanted || wanted.has(row.goldCaseId))
+						? [row.goldCaseId]
+						: [],
+				),
+			),
+		];
+		if (goldCaseIds.length === 0) {
+			throw new BadRequestError('This comparison has no example to replay.');
+		}
+		// Without the recorded reads, every read would go to the real service at another time, and the
+		// new runs would not compare with the baseline.
+		for (const goldCaseId of goldCaseIds) {
+			if (!(await this.replayStore.loadRecording(`${comparison.id}:${goldCaseId}`))) {
+				throw new BadRequestError(
+					'The recorded reads of an example are gone, so it cannot be replayed. Run the comparison again.',
+				);
+			}
+		}
+		return await this.planner.plan(
+			user,
+			projectId,
+			agentId,
+			{ models: comparison.models, repeats: comparison.repeats, goldCaseIds },
+			{ resolveGoals: false, onlyCandidates: true },
+		);
 	}
 
 	/** Aborts the job of a comparison of this agent. `false` when no such job is running. */
@@ -234,9 +357,9 @@ export class ModelComparisonRunner {
 		return timer;
 	}
 
-	private runRows(comparisonId: string, plan: ComparisonPlan): NewRun[] {
+	private runRows(comparisonId: string, plan: ComparisonPlan, onlyCandidates = false): NewRun[] {
 		const models = [
-			{ ref: plan.baseline, isBaseline: true },
+			...(onlyCandidates ? [] : [{ ref: plan.baseline, isBaseline: true }]),
 			...plan.candidates.map((ref) => ({ ref, isBaseline: false })),
 		];
 		return plan.cases.flatMap((planned) =>
@@ -297,45 +420,106 @@ export class ModelComparisonRunner {
 					),
 				);
 			}
-			if (signal.aborted) {
-				await this.cancelUnfinished(comparisonId);
-				await this.comparisons.update(comparisonId, {
-					status: 'cancelled',
-					finishedAt: new Date(),
-				});
-			} else if (job.budgetUsedUp) {
-				await this.cancelUnfinished(comparisonId, BUDGET_USED_UP);
-				await this.comparisons.update(comparisonId, {
-					status: 'failed',
-					error: BUDGET_USED_UP,
-					finishedAt: new Date(),
-				});
-			} else {
-				await this.comparisons.update(comparisonId, {
-					status: 'completed',
-					finishedAt: new Date(),
-				});
-			}
+			await this.settle(job);
 		} catch (error) {
-			this.logger.error('[ModelComparison] The comparison failed', {
-				comparisonId,
-				error: getErrorMessage(error),
-			});
-			try {
-				await this.cancelUnfinished(comparisonId);
-				await this.comparisons.update(comparisonId, {
-					status: 'failed',
-					error: getErrorMessage(error),
-					finishedAt: new Date(),
-				});
-			} catch (cause) {
-				this.logger.error('[ModelComparison] The failure could not be stored', {
-					comparisonId,
-					error: getErrorMessage(cause),
-				});
-			}
+			await this.failJob(comparisonId, error);
 		} finally {
 			clearInterval(heartbeat);
+		}
+	}
+
+	/** The job of a replay: new runs of the tried models, which replay the reads of the baseline. */
+	private async runReplayJob(job: Job): Promise<void> {
+		const { comparisonId, user, projectId, agentId, signal } = job;
+		const heartbeat = this.startHeartbeat(comparisonId);
+		try {
+			const { cases, skipped } = await this.planner.resolveGoals(
+				user,
+				projectId,
+				agentId,
+				job.plan.cases,
+			);
+			// The old runs stay until here, so a replay that fails before has not lost them.
+			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
+			const plan = { ...job.plan, cases };
+			const caseIds = new Set(cases.map(({ goldCaseId }) => goldCaseId));
+			const replaced = signal.aborted
+				? []
+				: (await this.runs.listByComparison(comparisonId)).filter(
+						(row) => !row.isBaseline && row.goldCaseId !== null && caseIds.has(row.goldCaseId),
+					);
+			const rows = signal.aborted
+				? []
+				: await this.txRunner.run({}, async (ctx) => {
+						await this.runs.deleteCandidateRuns(comparisonId, [...caseIds], ctx);
+						return await this.runs.insertMany(this.runRows(comparisonId, plan, true), ctx);
+					});
+			// After the commit: the old runs no longer point at their sessions.
+			await this.replaySessions.delete(
+				projectId,
+				agentId,
+				replaced.map(({ sessionId }) => sessionId),
+			);
+			for (const planned of plan.cases) {
+				if (signal.aborted || job.budgetUsedUp) break;
+				const limit = pLimit(MAX_PARALLEL_RUNS);
+				await Promise.all(
+					rows
+						.filter((row) => row.goldCaseId === planned.goldCaseId)
+						.map(
+							async (row) =>
+								await limit(async () => {
+									if (!signal.aborted && !job.budgetUsedUp) {
+										await this.executeRun(job, planned, row, 'replay');
+									}
+								}),
+						),
+				);
+			}
+			await this.settle(job);
+		} catch (error) {
+			await this.failJob(comparisonId, error);
+		} finally {
+			clearInterval(heartbeat);
+		}
+	}
+
+	/** Writes how a job ended: cancelled, out of budget, or completed. */
+	private async settle(job: Job): Promise<void> {
+		const { comparisonId, signal } = job;
+		if (signal.aborted) {
+			await this.cancelUnfinished(comparisonId);
+			await this.comparisons.update(comparisonId, { status: 'cancelled', finishedAt: new Date() });
+		} else if (job.budgetUsedUp) {
+			await this.cancelUnfinished(comparisonId, BUDGET_USED_UP);
+			await this.comparisons.update(comparisonId, {
+				status: 'failed',
+				error: BUDGET_USED_UP,
+				finishedAt: new Date(),
+			});
+		} else {
+			await this.comparisons.update(comparisonId, { status: 'completed', finishedAt: new Date() });
+		}
+	}
+
+	/** Ends a comparison whose job threw. It never throws: a failure to store it is only logged. */
+	private async failJob(comparisonId: string, error: unknown): Promise<void> {
+		this.logger.error('[ModelComparison] The comparison failed', {
+			comparisonId,
+			error: getErrorMessage(error),
+		});
+		try {
+			await this.cancelUnfinished(comparisonId);
+			await this.comparisons.update(comparisonId, {
+				status: 'failed',
+				error: getErrorMessage(error),
+				finishedAt: new Date(),
+			});
+		} catch (cause) {
+			this.logger.error('[ModelComparison] The failure could not be stored', {
+				comparisonId,
+				error: getErrorMessage(cause),
+			});
 		}
 	}
 
@@ -389,14 +573,19 @@ export class ModelComparisonRunner {
 				{
 					abortSignal: signal,
 					...(modelOverride ? { modelOverride } : {}),
+					// The value of the plan. A replay turn does not read the flag again.
+					safeTestingEnabled: job.plan.safeTestingEnabled,
 					// The guard run id is `${agentId}-${sessionId}`. Reads are recorded or replayed from here.
 					beforeFirstTurn: async (sessionId) => {
 						guardRunId = `${agentId}-${sessionId}`;
+						// The report shows the session while the run goes on.
+						await this.runs.update(row.id, { sessionId });
 						await this.beginReads(guardRunId, mode, recordingId);
 					},
+					// The Sessions list leaves the replay out from its first turn on.
+					afterFirstTurn: async (sessionId) => await this.labelSession(job, row, sessionId),
 				},
 			);
-			await this.labelSession(job, row, conversation.sessionId);
 			if (signal.aborted) {
 				await this.runs.update(row.id, {
 					status: 'cancelled',
@@ -511,11 +700,13 @@ export class ModelComparisonRunner {
 	}
 
 	/**
-	 * A replay is a real session, so it shows in the Sessions list like a preview chat. The label tells
-	 * it apart. A title that the user sets is kept over a generated one, so this holds in either order.
+	 * A replay is a real session. The mark lets the Sessions list leave it out, and the label tells it
+	 * apart when the builder shows replays. A title that the user sets is kept over a generated one, so
+	 * this holds in either order.
 	 */
 	private async labelSession(job: Job, row: RunRow, sessionId: string): Promise<void> {
 		try {
+			await this.threads.markReplay(sessionId);
 			await this.threads.renameOwned(
 				job.agentId,
 				job.user.id,
@@ -584,7 +775,10 @@ export class ModelComparisonRunner {
 
 	/**
 	 * The usage of a replayed session: its turns and the delegated runs of those turns, as the usage
-	 * readers of a session add them up. The cost is unknown when one row has no price.
+	 * readers of a session add them up. The cost is unknown when one row has no price. The time is the
+	 * time of the model: the time of each run without the time inside its tool calls. A tool can be
+	 * slow for reasons that have nothing to do with the model, and a delegated run happens inside a
+	 * tool call of its turn, so every run adds its own time.
 	 */
 	private async usageOf(
 		sessionId: string,
@@ -596,6 +790,7 @@ export class ModelComparisonRunner {
 			turns.map(({ id }) => id),
 		);
 		const all = [...turns, ...children];
+		const toolTimes = await this.executionRepository.findToolCallTimeByIds(all.map(({ id }) => id));
 		return {
 			costUsd:
 				all.length === 0 || all.some(({ cost }) => cost === null)
@@ -604,8 +799,13 @@ export class ModelComparisonRunner {
 			promptTokens: sumKnown(all.map(({ promptTokens }) => promptTokens)),
 			completionTokens: sumKnown(all.map(({ completionTokens }) => completionTokens)),
 			totalTokens: sumKnown(all.map(({ totalTokens }) => totalTokens)),
-			// Delegated runs happen inside the turn that started them, so only the turns add time.
-			latencyMs: turns.length === 0 ? null : turns.reduce((sum, { duration }) => sum + duration, 0),
+			latencyMs:
+				turns.length === 0
+					? null
+					: all.reduce(
+							(sum, { id, duration }) => sum + Math.max(0, duration - (toolTimes.get(id) ?? 0)),
+							0,
+						),
 		};
 	}
 }
