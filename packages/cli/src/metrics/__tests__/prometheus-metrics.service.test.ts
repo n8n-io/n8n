@@ -11,6 +11,7 @@ import type { DatabaseIndependentRoutes } from '@/services/database-independent-
 
 import type { PrometheusActiveWorkflowMetricsService } from '../prometheus/active-workflow-metrics.service';
 import type { PrometheusCacheMetricsService } from '../prometheus/cache-metrics.service';
+import type { PrometheusCodeSandboxMetricsService } from '../prometheus/code-sandbox-metrics.service';
 import type { PrometheusDbPoolMetricsService } from '../prometheus/db-pool-metrics.service';
 import type { PrometheusDefaultMetricsService } from '../prometheus/default-metrics.service';
 import type { PrometheusDnsCacheMetricsService } from '../prometheus/dns-cache-metrics.service';
@@ -93,6 +94,7 @@ describe('PrometheusMetricsService', () => {
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
+	let codeSandbox: Mocked<PrometheusCodeSandboxMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -136,6 +138,7 @@ describe('PrometheusMetricsService', () => {
 			license,
 			ssoLogin,
 			modelUsage,
+			codeSandbox,
 			databaseIndependentRoutes,
 			registry,
 		);
@@ -185,6 +188,7 @@ describe('PrometheusMetricsService', () => {
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
+		codeSandbox = mock<PrometheusCodeSandboxMetricsService>({ enabled: true });
 
 		metadata = new ModuleMetadata();
 		registry = new ModuleRegistry(metadata, mock(), logger, mock(), mock());
@@ -234,6 +238,7 @@ describe('PrometheusMetricsService', () => {
 			expect(license.init).toHaveBeenCalledWith(app, promClient);
 			expect(ssoLogin.init).toHaveBeenCalledWith(app, promClient);
 			expect(modelUsage.init).toHaveBeenCalledWith(app, promClient);
+			expect(codeSandbox.init).toHaveBeenCalledWith(app, promClient);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
