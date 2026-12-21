@@ -1,5 +1,5 @@
 import type { WorkflowGraph, WorkflowLoop } from '../graph';
-import { isSettledStatus, type StepStatus } from './execution.types';
+import { isDecidedStatus, type StepStatus } from './execution.types';
 import { classifyEdge } from './iteration-mapping';
 import type { StepStore, StepSummary } from './step-store';
 
@@ -9,14 +9,14 @@ export const LOOP_SLOT = 1;
 
 /**
  * A loop's batch node steps form a ledger, one per pass, written strictly in
- * order: pass `i + 1` is planned only once pass `i` has settled.
+ * order: pass `i + 1` is planned only once pass `i` is decided.
  *
- * A step ends the loop when it settles without filling its loop slot, either
+ * A step ends the loop when it is decided without filling its loop slot, either
  * because it fired the done slot instead or because it never ran at all. Nothing
  * can advance the loop past that step, so it is always the last one.
  */
 function endsLoop(status: StepStatus, loopSlotFilled: boolean): boolean {
-	return isSettledStatus(status) && !loopSlotFilled;
+	return isDecidedStatus(status) && !loopSlotFilled;
 }
 
 export function isTerminalStep(step: StepSummary): boolean {
