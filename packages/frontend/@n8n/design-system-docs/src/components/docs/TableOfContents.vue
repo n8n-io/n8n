@@ -222,7 +222,7 @@ onUnmounted(() => {
 
 .toc-links a {
 	color: var(--text-color--subtle, var(--text-color));
-	text-decoration: none;
+	text-decoration: underline;
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--xl);
 	border-radius: var(--radius);
