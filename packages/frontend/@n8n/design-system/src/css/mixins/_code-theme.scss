@@ -1,14 +1,13 @@
 /** n8n syntax theme for highlight.js.
+ * Two bright colors: Accent Pink (#FF91AC, pink-500) and mint. All other syntax uses neutrals.
  * highlight.js uses the same scope classes for all languages, so one map covers all of them.
  * Darker steps on light surfaces and lighter steps on dark surfaces keep syntax readable.
  **/
 @mixin tokens {
-	--code-block--color--comment: light-dark(var(--color--neutral-600), var(--color--neutral-400));
-	--code-block--color--keyword: light-dark(var(--color--pink-800), var(--color--pink-400));
+	--code-block--color--comment: light-dark(var(--color--neutral-500), var(--color--neutral-600));
+	--code-block--color--muted: var(--text-color--subtler);
+	--code-block--color--accent: light-dark(var(--color--pink-700), var(--color--pink-500));
 	--code-block--color--string: light-dark(var(--color--mint-800), var(--color--mint-300));
-	--code-block--color--constant: light-dark(var(--color--orange-800), var(--color--orange-300));
-	--code-block--color--function: light-dark(var(--color--purple-700), var(--color--purple-300));
-	--code-block--color--property: light-dark(var(--color--blue-700), var(--color--blue-300));
 }
 
 @mixin scopes {
@@ -16,71 +15,76 @@
 	.hljs-quote,
 	.hljs-doc {
 		color: var(--code-block--color--comment);
-		font-style: italic;
 	}
 
+	/** Muted: keywords, operators, language variables, regex, escapes. **/
 	.hljs-keyword,
+	.hljs-operator,
+	.hljs-meta,
 	.hljs-meta .hljs-keyword,
-	.hljs-selector-tag,
-	.hljs-tag,
-	.hljs-name,
+	.hljs-variable.language_,
 	.hljs-template-tag,
-	.hljs-section,
-	.hljs-variable.language_ {
-		color: var(--code-block--color--keyword);
-	}
-
-	.hljs-string,
-	.hljs-meta .hljs-string,
+	.hljs-selector-tag,
+	.hljs-selector-attr,
+	.hljs-selector-pseudo,
 	.hljs-regexp,
-	.hljs-symbol,
 	.hljs-char.escape_,
-	.hljs-code,
-	.hljs-addition {
-		color: var(--code-block--color--string);
+	.hljs-code {
+		color: var(--code-block--color--muted);
 	}
 
-	.hljs-number,
-	.hljs-literal,
-	.hljs-variable.constant_,
-	.hljs-bullet,
-	.hljs-link,
-	.hljs-meta {
-		color: var(--code-block--color--constant);
-	}
-
+	/** Accent: functions, types, tags, numbers, booleans, JSON keys, headings.
+	 * `attr` is also used for object keys in code, which stay neutral.
+	 * Only JSON keys use the accent.
+	 **/
 	.hljs-title,
 	.hljs-title.function_,
 	.hljs-title.class_,
 	.hljs-title.class_.inherited__,
+	.hljs-function,
+	.hljs-class,
 	.hljs-built_in,
 	.hljs-type,
-	.hljs-class,
-	.hljs-function {
-		color: var(--code-block--color--function);
-	}
-
-	.hljs-attr,
-	.hljs-attribute,
-	.hljs-property,
+	.hljs-tag,
+	.hljs-name,
+	.language-json .hljs-attr,
 	.hljs-selector-id,
 	.hljs-selector-class,
-	.hljs-selector-attr,
-	.hljs-selector-pseudo,
-	.hljs-template-variable,
-	.hljs-variable {
-		color: var(--code-block--color--property);
+	.hljs-number,
+	.hljs-literal,
+	.hljs-variable.constant_,
+	.hljs-section {
+		color: var(--code-block--color--accent);
 	}
 
-	.hljs-punctuation,
-	.hljs-operator,
+	/** String: strings, symbols, inserted lines. **/
+	.hljs-string,
+	.hljs-meta .hljs-string,
+	.hljs-symbol,
+	.hljs-addition {
+		color: var(--code-block--color--string);
+	}
+
+	/** Text color: variables, properties, parameters, punctuation. **/
+	.hljs-variable,
+	.hljs-attr,
+	.hljs-property,
+	.hljs-attribute,
 	.hljs-params,
-	.hljs-subst {
-		color: var(--text-color--subtle);
+	.hljs-punctuation,
+	.hljs-subst,
+	.hljs-template-variable,
+	.hljs-bullet {
+		color: inherit;
 	}
 
+	/** Danger: deleted lines. **/
 	.hljs-deletion {
 		color: var(--text-color--danger);
+	}
+
+	.hljs-link {
+		text-decoration: underline;
 	}
 
 	.hljs-emphasis {
