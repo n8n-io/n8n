@@ -22,6 +22,7 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
 import { indexVersion } from './shared/workflow-index';
+import { executionBlockedByOfEach } from './shared/workflow-list';
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['workflows', 'credentials', 'type-availability-policies'],
@@ -247,6 +248,28 @@ describe('GET /workflows with the credential needs setup filter and other causes
 			ids: [needsSetup.id, restricted.id, needsSetupAndMissing.id].sort(),
 			count: 3,
 			counts: { restrictedNode: 1, missingCredential: 1, credentialNeedsSetup: 2 },
+		});
+	});
+
+	test('tags each listed workflow with the causes that block it', async () => {
+		const empty = await credentialWith({});
+
+		const needsSetup = await createWorkflow({}, owner);
+		await indexVersion(needsSetup, null, 'credentialId', [empty.id]);
+
+		const needsSetupAndMissing = await createWorkflow({}, owner);
+		await indexVersion(needsSetupAndMissing, null, 'credentialId', [
+			empty.id,
+			'deleted-credential',
+		]);
+
+		const filter = JSON.stringify({
+			executionBlockedBy: ['missingCredential', 'credentialNeedsSetup'],
+		});
+		const response = await ownerAgent.get('/workflows').query({ filter }).expect(200);
+		expect(executionBlockedByOfEach(response.body)).toEqual({
+			[needsSetup.id]: ['credentialNeedsSetup'],
+			[needsSetupAndMissing.id]: ['missingCredential', 'credentialNeedsSetup'],
 		});
 	});
 

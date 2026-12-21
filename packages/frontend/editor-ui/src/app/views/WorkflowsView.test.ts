@@ -812,6 +812,20 @@ describe('Folders', () => {
 		}
 	});
 
+	it('should pass the causes of a workflow to its card\'s "Won\'t execute" badge', async () => {
+		foldersStore.totalWorkflowCount = 1;
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+			{ ...TEST_WORKFLOW_RESOURCE, executionBlockedBy: ['restrictedNode'] },
+		]);
+		const { getByTestId } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		expect(getByTestId('wont-execute-badge')).toHaveAttribute(
+			'aria-label',
+			"Won't execute: Restricted node",
+		);
+	});
+
 	it('should show folder actions menu when not in the overview or sharing pages', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);

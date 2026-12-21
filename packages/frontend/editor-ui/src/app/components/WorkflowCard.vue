@@ -56,6 +56,7 @@ import OpenInAssistantCardButton from '@/experiments/openWorkflowInAssistant/com
 import { useOpenInAssistantCard } from '@/experiments/openWorkflowInAssistant/composables/useOpenInAssistantCard';
 import WorkflowCardMcpToggle from '@/app/components/WorkflowCardMcpToggle.vue';
 import { useMCPStore, useMcp } from '@n8n/frontend-module-mcp';
+import { WontExecuteBadge } from '@n8n/frontend-module-type-availability-policies';
 import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
@@ -869,6 +870,10 @@ const tags = computed(
 						<N8nIcon icon="shield-check" size="medium" color="text-light" />
 					</span>
 				</N8nTooltip>
+				<WontExecuteBadge
+					v-if="data.executionBlockedBy?.length"
+					:causes="data.executionBlockedBy"
+				/>
 				<ProjectCardBadge
 					v-if="showOwnershipBadge"
 					:class="{ [$style.cardBadge]: true, [$style['with-breadcrumbs']]: showCardBreadcrumbs }"
