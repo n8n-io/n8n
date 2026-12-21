@@ -129,36 +129,36 @@ describe('refreshWalletAfterBilledRun()', () => {
 		setActivePinia(createTestingPinia());
 	});
 
-	it('does nothing when the AI gateway is disabled', () => {
+	it('does nothing when the AI gateway is disabled', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = false;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).not.toHaveBeenCalled();
 	});
 
-	it('does not refresh the wallet when no node used a managed credential', () => {
+	it('does not refresh the wallet when no node used a managed credential', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(false);
 		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).not.toHaveBeenCalled();
 	});
 
-	it('force-refreshes the wallet when a node used a managed credential', () => {
+	it('force-refreshes the wallet when a node used a managed credential', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
 		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).toHaveBeenCalledWith({ force: true });
 	});
