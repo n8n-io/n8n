@@ -51,10 +51,12 @@ function setup({
 	slot = { id: 'own-1', name: 'My OpenAI', __aiGatewayFallback: true },
 	parentTypes = [] as string[],
 	gatewayCredentials = async () => gateway,
+	ownCredentials = own,
 }: {
 	slot?: Record<string, unknown>;
 	parentTypes?: string[];
 	gatewayCredentials?: () => Promise<ICredentialDataDecryptedObject>;
+	ownCredentials?: ICredentialDataDecryptedObject;
 } = {}) {
 	// A plain object: a deep mock would answer every slot field.
 	const node = { name: 'OpenAI', credentials: { openAiApi: slot } } as unknown as INode;
@@ -65,7 +67,7 @@ function setup({
 		node,
 		additionalData,
 		logger: mock<Logger>(),
-		getOwnCredentials: vi.fn(async () => own),
+		getOwnCredentials: vi.fn(async () => ownCredentials),
 		getGatewayCredentials: vi.fn(gatewayCredentials),
 		markUsed: vi.fn(),
 	};
@@ -93,6 +95,13 @@ describe('buildGatewayRoute', () => {
 
 	it('does not treat a short value as a secret', () => {
 		expect(buildGatewayRoute({ apiKey: 'abc' }, { apiKey: GATEWAY_KEY }).secrets).toEqual([]);
+	});
+
+	it('also maps the own key without the spaces around it', () => {
+		expect(buildGatewayRoute({ apiKey: ` ${OWN_KEY} ` }, { apiKey: GATEWAY_KEY }).secrets).toEqual([
+			[` ${OWN_KEY} `, GATEWAY_KEY],
+			[OWN_KEY, GATEWAY_KEY],
+		]);
 	});
 });
 
@@ -323,6 +332,22 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 
 		expect(requestWithAuthentication.mock.calls[1][1]).toEqual({ uri: `${GATEWAY_URL}/models` });
 	});
+
+	it('does not send a legacy request again when its url is not the URL of the own credential', async () => {
+		const { helpers, requestWithAuthentication } = setup();
+		const error = statusError(401);
+		requestWithAuthentication.mockRejectedValue(error);
+
+		// The HTTP layer sends to `url`, not to `uri`.
+		await expect(
+			helpers.requestWithAuthentication.call(mock<IAllExecuteFunctions>(), 'openAiApi', {
+				uri: `${OWN_URL}/models`,
+				url: 'https://custom.example.com/v1/models',
+			}),
+		).rejects.toBe(error);
+
+		expect(requestWithAuthentication).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
@@ -448,5 +473,33 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 
 		expect(result.status).toBe(401);
 		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not send the request to the Gateway when the own key cannot be replaced', async () => {
+		const { helpers } = setup({ ownCredentials: { ...own, apiKey: 'sk-1' } });
+		const fetchFn = fetchMock().mockResolvedValue(response(401));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(ownRequest[0], {
+			...ownRequest[1],
+			headers: { Authorization: 'Bearer sk-1' },
+		});
+
+		expect(result.status).toBe(401);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('replaces an own key that has spaces around it', async () => {
+		const { helpers } = setup({ ownCredentials: { ...own, apiKey: `${OWN_KEY} ` } });
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(401))
+			.mockResolvedValue(response(200));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(ownRequest[0], {
+			...ownRequest[1],
+			headers: { Authorization: `Bearer ${OWN_KEY} ` },
+		});
+
+		expect(result.status).toBe(200);
+		expect(fetchFn.mock.calls[1][1]?.headers).toEqual({ authorization: `Bearer ${GATEWAY_KEY}` });
 	});
 });

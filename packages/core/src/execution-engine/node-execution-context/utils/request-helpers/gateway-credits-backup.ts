@@ -120,8 +120,10 @@ export function buildGatewayRoute(
 		if (typeof value !== 'string' || typeof ownValue !== 'string' || ownValue === value) continue;
 		if (isUrl(value)) {
 			if (isUrl(ownValue)) urls.push([trimUrl(ownValue), trimUrl(value)]);
-		} else if (ownValue.length >= MIN_SECRET_LENGTH) {
+		} else if (ownValue.trim().length >= MIN_SECRET_LENGTH) {
 			secrets.push([ownValue, value]);
+			// Headers drop the spaces around a value, so also match the key without them.
+			if (ownValue.trim() !== ownValue) secrets.push([ownValue.trim(), value]);
 		}
 	}
 	return { credentials: gateway, urls, secrets };
@@ -259,7 +261,8 @@ function toGatewayLegacyRequest(options: IRequestOptions, route: GatewayRoute) {
 		const value = next[key];
 		if (typeof value === 'string' && value) next[key] = toGatewayUrl(value, route) ?? value;
 	}
-	const target = requestUrl(next.uri ?? next.url, next.baseURL);
+	// The HTTP layer sends to `url` before `uri` (`resolveLegacyRequestTarget`), so check the same field.
+	const target = requestUrl(next.url ?? next.uri, next.baseURL);
 	return goesToGateway(target, route) ? next : undefined;
 }
 
@@ -282,6 +285,13 @@ function toGatewayFetch(
 	new Headers(init?.headers).forEach((value, name) => {
 		headers[name] = replaceSecrets(value, route);
 	});
+	// The SDK put the own key in the request. When it was not replaced by the Gateway token,
+	// the request must not go to the Gateway.
+	const hasGatewayToken = route.secrets.some(
+		([, token]) =>
+			url.includes(token) || Object.values(headers).some((value) => value.includes(token)),
+	);
+	if (!hasGatewayToken) return undefined;
 	return [url, { ...init, headers }];
 }
 
