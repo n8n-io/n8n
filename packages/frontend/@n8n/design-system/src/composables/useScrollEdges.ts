@@ -66,6 +66,8 @@ function resolveElement(target: MaybeComputedElementRef | undefined): HTMLElemen
 	if (!target) return null;
 
 	const element = unrefElement(target);
+	/** No element is mounted during server rendering, where `HTMLElement` does not exist. */
+	if (!element) return null;
 	return element instanceof HTMLElement ? element : null;
 }
 

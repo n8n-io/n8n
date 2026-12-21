@@ -355,6 +355,7 @@ catalog:
   bcryptjs: 2.4.3
   '@types/bcryptjs': ^2.4.2
   eslint-plugin-testing-library: ^7.16.3
+  vue-component-meta: 3.3.14
 
 catalogMode: strict
 

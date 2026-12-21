@@ -32,3 +32,7 @@ enforced by Oxlint, Vize, and Stylelint; `@n8n/code-health` enforces `@/` over
 - **Dialogs & tests:** inside `N8nDialog`, prefer `:teleported="false"` on
   Element Plus popovers/selects. Render components in tests with
   `createComponentRenderer`.
+- **Design system docs:** load the `design-system` skill when you use a design
+  system component, token or icon. Read
+  `packages/frontend/@n8n/design-system-docs/AGENTS.md` before you change that
+  package.

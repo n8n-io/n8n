@@ -1,0 +1,357 @@
+/** Keep docs rules scoped so component examples retain their own styles. */
+:root {
+	--docs-accent: var(--text-color);
+	--docs-border: var(--border-color);
+}
+
+*,
+*::after,
+*::before {
+	scrollbar-gutter: stable;
+	scrollbar-width: thin;
+	scrollbar-color: var(--border-color) transparent;
+}
+
+::selection {
+	background-color: light-dark(
+		color-mix(in oklch, var(--background--brand) 30%, transparent),
+		var(--background--brand)
+	);
+}
+
+body {
+	display: flex;
+	min-width: 0;
+	min-height: 100dvh;
+	overflow: hidden;
+	line-height: 1.5;
+	margin: 0;
+	background: var(--background--subtle);
+	color: var(--text-color);
+	font-family: var(--font-family);
+	font-weight: var(--font-weight--regular);
+	letter-spacing: 0;
+}
+
+/** Below 48rem the sidebar is a top bar. Its menu button opens the nav as a full-screen overlay. */
+body {
+	@media (width < 48rem) {
+		flex-direction: column;
+	}
+}
+
+aside {
+	display: flex;
+	flex-direction: column;
+	padding: var(--spacing--sm);
+	padding-block-end: var(--spacing--2xs);
+	padding-block-start: var(--spacing--md);
+	overflow-y: scroll;
+
+	@media (width < 48rem) {
+		flex-shrink: 0;
+		padding-block: var(--spacing--xs);
+		overflow-y: hidden;
+		border-block-end: 1px solid var(--border-color--subtle);
+	}
+
+	@media (width >= 48rem) {
+		width: min(18rem, 33vw);
+	}
+}
+
+body[data-nav-open] aside {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow-y: auto;
+	background: var(--background--subtle);
+}
+
+main {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	min-height: 0;
+	min-width: 0;
+	flex: 1;
+	background-color: var(--background--surface);
+
+	@media (width >= 48rem) {
+		border-inline-start: 1px solid var(--border-color--subtle);
+		background-clip: padding-box;
+	}
+
+	.main-inner {
+		position: relative;
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		max-height: 100%;
+		overflow-y: scroll;
+		mask-image: linear-gradient(
+			to bottom,
+			transparent,
+			black var(--spacing--lg),
+			black calc(100% - var(--spacing--lg)),
+			transparent
+		);
+	}
+}
+
+.docs-shell :where(h1, h2, h3, h4, h5, h6) {
+	scroll-margin-top: 2rem;
+}
+
+.docs-shell {
+	--gap: clamp(1rem, 6vw, 3rem);
+	--full: minmax(var(--gap), 1fr);
+	--content: min(42rem, 100% - var(--gap) * 2);
+	--popout: minmax(0, 2rem);
+	--feature: minmax(0, 5rem);
+
+	padding-block: var(--spacing--3xl);
+	display: grid;
+	grid-template-columns:
+		[full-start] var(--full)
+		[feature-start] var(--feature)
+		[popout-start] var(--popout)
+		[content-start] var(--content) [content-end]
+		var(--popout) [popout-end]
+		var(--feature) [feature-end]
+		var(--full) [full-end];
+}
+/** Astro island wrappers do not create a box, so place their children too. */
+.docs-shell > *,
+.docs-shell > astro-island > * {
+	grid-column: content;
+	min-width: 0;
+}
+.docs-shell > .feature,
+.docs-shell > astro-island > .feature {
+	grid-column: feature;
+}
+.docs-shell > .full,
+.docs-shell > astro-island > .full {
+	grid-column: full;
+}
+
+.docs-prose {
+	--docs-flow: 1.25rem;
+	text-wrap: pretty;
+	color: color-mix(in oklch, var(--text-color), transparent 25%);
+
+	& :where(*):not(:where(.not-prose, .not-prose *, astro-island, astro-island *)) {
+		&:where(p, ul, ol, dl, blockquote, pre, figure, table) {
+			margin-block: var(--docs-flow) 0;
+		}
+
+		&:where(p, li, dd) {
+			line-height: 1.75;
+			overflow-wrap: break-word;
+		}
+
+		&:where(p:first-of-type) {
+			text-wrap: pretty;
+			max-width: 52ch;
+		}
+
+		&:where(h1, h2, h3, h4, h5, h6) {
+			margin-block: var(--docs-flow) 0;
+			font-family: var(--font-family);
+			font-weight: var(--font-weight--medium);
+			letter-spacing: var(--letter-spacing--tightest);
+			color: var(--text-color);
+		}
+
+		&:where(h1) {
+			font-size: 2em;
+			line-height: 1.3;
+		}
+
+		&:where(h2) {
+			margin-block-start: calc(var(--docs-flow) * 1.5);
+			font-size: 1.5em;
+			line-height: 1.4;
+		}
+
+		&:where(h3) {
+			margin-block-start: calc(var(--docs-flow) * 1.25);
+			font-size: 1.25em;
+			line-height: 1.45;
+		}
+
+		&:where(h4) {
+			margin-block-start: calc(var(--docs-flow) * 1);
+			font-size: 1em;
+			line-height: 1.5;
+		}
+
+		&:where(h5) {
+			margin-block-start: calc(var(--docs-flow) / 0.875);
+			font-size: 0.875em;
+			line-height: 1.5;
+		}
+
+		&:where(h6) {
+			margin-block-start: calc(var(--docs-flow) / 0.8125);
+			font-size: 0.8125em;
+			line-height: 1.5;
+			text-transform: uppercase;
+		}
+
+		&:where(h4 + p, h5 + p, h6 + p) {
+			margin-block-start: 0;
+		}
+
+		&:where(ul) {
+			list-style-type: disc;
+		}
+
+		&:where(ol) {
+			list-style-type: decimal;
+		}
+
+		&:where(ul ul) {
+			list-style-type: circle;
+		}
+
+		&:where(ul ul ul) {
+			list-style-type: square;
+		}
+
+		&:where(ul, ol) {
+			padding-inline-start: 1.5em;
+		}
+
+		&:where(li) {
+			margin-block-start: 0.5em;
+			padding-inline-start: 0.4em;
+		}
+
+		&:where(li > p, li > ul, li > ol) {
+			margin-block-start: 0.5em;
+		}
+
+		&:where(dt) {
+			margin-block-start: 1em;
+			font-weight: var(--font-weight--medium);
+		}
+
+		&:where(dd) {
+			margin-block: 0.25em 0;
+			margin-inline-start: 1em;
+		}
+
+		&:where(a) {
+			color: var(--docs-accent);
+			text-decoration: underline;
+			text-underline-offset: 0.2em;
+		}
+
+		&:where(strong, b) {
+			color: var(--text-color);
+			font-weight: var(--font-weight--medium);
+		}
+
+		&:where(:not(pre) > code) {
+			white-space: nowrap;
+			font-size: 0.85em;
+			background-color: var(--background--hover);
+			padding: var(--spacing--4xs) var(--spacing--3xs);
+			border-radius: var(--radius--2xs);
+			color: var(--text-color);
+		}
+
+		&:where(pre) {
+			font-size: 0.875em;
+			line-height: 1.5;
+		}
+
+		&:where(pre code) {
+			font-size: inherit;
+		}
+
+		&:where(table) {
+			width: 100%;
+			table-layout: fixed;
+			border-collapse: collapse;
+			font-size: var(--font-size--sm);
+			line-height: 1.5;
+			background-color: var(--background--surface);
+			box-shadow: var(--shadow--outline), var(--shadow--xs);
+			border-radius: var(--radius--lg);
+			overflow: hidden;
+		}
+
+		&:where(th, td) {
+			padding: var(--spacing--sm);
+			border-block-end: 1px solid var(--docs-border);
+			vertical-align: top;
+			overflow-wrap: anywhere;
+		}
+
+		&:where(tr:last-child > td) {
+			border-block-end: none;
+		}
+
+		&:where(th) {
+			padding: var(--spacing--xs) var(--spacing--sm);
+			background-color: var(--background--subtle);
+			color: var(--text-color);
+			font-weight: var(--font-weight--medium);
+			text-align: start;
+		}
+
+		&:where(blockquote) {
+			margin-inline: 0;
+			padding-inline-start: 1em;
+			border-inline-start: 2px solid var(--docs-border);
+		}
+
+		&:where(h1 + *, h2 + *, h3 + *) {
+			margin-block-start: 1em;
+		}
+
+		&:where(li > :first-child, blockquote > :first-child, dd > :first-child) {
+			margin-block-start: 0;
+		}
+
+		&:where(h1 + p) {
+			margin-block-start: calc(var(--docs-flow) / 4);
+			margin-block-end: var(--docs-flow);
+		}
+	}
+
+	/** Give code blocks and demos spacing without applying prose styles inside them. */
+	:where(.code-block, .code-example, .docs-demo):not(:where(.not-prose *)) {
+		margin-block-start: var(--docs-flow);
+	}
+
+	:where(h1, h2, h3, h4, h5, h6)
+		+ :where(.code-block, .code-example, .docs-demo):not(:where(.not-prose *, astro-island *)) {
+		margin-block-start: 1em;
+	}
+
+	> :where(:first-child):not(:where(.not-prose, astro-island)) {
+		margin-block-start: 0;
+	}
+}
+
+.docs-skip {
+	position: absolute;
+	inset-block-start: var(--spacing--xs);
+	inset-inline-start: var(--spacing--xs);
+	z-index: 20;
+	padding: var(--spacing--xs);
+	background: var(--background--surface);
+	translate: 0 calc(-100% - var(--spacing--lg));
+}
+.docs-skip:focus {
+	translate: none;
+}
+
+main:focus {
+	outline: none;
+}
