@@ -46,6 +46,12 @@ export class AgentsModule implements ModuleInterface {
 		);
 		registerGymSimulationBackend();
 
+		// In queue mode and multi-main, the mains share the worlds of test chats through Redis.
+		const { shareTestChatWorldsInScaling } = await import(
+			'./simulation/redis-simulation-world-store.js'
+		);
+		shareTestChatWorldsInScaling();
+
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
@@ -114,6 +120,14 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentProjectLookupProxy } = await import('@n8n/backend-services');
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
+
+		// Model usage shows agent names through this lookup: system agents too, archived agents too.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map((await agentRepository.findNamesByIds(agentIds)).map(({ id, name }) => [id, name])),
+		});
 
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();

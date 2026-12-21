@@ -106,7 +106,7 @@ vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
 	}),
 }));
 
-type AcceptMessage = (payload: { clientContext?: Record<string, unknown> }) => void;
+type AcceptMessage = (payload: { text: string; clientContext?: Record<string, unknown> }) => void;
 
 const subject: InstanceAiAgentAttachment = {
 	type: 'agent',
@@ -121,12 +121,14 @@ const preview: InstanceAiHandoffContext = {
 	threadId: 'preview-1',
 };
 
-function clientContext(): Record<string, unknown> {
-	return (panelProps.current['client-context'] as () => Record<string, unknown>)();
+function clientContext(text = ''): Record<string, unknown> {
+	return (
+		panelProps.current['client-context'] as (message: { text: string }) => Record<string, unknown>
+	)({ text });
 }
 
 function acceptMessage(context: Record<string, unknown>): void {
-	(panelProps.current.onMessageAccepted as AcceptMessage)({ clientContext: context });
+	(panelProps.current.onMessageAccepted as AcceptMessage)({ text: '', clientContext: context });
 }
 
 /** The chat reports a send, and the test reads the message telemetry it caused. */
@@ -259,6 +261,18 @@ describe('AssistantAgentPanelThread', () => {
 		acceptMessage(first);
 
 		expect(clientContext()).toMatchObject({ attachments: [subject], subject });
+	});
+
+	it('keeps the builder subject and sends a referenced workflow once with an inline image', async () => {
+		await render();
+		const workflow = '[@Orders](n8n-resource://workflow/w1)';
+		expect(
+			clientContext(`Compare ${workflow} with [Image 1] and update ${workflow}`),
+		).toMatchObject({
+			subject,
+			attachments: [subject, { type: 'workflow', id: 'w1', name: 'Orders' }],
+		});
+		expect(clientContext('Next message').attachments).toEqual([subject]);
 	});
 
 	it('sends the hand-off context with the next message only', async () => {

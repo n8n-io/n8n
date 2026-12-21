@@ -30,6 +30,15 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 | `slack` | `slack` | Web API calls of the Slack node: messages, channels, users. |
 | `linear` | `linear` | The Linear MCP server (7 tools) and the GraphQL queries of the Linear node. |
 | `google-sheets` | `google-sheets`, `google` | Sheets v4 and the Drive file calls of the Google Sheets node. |
+| `google-calendar` | `google-calendar` | Calendar v3 of the Google Calendar node: the calendar list, calendars and events. Repeating events, free/busy and the token refresh answer 501 (part 2). |
+
+Differences of `google-calendar` from Google that an agent can see:
+
+- A `dateTime` is saved in UTC. The reply keeps the `timeZone` name, but gives the time in UTC
+  (`Z`), not in that zone. An all-day event starts and ends at midnight UTC for `timeMin` and
+  `timeMax`.
+- `nextSyncToken` holds the time of the last page only, not the query. A change to an earlier
+  page while the client reads the next pages is not in the next list with that token.
 
 ## The contract (`src/core/provider.ts`)
 
@@ -42,13 +51,18 @@ export const jiraProvider: ProviderDefinition = {
 		{
 			slug: 'jira', // unique in the Gym; a tenant mints one token for it
 			hosts: ['api.atlassian.com', '*.atlassian.net'],
-			auth: { header: 'authorization', prefix: 'Bearer ' }, // how n8n sends the token
+			auth: { type: 'basic', username: 'gym@example.com' }, // how n8n sends the token
 		},
 	],
 	storeNamespaces: ['jira'], // each store kind and index starts with `jira.`
 	n8n: {
 		nodeTypes: { 'n8n-nodes-base.jira': 'jira', 'n8n-nodes-base.jiraTool': 'jira' },
-		credentialTypes: { jiraSoftwareCloudApi: { service: 'jira' } },
+		credentialTypes: {
+			jiraSoftwareCloudApi: {
+				service: 'jira',
+				urlFields: { domain: 'https://gym.atlassian.net' }, // the node builds its URL from it
+			},
+		},
 	},
 	async load() {
 		const { jira } = await import('./service.js'); // loads on the first use only
@@ -60,7 +74,13 @@ export const jiraProvider: ProviderDefinition = {
 - `n8n.nodeTypes` routes a node tool to the service. List the node and its `Tool` variant.
 - `n8n.credentialTypes` names the credential types the service stands in for. Set
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
-  of `slackApi`): the test chat fills that field with the secret of the tenant.
+  of `slackApi`): the test chat fills that field with the secret of the tenant. Set `urlFields`
+  when the node builds its URL from a credential field, for example the Jira site.
+- `auth` is the sign-in type of the service: a header with a prefix (bearer or header key),
+  `basic` with a user name, or `query` with a parameter name. n8n signs each request in this way,
+  and `context.ownsRequest(slug, request)` reads the token from the same place. The Gym checks
+  `auth` when it starts: a missing field stops the Gym with an error that names the service.
+  See [SIGN-IN-TYPES.md](./SIGN-IN-TYPES.md).
 - `sharedHostDefault: true` makes a service answer a host that several services share, when the
   service of the node does not serve that host or is not in scope. Use it only when its token is
   valid for each API on that host.

@@ -4,7 +4,11 @@ import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymCredentialFields,
+} from './agent-simulation-gym';
 import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /**
@@ -13,6 +17,7 @@ import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
  */
 interface ProviderIndex {
 	byNodeType: Map<string, string>;
+	byCredentialType: Map<string, GymCredentialFields>;
 	byHost: Map<string, string[]>;
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
 	/**
@@ -45,6 +50,10 @@ export class TsAiGym implements AgentSimulationGym {
 		this.logger = this.logger.scoped('agents');
 	}
 
+	async ready(): Promise<void> {
+		await this.load();
+	}
+
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
 		const { index } = await this.load();
 		const scope = this.scopeOf(index, providers);
@@ -73,10 +82,30 @@ export class TsAiGym implements AgentSimulationGym {
 		return candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
 	}
 
+	async credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined> {
+		const { index } = await this.load();
+		const fields = index.byCredentialType.get(credentialType);
+		return fields && inScope(index, fields.vendor, this.scopeOf(index, providers))
+			? fields
+			: undefined;
+	}
+
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
 		// This Gym has no management routes on the vendor hosts: a tenant answers them with 404.
-		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false);
+		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false, this.logger);
+	}
+
+	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
+		const { gym } = await this.load();
+		return new InProcessGymTenantAdapter(
+			await gym.importTenant(exported, { id }),
+			() => false,
+			this.logger,
+		);
 	}
 
 	/** Runs after the test chats closed their tenants. */
@@ -161,6 +190,7 @@ function candidatesFor(index: ProviderIndex, name: string): string[] {
 function indexProviders(manifest: GymManifest): ProviderIndex {
 	const index: ProviderIndex = {
 		byNodeType: new Map(),
+		byCredentialType: new Map(),
 		byHost: new Map(),
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
@@ -171,6 +201,13 @@ function indexProviders(manifest: GymManifest): ProviderIndex {
 		index.providerIds.add(provider.id);
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
+		}
+		for (const [credentialType, declared] of Object.entries(provider.n8n.credentialTypes)) {
+			index.byCredentialType.set(credentialType, {
+				vendor: declared.service,
+				...(declared.signingSecretField ? { signingSecretField: declared.signingSecretField } : {}),
+				...(declared.urlFields ? { urlFields: { ...declared.urlFields } } : {}),
+			});
 		}
 		for (const service of provider.services) {
 			index.providerOf.set(service.slug, provider.id);

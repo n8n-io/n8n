@@ -573,6 +573,8 @@ export class ModelComparisonRunner {
 				{
 					abortSignal: signal,
 					...(modelOverride ? { modelOverride } : {}),
+					// The value of the plan. A replay turn does not read the flag again.
+					safeTestingEnabled: job.plan.safeTestingEnabled,
 					// The guard run id is `${agentId}-${sessionId}`. Reads are recorded or replayed from here.
 					beforeFirstTurn: async (sessionId) => {
 						guardRunId = `${agentId}-${sessionId}`;
