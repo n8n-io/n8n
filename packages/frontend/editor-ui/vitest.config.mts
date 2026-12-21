@@ -1,5 +1,4 @@
 import { createVitestConfig } from '@n8n/vitest-config/frontend';
-import type { Plugin } from 'vite';
 import { configDefaults, mergeConfig } from 'vitest/config';
 
 import viteConfig from './vite.config.mjs';
@@ -13,21 +12,6 @@ const nodeTests = [
 	'src/features/**/__tests__/*.api.test.ts',
 ];
 
-// Vite adds a version query to dependencies even when it does not bundle them.
-// Node treats that URL as a second module. Keep the original identity when a
-// library (for example CodeMirror or Pinia) also imports it through Node.
-const shareExternalModules: Plugin = {
-	name: 'share-external-modules',
-	enforce: 'pre',
-	async resolveId(id, importer, options) {
-		// Cached transforms use file URLs instead of bare package names.
-		if (!/^[\w@]/.test(id) && !id.includes('/node_modules/')) return;
-		const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
-		if (!resolved || !resolved.id.includes('/node_modules/')) return resolved;
-		return { ...resolved, id: resolved.id.replace(/\?v=[\da-f]+$/, '') };
-	},
-};
-
 // Assign setup files in the projects. Vitest appends inherited setup files.
 const config = createVitestConfig({
 	setupFiles: [],
@@ -38,14 +22,27 @@ const config = createVitestConfig({
 				name: 'node',
 				environment: 'node',
 				include: nodeTests,
-				setupFiles: ['@n8n/vitest-config/setup/frontend-unit'],
+				env: { TZ: 'UTC' },
+				setupFiles: ['@n8n/vitest-config/setup/unit-network'],
 			},
 		},
 		{
 			extends: true,
-			plugins: [shareExternalModules],
 			test: {
 				name: 'dom',
+				server: {
+					deps: {
+						// Vite adds a version query to imports when the optimizer is on.
+						// Resolve these imports through Vite too, so Node does not load
+						// a second instance of Pinia or CodeMirror without the query.
+						inline: [
+							'@pinia/testing',
+							'@codemirror/',
+							'@lezer/',
+							'@replit/codemirror-indentation-markers',
+						],
+					},
+				},
 				exclude: [...configDefaults.exclude, ...nodeTests],
 				setupFiles: ['./src/__tests__/setup.ts'],
 				deps: {

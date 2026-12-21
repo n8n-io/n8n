@@ -15,7 +15,7 @@ export default mergeConfig(unitConfig, {
 		},
 	},
 	test: {
-		setupFiles: ['./test/setup-unit-network.ts'],
+		setupFiles: ['@n8n/vitest-config/setup/unit-network'],
 		include: ['src/**/*.{test,spec}.ts', 'test/unit/**/*.{test,spec}.ts'],
 		exclude: ['**/*.integration.test.ts'],
 	},

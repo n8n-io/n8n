@@ -5157,6 +5157,9 @@ importers:
 
   packages/@n8n/vitest-config:
     dependencies:
+      nock:
+        specifier: 'catalog:'
+        version: 14.0.14
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
