@@ -116,17 +116,9 @@ function onChange(value: string | number | undefined) {
 	flex-shrink: 0;
 }
 
-// A disabled trigger is dimmed. A row that is still loading keeps the enabled look.
+// The select dims a disabled trigger. A row that is still loading keeps the enabled look.
 .trigger:not(.disabled)[data-disabled] {
 	opacity: 1;
-}
-
-// A locked access uses a filled disabled field. An access that is still loading stays on the
-// default disabled treatment, so the row does not flash grey before the value arrives.
-.trigger.disabled {
-	background-color: var(--background--disabled);
-	color: var(--text-color--disabled);
-	-webkit-text-fill-color: var(--text-color--disabled);
 }
 
 .text {
