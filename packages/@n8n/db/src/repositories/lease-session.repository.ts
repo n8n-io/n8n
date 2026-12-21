@@ -1,13 +1,16 @@
 import { DatabaseConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-import { LeaseSession } from '../entities';
+import { LeaseKind, LeaseSession } from '../entities';
 import { dbClockNowLiteral, dbTxNowLiteral, dbTxNowPlusMsLiteral } from '../utils/dialect-time';
 import { BaseRepository } from './base-repository';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
-const LONG_EXPIRED_SESSION_AGE_MS = 10 * 60 * 1000;
+const EXPIRED_SESSION_GRACE_MS = 10 * Time.minutes.toMilliseconds;
+
+const EXPIRED_SESSION_DELETE_BATCH_SIZE = 1000;
 
 class LeaseSessionTable extends BaseRepository<LeaseSession> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -95,19 +98,28 @@ export class LeaseSessionRepository {
 		await this.table.managerFor(ctx).delete(LeaseSession, { id });
 	}
 
-	/** Deletes up to `limit` sessions of a lease kind that expired more than 10 minutes ago, and returns the count. */
-	async deleteLongExpiredBatch(
-		leaseKind: string,
-		limit: number,
-		ctx: OperationContext,
-	): Promise<number> {
-		const cutoff = dbTxNowPlusMsLiteral(this.isPostgres, -LONG_EXPIRED_SESSION_AGE_MS);
-		const manager = this.table.managerFor(ctx);
+	/** Deletes every session that expired more than 10 minutes ago, one kind and one batch at a time, until done or aborted, and returns the count. */
+	async deleteLongExpired(signal: AbortSignal): Promise<number> {
+		const kinds = await this.table.managerFor({}).find(LeaseKind, { select: { kind: true } });
+		let total = 0;
+		for (const { kind } of kinds) {
+			let deleted = EXPIRED_SESSION_DELETE_BATCH_SIZE;
+			while (deleted >= EXPIRED_SESSION_DELETE_BATCH_SIZE && !signal.aborted) {
+				deleted = await this.deleteLongExpiredBatch(kind);
+				total += deleted;
+			}
+		}
+		return total;
+	}
+
+	private async deleteLongExpiredBatch(leaseKind: string): Promise<number> {
+		const cutoff = dbTxNowPlusMsLiteral(this.isPostgres, -EXPIRED_SESSION_GRACE_MS);
+		const manager = this.table.managerFor({});
 		const batch = manager
 			.createQueryBuilder(LeaseSession, 's')
 			.select('s.id')
 			.where(`s.leaseKind = :leaseKind AND s.expiresAt < ${cutoff}`)
-			.limit(limit);
+			.limit(EXPIRED_SESSION_DELETE_BATCH_SIZE);
 		if (this.isPostgres) batch.setLock('pessimistic_write').setOnLocked('skip_locked');
 		const result = await manager
 			.createQueryBuilder()

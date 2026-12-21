@@ -185,38 +185,60 @@ describe('LeaseSessionRepository', () => {
 		});
 	});
 
-	describe('deleteLongExpiredBatch', () => {
+	describe('deleteLongExpired', () => {
 		const MINUTE_MS = 60_000;
-		const BATCH_LIMIT = 1000;
+		const BATCH_SIZE = 1000;
 
-		const insertSessionExpiringIn = async (expiresInMs: number, leaseKind = 'test-kind') => {
-			const session = { ...newSession(20), leaseKind };
+		const isPostgres = () => Container.get(GlobalConfig).database.type === 'postgresdb';
+
+		const insertSessionExpiringIn = async (expiresInMs: number) => {
+			const session = newSession(20);
 			await repository.insertSession(session, {});
-			const isPostgres = Container.get(GlobalConfig).database.type === 'postgresdb';
 			await Container.get(DataSource)
 				.createQueryBuilder()
 				.update(LeaseSession)
-				.set({ expiresAt: () => dbTxNowPlusMsLiteral(isPostgres, expiresInMs) })
+				.set({ expiresAt: () => dbTxNowPlusMsLiteral(isPostgres(), expiresInMs) })
 				.where('id = :id', { id: session.id })
 				.execute();
 			return session.id;
 		};
 
-		const insertLongExpired = async (count: number, leaseKind = 'test-kind') =>
-			await Promise.all(
-				Array.from(
-					{ length: count },
-					async () => await insertSessionExpiringIn(-11 * MINUTE_MS, leaseKind),
-				),
-			);
+		const insertLongExpired = async (count: number, leaseKind = 'test-kind') => {
+			const sessions = Array.from({ length: count }, () => ({ ...newSession(20), leaseKind }));
+			for (let i = 0; i < sessions.length; i += 100) {
+				await Container.get(DataSource)
+					.createQueryBuilder()
+					.insert()
+					.into(LeaseSession)
+					.values(
+						sessions.slice(i, i + 100).map((session) => ({
+							...session,
+							expiresAt: () => dbTxNowPlusMsLiteral(isPostgres(), -11 * MINUTE_MS),
+						})),
+					)
+					.execute();
+			}
+			return sessions.map(({ id }) => id);
+		};
 
 		const countRows = async () =>
 			await Container.get(DataSource).getRepository(LeaseSession).count();
 
-		it('deletes rows that expired more than 10 minutes ago', async () => {
-			const ids = await insertLongExpired(3);
+		const signalAbortedAfterChecks = (checksBeforeAbort: number): AbortSignal => {
+			let checks = 0;
+			return {
+				get aborted() {
+					checks += 1;
+					return checks > checksBeforeAbort;
+				},
+			} as AbortSignal;
+		};
 
-			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+		it('deletes rows of every kind that expired more than 10 minutes ago', async () => {
+			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+			const ids = [...(await insertLongExpired(2)), ...(await insertLongExpired(1, 'other-kind'))];
+
+			const deleted = await repository.deleteLongExpired(new AbortController().signal);
 
 			expect(deleted).toBe(3);
 			for (const id of ids) expect(await findRow(id)).toBeNull();
@@ -226,7 +248,7 @@ describe('LeaseSessionRepository', () => {
 			const live = await insertSessionExpiringIn(20_000);
 			const recentlyExpired = await insertSessionExpiringIn(-9 * MINUTE_MS);
 
-			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+			const deleted = await repository.deleteLongExpired(new AbortController().signal);
 
 			expect(deleted).toBe(0);
 			expect(await findRow(live)).not.toBeNull();
@@ -234,24 +256,22 @@ describe('LeaseSessionRepository', () => {
 			await expect(repository.renewLive(live, 20, {})).resolves.toBe(true);
 		});
 
-		it('deletes at most the limit and returns the count', async () => {
-			await insertLongExpired(5);
+		it('deletes batch after batch until no batch is full', async () => {
+			await insertLongExpired(BATCH_SIZE + 500);
 
-			const deleted = await repository.deleteLongExpiredBatch('test-kind', 3, {});
+			const deleted = await repository.deleteLongExpired(new AbortController().signal);
 
-			expect(deleted).toBe(3);
-			expect(await countRows()).toBe(2);
+			expect(deleted).toBe(BATCH_SIZE + 500);
+			expect(await countRows()).toBe(0);
 		});
 
-		it('deletes only rows of the given kind', async () => {
-			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
-			const [otherKindId] = await insertLongExpired(1, 'other-kind');
-			await insertLongExpired(2);
+		it('deletes at most one batch per statement and stops between batches when aborted', async () => {
+			await insertLongExpired(BATCH_SIZE + 500);
 
-			const deleted = await repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {});
+			const deleted = await repository.deleteLongExpired(signalAbortedAfterChecks(1));
 
-			expect(deleted).toBe(2);
-			expect(await findRow(otherKindId)).not.toBeNull();
+			expect(deleted).toBe(BATCH_SIZE);
+			expect(await countRows()).toBe(500);
 		});
 
 		it('resolves both of two overlapping calls, deletes each row once, and keeps the live row', async () => {
@@ -260,8 +280,8 @@ describe('LeaseSessionRepository', () => {
 			const live = await insertSessionExpiringIn(20_000);
 
 			const deleted = await Promise.all([
-				repository.deleteLongExpiredBatch('test-kind', 100, {}),
-				repository.deleteLongExpiredBatch('test-kind', 100, {}),
+				repository.deleteLongExpired(new AbortController().signal),
+				repository.deleteLongExpired(new AbortController().signal),
 			]);
 
 			expect(deleted[0] + deleted[1]).toBe(longExpiredCount);
@@ -289,7 +309,7 @@ describe('LeaseSessionRepository', () => {
 						setTimeout(() => resolve('timed out'), 2000),
 					);
 					const result = await Promise.race([
-						repository.deleteLongExpiredBatch('test-kind', BATCH_LIMIT, {}),
+						repository.deleteLongExpired(new AbortController().signal),
 						timeout,
 					]);
 

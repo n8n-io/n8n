@@ -46,15 +46,6 @@ describe('LeaseKindRepository', () => {
 		await testDb.terminate();
 	});
 
-	it('fetchKinds returns every kind row', async () => {
-		await repository.insertIfMissing('kind-a', {});
-		await repository.insertIfMissing('kind-b', {});
-
-		const kinds = await repository.fetchKinds({});
-
-		expect([...kinds].sort()).toEqual(['kind-a', 'kind-b']);
-	});
-
 	it('keeps one row and its counter when the same kind is inserted twice', async () => {
 		await repository.insertIfMissing('test-kind', {});
 		await Container.get(DataSource)

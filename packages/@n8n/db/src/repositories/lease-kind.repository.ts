@@ -33,11 +33,6 @@ export class LeaseKindRepository {
 		this.isPostgres = config.type === 'postgresdb';
 	}
 
-	async fetchKinds(ctx: OperationContext): Promise<string[]> {
-		const rows = await this.table.managerFor(ctx).find(LeaseKind, { select: { kind: true } });
-		return rows.map(({ kind }) => kind);
-	}
-
 	/** Inserts the kind row with its default settings, or does nothing when it exists. */
 	async insertIfMissing(kind: string, ctx: OperationContext): Promise<void> {
 		await this.table
