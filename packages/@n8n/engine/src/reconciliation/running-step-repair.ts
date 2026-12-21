@@ -38,6 +38,8 @@ function staleRunningStepError(
 	return {
 		name: STALE_RUNNING_STEP_ERROR_NAME,
 		message: `The node "${node.name}" did not finish in time. ${NO_RETRY_EXPLANATIONS[reason](step)}`,
+		// This repair already decided that the step does not run again.
+		origin: 'engine',
 	};
 }
 
@@ -94,6 +96,8 @@ export class RunningStepRepair implements Repair<Kind> {
 		node: GraphNode,
 	): NoRetryReason | undefined {
 		if (node.idempotent !== true) return 'not-idempotent';
+		// `attempt` also counts the runs that a retry gave the step (see
+		// `StepStore.scheduleRetry`), so retries use up this budget too.
 		if (step.attempt >= this.maxAttempts) return 'no-attempt-left';
 		// No worker runs a step of an ended execution: `claimStep` refuses it.
 		if (!isLiveExecutionStatus(execution.status)) return 'execution-ended';

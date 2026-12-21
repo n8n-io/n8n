@@ -15,6 +15,7 @@ import {
 	ExecutionFileCleanup,
 	ExecutionQueryService,
 	ExecutionStartHandler,
+	neverRetry,
 	OrchestrationWorker,
 	ResumeRequestService,
 	RoundRecordedHandler,
@@ -25,7 +26,7 @@ import {
 	TimeoutSweeper,
 	WaitSweeper,
 } from '../execution';
-import type { StalenessThresholds } from '../execution';
+import type { RetryDecision, StalenessThresholds } from '../execution';
 import {
 	BatchingLifecycleEventPublisher,
 	LifecycleEventPublisherFactory,
@@ -114,6 +115,8 @@ export interface EngineRuntimeOptions {
 	resumeSecret?: string;
 	/** How often to fire waits whose deadline has passed. Defaults to a minute. */
 	waitSweepIntervalMs?: number;
+	/** Decides if a failed step runs again, and when. Defaults to never. */
+	decideRetry?: RetryDecision;
 	/**
 	 * How long a row can stay `queued` or `running` before the engine treats it
 	 * as stuck. Defaults to `DEFAULT_STALENESS_THRESHOLDS`.
@@ -169,6 +172,7 @@ export function createEngineRuntime({
 	externalDependencies,
 	resumeSecret: givenResumeSecret,
 	waitSweepIntervalMs,
+	decideRetry = neverRetry,
 	workQueueFactory,
 	concurrency = {},
 	staleness,
@@ -352,6 +356,9 @@ export function createEngineRuntime({
 					cancelExecution,
 					logger,
 					errorWorkflowStarter,
+					decideRetry,
+					// A retry deadline set after the sweeper armed would otherwise wait for its next pass.
+					() => waitSweeper.noteSuspended(),
 				),
 				new RoundRecordedHandler(
 					executionStore,
@@ -392,9 +399,11 @@ export function createEngineRuntime({
 				),
 			),
 		);
-		// The step worker re-arms it when a step suspends, which keeps a short wait on time.
-		sweepers.push(waitSweeper);
 	}
+	// The step worker re-arms it when a step suspends, and the orchestrator when
+	// it schedules a retry, which keeps a short wait on time. Sweepers on several
+	// processes split the due rows (`SKIP LOCKED`).
+	if (runs.has('step-worker') || runs.has('orchestrator')) sweepers.push(waitSweeper);
 
 	return {
 		app,

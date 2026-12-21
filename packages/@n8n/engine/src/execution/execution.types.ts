@@ -219,10 +219,11 @@ export type SeededSteps = Record<string, StepSlots[]>;
  *
  * The executor produces the first two variants (`ExecutorWaitDeclaration`). A
  * deadline can end the wait. A resume request can end it. A declaration can
- * name both, and then the first of the two ends it. A deadline comes paired
- * with the slots it emits, because the step is never re-run. The engine writes
- * the other variants itself, when it suspends a step on a sub-execution or on
- * the actions of a round.
+ * name both, and then the first of the two ends it. Such a deadline comes
+ * paired with the slots it emits, because the step is not run again. The
+ * engine writes the other variants itself: when it suspends a step on a
+ * sub-execution or on the actions of a round, and between two runs of a step
+ * that failed (`RetryWaitDeclaration`).
  */
 export type WaitDeclaration =
 	| {
@@ -232,12 +233,14 @@ export type WaitDeclaration =
 			outputsAtDeadline: StepSlots;
 			/** Which resume request may end the wait early. If absent, none can. */
 			resumeBinding?: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/** No deadline, so only a resume request ends this wait. */
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/**
@@ -248,6 +251,7 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
+			retry?: never;
 	  }
 	| {
 			/**
@@ -259,16 +263,40 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
-	  };
+			retry?: never;
+	  }
+	| RetryWaitDeclaration;
 
 /**
- * The waits an executor may declare. A wait on a sub-execution or on a round is
- * the engine's own: an executor asks for one with a sub-execution or an actions
- * declaration.
+ * The wait of a failed step before its next run. The orchestrator writes it
+ * when it decides that the step runs again. Its deadline runs the node again,
+ * so it captures no outputs, and no resume request can end it.
+ */
+export interface RetryWaitDeclaration {
+	/** The next run, ISO-8601. */
+	resumeAt: string;
+	retry: true;
+	outputsAtDeadline?: never;
+	resumeBinding?: never;
+	subExecutionId?: never;
+	round?: never;
+}
+
+export function isRetryWaitDeclaration(
+	wait: WaitDeclaration | null | undefined,
+): wait is RetryWaitDeclaration {
+	return wait?.retry === true;
+}
+
+/**
+ * The waits an executor may declare. A wait on a sub-execution or on a round,
+ * and the wait before a retry, are the engine's own: an executor asks for the
+ * first two with a sub-execution or an actions declaration, and for the third
+ * by failing.
  */
 export type ExecutorWaitDeclaration = Exclude<
 	WaitDeclaration,
-	{ subExecutionId: string } | { round: number }
+	{ subExecutionId: string } | { round: number } | RetryWaitDeclaration
 >;
 
 /**
@@ -387,6 +415,12 @@ export interface StepError {
 	 * `attachStepErrorDetails`.
 	 */
 	details?: JsonValue;
+	/**
+	 * `engine` when the engine wrote the error itself and the node did not
+	 * throw it: the worker of the step stopped, or a sub-execution could not
+	 * start. Such a step never runs again.
+	 */
+	origin?: 'engine';
 }
 
 export interface StepKey {

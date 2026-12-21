@@ -98,6 +98,7 @@ describe('RunningStepRepair', () => {
 			name: 'StaleRunningStepError',
 			message:
 				'The node "Send mail" did not finish in time. The engine did not run it again, because a second run can repeat its side effects.',
+			origin: 'engine',
 		});
 		expect(stepStore.requeueStaleRunningStep).not.toHaveBeenCalled();
 		expect(stepQueue.publish).not.toHaveBeenCalled();
@@ -163,6 +164,7 @@ describe('RunningStepRepair', () => {
 			expect(stepStore.failStaleRunningStep).toHaveBeenCalledExactlyOnceWith('step-1', staleAfter, {
 				name: 'StaleRunningStepError',
 				message: 'The node "Send mail" did not finish in time. The engine stopped after attempt 3.',
+				origin: 'engine',
 			});
 			expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
 				type: 'step:settled',
@@ -190,6 +192,7 @@ describe('RunningStepRepair', () => {
 						name: 'StaleRunningStepError',
 						message:
 							'The node "Send mail" did not finish in time. The engine did not run it again, because its execution already ended.',
+						origin: 'engine',
 					},
 				);
 			},

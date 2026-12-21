@@ -8,7 +8,12 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
+export {
+	isLiveExecutionStatus,
+	isRetryWaitDeclaration,
+	STEP_KINDS,
+	stepKeyId,
+} from './execution.types';
 export type {
 	ActionDeclaration,
 	ActionInput,
@@ -23,6 +28,7 @@ export type {
 	ExecutionMode,
 	ExecutionStatus,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
@@ -90,6 +96,7 @@ export { ExecutionStartHandler } from './execution-start-handler';
 export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
+export { neverRetry, type RetryDecision } from './retry-decision';
 export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
 export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';

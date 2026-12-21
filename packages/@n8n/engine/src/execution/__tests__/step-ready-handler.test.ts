@@ -201,6 +201,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
+		scheduleRetry: vi.fn(),
 		recordRound: vi.fn().mockResolvedValue(true),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
@@ -1443,8 +1444,10 @@ describe('StepReadyHandler waits', () => {
 			expect(stepStore.failStep).toHaveBeenCalledWith(
 				'step-a',
 				1,
+				// The engine's own error, so the step never runs again.
 				expect.objectContaining({
 					message: expect.stringContaining('declares a wait that can never resume') as string,
+					origin: 'engine',
 				}),
 			);
 			expect(queue.publish).toHaveBeenCalledWith({
@@ -1717,7 +1720,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.failWaitingStep).toHaveBeenCalledWith(
 			'step-a',
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -1875,7 +1878,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -2039,6 +2042,12 @@ describe('StepReadyHandler actions', () => {
 			'step-a',
 			1,
 			failedWith('after it declared actions'),
+		);
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({ origin: 'engine' }),
 		);
 	});
 
