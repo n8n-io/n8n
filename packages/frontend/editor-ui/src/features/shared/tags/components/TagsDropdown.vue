@@ -59,6 +59,7 @@ const CREATE_KEY = '__create';
 const MESSAGE_KEY = '__message';
 
 const selectRef = useTemplateRef<{ focusOnInput: () => void }>('selectRef');
+const lookupGeneration = ref(0);
 
 const filter = ref('');
 const focused = ref(false);
@@ -199,6 +200,11 @@ function onInputKeydown(event: KeyboardEvent) {
 	}
 
 	if (props.createEnabled && !props.isLoading && options.value.length === 0) {
+		const highlighted = document.querySelector('[role="option"][data-highlighted]');
+		const createHighlighted = highlighted?.querySelector('[data-icon="circle-plus"]');
+		// Enter selects the highlighted option. Create only when that option is the create action.
+		if (highlighted && !createHighlighted) return;
+
 		event.preventDefault();
 		event.stopPropagation();
 		void onCreate();
@@ -272,7 +278,18 @@ function onTagsUpdated(value: unknown) {
 		return;
 	}
 
-	const selected = value.filter((id) => id !== MESSAGE_KEY);
+	const selected = value.filter((id) => id !== MESSAGE_KEY && Boolean(props.tagsById[id]));
+	if (selected.length !== value.filter((id) => id !== MESSAGE_KEY).length) {
+		// A comma in the search text can add free text. Keep only known tag ids.
+		if (selected.join('\0') !== appliedTags.value.join('\0')) {
+			emit('update:modelValue', selected);
+		}
+		void nextTick(() => {
+			lookupGeneration.value += 1;
+			void nextTick(() => focusOnInput());
+		});
+		return;
+	}
 	if (props.multipleLimit > 0 && selected.length > props.multipleLimit) return;
 
 	const removedTag = selected.length < appliedTags.value.length;
@@ -315,6 +332,7 @@ onClickOutside(
 <template>
 	<div ref="container" :class="containerClasses" @keydown.stop>
 		<N8nCombobox
+			:key="lookupGeneration"
 			ref="selectRef"
 			:model-value="appliedTags"
 			:items="tagItems"
@@ -344,8 +362,9 @@ onClickOutside(
 
 <style lang="scss">
 .tags-dropdown {
-	min-width: 224px;
-	max-width: 224px;
+	--n8n-combobox--content-width: 224px;
+	--n8n-combobox--content-min-width: 224px;
+	--n8n-combobox--content-max-width: 224px;
 }
 
 .create-blocked-note {

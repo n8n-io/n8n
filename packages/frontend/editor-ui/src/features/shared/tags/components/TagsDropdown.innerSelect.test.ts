@@ -142,6 +142,74 @@ describe('TagsDropdown - combobox input', () => {
 		});
 	});
 
+	it('does not emit free text when a comma ends the search', async () => {
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+				createEnabled: false,
+				manageEnabled: false,
+			},
+		});
+		await flush();
+
+		const input = container.querySelector('input');
+		expect(input).toBeInstanceOf(HTMLInputElement);
+		if (!(input instanceof HTMLInputElement)) return;
+		await userEvent.click(input);
+		await userEvent.type(input, 'foo,');
+		await flush();
+
+		expect(emitted()['update:modelValue'] ?? []).not.toEqual(
+			expect.arrayContaining([expect.arrayContaining(['foo'])]),
+		);
+		expect(container.querySelector('[data-test-id="tags-input-tag"]')).toBeNull();
+	});
+
+	it('opens manage tags on Enter when that option is highlighted', async () => {
+		const createTag = vi.fn();
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: [],
+				isLoading: false,
+				tagsById: {},
+				createEnabled: true,
+				manageEnabled: true,
+				createTag,
+			},
+		});
+		await flush();
+
+		const input = container.querySelector<HTMLInputElement>('input')!;
+		await userEvent.click(input);
+		await userEvent.type(input, 'new-tag');
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')?.textContent).toContain('new-tag');
+		});
+
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => {
+			const highlighted = document.querySelector('[role="option"][data-highlighted]');
+			expect(highlighted?.textContent).toContain('Manage tags');
+		});
+
+		await userEvent.keyboard('{Enter}');
+
+		await waitFor(() => {
+			expect(emitted()['manage-tags']).toBeTruthy();
+		});
+		expect(createTag).not.toHaveBeenCalled();
+	});
+
 	it('keeps the applied tag name on the chip while searching', async () => {
 		const { container, getByTestId } = renderComponent(TagsDropdown, {
 			pinia: createTestingPinia(),
