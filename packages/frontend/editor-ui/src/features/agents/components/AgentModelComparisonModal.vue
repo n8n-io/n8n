@@ -6,7 +6,15 @@
  */
 import type { ModelComparisonEstimate, ModelRef } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { N8nButton, N8nCheckbox, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nCheckbox,
+	N8nIconButton,
+	N8nInput,
+	N8nTag,
+	N8nText,
+} from '@n8n/design-system';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -64,7 +72,15 @@ const estimateError = ref<string | null>(null);
 const startError = ref<string | null>(null);
 const starting = ref(false);
 
-const goldCases = computed(() => goldCasesStore.goldCases);
+// The store can hold the cases of another agent, for example when the modal opens from the
+// comparisons list. The modal shows cases and allows a comparison only after its own load succeeds.
+const casesLoad = ref<'loading' | 'loaded' | 'failed'>('loading');
+let casesRequest = 0;
+const goldCases = computed(() =>
+	casesLoad.value === 'loaded' && goldCasesStore.isLoadedFor(projectId.value, agentId.value)
+		? goldCasesStore.goldCases
+		: [],
+);
 const selectedIds = computed(() =>
 	goldCases.value.map(({ id }) => id).filter((id) => !unchecked.value.has(id)),
 );
@@ -79,6 +95,7 @@ const input = computed<StartComparisonInput>(() => ({
 const error = computed(() => startError.value ?? estimateError.value);
 const canCompare = computed(
 	() =>
+		casesLoad.value === 'loaded' &&
 		models.value.length > 0 &&
 		selectedIds.value.length > 0 &&
 		!starting.value &&
@@ -94,14 +111,31 @@ function reset() {
 	startError.value = null;
 }
 
+async function loadCases() {
+	// A response for an agent that the modal left must not change the state.
+	const own = ++casesRequest;
+	casesLoad.value = 'loading';
+	try {
+		await goldCasesStore.load(projectId.value, agentId.value);
+		if (own !== casesRequest) return;
+		// Another view can load another agent at the same time. Then the cases are not for this agent.
+		casesLoad.value = goldCasesStore.isLoadedFor(projectId.value, agentId.value)
+			? 'loaded'
+			: 'failed';
+	} catch {
+		if (own === casesRequest) casesLoad.value = 'failed';
+	}
+}
+
 watch(
-	modalOpen,
-	(open) => {
-		if (!open) return;
+	[modalOpen, projectId, agentId],
+	([open]) => {
+		if (!open) {
+			casesRequest += 1;
+			return;
+		}
 		reset();
-		goldCasesStore.load(projectId.value, agentId.value).catch(() => {
-			// The Sessions list shows this error. The modal shows no case.
-		});
+		void loadCases();
 		if (projectId.value) void ensureLoaded(projectId.value);
 	},
 	{ immediate: true },
@@ -219,7 +253,33 @@ async function onCompare() {
 			<section :class="$style.section">
 				<N8nText bold>{{ i18n.baseText('agentComparison.modal.cases') }}</N8nText>
 				<div :class="$style.cases" data-test-id="comparison-modal-cases">
-					<N8nText v-if="goldCases.length === 0" size="small" color="text-light">
+					<N8nCallout
+						v-if="casesLoad === 'failed'"
+						theme="danger"
+						data-test-id="comparison-modal-cases-error"
+					>
+						{{ i18n.baseText('agentSessions.goldCase.loadError.title') }}
+						<template #trailingContent>
+							<N8nButton
+								variant="outline"
+								size="small"
+								icon="refresh-cw"
+								data-test-id="comparison-modal-cases-retry"
+								@click="loadCases"
+							>
+								{{ i18n.baseText('generic.retry') }}
+							</N8nButton>
+						</template>
+					</N8nCallout>
+					<N8nText
+						v-else-if="casesLoad === 'loading'"
+						size="small"
+						color="text-light"
+						data-test-id="comparison-modal-cases-loading"
+					>
+						{{ i18n.baseText('agentComparison.modal.casesLoading') }}
+					</N8nText>
+					<N8nText v-else-if="goldCases.length === 0" size="small" color="text-light">
 						{{ i18n.baseText('agentComparison.modal.casesEmpty') }}
 					</N8nText>
 					<N8nCheckbox
@@ -238,25 +298,31 @@ async function onCompare() {
 					{{ i18n.baseText('agentComparison.modal.modelsHint') }}
 				</N8nText>
 				<ul :class="$style.models">
-					<li
-						v-for="item in models"
-						:key="`${item.model}@${item.credential}`"
-						:class="$style.model"
-						data-test-id="comparison-modal-model"
-					>
-						<N8nText size="small">{{ item.model }}</N8nText>
-						<N8nIconButton
-							icon="x"
-							variant="ghost"
-							size="xsmall"
-							:aria-label="
-								i18n.baseText('agentComparison.modal.removeModel', {
-									interpolate: { model: item.model },
-								})
-							"
-							data-test-id="comparison-modal-remove-model"
-							@click="removeModel(item)"
-						/>
+					<li v-for="item in models" :key="`${item.model}@${item.credential}`">
+						<N8nTag
+							:text="item.model"
+							:clickable="false"
+							size="md"
+							data-test-id="comparison-modal-model"
+						>
+							<template #tag>
+								<span :class="$style.model">
+									{{ item.model }}
+									<N8nIconButton
+										icon="x"
+										variant="ghost"
+										size="xsmall"
+										:aria-label="
+											i18n.baseText('agentComparison.modal.removeModel', {
+												interpolate: { model: item.model },
+											})
+										"
+										data-test-id="comparison-modal-remove-model"
+										@click="removeModel(item)"
+									/>
+								</span>
+							</template>
+						</N8nTag>
 					</li>
 				</ul>
 				<!-- The picker is an "add" control: it has no selection, and every pick joins the list. -->
@@ -291,9 +357,10 @@ async function onCompare() {
 			<N8nText v-if="error" size="small" color="danger" data-test-id="comparison-modal-error">
 				{{ error }}
 			</N8nText>
-			<N8nText size="small" color="warning" data-test-id="comparison-modal-warning">
+			<!-- Fixed advice, not an urgent error: a note, not an alert. -->
+			<N8nCallout theme="warning" role="note" data-test-id="comparison-modal-warning">
 				{{ i18n.baseText('agentComparison.modal.warning') }}
-			</N8nText>
+			</N8nCallout>
 		</div>
 		<template #footerActions>
 			<N8nButton
@@ -343,8 +410,5 @@ async function onCompare() {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	padding: var(--spacing--5xs) var(--spacing--2xs);
-	border: var(--border);
-	border-radius: var(--radius--xl);
 }
 </style>

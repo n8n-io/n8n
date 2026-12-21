@@ -33,7 +33,7 @@ const GOAL_LOOKUP_PARALLELISM = 5;
 const MAX_SKIP_REASONS = 3;
 
 export const UNREADABLE_SESSION_REASON =
-	'You cannot open the original session of this gold case, or it was deleted.';
+	'You cannot open the original session of this example, or it was deleted.';
 
 export interface PlannedCase {
 	goldCaseId: string;
@@ -64,7 +64,7 @@ type GoalOutcome = { goal: string } | { reason: string };
 export function noCaseToReplay(skipped: SkippedCase[]): BadRequestError {
 	const reasons = [...new Set(skipped.map(({ reason }) => reason))].slice(0, MAX_SKIP_REASONS);
 	return new BadRequestError(
-		`No gold case to replay: every gold case was skipped. ${reasons.join(' ')}`.trim(),
+		`No example to replay: every example was skipped. ${reasons.join(' ')}`.trim(),
 	);
 }
 
@@ -141,7 +141,7 @@ export class ModelComparisonPlanner {
 
 		const selected = await this.selectCases(agentId, input.goldCaseIds);
 		if (selected.length === 0) {
-			throw new BadRequestError('No gold case to replay. Mark a session as a gold case first.');
+			throw new BadRequestError('No example to replay. Mark a session as an example first.');
 		}
 		// A replay sends the stored messages again, so a case is only for a user who can open its session.
 		const readable = await this.readableSessions.of(

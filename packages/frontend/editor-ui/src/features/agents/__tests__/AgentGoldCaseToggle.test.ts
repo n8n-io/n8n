@@ -54,6 +54,18 @@ describe('AgentGoldCaseToggle', () => {
 		},
 	);
 
+	it.each([
+		['gold', 'agentSessions.goldCase.pillAria.gold'],
+		['rejected', 'agentSessions.goldCase.pillAria.rejected'],
+		['empty', 'agentSessions.goldCase.aria.empty'],
+	] as const)('starts the name of the pill with its visible text (%s)', (state, key) => {
+		const wrapper = render({ state, variant: 'pill' });
+
+		expect(wrapper.get('[data-test-id="agent-gold-case-toggle"]').attributes('aria-label')).toBe(
+			key,
+		);
+	});
+
 	it.each(['gold', 'rejected', 'empty'] as const)(
 		'shows the label of the state in the pill variant (%s)',
 		(state) => {
@@ -101,15 +113,13 @@ describe('AgentGoldCaseToggle', () => {
 	});
 
 	it.each([
-		['gold', 'true'],
-		['rejected', 'false'],
-		['empty', 'false'],
-	] as const)('fills the medal only for a gold case (%s)', (state, filled) => {
+		['gold', 'star-filled'],
+		['rejected', 'star'],
+		['empty', 'star'],
+	] as const)('fills the star only for a gold case (%s)', (state, icon) => {
 		const wrapper = render({ state, variant: 'pill' });
 
-		expect(wrapper.get('[data-test-id="agent-gold-medal-icon"]').attributes('data-filled')).toBe(
-			filled,
-		);
+		expect(wrapper.get('[data-icon]').attributes('data-icon')).toBe(icon);
 	});
 
 	it('renders an icon-only button for the icon variant and a regular button for the pill variant', () => {
@@ -124,7 +134,7 @@ describe('AgentGoldCaseToggle', () => {
 		).toBeUndefined();
 	});
 
-	it('shows the medal in both variants', () => {
+	it('shows the star in both variants', () => {
 		expect(render({ state: 'gold', variant: 'icon' }).find('svg').exists()).toBe(true);
 		expect(render({ state: 'gold', variant: 'pill' }).find('svg').exists()).toBe(true);
 	});

@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
 	routerPush: vi.fn(),
 	showError: vi.fn(),
 	confirm: vi.fn(),
+	openModalWithData: vi.fn(),
+	canExecute: true,
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -24,6 +26,13 @@ vi.mock('vue-router', () => ({
 	useRoute: () => ({ params: { projectId: 'p-1', agentId: 'a-1' } }),
 	useRouter: () => ({ push: state.routerPush }),
 }));
+vi.mock('@/app/stores/ui.store', () => ({
+	useUIStore: () => ({ openModalWithData: state.openModalWithData }),
+}));
+vi.mock('@/features/agents/composables/useAgentPermissions', async () => {
+	const { computed } = await import('vue');
+	return { useAgentPermissions: () => ({ canExecute: computed(() => state.canExecute) }) };
+});
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock('@/features/agents/composables/useAgentConfirmationModal', () => ({
 	useAgentConfirmationModal: () => ({ openAgentConfirmationModal: state.confirm }),
@@ -70,6 +79,8 @@ describe('AgentModelComparisonListView', () => {
 		state.routerPush.mockReset();
 		state.showError.mockReset();
 		state.confirm.mockReset().mockResolvedValue('confirm');
+		state.openModalWithData.mockReset();
+		state.canExecute = true;
 	});
 
 	it('loads the comparisons of the agent and shows one row for each', async () => {
@@ -184,5 +195,23 @@ describe('AgentModelComparisonListView', () => {
 		await mountList([]);
 
 		expect(state.showError).toHaveBeenCalledWith(error, 'agentComparison.list.loadError');
+	});
+
+	it('starts a new comparison from the page', async () => {
+		const wrapper = await mountList();
+
+		await wrapper.get('[data-test-id="comparison-list-compare"]').trigger('click');
+
+		expect(state.openModalWithData).toHaveBeenCalledWith({
+			name: 'agentModelComparisonModal',
+			data: { projectId: 'p-1', agentId: 'a-1' },
+		});
+	});
+
+	it('offers no new comparison without the permission to run the agent', async () => {
+		state.canExecute = false;
+		const wrapper = await mountList();
+
+		expect(wrapper.find('[data-test-id="comparison-list-compare"]').exists()).toBe(false);
 	});
 });

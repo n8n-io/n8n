@@ -8,6 +8,8 @@ import AgentModelComparisonModal from '@/features/agents/components/AgentModelCo
 const state = vi.hoisted(() => ({
 	goldCases: [] as Array<{ id: string; threadId: string; state: 'gold'; firstUserMessage: string }>,
 	goldLoad: vi.fn(),
+	/** The agent whose cases the store holds, as `projectId:agentId`. */
+	loadedKey: null as string | null,
 	estimate: vi.fn(),
 	start: vi.fn(),
 	routerPush: vi.fn(),
@@ -49,6 +51,8 @@ vi.mock('@/features/agents/agentGoldCases.store', () => ({
 		get goldCases() {
 			return state.goldCases;
 		},
+		isLoadedFor: (projectId: string, agentId: string) =>
+			state.loadedKey === `${projectId}:${agentId}`,
 		load: state.goldLoad,
 	}),
 }));
@@ -89,9 +93,9 @@ const goldCase = (id: string) => ({
 	firstUserMessage: `Message ${id}`,
 });
 
-function mountModal() {
+function mountModal(agentId = 'a-1') {
 	return mount(AgentModelComparisonModal, {
-		props: { modalName: 'comparison-modal', data: { projectId: 'p-1', agentId: 'a-1' } },
+		props: { modalName: 'comparison-modal', data: { projectId: 'p-1', agentId } },
 		global: {
 			stubs: { N8nInput: InputStub },
 		},
@@ -116,7 +120,10 @@ describe('AgentModelComparisonModal', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		state.goldCases = [goldCase('g1'), goldCase('g2'), goldCase('g3')];
-		state.goldLoad.mockReset().mockResolvedValue(undefined);
+		state.loadedKey = null;
+		state.goldLoad.mockReset().mockImplementation(async (projectId: string, agentId: string) => {
+			state.loadedKey = `${projectId}:${agentId}`;
+		});
 		state.estimate.mockReset().mockResolvedValue({
 			cases: 3,
 			runs: 18,
@@ -144,6 +151,70 @@ describe('AgentModelComparisonModal', () => {
 		expect(wrapper.text()).toContain('Message g1');
 	});
 
+	it('shows no case while the cases of the agent load, also when the store holds another agent', async () => {
+		state.loadedKey = 'p-1:a-other';
+		state.goldLoad.mockReturnValue(new Promise(() => {}));
+		const wrapper = mountModal();
+		await settle();
+		await pickModel(wrapper);
+
+		expect(wrapper.find('[data-test-id="comparison-modal-cases-loading"]').exists()).toBe(true);
+		expect(checkboxes(wrapper)).toHaveLength(0);
+		expect(compare(wrapper).attributes('disabled')).toBeDefined();
+	});
+
+	it('shows no stale case after a switch to an agent whose load fails, and Retry loads its cases', async () => {
+		const wrapper = mountModal('a-1');
+		await settle();
+		expect(checkboxes(wrapper)).toHaveLength(3);
+
+		// The store keeps the cases of the first agent when the load for the second one fails.
+		state.goldLoad.mockRejectedValueOnce(new Error('Network error'));
+		await wrapper.setProps({ data: { projectId: 'p-1', agentId: 'a-2' } });
+		await settle();
+		await pickModel(wrapper);
+
+		expect(state.goldLoad).toHaveBeenLastCalledWith('p-1', 'a-2');
+		expect(checkboxes(wrapper)).toHaveLength(0);
+		expect(wrapper.text()).not.toContain('Message g1');
+		expect(wrapper.find('[data-test-id="comparison-modal-cases-error"]').exists()).toBe(true);
+		expect(compare(wrapper).attributes('disabled')).toBeDefined();
+		await compare(wrapper).trigger('click');
+		expect(state.start).not.toHaveBeenCalled();
+
+		state.goldCases = [goldCase('b1')];
+		await wrapper.get('[data-test-id="comparison-modal-cases-retry"]').trigger('click');
+		await settle();
+
+		expect(state.goldLoad).toHaveBeenCalledTimes(3);
+		expect(wrapper.find('[data-test-id="comparison-modal-cases-error"]').exists()).toBe(false);
+		expect(checkboxes(wrapper)).toHaveLength(1);
+		expect(wrapper.text()).toContain('Message b1');
+		expect(compare(wrapper).attributes('disabled')).toBeUndefined();
+	});
+
+	it('drops a late load of the agent that the modal left', async () => {
+		let answerFirst: () => void = () => {};
+		state.goldLoad
+			.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						answerFirst = resolve;
+					}),
+			)
+			.mockRejectedValueOnce(new Error('Network error'));
+		const wrapper = mountModal('a-1');
+		await settle();
+		await wrapper.setProps({ data: { projectId: 'p-1', agentId: 'a-2' } });
+		await settle();
+
+		answerFirst();
+		await settle();
+
+		expect(wrapper.find('[data-test-id="comparison-modal-cases-error"]').exists()).toBe(true);
+		expect(checkboxes(wrapper)).toHaveLength(0);
+	});
+
 	it('says that there is no gold case yet', async () => {
 		state.goldCases = [];
 		const wrapper = mountModal();
@@ -157,9 +228,10 @@ describe('AgentModelComparisonModal', () => {
 		const wrapper = mountModal();
 		await settle();
 
-		expect(wrapper.get('[data-test-id="comparison-modal-warning"]').text()).toContain(
-			'agentComparison.modal.warning',
-		);
+		const warning = wrapper.get('[data-test-id="comparison-modal-warning"]');
+		expect(warning.text()).toContain('agentComparison.modal.warning');
+		// Fixed advice is a note, not an urgent alert.
+		expect(warning.attributes('role')).toBe('note');
 	});
 
 	it('cannot compare before a model is picked', async () => {

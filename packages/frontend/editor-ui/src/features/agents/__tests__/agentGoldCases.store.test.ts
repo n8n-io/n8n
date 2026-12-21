@@ -39,6 +39,22 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('unknown')).toBe('empty');
 	});
 
+	it('says when the records of an agent have loaded, and not for an agent whose load failed', async () => {
+		let resolve: (records: GoldCaseRecord[]) => void = () => {};
+		listGoldCases.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+		const store = useAgentGoldCasesStore();
+
+		const loading = store.load('project-1', 'agent-1');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+		resolve([record('t1', 'gold')]);
+		await loading;
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+
+		listGoldCases.mockRejectedValueOnce(new Error('offline'));
+		await expect(store.load('project-1', 'agent-2')).rejects.toThrow('offline');
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(false);
+	});
+
 	it('lists only the gold cases for the compare modal', async () => {
 		listGoldCases.mockResolvedValue([record('t1', 'gold'), record('t2', 'rejected')]);
 		const store = useAgentGoldCasesStore();
@@ -91,10 +107,10 @@ describe('useAgentGoldCasesStore', () => {
 		listGoldCases.mockResolvedValueOnce([record('t1', 'gold')]);
 		const store = useAgentGoldCasesStore();
 		await store.load('project-1', 'agent-1');
-		setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be a gold case.'));
+		setGoldCaseState.mockRejectedValue(new Error('A failed session cannot be an example.'));
 
 		await expect(store.setState('project-1', 'agent-1', 't1', 'rejected')).rejects.toThrow(
-			'A failed session cannot be a gold case.',
+			'A failed session cannot be an example.',
 		);
 
 		expect(store.stateFor('t1')).toBe('gold');
@@ -128,6 +144,57 @@ describe('useAgentGoldCasesStore', () => {
 		answerFirst([record('t1', 'gold')]);
 		await first;
 
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
+	});
+
+	it('does not roll back to the records of another agent when a save fails after a load', async () => {
+		listGoldCases.mockResolvedValueOnce([record('a1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+
+		// Agent 2 opens. Its load is slow, and the user marks a session before it ends.
+		let answerLoad: (value: GoldCaseRecord[]) => void = () => {};
+		listGoldCases.mockReturnValueOnce(
+			new Promise<GoldCaseRecord[]>((resolve) => {
+				answerLoad = resolve;
+			}),
+		);
+		const load = store.load('project-1', 'agent-2');
+		let refuseSave: (error: Error) => void = () => {};
+		setGoldCaseState.mockReturnValueOnce(
+			new Promise<void>((_, reject) => {
+				refuseSave = reject;
+			}),
+		);
+		const save = store.setState('project-1', 'agent-2', 'b1', 'gold');
+		answerLoad([record('b2', 'gold')]);
+		await load;
+		refuseSave(new Error('refused'));
+		await expect(save).rejects.toThrow('refused');
+
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['b2']);
+	});
+
+	it('does not reload an agent that the user left while its save ran', async () => {
+		listGoldCases.mockResolvedValueOnce([]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+
+		let answerSave: () => void = () => {};
+		setGoldCaseState.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				answerSave = resolve;
+			}),
+		);
+		const save = store.setState('project-1', 'agent-1', 't1', 'gold');
+		listGoldCases.mockResolvedValueOnce([record('t2', 'gold')]);
+		await store.load('project-1', 'agent-2');
+		answerSave();
+		await save;
+
+		expect(listGoldCases).toHaveBeenCalledTimes(2);
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
 		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
 	});
 });

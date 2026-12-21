@@ -33,6 +33,8 @@ const props = defineProps<{
 	reasoningLabel?: BaseTextKey;
 	/** Set to show the gold case toggle. Left out when the session cannot be a gold case. */
 	goldCaseState?: 'gold' | 'rejected' | 'empty';
+	/** Keeps the space of the gold case toggle when this row has none, so the columns stay aligned. */
+	reserveGoldSlot?: boolean;
 }>();
 const emit = defineEmits<{
 	action: [actionId: string];
@@ -300,20 +302,32 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				</RouterLink>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
-				<N8nBadge
-					:leading-icon="originPresentation(row.thread).icon"
-					data-test-id="agent-session-origin-pill"
-				>
-					{{ originPresentation(row.thread).label }}
-				</N8nBadge>
+				<div :class="$style.originColumn">
+					<N8nBadge
+						:leading-icon="originPresentation(row.thread).icon"
+						data-test-id="agent-session-origin-pill"
+					>
+						{{ originPresentation(row.thread).label }}
+					</N8nBadge>
+				</div>
 				<N8nTooltip :content="formatDateTooltip(row.thread)" placement="top">
-					<N8nText step="sm" bold color="text-light" data-test-id="agent-session-updated-at">
+					<N8nText
+						step="sm"
+						color="text-light"
+						:class="$style.timeColumn"
+						data-test-id="agent-session-updated-at"
+					>
 						{{ formatRelativeDate(row.thread.updatedAt) }}
 						<N8nVisuallyHidden>({{ formatDateTooltip(row.thread) }})</N8nVisuallyHidden>
 					</N8nText>
 				</N8nTooltip>
 				<N8nTooltip :content="formatTokenTooltip(row.thread)" placement="top">
-					<N8nText step="sm" bold color="text-light" data-test-id="agent-session-token-usage">
+					<N8nText
+						step="sm"
+						color="text-light"
+						:class="$style.tokenColumn"
+						data-test-id="agent-session-token-usage"
+					>
 						{{ formatTokenCount(getTotalTokens(row.thread)) }}
 						<N8nVisuallyHidden>({{ formatTokenTooltip(row.thread) }})</N8nVisuallyHidden>
 					</N8nText>
@@ -326,6 +340,12 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				variant="icon"
 				:state="goldCaseState"
 				@toggle="emit('toggle-gold-case')"
+			/>
+			<span
+				v-else-if="reserveGoldSlot"
+				:class="$style.goldSlot"
+				aria-hidden="true"
+				data-test-id="agent-session-gold-slot"
 			/>
 			<N8nDropdownMenu placement="bottom-end" :items="actions" @select="emit('action', $event)">
 				<template #trigger>
@@ -418,6 +438,27 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	z-index: 2;
 	min-width: 0;
 	@include utils.utils-ellipsis;
+}
+
+.originColumn {
+	display: flex;
+	justify-content: flex-end;
+	min-width: var(--spacing--4xl);
+}
+
+.timeColumn {
+	min-width: var(--spacing--3xl);
+	text-align: end;
+}
+
+.tokenColumn {
+	min-width: var(--spacing--2xl);
+	text-align: end;
+}
+
+.goldSlot {
+	width: var(--height--sm);
+	height: var(--height--sm);
 }
 
 .listEnd {

@@ -343,7 +343,7 @@ describe('ModelComparisonRunner', () => {
 			'cmp-1',
 			expect.objectContaining({
 				status: 'failed',
-				error: 'No gold case to replay: every gold case was skipped. No goal.',
+				error: 'No example to replay: every example was skipped. No goal.',
 			}),
 		);
 		const order = comparisons.update.mock.calls.map(([, patch]) => patch);
