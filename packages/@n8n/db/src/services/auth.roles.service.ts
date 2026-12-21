@@ -181,6 +181,7 @@ export class AuthRolesService {
 	 * and are added when the corresponding setting is enabled. Canvas-only mode
 	 * adds `user:changeLocale` to the owner and admin roles, and can remove scopes
 	 * from the personal owner role through config.
+	 * Of the promotion scopes, only `promotions:approveReviews` depends on a setting.
 	 */
 	private async updateScopesBasedOnSettings(
 		roleSlug: string,

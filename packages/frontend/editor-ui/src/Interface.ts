@@ -4,7 +4,6 @@ import type {
 	FrontendSettings,
 	InstanceAiCredentialSetupHint,
 	IUserManagementSettings,
-	IVersionNotificationSettings,
 	Role,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
@@ -45,7 +44,6 @@ import type {
 	AgentRequestQuery,
 	IWorkflowGroup,
 } from 'n8n-workflow';
-import type { Version } from '@n8n/rest-api-client/api/versions';
 import type { Cloud, InstanceUsage } from '@n8n/rest-api-client/api/cloudPlans';
 import type {
 	WorkflowMetadata,
@@ -109,19 +107,6 @@ declare global {
 		};
 	}
 }
-
-export type EndpointStyle = {
-	width?: number;
-	height?: number;
-	fill?: string;
-	stroke?: string;
-	outlineStroke?: string;
-	lineWidth?: number;
-	hover?: boolean;
-	showOutputLabel?: boolean;
-	size?: string;
-	hoverMessage?: string;
-};
 
 export interface IUpdateInformation<T extends NodeParameterValueType = NodeParameterValueType> {
 	name: string;
@@ -374,13 +359,6 @@ export interface IWorkflowsShareResponse {
 
 // Identical or almost identical to cli.Interfaces.ts
 
-export interface IActivationError {
-	time: number;
-	error: {
-		message: string;
-	};
-}
-
 export interface IShareWorkflowsPayload {
 	shareWithIds: string[];
 }
@@ -402,14 +380,6 @@ export interface IPermissions {
 	allow?: IPermissionAllowGroup;
 	deny?: IPermissionDenyGroup;
 }
-
-export interface IUserPermissions {
-	[category: string]: {
-		[permission: string]: IPermissions;
-	};
-}
-
-export type WorkflowCallerPolicyDefaultOption = 'any' | 'none' | 'workflowsFromAList';
 
 export interface IWorkflowSettings extends IWorkflowSettingsWorkflow {
 	errorWorkflow?: string;
@@ -744,13 +714,6 @@ export type NodeCreatorOpenSource =
 	| 'add_evaluation_node_button'
 	| 'templates_callout';
 
-export interface INodeCreatorState {
-	itemsFilter: string;
-	rootViewHistory: NodeFilterType[];
-	selectedView: NodeFilterType;
-	openSource: NodeCreatorOpenSource;
-}
-
 export interface ISettingsState {
 	initialized: boolean;
 	settings: FrontendSettings;
@@ -787,36 +750,8 @@ export type NodeTypesByTypeNameAndVersion = {
 	};
 };
 
-export interface INodeTypesState {
-	nodeTypes: NodeTypesByTypeNameAndVersion;
-}
-
-export interface IVersionsState {
-	versionNotificationSettings: IVersionNotificationSettings;
-	nextVersions: Version[];
-	currentVersion: Version | undefined;
-}
-
 export interface IWorkflowsMap {
 	[name: string]: IWorkflowDb;
-}
-
-export interface CommunityNodesState {
-	availablePackageCount: number;
-	installedPackages: CommunityPackageMap;
-}
-
-export interface IZoomConfig {
-	scale: number;
-	offset: XYPosition;
-	origin?: XYPosition;
-}
-
-export interface IBounds {
-	minX: number;
-	minY: number;
-	maxX: number;
-	maxY: number;
 }
 
 export interface ITab<Value extends string | number = string | number> {

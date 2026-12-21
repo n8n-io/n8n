@@ -11,14 +11,8 @@ const ACCESS_OPTIONS =
 
 const accessSchema = promotionProjectAccessSchema;
 
-const whoCanPromote = accessSchema.meta({
-	description: `Who can promote a project and see its promotion reviews. ${ACCESS_OPTIONS}`,
-});
 const whoCanApprove = accessSchema.meta({
-	description: `Who can see and approve the promotion reviews of a project. ${ACCESS_OPTIONS}`,
-});
-const whoCanApply = accessSchema.meta({
-	description: `Who can apply changes into a project. ${ACCESS_OPTIONS}`,
+	description: `Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. ${ACCESS_OPTIONS}`,
 });
 
 export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);
@@ -39,9 +33,7 @@ const projectEnvironments = z.boolean().meta({
 });
 
 export class PromotionSettingsPublicDto extends Z.class({
-	whoCanPromote,
 	whoCanApprove,
-	whoCanApply,
 	reviewsEnabled,
 	requireApproval,
 	projectEnvironments,
@@ -50,9 +42,7 @@ export class PromotionSettingsPublicDto extends Z.class({
 /** Only the settings to change, so a change never overwrites a newer value of another setting. */
 export class UpdatePromotionSettingsDto extends Z.class(
 	{
-		whoCanPromote: whoCanPromote.optional(),
 		whoCanApprove: whoCanApprove.optional(),
-		whoCanApply: whoCanApply.optional(),
 		reviewsEnabled: reviewsEnabled.optional(),
 		requireApproval: requireApproval.optional(),
 		projectEnvironments: projectEnvironments.optional(),

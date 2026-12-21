@@ -300,6 +300,7 @@ catalog:
   pluralize: ^8.0.0
   posthog-node: 5.49.1
   prettier: 3.6.2
+  prom-client: 15.1.3
   proxy-from-env: ^1.1.0
   qs: 6.17.1
   reflect-metadata: 0.2.2
