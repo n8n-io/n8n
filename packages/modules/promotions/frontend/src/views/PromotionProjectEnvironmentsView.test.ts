@@ -704,7 +704,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(billingItem).toHaveAttribute('data-disabled');
 				await userEvent.hover(billingItem);
 				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-					'The repository holds multiple projects. It must only contain a single project.',
+					'This repository holds several projects. A project Apply environment needs a repository with one project.',
 				);
 				await userEvent.click(billingItem);
 				expect(screen.queryByTestId('promotion-project-change-dialog')).not.toBeInTheDocument();
@@ -719,7 +719,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 				await userEvent.hover(empty);
 				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-					'The repository is still empty. Promote the project from your source instance first.',
+					'This repository holds no project yet. Promote the project from the source instance first.',
 				);
 			});
 
