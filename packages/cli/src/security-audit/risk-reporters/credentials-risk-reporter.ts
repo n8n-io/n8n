@@ -1,4 +1,3 @@
-import { SecurityConfig } from '@n8n/config';
 import { CredentialsRepository, ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { IWorkflowBase } from 'n8n-workflow';
@@ -11,12 +10,9 @@ export class CredentialsRiskReporter implements RiskReporter {
 	constructor(
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly executionRepository: ExecutionRepository,
-		private readonly securityConfig: SecurityConfig,
 	) {}
 
-	async report(workflows: IWorkflowBase[]) {
-		const days = this.securityConfig.daysAbandonedWorkflow;
-
+	async report(workflows: IWorkflowBase[], days: number) {
 		const allExistingCreds = await this.getAllExistingCreds();
 		const { credsInAnyUse, credsInActiveUse } = this.getAllCredsInUse(workflows);
 		const recentlyExecutedCreds = await this.getCredentialsInRecentlyExecutedWorkflows(
