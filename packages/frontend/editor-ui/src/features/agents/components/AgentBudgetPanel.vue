@@ -339,7 +339,7 @@ const sessionValue = computed(() => {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--4xs);
 }
 
 .usageHeader > :last-child {

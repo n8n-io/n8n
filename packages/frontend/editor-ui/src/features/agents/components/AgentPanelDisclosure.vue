@@ -67,7 +67,7 @@ watch(
 .heading {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--5xs);
+	gap: var(--spacing--4xs);
 	min-width: 0;
 }
 /* Matches the N8nItem description size used by the other panel sections. */
