@@ -4,7 +4,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref } from 'vue';
 
 import { getWorkflow } from '@/app/api/workflows';
-import type { ArtifactThread } from '@/features/ai/instanceAi/artifactThread';
+import type {
+	ArtifactSendMessageOptions,
+	ArtifactThread,
+} from '@/features/ai/instanceAi/artifactThread';
 
 import { hasOnlyManualTrigger } from '@/experiments/manualWorkflowRunsOnItsOwn/manualWorkflowRunsOnItsOwn.utils';
 import {
@@ -17,7 +20,22 @@ import {
  * that the Assistant built in this thread, when the run passed and the workflow has only a
  * manual trigger. The host passes the `workflow-succeeded` event of the workflow preview.
  */
-export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
+/** Sends the schedule prompt. Resolves `false` when the message did not go out. */
+type SendSchedulePrompt = (text: string, options: ArtifactSendMessageOptions) => Promise<boolean>;
+
+export function useManualWorkflowScheduleOffer(
+	thread: ArtifactThread,
+	options: {
+		/**
+		 * A host can send past its composer, so the user's draft and staged files stay.
+		 * Without it, the prompt goes through `thread.sendMessage`.
+		 */
+		send?: SendSchedulePrompt;
+	} = {},
+) {
+	const send: SendSchedulePrompt =
+		options.send ?? (async (text, sendOptions) => await thread.sendMessage(text, sendOptions));
+
 	const i18n = useI18n();
 	const rootStore = useRootStore();
 	const store = useManualWorkflowRunsOnItsOwnStore();
@@ -51,10 +69,9 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 	async function accept(): Promise<void> {
 		const workflow = offeredWorkflow.value;
 		if (!workflow) return;
+		// Hidden before the send settles, so a second click cannot send it twice.
 		offeredWorkflow.value = null;
-		store.trackClicked('assistant', workflow.id, 'assistant', thread.id);
-		store.rememberHandoff(workflow.id, 'assistant', thread.id);
-		await thread.sendMessage(
+		const sent = await send(
 			i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.assistant.prompt', {
 				interpolate: { name: workflow.name },
 			}),
@@ -69,6 +86,18 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 				},
 			},
 		);
+		// A send that did not go out leaves the user nothing to retry with, so offer it again.
+		if (!sent) {
+			if (!offeredWorkflow.value) offeredWorkflow.value = workflow;
+			return;
+		}
+		store.trackClicked('assistant', workflow.id, 'assistant', thread.id);
+		store.rememberHandoff(workflow.id, 'assistant', thread.id);
+	}
+
+	/** A failed run of the offered workflow hides the offer: "Fix with AI" takes its place. */
+	function onWorkflowFailed(workflowId: string) {
+		if (offeredWorkflow.value?.id === workflowId) offeredWorkflow.value = null;
 	}
 
 	function dismiss() {
@@ -78,6 +107,6 @@ export function useManualWorkflowScheduleOffer(thread: ArtifactThread) {
 		store.dismissAssistantOffer(workflow.id, thread.id);
 	}
 
-	return { offer, onWorkflowSucceeded, accept, dismiss };
+	return { offer, onWorkflowSucceeded, onWorkflowFailed, accept, dismiss };
 }
 // EOF Experiment cleanup

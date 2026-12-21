@@ -161,6 +161,7 @@ function onAgentAttachmentRestored(attachment: InstanceAiAgentAttachment) {
 const {
 	offer: manualScheduleOffer,
 	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	onWorkflowFailed: onManualWorkflowFailed,
 	accept: acceptManualScheduleOffer,
 	dismiss: dismissManualScheduleOffer,
 } = useManualWorkflowScheduleOffer(thread);
@@ -794,6 +795,7 @@ function dismissFixWithAiOffer() {
 
 function handleWorkflowFailures(report: WorkflowFailuresReport) {
 	failedRun.value = report;
+	onManualWorkflowFailed(report.workflowId); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
 /** A passing run replaces an older failure of the same workflow, so "Fix with AI" goes away. */

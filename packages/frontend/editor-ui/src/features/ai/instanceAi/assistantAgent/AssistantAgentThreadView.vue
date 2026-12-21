@@ -649,9 +649,21 @@ provideAssistantSessionFiles(
 const {
 	offer: manualScheduleOffer,
 	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	onWorkflowFailed: onManualWorkflowFailed,
 	accept: acceptManualScheduleOffer,
 	dismiss: dismissManualScheduleOffer,
-} = useManualWorkflowScheduleOffer(thread);
+} = useManualWorkflowScheduleOffer(thread, {
+	// Sent past the composer, so the user's draft and staged files stay.
+	send: async (text, { authorship, handoffContext }) => {
+		if (!panel.value) return false;
+		messageTelemetry.expectHostSend({ text, authorship });
+		const result = await panel.value.sendHostMessage(
+			text,
+			handoffContext ? { context: handoffContext } : undefined,
+		);
+		return result === 'sent';
+	},
+});
 const {
 	offer: manualPublishOffer,
 	isPublishing: isPublishingManualWorkflow,
@@ -884,6 +896,7 @@ const activeFixWithAiOffer = computed(() => {
 
 function handleWorkflowFailures(report: WorkflowFailuresReport): void {
 	failedRun.value = report;
+	onManualWorkflowFailed(report.workflowId); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
 function handleWorkflowSucceeded(workflowId: string, byUser: boolean): void {
