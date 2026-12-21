@@ -74,9 +74,9 @@ const toLine = computed(() =>
 		: undefined,
 );
 
-// A Promote link moves the project out of the default repository with a commit.
+// Only an add on Promote says it, as in the design.
 const removesFilesLine = computed(() =>
-	isPromote.value && props.to && props.defaultEnvironmentName
+	mode.value === 'add' && isPromote.value && props.to && props.defaultEnvironmentName
 		? i18n.baseText(`${key}.effect.to.removesFiles`, {
 				interpolate: { project: props.to.name, environment: props.defaultEnvironmentName },
 			})

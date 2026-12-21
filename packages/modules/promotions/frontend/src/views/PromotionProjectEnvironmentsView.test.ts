@@ -607,7 +607,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			const dialog = await pick('Orders production', 'Billing');
 
 			expect(dialog).toHaveTextContent(
-				"Once confirmed, Orders promotes to Production, the default environment. The previously connected repository stays as is. Billing will promote to Orders production. This will remove Billing's files from the Production repository.",
+				'Once confirmed, Orders promotes to Production, the default environment. The previously connected repository stays as is. Billing will promote to Orders production.',
 			);
 		});
 
@@ -658,7 +658,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 
 		it.each(['Cancel', 'Escape'])(
-			'changes nothing and focuses the picker of the row when the admin closes the dialog with %s',
+			'changes nothing and focuses the actions button of the row when the admin closes the dialog with %s',
 			async (close) => {
 				renderView();
 
@@ -667,7 +667,11 @@ describe('PromotionProjectEnvironmentsView', () => {
 					await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 				else await userEvent.keyboard('{Escape}');
 
-				await waitFor(() => expect(picker('Orders production')).toHaveFocus());
+				await waitFor(() =>
+					expect(
+						screen.getByRole('button', { name: 'Actions for Orders production' }),
+					).toHaveFocus(),
+				);
 				expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
 			},
 		);
@@ -687,10 +691,13 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
+			expect(
+				await screen.findByRole('button', {
+					name: 'No project selected, project of Orders production',
+				}),
+			).toBeInTheDocument();
 			await waitFor(() =>
-				expect(
-					screen.getByRole('button', { name: 'No project selected, project of Orders production' }),
-				).toHaveFocus(),
+				expect(screen.getByRole('button', { name: 'Actions for Orders production' })).toHaveFocus(),
 			);
 		});
 

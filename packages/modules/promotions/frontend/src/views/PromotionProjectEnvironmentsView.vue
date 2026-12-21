@@ -339,12 +339,12 @@ async function focusPicker() {
 async function onChangeDialogOpen(open: boolean) {
 	if (open) return;
 	projectChange.value = undefined;
-	await focusPicker();
+	await focusRowMenu();
 }
 
 async function onChangeOutdated() {
 	await reloadEnvironments();
-	await focusPicker();
+	await focusRowMenu();
 }
 
 async function onProjectChanged() {
