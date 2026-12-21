@@ -230,11 +230,8 @@ async function runRunnersPnpmCheck(image) {
 	}
 }
 
-// Derived images add packages with `pnpm add` in the JS runner directory (docs:
-// "Adding extra dependencies"). pnpm prunes packages the recorded importer no
-// longer needs, so a deploy that records the closure differently makes this
-// delete the runner instead of extending it. Fails when pnpm cannot run, prunes,
-// or the added package and the runner no longer both resolve.
+// Derived images add packages in a separate virtual store. The deployed store
+// must stay intact, and both the runner and the added packages must resolve.
 const RUNNER_JS_DIR = '/opt/runners/task-runner-javascript';
 const SIX_WHEEL =
 	'six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274';
@@ -246,7 +243,7 @@ async function runRunnersExtensionCheck(image) {
 		'before=$(ls node_modules/.pnpm | wc -l)',
 		'pnpm add moment uuid --config.minimum-release-age=4320',
 		'after=$(ls node_modules/.pnpm | wc -l)',
-		'[ "$after" -gt "$before" ] || { echo "pnpm add pruned the closure: $before -> $after packages"; exit 1; }',
+		'[ "$after" -eq "$before" ] || { echo "pnpm add changed the deployed store: $before -> $after packages"; exit 1; }',
 		"node -e \"require('uuid').v4(); require('moment').utc(); require.resolve('n8n-core')\"",
 		'cd /opt/runners/task-runner-python',
 		`echo '${SIX_WHEEL}' | uv pip install --verify-hashes --only-binary :all: -r -`,

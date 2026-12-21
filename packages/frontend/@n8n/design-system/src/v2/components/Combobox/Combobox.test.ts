@@ -64,6 +64,70 @@ async function getPopoverContainer() {
 }
 
 describe('v2/components/Combobox', () => {
+	describe('item overflow', () => {
+		it('should truncate item labels by default', async () => {
+			render(Combobox, {
+				props: {
+					items: options('A long option label'),
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'truncate');
+			expect(label.className).toContain('itemTextTruncate');
+		});
+
+		it('should wrap item labels when itemOverflow is wrap', async () => {
+			render(Combobox, {
+				props: {
+					items: options('A long option label'),
+					itemOverflow: 'wrap',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'wrap');
+			expect(label.className).not.toContain('itemTextTruncate');
+		});
+	});
+
+	describe('menu width', () => {
+		it('should match the input width by default', async () => {
+			render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+
+			expect(popover).toHaveAttribute('data-menu-width', 'trigger');
+			expect(popover.className).not.toContain('menuWidthContent');
+		});
+
+		it('should size the menu to its items when menuWidth is content', async () => {
+			render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					menuWidth: 'content',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+
+			expect(popover).toHaveAttribute('data-menu-width', 'content');
+			expect(popover.className).toContain('menuWidthContent');
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(Combobox, {

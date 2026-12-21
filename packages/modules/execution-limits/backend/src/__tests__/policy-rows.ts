@@ -10,7 +10,10 @@ import {
 	type ExecutionLimitPolicyScope,
 } from '../execution-limit-policy-scope-assignment.entity';
 
-type PolicyFields = Pick<ExecutionLimitPolicy, 'name' | 'periodUnit' | 'maxExecutions'>;
+type PolicyFields = Pick<
+	ExecutionLimitPolicy,
+	'name' | 'description' | 'periodUnit' | 'maxExecutions'
+>;
 
 /** Inserts a policy and returns its id. A `null` name holds project-specific limits. */
 export async function insertPolicy(overrides: Partial<PolicyFields> = {}): Promise<string> {

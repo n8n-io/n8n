@@ -270,31 +270,32 @@ async function onRemoved() {
 						/>
 					</template>
 				</N8nSettingsRow>
-				<template v-if="showProjectEnvironments">
-					<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
-					<N8nSettingsRow
-						v-if="projectEnvironmentsEnabled"
-						clickable
-						:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-						data-test-id="promotion-project-environments-row"
-						data-attr="promotion-project-environments-row"
-						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
-					>
-						<template #info>
-							<N8nText bold size="medium">
-								{{ i18n.baseText('settings.promotions.projectEnvironments.title') }}
-							</N8nText>
-							<N8nText size="small" color="text-light">
-								{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.description') }}
-							</N8nText>
-						</template>
-						<template #action>
-							<N8nSettingsRowConfigure
-								:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
-							/>
-						</template>
-					</N8nSettingsRow>
-				</template>
+			</N8nSettingsRowGroup>
+			<!-- Like publish reviews on the Security page: the switch, then the entry row while it is on. -->
+			<N8nSettingsRowGroup v-if="showProjectEnvironments">
+				<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
+				<N8nSettingsRow
+					v-if="projectEnvironmentsEnabled"
+					clickable
+					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
+					data-test-id="promotion-project-environments-row"
+					data-attr="promotion-project-environments-row"
+					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
+				>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.title') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure
+							:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
+						/>
+					</template>
+				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 		<N8nSettingsSection
