@@ -18,7 +18,7 @@ vi.mock('@n8n/design-system', async () => {
 		N8nCombobox: defineComponent({
 			name: 'N8nCombobox',
 			props: ['modelValue', 'items', 'ignoreFilter', 'teleported', 'loading', 'autoFocus', 'icon'],
-			emits: ['update:modelValue', 'update:searchTerm'],
+			emits: ['update:modelValue', 'update:searchTerm', 'update:open'],
 			setup(_, { expose }) {
 				const input = ref<HTMLInputElement>();
 				expose({ focusOnInput: () => input.value?.focus() });
@@ -155,6 +155,34 @@ describe('MoveToFolderDropdown', () => {
 		}
 	});
 
+	it('keeps the selected folder label when a search with no match closes', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const selected = folder('archive', 'Archive');
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: selected },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox' });
+
+			await select.vm.$emit('update:open', true);
+			await select.vm.$emit('update:searchTerm', 'missing');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			expect(select.props('items')).toEqual([]);
+
+			await select.vm.$emit('update:open', false);
+			await flushPromises();
+
+			expect(select.props('items')).toEqual(
+				expect.arrayContaining([expect.objectContaining({ value: 'archive', label: 'Archive' })]),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('shows no folder choices when the search matches nothing', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
@@ -165,6 +193,7 @@ describe('MoveToFolderDropdown', () => {
 			await flushPromises();
 			const select = wrapper.findComponent({ name: 'N8nCombobox' });
 
+			await select.vm.$emit('update:open', true);
 			await select.vm.$emit('update:searchTerm', 'missing');
 			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 			await flushPromises();

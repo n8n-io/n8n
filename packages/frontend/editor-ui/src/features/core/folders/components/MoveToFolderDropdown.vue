@@ -62,6 +62,7 @@ const availableLocations = ref<ChangeLocationSearchResult[]>([]);
 const loading = ref(false);
 const initialLoading = ref(true);
 const activeQuery = ref('');
+const menuOpen = ref(false);
 let generation = 0;
 // The field clears its search after a choice. That refetch must not replace the choice
 // with the project root before the parent stores it.
@@ -70,11 +71,11 @@ let chosenLocationId: string | undefined;
 const locationItems = computed(() => {
 	const locations = [...availableLocations.value];
 	const selected = props.selectedLocation;
-	// Keep the selected label available when the menu is closed. During a search,
-	// show only the matches so an empty result can show the no-data text.
+	// Keep the selected label available when the menu is closed. During an open
+	// search, show only the matches so an empty result can show the no-data text.
 	if (
 		selected &&
-		activeQuery.value === '' &&
+		(activeQuery.value === '' || !menuOpen.value) &&
 		!locations.some((location) => location.id === selected.id)
 	) {
 		locations.unshift(selected);
@@ -170,10 +171,22 @@ const debouncedFetch = useDebounceFn((query?: string) => {
 	void fetchAvailableLocations(query);
 }, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
+function onOpenChange(open: boolean) {
+	menuOpen.value = open;
+	if (open || activeQuery.value === '') return;
+
+	// Closing the menu ends the search. Reload the full list so the next open
+	// does not keep the previous empty result.
+	activeQuery.value = '';
+	void fetchAvailableLocations();
+}
+
 function onSearchTerm(query: string) {
-	const selectedName = props.selectedLocation?.name ?? '';
-	// The closed field writes the chosen name into the input. That is not a search.
-	if (selectedName && query === selectedName) {
+	const selected = props.selectedLocation;
+	const selectedName = selected?.name ?? '';
+	// The closed field writes the chosen name, or the raw id before that label
+	// is back in the list. Neither value is a search.
+	if (selected && (query === selectedName || query === selected.id)) {
 		if (activeQuery.value !== '') {
 			activeQuery.value = '';
 			void debouncedFetch(undefined);
@@ -211,6 +224,7 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 			:empty-text="i18n.baseText('folders.move.modal.folder.noData.label')"
 			@update:model-value="onLocationSelect"
 			@update:search-term="onSearchTerm"
+			@update:open="onOpenChange"
 		>
 			<template #item-label="{ item }">
 				<template v-for="location in [locationById(item.value)]" :key="location?.id ?? 'missing'">
