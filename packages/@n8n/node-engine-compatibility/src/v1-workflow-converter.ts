@@ -492,16 +492,16 @@ export class V1WorkflowConverter {
 	}
 }
 
-/**
- * The retry policy of a node, from its Retry On Fail setting, with v1's
- * defaults and bounds. Later sources, such as an instance default, merge into
- * the same policy.
- */
 /** Whether the node goes on past an error, as v1's On Error settings say. */
 function continuesOnFailure(node: INode): boolean {
 	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
 }
 
+/**
+ * The retry policy of a node, from its Retry On Fail setting, with v1's
+ * defaults and bounds. Later sources, such as an instance default, merge into
+ * the same policy.
+ */
 function toRetryPolicy(node: INode): RetryPolicy | undefined {
 	if (node.retryOnFail !== true) return undefined;
 	return {
