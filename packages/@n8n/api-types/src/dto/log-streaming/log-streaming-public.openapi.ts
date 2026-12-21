@@ -22,15 +22,15 @@ export const logStreamingDestinationCommonFieldDocs = {
 			'Server-generated unique id of the destination. Returned in responses; not accepted in requests.',
 		example: '88be6560-bfb4-455c-8aa1-06971e9e5522',
 	},
-	label: { description: 'Human-readable name shown in the UI.', example: 'My destination' },
-	enabled: { description: 'Whether the destination currently receives events.', example: true },
+	label: { description: 'Human-readable name shown in the UI', example: 'My destination' },
+	enabled: { description: 'Whether the destination currently receives events', example: true },
 	subscribedEvents: {
 		description:
-			'Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.',
+			'Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.',
 		example: ['n8n.workflow', 'n8n.audit'] as string[],
 	},
 	anonymizeAuditMessages: {
-		description: 'Whether audit message payloads are anonymized before being sent.',
+		description: 'Whether audit message payloads are anonymized before being sent',
 		example: false,
 	},
 	circuitBreaker: {
@@ -45,15 +45,15 @@ export const logStreamingDestinationRequestReadOnlyFieldDocs = {
 
 export const logStreamingCircuitBreakerFieldDocs = {
 	maxFailures: {
-		description: 'Maximum failures within the sliding window before the breaker opens.',
+		description: 'Maximum failures within the sliding window before the breaker opens',
 	},
 	failureWindow: {
-		description: 'Sliding window, in milliseconds, over which failures are counted.',
+		description: 'Sliding window, in milliseconds, over which failures are counted',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const logStreamingParameterListDocs = {
-	description: 'Key-value pairs used when the matching `specify*` field is `keypair`.',
+	description: 'Key-value pairs used when the matching `specify*` field is `keypair`',
 } as const satisfies ZodOpenAPIMetadata;
 
 export const logStreamingParameterFieldDocs = {
@@ -65,25 +65,25 @@ export const logStreamingParameterFieldDocs = {
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const logStreamingWebhookFieldDocs = {
-	type: { description: 'Sends each event as an HTTP request to a URL.', example: 'webhook' },
+	type: { description: 'Sends each event as an HTTP request to a URL', example: 'webhook' },
 	url: {
-		description: 'Target URL that receives the event payload.',
+		description: 'Target URL that receives the event payload',
 		example: 'https://example.com/n8n-events',
 	},
-	method: { description: 'HTTP method used for the request.', example: 'POST' },
-	sendHeaders: { description: 'Whether to attach custom headers to the request.', example: false },
+	method: { description: 'HTTP method used for the request', example: 'POST' },
+	sendHeaders: { description: 'Whether to attach custom headers to the request', example: false },
 	specifyHeaders: {
-		description: 'How custom headers are provided — `keypair` or `json`.',
+		description: 'How custom headers are provided — `keypair` or `json`',
 		example: 'keypair',
 	},
-	jsonHeaders: { description: 'Custom headers as a JSON string when `specifyHeaders` is `json`.' },
+	jsonHeaders: { description: 'Custom headers as a JSON string when `specifyHeaders` is `json`' },
 	sendQuery: {
-		description: 'Whether to attach query parameters to the request.',
+		description: 'Whether to attach query parameters to the request',
 		example: false,
 	},
-	specifyQuery: { description: 'How query parameters are provided — `keypair` or `json`.' },
-	jsonQuery: { description: 'Query parameters as a JSON string when `specifyQuery` is `json`.' },
-	options: { description: 'Additional HTTP request options.' },
+	specifyQuery: { description: 'How query parameters are provided — `keypair` or `json`' },
+	jsonQuery: { description: 'Query parameters as a JSON string when `specifyQuery` is `json`' },
+	options: { description: 'Additional HTTP request options' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const logStreamingWebhookOptionsFieldDocs = {
@@ -109,22 +109,22 @@ export const logStreamingWebhookOptionsFieldDocs = {
 
 export const logStreamingSyslogFieldDocs = {
 	type: { description: 'Sends each event to a syslog server.', example: 'syslog' },
-	host: { description: 'Syslog server host.', example: 'syslog.example.com' },
-	port: { description: 'Syslog server port.', example: 514 },
-	protocol: { description: 'Transport protocol.', example: 'udp' },
+	host: { description: 'Syslog server host', example: 'syslog.example.com' },
+	port: { description: 'Syslog server port', example: 514 },
+	protocol: { description: 'Transport protocol', example: 'udp' },
 	facility: {
 		description:
 			'Syslog facility code (0–23, per RFC 5424). Common values: 0 Kernel, 1 User, 3 System, 13 Audit, 14 Alert, 16 Local0, 17 Local1, 18 Local2, 19 Local3, 20 Local4, 21 Local5, 22 Local6, 23 Local7.',
 		example: 16,
 	},
-	app_name: { description: 'Application name reported in the syslog message.', example: 'n8n' },
-	tlsCa: { description: 'PEM-encoded CA certificate used when `protocol` is `tls`.' },
+	app_name: { description: 'Application name reported in the syslog message', example: 'n8n' },
+	tlsCa: { description: 'PEM-encoded CA certificate used when `protocol` is `tls`' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const logStreamingSentryFieldDocs = {
 	type: { description: 'Sends each event to a Sentry project.', example: 'sentry' },
 	dsn: {
-		description: 'Sentry DSN the events are sent to.',
+		description: 'Sentry DSN the events are sent to',
 		example: 'https://examplePublicKey@o0.ingest.sentry.io/0',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;

@@ -370,6 +370,37 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should keep splitItems on each row and report it for an operation that has pagination', () => {
+		const { rows, errors } = resolveOperations(
+			spec(
+				operation('getLogStreamingDestinations'),
+				operation('getWorkflows', { paginated: true }),
+				operation('listFolders', {
+					parameters: ['skip', 'take'].map((name) => ({
+						name,
+						location: 'query' as const,
+						required: false,
+						deprecated: false,
+						schema: { type: 'string' },
+					})),
+				}),
+			),
+			{
+				getLogStreamingDestinations: { splitItems: true, default: true },
+				getWorkflows: { splitItems: true },
+				listFolders: { pagination: 'offset', splitItems: true },
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(rows.map((row) => row.splitItems)).toEqual([true, true, true]);
+		expect(errors).toEqual([
+			'splitItems: "getWorkflows" has pagination, which already gives one item for each element.',
+			'splitItems: "listFolders" has pagination, which already gives one item for each element.',
+		]);
+	});
+
 	it('should report two operations in the node with the same summary in one tag', () => {
 		const { errors } = resolveOperations(
 			spec(

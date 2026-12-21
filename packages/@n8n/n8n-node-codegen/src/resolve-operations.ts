@@ -80,6 +80,15 @@ function paginationErrors(
 		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
 }
 
+function splitItemsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => row.splitItems && (row.operation.paginated || row.pagination))
+		.map(
+			(row) =>
+				`splitItems: "${row.operation.operationId}" has pagination, which already gives one item for each element.`,
+		);
+}
+
 function entryErrors(
 	rows: OperationRow[],
 	entries: Record<string, OverridesEntry>,
@@ -182,6 +191,7 @@ export function resolveOperations(
 			summary,
 			flatten,
 			pagination,
+			splitItems,
 			eslintDisable,
 			fields,
 			default: isDefault,
@@ -192,6 +202,7 @@ export function resolveOperations(
 			excludeReason: exclude,
 			isDefault: isDefault === true,
 			pagination,
+			splitItems,
 			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
 		};
@@ -201,6 +212,7 @@ export function resolveOperations(
 		rows,
 		errors: [
 			...entryErrors(rows, entries, options),
+			...splitItemsErrors(rows),
 			...nodeErrors(rows),
 			...defaultErrors(rows, defaultResource),
 		],

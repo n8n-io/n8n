@@ -565,6 +565,18 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should return one item for each element of data only for an operation with splitItems', () => {
+		const [, operation] = build(
+			{ ...row('getLogStreamingDestinations'), splitItems: true },
+			row('getLogStreamingEventTypes'),
+		);
+
+		expect(choicesOf(operation).map((option) => option.routing?.output)).toEqual([
+			{ postReceive: [{ type: 'rootProperty', properties: { property: 'data' } }] },
+			undefined,
+		]);
+	});
+
 	it('should mark a deprecated operation in its name and action', () => {
 		const [, operation] = build(
 			row('activateWorkflow', { summary: 'Publish a workflow', deprecated: true }),

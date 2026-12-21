@@ -1,5 +1,9 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import {
+	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
+	LOGSTREAMING_CB_DEFAULT_MAX_FAILURES,
+} from '@n8n/constants';
 import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
@@ -26,6 +30,37 @@ const otelSettingsFields: Fields = {
 	startupConnectivityTimeoutMs: { default: 2000 },
 };
 
+const logStreamingDestinationFields: Fields = {
+	subscribedEvents: {
+		hint: 'For example ["*"] for all events, or ["n8n.workflow", "n8n.audit"] for these groups',
+	},
+	maxFailures: { default: LOGSTREAMING_CB_DEFAULT_MAX_FAILURES },
+	failureWindow: { default: LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS },
+	method: { default: 'POST' },
+	specifyHeaders: { default: 'keypair' },
+	headerParameters: {
+		hint: 'Used when Send Headers is on and Specify Headers is keypair, for example {"parameters": [{"name": "Authorization", "value": "Bearer <token>"}]}',
+	},
+	jsonHeaders: {
+		hint: 'Used when Send Headers is on and Specify Headers is json, for example {"Authorization": "Bearer <token>"}',
+	},
+	specifyQuery: { default: 'keypair' },
+	queryParameters: {
+		hint: 'Used when Send Query is on and Specify Query is keypair, for example {"parameters": [{"name": "token", "value": "<token>"}]}',
+	},
+	jsonQuery: {
+		hint: 'Used when Send Query is on and Specify Query is json, for example {"token": "<token>"}',
+	},
+	options: {
+		displayName: 'HTTP Options',
+		hint: 'For example {"timeout": 5000, "redirect": {"redirect": {"followRedirects": true, "maxRedirects": 3}}}',
+	},
+	port: { default: 514 },
+	protocol: { default: 'udp' },
+	facility: { default: 16 },
+	app_name: { default: 'n8n' },
+};
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -43,6 +78,7 @@ interface Overrides {
 				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
+				splitItems?: true;
 				eslintDisable?: string[];
 				fields?: Fields;
 				default?: true;
@@ -171,13 +207,16 @@ export const overrides = {
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
-	createLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	deleteLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestinations: { exclude: 'Not reviewed yet' },
-	getLogStreamingEventTypes: { exclude: 'Not reviewed yet' },
-	testLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	updateLogStreamingDestination: { exclude: 'Not reviewed yet' },
+	createLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-json'],
+		fields: logStreamingDestinationFields,
+	},
+	getLogStreamingDestinations: { default: true, splitItems: true },
+	updateLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		fields: logStreamingDestinationFields,
+	},
 
 	exportPackage: { exclude: 'Beta API' },
 	importPackage: { exclude: 'Beta API' },

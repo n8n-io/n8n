@@ -47,6 +47,8 @@ flowchart LR
     [Send one item of a list](#send-one-item-of-a-list).
   - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
     See [Get pages with an offset](#get-pages-with-an-offset).
+  - `splitItems: true`: the node returns one item for each element of the list
+    in the response. See [Split a list into items](#split-a-list-into-items).
   - `eslintDisable`: the lint rules that the file of the resource turns off.
     See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
@@ -142,6 +144,17 @@ pages of 100 items, or of the `maximum` of `take` when it is smaller, and stops
 after a page with fewer items. The node does not show `skip`. `Limit` is a
 number field, also when the spec gives a string. The names `skip` and `take`
 come from `skipParameter` and `takeParameter` in `src/n8n-node.config.ts`.
+
+### Split a list into items
+
+An operation with pagination returns one item for each element of `data` in the
+response. Some operations return a list in `data` without pagination. For
+example, `getLogStreamingDestinations` returns `{ "data": [...] }`. Without an
+entry, the node returns this response as one item. With
+`getLogStreamingDestinations: { splitItems: true }`, the node returns one item
+for each element. The node does not return the other properties of the
+response. The name `data` comes from `itemsProperty` in
+`src/n8n-node.config.ts`.
 
 ### Defaults
 
@@ -251,6 +264,7 @@ you add it to the node.
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
+| Add `splitItems` to an operation, or remove it | The node returns one item for each element, or one item for the full response. |
 | Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |
 | Change the order of the variants, so that another variant is first | A workflow that kept the default gets another variant. To keep the old default, set `fields.<discriminator>.default` in `overrides.ts`. |
 | Remove a variant, or a field from a variant | The saved value does not fit, or the field loses its value. |

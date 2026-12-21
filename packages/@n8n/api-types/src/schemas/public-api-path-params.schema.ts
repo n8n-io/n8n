@@ -81,7 +81,7 @@ export const columnIdParamSchema = z
 	.meta({ format: 'nanoid', param: { description: 'The ID of the column' } });
 export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
-	'The id of the log streaming destination.',
+	'The ID of the log streaming destination',
 );
 export const nodeTypePolicyIdParamSchema = stringIdParamSchema(
 	'The ID of the node type policy document.',

@@ -169,10 +169,10 @@ function propertyOf(
 }
 
 function postReceiveOf(
-	{ operation, pagination }: OperationRow,
+	{ operation, pagination, splitItems }: OperationRow,
 	options: SpecOptions,
 ): PostReceiveAction[] | undefined {
-	if (operation.paginated || pagination) {
+	if (operation.paginated || pagination || splitItems) {
 		return [{ type: 'rootProperty', properties: { property: options.itemsProperty } }];
 	}
 	if (operation.emptyResponse) {

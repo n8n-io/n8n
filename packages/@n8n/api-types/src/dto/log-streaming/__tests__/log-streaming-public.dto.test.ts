@@ -50,4 +50,14 @@ describe('LogStreamingDestinationPublicDto', () => {
 		expect(LogStreamingDestinationPublicDto.safeParse(input).success).toBe(true);
 		expect(UpdateLogStreamingDestinationPublicDto.safeParse(input).success).toBe(false);
 	});
+
+	test.each([
+		['an empty string', ''],
+		['a value outside the listed choices', 'custom'],
+	])('accepts %s for method, specifyHeaders and specifyQuery', (_, value) => {
+		const input = { ...webhook, method: value, specifyHeaders: value, specifyQuery: value };
+
+		expect(LogStreamingDestinationPublicDto.safeParse(input).success).toBe(true);
+		expect(UpdateLogStreamingDestinationPublicDto.safeParse(input).success).toBe(true);
+	});
 });
