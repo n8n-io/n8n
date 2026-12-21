@@ -544,9 +544,8 @@ describe('createCloudBrowserTools', () => {
 				{
 					type: 'approval',
 					toolName: 'browser_create_credential',
-					displayName: 'Create credential',
-					description:
-						'OpenAI (openAiApi) in the "Marketing" project, with a secret from platform.openai.com',
+					displayName: 'Create credential in the "Marketing" project',
+					description: '"OpenAI" (openAiApi), with a secret from platform.openai.com',
 					args: {
 						name: 'OpenAI',
 						type: 'openAiApi',
@@ -569,7 +568,7 @@ describe('createCloudBrowserTools', () => {
 			await callTool('browser_create_credential', createInput);
 
 			expect(suspend).toHaveBeenCalledWith(
-				expect.objectContaining({ description: 'OpenAI (openAiApi) in the "Marketing" project' }),
+				expect.objectContaining({ description: '"OpenAI" (openAiApi)' }),
 				expect.anything(),
 			);
 		});

@@ -492,13 +492,8 @@ export async function createCloudBrowserTools({
 					{
 						type: 'approval',
 						toolName: CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
-						displayName: 'Create credential',
-						description: credentialCardDescription(
-							name,
-							type,
-							allowed.projectLabel,
-							sourceHostnames,
-						),
+						displayName: `Create credential in ${allowed.projectLabel}`,
+						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
 						args: { name, type, data, resolveData },
 						expiresAt: userControlDeadline(),
@@ -926,13 +921,8 @@ function kindOf(value: unknown): string {
 }
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */
-function credentialCardDescription(
-	name: string,
-	type: string,
-	projectLabel: string,
-	sourceHostnames: string[],
-): string {
-	const credential = `${name} (${type}) in ${projectLabel}`;
+function credentialCardDescription(name: string, type: string, sourceHostnames: string[]): string {
+	const credential = `"${name}" (${type})`;
 	return sourceHostnames.length > 0
 		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
 		: credential;
