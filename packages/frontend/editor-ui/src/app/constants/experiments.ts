@@ -171,10 +171,6 @@ export const INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT = createExperiment(
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 );
 
-export const SURFACE_ASSISTANT_ON_WORKFLOW_ERROR_EXPERIMENT = createExperiment(
-	'119_surface_assistant_on_workflow_error',
-);
-
 export const WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT = createExperiment(
 	'124_workflow_previews_above_assistant',
 );
