@@ -68,6 +68,13 @@ describe('translateDesignSystemText()', () => {
 		expect(designSystemLocale.t(key, { minimum: 2 }, 2)).toBe('Mindestens 2 Ziffern');
 	});
 
+	it('selects the plural form of a translation with numbered placeholders', () => {
+		useCatalog({ 'designSystem.tags.showMore': '+{0} weiterer | +{0} weitere' });
+
+		expect(designSystemLocale.t('tags.showMore', ['1'], 1)).toBe('+1 weiterer');
+		expect(designSystemLocale.t('tags.showMore', ['3'], 3)).toBe('+3 weitere');
+	});
+
 	it('updates a computed text when the language changes', () => {
 		i18nInstance.global.setLocaleMessage(TEST_LOCALE, {
 			'designSystem.generic.cancel': 'Abbrechen',
@@ -89,6 +96,18 @@ describe('translateDesignSystemText()', () => {
 		expect(
 			designSystemLocale.t('settings.users.invalidEmailError', { interpolate: { email: 'a@b' } }),
 		).toBe('a@b ist keine gültige E-Mail');
+	});
+
+	it('translates an editor key with plain named options or no options', () => {
+		useCatalog({
+			'settings.users.invalidEmailError': '{email} ist keine gültige E-Mail',
+			'error.pageNotFound': 'Seite nicht gefunden',
+		});
+
+		expect(designSystemLocale.t('settings.users.invalidEmailError', { email: 'a@b' })).toBe(
+			'a@b ist keine gültige E-Mail',
+		);
+		expect(designSystemLocale.t('error.pageNotFound')).toBe('Seite nicht gefunden');
 	});
 
 	it('shows the design-system text for a key that both catalogs have', () => {

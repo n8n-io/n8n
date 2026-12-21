@@ -46,6 +46,36 @@ describe('locale', () => {
 			expect(t('tags.showMore', undefined, 4)).toBe('+4 more');
 		});
 
+		it('selects the zero, one and many forms of a message with three forms', async () => {
+			const { t, i18n } = await loadLocale();
+			// The handler returns the path, so `t` formats the English text of `lang`.
+			i18n((path) => path);
+			const lang = (await import('./lang/en')).default;
+			lang['test.files'] = 'No files | One file | {count} files';
+
+			try {
+				expect(t('test.files', undefined, 0)).toBe('No files');
+				expect(t('test.files', undefined, 1)).toBe('One file');
+				expect(t('test.files', undefined, 5)).toBe('5 files');
+			} finally {
+				delete lang['test.files'];
+			}
+		});
+
+		it('replaces numbered placeholders of a plural message', async () => {
+			const { t, i18n } = await loadLocale();
+			i18n((path) => path);
+			const lang = (await import('./lang/en')).default;
+			lang['test.numbered'] = '{0} item | {0} items';
+
+			try {
+				expect(t('test.numbered', ['1'], 1)).toBe('1 item');
+				expect(t('test.numbered', ['3'], 3)).toBe('3 items');
+			} finally {
+				delete lang['test.numbered'];
+			}
+		});
+
 		it('shows the text of the handler', async () => {
 			const { t, i18n } = await loadLocale();
 			const handler = vi.fn<N8nLocaleTranslateFn>(() => 'Abbrechen');
