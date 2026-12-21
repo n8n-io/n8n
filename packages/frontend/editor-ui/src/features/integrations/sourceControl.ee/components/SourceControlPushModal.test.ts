@@ -9,7 +9,7 @@ import { SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON } from '@n8n/api-types';
 import type { SourceControlledFile } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useSourceControlStore } from '../sourceControl.store';
-import { mockedStore } from '@/__tests__/utils';
+import { getDropdownItems, mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -1781,7 +1781,7 @@ describe('SourceControlPushModal', () => {
 
 			expect(getByTestId('source-control-push-modal-project-search')).toBeVisible();
 
-			await userEvent.click(getByTestId('source-control-push-modal-project-search'));
+			await getDropdownItems(getByTestId('source-control-push-modal-project-search'));
 
 			expect(getAllByTestId('project-sharing-info')).toHaveLength(2);
 
@@ -1896,7 +1896,7 @@ describe('SourceControlPushModal', () => {
 			});
 
 			await userEvent.click(rendered.getByTestId('source-control-filter-dropdown'));
-			await userEvent.click(rendered.getByTestId('source-control-push-modal-project-search'));
+			await getDropdownItems(rendered.getByTestId('source-control-push-modal-project-search'));
 
 			return rendered;
 		};
