@@ -370,6 +370,97 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should keep splitItems on each row and report it for an operation that has pagination', () => {
+		const { rows, errors } = resolveOperations(
+			spec(
+				operation('getLogStreamingDestinations'),
+				operation('getWorkflows', { paginated: true }),
+				operation('listFolders', {
+					parameters: ['skip', 'take'].map((name) => ({
+						name,
+						location: 'query' as const,
+						required: false,
+						deprecated: false,
+						schema: { type: 'string' },
+					})),
+				}),
+			),
+			{
+				getLogStreamingDestinations: { splitItems: true, default: true },
+				getWorkflows: { splitItems: true },
+				listFolders: { pagination: 'offset', splitItems: true },
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(rows.map((row) => row.splitItems)).toEqual([true, true, true]);
+		expect(errors).toEqual([
+			'splitItems: "getWorkflows" has pagination, which already gives one item for each element.',
+			'splitItems: "listFolders" has pagination, which already gives one item for each element.',
+		]);
+	});
+
+	it('should keep topLevel on each row and report a topLevel field that is missing or required', () => {
+		const body = (name: string, required = false) => ({
+			name,
+			location: 'body' as const,
+			required,
+			deprecated: false,
+			schema: { type: 'string' },
+		});
+		const { rows, errors } = resolveOperations(
+			spec(
+				operation('createLogStreamingDestination', {
+					parameters: [body('url', true), body('sendHeaders')],
+				}),
+			),
+			{
+				createLogStreamingDestination: {
+					topLevel: ['sendHeaders', 'url', 'jsonHeaders'],
+					default: true,
+				},
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(rows[0].topLevel).toEqual(['sendHeaders', 'url', 'jsonHeaders']);
+		expect(errors).toEqual([
+			'topLevel: "url" of "createLogStreamingDestination" is required, so it is at the top level.',
+			'topLevel: "createLogStreamingDestination" has no field "jsonHeaders".',
+		]);
+	});
+
+	it('should report displayOptions on a field in Options, and accept them on a required field, a topLevel field, and an excluded operation', () => {
+		const body = (name: string, required = false) => ({
+			name,
+			location: 'body' as const,
+			required,
+			deprecated: false,
+			schema: { type: 'string' },
+		});
+		const parameters = [body('url', true), body('sendHeaders'), body('jsonHeaders'), body('label')];
+		const shown = { displayOptions: { show: { sendHeaders: [true] } } };
+		const { errors } = resolveOperations(
+			spec(
+				operation('createLogStreamingDestination', { parameters }),
+				operation('updateLogStreamingDestination', { parameters }),
+			),
+			{
+				'*': { fields: { url: shown, sendHeaders: shown, jsonHeaders: shown } },
+				createLogStreamingDestination: { topLevel: ['sendHeaders'], default: true },
+				updateLogStreamingDestination: { exclude: 'Not in the node' },
+			},
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([
+			'fields: "jsonHeaders" of "createLogStreamingDestination" has displayOptions, but only a required field or a field in topLevel can have them.',
+		]);
+	});
+
 	it('should report two operations in the node with the same summary in one tag', () => {
 		const { errors } = resolveOperations(
 			spec(

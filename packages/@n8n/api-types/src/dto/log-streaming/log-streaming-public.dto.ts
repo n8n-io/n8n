@@ -72,6 +72,8 @@ const publicCommonShape = {
 };
 
 const webhookShape = MessageEventBusDestinationWebhookOptionsSchema.shape;
+const knownOrAnyString = (values: [string, ...string[]]) =>
+	z.union([z.enum(values), z.string()]).optional();
 const webhookDocs = logStreamingWebhookFieldDocs;
 const optionsDocs = logStreamingWebhookOptionsFieldDocs;
 const webhookOptionsShape = webhookParameterOptionsSchema.unwrap().shape;
@@ -136,13 +138,13 @@ const publicWebhookSchema = z.object({
 	...publicCommonShape,
 	type: z.literal('webhook').meta(webhookDocs.type),
 	url: webhookShape.url.meta(webhookDocs.url),
-	method: webhookShape.method.meta(webhookDocs.method),
+	method: knownOrAnyString(['GET', 'POST', 'PUT']).meta(webhookDocs.method),
 	sendHeaders: webhookShape.sendHeaders.meta(webhookDocs.sendHeaders),
-	specifyHeaders: webhookShape.specifyHeaders.meta(webhookDocs.specifyHeaders),
+	specifyHeaders: knownOrAnyString(['keypair', 'json']).meta(webhookDocs.specifyHeaders),
 	headerParameters: publicParameterListSchema,
 	jsonHeaders: webhookShape.jsonHeaders.meta(webhookDocs.jsonHeaders),
 	sendQuery: webhookShape.sendQuery.meta(webhookDocs.sendQuery),
-	specifyQuery: webhookShape.specifyQuery.meta(webhookDocs.specifyQuery),
+	specifyQuery: knownOrAnyString(['keypair', 'json']).meta(webhookDocs.specifyQuery),
 	queryParameters: publicParameterListSchema,
 	jsonQuery: webhookShape.jsonQuery.meta(webhookDocs.jsonQuery),
 	options: publicWebhookOptionsSchema,
