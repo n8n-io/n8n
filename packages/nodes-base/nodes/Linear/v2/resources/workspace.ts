@@ -1,3 +1,5 @@
+import type { INodeProperties } from 'n8n-workflow';
+
 import {
 	archive,
 	create,
@@ -10,6 +12,8 @@ import {
 } from '../engine';
 import {
 	CYCLE,
+	INITIATIVE,
+	ISSUE,
 	PROJECT,
 	TEAM,
 	USER,
@@ -96,9 +100,8 @@ export const cycle = defineResource({
 	id: CYCLE,
 	defaultOperation: 'getAll',
 	operations: {
-		// Linear has no cycleDelete mutation
+		// Linear has no cycleDelete mutation, and it makes cycles from the team's cycle settings
 		archive: archive(),
-		create: create({ required: [TEAM, required(startsAt), required(endsAt)], optional: [name] }),
 		get: getOne(),
 		getAll: getMany(),
 		update: update({ optional: [endsAt, name, startsAt] }),
@@ -172,16 +175,27 @@ export const release = defineResource({
 	},
 });
 
+// Linear needs exactly one container for a document
+const documentParent = (property: INodeProperties): INodeProperties => ({
+	...property,
+	description:
+		'The container of the document. Set exactly one of Initiative, Issue, Project, or Team.',
+});
+
 export const document = defineResource({
 	displayName: 'Document',
 	value: 'document',
-	fields: 'id title content url createdAt updatedAt project { id name }',
+	fields: `id title content url createdAt updatedAt
+		initiative { id name } issue { id identifier } project { id name } team { id name }`,
 	id: locator('Document', 'documentId', 'getDocuments'),
 	defaultOperation: 'getAll',
 	operations: {
 		create: create({
 			required: [required(string('Title', 'title'))],
-			optional: [text('Content', 'content', { description: 'The content in Markdown' }), PROJECT],
+			optional: [
+				text('Content', 'content', { description: 'The content in Markdown' }),
+				...[INITIATIVE, ISSUE, PROJECT, TEAM].map(documentParent),
+			],
 		}),
 		delete: remove(),
 		get: getOne(),

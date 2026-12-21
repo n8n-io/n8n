@@ -164,10 +164,13 @@ export function normalizeTimelessDates(
 		const value: unknown = fields[key];
 		if (typeof value === 'string' && value !== '') {
 			fields[key] = value.slice(0, 10);
-		} else if (DateTime.isDateTime(value)) {
-			fields[key] = value.toISODate();
-		} else if (value instanceof Date) {
-			fields[key] = value.toISOString().slice(0, 10);
+		} else if (value instanceof Date || DateTime.isDateTime(value)) {
+			// A JS Date comes from an expression. When n8n resolves expressions, it sets the
+			// default zone to the workflow time zone.
+			const date = value instanceof Date ? DateTime.fromJSDate(value) : value;
+			// Leave out an invalid date. null would clear the date on update.
+			if (date.isValid) fields[key] = date.toISODate();
+			else delete fields[key];
 		}
 	}
 }

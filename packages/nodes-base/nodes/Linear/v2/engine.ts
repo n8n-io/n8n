@@ -1,4 +1,5 @@
 import get from 'lodash/get';
+import { DateTime } from 'luxon';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -131,6 +132,16 @@ const readId = (ctx: IExecuteFunctions, property: INodeProperties, i: number) =>
 	ctx.getNodeParameter(property.name, i, '', { extractValue: true }) as string;
 
 /**
+ * The date picker gives a local time without an offset, which Linear reads as UTC.
+ * Read such a value in the workflow time zone. Values with an offset stay as they are.
+ */
+function withTimezone(value: unknown, zone: string): unknown {
+	if (typeof value !== 'string' || /(Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
+	const date = DateTime.fromISO(value, { zone });
+	return date.isValid ? date.toISO() : value;
+}
+
+/**
  * Reads the given parameters into one GraphQL input object. Collections are flattened.
  * Only declared option names are read, so user data never sets the keys.
  */
@@ -146,13 +157,19 @@ function readInput(ctx: IExecuteFunctions, properties: INodeProperties[], i: num
 				.map((option) => ({ field: option, path: `${property.name}.${option.name}` }));
 		}
 		for (const { field, path } of fields) {
-			let value = ctx.getNodeParameter(path, i, '', { extractValue: true });
-			// An expression can give a comma-separated string for a list of IDs
+			let value: unknown = ctx.getNodeParameter(path, i, '', { extractValue: true });
+			// An expression can give a comma-separated string for a list of IDs. An empty
+			// string is no value, so only an explicit empty list clears the field.
 			if (field.type === 'multiOptions' && typeof value === 'string') {
-				value = value
+				const ids = value
 					.split(',')
 					.map((id) => id.trim())
 					.filter(Boolean);
+				if (!ids.length) continue;
+				value = ids;
+			}
+			if (field.type === 'dateTime' && !field.typeOptions?.dateOnly) {
+				value = withTimezone(value, ctx.getTimezone());
 			}
 			// An expression can resolve to nothing, and Linear rejects empty IDs and dates.
 			// Keep null, because it clears a field.

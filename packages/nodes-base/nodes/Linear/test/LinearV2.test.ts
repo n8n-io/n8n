@@ -7,7 +7,7 @@ import type {
 	INodeProperties,
 	INodePropertyRegexValidation,
 } from 'n8n-workflow';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import type { MockInstance } from 'vitest';
 
 import * as GenericFunctions from '../GenericFunctions';
@@ -30,6 +30,7 @@ async function run(params: Params | Params[], { continueOnFail = false } = {}) {
 	const ctx = {
 		getInputData: () => perItem.map(() => ({ json: {} })),
 		getNode: () => ({ name: 'Linear' }),
+		getTimezone: () => 'Europe/Berlin',
 		continueOnFail: () => continueOnFail,
 		getNodeParameter: (path: string, i: number, fallback?: unknown, options?: IDataObject) => {
 			// Like n8n core: a missing parameter without a fallback is an error, and a stored
@@ -105,6 +106,19 @@ describe('Linear v2', () => {
 				.filter((option) => option.required);
 
 			expect(requiredInCollection).toEqual([]);
+		});
+
+		it('offers no operation that uses a deprecated Linear mutation', () => {
+			const operationsOf = (resource: string) =>
+				operationSelectors
+					.find((selector) => selector.displayOptions?.show?.resource?.includes(resource))
+					?.options?.map((option) => (option as { value: string }).value);
+
+			// cycleCreate always fails, projectArchive and projectUpdateDelete are deprecated
+			expect(operationsOf('cycle')).not.toContain('create');
+			expect(operationsOf('project')).not.toContain('archive');
+			expect(operationsOf('projectUpdate')).not.toContain('delete');
+			expect(operationsOf('projectUpdate')).toContain('archive');
 		});
 
 		it('accepts issue URLs that include the title slug', () => {
@@ -333,6 +347,57 @@ describe('Linear v2', () => {
 			});
 		});
 
+		it('update: leaves out a list of IDs when an expression resolves to an empty string', async () => {
+			request.mockResolvedValue({ data: { issueUpdate: { success: true, issue: {} } } });
+
+			await run({
+				resource: 'issue',
+				operation: 'update',
+				issueId: rl('issue-1'),
+				updateFields: { labelIds: '', subscriberIds: [], title: 'New' },
+			});
+
+			// Only an explicit empty list clears the field
+			expect(lastRequest(request).variables.input).toEqual({ subscriberIds: [], title: 'New' });
+		});
+
+		it.each(['initiativeId', 'issueId', 'projectId', 'teamId'])(
+			'document create: accepts %s as the container',
+			async (parent) => {
+				request.mockResolvedValue({ data: { documentCreate: { success: true, document: {} } } });
+
+				await run({
+					resource: 'document',
+					operation: 'create',
+					title: 'Spec',
+					additionalFields: { [parent]: rl('parent-1') },
+				});
+
+				expect(lastRequest(request).variables.input).toEqual({
+					title: 'Spec',
+					[parent]: 'parent-1',
+				});
+			},
+		);
+
+		it('getAll: reads a date filter without an offset in the workflow time zone', async () => {
+			requestAll.mockResolvedValue([]);
+
+			await run({
+				resource: 'issue',
+				operation: 'getAll',
+				returnAll: true,
+				filters: {
+					createdAfter: '2026-12-01T09:00:00',
+					createdBefore: '2026-12-02T09:00:00.000Z',
+				},
+			});
+
+			expect(requestAll.mock.calls[0][1]?.variables.filter).toEqual({
+				createdAt: { gte: '2026-12-01T09:00:00.000+01:00', lte: '2026-12-02T09:00:00.000Z' },
+			});
+		});
+
 		it('create: leaves out a date field that the user added but left empty', async () => {
 			request.mockResolvedValue({ data: { issueCreate: { success: true, issue: {} } } });
 
@@ -516,6 +581,28 @@ describe('Linear v2', () => {
 
 			// Keeps the calendar date of the expression, not the UTC date
 			expect(fields.dueDate).toBe('2026-12-24');
+		});
+
+		it('leaves out an invalid Luxon DateTime, so an update does not clear the date', () => {
+			const fields: IDataObject = { dueDate: DateTime.fromISO('not a date') };
+
+			GenericFunctions.normalizeTimelessDates(fields);
+
+			expect(fields).toEqual({});
+		});
+
+		it('converts a JS Date to its calendar date in the workflow time zone', () => {
+			const defaultZone = Settings.defaultZone;
+			Settings.defaultZone = 'Europe/Berlin';
+			try {
+				const fields: IDataObject = { dueDate: new Date('2026-12-31T00:30:00.000+01:00') };
+
+				GenericFunctions.normalizeTimelessDates(fields);
+
+				expect(fields.dueDate).toBe('2026-12-31');
+			} finally {
+				Settings.defaultZone = defaultZone;
+			}
 		});
 
 		it('converts timestamps and Date values to YYYY-MM-DD', () => {

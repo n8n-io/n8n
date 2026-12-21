@@ -49,6 +49,8 @@ export const ISSUE_FIELDS = `
 `;
 const ISSUE_PAGE_SIZE = 100;
 
+const inclusive = { description: 'Includes the given date' };
+
 /** Adds an inclusive date range to a Linear filter, for example `createdAt: { gte, lte }` */
 function addRange(filter: IDataObject, field: string, from: unknown, to: unknown) {
 	const range: IDataObject = {};
@@ -121,12 +123,12 @@ export const issue = defineResource({
 					string('Project Milestone ID', 'projectMilestoneId'),
 					STATE,
 					TEAM,
-					dateTime('Created After', 'createdAfter'),
-					dateTime('Created Before', 'createdBefore'),
-					dateTime('Updated After', 'updatedAfter'),
-					dateTime('Updated Before', 'updatedBefore'),
-					date('Due After', 'dueAfter'),
-					date('Due Before', 'dueBefore'),
+					dateTime('Created After', 'createdAfter', inclusive),
+					dateTime('Created Before', 'createdBefore', inclusive),
+					dateTime('Updated After', 'updatedAfter', inclusive),
+					dateTime('Updated Before', 'updatedBefore', inclusive),
+					date('Due After', 'dueAfter', inclusive),
+					date('Due Before', 'dueBefore', inclusive),
 				],
 				build: ({
 					labelIds,

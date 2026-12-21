@@ -1,5 +1,6 @@
 import { archive, create, defineResource, getMany, getOne, remove, update } from '../engine';
 import {
+	INITIATIVE,
 	LEAD,
 	PROJECT,
 	description,
@@ -24,7 +25,7 @@ export const project = defineResource({
 	id: PROJECT,
 	defaultOperation: 'create',
 	operations: {
-		archive: archive(),
+		// projectArchive is deprecated. projectDelete moves the project to the trash.
 		create: create({
 			required: [required(name), required(multiSelect('Team Names or IDs', 'teamIds', 'getTeams'))],
 			optional: [description, LEAD, status, targetDate],
@@ -72,8 +73,9 @@ export const projectUpdate = defineResource({
 	id: locator('Project Update', 'projectUpdateId'),
 	defaultOperation: 'getAll',
 	operations: {
+		// projectUpdateDelete is deprecated and only archives
+		archive: archive(),
 		create: create({ required: [PROJECT, required(body)], optional: [health] }),
-		delete: remove(),
 		get: getOne(),
 		getAll: getMany({ parent: PROJECT }),
 		update: update({ optional: [body, health] }),
@@ -84,7 +86,7 @@ export const initiative = defineResource({
 	displayName: 'Initiative',
 	value: 'initiative',
 	fields: 'id name description status targetDate color icon createdAt updatedAt',
-	id: locator('Initiative', 'initiativeId', 'getInitiatives'),
+	id: INITIATIVE,
 	defaultOperation: 'getAll',
 	operations: {
 		archive: archive(),

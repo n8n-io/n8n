@@ -147,6 +147,7 @@ export const LEAD = locator('Lead', 'leadId', 'getUsers');
 export const PROJECT = locator('Project', 'projectId', 'getProjects');
 export const STATE = locator('State', 'stateId', 'getStates');
 export const CYCLE = locator('Cycle', 'cycleId', 'getCycles');
+export const INITIATIVE = locator('Initiative', 'initiativeId', 'getInitiatives');
 
 export const name = string('Name', 'name');
 export const description = text('Description', 'description');
