@@ -1328,7 +1328,9 @@ describe('CollectionView', () => {
 		});
 
 		it('names the agents of the page in the dialog without loading them again', async () => {
-			await setup({ agents: [{ id: 'agent-1', name: 'Support agent', projectId: 'p1' }] });
+			await setup({
+				agents: [{ id: 'agent-1', name: 'Support agent', projectId: 'p1', usedBytes: 0 }],
+			});
 
 			await pickAction('Delete');
 

@@ -138,6 +138,9 @@ function render(
 		disabled?: boolean;
 		agentName?: string;
 		collections?: AgentKnowledgeCollectionDto[];
+		addDisabledReason?: string;
+		availableBytes?: number;
+		limitBytes?: number;
 	} = {},
 	projectScopes: string[] = [],
 ) {

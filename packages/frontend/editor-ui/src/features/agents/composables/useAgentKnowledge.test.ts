@@ -107,7 +107,7 @@ function makeCollection(id: string, usedByAgent = false): AgentKnowledgeCollecti
 	return {
 		id,
 		name: `Collection ${id}`,
-		description: null,
+		description: '',
 		fileCount: 3,
 		totalSizeBytes: 1024,
 		usedByAgent,

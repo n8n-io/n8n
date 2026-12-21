@@ -198,6 +198,7 @@ describe('uploadRejectionReports', () => {
 	it('reports only the rejection, with the accepted count', () => {
 		const check: KnowledgeUploadCheck = {
 			accepted,
+			acceptedBytes: 0,
 			wrongType,
 			tooLarge,
 			rejection: 'too_many_files',
@@ -207,25 +208,27 @@ describe('uploadRejectionReports', () => {
 	});
 
 	it('reports the files of the wrong type', () => {
-		expect(uploadRejectionReports({ accepted, wrongType, tooLarge: [] })).toEqual([
-			{ reason: 'file_type', fileCount: 1 },
-		]);
+		expect(uploadRejectionReports({ accepted, acceptedBytes: 0, wrongType, tooLarge: [] })).toEqual(
+			[{ reason: 'file_type', fileCount: 1 }],
+		);
 	});
 
 	it('reports the files that are too large', () => {
-		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge })).toEqual([
-			{ reason: 'file_size', fileCount: 3 },
-		]);
+		expect(uploadRejectionReports({ accepted, acceptedBytes: 0, wrongType: [], tooLarge })).toEqual(
+			[{ reason: 'file_size', fileCount: 3 }],
+		);
 	});
 
 	it('reports the wrong type before the size', () => {
-		expect(uploadRejectionReports({ accepted, wrongType, tooLarge })).toEqual([
+		expect(uploadRejectionReports({ accepted, acceptedBytes: 0, wrongType, tooLarge })).toEqual([
 			{ reason: 'file_type', fileCount: 1 },
 			{ reason: 'file_size', fileCount: 3 },
 		]);
 	});
 
 	it('reports nothing for a clean selection', () => {
-		expect(uploadRejectionReports({ accepted, wrongType: [], tooLarge: [] })).toEqual([]);
+		expect(
+			uploadRejectionReports({ accepted, acceptedBytes: 0, wrongType: [], tooLarge: [] }),
+		).toEqual([]);
 	});
 });
