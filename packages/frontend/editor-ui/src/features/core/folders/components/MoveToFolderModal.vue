@@ -350,7 +350,7 @@ const onSubmit = async () => {
 				);
 				const skipToast = unpublishedByMoveToast.showForWorkflow(
 					result,
-					props.data.resource,
+					props.data.resource.name,
 					movedToProjectName,
 				);
 

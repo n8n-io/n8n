@@ -1302,7 +1302,7 @@ describe('MoveToFolderModal', () => {
 				await waitFor(() =>
 					expect(toastMock.showForWorkflow).toHaveBeenCalledWith(
 						result,
-						TEST_WORKFLOW_RESOURCE,
+						TEST_WORKFLOW_RESOURCE.name,
 						getTruncatedProjectName(teamProjects[0].name),
 					),
 				);
@@ -1366,7 +1366,7 @@ describe('MoveToFolderModal', () => {
 				await waitFor(() =>
 					expect(toastMock.showForWorkflow).toHaveBeenCalledWith(
 						result,
-						TEST_WORKFLOW_RESOURCE,
+						TEST_WORKFLOW_RESOURCE.name,
 						getTruncatedProjectName(teamProjects[0].name),
 					),
 				);

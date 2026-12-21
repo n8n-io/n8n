@@ -8,13 +8,11 @@ import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createMockEnterpriseSettings, mockNodeTypeDescription } from '@/__tests__/mocks';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { flushPromises } from '@vue/test-utils';
 import { waitFor, within } from '@testing-library/vue';
 import { nextTick } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { onTestFinished } from 'vitest';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
-import { TIME } from '@/app/constants/durations';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -50,10 +48,7 @@ import {
 	LOCAL_STORAGE_WORKFLOW_REVIEW_SUBMITTED_DIALOG_HIDDEN,
 } from '@/app/constants/localStorage';
 import { useUsersStore } from '@n8n/stores/users.store';
-import {
-	SUBMIT_FOR_REVIEW_ROUTE_ACTION,
-	WORKFLOW_REVIEW_REQUESTS_VIEW,
-} from '@/features/workflow-reviews/constants';
+import { WORKFLOW_REVIEW_REQUESTS_VIEW } from '@/features/workflow-reviews/constants';
 import {
 	createWorkflowReviewRequest,
 	fetchEligibleReviewers,
@@ -913,84 +908,6 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			expect(
 				queryByRole('dialog', { name: 'New: Submit for review before publishing' }),
 			).not.toBeInTheDocument();
-		});
-
-		describe('submit-for-review route action', () => {
-			const openWithRouteAction = () => {
-				const route = useRoute();
-				vi.mocked(useRoute).mockReturnValue({
-					...route,
-					query: { action: SUBMIT_FOR_REVIEW_ROUTE_ACTION, keep: '1' },
-				});
-				onTestFinished(() => {
-					vi.mocked(useRoute).mockReturnValue(route);
-				});
-				workflowDocumentStore.setHydrated(true);
-				return renderComponent();
-			};
-
-			it('opens submit for review once and drops the action from the URL', async () => {
-				setWorkflowReviewGates();
-				setupEnabledPublishButton();
-				await setServerReviewRequirement('project');
-
-				const { findByRole } = openWithRouteAction();
-
-				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
-				expect(useRouter().replace).toHaveBeenCalledWith({ query: { keep: '1' } });
-			});
-
-			it('ignores the action when the workflow needs no review', async () => {
-				setWorkflowReviewGates();
-				setupEnabledPublishButton();
-				vi.useFakeTimers({ toFake: ['setTimeout'] });
-				onTestFinished(() => {
-					vi.useRealTimers();
-				});
-
-				const { queryByRole } = openWithRouteAction();
-				await vi.advanceTimersByTimeAsync(10 * TIME.SECOND);
-
-				expect(useRouter().replace).toHaveBeenCalledWith({ query: { keep: '1' } });
-				await flushPromises();
-				expect(queryByRole('dialog', { name: 'Submit for review' })).not.toBeInTheDocument();
-			});
-
-			it('opens submit for review once the header allows it after the status fetch', async () => {
-				setWorkflowReviewGates();
-				setupEnabledPublishButton();
-				await setServerReviewRequirement('project');
-				collaborationStore.shouldBeReadOnly = true;
-
-				const { findByRole } = openWithRouteAction();
-				await flushPromises();
-				collaborationStore.shouldBeReadOnly = false;
-
-				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
-			});
-
-			it('waits for a pending publication before it opens submit for review', async () => {
-				setWorkflowReviewGates();
-				setupEnabledPublishButton();
-				await setServerReviewRequirement('project');
-				settingsStore.$patch((state) => {
-					state.settings = { ...state.settings, useWorkflowPublicationService: true };
-				});
-				workflowDocumentStore.setPublicationStatus({ status: 'publishing' });
-				vi.useFakeTimers({ toFake: ['setTimeout'] });
-				onTestFinished(() => {
-					vi.useRealTimers();
-				});
-
-				const { findByRole, queryByRole } = openWithRouteAction();
-				await vi.advanceTimersByTimeAsync(20 * TIME.SECOND);
-				expect(queryByRole('dialog', { name: 'Submit for review' })).not.toBeInTheDocument();
-
-				vi.useRealTimers();
-				workflowDocumentStore.setPublicationStatus({ status: 'idle' });
-
-				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
-			});
 		});
 
 		const seedOpenReview = (overrides: Partial<WorkflowReviewRequestForWorkflow> = {}) => {

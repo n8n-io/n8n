@@ -2,21 +2,13 @@ import { defineComponent, isVNode, type VNode } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import type { FolderTransferResult, PolicyViolation } from '@n8n/api-types';
-import userEvent from '@testing-library/user-event';
-import { VIEWS } from '@n8n/frontend-constants/views';
 import { createComponentRenderer } from '@/__tests__/render';
-import { SUBMIT_FOR_REVIEW_ROUTE_ACTION } from '@/features/workflow-reviews/constants';
 import { useUnpublishedByMoveToast } from './useUnpublishedByMoveToast';
 
 const showMessageSpy = vi.hoisted(() => vi.fn());
-const routerPushSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showMessage: showMessageSpy }),
-}));
-
-vi.mock('vue-router', () => ({
-	useRouter: () => ({ push: routerPushSpy, resolve: () => ({ href: '/workflow/w1' }) }),
 }));
 
 const slackViolation: PolicyViolation = {
@@ -28,7 +20,7 @@ const slackViolation: PolicyViolation = {
 	scope: 'instance',
 };
 
-const myWorkflow = { id: 'w1', name: 'My workflow' };
+const myWorkflow = 'My workflow';
 
 const renderComponent = createComponentRenderer(
 	defineComponent<{ vnode: VNode }>({
@@ -92,40 +84,26 @@ describe('useUnpublishedByMoveToast', () => {
 			expect(container).toHaveTextContent('n8n-nodes-base.slack');
 		});
 
-		it('should replace the warning with one success toast that links to a review request', async () => {
+		it('should replace the warning with one success toast that asks for a review', () => {
 			const replacesMoveToast = useUnpublishedByMoveToast().showForWorkflow(
 				{ reviewRequired: true },
-				{ id: 'w1', name: '<b>{link}</b>' },
+				'<b>x</b>',
 				'Team A',
 			);
 
 			expect(replacesMoveToast).toBe(true);
 			expect(showMessageSpy).toHaveBeenCalledTimes(1);
-			const [{ type, title, onClick }] = showMessageSpy.mock.lastCall as [
-				{ type: string; title: string; onClick: (event: MouseEvent) => void },
-			];
+			const [{ type, title }] = showMessageSpy.mock.lastCall as [{ type: string; title: string }];
 			expect({ type, title }).toEqual({ type: 'success', title: 'Workflow moved to Team A' });
-			const { container, getByRole, getByText } = renderComponent({
-				props: { vnode: shownMessage() },
-			});
-			expect(container).toHaveTextContent(
-				'<b>{link}</b> is unpublished until you request a review',
-			);
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+			expect(container).toHaveTextContent('<b>x</b> is unpublished until you request a review');
 			expect(container.querySelector('b')).toBeNull();
-
-			getByRole('link', { name: 'request a review' }).addEventListener('click', onClick);
-			await userEvent.click(getByText('request a review'));
-			expect(routerPushSpy).toHaveBeenCalledWith({
-				name: VIEWS.WORKFLOW,
-				params: { workflowId: 'w1' },
-				query: { action: SUBMIT_FOR_REVIEW_ROUTE_ACTION },
-			});
 		});
 
 		it('should render the workflow name as text, not markup', () => {
 			useUnpublishedByMoveToast().showForWorkflow(
 				{ unpublishReasons: [slackViolation] },
-				{ id: 'w1', name: '<b>x</b>' },
+				'<b>x</b>',
 				'Team A',
 			);
 
