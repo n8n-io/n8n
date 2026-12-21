@@ -259,6 +259,18 @@ describe('createSimRequestGuard', () => {
 		expect(await send({ raw })).toBe(200);
 	});
 
+	it('fails only the request to the given path, when a lookup holds the same text', async () => {
+		const { guard } = newGuard([
+			{ hosts: ['slack.com'], status: 503, count: 1, contains: 'T-22', path: '/api/pages' },
+		]);
+		const post = async (path: string) =>
+			(await guard({ method: 'POST', url: `https://slack.com${path}`, body: { title: 'T-22' } }))
+				?.statusCode;
+
+		expect(await post('/api/pages/query')).toBe(200);
+		expect(await post('/api/pages')).toBe(503);
+	});
+
 	it('refuses loopback too: the LLM mock answers a request before it reaches the guard', async () => {
 		const { guard } = newGuard();
 
