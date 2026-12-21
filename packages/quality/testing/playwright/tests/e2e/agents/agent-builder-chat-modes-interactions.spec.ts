@@ -303,8 +303,20 @@ test.describe(
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
+<<<<<<< HEAD
 			await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
 			await expect(builder.getCloseChatButton('build')).toBeHidden();
+=======
+			await expect
+				.poll(async () => await builder.getBuildDraft())
+				.toBe('Add a project knowledge tool');
+			await expect(builder.getCloseChatButton('build')).toBeVisible();
+			await builder.getCloseChatButton('build').click();
+			await expect(builder.getComposer('build')).toBeHidden();
+			await builder.openAssistantIfClosed();
+			await expect(builder.getComposer('build')).toBeVisible();
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('');
+>>>>>>> 7539967f8 (test(editor): Update Agent Builder desktop chat close assertion (#48070))
 		});
 	},
 );
