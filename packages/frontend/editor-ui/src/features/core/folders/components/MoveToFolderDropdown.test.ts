@@ -155,6 +155,26 @@ describe('MoveToFolderDropdown', () => {
 		}
 	});
 
+	it('shows no folder choices when the search matches nothing', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const selected = folder('archive', 'Archive');
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: selected },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox' });
+
+			await select.vm.$emit('update:searchTerm', 'missing');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			expect(select.props('items')).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('keeps the selected folder when the search does not return it', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
