@@ -41,6 +41,46 @@ const countToday = async (startedCount: number, blockedCount = 0) => {
 	});
 };
 
+const dataSource = () => Container.get(DataSource);
+
+/** Inserts a policy, assigns it to the project, and returns the policy ID. */
+const givePolicy = async (
+	projectId: string,
+	policy: {
+		name: string | null;
+		periodUnit: 'day' | 'week' | 'month';
+		maxExecutions: number | null;
+	},
+) => {
+	const id = randomUUID();
+	await dataSource()
+		.getRepository('ExecutionLimitPolicy')
+		.insert({ id, ...policy });
+	await dataSource()
+		.getRepository('ExecutionLimitPolicyAssignment')
+		.insert({ policyId: id, projectId });
+	return id;
+};
+
+/** Inserts a named policy, assigns it to the personalProjects scope, and returns the policy ID. */
+const givePersonalScopePolicy = async (policy: {
+	name: string;
+	periodUnit: 'day' | 'week' | 'month';
+	maxExecutions: number | null;
+}) => {
+	const id = randomUUID();
+	await dataSource()
+		.getRepository('ExecutionLimitPolicy')
+		.insert({ id, ...policy });
+	await dataSource()
+		.getRepository('ExecutionLimitPolicyScopeAssignment')
+		.insert({ policyId: id, scope: 'personalProjects' });
+	return id;
+};
+
+const projectIdsOf = (items: Array<{ projectId: string }>) =>
+	items.map(({ projectId }) => projectId);
+
 let owner: User;
 let admin: User;
 let member: User;
@@ -305,46 +345,6 @@ describe('Public API /api/v1/execution-limits/instance/usage', () => {
 describe('Public API /api/v1/execution-limits/projects/.../usage', () => {
 	const PROJECT_LIST_PATH = '/execution-limits/projects/usage';
 	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
-
-	const dataSource = () => Container.get(DataSource);
-
-	/** Inserts a policy, assigns it to the project, and returns the policy ID. */
-	const givePolicy = async (
-		projectId: string,
-		policy: {
-			name: string | null;
-			periodUnit: 'day' | 'week' | 'month';
-			maxExecutions: number | null;
-		},
-	) => {
-		const id = randomUUID();
-		await dataSource()
-			.getRepository('ExecutionLimitPolicy')
-			.insert({ id, ...policy });
-		await dataSource()
-			.getRepository('ExecutionLimitPolicyAssignment')
-			.insert({ policyId: id, projectId });
-		return id;
-	};
-
-	/** Inserts a named policy, assigns it to the personalProjects scope, and returns the policy ID. */
-	const givePersonalScopePolicy = async (policy: {
-		name: string;
-		periodUnit: 'day' | 'week' | 'month';
-		maxExecutions: number | null;
-	}) => {
-		const id = randomUUID();
-		await dataSource()
-			.getRepository('ExecutionLimitPolicy')
-			.insert({ id, ...policy });
-		await dataSource()
-			.getRepository('ExecutionLimitPolicyScopeAssignment')
-			.insert({ policyId: id, scope: 'personalProjects' });
-		return id;
-	};
-
-	const projectIdsOf = (items: Array<{ projectId: string }>) =>
-		items.map(({ projectId }) => projectId);
 
 	// A frozen clock keeps the inserted day and the queried period in the same period.
 	beforeEach(() => {
