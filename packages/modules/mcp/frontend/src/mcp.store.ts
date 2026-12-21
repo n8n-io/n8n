@@ -40,6 +40,8 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 	const settingsStore = useSettingsStore();
 
 	const currentUserMCPKey = ref<ApiKey | null>(null);
+	// Closing or replacing the setup dialog invalidates pending key requests.
+	let keyRequest = 0;
 	const oauthClients = ref<OAuthClientResponseDto[]>([]);
 	/** The current user's first few connected clients, previewed on the settings overview. */
 	const oauthClientsPreview = ref<OAuthClientResponseDto[]>([]);
@@ -271,18 +273,21 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 	}
 
 	async function getOrCreateApiKey(): Promise<ApiKey> {
+		const request = ++keyRequest;
 		const apiKey = await fetchApiKey(rootStore.restApiContext);
-		currentUserMCPKey.value = apiKey;
+		if (request === keyRequest) currentUserMCPKey.value = apiKey;
 		return apiKey;
 	}
 
 	async function generateNewApiKey(): Promise<ApiKey> {
+		const request = ++keyRequest;
 		const apiKey = await rotateApiKey(rootStore.restApiContext);
-		currentUserMCPKey.value = apiKey;
+		if (request === keyRequest) currentUserMCPKey.value = apiKey;
 		return apiKey;
 	}
 
 	function resetCurrentUserMCPKey(): void {
+		keyRequest++;
 		currentUserMCPKey.value = null;
 	}
 

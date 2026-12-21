@@ -39,6 +39,9 @@ import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiS
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscoverySettings';
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
 import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
 import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
@@ -291,6 +294,11 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
+	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	capabilityRegistry.provide(capabilities.mcpTrial, {
+		isActive: () => useMcpTrialStore().shouldShowEntryPoints,
+	});
 	// EOF Experiment cleanup
 	capabilityRegistry.provide(capabilities.mcpPreferencesEntryPoints, mcpPreferencesEntryPoints);
 };

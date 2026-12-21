@@ -44,7 +44,7 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 			tool_count: z.number().int().nonnegative().describe('Number of tools in this response'),
 		}),
 	},
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2) — keep until both retire
 	DISCOVERY_EXPOSED: {
 		name: 'User entered MCP discovery experiment',
 		description:
@@ -55,7 +55,7 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.optional()
 				.describe(
-					'The user first login plus the configured delay. Eligibility can be saved later.',
+					'Eligibility time in milliseconds. V1 uses the first login plus a delay. V2 records the first confirmed trial visit.',
 				),
 			concurrent_experiments: z.record(z.string(), z.string()),
 		}),
@@ -73,11 +73,31 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 	DISCOVERY_ENTRY_CLICKED: {
 		name: 'User clicked MCP discovery entry point',
 		description:
-			'A user clicked an experiment entry point to open MCP settings or a new Claude browser tab.',
+			'A user opened MCP settings, the first prompt, or a Claude browser tab from an experiment entry point.',
 		properties: z.looseObject({
 			variant: z.enum(['control', 'variant']),
 			surface: z.enum(['canvas', 'sidebar', 'footer', 'create_menu']),
 			cta_stage: z.enum(['build', 'connect', 'prompt', 'build_in_claude']),
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	FIRST_PROMPT_VIEWED: {
+		name: 'User viewed MCP first prompt',
+		description:
+			'A trial owner saw the starter prompt during consent, after connecting or by reopening it.',
+		properties: z.looseObject({
+			variant: z.literal('variant'),
+			source: z.enum(['consent', 'connected', 'reopen']),
+		}),
+	},
+	FIRST_PROMPT_COPIED: {
+		name: 'User copied MCP first prompt',
+		description:
+			'The browser confirmed copying the starter prompt. Does not imply a grant or submission.',
+		properties: z.looseObject({
+			variant: z.literal('variant'),
+			source: z.enum(['consent', 'connected', 'reopen']),
 		}),
 	},
 	// EOF Experiment cleanup

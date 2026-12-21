@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 
+import { mock } from 'vitest-mock-extended';
+import type { ApiKey } from '@n8n/api-types';
 import * as mcpApi from './mcp.api';
 import { useMCPStore } from './mcp.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -26,6 +28,18 @@ describe('mcp.store', () => {
 
 	afterEach(() => {
 		capabilityRegistry.clear();
+	});
+
+	it.each([
+		['fetchApiKey', 'getOrCreateApiKey'],
+		['rotateApiKey', 'generateNewApiKey'],
+	] as const)('discards a late %s result after the setup dialog closes', async (api, action) => {
+		const key = mock<ApiKey>({ id: 'local' });
+		vi.spyOn(mcpApi, api).mockResolvedValueOnce(key);
+		const request = store[action]();
+		store.resetCurrentUserMCPKey();
+		await request;
+		expect(store.currentUserMCPKey).toBeNull();
 	});
 
 	describe('fetchWorkflowsAvailableForMCP', () => {

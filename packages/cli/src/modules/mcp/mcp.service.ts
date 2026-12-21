@@ -319,13 +319,23 @@ export class McpService {
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
 	) {}
 
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 	recordDiscoveryConnection(
 		userId: string,
 		clientName?: string,
 		caller?: McpAuthContext['caller'],
+		// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+		canUsePrompt?: boolean,
+		// EOF Experiment cleanup
 	) {
-		this.eventService.emit('experiment-mcp-client-connected', { userId, clientName, caller });
+		this.eventService.emit('experiment-mcp-client-connected', {
+			userId,
+			clientName,
+			caller,
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+			canUsePrompt,
+			// EOF Experiment cleanup
+		});
 	}
 	// EOF Experiment cleanup
 
@@ -405,7 +415,7 @@ export class McpService {
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
 	) {
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
@@ -435,7 +445,7 @@ export class McpService {
 							}
 						: await invoke(...handlerArgs);
 					const { status, errorMessage } = getToolCallOutcome(result);
-					// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+					// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 					if (
 						(tool.name === 'create_workflow_from_code' || tool.name === 'update_workflow') &&
 						result &&
@@ -458,7 +468,8 @@ export class McpService {
 							(isInputRequired(result) ? undefined : getWorkflowId(result?.structuredContent)),
 						status,
 						errorMessage,
-						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
+						// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+						// Restore ...auth?.caller after both retire and apiKeyId is removed from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
 						...loginOf(ctx),
@@ -471,7 +482,8 @@ export class McpService {
 						workflowId,
 						status: 'error',
 						errorMessage: error instanceof Error ? error.message : String(error),
-						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
+						// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+						// Restore ...auth?.caller after both retire and apiKeyId is removed from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
 						...loginOf(ctx),

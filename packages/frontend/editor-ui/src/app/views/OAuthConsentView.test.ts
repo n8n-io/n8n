@@ -8,8 +8,18 @@ import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { within } from '@testing-library/vue';
 import { nextTick } from 'vue';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import type { ConsentDetailsPicker } from '@n8n/rest-api-client/api/consent';
+// EOF Experiment cleanup
 
 vi.mock('@n8n/rest-api-client/api/consent');
+
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const trial = vi.hoisted(() => ({ shouldShowConsentPrompt: false, trackPrompt: vi.fn() }));
+vi.mock('@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store', () => ({
+	useMcpTrialStore: () => trial,
+}));
+// EOF Experiment cleanup
 
 const mockShowError = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({
@@ -554,6 +564,102 @@ describe('OAuthConsentView', () => {
 			expect(queryByTestId('consent-connector-spinner')).toBeNull();
 		});
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	describe('first prompt', () => {
+		const details = {
+			clientName: 'Example AI',
+			clientId: 'external-client',
+			redirectUri: 'https://example.com/callback',
+			uiHints: { consentType: 'instance-mcp' },
+			scopes: ['workflow:read', 'workflow:write', 'workflow:execute'],
+			scopeTools: {
+				'workflow:read': ['search_workflows'],
+				'workflow:write': ['create_workflow_from_code', 'publish_workflow'],
+				'workflow:execute': ['test_workflow'],
+			},
+		};
+
+		beforeEach(() => {
+			trial.shouldShowConsentPrompt = true;
+			consentStore.consentDetails = details;
+			consentStore.fetchConsentDetails.mockResolvedValue(details);
+		});
+
+		afterEach(() => {
+			trial.shouldShowConsentPrompt = false;
+		});
+
+		it('offers a first prompt only for a selection that can build, test, and publish', async () => {
+			const { getByTestId, getByRole, queryByRole } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByRole('button', { name: 'Copy prompt' })).toBeVisible();
+			await userEvent.click(getByTestId('scopes-mode-read-only'));
+			expect(queryByRole('button', { name: 'Copy prompt' })).toBeNull();
+			await userEvent.click(getByTestId('scopes-mode-all'));
+			expect(getByRole('button', { name: 'Copy prompt' })).toBeVisible();
+			expect(getByTestId('consent-allow-button')).toHaveAttribute('aria-disabled', 'true');
+		});
+
+		it('keeps copying separate from acknowledging the redirect and granting access', async () => {
+			const user = userEvent.setup();
+			const { getByRole, getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			await user.click(getByRole('button', { name: 'Copy prompt' }));
+
+			expect(getByRole('button', { name: 'Copied' })).toBeVisible();
+			expect(getByTestId('consent-allow-button')).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('scopes-count')).toHaveTextContent('3 of 3 scopes selected');
+			expect(consentStore.approveConsent).not.toHaveBeenCalled();
+		});
+
+		it('keeps the regular consent screen outside the treatment', async () => {
+			trial.shouldShowConsentPrompt = false;
+			const { queryByRole, getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-scopes')).toBeVisible();
+			expect(queryByRole('button', { name: 'Copy prompt' })).toBeNull();
+		});
+
+		it.each<[string, Partial<ConsentDetailsPicker>]>([
+			['a custom MCP server', { uiHints: { consentType: 'mcp-server' } }],
+			['an app', { uiHints: { consentType: 'app' }, isFirstParty: true }],
+			['an unidentified resource', { uiHints: undefined }],
+			['a first-party client', { isFirstParty: true }],
+			['a previous grant without test access', { previousScopes: ['workflow:write'] }],
+			[
+				'a grant without the builder',
+				{
+					scopeTools: {
+						...details.scopeTools,
+						'workflow:write': ['publish_workflow'],
+					},
+				},
+			],
+			[
+				'a grant without publishing',
+				{
+					scopeTools: {
+						...details.scopeTools,
+						'workflow:write': ['create_workflow_from_code'],
+					},
+				},
+			],
+		])('omits the first prompt for %s', async (_, overrides) => {
+			const request = { ...details, ...overrides };
+			consentStore.consentDetails = request;
+			consentStore.fetchConsentDetails.mockResolvedValue(request);
+			const { queryByRole, getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('consent-content')).toBeVisible();
+			expect(queryByRole('button', { name: 'Copy prompt' })).toBeNull();
+		});
+	});
+	// EOF Experiment cleanup
 
 	describe('scope selection', () => {
 		const scopedDetails = {

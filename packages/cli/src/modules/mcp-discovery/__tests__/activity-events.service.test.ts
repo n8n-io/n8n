@@ -1,4 +1,4 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import { EventService } from '@n8n/backend-services';
 import type { Logger } from '@n8n/backend-common';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 import {
@@ -52,11 +52,32 @@ const methodTabs = computed<Array<TabOptions<ConnectMethod>>>(() => [
 	{ label: i18n.baseText('settings.mcp.connectDialog.method.apiKey'), value: 'apiKey' },
 ]);
 
-const activeClientId = ref('claude-ai');
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore activeClientId = ref('claude-ai').
+const trial = capabilityRegistry.tryUse(capabilities.mcpTrial);
+const isTrial = computed(() => trial?.isActive() ?? false);
+const selectedClientId = ref('');
+const activeClientId = computed(() => {
+	if (isTrial.value) return selectedClientId.value;
+	return clientsById.value.has(selectedClientId.value) ? selectedClientId.value : 'claude-ai';
+});
+const isOtherClient = computed(() => activeClientId.value === 'other');
+watch(
+	() => mcpStore.connectPopoverOpen,
+	(open) => {
+		if (open && isTrial.value) {
+			selectedClientId.value = '';
+			activeMethod.value = 'oauth';
+		}
+	},
+);
+// EOF Experiment cleanup
 
 const activeClient = computed(() => clientsById.value.get(activeClientId.value));
 
-type MenuItemData = { kind: 'header' } | { kind: 'client'; client: McpClientSetup };
+type MenuItemData =
+	| { kind: 'header' }
+	| { kind: 'client'; client: McpClientSetup }
+	| { kind: 'other' };
 
 // Grouped picker items: each category is a disabled, divided header item
 // (non-selectable) followed by its clients; the active client carries `checked`.
@@ -79,13 +100,25 @@ const clientMenuItems = computed<Array<DropdownMenuItemProps<string, MenuItemDat
 			});
 		}
 	}
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	if (isTrial.value) {
+		items.push({
+			id: 'other',
+			label: i18n.baseText('experiments.mcpTrial.picker.other'),
+			checked: isOtherClient.value,
+			divided: true,
+			data: { kind: 'other' },
+		});
+	}
+	// EOF Experiment cleanup
 	return items;
 });
 
 const onSelectClient = (id: string) => {
 	const item = clientMenuItems.value.find((menuItem) => menuItem.id === id);
-	if (item?.data?.kind !== 'client') return;
-	activeClientId.value = id;
+	if (!item?.data || item.data.kind === 'header') return;
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2): set activeClientId instead.
+	selectedClientId.value = id;
 	telemetry.track('User selected MCP client in connect dialog', { client: id });
 };
 
@@ -98,6 +131,12 @@ const onOpenChange = (open: boolean) => {
 		activeMethod.value = 'oauth';
 	}
 };
+
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+onBeforeUnmount(() => {
+	if (isTrial.value && mcpStore.connectPopoverOpen) onOpenChange(false);
+});
+// EOF Experiment cleanup
 
 const trackCopy = (parameter: string) => {
 	telemetry.track('User copied MCP connection parameter', {
@@ -152,15 +191,26 @@ const configureDescription = computed(() =>
 			'settings.mcp.connectDialog.configure.description',
 	),
 );
-const serverUrlDescription = computed(() =>
-	i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
+const serverUrlDescription = computed(() => {
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	if (isOtherClient.value) return i18n.baseText('experiments.mcpTrial.picker.otherDescription');
+	// EOF Experiment cleanup
+	return i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
 		interpolate: { client: activeClient.value?.name ?? '' },
-	}),
-);
+	});
+});
 
 const preferencesEntryPoints = capabilityRegistry.tryUse(capabilities.mcpPreferencesEntryPoints);
-const showPreferencesPrompt = computed(() => !!preferencesEntryPoints?.entryPoint());
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore the preferences prompt.
+const showPreferencesPrompt = computed(
+	() => !isTrial.value && !!preferencesEntryPoints?.entryPoint(),
+);
 const activeClientName = computed(() => activeClient.value?.name ?? '');
+const pickerLabel = computed(() => {
+	if (isOtherClient.value) return i18n.baseText('experiments.mcpTrial.picker.other');
+	return activeClientName.value || i18n.baseText('experiments.mcpTrial.picker.placeholder');
+});
+// EOF Experiment cleanup
 const preferencesPromptTitle = computed(() =>
 	i18n.baseText('settings.mcp.connectDialog.preferences.title', {
 		interpolate: { client: activeClientName.value },
@@ -222,11 +272,17 @@ const onPreferencesLinkClick = () => {
 							@select="onSelectClient"
 						>
 							<template #trigger>
+								<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore the default label. -->
 								<N8nButton
 									variant="outline"
 									size="medium"
-									:aria-label="i18n.baseText('settings.mcp.connectDialog.yourClient.title')"
+									:aria-label="
+										isTrial
+											? pickerLabel
+											: i18n.baseText('settings.mcp.connectDialog.yourClient.title')
+									"
 									data-test-id="mcp-connect-client-picker-trigger"
+									data-attr="mcp-connect-client-picker-trigger"
 								>
 									<span :class="$style['picker-trigger']">
 										<component
@@ -235,7 +291,7 @@ const onPreferencesLinkClick = () => {
 											:class="$style['brand-icon']"
 										/>
 										<N8nIcon v-else icon="mcp" size="small" color="text-light" />
-										{{ activeClient?.name }}
+										{{ pickerLabel }}
 										<N8nIcon icon="chevron-down" size="small" />
 									</span>
 								</N8nButton>
@@ -249,6 +305,12 @@ const onPreferencesLinkClick = () => {
 									/>
 									<N8nIcon v-else icon="mcp" size="large" color="text-light" />
 								</template>
+								<N8nIcon
+									v-else-if="item.data?.kind === 'other'"
+									icon="mcp"
+									size="large"
+									color="text-light"
+								/>
 							</template>
 							<template #item-label="{ item }">
 								<span v-if="item.data?.kind === 'header'" :class="$style.category">
@@ -322,9 +384,10 @@ const onPreferencesLinkClick = () => {
 				/>
 
 				<!-- Web: one-click connector (when supported) + the mandatory server URL to paste in. -->
-				<template v-else-if="activeClient?.category === 'web'">
+				<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2): remove isOtherClient. -->
+				<template v-else-if="activeClient?.category === 'web' || isOtherClient">
 					<N8nItem
-						v-if="activeClient.addUrl"
+						v-if="activeClient?.addUrl"
 						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.oneClick.title')"
 						:description="oneClickDescription"

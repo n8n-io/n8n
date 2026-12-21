@@ -1,4 +1,4 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import type { GlobalConfig } from '@n8n/config';
 import type { SettingsRepository, Settings } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -136,5 +136,43 @@ describe('MCP discovery activity', () => {
 		await service.recordMcpToolResult('member', 'update_workflow', 'success', 'workflow');
 		expect(rows.size).toBe(0);
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it('records a non-Claude handshake only while the owner participates in V2', async () => {
+		const events = new EventService();
+		const listener = new McpDiscoveryActivityEvents(events, service, mock());
+		listener.init();
+		settings.upsertByKey.mockImplementation(async (key, value) => {
+			rows.set(key, value);
+		});
+		settings.findByKeys.mockImplementation(async (keys) =>
+			keys
+				.filter((key) => rows.has(key))
+				.map((key) => mock<Settings>({ key, value: rows.get(key) })),
+		);
+		const connect = async () => {
+			events.emit('experiment-mcp-client-connected', {
+				userId: 'owner',
+				caller: { authType: 'oauth', clientId: 'cursor' },
+				canUsePrompt: false,
+			});
+			await listener.flush('owner');
+		};
+		await connect();
+		expect(rows.size).toBe(0);
+		rows.set(discoveryUserKey('owner', 'v2.eligibleAt'), '9000');
+		await connect();
+		expect(rows.get(discoveryUserKey('owner', 'v2.oauth.cursor'))).toEqual(
+			'{"connectedAt":10000,"canUsePrompt":false}',
+		);
+		expect(rows.size).toBe(2);
+		await service.recordMcpToolResult('owner', 'create_workflow_from_code', 'success', 'workflow');
+		vi.setSystemTime(20_000);
+		await connect();
+		expect(rows.get(discoveryUserKey('owner', 'v2.oauth.cursor'))).toEqual(
+			'{"connectedAt":10000,"canUsePrompt":false}',
+		);
+	});
+	// EOF Experiment cleanup
 });
 // EOF Experiment cleanup

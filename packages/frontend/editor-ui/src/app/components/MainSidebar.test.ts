@@ -14,6 +14,9 @@ import { useVersionsStore } from '@n8n/stores/versions.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { usePersonalizedTemplatesV2Store } from '@/experiments/templateRecoV2/stores/templateRecoV2.store';
 import { usePersonalizedTemplatesV3Store } from '@/experiments/personalizedTemplatesV3/stores/personalizedTemplatesV3.store';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 
 const routerPushMock = vi.hoisted(() => vi.fn());
 const canUserAccessRouteByNameMock = vi.hoisted(() => vi.fn((_name: string) => true));
@@ -86,6 +89,49 @@ describe('MainSidebar', () => {
 	it('renders the sidebar without error', () => {
 		expect(() => renderComponent()).not.toThrow();
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	describe('MCP trial', () => {
+		let trial: MockedStore<typeof useMcpTrialStore>;
+		beforeEach(() => {
+			trial = mockedStore(useMcpTrialStore);
+			trial.shouldShowSidebar = true;
+		});
+
+		it('dismisses the card without opening the connection flow', async () => {
+			trial.dismissSidebar.mockImplementationOnce(() => {
+				trial.shouldShowSidebar = false;
+			});
+			const { getByRole, queryByText } = renderComponent();
+			await userEvent.click(getByRole('button', { name: 'Dismiss sidebar card' }));
+			expect(queryByText('Connect your AI')).not.toBeInTheDocument();
+			expect(trial.openEntry).not.toHaveBeenCalled();
+		});
+
+		it('replaces the connection card with a prompt action after the client connects', async () => {
+			const { getByRole, findByRole, queryByText } = renderComponent();
+			const connect = getByRole('button', { name: 'Connect' });
+			expect(connect).toHaveAccessibleDescription(
+				'Let ChatGPT or Claude build and run workflows in your n8n.',
+			);
+			await userEvent.click(connect);
+			expect(trial.openEntry).toHaveBeenCalledWith('sidebar');
+
+			trial.hasConnectedClient = true;
+			const prompt = await findByRole('button', { name: 'View prompt' });
+			expect(prompt).toHaveAccessibleDescription(
+				'Ask your AI for three workflow ideas based on your work.',
+			);
+			expect(queryByText('Connect your AI')).not.toBeInTheDocument();
+
+			uiStore.sidebarMenuCollapsed = true;
+			await userEvent.click(await findByRole('button', { name: 'Your first prompt' }));
+			expect(trial.openEntry).toHaveBeenCalledTimes(2);
+			expect(trial.openEntry).toHaveBeenLastCalledWith('sidebar');
+			expect(queryByText('View prompt')).not.toBeInTheDocument();
+		});
+	});
+	// EOF Experiment cleanup
 
 	describe('bottom block', () => {
 		it('stacks the settings row above the account row', () => {

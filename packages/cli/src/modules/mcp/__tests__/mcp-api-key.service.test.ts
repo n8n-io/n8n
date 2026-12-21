@@ -12,16 +12,17 @@ const makeUser = (id: string): User => ({ ...mock<User>(), id }) as unknown as U
 describe('McpServerApiKeyService', () => {
 	let authStrategyRegistry: Mocked<AuthStrategyRegistry>;
 	let service: McpServerApiKeyService;
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 	let apiKeys: Mocked<ApiKeyRepository>;
 	// EOF Experiment cleanup
 
 	beforeEach(() => {
 		authStrategyRegistry = mock<AuthStrategyRegistry>();
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		apiKeys = mock<ApiKeyRepository>();
 		// EOF Experiment cleanup
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users): replace apiKeys with mock<ApiKeyRepository>(); keep the service.
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+		// Replace apiKeys with mock<ApiKeyRepository>() when both retire.
 		service = new McpServerApiKeyService(apiKeys, mock<JwtService>(), authStrategyRegistry);
 	});
 
@@ -74,7 +75,7 @@ describe('McpServerApiKeyService', () => {
 			expect(result?.caller).toEqual({ authType: 'api_key' });
 		});
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		it('passes only the verified stored key ID for connection tracking', async () => {
 			const subject = makeUser('subject-1');
 			authStrategyRegistry.buildContextFromToken.mockResolvedValue({

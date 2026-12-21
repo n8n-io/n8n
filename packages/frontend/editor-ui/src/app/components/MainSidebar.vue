@@ -2,6 +2,10 @@
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import McpTrialEntry from '@/experiments/surfaceMcpToTrialUsers/components/McpTrialEntry.vue';
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 
 import { computed, onBeforeUnmount, onMounted, ref, nextTick, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
@@ -38,6 +42,9 @@ const settingsStore = useSettingsStore();
 const templatesStore = useTemplatesStore();
 const uiStore = useUIStore();
 const resourceCenterStore = useResourceCenterStore();
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = useMcpTrialStore();
+// EOF Experiment cleanup
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
@@ -265,8 +272,11 @@ useKeybindings({
 				/>
 			</N8nScrollArea>
 		</div>
+		<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2): remove v-else from the Claude entry. -->
+		<McpTrialEntry v-if="mcpTrial.shouldShowSidebar" surface="sidebar" :collapsed="isCollapsed" />
+		<!-- EOF Experiment cleanup -->
 		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
-		<ClaudeEntryPoint placement="sidebar" :collapsed="isCollapsed" />
+		<ClaudeEntryPoint v-else placement="sidebar" :collapsed="isCollapsed" />
 		<!-- EOF Experiment cleanup -->
 		<BottomMenu :items="visibleMenuItems" :is-collapsed="isCollapsed" @select="handleSelect" />
 		<MainSidebarSourceControl :is-collapsed="isCollapsed" />

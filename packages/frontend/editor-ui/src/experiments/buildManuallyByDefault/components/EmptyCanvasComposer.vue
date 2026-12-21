@@ -6,6 +6,9 @@ import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
 import { useRouter } from 'vue-router';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 
 import {
 	ensurePersonalProjectId,
@@ -34,6 +37,9 @@ const router = useRouter();
 const toast = useToast();
 const store = useBuildManuallyByDefaultStore();
 const mcpStore = useMCPStore();
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = useMcpTrialStore();
+// EOF Experiment cleanup
 const { startThread } = useInstanceAiHandoff();
 
 const claudeIcon = getClientBrand('Claude').icon;
@@ -304,8 +310,9 @@ async function onConnectOptionClick(client: EmptyCanvasConnectOption) {
 						@send="onSubmit"
 					/>
 				</form>
+				<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore v-if="store.showConnectRow". -->
 				<div
-					v-if="store.showConnectRow"
+					v-if="store.showConnectRow && !mcpTrial.shouldShowEntryPoints"
 					:class="[$style.connectRow, { [$style.connectRowHidden]: isConnectRowHidden }]"
 					:inert="isConnectRowHidden || undefined"
 					data-test-id="empty-canvas-composer-connect-row"

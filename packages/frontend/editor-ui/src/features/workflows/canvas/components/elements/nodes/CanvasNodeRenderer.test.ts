@@ -8,6 +8,11 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { CanvasNodeRenderType } from '../../../canvas.types';
 
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { mockedStore } from '@/__tests__/utils';
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
+
 vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/features/workflows/canvas/canvas.utils')>();
 	return {
@@ -24,6 +29,28 @@ beforeEach(() => {
 });
 
 describe('CanvasNodeRenderer', () => {
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it.each([false, true])(
+		'only adds the MCP trial tile to AddNodes when visible (%s)',
+		(visible) => {
+			mockedStore(useMcpTrialStore).shouldShowEntryPoints = visible;
+			const { queryByRole, queryByTestId } = renderComponent({
+				global: {
+					provide: {
+						...createCanvasProvide(),
+						...createCanvasNodeProvide({
+							data: { render: { type: CanvasNodeRenderType.AddNodes, options: {} } },
+						}),
+					},
+				},
+			});
+
+			expect(Boolean(queryByRole('button', { name: 'Connect your AI' }))).toBe(visible);
+			expect(Boolean(queryByTestId('canvas-plus-button'))).toBe(!visible);
+		},
+	);
+	// EOF Experiment cleanup
+
 	it('should render default node correctly', async () => {
 		const { getByTestId } = renderComponent({
 			global: {

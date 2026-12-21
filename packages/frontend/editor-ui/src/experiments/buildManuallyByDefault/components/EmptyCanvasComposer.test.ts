@@ -33,6 +33,13 @@ vi.mock('../stores/buildManuallyByDefault.store', () => ({
 	useBuildManuallyByDefaultStore: () => store,
 }));
 
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = reactive({ shouldShowEntryPoints: false });
+vi.mock('@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store', () => ({
+	useMcpTrialStore: () => mcpTrial,
+}));
+// EOF Experiment cleanup
+
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiHandoff', () => ({
 	ensurePersonalProjectId: mocks.ensurePersonalProjectId,
 	useInstanceAiHandoff: () => ({ startThread: mocks.startThread }),
@@ -70,6 +77,9 @@ const render = createComponentRenderer(EmptyCanvasComposer);
 describe('EmptyCanvasComposer', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+		mcpTrial.shouldShowEntryPoints = false;
+		// EOF Experiment cleanup
 		store.showConnectRow = true;
 		mcpStore.mcpAccessEnabled = true;
 		mocks.ensurePersonalProjectId.mockResolvedValue('project-1');
@@ -174,6 +184,20 @@ describe('EmptyCanvasComposer', () => {
 
 		expect(queryByTestId('empty-canvas-composer-connect-row')).not.toBeInTheDocument();
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it('keeps the Assistant input but hides the duplicate connect row only while the MCP tile is visible', async () => {
+		mcpTrial.shouldShowEntryPoints = true;
+		const { getByRole, queryByRole, findByRole } = render({ props: { isCanvasEmpty: true } });
+
+		expect(getByRole('textbox')).toBeEnabled();
+		expect(queryByRole('button', { name: 'Claude' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Other assistants' })).not.toBeInTheDocument();
+
+		mcpTrial.shouldShowEntryPoints = false;
+		expect(await findByRole('button', { name: 'Claude' })).toBeInTheDocument();
+	});
+	// EOF Experiment cleanup
 
 	it('opens the connect dialog on the MCP settings page for Claude', async () => {
 		const { getByTestId } = render({ props: { isCanvasEmpty: true } });

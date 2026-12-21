@@ -2,6 +2,10 @@ import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useStorage } from '@n8n/composables/useStorage';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { MCP_TRIAL_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { useIntervalFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
@@ -50,6 +54,13 @@ export function useMcpDiscoveryEnrollment() {
 	const settings = useSettingsStore();
 	const discovery = useMcpDiscoveryStore();
 	const ui = useUIStore();
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	const posthog = usePostHog();
+	const inV2 = computed(() => {
+		const arm = posthog.getVariant(MCP_TRIAL_EXPERIMENT.name);
+		return arm === MCP_TRIAL_EXPERIMENT.control || arm === MCP_TRIAL_EXPERIMENT.variant;
+	});
+	// EOF Experiment cleanup
 	const sidebarExpanded = useStorage('N8N_MCP_DISCOVERY_SIDEBAR_EXPANDED');
 	let enrollmentGeneration = 0;
 	const unknownChecks = ref(0);
@@ -96,7 +107,9 @@ export function useMcpDiscoveryEnrollment() {
 			() => users.currentUser?.id,
 			() => settings.isCloudDeployment,
 			() => users.isInstanceOwner,
-			() => cloudPlan.hasCloudPlan,
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore cloudPlan.hasCloudPlan
+			() => cloudPlan.hasCloudPlan && !inV2.value,
+			// EOF Experiment cleanup
 		] as const,
 		([userId, isCloud, isOwner, cloudReady]) => {
 			pause();

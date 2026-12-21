@@ -8,6 +8,9 @@ import type { ITelemetryTrackProperties } from 'n8n-workflow';
 
 import { OPEN_WORKFLOW_IN_ASSISTANT_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
@@ -78,7 +81,9 @@ export const useOpenWorkflowInAssistantStore = defineStore(
 			if (metadata?.source !== 'workflow_list_auto') return;
 
 			// Spec 4.4: plain write, no restore logic.
-			uiStore.sidebarMenuCollapsed = true;
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore unconditional collapse.
+			if (!useMcpTrialStore().startExpanded) uiStore.sidebarMenuCollapsed = true;
+			// EOF Experiment cleanup
 
 			if (usersStore.isCalloutDismissed(OPEN_IN_ASSISTANT_CALLOUT_KEY)) return;
 			const context = metadata.sourceContext;

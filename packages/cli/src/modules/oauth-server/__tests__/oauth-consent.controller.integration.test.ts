@@ -85,6 +85,9 @@ describe('GET /rest/consent/details', () => {
 			scopeTools: expect.objectContaining({
 				'workflow:read': expect.arrayContaining(['search_workflows']),
 			}),
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+			uiHints: { consentType: 'instance-mcp' },
+			// EOF Experiment cleanup
 			isFirstParty: false,
 		});
 	});
@@ -522,6 +525,9 @@ describe('Consent Flow - End-to-End', () => {
 			redirectUri: 'https://example.com/callback',
 			codeChallenge: 'e2e-test-challenge-string-that-is-long-enough',
 			state: 'e2e-state',
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+			resource: Container.get(ProtectedResourceRegistry).getDefaultResource()?.getResourceUrl(),
+			// EOF Experiment cleanup
 		};
 
 		const sessionToken = createSessionToken(sessionPayload);
@@ -533,6 +539,9 @@ describe('Consent Flow - End-to-End', () => {
 
 		expect(detailsResponse.statusCode).toBe(200);
 		expect(detailsResponse.body.data.clientName).toBe('End-to-End Test Client');
+		// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+		expect(detailsResponse.body.data.uiHints).toEqual({ consentType: 'instance-mcp' });
+		// EOF Experiment cleanup
 
 		const approvalResponse = await testServer
 			.authAgentFor(owner)

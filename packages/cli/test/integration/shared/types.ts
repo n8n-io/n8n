@@ -79,6 +79,9 @@ type ModuleName =
 	| 'data-table'
 	| 'instance-ai'
 	| 'mcp'
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	| 'mcp-discovery'
+	// EOF Experiment cleanup
 	| 'oauth-jwe'
 	| 'oauth-server'
 	| 'dynamic-credentials'

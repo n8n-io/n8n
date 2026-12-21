@@ -163,6 +163,9 @@ export const MODEL_TRAINING_OPT_OUT_EXPERIMENT = createExperiment('149_model_tra
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 export const MCP_DISCOVERY_EXPERIMENT = createExperiment('123_surface_mcp_to_claude_trial_users');
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+export const MCP_TRIAL_EXPERIMENT = createExperiment('175_surface_mcp_to_trial_users_v2');
+// EOF Experiment cleanup
 export const ENABLE_POSTHOG_AUTOCAPTURE_EXPERIMENT = createExperiment(
 	'139_enable_posthog_autocapture',
 );
@@ -342,6 +345,9 @@ export const EXPERIMENTS_TO_TRACK = [
 	FORCE_FIRST_WORKFLOW_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
+	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	MCP_TRIAL_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name,
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name,

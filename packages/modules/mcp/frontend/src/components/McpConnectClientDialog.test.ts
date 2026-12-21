@@ -101,6 +101,96 @@ describe('McpConnectClientDialog', () => {
 		expect(body().queryByText('Authenticate')).not.toBeInTheDocument();
 	});
 
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	describe('MCP trial', () => {
+		const active = ref(true);
+
+		beforeEach(() => {
+			active.value = true;
+			capabilityRegistry.provide(capabilities.mcpTrial, { isActive: () => active.value });
+		});
+
+		afterEach(() => {
+			capabilityRegistry.clear();
+		});
+
+		it('waits for a choice on each open and keeps the selected client guide', async () => {
+			const preferences = mock<McpPreferencesEntryPoints>();
+			preferences.entryPoint.mockReturnValue('banner');
+			capabilityRegistry.provide(capabilities.mcpPreferencesEntryPoints, preferences);
+			renderComponent({ pinia });
+
+			const picker = await body().findByTestId('mcp-connect-client-picker-trigger');
+			expect(picker).toHaveTextContent('Choose a client');
+			expect(picker).toHaveAccessibleName('Choose a client');
+			expect(body().queryByTestId('mcp-connect-one-click')).not.toBeInTheDocument();
+			expect(body().queryByText('Server URL')).not.toBeInTheDocument();
+
+			await pickClient('Claude.ai');
+			expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
+				'href',
+				'https://claude.ai/directory/connectors/n8n',
+			);
+			expect(body().queryByTestId('mcp-connect-preferences-prompt')).not.toBeInTheDocument();
+			await pickClient('ChatGPT');
+			expect(body().getByTestId('mcp-chatgpt-steps')).toBeInTheDocument();
+
+			mcpStore.connectPopoverOpen = false;
+			await waitFor(() => expect(picker).not.toBeInTheDocument());
+			mcpStore.connectPopoverOpen = true;
+			expect(await body().findByTestId('mcp-connect-client-picker-trigger')).toHaveTextContent(
+				'Choose a client',
+			);
+			expect(body().queryByTestId('mcp-chatgpt-steps')).not.toBeInTheDocument();
+		});
+
+		it('lets the owner connect a client outside the catalog with the instance URL', async () => {
+			renderComponent({ pinia });
+			await pickClient('Other client');
+			expect(body().getByRole('textbox')).toHaveValue('https://acme.app.n8n.cloud/mcp-server/http');
+			expect(body().queryByTestId('mcp-connect-one-click')).not.toBeInTheDocument();
+			expect(body().queryByTestId('mcp-config-snippet')).not.toBeInTheDocument();
+			await userEvent.click(body().getByText('API key'));
+			expect(body().getByTestId('token-tab-stub')).toBeInTheDocument();
+			await userEvent.click(body().getByText('OAuth (recommended)'));
+			active.value = false;
+			await waitFor(() =>
+				expect(body().getByTestId('mcp-connect-client-picker-trigger')).toHaveTextContent(
+					'Claude.ai',
+				),
+			);
+		});
+
+		it('uses a neutral picker when enrollment arrives after the dialog opens', async () => {
+			active.value = false;
+			renderComponent({ pinia });
+			const picker = await body().findByTestId('mcp-connect-client-picker-trigger');
+			expect(picker).toHaveTextContent('Claude.ai');
+
+			active.value = true;
+			await waitFor(() => expect(picker).toHaveTextContent('Choose a client'));
+			expect(body().queryByTestId('mcp-connect-one-click')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			{ treatment: true, open: true, closes: 1 },
+			{ treatment: true, open: false, closes: 0 },
+			{ treatment: false, open: true, closes: 0 },
+		])(
+			'on exit clears the key only for an open trial dialog ($treatment, $open)',
+			({ treatment, open, closes }) => {
+				active.value = treatment;
+				mcpStore.connectPopoverOpen = open;
+				const { unmount } = renderComponent({ pinia });
+
+				unmount();
+				expect(mcpStore.closeConnectPopover).toHaveBeenCalledTimes(closes);
+				expect(mcpStore.resetCurrentUserMCPKey).toHaveBeenCalledTimes(closes);
+			},
+		);
+	});
+	// EOF Experiment cleanup
+
 	it('should switch to IDE setup steps when picking Cursor', async () => {
 		renderComponent({ pinia });
 
