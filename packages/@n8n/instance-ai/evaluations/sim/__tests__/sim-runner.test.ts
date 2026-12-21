@@ -1,4 +1,8 @@
-import { faultPlan, httpRequestLine } from '../sim-runner';
+import type { NodeCoverage } from '../coverage';
+import type { SimService } from '../sim-admin-client';
+import { faultPlan, httpRequestLine, lateDataServices } from '../sim-runner';
+
+const simService = (slug: string) => ({ slug }) as SimService;
 
 describe('faultPlan', () => {
 	it('answers 401 for the whole run when access is revoked, whatever count is stored', () => {
@@ -38,5 +42,26 @@ describe('httpRequestLine', () => {
 				parameters: { url: 'https://x.test' },
 			}),
 		).toBeUndefined();
+	});
+});
+
+describe('lateDataServices', () => {
+	const gmail = simService('gmail');
+	const search = simService('search');
+	const slack = simService('slack');
+	const sheets = simService('sheets');
+
+	it('leaves out covered services, services a node cannot sign in to, and the polling trigger service', () => {
+		const trigger: NodeCoverage = { kind: 'service', service: gmail };
+		const coverage = new Map<string, NodeCoverage>([
+			['New Email', trigger],
+			['Search', { kind: 'service', service: search }],
+			['Post', { kind: 'service', service: slack }],
+			['Read', { kind: 'service', service: sheets }],
+			['Read again', { kind: 'mocked', reason: 'no credential', service: sheets }],
+		]);
+
+		expect(lateDataServices(coverage, ['slack'], trigger)).toEqual([search]);
+		expect(lateDataServices(coverage, ['slack'])).toEqual([gmail, search]);
 	});
 });
