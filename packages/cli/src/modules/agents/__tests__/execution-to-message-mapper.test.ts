@@ -1,5 +1,5 @@
 import type { AgentExecution } from '../entities/agent-execution.entity';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 import {
 	executionToMessagesDto,
 	executionsToMessagesDto,

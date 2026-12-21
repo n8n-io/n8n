@@ -1,8 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { h } from 'vue';
+import { computed, h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
 	AgentsChatHostEvent,
@@ -10,7 +11,6 @@ import type {
 	ToolCall,
 } from '@/features/ai/shared/agentsChat/types';
 import { planMessage, planTask, planView } from './fixtures/agent-plan';
-import { computed } from 'vue';
 import { AGENTS_CHAT_INTERACTION_EXTENSIONS } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { createStoppedMessage } from '@/features/ai/shared/agentsChat/messageMappers';
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
@@ -597,6 +597,68 @@ describe('AgentChatMessageList', () => {
 		expect(bubble.text()).not.toContain('n8n-resource://');
 
 		wrapper.unmount();
+	});
+
+	it('shows inline thumbnails in image order and keeps unmatched markers as text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			global: {
+				provide: { [AGENT_ATTACHMENT_URL_KEY as symbol]: (id: string) => `/files/${id}` },
+			},
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Compare [Image 2] to [Image 1] for [@Foo](n8n-resource://workflow/1) [Image 3]',
+						attachments: [
+							{ fileId: 'a', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 10 },
+							{ fileId: 'b', fileName: 'b.txt', mimeType: 'text/plain', sizeBytes: 20 },
+							{ fileId: 'c', fileName: 'c.jpg', mimeType: 'image/jpeg', sizeBytes: 30 },
+						],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
+		expect(bubble.text()).toContain(
+			'Compare agents.chat.attachments.image 2 to agents.chat.attachments.image 1 for Foo [Image 3]',
+		);
+		expect(bubble.findAll('[thumbnail]').map((token) => token.attributes('thumbnail'))).toEqual([
+			'/files/c',
+			'/files/a',
+		]);
+		wrapper.unmount();
+	});
+
+	it('shows a local thumbnail before upload and releases it on unmount', ({ onTestFinished }) => {
+		const file = new File(['image'], 'local.png', { type: 'image/png' });
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:local', revokeObjectURL });
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content: 'See [Image 1]',
+						attachments: [{ file, fileName: file.name, mimeType: file.type }],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-message-token"]').attributes('thumbnail')).toBe(
+			'blob:local',
+		);
+		wrapper.unmount();
+		expect(revokeObjectURL).toHaveBeenCalledWith('blob:local');
 	});
 
 	it('uses shared message shells without merging consecutive assistant output', () => {

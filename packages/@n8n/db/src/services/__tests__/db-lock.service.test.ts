@@ -251,10 +251,63 @@ describe('DbLockService', () => {
 			).rejects.toBe(otherError);
 		});
 
+		it('limits only the lock wait to timeoutMs on Postgres, and gives back the previous limit', async () => {
+			databaseConfig.type = 'postgresdb';
+			mockTx.query.mockImplementation(async (query: string) =>
+				query === 'SHOW lock_timeout' ? [{ lock_timeout: '30s' }] : [],
+			);
+
+			await service.lockInTransaction(
+				1001,
+				{ trx: new TypeOrmTransaction(mockTx) },
+				{ timeoutMs: 10000 },
+			);
+
+			expect(mockTx.query.mock.calls).toEqual([
+				['SHOW lock_timeout'],
+				["SET LOCAL lock_timeout = '10000'"],
+				['SELECT pg_advisory_xact_lock($1)', [1001]],
+				["SELECT set_config('lock_timeout', $1, true)", ['30s']],
+			]);
+			expect(transactionMock).not.toHaveBeenCalled();
+		});
+
+		it('names the wait time when the lock wait times out after timeoutMs', async () => {
+			databaseConfig.type = 'postgresdb';
+			const timeoutError = new QueryFailedError(
+				'SELECT pg_advisory_xact_lock($1)',
+				[1001],
+				new Error('canceling statement due to lock timeout'),
+			);
+			mockTx.query.mockImplementation(async (query: string) => {
+				if (query === 'SHOW lock_timeout') return [{ lock_timeout: '0' }];
+				if (query.startsWith('SELECT pg_advisory_xact_lock')) throw timeoutError;
+				return [];
+			});
+
+			const locking = service.lockInTransaction(
+				1001,
+				{ trx: new TypeOrmTransaction(mockTx) },
+				{ timeoutMs: 10000 },
+			);
+
+			await expect(locking).rejects.toBeInstanceOf(OperationalError);
+			await expect(locking).rejects.toThrow(/^Timed out waiting for DbLock 1001 after 10000ms$/);
+			// The aborted transaction cannot run another statement, so no reset is sent.
+			expect(mockTx.query).not.toHaveBeenCalledWith(
+				"SELECT set_config('lock_timeout', $1, true)",
+				expect.anything(),
+			);
+		});
+
 		it('runs no query and opens no transaction on SQLite', async () => {
 			databaseConfig.type = 'sqlite';
 
-			await service.lockInTransaction(1001, { trx: new TypeOrmTransaction(mockTx) });
+			await service.lockInTransaction(
+				1001,
+				{ trx: new TypeOrmTransaction(mockTx) },
+				{ timeoutMs: 10000 },
+			);
 
 			expect(mockTx.query).not.toHaveBeenCalled();
 			expect(transactionMock).not.toHaveBeenCalled();

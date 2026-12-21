@@ -79,6 +79,7 @@ import {
 	settleRejectedToolInputs,
 } from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
+import { approvalDecisionOf } from '@/features/ai/shared/agentsChat/approvalDecision';
 import {
 	readStreamedToolCatalogTarget,
 	resolveToolCatalogCall,
@@ -163,11 +164,6 @@ const STOP_ACCEPTANCE_TIMEOUT_MS = 30 * TIME.SECOND;
 const HISTORY_PAGE_SIZE = 20;
 const MAX_WAITING_STREAMS = 2;
 const MAX_START_VALIDATION_ATTEMPTS = 3;
-
-function getApprovalDecision(value: unknown): boolean | undefined {
-	if (!isRecord(value) || typeof value.approved !== 'boolean') return undefined;
-	return value.approved;
-}
 
 function warningKey(warning: AgentChatWarning): string {
 	return JSON.stringify([warning.code ?? '', warning.server ?? '', warning.message]);
@@ -805,7 +801,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		clearTimeout(retryTimer);
 	});
 
-	async function clearHistory(): Promise<void> {
+	/** Returns false when the request failed, so the chat did not change. */
+	async function clearHistory(): Promise<boolean> {
 		try {
 			await clearTestChatMessages(
 				rootStore.restApiContext,
@@ -814,8 +811,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 			messages.value = [];
 			resetOlderMessages();
+			return true;
 		} catch (error) {
 			showError(error, locale.baseText('agents.chat.clearHistory.error'));
+			return false;
 		}
 	}
 
@@ -2237,7 +2236,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				);
 				const updated = rebuildInteractiveFromHistory(found.tc, extensions);
 				if (updated?.toolName === APPROVAL_TOOL_NAME) {
-					const approved = getApprovalDecision(payload.resumeData);
+					const approved = approvalDecisionOf(payload.resumeData);
 					if (approved !== undefined) updated.resolvedValue = { approved };
 				}
 				if (updated) upsertMessageInteractive(found.msg, updated);

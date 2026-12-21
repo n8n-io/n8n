@@ -41,7 +41,7 @@ describe('TeamsCredentialCheckService', () => {
 			mock({ id: CREDENTIAL_ID, type }),
 		]);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			mock({ id: CREDENTIAL_ID }),
+			mock({ id: CREDENTIAL_ID, type }),
 		]);
 		credentialsHelper.getDecrypted.mockResolvedValue(data);
 	};

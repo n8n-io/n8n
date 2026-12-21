@@ -5,6 +5,7 @@ import {
 	getWorkspaceRoot,
 	PORTABLE_WORKSPACE_ROOT,
 } from '@n8n/agents/sandbox';
+import { enrichModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { applyBranchReadOnlyOverrides, buildProxyHeaders } from '@n8n/api-types';
 import { getN8nVersion, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { InstanceWriteAccessService, UrlService, TelemetryProxy } from '@n8n/backend-services';
@@ -100,6 +101,8 @@ export interface AssistantTurnEnvironmentParams {
 	instanceContextGates?: InstanceContextGates;
 	experimentGates?: InstanceAiFeatureFlags;
 	tracing?: InstanceAiTraceContext;
+	/** True when the chat shows the node version change list under the save step. */
+	nodeVersionChangesShownInChat?: boolean;
 }
 
 export type AssistantProxyRunConfig = Awaited<
@@ -264,6 +267,7 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextGates,
 			experimentGates,
 			tracing,
+			nodeVersionChangesShownInChat,
 		} = params;
 		const { memory } = runtime;
 		const thread = await memory.getThread(threadId);
@@ -277,6 +281,8 @@ export class AssistantTurnEnvironmentFactory {
 				`Instance AI thread "${threadId}" has no bound project; it must be created via POST /instance-ai/threads before a run can start`,
 			);
 		}
+		// The model calls of the run start after this point, so they all carry the project.
+		enrichModelCallContext({ projectId: boundProjectId });
 
 		const adminSettings = await this.settingsService.getAdminSettings();
 		const browserUseEnabledGlobally = adminSettings.browserUseEnabled;
@@ -369,6 +375,7 @@ export class AssistantTurnEnvironmentFactory {
 			conversationHistory,
 			folderExplorationEnabled,
 			nodeVersionChangesEnabled,
+			nodeVersionChangesShownInChat,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,

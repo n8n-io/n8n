@@ -10,6 +10,8 @@ import {
 	N8nDialogTitle,
 	N8nDialogDescription,
 	N8nDialogFooter,
+	N8nDialogOverlay,
+	DIALOG_SIZES,
 	type DialogProps,
 	type DialogSize,
 } from './index';
@@ -38,7 +40,7 @@ const meta = {
 	argTypes: {
 		size: {
 			control: { type: 'select' },
-			options: ['small', 'medium', 'large', 'xlarge', '2xlarge', '3xlarge', 'fit', 'full', 'cover'],
+			options: DIALOG_SIZES,
 		},
 	},
 } satisfies Meta<typeof N8nDialog>;
@@ -140,6 +142,53 @@ export const MultilineTitle: Story = {
 	},
 } satisfies Story;
 
+export const LongWordTitle: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A title with a word that is longer than the line, such as a name without spaces, wraps inside the dialog. The close button stays in place.',
+			},
+		},
+	},
+	render: (args: DialogProps) => ({
+		components: {
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogDescription,
+			N8nDialogFooter,
+			N8nDialogClose,
+			N8nButton,
+		},
+		setup() {
+			const isOpen = ref(false);
+			return { args, isOpen };
+		},
+		template: `
+		<div>
+			<N8nButton variant="solid" label="Open Dialog" @click="isOpen = true" />
+
+			<N8nDialog v-model:open="isOpen" v-bind="args">
+				<N8nDialogBody>
+					<N8nDialogDescription>The name in the title has no spaces. It wraps at the dialog edge.</N8nDialogDescription>
+				</N8nDialogBody>
+
+				<N8nDialogFooter>
+					<N8nDialogClose as-child>
+						<N8nButton variant="outline" label="Cancel" />
+					</N8nDialogClose>
+					<N8nButton label="Save changes" />
+				</N8nDialogFooter>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	args: {
+		size: 'medium',
+		header: 'Customer_support_knowledge_base_for_refunds_pricing_and_subscription_questions_2026',
+	},
+} satisfies Story;
+
 export const Sizes: Story = {
 	render: () => ({
 		components: {
@@ -151,17 +200,7 @@ export const Sizes: Story = {
 			N8nButton,
 		},
 		setup() {
-			const sizes = [
-				'small',
-				'medium',
-				'large',
-				'xlarge',
-				'2xlarge',
-				'3xlarge',
-				'fit',
-				'full',
-				'cover',
-			] as const satisfies readonly DialogSize[];
+			const sizes = DIALOG_SIZES;
 			const openDialogs = ref<Record<string, boolean>>({});
 			const openDialog = (size: string) => {
 				openDialogs.value[size] = true;
@@ -1376,6 +1415,49 @@ export const NoCloseOnOverlayClick: Story = {
 		size: 'medium',
 		header: 'Keep this open',
 		closeOnOverlayClick: false,
+	},
+} satisfies Story;
+
+export const NonModalWithOverlay: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A non-modal dialog has no overlay. Render N8nDialogOverlay with `visible` on the body to show one. The dialog does not trap focus or block the page. A click on the overlay closes the dialog.',
+			},
+		},
+	},
+	render: (args: DialogProps) => ({
+		components: {
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogOverlay,
+			N8nButton,
+		},
+		setup() {
+			const isOpen = ref(false);
+			return { args, isOpen };
+		},
+		template: `
+		<div>
+			<N8nButton variant="solid" label="Open dialog" @click="isOpen = true" />
+
+			<N8nDialog v-model:open="isOpen" v-bind="args">
+				<Teleport to="body">
+					<N8nDialogOverlay visible />
+				</Teleport>
+				<N8nDialogBody>
+					<p>Click the overlay to close this dialog.</p>
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	args: {
+		size: 'medium',
+		header: 'Non-modal dialog',
+		modal: false,
+		trapFocus: false,
 	},
 } satisfies Story;
 

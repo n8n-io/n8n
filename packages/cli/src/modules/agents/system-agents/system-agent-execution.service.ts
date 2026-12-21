@@ -27,6 +27,7 @@ import { AgentExecutionService, type StartExecutionParams } from '../agent-execu
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
 import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
+import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
@@ -189,6 +190,7 @@ export class SystemAgentExecutionService {
 		private readonly agentRunTracing: AgentRunTracingService,
 		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
+		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -231,6 +233,10 @@ export class SystemAgentExecutionService {
 			});
 			return {};
 		}
+	}
+
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
 	}
 
 	/** Throws NotFoundError when no provider is registered for the id. */
@@ -1171,7 +1177,13 @@ export class SystemAgentExecutionService {
 					return [];
 				}
 			},
-			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
+			startBackgroundJob: async ({
+				subAgentId,
+				title,
+				goal,
+				context,
+				cloudBrowserAllowedCredentials,
+			}) => {
 				const subAgent = provider.subAgents?.find(({ id }) => id === subAgentId);
 				if (!subAgent) {
 					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
@@ -1185,7 +1197,7 @@ export class SystemAgentExecutionService {
 					'first-use',
 				);
 
-				return await this.backgroundRunner.spawn(
+				const receipt = await this.backgroundRunner.spawn(
 					{
 						subAgentId,
 						source: { agentId: subAgentId },
@@ -1206,6 +1218,14 @@ export class SystemAgentExecutionService {
 					},
 					this.backgroundRunContextOf(thread, user, subAgentId),
 				);
+				// The job needs many steps before it creates a credential, so the list is here in time.
+				if (receipt.status === 'started' && cloudBrowserAllowedCredentials) {
+					this.cloudBrowserSessions.setAllowedCredentials(
+						receipt.childThreadId,
+						cloudBrowserAllowedCredentials,
+					);
+				}
+				return receipt;
 			},
 		};
 	}
@@ -1683,6 +1703,7 @@ export class SystemAgentExecutionService {
 				...(handle.onCompletingBoundary
 					? { onCompletingBoundary: handle.onCompletingBoundary }
 					: {}),
+				...(handle.modelCallContext ? { modelCallContext: handle.modelCallContext } : {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
 					try {

@@ -71,7 +71,8 @@ function timeoutAfter(ms: number): { timedOut: Promise<typeof TIMED_OUT>; cancel
  * than replayed as a burst.
  *
  * A tick that finds no free slot ({@link ConcurrencyMode}) is dropped, never
- * queued, so backpressure sheds new work instead of stacking it. A pass that
+ * queued, so backpressure sheds new work instead of stacking it. {@link runNow}
+ * adds at most one pass beside the ticks. A pass that
  * outlives `timeoutMs` is abandoned: its slot is freed, its `AbortSignal`
  * aborted, and its eventual outcome discarded. Claims and leases keep an
  * abandoned pass safe; it rolls back at its next cancellation point, but until
@@ -99,6 +100,12 @@ export class Loop {
 	private timeline?: Timeline;
 
 	private stopped = false;
+
+	/** The pass {@link runNow} started, while it runs. It takes no tick slot. */
+	private wakeup?: Promise<void>;
+
+	/** {@link runNow} was called while {@link wakeup} ran: run it once more when it ends. */
+	private wakeupAgain = false;
 
 	private readonly limit: number;
 
@@ -140,7 +147,28 @@ export class Loop {
 		for (const controller of this.inFlightControllers) {
 			controller.abort();
 		}
-		await Promise.all(this.inFlight);
+		await Promise.all([...this.inFlight, this.wakeup]);
+	}
+
+	/**
+	 * Run a pass now, off the timeline. These passes run one at a time, beside the
+	 * tick passes and outside their slots, so ticks behave as if they did not exist.
+	 * Calls made while one runs merge into one more pass when it ends.
+	 * A stopped or unstarted loop ignores the call.
+	 */
+	runNow(): void {
+		if (this.timeline === undefined || this.stopped) return;
+		if (this.wakeup) {
+			this.wakeupAgain = true;
+			return;
+		}
+		this.wakeup = this.runOnce().finally(() => {
+			this.wakeup = undefined;
+			if (this.wakeupAgain) {
+				this.wakeupAgain = false;
+				this.runNow();
+			}
+		});
 	}
 
 	private tick(): void {

@@ -13,8 +13,12 @@ describe('buildRequestBodyJsonSchema', () => {
 		const schema = buildRequestBodyJsonSchema(
 			routeWithBody(
 				z.discriminatedUnion('type', [
-					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
-					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('SentryDestination'),
+					z
+						.object({ type: z.literal('webhook'), url: z.string() })
+						.meta({ id: 'WebhookDestination' }),
+					z
+						.object({ type: z.literal('sentry'), dsn: z.string() })
+						.meta({ id: 'SentryDestination' }),
 				]),
 			),
 		);
@@ -38,7 +42,7 @@ describe('buildRequestBodyJsonSchema', () => {
 	});
 
 	it('inlines a named schema nested in the body', () => {
-		const tag = z.object({ name: z.string() }).openapi('Tag');
+		const tag = z.object({ name: z.string() }).meta({ id: 'Tag' });
 
 		const schema = buildRequestBodyJsonSchema(routeWithBody(z.object({ tags: z.array(tag) })));
 

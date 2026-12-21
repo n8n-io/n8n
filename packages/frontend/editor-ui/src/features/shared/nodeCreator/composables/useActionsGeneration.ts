@@ -23,6 +23,7 @@ import {
 import { i18n } from '@n8n/i18n';
 
 import { getCredentialOnlyNodeType } from '@/app/utils/credentialOnlyNodes';
+import { getEnglishDisplayName } from '@/app/utils/nodeTypesUtils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import {
 	formatTriggerActionName,
@@ -183,9 +184,12 @@ function modeCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDesc
 
 function triggersCategory(nodeTypeDescription: INodeTypeDescription): ActionTypeDescription[] {
 	const matchingKeys = ['event', 'events', 'trigger on'];
-	const isTrigger = nodeTypeDescription.displayName?.toLowerCase().includes('trigger');
+	const isTrigger = nodeTypeDescription.group.includes('trigger');
+	// The events parameter is found by its label. A translation replaces `displayName`, so a match
+	// on `displayName` finds no parameter, and the trigger shows no events in the nodes panel.
+	// `getEnglishDisplayName` returns the English label that the backend keeps for such a parameter.
 	const matchedProperty = nodeTypeDescription.properties.find((property) =>
-		matchingKeys.includes(property.displayName?.toLowerCase()),
+		matchingKeys.includes(getEnglishDisplayName(property)?.toLowerCase()),
 	);
 
 	if (!isTrigger) return [];

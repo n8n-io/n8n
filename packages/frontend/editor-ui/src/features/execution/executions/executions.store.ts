@@ -306,7 +306,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 	async function annotateExecution(
 		id: string,
 		data: { tags?: string[]; vote?: AnnotationVote | null },
-	): Promise<void> {
+	): Promise<ExecutionSummaryWithScopes> {
 		const updatedExecution: ExecutionSummaryWithScopes = await makeRestApiRequest(
 			rootStore.restApiContext,
 			'PATCH',
@@ -314,11 +314,15 @@ export const useExecutionsStore = defineStore('executions', () => {
 			data,
 		);
 
-		addExecution(updatedExecution);
+		// The response comes from a single-execution read, which has no `runBy`. Keep the
+		// fields that only the list carries.
+		addExecution({ ...executionsById.value[updatedExecution.id], ...updatedExecution });
 
 		if (updatedExecution.id === activeExecution.value?.id) {
-			activeExecution.value = updatedExecution;
+			activeExecution.value = { ...activeExecution.value, ...updatedExecution };
 		}
+
+		return updatedExecution;
 	}
 
 	type FilterFields = Partial<{

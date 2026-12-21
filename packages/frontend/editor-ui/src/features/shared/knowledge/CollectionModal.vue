@@ -14,15 +14,14 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 	N8nFormInput,
+	N8nCombobox,
 	N8nInputLabel,
 	N8nText,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { ResponseError } from '@n8n/rest-api-client';
 
 import type { Rule, RuleGroup } from '@/Interface';
-import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import {
@@ -35,7 +34,6 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 /**
  * The caller owns `open`. The dialog emits `saved` after every save, and `created` once the server
  * saved the collection of the current opening. With a `collection`, the dialog edits it.
- * With `descriptionOnly` too, it edits only the description of that collection.
  * With a `projectId`, a create uses that project and shows it in a locked project select.
  * A `projectHint` replaces the text under the project select. `stacked` shows it over another dialog.
  * A create reports the created event with `telemetrySource`. Without it, a create sends no event.
@@ -43,7 +41,6 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 const props = defineProps<{
 	open: boolean;
 	collection?: KnowledgeCollectionDto | null;
-	descriptionOnly?: boolean;
 	projectId?: string;
 	projectHint?: string;
 	stacked?: boolean;
@@ -107,10 +104,12 @@ const projectOptions = computed<ProjectOption[]>(() =>
 	}),
 );
 
-const selectedProjectIcon = computed(
-	() =>
-		projectOptions.value.find((option) => option.id === form.projectId)?.icon ??
-		DEFAULT_PROJECT_ICON,
+const projectItems = computed(() =>
+	projectOptions.value.map((option) => ({
+		value: option.id,
+		label: option.label,
+		icon: option.icon,
+	})),
 );
 
 // The personal project comes first, so it is the default. The list loads after the dialog
@@ -130,28 +129,18 @@ watch(
 );
 
 const isEdit = computed(() => Boolean(props.collection));
-const isDescriptionOnly = computed(() => props.descriptionOnly === true);
 
-const header = computed(() => {
-	if (isDescriptionOnly.value) {
-		// The page can drop the collection while the dialog closes, so the header has a fallback.
-		return props.collection?.name ?? i18n.baseText('settings.context.collections.modal.edit.title');
-	}
-
-	return i18n.baseText(
+const header = computed(() =>
+	i18n.baseText(
 		isEdit.value
 			? 'settings.context.collections.modal.edit.title'
 			: 'settings.context.collections.modal.title',
-	);
-});
+	),
+);
 
-// A change cannot move a collection, so only a create needs a project. Without its field, the
-// name keeps the saved value and needs no check.
+// A change cannot move a collection, so only a create needs a project.
 const isValid = computed(
-	() =>
-		(isDescriptionOnly.value || nameValid.value) &&
-		descriptionValid.value &&
-		(isEdit.value || form.projectId !== ''),
+	() => nameValid.value && descriptionValid.value && (isEdit.value || form.projectId !== ''),
 );
 
 const trimmedName = computed(() => form.name.trim());
@@ -312,7 +301,7 @@ watch(
 		@update:open="emit('update:open', $event)"
 	>
 		<N8nDialogBody :class="$style.form">
-			<div v-if="!isDescriptionOnly">
+			<div>
 				<N8nFormInput
 					v-model="form.name"
 					name="collection-name"
@@ -345,7 +334,6 @@ watch(
 					v-model="form.description"
 					name="collection-description"
 					type="textarea"
-					:focus-initially="isDescriptionOnly"
 					required
 					:label="i18n.baseText('settings.context.collections.modal.description.label')"
 					:placeholder="i18n.baseText('settings.context.collections.modal.description.placeholder')"
@@ -378,30 +366,15 @@ watch(
 					:label="i18n.baseText('settings.context.collections.modal.project.label')"
 					color="text-dark"
 				>
-					<N8nSelect
+					<N8nCombobox
 						v-model="form.projectId"
+						:items="projectItems"
 						size="large"
-						filterable
 						:disabled="Boolean(fixedProjectId)"
-						:no-match-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
+						:empty-text="i18n.baseText('settings.context.collections.modal.project.noMatch')"
 						:teleported="false"
 						data-test-id="collection-project-select"
-					>
-						<template #prefix>
-							<ProjectIcon :icon="selectedProjectIcon" size="mini" border-less />
-						</template>
-						<N8nOption
-							v-for="option in projectOptions"
-							:key="option.id"
-							:value="option.id"
-							:label="option.label"
-						>
-							<div :class="$style.option">
-								<ProjectIcon :icon="option.icon" size="mini" border-less />
-								<span>{{ option.label }}</span>
-							</div>
-						</N8nOption>
-					</N8nSelect>
+					/>
 				</N8nInputLabel>
 				<N8nText :class="$style.hint" tag="p" size="small" color="text-light">
 					{{ projectHint ?? i18n.baseText('settings.context.collections.modal.project.hint') }}
@@ -452,11 +425,5 @@ watch(
 .counter {
 	flex-shrink: 0;
 	margin-left: auto;
-}
-
-.option {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
 }
 </style>

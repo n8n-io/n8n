@@ -11,6 +11,7 @@ Keep the number of built-in tools low. A long tool list costs tokens and makes t
 - Check the list in this document first.
 - Extend an existing tool when it covers the use case. Do not add a similar tool.
 - Update this document when you add, remove, or change a built-in tool.
+- Put the name constant in a lightweight constants module, and add it to `tools/reserved-tool-names.ts`, so that save and publish reject a user tool or a vector store with that name.
 
 ## Tool visibility
 
@@ -52,7 +53,10 @@ runtime rules still control whether the tools are attached.
 attaches them. Their names enter the eager list with them, so on an agent
 that does not get them, a user tool with one of these names stays deferred.
 A user tool never shares a name with an attached built-in tool: the SDK
-refuses two static tools with one name when the agent builds. The runtime
+refuses two static tools with one name when the agent builds. Save rejects a
+new user tool or vector store whose tool name is a built-in name. An agent that
+already uses such a name stays editable and runs until the built-in tool
+attaches. Publish reports every such name. The runtime
 sets the eager list once more after it attaches them, because the builder
 replaces the list on each call. Nothing else tells the model that an agent
 has knowledge, so the knowledge tools must not hide behind a tool search.
@@ -89,6 +93,20 @@ each child's selected model. There is no feature flag or Agent Builder setting.
   - Text files (up to 200 KB) go into the tool result as text, one time. The tool result size guard applies to them, and later model calls do not load them again.
 - Attach condition: The agent is not an inline agent.
 - Source: [`tools/read-binary-data.tool.ts`](./tools/read-binary-data.tool.ts).
+
+## Tools attached to workflow-invoked agents
+
+### `fetch_input_data`
+
+- Purpose: Returns the data that the calling workflow passed into the agent step: the current input item, or all input items. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent (the Message an Agent node). It is attached for each call.
+- Source: [`tools/input-data-tool.ts`](./tools/input-data-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
+
+### `fetch_workflow_context`
+
+- Purpose: Lists the executed nodes of the calling workflow, and returns the output data of one of them. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent, and the node enables "Allow agent to access other nodes' data".
+- Source: [`tools/workflow-context-tool.ts`](./tools/workflow-context-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
 
 ## Workspace and knowledge tools
 
@@ -189,6 +207,7 @@ See the [dedicated section](#mark_session_failed-session-outcomes).
 
 - Purpose: Give the agent a browser in the cloud. `browser_start_session` opens a session and loads a URL. The other tools drive that session: navigation (`browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`), page interaction (`browser_click`, `browser_type`, `browser_press`, `browser_hover`, `browser_drag`, `browser_select`, `browser_scroll`, `browser_dialog`, `browser_wait`) and page inspection (`browser_snapshot`, `browser_content`, `browser_console`, `browser_network`). The output of each tool is untrusted. A session belongs to the thread of the run. A thread has one session at a time.
 - Attach condition: The agent is not an inline agent, and the cloud browser is available for the run. It is available when the run starts from a system agent whose `isCloudBrowserEnabled` hook returns `true` for the agent of the run, the AI gateway browser is on, and one process runs agent executions. A project agent cannot turn it on. A system agent decides for itself and for each of its sub-agents. Only `browser_start_session` stays eager, because the model must see it to know that it has a browser. The other browser tools stay deferred, and the model finds them with a tool search.
+- User control: `browser_request_user_action` gives the user control of the session and suspends the run until the user gives it back, with an optional note. The user can also take control at any time. While the user has control, one browser call waits for them. Other browser calls return without running. A restart fails a run that waits for the user, because the session lived in the memory of the old process.
 - Source: [`cloud-browser/cloud-browser-tools.ts`](./cloud-browser/cloud-browser-tools.ts). The toolkit tools come from `@n8n/mcp-browser`. A toolkit tool reaches the agent only when its name is in the list in that file.
 
 ## Plan tools

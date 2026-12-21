@@ -29,7 +29,7 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
-import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
@@ -78,6 +78,7 @@ import {
 	N8nMenuItem,
 	N8nSpinner,
 	N8nText,
+	N8nTooltip,
 	type IMenuItem,
 } from '@n8n/design-system';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
@@ -552,6 +553,11 @@ onMounted(async () => {
 					// if the credential contains required fields.
 					showValidationWarning.value = true;
 				} else {
+					// The policy of the credential's project starts to load only after the credential loads.
+					if (policyProjectId.value) {
+						await typeAvailabilityPoliciesStore.fetchForProject(policyProjectId.value);
+					}
+					if (isUnmounted || !modalOpen.value || isTestBlockedByPolicy.value) return;
 					await retestCredential();
 				}
 			}
@@ -576,14 +582,15 @@ watch(requiredPropertiesFilled, (filled) => {
 async function beforeClose() {
 	let keepEditing = false;
 
-	if (hasUnsavedChanges.value && !isNewCredential.value) {
+	if (hasUnsavedChanges.value) {
 		const displayName = credentialType.value ? credentialType.value.displayName : '';
 		const confirmAction = await confirmModal(
 			'beforeClose1',
 			{ credentialDisplayName: displayName },
 			{ cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose1.cancelButtonText`) },
 		);
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		// Only the explicit Close button (the cancel action) discards changes.
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	} else if (
 		credentialPermissions.value.update &&
 		isOAuthType.value &&
@@ -595,7 +602,7 @@ async function beforeClose() {
 		const confirmAction = await confirmModal('beforeClose2', undefined, {
 			cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose2.cancelButtonText`),
 		});
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	}
 
 	if (!keepEditing) {
@@ -866,8 +873,15 @@ onBeforeUnmount(() => {
 	}
 });
 
-const { restriction: credentialTypeRestriction } = useCredentialTypeRestriction(
-	() => credentialTypeName.value,
+const { restriction: credentialTypeRestriction, isRestricted: isCredentialTypeRestricted } =
+	useCredentialTypeRestriction(() => credentialTypeName.value);
+
+// The backend refuses a test of a restricted type.
+const canRunCredentialTest = computed(
+	() => isCredentialTestable.value && !isCredentialTypeRestricted.value,
+);
+const isTestBlockedByPolicy = computed(
+	() => isCredentialTestable.value && isCredentialTypeRestricted.value,
 );
 
 function scrollToTop() {
@@ -1041,7 +1055,7 @@ async function persistCredential(): Promise<
 			setCredentialPropertyDefaults();
 		}
 
-		if (isCredentialTestable.value) {
+		if (canRunCredentialTest.value) {
 			isTesting.value = true;
 			// Add the full data including defaults for testing
 			credentialDetails.data = credentialData.value;
@@ -1074,7 +1088,7 @@ async function persistCredential(): Promise<
 
 		if (isOAuthType.value) {
 			trackProperties.is_valid = !!isOAuthConnected.value;
-		} else if (isCredentialTestable.value) {
+		} else if (canRunCredentialTest.value) {
 			trackProperties.is_valid = !!testedSuccessfully.value;
 		}
 
@@ -1624,7 +1638,7 @@ async function onAuthTypeChanged(payload: CredentialModeOption): Promise<void> {
 
 		pendingAuthType.value = payload.type;
 		// Also update credential name but only if the default name is still used
-		if (!hasUserSpecifiedName.value) {
+		if (!hasUserSpecifiedName.value && !modalOptions.value?.suggestedName) {
 			const newDefaultName = await credentialsStore.getNewCredentialName({
 				credentialTypeName: defaultCredentialTypeName.value,
 			});
@@ -1667,6 +1681,7 @@ const { width } = useElementSize(credNameRef);
 			size="fit"
 			:stacked="appendToBody"
 			:show-close-button="loading"
+			:close-on-overlay-click="false"
 			:container-class="$style.dialogShell"
 			:aria-label="loading ? i18n.baseText('credentials.heading') : undefined"
 			@update:open="onDialogOpenUpdate"
@@ -1720,12 +1735,28 @@ const { width } = useElementSize(credNameRef);
 						in-dialog
 						data-test-id="credential-edit-dependents"
 					/>
+					<N8nTooltip
+						v-if="isTestBlockedByPolicy"
+						:content="i18n.baseText('credentialEdit.credentialEdit.testConnection.restricted')"
+						as-child
+						placement="bottom"
+					>
+						<N8nButton
+							variant="outline"
+							disabled
+							focusable-when-disabled
+							data-test-id="credential-test-connection-button"
+						>
+							{{ i18n.baseText('credentialEdit.credentialEdit.testConnection') }}
+						</N8nButton>
+					</N8nTooltip>
 					<SaveButton
 						v-if="showHeaderSaveButton"
 						:class="$style.saveButton"
 						:disabled="
 							isSaving ||
 							savedCredentialNeedsLoad ||
+							!credentialName ||
 							(!isNewCredential && !hasUnsavedChanges && !isTesting) ||
 							!requiredPropertiesFilled
 						"

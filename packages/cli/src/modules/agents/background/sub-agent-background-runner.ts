@@ -40,6 +40,8 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'runType'
 	| 'workflowToolExecutionMode'
 	| 'user'
+	| 'attributionUserId'
+	| 'publishedById'
 	| 'instrumentation'
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
@@ -68,6 +70,11 @@ export interface BackgroundSpawnRequest {
 	parentMessageContext?: IntegrationMessageContext | null;
 }
 
+/** The receipt of a sub-agent job. A job that started also names the thread that its run uses. */
+export type SubAgentJobReceipt =
+	| (Extract<BackgroundJobReceipt, { status: 'started' }> & { childThreadId: string })
+	| Exclude<BackgroundJobReceipt, { status: 'started' }>;
+
 /**
  * Dispatches a configured sub-agent as a detached run: the job row and the
  * child thread id are minted before the run starts, the returned receipt is
@@ -90,13 +97,14 @@ export class SubAgentBackgroundRunner {
 		this.logger = this.logger.scoped('agents');
 	}
 
+	/** Starts the job. A job that started names the thread that its run uses. */
 	async spawn(
 		request: BackgroundSpawnRequest,
 		context: {
 			projectId: string;
 			parentAgentId: string;
 		} & BackgroundSubAgentRunContext,
-	): Promise<BackgroundJobReceipt> {
+	): Promise<SubAgentJobReceipt> {
 		// Throws on an unusable task name — before the job row exists, so a bad
 		// name cannot leave a phantom `running` row holding a thread slot.
 		const taskPath = createChildSubAgentTaskPath(request.taskName, this.dispatchCounter++);
@@ -168,6 +176,10 @@ export class SubAgentBackgroundRunner {
 					runType: context.runType,
 					workflowToolExecutionMode: context.workflowToolExecutionMode,
 					user: context.user,
+					...(context.attributionUserId !== undefined
+						? { attributionUserId: context.attributionUserId }
+						: {}),
+					...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 					instrumentation: context.instrumentation,
 					abortSignal: abortController.signal,
 					backgroundJobId: jobId,
@@ -191,7 +203,7 @@ export class SubAgentBackgroundRunner {
 			this.logger.error('Failed to settle background sub-agent job', { jobId, error });
 		});
 
-		return receipt;
+		return { ...receipt, childThreadId };
 	}
 
 	async resume(
@@ -261,6 +273,7 @@ export class SubAgentBackgroundRunner {
 							job.planId && job.planTaskId
 								? { planId: job.planId, planTaskId: job.planTaskId }
 								: undefined,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						abortSignal: controller.signal,
 						selfDelegationDifficulty: metadata.difficulty,
@@ -395,6 +408,7 @@ export class SubAgentBackgroundRunner {
 						parentWorkspaceHandle: workspace?.handle,
 						rootSessionId: job.parentThreadId,
 						budgetForwarded: true,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
 							const current = await this.jobRepository.findById(job.id, {});

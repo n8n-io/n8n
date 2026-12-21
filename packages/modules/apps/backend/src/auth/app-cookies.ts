@@ -14,8 +14,13 @@ export function appCookieOptions(baseUrl: URL): CookieOptions {
 	};
 }
 
+// Browsers accept `Secure` cookies from `localhost` hosts also over http.
+function isLocalhost(baseUrl: URL): boolean {
+	return baseUrl.hostname === 'localhost' || baseUrl.hostname.endsWith('.localhost');
+}
+
 export function embeddedAppCookieOptions(baseUrl: URL): CookieOptions {
-	if (baseUrl.protocol !== 'https:') return appCookieOptions(baseUrl);
+	if (baseUrl.protocol !== 'https:' && !isLocalhost(baseUrl)) return appCookieOptions(baseUrl);
 	return { httpOnly: true, secure: true, sameSite: 'none', partitioned: true, path: '/' };
 }
 

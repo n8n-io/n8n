@@ -1,3 +1,4 @@
+import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { InstanceAiCredits } from '@n8n/api-types';
 import { ModuleRegistry, type Logger } from '@n8n/backend-common';
 import type { UrlService } from '@n8n/backend-services';
@@ -205,6 +206,24 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
 				version: 'default@1',
 				fallbackFrom: 'retired@1',
+			});
+		});
+
+		it('adds the project of the thread to the model call context of the run', async () => {
+			const { factory } = createSetupFactory();
+
+			const context = await runWithModelCallContext(
+				{ callerType: 'instance-ai', threadId: 'thread-1' },
+				async () => {
+					await factory.create(params, createRuntime());
+					return getModelCallContext();
+				},
+			);
+
+			expect(context).toEqual({
+				callerType: 'instance-ai',
+				threadId: 'thread-1',
+				projectId: 'project-1',
 			});
 		});
 
@@ -600,6 +619,17 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
 				user,
 				expect.objectContaining({ nodeVersionChangesEnabled: true }),
+			);
+		});
+
+		it('passes on whether the chat shows the node version change list', async () => {
+			const { factory, fields } = createSetupFactory();
+
+			await factory.create({ ...params, nodeVersionChangesShownInChat: true }, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
 			);
 		});
 

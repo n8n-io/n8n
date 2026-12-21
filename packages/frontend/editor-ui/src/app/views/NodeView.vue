@@ -11,7 +11,10 @@ import {
 	onBeforeUnmount,
 	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -38,9 +41,9 @@ import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import type {
 	Connection,
 	Dimensions,
-	ViewportTransform,
+	Viewport,
 	XYPosition as VueFlowXYPosition,
-} from '@vue-flow/core';
+} from '@xyflow/vue';
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -62,6 +65,7 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
+	TIME,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
@@ -149,7 +153,7 @@ import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -203,6 +207,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -378,8 +383,9 @@ const showEmptyCanvasComposer = computed(
 		isInstanceAiReady.value &&
 		buildManuallyByDefaultStore.isComposerVariant,
 );
-const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 // EOF Experiment cleanup
+
+const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 
 const runWorkflowButtonType = computed(() =>
 	isDemoRoute.value ? 'secondary' : executionButtonType.value,
@@ -419,8 +425,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);
@@ -775,12 +785,34 @@ function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
 	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
+const surveyTimer = useTimeoutFn(
+	() => {
+		if (document.hidden || !keyBindingsEnabled.value || nodeCreatorStore.isCreateNodeActive) return;
+		void npsSurveyStore.showNpsSurveyIfPossible();
+	},
+	10 * TIME.SECOND,
+	{ immediate: false },
+);
+
+useEventListener(
+	() => (surveyTimer.isPending.value ? window : null),
+	['pointerdown', 'pointermove', 'keydown', 'wheel'],
+	() => surveyTimer.start(),
+	{ capture: true, passive: true },
+);
+watch([workflowId, isCanvasEmpty], surveyTimer.stop);
+
+function onWorkflowSaved({ isFirstSave }: { isFirstSave: boolean }) {
+	if (isFirstSave || isCanvasEmpty.value || !npsSurveyStore.shouldShowNpsSurveyNext) return;
+	surveyTimer.start();
+}
+
 function addWorkflowSavedEventBindings() {
-	canvasEventBus.on('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.on('saved:workflow', onWorkflowSaved);
 }
 
 function removeWorkflowSavedEventBindings() {
-	canvasEventBus.off('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.off('saved:workflow', onWorkflowSaved);
 	canvasEventBus.off('saved:workflow', onSaveFromWithinExecutionDebug);
 }
 
@@ -933,7 +965,7 @@ function onCreateConnectionCancelled(
 		return;
 	}
 
-	uiStore.lastInteractedWithNodeId = event.nodeId;
+	uiStore.lastInteractedWithNodeId = event.nodeId ?? undefined;
 	uiStore.lastInteractedWithNodeHandle = event.handleId;
 	uiStore.lastCancelledConnectionPosition = [position.x, position.y];
 
@@ -1753,14 +1785,14 @@ async function onSaveFromWithinExecutionDebug() {
  * Canvas
  */
 
-const viewportTransform = ref<ViewportTransform>({ x: 0, y: 0, zoom: 1 });
+const viewportTransform = ref<Viewport>({ x: 0, y: 0, zoom: 1 });
 const viewportDimensions = ref<Dimensions>({ width: 0, height: 0 });
 
 const viewportBoundaries = computed<ViewportBoundaries>(() =>
 	getBounds(viewportTransform.value, viewportDimensions.value),
 );
 
-function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
+function onViewportChange(viewport: Viewport, dimensions: Dimensions) {
 	viewportTransform.value = viewport;
 	viewportDimensions.value = dimensions;
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];
@@ -2165,7 +2197,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"

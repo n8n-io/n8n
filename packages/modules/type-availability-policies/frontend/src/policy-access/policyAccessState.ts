@@ -47,7 +47,10 @@ export function toTypeAccessSnapshot<E extends { name: string }>(
  * instance, or one project) supplies one source, so the state itself does not know the scope.
  * `P` is the policy of one scope, and `E` is one entry of the access of its types.
  */
-export type PolicyAccessSource<P extends { version: number }, E extends { name: string }> = {
+export type PolicyAccessSource<
+	P extends { version: number; scopeId: string | null },
+	E extends { name: string },
+> = {
 	readPolicy: (kind: RestrictedTypeKind) => Promise<P>;
 	readAccess: (kind: RestrictedTypeKind) => Promise<TypeAccessSnapshot<E>>;
 	/**
@@ -59,7 +62,10 @@ export type PolicyAccessSource<P extends { version: number }, E extends { name: 
 		changes: readonly TypeAccessChange[],
 		version: number,
 	) => Promise<{ policy: P & { warnings: PolicyRuleWarnings }; access: TypeAccessSnapshot<E> }>;
-	/** Runs when a read or a save brings a newer policy version of a scope than the state held. */
+	/**
+	 * Runs when a read or a save brings a newer policy version than the state held, or the policy of
+	 * another scope.
+	 */
 	onPolicyChanged?: (kind: RestrictedTypeKind) => void;
 };
 
@@ -70,9 +76,10 @@ const isConflict = (error: unknown) =>
  * Loads, reads and saves the policy of one scope. Saves of one kind run one at a time, and a
  * conflict reloads the policy. Call it inside a store, because it holds state.
  */
-export function usePolicyAccessState<P extends { version: number }, E extends { name: string }>(
-	source: PolicyAccessSource<P, E>,
-) {
+export function usePolicyAccessState<
+	P extends { version: number; scopeId: string | null },
+	E extends { name: string },
+>(source: PolicyAccessSource<P, E>) {
 	const policies: Record<RestrictedTypeKind, P | null> = shallowReactive({
 		node: null,
 		credential: null,
@@ -165,11 +172,21 @@ export function usePolicyAccessState<P extends { version: number }, E extends { 
 
 	function accept(kind: RestrictedTypeKind, policy: P): void {
 		const current = policies[kind];
+		// A scope that was deleted and added again restarts at version 1, so versions compare only
+		// inside one scope. A policy that has no scope yet is at version 0.
+		const newScope =
+			current !== null && policy.scopeId !== null && policy.scopeId !== current.scopeId;
 		// Versions only increase, so a late answer to an older request does not replace a newer policy.
-		if (current && policy.version < current.version) return;
+		if (current && !newScope && policy.version < current.version) return;
 
 		policies[kind] = policy;
-		if (current && policy.version > current.version) {
+		if (newScope) {
+			// The access of the old scope does not describe the new policy, at any version.
+			accessReads[kind].invalidate();
+			typeAccess[kind] = null;
+			accessLoading[kind] = false;
+		}
+		if (current && (newScope || policy.version > current.version)) {
 			// A new version may come from a fix to the policy documents, so the next save tries again.
 			notEditable[kind] = false;
 			source.onPolicyChanged?.(kind);

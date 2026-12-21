@@ -78,8 +78,7 @@ env:
 # arguments after `--`. Turbo hashes those arguments into every task of the run, so
 # the test step would build again what the Build step built. See AGENTS.md.
 
-permissions:
-  contents: read
+# Inherit permissions from the caller. Only ci-master grants OIDC to the test jobs.
 
 jobs:
   unit-test-backend:
@@ -436,6 +435,7 @@ jobs:
 
   unit-test:
     name: Unit tests
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:

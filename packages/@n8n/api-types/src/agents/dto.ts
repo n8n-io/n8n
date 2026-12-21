@@ -5,7 +5,6 @@ import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
-import '../openapi-extend';
 import {
 	MAX_AGENT_CHAT_ATTACHMENT_BASE64_LENGTH,
 	MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH,
@@ -55,7 +54,7 @@ import {
 import { booleanFromString } from '../schemas/boolean-from-string';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../schemas/object-guard.schema';
 import { threadTitleSearchSchema } from '../schemas/thread-title-search.schema';
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import {
 	workflowVersionNameSchema,
 	workflowVersionDescriptionSchema,
@@ -423,8 +422,8 @@ export class CreateAgentDto implements CreateAgent {
 		Object.assign(this, createAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return createAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -443,7 +442,7 @@ export class CreateAgentPublicDto extends Z.class(
 		projectId: z.string().min(1).optional(),
 		// An opaque object in the spec: the recursive config schema holds a
 		// `z.lazy` JSON value the OpenAPI generator cannot inspect.
-		config: AgentJsonConfigSchema.openapi({
+		config: AgentJsonConfigSchema.meta({
 			type: 'object',
 			description:
 				'Agent configuration. Set name, model, and instructions. An empty model creates an unconfigured draft.',
@@ -461,7 +460,7 @@ export class CreateAgentPublicDto extends Z.class(
 
 export class PublishAgentPublicDto extends Z.class(
 	{
-		versionId: z.string().min(1).optional().openapi({
+		versionId: z.string().min(1).optional().meta({
 			description: 'The saved version to publish. Omit this field to publish the current draft.',
 		}),
 	},
@@ -491,7 +490,7 @@ function isPlainObject(value: unknown): boolean {
  * Stored configs predate the current write schema. A response check that
  * reused that schema would reject a saved row and turn GET into a 500.
  */
-const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().openapi(
+const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().meta(
 	alsoNullable({ type: 'object' }),
 );
 
@@ -537,14 +536,14 @@ const agentActiveVersionResponseSchema = z
 	.object({
 		versionId: z.string(),
 		integrations: z.array(
-			z.custom<AgentIntegrationConfig>(isPlainObject).openapi(agentIntegrationResponseMetadata),
+			z.custom<AgentIntegrationConfig>(isPlainObject).meta(agentIntegrationResponseMetadata),
 		),
 	})
 	.nullable();
 
 const agentToolEntrySchema = z
 	.custom<{ code: string; descriptor: { name: string } }>(isPlainObject)
-	.openapi({
+	.meta({
 		type: 'object',
 		description: 'A custom tool: the code it runs and its descriptor.',
 		properties: {
@@ -696,7 +695,7 @@ export class AgentVersionListPublicDto extends Z.class({
  * Stored skill bodies predate the current write schema. A strict skill schema
  * would reject a saved row and turn the version GET into a 500.
  */
-const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi({
+const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().meta({
 	type: 'object',
 	description: 'A skill body saved with this version.',
 	additionalProperties: true,
@@ -806,8 +805,8 @@ export class UpdateAgentDto implements UpdateAgent {
 		Object.assign(this, updateAgentSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -832,7 +831,7 @@ const updateAgentPublicObjectSchema = z
 		// `null` is the retrieved body of an agent that has no configuration
 		// yet, so the round-trip accepts it. The handler turns a null config
 		// into a no-op for such an agent and rejects it for one with a config.
-		config: AgentJsonConfigSchema.nullable().openapi(alsoNullable({ type: 'object' })),
+		config: AgentJsonConfigSchema.nullable().meta(alsoNullable({ type: 'object' })),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		...serverManagedAgentResponseFields,
@@ -872,8 +871,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 		Object.assign(this, updateAgentPublicSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return updateAgentPublicSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentPublicSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown) {
@@ -923,8 +922,8 @@ export class CreateAgentSkillDto extends Z.class(createAgentSkillSchema.shape) {
 		super(createAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return createAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return createAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -939,8 +938,8 @@ export class UpdateAgentSkillDto extends Z.class(updateAgentSkillShape) {
 		super(updateAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -955,8 +954,8 @@ export class UpdateAttachedAgentSkillDto extends Z.class(updateAttachedAgentSkil
 		super(updateAttachedAgentSkillSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return updateAttachedAgentSkillSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return updateAttachedAgentSkillSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1102,8 +1101,8 @@ export class AgentChatMessageDto extends Z.class(agentChatMessageShape) {
 		super(agentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1121,8 +1120,8 @@ export class AgentPreviewChatMessageDto extends Z.class(agentPreviewChatMessageS
 		super(agentPreviewChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentPreviewChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentPreviewChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1141,8 +1140,8 @@ export class SystemAgentChatMessageDto extends Z.class(systemAgentChatMessageSha
 		super(systemAgentChatMessageSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return systemAgentChatMessageSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return systemAgentChatMessageSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {
@@ -1174,6 +1173,13 @@ export class AgentTestRunCommitRequestDto extends Z.class(agentTestRunCommitRequ
 export class AgentTaskApprovalDto extends Z.class({
 	toolCallId: z.string().min(1),
 	resumeData: z.unknown().optional(),
+}) {}
+
+/** Gives control of a background job's cloud browser back to the agent, with what the user did. */
+export class CloudBrowserReturnControlDto extends Z.class({
+	note: z.string().trim().max(2000).optional(),
+	/** Save the login that the user made, when the session can save it. It is saved when the session ends. */
+	shouldSaveLogin: z.boolean().optional(),
 }) {}
 
 export class AgentChatResumeDto extends Z.class({
@@ -1231,8 +1237,8 @@ export class AgentConnectIntegrationDto extends Z.class(agentConnectIntegrationS
 		super(agentConnectIntegrationSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return agentConnectIntegrationSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return agentConnectIntegrationSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {

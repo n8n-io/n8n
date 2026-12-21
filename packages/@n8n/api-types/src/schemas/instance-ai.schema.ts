@@ -9,6 +9,11 @@ import type { InstanceAiAutoApprovalDecider } from './instance-ai-approval.schem
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 import { isoDateTime } from './iso-date-time.schema';
+import type {
+	InstanceAiEvalAgentSubAgentUsage,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
+} from './instance-ai-eval-agent-usage.schema';
 
 import type { AiPreferenceDto, AiPreferenceScope } from './ai-preference.schema';
 import { aiPreferenceScopeSchema } from './ai-preference.schema';
@@ -1340,7 +1345,10 @@ const instanceAiNodeVersionOutcomeSchema = z.object({
 	kind: z.enum(['setAside', 'changedDefault', 'mapped']),
 	/** Parameter path, for example `options.compression`. Shortened. */
 	parameter: z.string(),
-	/** UI label: the display name of a top-level parameter, or the path of a nested one. Shortened. */
+	/**
+	 * UI label: the display name of a top-level parameter, or the labels of each level of a nested
+	 * one, for example `Options > Compression`. Shortened.
+	 */
 	label: z.string(),
 	/** A boolean, or masked and shortened text. */
 	oldValue: instanceAiNodeVersionValueSchema,
@@ -1925,12 +1933,25 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/** A Gateway credits action that the user selected for a workflow or agent. */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gateway-action'),
+	/** The MCP registry slug, for example `n8n-connect-search-the-web`. */
+	slug: z.string().min(1).max(128),
+	nodeTypeName: z.string().min(1).max(255),
+	title: z.string().min(1).max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 
@@ -2360,6 +2381,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
 	'post_publish_error_notifications',
+	'gateway_actions_offer', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -3832,11 +3854,18 @@ export interface InstanceAiEvalAgentExecutionResult {
 	errors: string[];
 	/** The agent's final assistant text for the turn. */
 	finalText: string;
+	/** The model the Agent ran on, as `<provider>/<model>`. */
 	model?: string;
 	finishReason?: string;
 	toolCalls: InstanceAiEvalAgentToolCallRecord[];
 	modelTurns: InstanceAiEvalAgentModelTurnRecord[];
-	usage?: { inputTokens?: number; outputTokens?: number };
+	/** The Agent's own model usage over every turn. Absent when no model call returned usage. */
+	usage?: InstanceAiEvalAgentUsage;
+	/**
+	 * One entry per user turn the Agent answered, in order. A turn with
+	 * background wakes is one entry, which ends with the last wake.
+	 */
+	turnTimings?: InstanceAiEvalAgentTurnTiming[];
 	seed: InstanceAiEvalAgentScenarioSeed;
 	skippedFeatures: InstanceAiEvalAgentSkippedFeature[];
 	mockedCredentials: InstanceAiEvalMockedCredential[];
@@ -3851,6 +3880,11 @@ export interface InstanceAiEvalAgentExecutionResult {
 	memory?: InstanceAiEvalAgentMemoryState;
 	/** Side-call model usage reported during the turn. Not in `usage`. */
 	sideCallUsage?: InstanceAiEvalAgentSideCallUsage[];
+	/**
+	 * The model calls of the sub-agents the Agent ran, delegated and background.
+	 * `usage` does not include them.
+	 */
+	subAgentUsage?: InstanceAiEvalAgentSubAgentUsage[];
 	/** The clock the Agent ran on, when the request pinned one. */
 	pinnedClock?: InstanceAiEvalAgentPinnedClock;
 	/**

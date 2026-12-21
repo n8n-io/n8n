@@ -332,7 +332,7 @@ found, no supported trigger, not published) show behind a warning icon instead.
 
 Only project skills can use workflows. In an instance skill, the add workflow
 button stays visible but is disabled, with the note `Workflows can be added
-only to project scoped skills.` Typing `@` does not open the workflow list. When a saved
+only to skills in a project.` Typing `@` does not open the workflow list. When a saved
 project skill mentions workflows, the scope menu disables the other scopes,
 with a note that tells the user to remove the workflows first. The saved scope
 stays enabled.
@@ -637,9 +637,15 @@ and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
 
-Show the selected scope in the skill header. The Change scope menu lists only
-other scopes. After a new selection, keep the previous scope available so the
+Show the selected location in the skill header. A new skill picks its location
+in the `Change location` menu of the header. The menu lists only the other
+locations. After a new selection, keep the previous location available so the
 user can undo the selection before they save.
+
+A saved skill does not use that menu. It shows `Move`, which opens the move
+dialog, the same dialog that moves a workflow. The move applies at once and
+sends only the new location, so empty or invalid fields do not block it. The
+editor stays open, and the user's unsaved edits stay unsaved.
 
 ### Review checklist
 
@@ -727,6 +733,25 @@ The acknowledgement uses the normal message queue. Disable tools and steering
 for this reply. Composer Stop controls only the current response, including
 the acknowledgement. Discard older queued input when Stop starts. Process later
 messages after the acknowledgement. Restart completion is best effort.
+
+## Safe testing empty state
+
+Use `AgentTestRunEmptyState` in the Preview dock and the standalone Preview
+page when safe testing is on. Keep the free space above and put the content by
+the composer. Do not show a centred hero: users read centred text as a
+description of the Agent.
+
+Show a small `Test your agent safely` box first. Its text depends on the
+simulation backend that the test-run tools route reports: the Gym uses a test
+copy of the apps, the LLM mock makes up the replies, and with no simulator the
+app calls are blocked. When the server does not report a backend, do not name
+one. Below the box, show `Try a scenario or write your own` and up to
+four scenario cards. Generate the scenarios when the empty state opens. Cache
+them for each saved Agent version. A click on a card sends its prompt through
+the host send, so the composer draft stays. Focus moves to the composer. Show
+a channel scenario's source, for example `#support`, as a small tag above the
+prompt. Show the generic starter chips only when the Agent cannot generate
+scenarios or generation fails.
 
 ## Extend this document
 
