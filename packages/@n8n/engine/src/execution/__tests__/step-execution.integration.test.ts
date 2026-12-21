@@ -1864,5 +1864,51 @@ describe('step execution (integration)', () => {
 			expect(step).toMatchObject({ status: 'failed', attempt: 2 });
 			expect(step?.error).toMatchObject({ message: 'run 2 failed' });
 		});
+
+		it.each(concurrencies)(
+			'runs a join on the data of a branch that failed and ran again (step $step, orchestration $orchestration)',
+			async (concurrency) => {
+				// The planner of B must not decide M while A is failed, or M runs on
+				// B's data alone and A's next run cannot reach it. Which handler plans
+				// first depends on timing, so the unit tests of the planner pin the
+				// order, and this test checks the outcome.
+				const joinGraph: WorkflowGraph = {
+					nodes: [
+						{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+						{ id: 'node-a', name: 'A', type: 'v1-node' },
+						{ id: 'node-b', name: 'B', type: 'v1-node' },
+						{ id: 'node-m', name: 'M', type: 'v1-node' },
+					],
+					edges: [
+						{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+						{ from: 'trigger', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+						{ from: 'node-a', to: 'node-m', outputIndex: 0, inputIndex: 0 },
+						{ from: 'node-b', to: 'node-m', outputIndex: 0, inputIndex: 1 },
+					],
+				};
+				let runsOfA = 0;
+				let inputsOfM: unknown;
+				const executor: IStepExecutor = {
+					execute: async (request) => {
+						await Promise.resolve();
+						if (request.node.id === 'node-a' && ++runsOfA === 1) throw new Error('flaky');
+						if (request.node.id === 'node-m') inputsOfM = request.inputs;
+						return { outputs: [[{ json: { ran: request.node.id } }]] };
+					},
+				};
+
+				const { execution, steps } = await runWorkflow(executor, [{}], {
+					graph: joinGraph,
+					concurrency,
+					decideRetry: retryUpTo(2),
+					waitSweepIntervalMs: 10,
+				});
+
+				expect(execution.status).toBe('completed');
+				expect(runsOfA).toBe(2);
+				expect(steps.filter(({ nodeId }) => nodeId === 'node-m')).toHaveLength(1);
+				expect(inputsOfM).toEqual([[{ json: { ran: 'node-a' } }], [{ json: { ran: 'node-b' } }]]);
+			},
+		);
 	});
 });
