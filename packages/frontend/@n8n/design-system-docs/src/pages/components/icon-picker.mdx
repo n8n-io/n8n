@@ -1,0 +1,120 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Icon Picker
+description: A control to select an icon or emoji.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nIconPicker
+---
+
+import IconPickerDemo from "../../components/demos/IconPicker/IconPickerDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import IconPickerDemoNameInput from "../../components/demos/IconPicker/IconPickerDemoNameInput.vue";
+import IconPickerDemoColor from "../../components/demos/IconPicker/IconPickerDemoColor.vue";
+import IconPickerDemoIconsOnly from "../../components/demos/IconPicker/IconPickerDemoIconsOnly.vue";
+import IconPickerDemoReadOnly from "../../components/demos/IconPicker/IconPickerDemoReadOnly.vue";
+import IconPickerExampleProjectSettings from "../../components/demos/IconPicker/IconPickerExampleProjectSettings.vue";
+import IconPickerExampleAgentHeader from "../../components/demos/IconPicker/IconPickerExampleAgentHeader.vue";
+import IconPickerExampleSuggestedPrompts from "../../components/demos/IconPicker/IconPickerExampleSuggestedPrompts.vue";
+
+<CodeExample code="IconPickerDemo">
+  <IconPickerDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nIconPicker, type IconOrEmoji } from "@n8n/design-system";
+```
+
+## Usage
+
+Use the icon picker when a user gives an item, such as a project or an agent, a
+visual identity. The value is an `IconOrEmoji` object. Bind it with `v-model`.
+The trigger shows the current icon or emoji. A click opens a popover with an
+Icons tab, an Emojis tab, and a search field.
+
+### With a name input
+
+Put the picker before the name field of the item. This is the usual layout in
+project settings and in the agent editor.
+
+<CodeExample code="IconPickerDemoNameInput">
+  <IconPickerDemoNameInput client:only="vue" />
+</CodeExample>
+
+### With color
+
+Set `show-color-picker` to let the user select an icon color. The model stores
+the color as a CSS variable name, and the trigger icon uses it. Use this only
+when your feature stores the color and shows it in other places.
+
+<CodeExample code="IconPickerDemoColor">
+  <IconPickerDemoColor client:only="vue" />
+</CodeExample>
+
+### Icons only
+
+Set `icons-only` to remove the Emojis tab. Use it when the place that shows the
+value cannot show emojis. Set `fallback-icon` to show a known icon when the
+stored icon name is not in the icon set.
+
+<CodeExample code="IconPickerDemoIconsOnly">
+  <IconPickerDemoIconsOnly client:only="vue" />
+</CodeExample>
+
+### Read only
+
+Set `is-read-only` when the user cannot edit the item. The trigger shows the
+value but does not open the popover.
+
+<CodeExample code="IconPickerDemoReadOnly">
+  <IconPickerDemoReadOnly client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Project settings
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.vue">ProjectSettings</CodeLink> form puts the picker before the project name. It
+is the only product example that shows the color picker.
+
+<CodeExample showCode={false}>
+  <IconPickerExampleProjectSettings client:only="vue" />
+</CodeExample>
+
+### Agent identity
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentIdentityHeader.vue">AgentIdentityHeader</CodeLink> shows a large icon next to the agent name. It uses
+icons only and a fallback icon. When the user cannot edit the agent, the picker
+is read only.
+
+<CodeExample showCode={false}>
+  <IconPickerExampleAgentHeader client:only="vue" />
+</CodeExample>
+
+### Suggested prompts
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/ai/chatHub/components/SuggestedPromptsEditor.vue">SuggestedPromptsEditor</CodeLink> has one picker in each prompt row. A row with
+no icon shows a default icon, so each prompt always has an icon.
+
+<CodeExample showCode={false}>
+  <IconPickerExampleSuggestedPrompts client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** set `button-tooltip`. It is the accessible name of the trigger.
+- **Must** store the full `IconOrEmoji` object, not only the value string.
+- **Use** `isIconOrEmoji()` to check stored values before you give them to the
+  picker.
+- **Use** `show-color-picker` only when your feature stores and shows the color.
+- **Use** `icons-only` when the place that shows the value cannot show emojis.
+- **Use** `is-read-only` when the user cannot edit the item.
+- **Consider** `fallback-icon` when a stored icon name can be missing from the
+  icon set.
+- **Consider** a default value when the item must always have an icon.
+
+## API reference
+
+<RefTable component="N8nIconPicker" />
