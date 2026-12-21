@@ -15,7 +15,7 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { useMenuTriggerTooltip } from '../composables/useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
 const props = defineProps<{
@@ -74,7 +74,7 @@ async function onSelect(value: unknown) {
 
 <template>
 	<div
-		v-if="settingsStore.approvalModesAvailable"
+		v-if="settingsStore.preferencesLoaded"
 		:class="$style.container"
 		data-test-id="instance-ai-approval-mode-selector"
 	>

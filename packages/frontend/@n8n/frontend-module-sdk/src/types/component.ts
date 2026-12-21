@@ -274,6 +274,11 @@ export type SlotAgentModalMultiStepProps = {
 	headerDivider?: boolean;
 	headerDividerTone?: 'default' | 'warning';
 	bodyFlush?: boolean;
+	/**
+	 * Whether the body scrolls. Absent: the body scrolls on all steps but the picker steps.
+	 * Set it to false when the content has its own scrolling panes, such as a sidebar.
+	 */
+	bodyScrollable?: boolean;
 	fixedSize?: boolean;
 	stableHeight?: boolean;
 	busy?: boolean;

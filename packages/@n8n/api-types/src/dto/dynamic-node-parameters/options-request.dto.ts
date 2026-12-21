@@ -3,16 +3,16 @@ import { z } from 'zod';
 
 import { BaseDynamicParametersRequestDto } from './base-dynamic-parameters-request.dto';
 
-export class OptionsRequestDto extends BaseDynamicParametersRequestDto.extend({
-	loadOptions: z
+const loadOptionsSchema: z.ZodType<ILoadOptions> = z.object({
+	routing: z
 		.object({
-			routing: z
-				.object({
-					operations: z.any().optional(),
-					output: z.any().optional(),
-					request: z.any().optional(),
-				})
-				.optional(),
+			operations: z.any().optional(),
+			output: z.any().optional(),
+			request: z.any().optional(),
 		})
-		.optional() as z.ZodType<ILoadOptions | undefined>,
+		.optional(),
+});
+
+export class OptionsRequestDto extends BaseDynamicParametersRequestDto.extend({
+	loadOptions: loadOptionsSchema.optional(),
 }) {}

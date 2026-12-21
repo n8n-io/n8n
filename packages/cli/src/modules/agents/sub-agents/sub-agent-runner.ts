@@ -33,6 +33,12 @@ import type {
 	SubAgentSource,
 	SubAgentSpawnRequest,
 } from '@n8n/api-types';
+import {
+	enrichModelCallContext,
+	getModelCallContext,
+	runWithModelCallContext,
+	type ModelCallContext,
+} from '@n8n/ai-utilities/model-usage';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
@@ -343,7 +349,22 @@ export class SubAgentRunner {
 		return { runtimeSource, agentServiceAccountId, resolvedConfig, model };
 	}
 
+	/** Runs the sub-agent in a copy of the parent's model call scope, so the parent's never changes. */
 	private async executeForeground(
+		operation: ForegroundOperation,
+		context: SubAgentRunContext,
+	): Promise<SubAgentRunResult> {
+		const parentScope = getModelCallContext() ?? {
+			callerType: 'agent',
+			agentId: context.parentAgentId,
+		};
+		return await runWithModelCallContext(
+			parentScope,
+			async () => await this.runForeground(operation, context),
+		);
+	}
+
+	private async runForeground(
 		operation: ForegroundOperation,
 		context: SubAgentRunContext,
 	): Promise<SubAgentRunResult> {
@@ -414,6 +435,16 @@ export class SubAgentRunner {
 		context.abortSignal?.throwIfAborted();
 		const admission = await this.turnExecutionService.startExecution(recording, recorder.startedAt);
 		const { executionId } = admission;
+		enrichModelCallContext(
+			subAgentCallFields(getModelCallContext(), {
+				ofSystemAgent: systemAgent !== undefined,
+				agentId: recording.agentId,
+				projectId: context.projectId,
+				threadId,
+				executionId,
+				userId: context.user?.id,
+			}),
+		);
 		let executionStarted = false;
 		let executionError: unknown;
 		let runId: string | undefined;
@@ -443,6 +474,7 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				parentThreadId: operation.request.parentThreadId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
@@ -488,7 +520,11 @@ export class SubAgentRunner {
 				withBudgetGuardrail(
 					{
 						approvalContext: await this.toolApprovalService.createContext(
-							recording,
+							{
+								...recording,
+								// Keep a "for session" answer in the thread that the user sees, for the next sub-agent run.
+								...(systemAgent && context.rootSessionId && { threadId: context.rootSessionId }),
+							},
 							reconstructed.toolRegistry,
 						),
 						...(context.abortSignal !== undefined ? { abortSignal: context.abortSignal } : {}),
@@ -497,6 +533,7 @@ export class SubAgentRunner {
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
+						onThreadTitle: this.turnExecutionService.threadTitleHandler(recording),
 						...(executionLinks !== undefined
 							? {
 									onSideCallUsage: (report: SideCallUsageReport) =>
@@ -513,6 +550,7 @@ export class SubAgentRunner {
 				),
 				{
 					toolGuardrails: reconstructed.toolGuardrails,
+					modelGuardrails: reconstructed.modelGuardrails,
 					toolRegistry: reconstructed.toolRegistry,
 					guardrailModel: reconstructed.guardrailModel,
 					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
@@ -810,6 +848,35 @@ export class SubAgentRunner {
 }
 
 /**
+ * What a sub-agent adds to the model call scope that it copies from its parent: its own agent,
+ * thread and execution. A sub-agent of a system agent keeps the caller of its parent, such as the
+ * n8n Assistant. Inside a workflow, the execution stays the workflow's, which the sub-agent shares.
+ */
+function subAgentCallFields(
+	parentScope: ModelCallContext | undefined,
+	child: {
+		ofSystemAgent: boolean;
+		agentId: string;
+		projectId: string;
+		threadId: string;
+		executionId: string;
+		userId: string | undefined;
+	},
+): Partial<ModelCallContext> {
+	const fields: Partial<ModelCallContext> = {
+		projectId: child.projectId,
+		threadId: child.threadId,
+		userId: child.userId,
+	};
+	if (!child.ofSystemAgent) {
+		fields.callerType = 'agent';
+		fields.agentId = child.agentId;
+	}
+	if (parentScope?.workflowId === undefined) fields.executionId = child.executionId;
+	return fields;
+}
+
+/**
  * Lazy resolution avoids a circular DI dependency: AgentRuntimeReconstructionService
  * injects SubAgentRunner into the delegate tool, while this runner needs
  * reconstruction only when a configured sub-agent run starts.
@@ -923,6 +990,7 @@ function createHostMetadata(
 					resumeContext: createResumeContext(runtimeSource.source),
 					runtimeSnapshot: JSON.stringify(runtimeSource),
 					difficulty: context.selfDelegationDifficulty,
+					rootSessionCapUsd: context.rootSessionCapUsd,
 					sharedWorkspace: context.parentWorkspaceHandle !== undefined,
 					...(context.parentWorkspaceHandle !== undefined
 						? { sharedWorkspaceEgress: context.parentWorkspaceHandle.egressEnabled }

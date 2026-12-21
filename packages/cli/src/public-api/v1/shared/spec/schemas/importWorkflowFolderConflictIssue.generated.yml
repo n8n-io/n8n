@@ -1,0 +1,28 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-folder-conflict
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  existingParentFolderId:
+    type: string
+    nullable: true
+    description: Folder that currently contains the matched workflow, or null when it lives at the project root.
+  targetFolderId:
+    type: string
+    nullable: true
+    description: Folder the import was requested to land in, or null when a project package puts the workflow at the project root.
+  name:
+    type: string
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - existingParentFolderId
+  - targetFolderId
+  - name
+description: A workflow whose source id already matches one in the target project but lives in a different folder than the import target. An import cannot move a workflow while it updates it in place. For a project package, the project root is a target too.

@@ -32,7 +32,7 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
 import { UrlService } from '@n8n/backend-services';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // A malformed optional field is dropped, so that the balance still loads.
 const walletResponseSchema = z.object({

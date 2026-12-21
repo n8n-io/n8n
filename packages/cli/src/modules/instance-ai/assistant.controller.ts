@@ -60,8 +60,8 @@ export class AssistantController {
 
 	@Get('/preferences')
 	@GlobalScope('instanceAi:message')
-	async getUserPreferences(req: AuthenticatedRequest): Promise<InstanceAiApprovalPreferences> {
-		return await this.approvalModeService.getPreferences(req.user);
+	getUserPreferences(req: AuthenticatedRequest): InstanceAiApprovalPreferences {
+		return this.approvalModeService.getPreferences(req.user);
 	}
 
 	@Put('/preferences')
@@ -149,8 +149,8 @@ export class AssistantController {
 
 	@Get('/settings/model-credentials')
 	@GlobalScope('instanceAi:manage')
-	async listInstanceModelCredentials(_req: AuthenticatedRequest) {
-		return await this.settingsService.listInstanceModelCredentials();
+	async listInstanceModelCredentials(req: AuthenticatedRequest) {
+		return await this.settingsService.listInstanceModelCredentials(req.user);
 	}
 
 	@OnPubSubEvent('reload-instance-ai-settings', { instanceType: 'main' })

@@ -93,6 +93,7 @@ async function onAdd() {
 			interpolate: { name: project.name },
 		}),
 		message: i18n.baseText('typeAvailabilityPolicies.addProjectPolicy.success.message'),
+		keepTitleCase: true,
 	});
 	// An admin who closed the dialog while the add ran stays on this page.
 	if (!open.value) return;

@@ -11,7 +11,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed, useId, useTemplateRef } from 'vue';
 
 import { hasBlockingGroup, type EngineV2FindingGroup } from '../engineV2Findings';
-import { describeCompatibilityReason } from '../engineV2ReasonText';
+import { describeCompatibilityReasons } from '../engineV2ReasonText';
 import { severityIcon } from './severityIcon';
 
 const {
@@ -60,10 +60,12 @@ const rows = computed(() =>
 		headingId: `${idPrefix}-${group.id}`,
 		nodeId: group.nodeId,
 		title: group.nodeName ?? i18n.baseText('engineV2Compatibility.dialog.workflowSettings'),
-		findings: group.reasons.map((reason, index) => {
-			const { text, fix } = describeCompatibilityReason(reason);
-			return { id: `${index}-${reason.code}`, ...severityIcon(reason.severity), text, fix };
-		}),
+		findings: describeCompatibilityReasons(group.reasons).map(({ severity, text, fix }, id) => ({
+			id,
+			...severityIcon(severity),
+			text,
+			fix,
+		})),
 	})),
 );
 </script>

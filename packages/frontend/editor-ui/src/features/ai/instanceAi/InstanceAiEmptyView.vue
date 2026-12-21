@@ -14,7 +14,7 @@ import {
 } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
-import { useResizeObserver } from '@vueuse/core';
+import { createReusableTemplate, useResizeObserver } from '@vueuse/core';
 import { v4 as uuidv4 } from 'uuid';
 import type {
 	InstanceAiAttachment,
@@ -23,7 +23,14 @@ import type {
 	InstanceAiThreadSubject,
 } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useChatInputAutoFocus } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIconButton,
+	N8nSpinner,
+	N8nText,
+	useChatInputAutoFocus,
+} from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -47,6 +54,7 @@ import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 // Experiment cleanup (162_onboarding_builds_prompt)
 import { useUsersStore } from '@n8n/stores/users.store';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TIME } from '@/app/constants/durations';
 import { claimOnboardingBuild } from './onboardingBuild';
 import {
 	createOnboardingPromptTracking,
@@ -63,6 +71,7 @@ import type { InstanceAiMessageAuthorship } from './prefills';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
 	INSTANCE_AI_VIEW, // Experiment cleanup (162_onboarding_builds_prompt)
+	INSTANCE_AI_THREADS_VIEW, // Experiment cleanup (162_onboarding_builds_prompt)
 	INSTANCE_AI_THREAD_VIEW,
 	INSTANCE_AI_PENDING_APP_ID_QUERY,
 	INSTANCE_AI_PROJECT_ID_QUERY,
@@ -687,7 +696,7 @@ const emptyStateTitleKey = computed<BaseTextKey>(() => {
 
 // The Assistant agent accepts only the files it can read. Check them on drop, not at send.
 const composerAcceptedMimeTypes = computed(() =>
-	settingsStore.newThreadsUseAssistantAgent ? ASSISTANT_AGENT_ACCEPTED_MIME_TYPES : undefined,
+	settingsStore.isAssistantAgentEnabled ? ASSISTANT_AGENT_ACCEPTED_MIME_TYPES : undefined,
 );
 
 const chatInputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
@@ -702,8 +711,27 @@ const assistantReady = useInstanceAiReady();
 const canAutoSubmit = computed(
 	() => assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value,
 );
-let activeAutoBuild: { isCurrent: () => boolean; isSameOwner: () => boolean } | undefined;
-let hasSubmittedFromView = false;
+const onboardingBuildId = appSettingsStore.isCloudDeployment
+	? getOnboardingBuildId(route.hash)
+	: undefined;
+const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
+const OPENING_PROMPT_TIMEOUT_MS = 5 * TIME.SECOND;
+const [DefinePromptNotice, PromptNotice] = createReusableTemplate();
+const onboardingNotice = shallowRef<{ kind: 'retry' | 'history'; action: () => void }>();
+const visibleNotice = computed(() => {
+	if (onboardingNotice.value?.kind === 'retry' && chatInputRef.value?.isDirty()) return undefined;
+	return onboardingNotice.value;
+});
+type AutoBuild = {
+	recoverDraft?: () => boolean;
+	navigating?: boolean;
+	isViewActive: () => boolean;
+	isCurrent: () => boolean;
+	isSameOwner: () => boolean;
+	submission?: Promise<void>;
+};
+let activeAutoBuild: AutoBuild | undefined;
+let lastSubmissionMode: OnboardingPromptSubmission['mode'] | undefined;
 const onboardingTracking = shallowRef<OnboardingPromptTracking>();
 useOnboardingPromptEdits(
 	() => chatInputRef.value?.getEditorElement?.(),
@@ -719,9 +747,65 @@ function showBuildHistoryNotice() {
 	});
 }
 
-async function openOnboardingPrompt() {
-	const id = getOnboardingBuildId(route.hash);
-	if (!id || !appSettingsStore.isCloudDeployment) return;
+function revealComposer() {
+	isOpeningOnboardingPrompt.value = false;
+	void nextTick(() => chatInputRef.value?.focus());
+}
+
+async function claimAndOpenPrompt(id: string, allowAutoSubmit: boolean, autoBuild: AutoBuild) {
+	if (lastSubmissionMode || chatInputRef.value?.isDirty()) return;
+	const supportsAutoSubmit = allowAutoSubmit && canAutoSubmit.value;
+	const claim = await claimOnboardingBuild(rootStore.restApiContext, id, supportsAutoSubmit);
+	if (!autoBuild.isCurrent() || lastSubmissionMode) return;
+	if (claim.intent === 'already-claimed') {
+		showBuildHistoryNotice();
+		void router.replace({ hash: '' });
+		return;
+	}
+	const input = chatInputRef.value;
+	if (!input || input.isDirty()) return;
+	input.setPrefill({ text: claim.prompt, prefillType: 'cloud_onboarding_build' });
+	onboardingTracking.value = createOnboardingPromptTracking(
+		claim.prompt,
+		claim.intent === 'build' ? 'build' : 'edit',
+		autoBuild.isSameOwner,
+		telemetry,
+	);
+	onboardingTracking.value.loaded();
+	if (claim.intent === 'build' && supportsAutoSubmit && canAutoSubmit.value) {
+		// The composer emits submit with the same checks and authorship as a Send click.
+		activeAutoBuild = autoBuild;
+		try {
+			await input.submit();
+		} finally {
+			activeAutoBuild = undefined;
+		}
+		// Vue emits submit without waiting for the handler to open the thread.
+		await autoBuild.submission;
+	}
+}
+
+function handleOpeningTimeout(attempt: AutoBuild, retry: () => void) {
+	if (!attempt.submission) {
+		onboardingNotice.value = { kind: 'retry', action: retry };
+		return;
+	}
+
+	// Supersede a stalled navigation before returning control to the user.
+	if (attempt.navigating) void router.replace(route.fullPath);
+	if (attempt.recoverDraft?.()) return;
+
+	// Delivery is uncertain. Keep the late acceptance callback, not the draft.
+	onboardingTracking.value = undefined;
+	onboardingNotice.value = {
+		kind: 'history',
+		action: () => {
+			void router.replace({ name: INSTANCE_AI_THREADS_VIEW });
+		},
+	};
+}
+
+function openOnboardingPrompt(id: string) {
 	const users = useUsersStore();
 	const ownerId = users.currentUserId;
 	const instanceId = rootStore.instanceId;
@@ -729,7 +813,7 @@ async function openOnboardingPrompt() {
 	let active = true;
 	const isSameOwner = () =>
 		users.isInstanceOwner && users.currentUserId === ownerId && rootStore.instanceId === instanceId;
-	const isCurrent = () =>
+	const isActive = () =>
 		active &&
 		isSameOwner() &&
 		chatInputRef.value !== null &&
@@ -737,70 +821,77 @@ async function openOnboardingPrompt() {
 		route.name === INSTANCE_AI_VIEW &&
 		getOnboardingBuildId(route.hash) === id &&
 		Object.keys(route.query).every((key) => key.startsWith('utm_'));
-	if (!ownerId || !isCurrent()) return;
+	if (!ownerId || !isActive()) {
+		revealComposer();
+		return;
+	}
 
 	// A late flag evaluation can remount the composer and discard the owner's edits.
 	onboardingProactiveStarter.value = showProactiveStarter.value;
-	watch(
-		isCurrent,
-		() => {
-			active = false;
-			onboardingTracking.value = undefined;
-			onboardingProactiveStarter.value = undefined;
-		},
-		{ once: true, flush: 'sync' },
-	);
+	let timer: ReturnType<typeof setTimeout>;
+	function cancel() {
+		active = false;
+		clearTimeout(timer);
+		isOpeningOnboardingPrompt.value = false;
+		onboardingNotice.value = undefined;
+		onboardingTracking.value = undefined;
+		onboardingProactiveStarter.value = undefined;
+	}
+	watch(isActive, cancel, { once: true, flush: 'sync' });
+	onUnmounted(cancel);
 
-	try {
-		if (!projectId) {
-			const personalProjectId = await ensurePersonalProjectId();
+	async function load(allowAutoSubmit: boolean) {
+		onboardingNotice.value = undefined;
+		isOpeningOnboardingPrompt.value = true;
+		let timedOut = false;
+		const isCurrent = () => !timedOut && isActive();
+		const attempt: AutoBuild = { isViewActive: isActive, isCurrent, isSameOwner };
+		// One deadline covers project lookup, the Cloud claim, and opening the thread.
+		timer = setTimeout(() => {
 			if (!isCurrent()) return;
-			if (!personalProjectId) throw new Error('Could not load the personal project');
-			projectId = personalProjectId;
-			selectedProject.value = personalProjectId;
-		}
-		if (hasSubmittedFromView || chatInputRef.value?.isDirty()) return;
-		const supportsAutoSubmit = canAutoSubmit.value;
-		const claim = await claimOnboardingBuild(rootStore.restApiContext, id, supportsAutoSubmit);
-		if (!isCurrent() || hasSubmittedFromView) return;
-		if (claim.intent === 'already-claimed') {
-			showBuildHistoryNotice();
-			await router.replace({ hash: '' });
-			return;
-		}
-		const input = chatInputRef.value;
-		if (!input || input.isDirty()) return;
-		input.setPrefill({ text: claim.prompt, prefillType: 'cloud_onboarding_build' });
-		onboardingTracking.value = createOnboardingPromptTracking(
-			claim.prompt,
-			claim.intent === 'build' ? 'build' : 'edit',
-			isSameOwner,
-			telemetry,
-		);
-		onboardingTracking.value.loaded();
-		if (claim.intent === 'build' && supportsAutoSubmit && canAutoSubmit.value) {
-			// The composer emits submit with the same checks and authorship as a Send click.
-			activeAutoBuild = { isCurrent, isSameOwner };
-			try {
-				await input.submit();
-			} finally {
-				activeAutoBuild = undefined;
+			timedOut = true;
+			revealComposer();
+			// A retry can recover the text, but must never send it automatically.
+			handleOpeningTimeout(attempt, () => {
+				void load(false);
+			});
+		}, OPENING_PROMPT_TIMEOUT_MS);
+
+		try {
+			if (!projectId) {
+				const personalProjectId = await ensurePersonalProjectId();
+				if (!isActive()) return;
+				// A late project still makes manual Send usable, but must not start a claim.
+				if (!projectId && personalProjectId) {
+					projectId = personalProjectId;
+					selectedProject.value = projectId;
+				}
+				if (!isCurrent()) return;
+				if (!projectId) throw new Error('Could not load the personal project');
+			}
+			await claimAndOpenPrompt(id, allowAutoSubmit, attempt);
+		} catch (error) {
+			if (!isCurrent() || lastSubmissionMode) return;
+			const expired = error instanceof ResponseError && error.httpStatusCode === 404;
+			toast.showMessage({
+				type: 'error',
+				title: i18n.baseText('experiments.onboardingBuildsPrompt.loadFailed'),
+				message: i18n.baseText(
+					expired
+						? 'experiments.onboardingBuildsPrompt.expired'
+						: 'experiments.onboardingBuildsPrompt.retry',
+				),
+			});
+			if (expired) void router.replace({ hash: '' });
+		} finally {
+			if (isCurrent()) {
+				clearTimeout(timer);
+				revealComposer();
 			}
 		}
-	} catch (error) {
-		if (!isCurrent() || hasSubmittedFromView) return;
-		const expired = error instanceof ResponseError && error.httpStatusCode === 404;
-		toast.showMessage({
-			type: 'error',
-			title: i18n.baseText('experiments.onboardingBuildsPrompt.loadFailed'),
-			message: i18n.baseText(
-				expired
-					? 'experiments.onboardingBuildsPrompt.expired'
-					: 'experiments.onboardingBuildsPrompt.retry',
-			),
-		});
-		if (expired) await router.replace({ hash: '' });
 	}
+
+	void load(true);
 }
 // EOF Experiment cleanup
 
@@ -846,16 +937,21 @@ const workflowPreviewWrapperStyle = computed(() => ({
 	'--workflow-preview-canvas-height': `${Math.max(CANVAS_NATURAL_HEIGHT_PX, previewRemainingSpace.value)}px`,
 }));
 
-useChatInputAutoFocus(chatInputRef, { disabled: isStartingThread });
+useChatInputAutoFocus(chatInputRef, {
+	disabled: () => isStartingThread.value || isOpeningOnboardingPrompt.value, // Experiment cleanup (162_onboarding_builds_prompt)
+});
 function handleWorkflowPreview(workflowFile: string | null) {
 	activeWorkflowPreviewFile.value = workflowFile;
 }
 
 onMounted(() => {
-	void nextTick(() => chatInputRef.value?.focus());
 	// Experiment cleanup (162_onboarding_builds_prompt)
-	void openOnboardingPrompt();
+	if (onboardingBuildId) {
+		openOnboardingPrompt(onboardingBuildId);
+		return;
+	}
 	// EOF Experiment cleanup
+	void nextTick(() => chatInputRef.value?.focus());
 });
 
 onUnmounted(clearPersonalizedPromptMetadataTimeout);
@@ -869,7 +965,15 @@ function restoreDraftAfterFailedSubmit(restoreDraft: () => boolean) {
 	});
 }
 
-async function handleSubmit(
+// Experiment cleanup (162_onboarding_builds_prompt): rename submitMessage to handleSubmit.
+function handleSubmit(...args: Parameters<typeof submitMessage>) {
+	const submission = submitMessage(...args);
+	if (activeAutoBuild) activeAutoBuild.submission = submission;
+	return submission;
+}
+// EOF Experiment cleanup
+
+async function submitMessage(
 	message: string,
 	attachments: InstanceAiAttachment[] | undefined,
 	restoreDraft: () => boolean,
@@ -891,13 +995,14 @@ async function handleSubmit(
 	// Experiment cleanup (162_onboarding_builds_prompt): keep the ordinary send and draft
 	// restoration below. Remove the autoBuild checks when Cloud can no longer submit a prompt.
 	const autoBuild = activeAutoBuild;
+	// A manual send can leave the composer empty while the original send is still pending.
+	lastSubmissionMode = autoBuild ? 'auto' : 'manual';
 	const onboardingPrompt: OnboardingPromptSubmission | undefined = onboardingTracking.value
-		? { tracking: onboardingTracking.value, mode: autoBuild ? 'auto' : 'manual' }
+		? { tracking: onboardingTracking.value, mode: lastSubmissionMode }
 		: undefined;
-	// The composer becomes empty before navigation finishes. Ignore any outstanding Cloud claim.
-	hasSubmittedFromView = true;
+	onboardingNotice.value = undefined;
 	// EOF Experiment cleanup
-	if (settingsStore.newThreadsUseAssistantAgent) {
+	if (settingsStore.isAssistantAgentEnabled) {
 		await startAssistantAgentThread(
 			selectedProject.value,
 			message,
@@ -906,6 +1011,7 @@ async function handleSubmit(
 			authorship,
 			mentionCounts,
 			onboardingPrompt,
+			autoBuild,
 		);
 		return;
 	}
@@ -915,10 +1021,15 @@ async function handleSubmit(
 		onboardingPrompt.mode,
 	); // Experiment cleanup (162_onboarding_builds_prompt)
 	let threadId: string;
-	isStartingThread.value = true;
 	// The composer clears on submit, but this view stays up until the send is
 	// accepted. Put the prompt back so the user sees what they sent meanwhile.
-	if (!autoBuild) void nextTick(restoreDraft);
+	if (autoBuild) {
+		// The overlay already blocks input. Until sendMessage starts we can safely restore.
+		autoBuild.recoverDraft = restoreDraft;
+	} else {
+		isStartingThread.value = true;
+		void nextTick(restoreDraft);
+	}
 
 	// Persist the thread on the BE first. Otherwise we'd navigate to
 	// `/assistant/:threadId` for a thread the BE doesn't know about, and the
@@ -933,7 +1044,7 @@ async function handleSubmit(
 			await store.syncThread(threadId, selectedProject.value, launch);
 		}
 	} catch {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
 		if (autoBuild && !autoBuild.isCurrent()) return; // Experiment cleanup (162_onboarding_builds_prompt)
 		restoreDraftAfterFailedSubmit(restoreDraft);
 		toast.showError(new Error('Failed to start a new thread. Try again.'), 'Send failed');
@@ -942,10 +1053,10 @@ async function handleSubmit(
 
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	if (autoBuild && !autoBuild.isCurrent()) {
-		isStartingThread.value = false;
 		if (autoBuild.isSameOwner()) await store.deleteThread(threadId, { silent: true });
 		return;
 	}
+	if (autoBuild) autoBuild.recoverDraft = undefined;
 	// EOF Experiment cleanup
 	const thread = store.getOrCreateRuntime(threadId, selectedProject.value);
 	// Await admission before navigating. A refused send (e.g. a concurrency cap) must not
@@ -964,7 +1075,7 @@ async function handleSubmit(
 			...(mentionedWorkflowIds.length > 0 ? { mentionedWorkflowIds } : {}),
 		});
 	} catch (error) {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
 		// Experiment cleanup (162_onboarding_builds_prompt)
 		if (autoBuild) {
 			if (autoBuild.isCurrent()) showBuildHistoryNotice();
@@ -974,7 +1085,7 @@ async function handleSubmit(
 		throw error;
 	}
 	if (!sent) {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
 		if (autoBuild && !autoBuild.isSameOwner()) return; // Experiment cleanup (162_onboarding_builds_prompt)
 		if (!autoBuild) restoreDraftAfterFailedSubmit(restoreDraft);
 		// `syncThread` already persisted the thread and `sendMessage` already opened its SSE,
@@ -995,9 +1106,14 @@ async function handleSubmit(
 			store.disposeRuntime(threadId);
 		}
 		// Experiment cleanup (162_onboarding_builds_prompt)
-		if (autoBuild?.isCurrent()) {
-			if (deleted) restoreDraftAfterFailedSubmit(restoreDraft);
-			else showBuildHistoryNotice();
+		// After the timeout, only a confirmed deletion makes the draft safe to restore.
+		if (deleted && autoBuild?.isViewActive() && lastSubmissionMode === 'auto') {
+			onboardingNotice.value = undefined;
+			if (!chatInputRef.value?.isDirty() && restoreDraft()) {
+				onboardingTracking.value = onboardingPrompt?.tracking;
+			}
+		} else if (!deleted && autoBuild?.isCurrent()) {
+			showBuildHistoryNotice();
 		}
 		// EOF Experiment cleanup
 		return;
@@ -1017,6 +1133,7 @@ async function handleSubmit(
 	try {
 		// Experiment cleanup (162_onboarding_builds_prompt)
 		if (autoBuild && !autoBuild.isCurrent()) return;
+		if (autoBuild) autoBuild.navigating = true;
 		// EOF Experiment cleanup
 		const failure = await router.replace({
 			name: INSTANCE_AI_THREAD_VIEW,
@@ -1026,7 +1143,7 @@ async function handleSubmit(
 	} catch (error) {
 		if (!autoBuild) toast.showError(error, i18n.baseText('generic.error'));
 	} finally {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
 	}
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	if (autoBuild?.isCurrent()) {
@@ -1052,6 +1169,7 @@ async function startAssistantAgentThread(
 	authorship: InstanceAiMessageAuthorship,
 	mentionCounts: AssistantMentionCounts,
 	onboardingPrompt?: OnboardingPromptSubmission, // Experiment cleanup (162_onboarding_builds_prompt)
+	autoBuild?: AutoBuild, // Experiment cleanup (162_onboarding_builds_prompt)
 ) {
 	const acceptString = ASSISTANT_AGENT_ACCEPTED_MIME_TYPES;
 	const fileAttachments: InstanceAiFileAttachment[] = [];
@@ -1093,6 +1211,17 @@ async function startAssistantAgentThread(
 		origin: 'internal',
 		...(subject ? { subject } : {}),
 	});
+	function discardPending() {
+		if (!discardPendingAssistantAgentMessage(pendingMessage)) return false;
+		clearAssistantAgentLaunch(pendingMessage.threadId);
+		return true;
+	}
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (autoBuild) {
+		autoBuild.navigating = true;
+		autoBuild.recoverDraft = () => discardPending() && restoreDraft();
+	}
+	// EOF Experiment cleanup
 	try {
 		const failure = await router.push({
 			name: INSTANCE_AI_THREAD_VIEW,
@@ -1107,10 +1236,9 @@ async function startAssistantAgentThread(
 		});
 		if (!failure) return;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('generic.error'));
+		if (!autoBuild || autoBuild.isCurrent()) toast.showError(error, i18n.baseText('generic.error'));
 	}
-	if (discardPendingAssistantAgentMessage(pendingMessage)) {
-		clearAssistantAgentLaunch(pendingMessage.threadId);
+	if (discardPending() && (!autoBuild || autoBuild.isCurrent())) {
 		restoreDraftAfterFailedSubmit(restoreDraft);
 	}
 }
@@ -1144,7 +1272,41 @@ async function handleWorkflowPreviewExampleUse(
 	<div :class="$style.chatArea">
 		<InstanceAiViewHeader />
 
-		<div :class="$style.contentArea">
+		<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+		<DefinePromptNotice>
+			<N8nCallout v-if="visibleNotice" theme="warning" data-test-id="onboarding-prompt-notice">
+				{{
+					visibleNotice.kind === 'retry'
+						? i18n.baseText('experiments.onboardingBuildsPrompt.timedOut')
+						: i18n.baseText('experiments.onboardingBuildsPrompt.buildPending')
+				}}
+				<template #trailingContent>
+					<div :class="$style.noticeActions">
+						<N8nButton variant="outline" size="small" @click="visibleNotice.action">
+							{{
+								visibleNotice.kind === 'retry'
+									? i18n.baseText('generic.retry')
+									: i18n.baseText('experiments.onboardingBuildsPrompt.historyAction')
+							}}
+						</N8nButton>
+						<N8nIconButton
+							icon="x"
+							variant="ghost"
+							size="small"
+							:aria-label="i18n.baseText('generic.dismiss')"
+							@click="onboardingNotice = undefined"
+						/>
+					</div>
+				</template>
+			</N8nCallout>
+		</DefinePromptNotice>
+		<div v-if="isOpeningOnboardingPrompt" :class="$style.openingPrompt" role="status">
+			<N8nSpinner type="brand" size="xxlarge" aria-hidden="true" />
+			<N8nText>{{ i18n.baseText('experiments.onboardingBuildsPrompt.opening') }}</N8nText>
+		</div>
+		<!-- EOF Experiment cleanup -->
+		<!-- Keep the composer mounted so it can submit the Cloud prompt. -->
+		<div v-show="!isOpeningOnboardingPrompt" :class="$style.contentArea">
 			<div v-if="showProactiveStarter" :class="$style.proactiveLayout">
 				<div :class="$style.proactiveMessageList">
 					<InstanceAiProactiveStarterMessage />
@@ -1161,6 +1323,9 @@ async function handleWorkflowPreviewExampleUse(
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
 					<LimitedModeNotice />
+					<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+					<PromptNotice />
+					<!-- EOF Experiment cleanup -->
 					<InstanceAiInput
 						ref="chatInputRef"
 						:is-submitting="isStartingThread"
@@ -1168,7 +1333,7 @@ async function handleWorkflowPreviewExampleUse(
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						mentions-enabled
 						:mention-project-id="selectedProject"
-						:inline-mentions="settingsStore.newThreadsUseAssistantAgent"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
 						@submit="handleSubmit"
 						@content-change="composerHasContent = $event"
 					>
@@ -1241,6 +1406,9 @@ async function handleWorkflowPreviewExampleUse(
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
 					<LimitedModeNotice />
+					<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+					<PromptNotice />
+					<!-- EOF Experiment cleanup -->
 					<InstanceAiInput
 						ref="chatInputRef"
 						:is-submitting="isStartingThread"
@@ -1248,7 +1416,7 @@ async function handleWorkflowPreviewExampleUse(
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
 						mentions-enabled
 						:mention-project-id="selectedProject"
-						:inline-mentions="settingsStore.newThreadsUseAssistantAgent"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
 						:accepted-mime-types="composerAcceptedMimeTypes"
 						v-bind="
 							// Experiment cleanup (124_workflow_previews_above_assistant)
@@ -1335,6 +1503,22 @@ async function handleWorkflowPreviewExampleUse(
 	position: relative;
 	background-color: var(--color--background--light-2);
 }
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+.noticeActions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.openingPrompt {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+}
+// EOF Experiment cleanup
 
 .contentArea {
 	position: relative;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { mcpServerToolDraftFieldSchema } from '../../schemas/mcp-server.schema';
 import { mcpServerToolInputNameSchema } from './update-mcp-server-tool.dto';
+import type { DtoParseParams } from '../../zod-class';
 
 /**
  * Without `field`, the draft writes the name, the description, and the description of each input,
@@ -35,8 +36,8 @@ export class DraftMcpServerToolDto implements DraftMcpServerTool {
 		Object.assign(this, draftMcpServerToolSchema.parse(data));
 	}
 
-	static safeParse(data: unknown) {
-		return draftMcpServerToolSchema.safeParse(data);
+	static safeParse(data: unknown, params?: DtoParseParams) {
+		return draftMcpServerToolSchema.safeParse(data, params);
 	}
 
 	static parse(data: unknown): DraftMcpServerTool {

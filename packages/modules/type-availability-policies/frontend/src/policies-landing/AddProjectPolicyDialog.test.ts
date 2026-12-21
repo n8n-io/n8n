@@ -94,6 +94,7 @@ describe('AddProjectPolicyDialog', () => {
 		expect(showMessage).toHaveBeenCalledWith({
 			type: 'success',
 			title: 'Security Engineering policy added',
+			keepTitleCase: true,
 			message: 'It follows the instance policy until you change something for this project.',
 		});
 		expect(emitted('update:open')).toEqual([[false]]);

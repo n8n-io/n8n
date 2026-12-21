@@ -83,6 +83,7 @@ export { UnpublishedWorkflowsReminderShownDto } from './instance-ai/unpublished-
 export { TrackPageHideEventRequestDto } from './telemetry/track-page-hide-event-request.dto';
 export { AssistantThreadTabsRequestDto } from './assistant/assistant-thread-tabs-request.dto';
 export { AssistantSetupCredentialMetadataRequestDto } from './assistant/assistant-setup-credential-metadata-request.dto';
+export { AssistantDismissContextKeyRequestDto } from './assistant/assistant-dismiss-context-key-request.dto';
 export { AssistantAgentTargetRequestDto } from './assistant/assistant-agent-target-request.dto';
 export { AssistantAgentFeedbackRequestDto } from './assistant/assistant-agent-feedback-request.dto';
 export {
@@ -90,7 +91,10 @@ export {
 	AssistantPreferenceCardEditRequestDto,
 } from './assistant/assistant-preference-card-request.dto';
 export {
+	ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
 	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	AssistantUsageProjectsQueryDto,
+	type AssistantUsageProjectsSortBy,
 	AssistantUsageQueryDto,
 	AssistantUsageUsersQueryDto,
 	type AssistantUsageUsersSortBy,
@@ -218,6 +222,7 @@ export { GetUserQueryDto } from './user/get-user-query.dto';
 export { UserPublicDto, UserListPublicDto, userPublicSchema } from './user/user-public.dto';
 export { CreateUsersPublicDto, InvitedUsersPublicDto } from './user/create-users-public.dto';
 export { DeleteUserQueryPublicDto } from './user/delete-user-query-public.dto';
+export { ChangeUserLocalePublicDto } from './user/change-user-locale-public.dto';
 
 export {
 	ExecutionUsageDto,
@@ -752,6 +757,7 @@ export {
 } from './executions/execution-redaction-query.dto';
 export { DeleteExecutionsDto } from './executions/delete-executions.dto';
 export { GetExecutionQueryDto } from './executions/get-execution-query.dto';
+export type { ExecutionProgressResponse } from './executions/execution-progress-response';
 export { ListExecutionsQueryDto } from './executions/list-executions-query.dto';
 export {
 	ExecutionPublicDto,
@@ -867,6 +873,7 @@ export {
 export {
 	PROMOTION_BRANCH_PREFIX,
 	PROMOTION_COMMIT_MESSAGE_MAX_LENGTH,
+	PROMOTION_DISPLAY_NAME_MAX_LENGTH,
 	promotionCommitMessageSchema,
 	promotionDisplayNameSchema,
 } from './promotions/promotion-common.dto';
@@ -932,7 +939,9 @@ export {
 	PromotionEnvironmentProjectPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
+	PromotionApplyPackageProjectListPublicDto,
 	UpdatePromotionEnvironmentDto,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	promotionEnvironmentRemoteSchema,
 	promotionDirectionSchema,
 	promotionEnvironmentCheckoutSchema,
@@ -1050,3 +1059,5 @@ export {
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
+export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
+export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';

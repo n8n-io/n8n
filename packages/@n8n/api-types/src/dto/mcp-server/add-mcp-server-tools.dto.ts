@@ -16,7 +16,7 @@ export class AddMcpServerToolsDto extends Z.class(
 		description: mcpServerToolDescriptionSchema.optional(),
 		draftSource: mcpServerToolDraftSourceSchema.optional(),
 		/** The description of each trigger input, by input name, from the draft of the add step. */
-		inputDescriptions: z.record(mcpServerToolInputDescriptionSchema).optional(),
+		inputDescriptions: z.record(z.string(), mcpServerToolInputDescriptionSchema).optional(),
 	},
 	{ strict: true },
 ) {}
