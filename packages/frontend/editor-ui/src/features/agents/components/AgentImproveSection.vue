@@ -193,9 +193,9 @@ function setStartMisses(ids: string[], misses: number) {
 	pendingStarts.value = next;
 }
 /**
- * The comparisons that this page saw run, by id. A run can end in any order: an older run can fail
- * or complete after a newer one completed. Its rows stay, so it does not disappear on its final
- * poll.
+ * The comparisons that this page saw run or started, by id. A run can end in any order: an older
+ * run can fail or complete after a newer one completed. Its rows stay, so it does not disappear on
+ * its final poll.
  */
 const seenRunningIds = ref(new Set<string>());
 watch(
@@ -516,6 +516,11 @@ function openCompareModal() {
 				if (!pendingStarts.value.has(comparisonId)) {
 					pendingStarts.value = new Map(pendingStarts.value).set(comparisonId, 0);
 				}
+				// This page started it, so its rows stay whatever status the list first shows for it,
+				// also when it already failed after a newer comparison completed.
+				if (!seenRunningIds.value.has(comparisonId)) {
+					seenRunningIds.value = new Set([...seenRunningIds.value, comparisonId]);
+				}
 				refresh();
 			},
 		},
@@ -825,8 +830,10 @@ const latestTriedRows = computed<ModelTableRow[]>(() =>
 
 /**
  * The models you test. The row of the applied model says so, with Undo. When the rows no longer
- * have the applied model with results, its row from when you applied it stays at the end, without
- * the changes against a baseline that it was not measured with.
+ * have the applied model with results, its row from when you applied it shows instead, without the
+ * changes against a baseline that it was not measured with: in place of the row of the same
+ * comparison and model when there is one (as when that comparison became history), else at the
+ * end. So each key shows once.
  */
 const triedRows = computed<ModelTableRow[]>(() => {
 	const change = activeApplied.value;
@@ -838,7 +845,12 @@ const triedRows = computed<ModelTableRow[]>(() => {
 		...row,
 		applied: appliedHere(row),
 	}));
-	if (change?.row && !rows.some((row) => row.applied)) rows.push(change.row);
+	const kept = change?.row;
+	if (kept && !rows.some((row) => row.applied)) {
+		const index = rows.findIndex((row) => row.id === kept.id);
+		if (index < 0) rows.push(kept);
+		else rows.splice(index, 1, kept);
+	}
 	return rows;
 });
 

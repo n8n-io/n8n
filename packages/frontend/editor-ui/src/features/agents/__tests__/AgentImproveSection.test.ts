@@ -1348,4 +1348,204 @@ describe('AgentImproveSection', () => {
 			wrapper.find(testId('agent-improve-model-cmp-b:anthropic/claude-sonnet-4@c2')).exists(),
 		).toBe(true);
 	});
+
+	it('keeps a started run that the list first shows as failed, after a newer one completed', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1', { createdAt: '2026-12-04T08:00:00.000Z' })],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		data.onStarted('cmp-started');
+		await flushPromises();
+
+		// A newer comparison completes, and the started one first shows as failed.
+		state.list.mockImplementation(async () => {
+			live.summaries = [
+				summary('cmp-newer', { createdAt: '2026-12-04T11:00:00.000Z' }),
+				summary('cmp-started', {
+					status: 'failed',
+					createdAt: '2026-12-04T09:00:00.000Z',
+					modelKeys: ['openai/o3@c1'],
+				}),
+				summary('cmp-1', { createdAt: '2026-12-04T08:00:00.000Z' }),
+			];
+			live.reports = { ...live.reports, 'cmp-newer': report('cmp-newer') };
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-model-cmp-started:pending')).exists()).toBe(false);
+		expect(
+			wrapper
+				.get(testId('agent-improve-model-cmp-started:openai/o3@c1'))
+				.get(testId('agent-improve-model-ended'))
+				.text(),
+		).toBe('agentComparison.status.failed');
+	});
+
+	it('shows the applied row once when its comparison becomes history after a newer result without its model', async () => {
+		vi.useFakeTimers();
+		const running = summary('cmp-1', { status: 'running', finishedRuns: 1 });
+		const wrapper = await mountSection({ summaries: [running] });
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-1')];
+			live.reports = { 'cmp-1': report('cmp-1') };
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+		const key = testId('agent-improve-model-cmp-1:openai/gpt-4o@c1');
+		await wrapper.get(key).get(testId('agent-improve-model-row')).trigger('click');
+		await wrapper.get(key).get(testId('agent-improve-apply')).trigger('click');
+		await flushPromises();
+
+		// A newer comparison completes without gpt-4o. cmp-1, seen running, becomes history.
+		state.list.mockImplementation(async () => {
+			live.summaries = [
+				summary('cmp-2', { createdAt: '2026-12-04T12:00:00.000Z', modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			];
+			live.reports = {
+				...live.reports,
+				'cmp-2': {
+					...report('cmp-2'),
+					models: [
+						aggregate('openai/gpt-4o-mini@c1', { isBaseline: true, meanCostUsd: 0.01 }),
+						aggregate('openai/o3@c1'),
+					],
+				},
+			};
+		});
+		// The user opens a report and comes back, which loads the list again.
+		route.query.comparison = 'cmp-1';
+		await flushPromises();
+		delete route.query.comparison;
+		await flushPromises();
+		await vi.advanceTimersByTimeAsync(0);
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-model-cmp-2:openai/o3@c1')).exists()).toBe(true);
+		expect(wrapper.findAll(key)).toHaveLength(1);
+		expect(wrapper.get(key).get(testId('agent-improve-model-summary')).text()).toBe(
+			'agentImprove.models.applied',
+		);
+	});
+
+	describe('in any order of start, complete, fail and cancel', () => {
+		/** A small seeded random generator, so a failure names the seed that shows it. */
+		const random = (seed: number) => () => {
+			seed = (seed + 0x6d2b79f5) | 0;
+			let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+		const MODEL = 'openai/gpt-4o@c1';
+		const IDS = ['cmp-a', 'cmp-b', 'cmp-c'] as const;
+		type Final = 'completed' | 'failed' | 'cancelled';
+
+		it.each(Array.from({ length: 30 }, (_, seed) => seed + 1))(
+			'shows one row per comparison and model, and the applied row once (seed %i)',
+			async (seed) => {
+				vi.useFakeTimers();
+				const next = random(seed);
+				const pick = <T>(items: readonly T[]) => items[Math.floor(next() * items.length)];
+
+				// Each comparison starts, then ends. Some show in the list only when they end.
+				const runs = new Map<
+					string,
+					{ createdAt: string; status: 'running' | Final; hidden: boolean }
+				>();
+				const events: Array<{ id: string; kind: 'start' | 'end' }> = [];
+				const left = IDS.map((id) => ({ id, steps: ['start', 'end'] as Array<'start' | 'end'> }));
+				while (left.some((run) => run.steps.length)) {
+					const run = pick(left.filter((item) => item.steps.length));
+					events.push({ id: run.id, kind: run.steps.shift()! });
+				}
+
+				state.list.mockImplementation(async () => {
+					const listed = [...runs.entries()].filter(([, run]) => !run.hidden);
+					live.summaries = listed.map(([id, run]) =>
+						summary(id, {
+							status: run.status,
+							createdAt: run.createdAt,
+							finishedRuns: run.status === 'running' ? 1 : 4,
+						}),
+					);
+					live.reports = Object.fromEntries(
+						listed.filter(([, run]) => run.status === 'completed').map(([id]) => [id, report(id)]),
+					);
+				});
+				const wrapper = await mountSection();
+				// The modal gives the same start callback each time, so keep the first one.
+				await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+				const { data } = state.openModalWithData.mock.calls[0][0] as {
+					data: { onStarted: (id: string) => void };
+				};
+				const start = data.onStarted;
+				let applied = false;
+				let order = 0;
+
+				for (const event of events) {
+					if (event.kind === 'start') {
+						order += 1;
+						runs.set(event.id, {
+							createdAt: new Date(Date.UTC(2026, 11, 4, 10, order)).toISOString(),
+							status: 'running',
+							hidden: next() < 0.5,
+						});
+						start(event.id);
+					} else {
+						const run = runs.get(event.id)!;
+						run.status = pick(['completed', 'failed', 'cancelled'] as const);
+						run.hidden = false;
+					}
+					await vi.advanceTimersByTimeAsync(5000);
+					await flushPromises();
+
+					// Apply the model of the newest result once, when there is one.
+					const resultRows = wrapper.findAll('[data-test-id^="agent-improve-model-cmp-"]');
+					if (!applied && next() < 0.5) {
+						const target = resultRows.find(
+							(row) =>
+								row.attributes('data-test-id')?.endsWith(MODEL) &&
+								!row.find(testId('agent-improve-model-running')).exists() &&
+								!row.find(testId('agent-improve-model-ended')).exists(),
+						);
+						if (target) {
+							await target.get(testId('agent-improve-model-row')).trigger('click');
+							await target.get(testId('agent-improve-apply')).trigger('click');
+							await flushPromises();
+							applied = true;
+						}
+					}
+
+					if (!wrapper.find(testId('agent-improve-landing')).exists()) continue;
+					const keys = wrapper
+						.findAll('[data-test-id^="agent-improve-model-cmp-"]')
+						.map((row) => row.attributes('data-test-id'));
+					// No key shows twice.
+					expect(new Set(keys).size, `seed ${seed}`).toBe(keys.length);
+					// Every comparison that this page started has one row for the model, or its
+					// pending row while the list does not show it yet.
+					for (const id of runs.keys()) {
+						const shown = keys.filter(
+							(key) =>
+								key === `agent-improve-model-${id}:${MODEL}` ||
+								key === `agent-improve-model-${id}:pending`,
+						);
+						expect(shown, `seed ${seed}, ${id}`).toHaveLength(1);
+					}
+					// The applied row shows once at most.
+					const appliedRows = wrapper
+						.findAll(testId('agent-improve-model-summary'))
+						.filter((item) => item.text() === 'agentImprove.models.applied');
+					expect(appliedRows.length, `seed ${seed}`).toBeLessThanOrEqual(1);
+				}
+			},
+		);
+	});
 });
