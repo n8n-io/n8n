@@ -556,15 +556,17 @@ describe('useWorkflowInitialization', () => {
 			await flushPromises();
 
 			run.resolveNewWorkflow();
-			await run.newWorkflowRun;
+			const newWorkflowCompleted = await run.newWorkflowRun;
 			await flushPromises();
 
 			const isLoadingAfterSupersededRun = run.init.isLoading.value;
 			const initializedIdAfterSupersededRun = run.init.initializedWorkflowId.value;
 
 			run.resolveExistingWorkflow();
-			await run.existingWorkflowRun;
+			const existingWorkflowCompleted = await run.existingWorkflowRun;
 
+			expect(newWorkflowCompleted).toBe(false);
+			expect(existingWorkflowCompleted).toBe(true);
 			expect(isLoadingAfterSupersededRun).toBe(true);
 			expect(initializedIdAfterSupersededRun).toBeUndefined();
 			expect(run.init.isLoading.value).toBe(false);

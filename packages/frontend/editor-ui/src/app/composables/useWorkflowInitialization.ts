@@ -467,14 +467,14 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function initializeWorkflow(force = false) {
+	async function initializeWorkflow(force = false): Promise<boolean> {
 		// Handle blank redirect (used by template import to prevent double initialization)
 		// The flag is set by openWorkflowTemplate before navigation. We clear it here
 		// when detected, ensuring WorkflowLayout doesn't interfere with template import.
 		if (uiStore.isBlankRedirect) {
 			uiStore.isBlankRedirect = false;
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		// Handle template import route first - this has its own navigation flow
@@ -482,13 +482,13 @@ export function useWorkflowInitialization(
 		const handledTemplate = await handleTemplateImportRoute();
 		if (handledTemplate) {
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		// Skip if no workflowId (shouldn't happen for non-template routes in WorkflowLayout)
 		if (!workflowId.value) {
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		const isAlreadyInitialized =
@@ -499,7 +499,7 @@ export function useWorkflowInitialization(
 			// even if the workflow is already initialized (e.g., from executions tab)
 			await handleDebugModeRoute();
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		const run = ++latestInitializationRun;
@@ -512,23 +512,24 @@ export function useWorkflowInitialization(
 
 			if (isDemoRoute.value) {
 				await initializeWorkspaceForNewWorkflow(isSuperseded);
-				return;
+				return !isSuperseded();
 			}
 
 			if (isNewWorkflowRoute.value) {
 				const exists = await workflowsListStore.checkWorkflowExists(workflowId.value);
-				if (isSuperseded()) return;
+				if (isSuperseded()) return false;
 				if (!exists && route.meta?.nodeView === true) {
 					await initializeWorkspaceForNewWorkflow(isSuperseded);
-					return;
+					return !isSuperseded();
 				}
 			}
 
 			await initializeWorkspaceForExistingWorkflow(workflowId.value, isSuperseded);
-			if (isSuperseded()) return;
+			if (isSuperseded()) return false;
 
 			// Handle debug mode after workflow is loaded
 			await handleDebugModeRoute();
+			return !isSuperseded();
 		} finally {
 			if (!isSuperseded()) isLoading.value = false;
 		}

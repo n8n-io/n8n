@@ -17,6 +17,7 @@ const documentStoreRef = vi.hoisted(() => ({
 	value: undefined as { value: unknown } | undefined,
 }));
 const documentStoreOnChildUnmount = vi.hoisted(() => ({ value: undefined as unknown }));
+const loadCompleted = vi.hoisted(() => ({ value: true }));
 
 vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) => {
 	const { useWorkflowInitialization } =
@@ -32,6 +33,7 @@ vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) =>
 			initializeWorkflow: vi.fn(async () => {
 				const failure = loadFailure.value;
 				if (failure) options.onLoadError?.(failure.error, failure.workflowId);
+				return loadCompleted.value;
 			}),
 			cleanup: vi.fn(() => {
 				if (documentStoreRef.value) documentStoreRef.value.value = null;
@@ -123,6 +125,15 @@ describe('WorkflowCanvasHostBody', () => {
 
 		expect(queryByTestId('workflow-canvas-host-error')).not.toBeInTheDocument();
 		expect(emitted('workflow-loaded')).toEqual([['wf-1']]);
+	});
+
+	it('does not emit workflow-loaded when a newer load replaces the run', async () => {
+		loadCompleted.value = false;
+
+		const { emitted } = await renderHost();
+
+		expect(emitted('workflow-loaded')).toBeUndefined();
+		loadCompleted.value = true;
 	});
 
 	it('keeps the workflow document injected until child teardown completes', async () => {
