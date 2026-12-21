@@ -73,6 +73,8 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		const before = records.value;
+		// The agent that `before` belongs to. Another load can replace the records meanwhile.
+		const beforeKey = loadedKey.value;
 		records.value = withState(before, threadId, state);
 		try {
 			await goldCasesApi.setGoldCaseState(
@@ -83,8 +85,9 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 				state,
 			);
 		} catch (error) {
-			// The user can have opened another agent meanwhile. Its records stay.
-			if (latestKey === key) records.value = before;
+			// Roll back only when no load replaced the records meanwhile. Otherwise `before` holds
+			// the records of another load, maybe of another agent.
+			if (latestKey === key && loadedKey.value === beforeKey) records.value = before;
 			throw error;
 		}
 		// When the user has opened another agent meanwhile, a reload of this one would replace the

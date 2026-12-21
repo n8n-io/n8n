@@ -147,6 +147,35 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
 	});
 
+	it('does not roll back to the records of another agent when a save fails after a load', async () => {
+		listGoldCases.mockResolvedValueOnce([record('a1', 'gold')]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+
+		// Agent 2 opens. Its load is slow, and the user marks a session before it ends.
+		let answerLoad: (value: GoldCaseRecord[]) => void = () => {};
+		listGoldCases.mockReturnValueOnce(
+			new Promise<GoldCaseRecord[]>((resolve) => {
+				answerLoad = resolve;
+			}),
+		);
+		const load = store.load('project-1', 'agent-2');
+		let refuseSave: (error: Error) => void = () => {};
+		setGoldCaseState.mockReturnValueOnce(
+			new Promise<void>((_, reject) => {
+				refuseSave = reject;
+			}),
+		);
+		const save = store.setState('project-1', 'agent-2', 'b1', 'gold');
+		answerLoad([record('b2', 'gold')]);
+		await load;
+		refuseSave(new Error('refused'));
+		await expect(save).rejects.toThrow('refused');
+
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['b2']);
+	});
+
 	it('does not reload an agent that the user left while its save ran', async () => {
 		listGoldCases.mockResolvedValueOnce([]);
 		const store = useAgentGoldCasesStore();
