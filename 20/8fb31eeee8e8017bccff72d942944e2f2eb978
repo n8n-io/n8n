@@ -1,0 +1,20 @@
+packages/frontend/@n8n/design-system-docs/src/components/docs/TableOfContents.vue
+  s_552d4e40739e46::t_4db87195819f4b 170,238-239
+  s_552d4e40739e46::t_09e7b15515bb64 240-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "208fb31eeee8e8017bccff72d942944e2f2eb978",
+  "prompts": {},
+  "sessions": {
+    "s_552d4e40739e46": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299e1-6851-71c7-b5eb-b31cd8b6a9cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
