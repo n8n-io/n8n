@@ -114,7 +114,10 @@ export class AgentsController {
 		res: Response,
 		@Query query: ListAgentsQueryDto,
 	) {
-		const page = await this.agentsService.findByProjectIdPaginated(req.params.projectId, query);
+		const page = await this.agentsService.findByProjectIdPaginated(req.params.projectId, {
+			...query,
+			filter: await this.customFieldValues.listFilter(query.filter),
+		});
 		res.json({
 			count: page.count,
 			data: await this.customFieldValues.addTo(

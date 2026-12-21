@@ -30,6 +30,7 @@ import {
 	WorkflowHistory,
 	WorkflowTagMapping,
 	WorkflowDependency,
+	type Folder,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	User,
 	Project,
@@ -43,6 +44,10 @@ import type {
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
+import {
+	applyCustomFieldsFilter,
+	isCustomFieldsFilter,
+} from '../utils/custom-field-value-subquery';
 import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import { isStringArray } from '../utils/is-string-array';
 import { parseListQuerySortBy } from '../utils/list-query-sort';
@@ -1116,6 +1121,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				foldersQuery.andWhere('1 = 0');
 			}
 		}
+		this.excludeFoldersOnCustomFieldsFilter(foldersQuery, options.filter);
 
 		const workflowsQuery = this.getManyQuery(workflowIds, workflowQueryParameters).addSelect(
 			"'workflow'",
@@ -1136,6 +1142,16 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			sortByColumn,
 			sortByDirection,
 		};
+	}
+
+	/** Folders have no custom field values, so a custom field filter matches no folder. */
+	private excludeFoldersOnCustomFieldsFilter(
+		foldersQuery: SelectQueryBuilder<Folder>,
+		filter: WorkflowListQueryOptions['filter'],
+	) {
+		if (isCustomFieldsFilter(filter?.customFields) && Object.keys(filter.customFields).length > 0) {
+			foldersQuery.andWhere('1 = 0');
+		}
 	}
 
 	async getWorkflowsAndFoldersUnion(
@@ -1453,6 +1469,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				foldersQuery.andWhere('1 = 0');
 			}
 		}
+		this.excludeFoldersOnCustomFieldsFilter(foldersQuery, options.filter);
 
 		const workflowsQuery = this.getManyQueryWithSharingSubquery(
 			user,
@@ -1814,6 +1831,9 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		this.applyParentFolderFilter(qb, filter);
 		this.applyNodeTypesFilter(qb, filter);
 		this.applyAvailableInMCPFilter(qb, filter);
+		if (isCustomFieldsFilter(filter?.customFields)) {
+			applyCustomFieldsFilter(qb, 'workflow', 'workflow.id', filter.customFields);
+		}
 	}
 
 	private applyIdsFilter(

@@ -1,5 +1,6 @@
 import { WORKFLOW_EXECUTION_BLOCK_CAUSES, type WorkflowExecutionBlockCause } from '@n8n/api-types';
-import { Expose } from 'class-transformer';
+import { isCustomFieldsFilter } from '@n8n/db';
+import { Expose, Transform } from 'class-transformer';
 import {
 	ArrayMaxSize,
 	ArrayUnique,
@@ -8,6 +9,7 @@ import {
 	IsBoolean,
 	IsArray,
 	IsIn,
+	ValidateBy,
 } from 'class-validator';
 
 import { BaseFilter } from './base.filter.dto';
@@ -80,6 +82,19 @@ export class WorkflowFilter extends BaseFilter {
 	@IsOptional()
 	@Expose()
 	executionBlockedBy?: WorkflowExecutionBlockCause[];
+
+	/** Custom field key to the value to match. Each key must match. */
+	@ValidateBy({
+		name: 'isCustomFieldsFilter',
+		validator: {
+			validate: (value: unknown) => isCustomFieldsFilter(value) && Object.keys(value).length <= 50,
+		},
+	})
+	@IsOptional()
+	@Expose()
+	// Without this, `excludeExtraneousValues` removes the keys of the object.
+	@Transform(({ obj }: { obj: Record<string, unknown> }) => obj.customFields)
+	customFields?: Record<string, string>;
 
 	static async fromString(rawFilter: string) {
 		return await this.toFilter(rawFilter, WorkflowFilter);

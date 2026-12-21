@@ -16,6 +16,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	AgentTagMapping,
+	applyCustomFieldsFilter,
 	BaseRepository,
 	FolderRepository,
 	chunkIds,
@@ -566,6 +567,9 @@ export class AgentRepository extends BaseRepository<Agent> {
 		}
 		if (filter?.projectId) {
 			query.andWhere('agent.projectId = :filterProjectId', { filterProjectId: filter.projectId });
+		}
+		if (filter?.customFields) {
+			applyCustomFieldsFilter(query, 'agent', 'agent.id', filter.customFields);
 		}
 	}
 

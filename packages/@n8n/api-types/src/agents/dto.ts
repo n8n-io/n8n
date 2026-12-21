@@ -129,6 +129,11 @@ const agentListFilterSchema = z
 		includeDescendants: z.boolean().optional(),
 		active: z.boolean().optional(),
 		projectId: z.string().min(1).optional(),
+		/** Custom field key to the value to match: only agents that match all keys are listed. */
+		customFields: z
+			.record(z.string().min(1).max(64), z.string().min(1))
+			.refine((fields) => Object.keys(fields).length <= 50)
+			.optional(),
 	})
 	.strict();
 
