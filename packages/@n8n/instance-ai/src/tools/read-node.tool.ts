@@ -16,6 +16,7 @@ import {
 	READ_NODE_PACKAGE_PREFIX,
 	READ_OPERATION_NAMES,
 } from './read-node-operations';
+import { checkListOnly, slimItemFor } from './read-node-slim';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
 
 /**
@@ -60,6 +61,12 @@ const readNodeInputSchema = z.object({
 				),
 		})
 		.describe('Node config, same shape as for execute_node'),
+	listOnly: z
+		.boolean()
+		.optional()
+		.describe(
+			'Slack channel history only: return each message without its text (ts, thread_ts, reply_count, user or bot_id, subtype), to count threads before handing a channel to helpers',
+		),
 	timeoutMs: z
 		.number()
 		.int()
@@ -73,6 +80,9 @@ const READ_NODE_DESCRIPTION =
 	"Run one read operation of an n8n node (Slack, Gmail, Notion, Google Drive, Google Docs, Linear or another app) with the user's credential and return the items. " +
 	'Only operations with a read name run (get, getAll, list, search, read, history, replies and a few more); ' +
 	'HTTP Request, Code, database and community nodes never run. Set `operation` (and `resource`) explicitly. ' +
+	'Slack message reads (channel history and replies, message search) return slim messages: ts, thread_ts, user or bot, text, reply counts, file names. ' +
+	'Set `listOnly` on Slack channel history to count threads without their text. ' +
+	'Slack time filters (`oldest`, `latest`) take ISO dates such as 2026-12-14T00:00:00Z, never Unix timestamps. ' +
 	"Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';
 
@@ -118,8 +128,10 @@ export function createReadNodeTool(context: InstanceAiContext) {
 				return { status: 'error' as const, denied: true, reason: 'Action blocked by admin' };
 			}
 			const { resource, operation } = input.config.parameters;
-			const call = { nodeType: input.type, resource, operation };
-			const refusal = checkReadOnlyNodeRun(input.type, input.config.parameters);
+			const call = { nodeType: input.type, resource, operation, listOnly: input.listOnly === true };
+			const refusal =
+				checkReadOnlyNodeRun(input.type, input.config.parameters) ??
+				(input.listOnly ? checkListOnly(input.type, input.config.parameters) : undefined);
 			if (refusal) {
 				totals.refused++;
 				context.logger.warn(`${LOG_PREFIX} refused`, { ...call, refusal, totals: { ...totals } });
@@ -133,12 +145,14 @@ export function createReadNodeTool(context: InstanceAiContext) {
 			// A read on the list needs no approval card: the user chose the sources when the
 			// mining run asked, and an inline helper cannot show a card.
 			const startedAt = Date.now();
+			const slimItem = slimItemFor(input.type, input.config.parameters, input.listOnly);
 			const result = await executeNodeService.execute({
 				type: input.type,
 				version: input.version,
 				config: input.config,
 				timeoutMs: input.timeoutMs,
 				minOutputChars: READ_NODE_OUTPUT_MAX_CHARS,
+				...(slimItem ? { slimItem } : {}),
 			});
 			totals.reads++;
 			const success = result.status === 'success' ? result : undefined;

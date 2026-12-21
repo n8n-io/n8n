@@ -1,6 +1,7 @@
 import { executeTool } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext } from '../../types';
 import { READ_OPERATION_NAMES } from '../read-node-operations';
+import { listSlackMessage, slimSlackMessage } from '../read-node-slim';
 import { checkReadOnlyNodeRun, createReadNodeTool } from '../read-node.tool';
 
 const SLACK = 'n8n-nodes-base.slack';
@@ -146,7 +147,41 @@ describe('read_node', () => {
 			},
 			timeoutMs: undefined,
 			minOutputChars: 50_000,
+			slimItem: slimSlackMessage,
 		});
+	});
+
+	it('keeps the items of a read that is not a Slack message read whole', async () => {
+		const { context, execute } = contextWith();
+		await executeTool(createReadNodeTool(context), {
+			type: GMAIL,
+			version: 2.1,
+			config: { parameters: { resource: 'thread', operation: 'getAll' } },
+		});
+
+		expect(execute).toHaveBeenCalledWith(
+			expect.not.objectContaining({ slimItem: expect.anything() }),
+		);
+	});
+
+	it('counts a Slack channel without text when listOnly is set', async () => {
+		const { context, execute } = contextWith();
+		await executeTool(createReadNodeTool(context), { ...historyRead, listOnly: true });
+
+		expect(execute).toHaveBeenCalledWith(expect.objectContaining({ slimItem: listSlackMessage }));
+	});
+
+	it('refuses listOnly on a read that is not Slack channel history', async () => {
+		const { context, execute } = contextWith();
+		const result = await executeTool(createReadNodeTool(context), {
+			type: GMAIL,
+			version: 2.1,
+			config: { parameters: { resource: 'thread', operation: 'getAll' } },
+			listOnly: true,
+		});
+
+		expect(result).toMatchObject({ status: 'error', denied: true });
+		expect(execute).not.toHaveBeenCalled();
 	});
 
 	it('refuses a write and never runs the node', async () => {

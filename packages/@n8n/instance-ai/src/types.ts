@@ -889,6 +889,11 @@ export interface InstanceAiExecuteNodeService {
 		 * characters, for this run. `read_node` raises it; other callers leave it out.
 		 */
 		minOutputChars?: number;
+		/**
+		 * Experiment cleanup (P-GROX-1816 automation mining): applied to the `json` of each
+		 * output item before the output limit, so a read keeps only the fields it needs.
+		 */
+		slimItem?: (json: Record<string, unknown>) => Record<string, unknown>;
 	}): Promise<ExecuteNodeResult>;
 }
 

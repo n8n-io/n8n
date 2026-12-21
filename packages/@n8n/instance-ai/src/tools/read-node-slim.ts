@@ -1,0 +1,145 @@
+/**
+ * Experiment cleanup (P-GROX-1816 automation mining).
+ *
+ * A Slack read returns Slack's raw message: about 3,000 characters, most of it `blocks`
+ * (the same text again as a rich-text tree), file URLs and thumbnails, and bot profiles.
+ * At the 50,000-character limit of `read_node` that is about 17 messages, so a week of
+ * one channel never fits. Mining needs who wrote what, when, in which thread, and
+ * whether a bot or a person wrote it. `slimSlackMessage` keeps that and drops the rest
+ * before the limit applies.
+ */
+
+type Json = Record<string, unknown>;
+
+/** The longest text kept per message: longer than every message in a month of growth-team Slack (longest 2,513), short of the 40,000 Slack allows, so one huge paste cannot fill a read. */
+export const SLIM_TEXT_MAX_CHARS = 4_000;
+/** The longest text kept per attachment: a bot such as Linear can carry its whole post here. */
+const SLIM_ATTACHMENT_TEXT_MAX_CHARS = 2_000;
+
+/** Slack operations whose items are messages. */
+const SLACK_MESSAGE_READS = new Set(['channel:history', 'channel:replies', 'message:search']);
+
+const isObject = (value: unknown): value is Json =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const str = (value: unknown): string | undefined =>
+	typeof value === 'string' && value.length > 0 ? value : undefined;
+
+function cut(text: string, max: number): string {
+	return text.length > max
+		? `${text.slice(0, max)} [shortened: ${text.length} characters in all]`
+		: text;
+}
+
+/** The plain text of Slack blocks, for a message whose `text` is empty (often a bot's). */
+function textOfBlocks(blocks: unknown): string {
+	const parts: string[] = [];
+	const walk = (node: unknown) => {
+		if (Array.isArray(node)) return node.forEach(walk);
+		if (!isObject(node)) return;
+		if (typeof node.text === 'string') parts.push(node.text);
+		else walk(node.text);
+		walk(node.elements);
+		walk(node.fields);
+	};
+	walk(blocks);
+	return parts.join('').trim();
+}
+
+/** Drops absent and empty values, so a slim item carries only what it has. */
+function compact(item: Json): Json {
+	return Object.fromEntries(
+		Object.entries(item).filter(
+			([, value]) =>
+				value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0),
+		),
+	);
+}
+
+export function slimSlackMessage(message: Json): Json {
+	const text = str(message.text) ?? textOfBlocks(message.blocks);
+	const botProfile = isObject(message.bot_profile) ? message.bot_profile : undefined;
+	const edited = isObject(message.edited) ? message.edited : undefined;
+	const channel = isObject(message.channel) ? message.channel : undefined;
+
+	return compact({
+		ts: message.ts,
+		thread_ts: message.thread_ts,
+		user: message.user,
+		username: message.username,
+		bot_id: message.bot_id,
+		bot_name: str(botProfile?.name),
+		app_id: message.app_id,
+		subtype: message.subtype,
+		text: text ? cut(text, SLIM_TEXT_MAX_CHARS) : undefined,
+		reply_count: message.reply_count,
+		reply_users_count: message.reply_users_count,
+		latest_reply: message.latest_reply,
+		edited_ts: edited?.ts,
+		// Search results name the channel and link the message.
+		channel: channel ? compact({ id: channel.id, name: channel.name }) : undefined,
+		permalink: message.permalink,
+		files: Array.isArray(message.files)
+			? message.files
+					.filter(isObject)
+					.map((file) => compact({ name: file.name, title: file.title, filetype: file.filetype }))
+			: undefined,
+		attachments: Array.isArray(message.attachments)
+			? message.attachments.filter(isObject).map((attachment) => {
+					const attachmentText = str(attachment.text) ?? str(attachment.fallback);
+					return compact({
+						title: attachment.title,
+						text: attachmentText ? cut(attachmentText, SLIM_ATTACHMENT_TEXT_MAX_CHARS) : undefined,
+					});
+				})
+			: undefined,
+		reactions: Array.isArray(message.reactions)
+			? message.reactions
+					.filter(isObject)
+					.map((reaction) => compact({ name: reaction.name, count: reaction.count }))
+			: undefined,
+	});
+}
+
+/**
+ * A Slack message without its text, for counting a channel before handing it to
+ * helpers: which thread, how many replies, a person or a bot. About 80 characters.
+ */
+export function listSlackMessage(message: Json): Json {
+	return compact({
+		ts: message.ts,
+		thread_ts: message.thread_ts,
+		reply_count: message.reply_count,
+		user: message.user,
+		bot_id: message.bot_id,
+		subtype: message.subtype,
+	});
+}
+
+const isSlack = (nodeType: string) => nodeType === 'n8n-nodes-base.slack';
+const readKey = (parameters: Record<string, unknown>) =>
+	`${String(parameters.resource)}:${String(parameters.operation)}`;
+
+/** Why `listOnly` cannot apply to this read, or `undefined` when it can. */
+export function checkListOnly(
+	nodeType: string,
+	parameters: Record<string, unknown>,
+): string | undefined {
+	return isSlack(nodeType) && readKey(parameters) === 'channel:history'
+		? undefined
+		: '`listOnly` works only for Slack channel history. Leave it out for other reads.';
+}
+
+/**
+ * The function that slims each item of this read, or `undefined` when the read keeps
+ * its items whole. Only Slack message reads are slimmed; Gmail and Notion have their
+ * own simplified output. `listOnly` drops the text as well.
+ */
+export function slimItemFor(
+	nodeType: string,
+	parameters: Record<string, unknown>,
+	listOnly = false,
+): ((json: Json) => Json) | undefined {
+	if (!isSlack(nodeType) || !SLACK_MESSAGE_READS.has(readKey(parameters))) return undefined;
+	return listOnly ? listSlackMessage : slimSlackMessage;
+}

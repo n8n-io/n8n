@@ -24,8 +24,9 @@ the defaults of these nodes often write, so a missing one is refused.
   on last edited time) until each result shows all its items.
 - One item bigger than the limit shows nothing. Use a lighter operation for it
   (a thread list before a thread, simplified output) and say what you skipped.
-- Rough sizes: a raw Slack message 1 to 1.5 KB; a simplified Gmail message
-  about 1 KB; a Gmail thread in a list about 250 bytes.
+- Rough sizes: a slim Slack message 300 to 600 bytes (so a read holds about
+  100); a simplified Gmail message about 1 KB; a Gmail thread in a list about
+  250 bytes.
 
 ## Who made it: the order of checks
 
@@ -66,7 +67,9 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 ## Slack
 
 - **Read:** `channel` → `history` for each chosen channel, week by week
-  (`oldest` and `latest`), newest week first; `channel` → `replies` for the
+  (`oldest` and `latest`), newest week first. Set `oldest` and `latest` as
+  ISO dates, such as `2026-12-14T00:00:00Z`: the node reads them as dates, and
+  a Unix timestamp fails with `invalid_ts_latest`; `channel` → `replies` for the
   threads you open; `message` → `search` for the user's own messages
   (`from:me`) only to rank channels and find IDs, never as the read.
 - **Channel IDs:** `history` and `replies` need a channel ID; a name returns
@@ -80,8 +83,18 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   user for the channel link (`https://app.slack.com/client/<team>/<ID>`) and
   read the ID from it.
 - **Unit:** the thread, keyed by the root message's `ts`.
-- **Maker fields:** history and replies return the raw message.
-  - `bot_id`, `bot_profile`, or `subtype: bot_message` → a bot.
+- **Count without text:** `listOnly: true` on `channel` → `history` returns
+  each message as `ts`, `thread_ts`, `reply_count`, `user` or `bot_id`, and
+  `subtype`, about 80 bytes, so a month of a busy channel fits one read. Use
+  it to count before handing a channel to helpers; it works for history only.
+- **Slim messages:** `read_node` returns each Slack message slim: `ts`,
+  `thread_ts`, `user` or `username`, `bot_id`, `bot_name`, `app_id`,
+  `subtype`, `text` (up to 4,000 characters, then marked shortened; taken from
+  the blocks when `text` is empty), `reply_count`, `reply_users_count`,
+  `latest_reply`, `edited_ts`, file names, attachment titles and text, and
+  reaction counts. Blocks, file URLs and profiles are dropped.
+- **Maker fields:** history and replies keep the maker fields.
+  - `bot_id`, `bot_name`, or `subtype: bot_message` → a bot.
   - `app_id` on a message that also has a `user` → an app or workflow posting
     as that person, for example an n8n Slack node with a user token. Look for
     a matching workflow in the user's own list.

@@ -866,6 +866,17 @@ describe('redactExecuteNodeResult', () => {
 			expect(result).toMatchObject({ status: 'success' });
 			expect(result).not.toHaveProperty('truncated');
 		});
+
+		it('slims each item before the limit, so more items fit', () => {
+			const slimItem = (json: Record<string, unknown>) => ({ i: json.i });
+			const result = redactExecuteNodeResult(successResult(items), true, 5_000, slimItem);
+
+			expect(result).toMatchObject({ status: 'success' });
+			expect(result).not.toHaveProperty('truncated');
+			if (result.status !== 'success') throw new Error('expected success');
+			expect(result.output).toContain('"i": 19');
+			expect(result.output).not.toContain('xxx');
+		});
 	});
 
 	it('keeps the stored output files', () => {

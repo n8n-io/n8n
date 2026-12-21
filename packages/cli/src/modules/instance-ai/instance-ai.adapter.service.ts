@@ -1217,7 +1217,12 @@ export class InstanceAiAdapterService {
 				);
 				// Experiment cleanup (P-GROX-1816 automation mining): `read_node` asks for more.
 				const maxOutputChars = Math.max(nodeOutputMaxChars, request.minOutputChars ?? 0);
-				return redactExecuteNodeResult(result, allowSendingParameterValues, maxOutputChars);
+				return redactExecuteNodeResult(
+					result,
+					allowSendingParameterValues,
+					maxOutputChars,
+					request.slimItem,
+				);
 			},
 		};
 	}
@@ -5998,6 +6003,8 @@ export function redactExecuteNodeResult(
 	result: ExecuteNodeResult,
 	allowSendingParameterValues: boolean,
 	maxOutputChars: number = MAX_NODE_OUTPUT_BYTES,
+	// Experiment cleanup (P-GROX-1816 automation mining): `read_node` slims Slack messages.
+	slimItem?: (json: Record<string, unknown>) => Record<string, unknown>,
 ): InstanceAiExecuteNodeResult {
 	if (result.status === 'redacted') {
 		// The execution row is deleted after the read, so nothing is left to reveal.
@@ -6055,7 +6062,10 @@ export function redactExecuteNodeResult(
 
 	let totalItems = 0;
 	let shownItems = 0;
-	const kept = result.output.map((branch) => {
+	const kept = result.output.map((rawBranch) => {
+		const branch = slimItem
+			? rawBranch.map((item) => ({ ...item, json: slimItem(item.json) as IDataObject }))
+			: rawBranch;
 		totalItems += branch.length;
 		const keptBranch = capItemsBySerializedSize(branch, maxOutputChars);
 		shownItems += keptBranch.length;

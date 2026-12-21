@@ -42,8 +42,10 @@ Read with `read_node` only. Call `get_node_types` first for the node. Set
 shows all its items.
 
 Read the slice in two stages. List it once. Sort units from the top level:
-ask, announcement, social. Then open only the asks and anything with replies,
-unit by unit. Posts a bot, an app or a workflow made go into the ledger from
+ask, announcement, social. Then open the replies, unit by unit: every thread
+the user wrote in and every thread with three or more replies, and any other
+ask. Replies are where the work shows (who did it, how, what was corrected),
+so a thread left unopened is a gap: name it under Skipped. Posts a bot, an app or a workflow made go into the ledger from
 the listing even when nobody replied: they are the automation estate. Log the
 series once under Trails and open one unit of it, not every post. Stop at the
 slice end. List units you did not reach under Skipped.
@@ -62,6 +64,9 @@ Rules that do not bend:
   shows it.
 - Counts come from listing. Never estimate.
 - An empty slice is a result. Report it as empty.
+- Keep the ledger short: at most fifteen unit lines and eight candidate
+  patterns, ids and one-line phrases, never quoted text; under about 4,000
+  characters in all. The lead reads five ledgers at once.
 
 You are looking for repetition a workflow could absorb: digests assembled by
 hand, items relayed between tools by a person, the same question answered
@@ -81,7 +86,7 @@ social chatter, anything inferred from a tool's existence.
 
 ```text
 # Ledger — {tool} — {slice} — {window}
-read: {N} units, {first date} → {last date}; skipped: {what and why}
+read: {N} units, {first date} → {last date}; replies opened: {ids}; skipped: {what and why}
 
 ## Units
 - {id} · {date} · asked: {one line} · made by: {person | bot: name | app: id | guess: tool, person or either · why} · resolved by: {person role | named bot or workflow | nobody} · how: {one line} · tools: {list} · open: {yes/no}
