@@ -1,0 +1,42 @@
+packages/cli/src/modules/oauth-server/oauth-local-authorization-server.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 50
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.vue
+  s_b1b68f567cdd30::t_7f61245dfc872b 811
+  s_b1b68f567cdd30::t_d98c8a5f241172 142-143
+packages/cli/src/services/project.service.ee.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 493,496-497,574-575,582
+  s_b1b68f567cdd30::t_7f61245dfc872b 562-563
+packages/cli/src/modules/service-accounts/service-accounts.controller.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 28
+packages/cli/src/modules/inbound-auth-core/identity/external-identity.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 134-136,145,164
+packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.vue
+  s_b1b68f567cdd30::t_d98c8a5f241172 81-82
+packages/cli/src/modules/oauth-server/oauth.controller.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 212,249-250,258
+packages/cli/src/modules/inbound-auth-core/identity/trusted-source-identity.service.ts
+  s_b1b68f567cdd30::t_93480aa0586a8e 570
+packages/frontend/editor-ui/src/app/router.ts
+  s_b1b68f567cdd30::t_d98c8a5f241172 790
+packages/frontend/@n8n/stores/src/settings.store.ts
+  s_b1b68f567cdd30::t_d98c8a5f241172 193-194
+  s_b1b68f567cdd30::t_bb972756cd0b82 195-197
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_b1b68f567cdd30::t_e80ecef1a5ad24 366-367,376-381,399-401,427-429,448,475-477,487-489,513-515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4bb81ede5cab78826eda8603525ccef017a4567b",
+  "prompts": {},
+  "sessions": {
+    "s_b1b68f567cdd30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecb46856-6642-442b-ade8-4197acf1d291",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}
