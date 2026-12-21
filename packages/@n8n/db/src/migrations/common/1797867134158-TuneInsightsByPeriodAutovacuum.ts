@@ -8,7 +8,7 @@ const periodTable = 'insights_by_period';
  * value updates HOT, and a flat autovacuum threshold reclaims dead row
  * versions promptly at any table size.
  */
-export class TuneInsightsByPeriodAutovacuum1797605325282 implements ReversibleMigration {
+export class TuneInsightsByPeriodAutovacuum1797867134158 implements ReversibleMigration {
 	async up({ escape, isPostgres, runQuery }: MigrationContext) {
 		if (!isPostgres) return;
 

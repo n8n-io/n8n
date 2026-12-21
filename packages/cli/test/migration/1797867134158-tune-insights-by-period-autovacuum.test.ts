@@ -9,7 +9,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const MIGRATION_NAME = 'TuneInsightsByPeriodAutovacuum1797605325282';
+const MIGRATION_NAME = 'TuneInsightsByPeriodAutovacuum1797867134158';
 
 const STORAGE_OPTIONS = [
 	'fillfactor=90',
