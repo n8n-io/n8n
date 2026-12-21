@@ -663,6 +663,78 @@ describe('AgentChatPanel', () => {
 		expect(slot().attributes('data-streaming')).toBe('false');
 	});
 
+	it.each(['dock', 'standalone test chat page'] as const)(
+		'tells the after-reply slot of a complete reply that a send waits to start, in the %s',
+		async (host) => {
+			messagesMock.value = [
+				{ id: 'user-1', role: 'user', content: 'Post the update', status: 'success' },
+				{ id: 'reply-1', role: 'assistant', content: 'Posted', status: 'success' },
+			];
+			// The host holds the send while it saves the agent. Then the request goes to the server.
+			const save = createDeferredPromise<void>();
+			sendMessageMock.mockImplementation(async () => {
+				isSubmittingMock.value = true;
+				return await new Promise(() => {});
+			});
+			const props = {
+				initialized: true,
+				projectId: 'p1',
+				agentId: 'a1',
+				agent: null,
+				localConfig: defaultAgentConfig,
+				connectedTriggers: [],
+				effectiveSessionId: 'session-1',
+				beforeSend: async () => await save.promise,
+			};
+			const slots = {
+				'after-reply': (slotProps: Record<string, unknown>) =>
+					h('div', {
+						'data-testid': 'after-reply',
+						'data-streaming': String(slotProps.streaming),
+					}),
+			};
+			const router = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/', component: { template: '<div />' } }],
+			});
+			const wrapper =
+				host === 'dock'
+					? mount(AgentTestDock, {
+							global: { plugins: [i18nInstance] },
+							props: {
+								...props,
+								isOpen: true,
+								sessionTitle: 'Session',
+								sessionOptions: [],
+								hasSession: true,
+							},
+							slots,
+						})
+					: mount(AgentTestChatPage, { global: { plugins: [router, i18nInstance] }, props, slots });
+			await flushPromises();
+			const slot = () => wrapper.get('[data-testid="after-reply"]');
+			expect(slot().attributes('data-streaming')).toBe('false');
+
+			const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+			composer.vm.$emit('update:modelValue', 'Post it again');
+			await nextTick();
+			composer.vm.$emit('submit');
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			save.resolve();
+			await flushPromises();
+			expect(sendMessageMock).toHaveBeenCalledOnce();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			isSubmittingMock.value = false;
+			await nextTick();
+			expect(slot().attributes('data-streaming')).toBe('false');
+			wrapper.unmount();
+		},
+	);
+
 	describe('resend after an error', () => {
 		const failedMessages = (attachments?: ChatMessage['attachments']): ChatMessage[] => [
 			{ id: 'user', role: 'user', content: 'Find the invoice', attachments },
