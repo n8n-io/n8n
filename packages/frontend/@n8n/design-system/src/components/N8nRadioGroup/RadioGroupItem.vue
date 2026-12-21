@@ -99,7 +99,7 @@ function onItemFocusIn(event: FocusEvent) {
 	border: var(--border);
 	border-color: var(
 		--input--border-color,
-		light-dark(var(--color--black-alpha-500), var(--color--white-alpha-400))
+		light-dark(var(--border-color), var(--color--white-alpha-400))
 	);
 	border-radius: var(--radius--full);
 	cursor: inherit;
@@ -114,7 +114,7 @@ function onItemFocusIn(event: FocusEvent) {
 	}
 
 	&[data-state='checked']:not([data-disabled]) {
-		background-color: var(--background--brand--active);
+		background-color: var(--background--brand);
 		border-color: var(--input--border-color, var(--background--brand--hover));
 	}
 
