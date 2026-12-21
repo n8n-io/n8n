@@ -286,6 +286,15 @@ describe('SelfHealingAgentService', () => {
 		return completedResult();
 	}
 
+	it('records the model calls of the turn for the workflow execution that failed', async () => {
+		const handle = await prepare();
+
+		expect(handle.modelCallContext).toEqual({
+			workflowId: baseline.workflowId,
+			executionId: input.executionId,
+		});
+	});
+
 	it('adds the credits of verification helper calls to the run total', async () => {
 		credits.claimHelperUsage.mockImplementation(
 			async () => await new Promise((resolve) => setTimeout(() => resolve(0.05), 5)),

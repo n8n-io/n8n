@@ -1,14 +1,22 @@
 import { describe, expect } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
-import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
+import {
+	randomInt,
+	type ExecutionSummary,
+	type AnnotationVote,
+	type WorkflowExecuteMode,
+} from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
 import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { DEFAULT_AGENT_PERSONALISATION } from '@n8n/api-types';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -20,7 +28,7 @@ import type { ExecutionSummaryWithScopes, IExecutionResponse } from '../../execu
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { ExecutionAgentRun, ExecutionRunBy, FrontendSettings } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
@@ -97,6 +105,11 @@ const routes = [
 	{
 		path: '/inbox/assistant-results/:resultId',
 		name: 'InboxAssistantResult',
+		component: { template: '<div></div>' },
+	},
+	{
+		path: '/projects/:projectId/agents/:agentId',
+		name: AGENT_BUILDER_VIEW,
 		component: { template: '<div></div>' },
 	},
 ];
@@ -929,6 +942,150 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 			expect(queryByTestId('execution-preview-fix-with-assistant-button')).not.toBeInTheDocument();
 			expect(queryByTestId('execution-preview-view-fix-button')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('agent run', () => {
+		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
+
+		const seedRunBy = (runBy?: ExecutionRunBy | null, mode: WorkflowExecuteMode = 'manual') => {
+			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
+				id: executionData.id,
+				mode,
+				data: { resultData: { runData: {} } },
+				runBy,
+			} as unknown as IExecutionResponse);
+		};
+		const seedAgentRun = (agent: ExecutionAgentRun) => seedRunBy({ kind: 'agent', agent });
+
+		beforeEach(async () => {
+			createTestingPinia({ stubActions: false });
+			await router.push(previewPath);
+		});
+
+		it('links to the agent when the viewer can open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
+			});
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by Support Agent');
+			expect(within(row).getByRole('link', { name: 'Support Agent' })).toHaveAttribute(
+				'href',
+				'/projects/project-1/agents/agent-1',
+			);
+		});
+
+		it('shows the agent name without a link when the viewer cannot open it', () => {
+			seedAgentRun({
+				status: 'found',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: false,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
+			});
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by Support Agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it('shows "Started by a deleted agent" when the agent no longer exists', () => {
+			seedAgentRun({ status: 'deleted' });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent('Started by a deleted agent');
+			expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			[
+				'a found agent',
+				{
+					status: 'found' as const,
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					name: 'Support Agent',
+					canOpen: false,
+					personalisation: DEFAULT_AGENT_PERSONALISATION,
+				},
+				/Started by Support Agent for .*Alice Ng/,
+			],
+			[
+				'a deleted agent',
+				{ status: 'deleted' as const },
+				'Started by a deleted agent for Alice Ng',
+			],
+		])('names the person who asked %s', (_case, agentRun, text) => {
+			seedAgentRun({ ...agentRun, requestedBy: { name: 'Alice Ng' } });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(text);
+		});
+
+		it('shows nothing for a manual execution with no recorded account', () => {
+			seedRunBy(null, 'manual');
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('names the source when no account started the execution', () => {
+			seedRunBy(null, 'webhook');
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent('Started by a webhook');
+		});
+
+		it('names no source for an entry that another endpoint stored without runBy', () => {
+			// For example the last successful run, which the editor loads when a workflow opens.
+			seedRunBy(undefined, 'integrated');
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('shows the user from the execution, also when the list does not have it', () => {
+			seedRunBy({ kind: 'user', firstName: 'Ada', lastName: 'Lovelace' });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent(/^Started by /);
+			expect(within(row).getByText('Ada Lovelace')).toBeInTheDocument();
+		});
+
+		it('reads who started the execution from the execution, not from the list entry', () => {
+			seedRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+					} as typeof executionData,
+				},
+			});
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
+				'Started by a deleted agent',
+			);
 		});
 	});
 });

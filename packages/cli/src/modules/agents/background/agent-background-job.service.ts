@@ -48,6 +48,7 @@ import {
 	getSuspensionDeadline,
 	type BackgroundJobOpenSuspensionKind,
 } from './background-job-open-suspension';
+import { userIdFromSystemChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { formatPauseHandoff, REPLACED_PAUSE_GROUP_NOTICE } from './background-job-messages';
 import {
 	BACKGROUND_APPROVAL_RUN_PREFIX,
@@ -371,6 +372,7 @@ export class AgentBackgroundJobService {
 
 			if (job.pauseRequestId) await this.retainLatestStopGroup(job);
 
+			this.reportJobEnded(job);
 			this.notifyJobUpdate(job);
 			if (job.kind !== 'approval') await this.requestWakeSafely(job.parentThreadId);
 			return true;
@@ -1119,6 +1121,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (!claimed) return 'already-settled';
+		this.reportJobEnded({ ...job, status: 'cancelled', settledAt: new Date() });
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 
 		const controller = this.abortControllers.get(jobId);
@@ -1263,6 +1266,18 @@ export class AgentBackgroundJobService {
 				registration.cancelRequest = {
 					wakeParent: options.wakeParent || registration.cancelRequest?.wakeParent,
 				};
+		}
+	}
+
+	/** Call only after the write that settled the job, so the agent hears it once. */
+	private reportJobEnded(job: AgentBackgroundJob) {
+		const provider = this.systemAgents.get(job.parentAgentId);
+		const userId = userIdFromSystemChatMemoryResourceId(job.parentResourceId);
+		if (!provider?.onBackgroundJobEnded || !userId) return;
+		try {
+			provider.onBackgroundJobEnded({ userId, threadId: job.parentThreadId }, job);
+		} catch (error) {
+			this.logger.warn('Failed to report the end of a background job', { jobId: job.id, error });
 		}
 	}
 
@@ -1549,6 +1564,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (settled) {
+			this.reportJobEnded({ ...job, status: 'cancelled', settledAt: new Date() });
 			this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 		}
 		// Reconciliation still needs the receipt to close a suspended approval call.

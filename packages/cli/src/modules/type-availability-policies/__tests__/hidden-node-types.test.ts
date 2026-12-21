@@ -18,7 +18,8 @@ describe('hiddenNodeTypeNames', () => {
 			'not a description',
 		]);
 
-		expect([...names]).toEqual(['b']);
+		expect([...names.all]).toEqual(['b']);
+		expect(names.withoutActiveActions).toEqual(names.all);
 	});
 });
 
@@ -40,6 +41,20 @@ describe('HiddenNodeTypes', () => {
 		await writeFile(path.join(staticCacheDir, 'types/nodes.json'), content);
 	};
 	const hidden = (name: string) => JSON.stringify([{ name, version: 1, hidden: true }]);
+
+	it('only lists active actions for variant admins who share the same cache', async () => {
+		const types = create();
+		await writeTypes(
+			JSON.stringify([
+				{ name: 'active', version: 1, hidden: true, gatewayAction: 'active' },
+				{ name: 'retired', version: 1, hidden: true, gatewayAction: 'deprecated' },
+				{ name: 'other', version: 1, hidden: true },
+			]),
+		);
+
+		expect([...(await types.get(true))]).toEqual(['retired', 'other']);
+		expect([...(await types.get(false))]).toEqual(['active', 'retired', 'other']);
+	});
 
 	it('parses the file again only when it changes', async () => {
 		const filePath = path.join(staticCacheDir, 'types/nodes.json');

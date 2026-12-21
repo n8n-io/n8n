@@ -1222,4 +1222,29 @@ describe('WorkflowRepository', () => {
 			expect(writes).toEqual([]);
 		});
 	});
+
+	describe('lockPublishedNodeIds', () => {
+		it.each([
+			['postgresdb', 1],
+			['sqlite', 0],
+		] as const)('on %s locks the workflow row %i times', async (type, locks) => {
+			const repository = new WorkflowRepository(
+				entityManager.connection,
+				mockInstance(GlobalConfig, { database: { type } }),
+				folderRepository,
+				sharedWorkflowRepository,
+				transactionRunner,
+			);
+			const select = mock<SelectQueryBuilder<WorkflowEntity>>();
+			select.select.mockReturnThis();
+			select.where.mockReturnThis();
+			select.setLock.mockReturnThis();
+			select.getOne.mockResolvedValue(null);
+			vi.mocked(entityManager.createQueryBuilder).mockReturnValue(select as never);
+
+			await repository.lockPublishedNodeIds('wf', {});
+
+			expect(select.setLock).toHaveBeenCalledTimes(locks);
+		});
+	});
 });
