@@ -6,6 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
+import { sleepTimer } from './sleep-timer.js';
 
 const REPOSITORY_BASE_NAMES = new Set(['BaseRepository', 'Repository']);
 const QUERY_FAILED_ERROR_NAME = 'QueryFailedError';
@@ -18,51 +19,6 @@ const SLEEP_EXEMPT_PACKAGES = [
 
 function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join('/');
-}
-
-function isSimpleSleepPromise(newExpr: Node): boolean {
-	if (!Node.isNewExpression(newExpr)) return false;
-	if (newExpr.getExpression().getText() !== 'Promise') return false;
-	const args = newExpr.getArguments();
-	if (args.length !== 1) return false;
-
-	const executor = args[0];
-	if (!Node.isArrowFunction(executor) && !Node.isFunctionExpression(executor)) return false;
-
-	const params = executor.getParameters();
-	if (params.length !== 1) return false;
-	const resolveName = params[0].getName();
-	const body = executor.getBody();
-
-	let callExpr: Node | undefined;
-	if (Node.isCallExpression(body)) {
-		callExpr = body;
-	} else if (Node.isBlock(body) && body.getStatements().length === 1) {
-		const stmt = body.getStatements()[0];
-		if (Node.isExpressionStatement(stmt) && Node.isCallExpression(stmt.getExpression())) {
-			callExpr = stmt.getExpression();
-		} else if (
-			Node.isReturnStatement(stmt) &&
-			stmt.getExpression() &&
-			Node.isCallExpression(stmt.getExpression())
-		) {
-			callExpr = stmt.getExpression();
-		}
-	}
-
-	if (!callExpr || !Node.isCallExpression(callExpr)) return false;
-	if (callExpr.getExpression().getText() !== 'setTimeout') return false;
-	const firstArg = callExpr.getArguments()[0];
-	if (!firstArg) return false;
-
-	if (Node.isIdentifier(firstArg) && firstArg.getText() === resolveName) return true;
-	if (Node.isArrowFunction(firstArg) || Node.isFunctionExpression(firstArg)) {
-		const thunkBody = firstArg.getBody();
-		if (Node.isCallExpression(thunkBody) && thunkBody.getExpression().getText() === resolveName) {
-			return true;
-		}
-	}
-	return false;
 }
 
 /**
@@ -232,7 +188,7 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 		const sleepExempt = SLEEP_EXEMPT_PACKAGES.some((prefix) => relativePath.startsWith(prefix));
 		if (!sleepExempt) {
 			for (const newExpr of file.getDescendantsOfKind(SyntaxKind.NewExpression)) {
-				if (!isSimpleSleepPromise(newExpr)) continue;
+				if (!sleepTimer(newExpr)) continue;
 				violations.push(
 					this.createViolation(
 						filePath,

@@ -36,6 +36,7 @@
       "require": "./dist/frontend.js",
       "types": "./dist/frontend.d.ts"
     },
+    "./setup/frontend-unit": "./dist/setup/frontend-unit.js",
     "./setup/frontend": {
       "import": "./dist/setup/frontend.js",
       "require": "./dist/setup/frontend.js",

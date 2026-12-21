@@ -154,8 +154,8 @@ describe('Push WebSocket server', () => {
 			client.ping(pingPayload);
 		}
 
+		// ws handles the automatic pong before it emits the ping event.
 		await allPingsReceived;
-		await new Promise<void>((resolve) => setTimeout(resolve, 50));
 
 		expect(pingsReceived).toBe(pingCount);
 		expect(serverWs.readyState).toBe(WebSocket.OPEN);

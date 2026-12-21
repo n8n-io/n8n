@@ -241,8 +241,15 @@ jobs:
         if: steps.base.outputs.branch != 'master'
         run: git fetch --no-tags --depth=1 origin +refs/heads/master:refs/remotes/origin/master
 
+      # Compare fixed waits with the base of this PR or merge group, not the current branch tip.
+      - name: Fetch the base commit for test checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
       - name: Run code-health
         env:
+          CODE_HEALTH_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           CODE_HEALTH_CHANGED_FILES: ${{ needs.changes.outputs.changed-files }}
           CODE_HEALTH_ADDED_FILES: ${{ needs.changes.outputs.added-files }}
           CODE_HEALTH_BASE_BRANCH: ${{ steps.base.outputs.branch }}

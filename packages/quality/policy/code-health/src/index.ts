@@ -16,6 +16,7 @@ import { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 import { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 import { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
 import { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
+import { UnitTestBoundariesRule } from './rules/unit-test-boundaries.rule.js';
 import { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 import { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
 import { SkillsModuleBoundaryRule } from './rules/skills-module-boundary.rule.js';
@@ -40,6 +41,7 @@ export { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 export { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 export { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
 export { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
+export { UnitTestBoundariesRule } from './rules/unit-test-boundaries.rule.js';
 export { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 export { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
 export { SkillsModuleBoundaryRule } from './rules/skills-module-boundary.rule.js';
@@ -62,6 +64,11 @@ const defaultRuleSettings: RuleSettingsMap = {
 		options: {},
 	},
 	'knowledge-module-boundary': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
+	'unit-test-boundaries': {
 		enabled: true,
 		severity: 'error',
 		options: {},
@@ -241,6 +248,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new SkillsModuleBoundaryRule());
 	runner.registerRule(new KnowledgeModuleBoundaryRule());
 	runner.registerRule(new RepositoryCompositionRule());
+	runner.registerRule(new UnitTestBoundariesRule());
 	runner.registerRule(new DockerConventionsRule());
 	runner.registerRule(new WorkflowPermissionsRule());
 	runner.registerRule(new AdrConventionsRule());

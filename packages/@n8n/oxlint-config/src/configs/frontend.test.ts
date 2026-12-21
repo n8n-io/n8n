@@ -77,6 +77,19 @@ describe('frontendConfig', () => {
 		return parsed.diagnostics.filter((d) => d.code === ruleCode);
 	};
 
+	it('rejects a poll that can finish after the test', () => {
+		const diagnostics = lintFile(
+			'poll.test.ts',
+			`import { expect, it } from 'vitest';
+it('waits for the result', async () => {
+	expect.poll(readResult).toBe('ready');
+	await expect.poll(readResult).toBe('ready');
+});`,
+			'vitest(require-awaited-expect-poll)',
+		);
+		assert.deepEqual([...new Set(diagnostics.map((d) => d.labels[0].span.line))], [3]);
+	});
+
 	it('rejects Expression.resolveWithoutWorkflow in TypeScript files', () => {
 		const diagnostics = lintFile(
 			'invalid.ts',

@@ -18,6 +18,8 @@ export interface CodeHealthContext {
 	addedFiles?: string[];
 	/** Branch that the change merges into, for example `release-candidate/2.50.x`. */
 	baseBranch?: string;
+	/** Git revision to compare with the checked out files. */
+	baseRef?: string;
 	/** Git ref of `master` that this checkout can read. */
 	masterRef?: string;
 }
