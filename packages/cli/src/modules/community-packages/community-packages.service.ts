@@ -16,7 +16,7 @@ import {
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { execFile } from 'node:child_process';
 import { access, constants, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import pLimit from 'p-limit';
 import { valid } from 'semver';
@@ -600,6 +600,9 @@ export class CommunityPackagesService {
 					rejectCredentialTypeConflicts,
 				});
 			} catch (error) {
+				// Check before the rollback: it puts the previous files back, so the missing
+				// path can exist again afterwards.
+				const staleModulePath = await this.findStaleModulePath(packageName, error);
 				await this.restoreFailedPackageInstallation(packageName, {
 					backupDirectory,
 					previousVersion,
@@ -609,6 +612,24 @@ export class CommunityPackagesService {
 				if (error instanceof CredentialTypeConflictError) {
 					this.logger.error(error.message);
 					throw error;
+				}
+				if (staleModulePath) {
+					this.logger.error('Community package could not be loaded until n8n restarts', {
+						packageName,
+						missingPath: staleModulePath,
+					});
+					const message = [
+						`Package "${packageName}" could not be loaded while n8n is running.`,
+						'A dependency of the package changed its entry file, and Node.js keeps the previous location until the process restarts.',
+						backupDirectory ? 'The previous version is still installed.' : undefined,
+						'To use the new version, uninstall the package if it is installed, restart n8n, and then install it again.',
+					]
+						.filter(Boolean)
+						.join(' ');
+					throw new UserError(message, {
+						cause: error,
+						extra: { packageName, missingPath: staleModulePath },
+					});
 				}
 				throw new UnexpectedError(RESPONSE_ERROR_MESSAGES.PACKAGE_LOADING_FAILED, {
 					cause: error,
@@ -880,13 +901,48 @@ export class CommunityPackagesService {
 		return packageDirectory;
 	}
 
-	private async packageDirectoryExists(packageName: string) {
+	/**
+	 * Returns the file that a failed load tried to open, if that file is inside the package
+	 * directory and is not on disk. Node.js caches each `package.json` it reads for the
+	 * life of the process, and `require.cache` does not include that cache. So when a
+	 * dependency moves its entry file between versions, a reload still opens the old path.
+	 * A normal resolution failure throws `MODULE_NOT_FOUND`, not `ENOENT`.
+	 */
+	private async findStaleModulePath(
+		packageName: string,
+		error: unknown,
+	): Promise<string | undefined> {
+		const packageDirectory = resolve(this.resolvePackageDirectory(packageName));
+
+		for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
+			if (
+				'code' in current &&
+				current.code === 'ENOENT' &&
+				'path' in current &&
+				typeof current.path === 'string'
+			) {
+				const relativePath = relative(packageDirectory, resolve(current.path));
+				const isInsidePackage =
+					relativePath !== '' && !relativePath.startsWith('..') && !isAbsolute(relativePath);
+				if (isInsidePackage && !(await this.pathExists(current.path))) return current.path;
+			}
+			current = current.cause;
+		}
+
+		return undefined;
+	}
+
+	private async pathExists(filePath: string) {
 		try {
-			await access(this.resolvePackageDirectory(packageName), constants.F_OK);
+			await access(filePath, constants.F_OK);
 			return true;
 		} catch {
 			return false;
 		}
+	}
+
+	private async packageDirectoryExists(packageName: string) {
+		return await this.pathExists(this.resolvePackageDirectory(packageName));
 	}
 
 	/**

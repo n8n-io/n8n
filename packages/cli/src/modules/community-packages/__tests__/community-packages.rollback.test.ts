@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
+import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import type { License } from '@/license';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -269,6 +270,68 @@ describe('CommunityPackagesService install rollback (real filesystem)', () => {
 			expect(loadNodesAndCredentials.unloadPackage).toHaveBeenCalledTimes(2);
 			expect(loadNodesAndCredentials.loadPackage).toHaveBeenCalledTimes(1);
 			expect(await nodeModulesEntries()).toEqual([]);
+		});
+	});
+
+	describe('update that fails on a file missing from the new package tree', () => {
+		const oldEntryPath = () => path.join(packageDirectory, 'node_modules', 'dep', 'lib', 'old.js');
+
+		/** The error Node.js throws when it opens an entry file that a cached `package.json` points to. */
+		const enoent = (filePath: string) =>
+			Object.assign(new Error(`ENOENT: no such file or directory, open '${filePath}'`), {
+				code: 'ENOENT',
+				path: filePath,
+			});
+
+		const update = async () =>
+			await communityPackagesService.updatePackage(
+				PACKAGE_NAME,
+				mock<InstalledPackages>({ packageName: PACKAGE_NAME, installedVersion: '1.0.0' }),
+				'2.0.0',
+			);
+
+		beforeEach(async () => {
+			// The 1.0.0 tree has the dependency entry file. The downloaded 2.0.0 tree does not.
+			await mkdir(path.dirname(oldEntryPath()), { recursive: true });
+			await writeFile(oldEntryPath(), '', 'utf-8');
+		});
+
+		test('rolls back and tells the user to restart n8n', async () => {
+			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(enoent(oldEntryPath()));
+
+			await expect(update()).rejects.toThrow(
+				`Package "${PACKAGE_NAME}" could not be loaded while n8n is running`,
+			);
+
+			// The rollback put 1.0.0 back, so the file exists again and its nodes are reloaded.
+			expect(existsSync(markerPath())).toBe(true);
+			expect(existsSync(oldEntryPath())).toBe(true);
+			expect(loadNodesAndCredentials.loadPackage).toHaveBeenCalledTimes(2);
+			expect(await ledgerDependencies()).toEqual({ [PACKAGE_NAME]: '1.0.0' });
+		});
+
+		test('finds the missing file in the cause of a wrapped error', async () => {
+			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(
+				new Error('Failed to load node', { cause: enoent(oldEntryPath()) }),
+			);
+
+			await expect(update()).rejects.toThrow('could not be loaded while n8n is running');
+		});
+
+		test('keeps the generic error when the missing file is outside the package', async () => {
+			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(
+				enoent(path.join(nodesDownloadDir, 'elsewhere.js')),
+			);
+
+			await expect(update()).rejects.toThrow(RESPONSE_ERROR_MESSAGES.PACKAGE_LOADING_FAILED);
+		});
+
+		test('keeps the generic error when the file exists in the new package tree', async () => {
+			loadNodesAndCredentials.loadPackage.mockRejectedValueOnce(
+				enoent(path.join(packageDirectory, 'package.json')),
+			);
+
+			await expect(update()).rejects.toThrow(RESPONSE_ERROR_MESSAGES.PACKAGE_LOADING_FAILED);
 		});
 	});
 
