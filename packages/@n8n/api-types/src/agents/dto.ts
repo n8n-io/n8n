@@ -1345,10 +1345,11 @@ export class AgentSlackAccessOptionsQueryDto extends Z.class(
 ) {}
 
 const wakeupTimerMetadataSchema = z.record(z.string(), z.unknown());
-const wakeupDatetimeSchema = z
-	.string()
-	.min(1)
-	.refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid ISO-8601 datetime');
+// The pattern lets an impossible offset such as `+25:00` through, so the parse is checked too.
+const wakeupDatetimeSchema = isoDateTime({ offset: true }).refine(
+	(value) => !Number.isNaN(Date.parse(value)),
+	'Invalid ISO-8601 datetime',
+);
 
 export class CreateAgentWakeupTimerDto extends Z.class({
 	wakeAt: wakeupDatetimeSchema,
