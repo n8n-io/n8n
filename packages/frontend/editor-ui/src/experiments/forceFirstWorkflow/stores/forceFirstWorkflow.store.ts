@@ -84,10 +84,31 @@ export const useForceFirstWorkflowStore = defineStore(
 		const hasBuiltBefore = ref<boolean>();
 		const isEligible = computed(() => isEligibleAccount.value && hasBuiltBefore.value === false);
 
-		// True while the list is read. The decision is open then, so other experiments that would open
-		// a modal over the flow wait for it.
-		const isEligibilityPending = ref(false);
+		// The decision about the flow is open while the list is read, and until the first navigation has
+		// ended. Other experiments that would open a modal over the flow wait for it.
+		const isReadingEligibility = ref(false);
+		const isEligibilitySettled = ref(false);
+		const isEligibilityPending = computed(
+			() =>
+				isReadingEligibility.value ||
+				(isVariantEnabled.value && isEligibleAccount.value && !isEligibilitySettled.value),
+		);
 		let eligibilityRead: Promise<void> | undefined;
+		// A read that was dropped must not set its result later.
+		let readGeneration = 0;
+
+		/** The first navigation has ended. The flow either decided, or this route does not involve it. */
+		function settleEligibility() {
+			isEligibilitySettled.value = true;
+		}
+
+		/** A path that does not lead to the flow drops the result, so it does not block other modals. */
+		function discardEligibility() {
+			readGeneration++;
+			eligibilityRead = undefined;
+			isReadingEligibility.value = false;
+			hasBuiltBefore.value = undefined;
+		}
 
 		/** Reads the workflows of the user for a visit to `/`. Await it before the guards. */
 		async function loadEligibility() {
@@ -101,7 +122,8 @@ export const useForceFirstWorkflowStore = defineStore(
 		}
 
 		async function readEligibility() {
-			isEligibilityPending.value = true;
+			const generation = ++readGeneration;
+			isReadingEligibility.value = true;
 			try {
 				const { data } = await getWorkflowsAndFolders(rootStore.restApiContext, undefined, {
 					take: 2,
@@ -109,12 +131,14 @@ export const useForceFirstWorkflowStore = defineStore(
 				const draftId = usersStore.currentUserId
 					? readDraftId(usersStore.currentUserId)
 					: undefined;
-				hasBuiltBefore.value = data.some((workflow) => workflow.id !== draftId);
+				if (generation === readGeneration) {
+					hasBuiltBefore.value = data.some((workflow) => workflow.id !== draftId);
+				}
 			} catch {
 				// Without the list the user gets the usual landing.
-				hasBuiltBefore.value = undefined;
+				if (generation === readGeneration) hasBuiltBefore.value = undefined;
 			} finally {
-				isEligibilityPending.value = false;
+				if (generation === readGeneration) isReadingEligibility.value = false;
 			}
 		}
 
@@ -194,6 +218,8 @@ export const useForceFirstWorkflowStore = defineStore(
 			isVariantEnabled,
 			isEligible,
 			isEligibilityPending,
+			settleEligibility,
+			discardEligibility,
 			isFlowOpen,
 			loadEligibility,
 			isFinished,

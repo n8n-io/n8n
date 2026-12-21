@@ -179,7 +179,7 @@ describe('forceFirstWorkflow store', () => {
 				expect(store.shouldForceFlow).toBe(false);
 			});
 
-			it('is pending while the list is read, and not before or after', async () => {
+			it('is pending until the first navigation ends, and while the list is read', async () => {
 				let answer: (value: { data: never[]; count: number }) => void = () => {};
 				getWorkflowsAndFolders.mockReturnValue(
 					new Promise((resolve) => {
@@ -187,9 +187,11 @@ describe('forceFirstWorkflow store', () => {
 					}),
 				);
 				const store = useForceFirstWorkflowStore();
-				expect(store.isEligibilityPending).toBe(false);
+				// Before the guard has run, the decision is open.
+				expect(store.isEligibilityPending).toBe(true);
 
 				const loading = store.loadEligibility();
+				store.settleEligibility();
 				expect(store.isEligibilityPending).toBe(true);
 				answer({ data: [], count: 0 });
 				await loading;
@@ -198,13 +200,42 @@ describe('forceFirstWorkflow store', () => {
 				expect(store.shouldForceFlow).toBe(true);
 			});
 
-			it('is not pending after a failed read', async () => {
+			it('is not pending once the first navigation ended after a failed read', async () => {
 				getWorkflowsAndFolders.mockRejectedValue(new Error('offline'));
 				const store = useForceFirstWorkflowStore();
 
 				await store.loadEligibility();
+				store.settleEligibility();
 
 				expect(store.isEligibilityPending).toBe(false);
+			});
+
+			it('is not pending for a user outside the experiment, or an old account', () => {
+				getVariant.mockReturnValue(undefined);
+				expect(useForceFirstWorkflowStore().isEligibilityPending).toBe(false);
+
+				getVariant.mockReturnValue(FORCE_FIRST_WORKFLOW_EXPERIMENT.variant);
+				usersStore.currentUser = { createdAt: daysAgo(30), settings: {} };
+				expect(useForceFirstWorkflowStore().isEligibilityPending).toBe(false);
+			});
+
+			it('drops the result when the user does not go to the flow, also a late one', async () => {
+				let answer: (value: { data: never[]; count: number }) => void = () => {};
+				getWorkflowsAndFolders.mockReturnValue(
+					new Promise((resolve) => {
+						answer = resolve;
+					}),
+				);
+				const store = useForceFirstWorkflowStore();
+				const loading = store.loadEligibility();
+
+				store.discardEligibility();
+				store.settleEligibility();
+				answer({ data: [], count: 0 });
+				await loading;
+
+				expect(store.isEligibilityPending).toBe(false);
+				expect(store.shouldForceFlow).toBe(false);
 			});
 
 			it('makes no request for a user outside the experiment', async () => {

@@ -221,7 +221,12 @@ export const InstanceAiModule = defineFrontendModule({
 						// Experiment cleanup (158_build_manually_by_default)
 						// The canvas arms replace this landing, so they get no onboarding thread.
 						// The redirect drops the query, so the back button creates none later.
-						if (await resolveFirstLanding('onboarding_link')) return { name: VIEWS.NEW_WORKFLOW };
+						if (await resolveFirstLanding('onboarding_link')) {
+							// Experiment cleanup (151_force_first_workflow): the user does not go to the flow.
+							forceFirstWorkflowStore.discardEligibility();
+							// EOF Experiment cleanup
+							return { name: VIEWS.NEW_WORKFLOW };
+						}
 						// EOF Experiment cleanup
 						// Experiment cleanup (151_force_first_workflow)
 						// An eligible treatment user builds one first workflow before the assistant.
@@ -231,6 +236,8 @@ export const InstanceAiModule = defineFrontendModule({
 							forceFirstWorkflowStore.trackExposure();
 							if (forceFirstWorkflowStore.shouldForceFlow)
 								return { path: FORCE_FIRST_WORKFLOW_ROUTE };
+						} else {
+							forceFirstWorkflowStore.discardEligibility();
 						}
 						// EOF Experiment cleanup
 						// Whoever cannot use the assistant yet lands on the empty view and its setup.

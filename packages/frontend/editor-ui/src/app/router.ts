@@ -198,7 +198,12 @@ export const routes: RouteRecordRaw[] = [
 				const eligibilityRead = forceFirstWorkflowStore.loadEligibility();
 				// EOF Experiment cleanup
 				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
-				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
+				if (await resolveFirstLanding('root')) {
+					// Experiment cleanup (151_force_first_workflow): the user does not go to the flow.
+					forceFirstWorkflowStore.discardEligibility();
+					// EOF Experiment cleanup
+					return next({ name: VIEWS.NEW_WORKFLOW });
+				}
 				// EOF Experiment cleanup
 				// Experiment cleanup (151_force_first_workflow)
 				// An eligible treatment user builds one first workflow before the assistant. Every visit to
@@ -1265,6 +1270,13 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 		});
 	}
 });
+
+// Experiment cleanup (151_force_first_workflow)
+// The first navigation has decided about the flow. Other experiments can open their modals now.
+router.afterEach(() => {
+	useForceFirstWorkflowStore().settleEligibility();
+});
+// EOF Experiment cleanup
 
 router.afterEach((to, from) => {
 	try {
