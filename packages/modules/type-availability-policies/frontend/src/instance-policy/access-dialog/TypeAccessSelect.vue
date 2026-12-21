@@ -72,6 +72,7 @@ function onChange(value: string | number | undefined) {
 				i18n.baseText('typeAvailabilityPolicies.access.ariaLabel', { interpolate: { name: label } })
 			"
 			size="small"
+			align="end"
 			menu-width="content"
 			item-overflow="wrap"
 			:class="[$style.trigger, { [$style.disabled]: disabled }]"
