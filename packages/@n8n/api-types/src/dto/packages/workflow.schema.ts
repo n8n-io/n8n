@@ -52,6 +52,15 @@ export const nodeGroupSchema = z.object({
 	description: z.string().optional(),
 });
 
+/**
+ * Custom field values by key: option labels, or user emails. `[]` clears the key on import.
+ * An omitted key stays unchanged on the target.
+ */
+export const packageCustomFieldValuesSchema = z.record(
+	z.string().min(1),
+	z.array(z.string().min(1)),
+);
+
 export const serializedWorkflowSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
@@ -64,6 +73,7 @@ export const serializedWorkflowSchema = z.object({
 	parentFolderId: z.string().nullable(),
 	isArchived: z.boolean(),
 	tagIds: z.array(z.string().min(1)).optional(),
+	customFields: packageCustomFieldValuesSchema.optional(),
 });
 
 export type SerializedWorkflow = z.infer<typeof serializedWorkflowSchema>;

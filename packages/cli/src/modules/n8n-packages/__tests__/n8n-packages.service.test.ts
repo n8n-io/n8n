@@ -25,6 +25,7 @@ describe('N8nPackagesService', () => {
 		mock(),
 		mock(),
 		mock(),
+		mock(),
 		packageParser,
 		mock(),
 		projectPackageImporter,

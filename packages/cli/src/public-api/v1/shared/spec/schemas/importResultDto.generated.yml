@@ -543,6 +543,51 @@ properties:
       - reconciled
       - skipped
     description: Resolution of the tags referenced by the imported workflows, matched by source id. Tag names only.
+  customFields:
+    type: object
+    properties:
+      created:
+        type: array
+        items:
+          type: string
+        description: Keys of the custom fields that this import created.
+      dropped:
+        type: array
+        items:
+          type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - workflow
+                - agent
+            sourceId:
+              type: string
+            key:
+              type: string
+            values:
+              type: array
+              items:
+                type: string
+            reason:
+              type: string
+              enum:
+                - missing-definition
+                - type-mismatch
+                - not-applicable
+                - unknown-user
+                - definition-limit
+          required:
+            - kind
+            - sourceId
+            - key
+            - values
+            - reason
+        description: Custom field values that this import did not write. A dropped value does not clear the value on the target.
+    required:
+      - created
+      - dropped
+    description: Resolution of the custom field values of the imported workflows and Agents, matched by key, option label and user email.
 required:
   - package
   - agents

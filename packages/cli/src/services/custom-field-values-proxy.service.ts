@@ -38,7 +38,8 @@ export class CustomFieldValuesProxyService {
 		resource: CustomFieldResourceType,
 		items: T[],
 	): Promise<Array<T & { customFields?: CustomFieldValuesResponse }>> {
-		const values = await this.valuesFor(
+		if (items.length === 0) return items;
+		const values = await this.read(
 			resource,
 			items.map((item) => item.id),
 		);
@@ -50,15 +51,21 @@ export class CustomFieldValuesProxyService {
 		resource: CustomFieldResourceType,
 		item: T,
 	): Promise<T & { customFields?: CustomFieldValuesResponse }> {
-		const values = await this.valuesFor(resource, [item.id]);
+		const values = await this.read(resource, [item.id]);
 		if (!values) return item;
 		return { ...item, customFields: values.get(item.id) ?? {} };
 	}
 
-	private async valuesFor(resource: CustomFieldResourceType, resourceIds: string[]) {
-		if (resourceIds.length === 0) return null;
+	/** The values of each resource, or `null` when the feature is off. */
+	async read(resource: CustomFieldResourceType, resourceIds: string[]) {
 		const service = await this.valuesService();
 		return service ? await service.getFor(resource, resourceIds) : null;
+	}
+
+	/** The user ids by lowercase email. Empty when the feature is off. */
+	async findUserIdsByEmail(emails: string[], ctx?: OperationContext) {
+		const service = emails.length > 0 ? await this.valuesService() : null;
+		return service ? await service.findUserIdsByEmail(emails, ctx) : new Map<string, string>();
 	}
 
 	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {
@@ -73,7 +80,7 @@ export class CustomFieldValuesProxyService {
 		resourceId: string,
 		customFields: CustomFieldValuesInput,
 		ctx: OperationContext,
-		options?: { isNew?: boolean },
+		options?: { isNew?: boolean; fromImport?: boolean },
 	) {
 		const service = await this.valuesService();
 		await service?.setFor(resource, resourceId, customFields, ctx, options);

@@ -47,6 +47,7 @@ const DEFAULT_SERVICE_OPTIONS = {
 	versionPolicy: 'latest',
 	credentialExportPolicy: 'expression-values-only',
 	includeArchived: false,
+	includeCustomFieldUserValues: false,
 };
 
 describe('N8nPackagesPublicController', () => {

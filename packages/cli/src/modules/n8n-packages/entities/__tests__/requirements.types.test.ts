@@ -83,6 +83,7 @@ describe('mergeRequirements', () => {
 			variables: [],
 			tags: [],
 			nodeTypes: [],
+			customFields: [],
 		});
 	});
 });

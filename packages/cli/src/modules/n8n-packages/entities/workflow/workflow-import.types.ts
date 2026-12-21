@@ -42,6 +42,8 @@ export interface PreparedWorkflow {
 	 * this set; when absent, taggings are left untouched.
 	 */
 	tagIds?: string[];
+	/** From `workflow.json`. An update replaces each key present here. */
+	customFields?: Record<string, string[]>;
 }
 
 /**
