@@ -1006,7 +1006,7 @@ describe('LeaseClaimer', () => {
 			commit();
 			await stopping;
 
-			expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', [], {});
+			expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', null, {});
 			expect(committedBeforeRelease).toBe(true);
 			expect(hold).not.toHaveBeenCalled();
 		});
@@ -1043,7 +1043,7 @@ describe('LeaseClaimer', () => {
 
 				expect(stopped).toBe(true);
 				expect(leases.releaseAllOfSession).toHaveBeenCalledTimes(1);
-				expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', [], {});
+				expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', null, {});
 				expect(logger.warn).toHaveBeenCalledTimes(1);
 				expect(logger.warn).toHaveBeenCalledWith(
 					expect.any(String),
@@ -1076,13 +1076,10 @@ describe('LeaseClaimer', () => {
 			expect(leases.releaseAllOfSession).toHaveBeenCalledWith(
 				'test-kind',
 				'session-1',
-				[
-					{
-						id: ROW_IDS.a,
-						fencingToken: 11,
-						error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
-					},
-				],
+				{
+					fencingTokens: [11],
+					error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
+				},
 				{},
 			);
 		});

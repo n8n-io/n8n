@@ -986,7 +986,7 @@ describe('LeaseRepository', () => {
 			await insertLease('ready', { ...holdFor(ownSessionId, 8), failedStartAttempts: 3 });
 			await repository.markReadyIfStillHeld(fence('ready', ownSessionId, 8), {});
 
-			await repository.releaseAllOfSession(kind, ownSessionId, [], {});
+			await repository.releaseAllOfSession(kind, ownSessionId, null, {});
 
 			expect(await findRow('not-ready')).toMatchObject(NOT_READY_ROW_AFTER);
 			expect(await findRow('ready')).toMatchObject(READY_ROW_AFTER);
@@ -1003,7 +1003,10 @@ describe('LeaseRepository', () => {
 			await repository.releaseAllOfSession(
 				kind,
 				ownSessionId,
-				[{ id: idOf('timed-out'), fencingToken: 7, error: 'Holder did not become ready' }],
+				{
+					fencingTokens: [7],
+					error: 'Holder did not become ready',
+				},
 				{},
 			);
 
@@ -1030,7 +1033,10 @@ describe('LeaseRepository', () => {
 			await repository.releaseAllOfSession(
 				kind,
 				ownSessionId,
-				[{ id: idOf('reused-id'), fencingToken: 7, error: 'Holder did not become ready' }],
+				{
+					fencingTokens: [7],
+					error: 'Holder did not become ready',
+				},
 				{},
 			);
 
@@ -1057,7 +1063,7 @@ describe('LeaseRepository', () => {
 			await repository.releaseAllOfSession(
 				kind,
 				ownSessionId,
-				[{ id: idOf('reset'), fencingToken: 7, error: 'Holder did not become ready' }],
+				{ fencingTokens: [7], error: 'Holder did not become ready' },
 				{},
 			);
 
@@ -1071,7 +1077,7 @@ describe('LeaseRepository', () => {
 				revokedAt: new Date(Date.now() - 1000),
 			});
 
-			await repository.releaseAllOfSession(kind, ownSessionId, [], {});
+			await repository.releaseAllOfSession(kind, ownSessionId, null, {});
 
 			expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'removed' })).toBeNull();
 		});
@@ -1090,7 +1096,7 @@ describe('LeaseRepository', () => {
 			const otherSessionRowBefore = await findRow('other-session');
 			const releasedRowBefore = await findRow('released');
 
-			await repository.releaseAllOfSession(kind, ownSessionId, [], {});
+			await repository.releaseAllOfSession(kind, ownSessionId, null, {});
 
 			expect(await findRow('other-session')).toEqual(otherSessionRowBefore);
 			expect(await findRow('released')).toEqual(releasedRowBefore);
@@ -1118,7 +1124,7 @@ describe('LeaseRepository', () => {
 				);
 
 				const BOUND_MS = 1500;
-				const release = repository.releaseAllOfSession(kind, ownSessionId, [], {});
+				const release = repository.releaseAllOfSession(kind, ownSessionId, null, {});
 				const outcome = await Promise.race([
 					release.then(() => 'released'),
 					sleep(BOUND_MS).then(() => 'still waiting'),

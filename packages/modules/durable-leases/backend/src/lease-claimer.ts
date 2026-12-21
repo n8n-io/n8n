@@ -12,13 +12,14 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import type { LeaseMetrics } from '@n8n/leases';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
 import { canonicalLeaseKey } from './lease-key';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
-import { track } from './promises';
+import { settled, track } from './promises';
 
 export interface LeaseClaimerDeps {
 	kind: string;
@@ -141,30 +142,25 @@ export class LeaseClaimer implements LeaseSessionListener {
 		await this.releaseSession();
 	}
 
-	/** Waits at most the shutdown grace, then warns for each key whose holder has not returned. */
+	/** Waits at most the shutdown grace, then warns for each holder and claim round still running. */
 	private async waitForRoundAndHolders(): Promise<void> {
-		const { kind, config, logger } = this.deps;
-		let timer: NodeJS.Timeout | undefined;
-		const timedOut = new Promise<'timedOut'>((resolve) => {
-			timer = setTimeout(() => resolve('timedOut'), config.shutdownGraceSeconds * 1000);
-		});
-		const finished = Promise.all([this.pollInFlight, ...this.holdersInFlight]).then(
-			() => 'finished' as const,
+		const { kind, logger } = this.deps;
+		const { shutdownGraceSeconds } = this.deps.config;
+		const roundAndHolders = Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+		await settled(
+			withTimeout(roundAndHolders, shutdownGraceSeconds * 1000, () => new Error('timeout')),
 		);
-		const outcome = await Promise.race([finished, timedOut]);
-		clearTimeout(timer);
-		const stuckKeys = outcome === 'timedOut' ? [...this.keysWithUnfinishedHolders.values()] : [];
-		for (const key of stuckKeys) {
+		for (const key of this.keysWithUnfinishedHolders.values()) {
 			logger.warn('Lease holder did not return within the shutdown grace', {
 				kind,
 				key,
-				shutdownGraceSeconds: config.shutdownGraceSeconds,
+				shutdownGraceSeconds,
 			});
 		}
-		if (outcome === 'timedOut' && this.pollInFlight) {
+		if (this.pollInFlight) {
 			logger.warn('Lease claim round did not finish within the shutdown grace', {
 				kind,
-				shutdownGraceSeconds: config.shutdownGraceSeconds,
+				shutdownGraceSeconds,
 			});
 		}
 	}
@@ -173,12 +169,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const { kind, leases, logger, metrics, session } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId !== undefined) {
-			const startFailed = [...this.heldLeasesByKey.values()].flatMap((lease) => {
-				const ending = this.endingOf(lease, false, '');
-				return lease.leaseSessionId === sessionId && ending.type === 'start-failed'
-					? [{ id: lease.id, fencingToken: lease.fencingToken, error: ending.error }]
-					: [];
-			});
+			const fencingTokens = [...this.heldLeasesByKey.values()]
+				.filter((lease) => lease.leaseSessionId === sessionId && this.startTimedOut(lease))
+				.map((lease) => lease.fencingToken);
+			const startFailed =
+				fencingTokens.length > 0 ? { fencingTokens, error: this.startTimeoutError } : null;
 			try {
 				await leases.releaseAllOfSession(kind, sessionId, startFailed, {});
 			} catch (error) {
@@ -414,17 +409,20 @@ export class LeaseClaimer implements LeaseSessionListener {
 		track(this.holdersInFlight, this.runHolder(lease, failedStartAttempts));
 	}
 
+	private get startTimeoutError(): string {
+		return `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`;
+	}
+
+	private startTimedOut(lease: HeldLease): boolean {
+		return !lease.isReady && lease.getEndReason() === 'start-timeout';
+	}
+
 	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
 		const endReason = lease.getEndReason();
+		if (this.startTimedOut(lease)) return { type: 'start-failed', error: this.startTimeoutError };
 		if (!lease.isReady) {
 			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
-			if (endReason === 'start-timeout') {
-				return {
-					type: 'start-failed',
-					error: `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`,
-				};
-			}
 			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
 		}
 		if (endReason === undefined && threw) {

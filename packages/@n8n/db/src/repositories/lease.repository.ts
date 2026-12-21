@@ -354,86 +354,72 @@ export class LeaseRepository {
 		});
 	}
 
-	/** Deletes the rows of the session that sync marked removed, writes a start failure on the rows that match an entry of `startFailed` by ID and token, and gives back the other rows. */
+	/** Deletes the rows of the session that sync marked removed, writes the start failure on the rows of `startFailed`, and gives back the other rows. */
 	async releaseAllOfSession(
 		leaseKind: string,
 		leaseSessionId: string,
-		startFailed: ReadonlyArray<{ id: number; fencingToken: number; error: string }>,
+		startFailed: {
+			fencingTokens: readonly number[];
+			error: string;
+		} | null,
 		ctx: OperationContext,
 	): Promise<void> {
 		await this.table.runInTransaction(ctx, async (manager) => {
-			// A row under a holder's FOR KEY SHARE fence is skipped by the delete and given back by the update, which keeps its removal mark.
-			const removedRows = await this.selectSessionRows(
-				manager,
-				leaseKind,
-				leaseSessionId,
-				'pessimistic_write',
-				true,
-			);
-			const removedIds = removedRows.map((row) => row.id);
-			for (const ids of chunk(removedIds, KEY_QUERY_CHUNK_SIZE)) {
-				await manager
-					.createQueryBuilder()
-					.delete()
-					.from(Lease)
-					.where('"id" IN (:...ids)', { ids })
-					.execute();
-			}
-			const remainingRows = await this.selectSessionRows(
-				manager,
-				leaseKind,
-				leaseSessionId,
-				'for_no_key_update',
-				false,
-			);
-			const failedByRow = new Map(
-				startFailed.map((entry) => [`${entry.id}:${entry.fencingToken}`, entry.error]),
-			);
-			const givenBackIds: number[] = [];
-			for (const { id, fencingToken, revokedAt } of remainingRows) {
-				const error = failedByRow.get(`${id}:${fencingToken}`);
+			// A row under a holder's FOR KEY SHARE fence is skipped here and given back by the last update, which keeps its removal mark.
+			const removed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'pessimistic_write');
+			removed.andWhere('l.removedAt IS NOT NULL');
+			await manager
+				.createQueryBuilder()
+				.delete()
+				.from(Lease)
+				.where(`"id" IN (${removed.getQuery()})`, removed.getParameters())
+				.execute();
+			if (startFailed !== null && startFailed.fencingTokens.length > 0) {
+				const failed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+				// Fencing tokens never repeat within a kind, so a token names one claim of one row.
+				failed.andWhere('l.fencingToken IN (:...failedTokens)', {
+					failedTokens: startFailed.fencingTokens,
+				});
 				// Sync reset a revoked row for new data, so the old holder's failure does not apply to it.
-				if (error === undefined || revokedAt !== null) {
-					givenBackIds.push(id);
-				} else {
-					await manager
-						.createQueryBuilder()
-						.update(Lease)
-						.set(this.getColumnValuesToReleaseWithEnding({ type: 'start-failed', error }))
-						.where('"id" = :id', { id })
-						.execute();
-				}
-			}
-			for (const ids of chunk(givenBackIds, KEY_QUERY_CHUNK_SIZE)) {
+				failed.andWhere('l.revokedAt IS NULL');
 				await manager
 					.createQueryBuilder()
 					.update(Lease)
-					.set(this.getColumnValuesToReleaseWithEnding({ type: 'start-given-back' }))
-					.where('"id" IN (:...ids)', { ids })
+					.set(
+						this.getColumnValuesToReleaseWithEnding({
+							type: 'start-failed',
+							error: startFailed.error,
+						}),
+					)
+					.where(`"id" IN (${failed.getQuery()})`, failed.getParameters())
 					.execute();
 			}
+			const rest = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+			await manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set(this.getColumnValuesToReleaseWithEnding({ type: 'start-given-back' }))
+				.where(`"id" IN (${rest.getQuery()})`, rest.getParameters())
+				.execute();
 		});
 	}
 
-	/** Returns the ID, token and revoke time of the rows of the session, only the removed ones if `onlyRemoved`; on Postgres locks them and skips rows that another transaction locks. */
-	private async selectSessionRows(
+	/** Selects the IDs of the rows of the session; on Postgres it locks them and skips rows that another transaction locks. */
+	private sessionRowIds(
 		manager: EntityManager,
 		leaseKind: string,
 		leaseSessionId: string,
 		lock: 'pessimistic_write' | 'for_no_key_update',
-		onlyRemoved: boolean,
-	): Promise<Array<{ id: number; fencingToken: number; revokedAt: Date | null }>> {
+	): SelectQueryBuilder<Lease> {
 		const query = manager
 			.createQueryBuilder(Lease, 'l')
-			.select(['l.id', 'l.fencingToken', 'l.revokedAt'])
+			.select('l.id')
 			.where('l.leaseKind = :leaseKind AND l.leaseSessionId = :leaseSessionId', {
 				leaseKind,
 				leaseSessionId,
 			});
-		if (onlyRemoved) query.andWhere('l.removedAt IS NOT NULL');
 		if (this.isPostgres) query.setLock(lock).setOnLocked('skip_locked');
-		const rows = await query.getMany();
-		return rows.map(({ id, fencingToken, revokedAt }) => ({ id, fencingToken, revokedAt }));
+		return query;
 	}
 
 	private getColumnValuesToReleaseWithEnding(
