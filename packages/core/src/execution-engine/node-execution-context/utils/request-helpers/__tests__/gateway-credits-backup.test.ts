@@ -37,6 +37,29 @@ const ANTHROPIC_NO_CREDITS_BODY = {
 			'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
 	},
 };
+/** As the Gemini API sends it for an invalid key. */
+const GOOGLE_INVALID_KEY_BODY = {
+	error: {
+		code: 400,
+		message: 'API key not valid. Please pass a valid API key.',
+		status: 'INVALID_ARGUMENT',
+		details: [
+			{
+				'@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+				reason: 'API_KEY_INVALID',
+				domain: 'googleapis.com',
+			},
+		],
+	},
+};
+const GOOGLE_BAD_REQUEST_BODY = {
+	error: {
+		code: 400,
+		message: 'Invalid JSON payload received.',
+		status: 'INVALID_ARGUMENT',
+		details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [] }],
+	},
+};
 const BAD_REQUEST_BODY = {
 	type: 'error',
 	error: { type: 'invalid_request_error', message: 'max_tokens: Field required' },
@@ -129,6 +152,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 			{ statusCode: 429, error: QUOTA_BODY, message: '429' },
 		],
 		['status 400 with a low credit balance', errorWithBody(400, ANTHROPIC_NO_CREDITS_BODY)],
+		['status 400 with an invalid Google key', errorWithBody(400, GOOGLE_INVALID_KEY_BODY)],
 	])('sends the request again to the Gateway after %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
 		httpRequestWithAuthentication
@@ -187,6 +211,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 		['a rate limit', error429(RATE_LIMIT_BODY)],
 		['a 429 without a body', statusError(429)],
 		['a bad request', errorWithBody(400, BAD_REQUEST_BODY)],
+		['a Google bad request', errorWithBody(400, GOOGLE_BAD_REQUEST_BODY)],
 		['a policy refusal', Object.assign(statusError(403), { isPolicyRefusal: true })],
 	])('does not use the Gateway for %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
@@ -403,10 +428,13 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 		expect(context.markUsed).toHaveBeenCalledTimes(1);
 	});
 
-	it('sends the request again to the Gateway after status 400 with a low credit balance', async () => {
+	it.each([
+		['a low credit balance', ANTHROPIC_NO_CREDITS_BODY],
+		['an invalid Google key', GOOGLE_INVALID_KEY_BODY],
+	])('sends the request again to the Gateway after status 400 with %s', async (_, body) => {
 		const { helpers, context } = setup();
 		const fetchFn = fetchMock()
-			.mockResolvedValueOnce(response(400, ANTHROPIC_NO_CREDITS_BODY))
+			.mockResolvedValueOnce(response(400, body))
 			.mockResolvedValue(response(200));
 
 		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
@@ -419,6 +447,7 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 	it.each([
 		['a rate limit', 429, RATE_LIMIT_BODY],
 		['a bad request', 400, BAD_REQUEST_BODY],
+		['a Google bad request', 400, GOOGLE_BAD_REQUEST_BODY],
 	])('returns the own response of %s, with its body', async (_, status, body) => {
 		const { helpers, context } = setup();
 		const fetchFn = fetchMock().mockResolvedValue(response(status, body));

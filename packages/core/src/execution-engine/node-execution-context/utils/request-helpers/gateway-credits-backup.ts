@@ -39,20 +39,25 @@ import { toHttpRequestOptions, toLegacyRequestOptions } from './request-target';
 /** Status codes that show that the own credential cannot serve the request. */
 const BACKUP_STATUS_CODES = new Set([401, 402, 403]);
 
+/** Anthropic has no specific error type for no credits left, only the message. */
+const isAnthropicNoCredits = (error: Record<string, unknown>) =>
+	typeof error.message === 'string' && /credit balance is too low/i.test(error.message);
+
+/** Google sends an invalid key as a bad request, with the reason in the error details. */
+const isGoogleInvalidKey = (error: Record<string, unknown>) =>
+	Array.isArray(error.details) &&
+	error.details.some((detail) => isRecord(detail) && detail.reason === 'API_KEY_INVALID');
+
 /**
- * Errors that show that the account of the own credential has no credits left, by status code.
- * Other errors with these status codes are rate limits (429) or bad requests (400).
+ * Errors that show that the own credential cannot serve the request (no credits left or an
+ * invalid key), by status code. Other errors with these status codes are rate limits (429) or
+ * bad requests (400).
  */
 const NO_CREDITS_ERRORS: ReadonlyMap<number, (error: Record<string, unknown>) => boolean> = new Map(
 	[
 		// OpenAI
 		[429, (error) => [error.code, error.type].includes('insufficient_quota')],
-		// Anthropic has no specific error type for this, only the message.
-		[
-			400,
-			(error) =>
-				typeof error.message === 'string' && /credit balance is too low/i.test(error.message),
-		],
+		[400, (error) => isAnthropicNoCredits(error) || isGoogleInvalidKey(error)],
 	],
 );
 
