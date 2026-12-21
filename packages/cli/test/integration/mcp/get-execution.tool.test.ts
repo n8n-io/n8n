@@ -9,7 +9,12 @@ import {
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { stringify } from 'flatted';
-import { createEmptyRunExecutionData, type IRunExecutionData } from 'n8n-workflow';
+import {
+	createEmptyRunExecutionData,
+	type ExecutionError,
+	type INode,
+	type IRunExecutionData,
+} from 'n8n-workflow';
 
 import { createExecution } from '../shared/db/executions';
 import { createMember, createOwner } from '../shared/db/users';
@@ -63,7 +68,12 @@ const runExecutionData = (): IRunExecutionData => ({
 
 const MAX_DATA_SIZE_BYTES = 1024 * 1024;
 
-const callTool = async (user: User, workflowId: string, executionId: string) => {
+const callTool = async (
+	user: User,
+	workflowId: string,
+	executionId: string,
+	includeData = true,
+) => {
 	const tool = createGetExecutionTool(
 		user,
 		Container.get(ExecutionService),
@@ -77,7 +87,7 @@ const callTool = async (user: User, workflowId: string, executionId: string) => 
 		{
 			workflowId,
 			executionId,
-			includeData: true,
+			includeData,
 			nodeNames: undefined,
 			truncateData: undefined,
 		},
@@ -197,5 +207,118 @@ describe('get_workflow_execution applies the display size limit', () => {
 
 		expect(itemOf(result)?.json).toEqual({ secret: SECRET });
 		expect(result.structuredContent).not.toHaveProperty('dataTooLargeToDisplay');
+	});
+});
+
+describe('get_workflow_execution reports the failed node of a failed execution', () => {
+	let owner: User;
+
+	const httpNode: INode = {
+		id: 'node-1',
+		name: 'HTTP Request',
+		type: 'n8n-nodes-base.httpRequest',
+		typeVersion: 4,
+		position: [0, 0],
+		parameters: {},
+	};
+
+	// The stored form of a node error: a plain object without its class.
+	const nodeError = {
+		name: 'NodeApiError',
+		message: 'Authorization failed - please check your credentials',
+		description: 'Invalid API key',
+		httpCode: '401',
+	} as unknown as ExecutionError;
+
+	const failedRunExecutionData = (): IRunExecutionData => ({
+		...createEmptyRunExecutionData(),
+		resultData: {
+			runData: {
+				'HTTP Request': [
+					{
+						startTime: Date.now(),
+						executionIndex: 0,
+						executionTime: 1,
+						executionStatus: 'error',
+						source: [],
+						data: { main: [[{ json: { secret: SECRET } }]] },
+						error: nodeError,
+					},
+				],
+			},
+			lastNodeExecuted: 'HTTP Request',
+			error: nodeError,
+		},
+	});
+
+	const setupFailedExecution = async ({
+		redact = false,
+		jsonSizeBytes,
+	}: { redact?: boolean; jsonSizeBytes?: number } = {}) => {
+		const workflow = await createWorkflow(
+			{
+				nodes: [httpNode],
+				settings: {
+					availableInMCP: true,
+					...(redact && { redactionPolicy: 'all' as const }),
+				},
+			},
+			owner,
+		);
+		const execution = await createExecution(
+			{ status: 'error', data: stringify(failedRunExecutionData()), jsonSizeBytes },
+			workflow,
+		);
+
+		return { workflow, execution };
+	};
+
+	beforeEach(async () => {
+		await testDb.truncate(['ExecutionEntity', 'WorkflowEntity', 'SharedWorkflow', 'User']);
+		owner = await createOwner();
+	});
+
+	test('returns the failed node and no run data when includeData is false', async () => {
+		const { workflow, execution } = await setupFailedExecution();
+
+		const result = await callTool(owner, workflow.id, execution.id, false);
+
+		expect(result.structuredContent).toEqual({
+			execution: expect.objectContaining({ id: execution.id, status: 'error' }),
+			failedNode: {
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				error: 'Authorization failed - please check your credentials — Invalid API key',
+			},
+		});
+		expect(JSON.stringify(result.structuredContent)).not.toContain(SECRET);
+	});
+
+	test('returns only the error type and the HTTP status code when the workflow has a redaction policy', async () => {
+		const { workflow, execution } = await setupFailedExecution({ redact: true });
+
+		const result = await callTool(owner, workflow.id, execution.id, false);
+
+		expect(result.structuredContent).toMatchObject({
+			failedNode: {
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				error: 'NodeApiError error (401) (details hidden by n8n)',
+			},
+		});
+		expect(JSON.stringify(result.structuredContent)).not.toContain('Invalid API key');
+	});
+
+	test('returns no failed node when the execution data is larger than the limit', async () => {
+		const { workflow, execution } = await setupFailedExecution({
+			jsonSizeBytes: MAX_DATA_SIZE_BYTES + 1,
+		});
+
+		const result = await callTool(owner, workflow.id, execution.id, false);
+
+		expect(result.structuredContent).toEqual({
+			execution: expect.objectContaining({ id: execution.id, status: 'error' }),
+			dataTooLargeToDisplay: true,
+		});
 	});
 });
