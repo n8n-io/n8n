@@ -277,6 +277,24 @@ describe('agent custom field values', () => {
 		expect(fetched.body.customFields.department.value.label).toBe('Sales');
 	});
 
+	test('refuses value changes on an archived agent without a configuration', async () => {
+		await createDepartment();
+		const created = await ownerAgent
+			.post('/agents')
+			.send({ name: 'Finance agent', customFields: { department: { label: 'Finance' } } })
+			.expect(201);
+		const id = created.body.id as string;
+		await Container.get(AgentRepository).update(id, { isArchived: true, schema: null });
+
+		await ownerAgent
+			.put(`/agents/${id}`)
+			.send({ ...created.body, config: null, customFields: { department: { label: 'Sales' } } })
+			.expect(400);
+
+		const fetched = await ownerAgent.get(`/agents/${id}`).expect(200);
+		expect(fetched.body.customFields.department.value.label).toBe('Finance');
+	});
+
 	test('ignores values and filters when the feature is off', async () => {
 		await createDepartment();
 		const created = await ownerAgent
