@@ -6,6 +6,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { isRecord } from '@n8n/utils/is-record';
 
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
@@ -693,6 +694,8 @@ export class GymSimulationBackend implements SimulationBackend {
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		// The MCP client lists the tools of a server at the start of each turn. That is not a tool call.
+		if (request.protocol === 'mcp' && !isMcpToolCall(request.body)) return;
 		const { input, lostWorld } = scope;
 		scope.lostWorld = undefined;
 		const common = {
@@ -710,6 +713,11 @@ export class GymSimulationBackend implements SimulationBackend {
 				: { ...common, served_by: 'llm-mock', fallback_reason: outcome.fallbackReason },
 		);
 	}
+}
+
+/** True for the JSON-RPC body that calls an MCP tool. False for the requests that list the tools. */
+function isMcpToolCall(body: unknown): boolean {
+	return isRecord(body) && body.method === 'tools/call';
 }
 
 /** A tool that the Gym does not have. The LLM mock can answer it in place of the Gym. */
