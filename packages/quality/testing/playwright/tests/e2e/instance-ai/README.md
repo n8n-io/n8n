@@ -1,8 +1,10 @@
 # Instance AI Playwright tests
 
 These tests cover the `/instance-ai` UI and the end-to-end agent flow. The
-shared fixture starts a MockServer proxy for LLM replay. It also starts the
-sandbox service that the workflow builder requires.
+chat basics spec uses [AI Gym](../../../../../environments/containers/README.md#ai-gym)
+for scripted Anthropic replies. It requires the Gym image and does not use
+`ANTHROPIC_API_KEY` or recordings. Other specs use MockServer for LLM replay.
+Both setups use the sandbox service that the workflow builder requires.
 
 ### Sandbox service: hosted or local
 
@@ -35,8 +37,8 @@ it.
 
 ### CI / container mode (default)
 
-Spins up an n8n container plus the MockServer proxy, and wires in the sandbox
-service (hosted or local, see above). The proxy either:
+Starts n8n and connects it to the sandbox service (hosted or local, see above).
+For specs that use MockServer, the proxy either:
 
 - **Replays** previously-recorded responses from `expectations/instance-ai/<test-slug>/`
   when no real Anthropic key is present (the default in CI).

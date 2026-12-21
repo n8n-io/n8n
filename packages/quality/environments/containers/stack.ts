@@ -665,15 +665,14 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		}
 
 		// Pin the address so a stopped Gym cannot fall back to public DNS.
-		const n8nContainer = serviceResults.gym
+		const gymAddress = serviceResults.gym?.container.getIpAddress(network.getName());
+		const n8nContainer = gymAddress
 			? {
 					...containerOptions,
 					extraHosts: [
 						...(containerOptions?.extraHosts ?? []),
-						{
-							host: 'slack.com',
-							ipAddress: serviceResults.gym.container.getIpAddress(network.getName()),
-						},
+						{ host: 'slack.com', ipAddress: gymAddress },
+						{ host: 'api.anthropic.com', ipAddress: gymAddress },
 					],
 				}
 			: containerOptions;
