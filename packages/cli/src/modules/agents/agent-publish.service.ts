@@ -383,6 +383,13 @@ export class AgentPublishService {
 		// A concurrent unpublication makes unpublishAgent skip the archive write.
 		if (!current.isArchived) await this.setArchived(agentId, projectId, true, pushRef, by);
 
+		const { AgentWakeupTimerService } = await import('./scheduling/agent-wakeup-timer.service.js');
+		await Container.get(AgentWakeupTimerService)
+			.cancelAllForAgent(agentId)
+			.catch((error) =>
+				this.logger.warn('Failed to cancel wakeup timers on archive', { agentId, error }),
+			);
+
 		this.reportArchived(agentId, projectId, user, ctx);
 		return await getAgentOrThrow(this.agentRepository, agentId, projectId);
 	}
@@ -928,6 +935,20 @@ export class AgentPublishService {
 		await Container.get(AgentTaskService)
 			.requestReconcile(agentId)
 			.catch((error) => this.logger.warn('Failed to reconcile agent tasks', { agentId, error }));
+
+		if (!current?.activeVersionId) {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService)
+				.cancelAllForAgent(agentId, { publishedOnly: true })
+				.catch((error) =>
+					this.logger.warn('Failed to cancel published wakeup timers on unpublish', {
+						agentId,
+						error,
+					}),
+				);
+		}
 	}
 
 	private async commitUnpublication(
