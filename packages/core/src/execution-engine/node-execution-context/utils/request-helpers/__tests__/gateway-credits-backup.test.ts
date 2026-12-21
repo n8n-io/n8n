@@ -126,6 +126,19 @@ describe('buildGatewayRoute', () => {
 			[OWN_KEY, GATEWAY_KEY],
 		]);
 	});
+
+	it('ignores fields that are not text, that are the same, or a URL that replaces a non-URL', () => {
+		expect(
+			buildGatewayRoute(
+				{ apiKey: OWN_KEY, retries: 3, region: 'eu', host: 'not-a-url' },
+				{ apiKey: GATEWAY_KEY, retries: 5, region: 'eu', host: GATEWAY_URL },
+			),
+		).toEqual({
+			credentials: expect.any(Object),
+			urls: [],
+			secrets: [[OWN_KEY, GATEWAY_KEY]],
+		});
+	});
 });
 
 describe('addGatewayCreditsBackup: request helpers', () => {
@@ -153,6 +166,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 		],
 		['status 400 with a low credit balance', errorWithBody(400, ANTHROPIC_NO_CREDITS_BODY)],
 		['status 400 with an invalid Google key', errorWithBody(400, GOOGLE_INVALID_KEY_BODY)],
+		['status 401 in the cause of the error', new Error('wrapped', { cause: { status: 401 } })],
 	])('sends the request again to the Gateway after %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
 		httpRequestWithAuthentication
@@ -213,6 +227,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 		['a bad request', errorWithBody(400, BAD_REQUEST_BODY)],
 		['a Google bad request', errorWithBody(400, GOOGLE_BAD_REQUEST_BODY)],
 		['a policy refusal', Object.assign(statusError(403), { isPolicyRefusal: true })],
+		['a network error with no status', new Error('socket hang up')],
 	])('does not use the Gateway for %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
 		httpRequestWithAuthentication.mockRejectedValue(error);
@@ -368,6 +383,22 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 			helpers.requestWithAuthentication.call(mock<IAllExecuteFunctions>(), 'openAiApi', {
 				uri: `${OWN_URL}/models`,
 				url: 'https://custom.example.com/v1/models',
+			}),
+		).rejects.toBe(error);
+
+		expect(requestWithAuthentication).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends a legacy request only once when the slot does not have the backup', async () => {
+		const { helpers, requestWithAuthentication } = setup({
+			slot: { id: 'own-1', name: 'My OpenAI' },
+		});
+		const error = statusError(401);
+		requestWithAuthentication.mockRejectedValue(error);
+
+		await expect(
+			helpers.requestWithAuthentication.call(mock<IAllExecuteFunctions>(), 'openAiApi', {
+				uri: `${OWN_URL}/models`,
 			}),
 		).rejects.toBe(error);
 
@@ -530,5 +561,74 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 
 		expect(result.status).toBe(200);
 		expect(fetchFn.mock.calls[1][1]?.headers).toEqual({ authorization: `Bearer ${GATEWAY_KEY}` });
+	});
+
+	it('returns a successful own response without asking for Gateway credits', async () => {
+		const { helpers, context } = setup();
+		const ok = response(200);
+		const fetchFn = fetchMock().mockResolvedValue(ok);
+
+		expect(await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest)).toBe(ok);
+		expect(context.getGatewayCredentials).not.toHaveBeenCalled();
+	});
+
+	it('returns the own response when the CLI refuses Gateway credits', async () => {
+		const { helpers } = setup({
+			gatewayCredentials: async () => {
+				throw new Error('The Gateway credits backup is not available on this instance.');
+			},
+		});
+		const fetchFn = fetchMock().mockResolvedValue(response(401));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
+
+		expect(result.status).toBe(401);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns the own response when the Gateway request throws', async () => {
+		const { helpers, context } = setup();
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(401))
+			.mockRejectedValueOnce(new Error('fetch failed'));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
+
+		expect(result.status).toBe(401);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+		expect(context.markUsed).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[
+			'a Request object',
+			() => [new Request(ownRequest[0], { method: 'POST', headers: ownRequest[1].headers })],
+		],
+		['a stream body', () => [ownRequest[0], { ...ownRequest[1], body: new ReadableStream() }]],
+	])('does not send %s again to the Gateway', async (_, args) => {
+		const { helpers } = setup();
+		const fetchFn = fetchMock().mockResolvedValue(response(401));
+		const backupFetch = helpers.withGatewayCreditsBackup('openAiApi', fetchFn) as unknown as (
+			...a: unknown[]
+		) => Promise<Response>;
+
+		const result = await backupFetch(...args());
+
+		expect(result.status).toBe(401);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('sends a request that cannot go to the Gateway with the own credential after the switch', async () => {
+		const { helpers } = setup();
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(401))
+			.mockResolvedValue(response(200));
+		const backupFetch = helpers.withGatewayCreditsBackup('openAiApi', fetchFn);
+		await backupFetch(...ownRequest);
+
+		await backupFetch('https://custom.example.com/v1/chat/completions', ownRequest[1]);
+
+		expect(fetchFn.mock.calls[2][0]).toBe('https://custom.example.com/v1/chat/completions');
+		expect(fetchFn.mock.calls[2][1]).toBe(ownRequest[1]);
 	});
 });
