@@ -195,10 +195,15 @@ export interface ReconstructedAgentRuntime {
 		threadId: string,
 		boundary: AgentInputBoundary,
 	) => Promise<AgentDbMessage[]>;
+	/**
+	 * Ends what the tools hold for a thread, when its run ended. The run counts as done only after
+	 * it. Absent when no tool holds anything.
+	 */
+	onRunEnd?: (threadId: string) => Promise<void>;
 }
 
 /** Hooks that the tools of a runtime give to the run, for example to add input between steps. */
-type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages'>;
+type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages' | 'onRunEnd'>;
 
 export interface SubAgentDelegationConfig {
 	sourcesById: Record<string, SubAgentSource>;
@@ -254,6 +259,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	attributionUserId?: string;
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
+	/** The background job of this run. Only background runs have one. */
+	backgroundJobId?: string;
 	/**
 	 * Publisher of a production run. Used as the personal-route fallback for
 	 * production runs, including n8n Chat and Public API calls with an
@@ -1635,10 +1642,12 @@ export class AgentRuntimeReconstructionService {
 		projectId,
 		parentAgentIdForDelegation,
 		parentThreadId,
+		backgroundJobId,
+		user,
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
-			{ CloudBrowserSessionManager },
+			{ CloudBrowserSessionManager, safeErrorDetails },
 			{ CloudBrowserAvailabilityService },
 			{ CloudBrowserCredentialService },
 		] = await Promise.all([
@@ -1680,7 +1689,30 @@ export class AgentRuntimeReconstructionService {
 				},
 			}),
 			sessionAttribution: (threadId) =>
-				systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+				systemAgent?.cloudBrowserSessionAttribution?.({
+					agentId,
+					threadId,
+					parentThreadId,
+					backgroundJobId,
+				}),
+			isSavedLoginAllowed: async (domain) => {
+				try {
+					return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;
+				} catch (error) {
+					this.logger.warn('Failed to read the saved login policy of the cloud browser', {
+						agentId,
+						...safeErrorDetails(error),
+					});
+					return false;
+				}
+			},
+			reportLoginResults: async (threadId, results) =>
+				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
+			onSessionEvent: (event) => {
+				if (!backgroundJobId || !user || !parentThreadId) return;
+				const job = { agentId, userId: user.id, threadId: parentThreadId, jobId: backgroundJobId };
+				systemAgent?.onCloudBrowserSessionEvent?.(job, event);
+			},
 			agentId,
 			projectId,
 			logger: this.logger,
@@ -1706,6 +1738,8 @@ export class AgentRuntimeReconstructionService {
 		return {
 			getPendingInputMessages: async (threadId, boundary) =>
 				getCloudBrowserPendingInputMessages(sessions, threadId, boundary),
+			// The session saves or deletes its login before the job of the run is reported.
+			onRunEnd: async (threadId) => await sessions.release(threadId),
 		};
 	}
 

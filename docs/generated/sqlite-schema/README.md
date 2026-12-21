@@ -87,12 +87,12 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_annotation_tags](execution_annotation_tags.md) | 2 |  | table |
 | [execution_annotations](execution_annotations.md) | 6 |  | table |
 | [execution_data](execution_data.md) | 4 |  | table |
-| [execution_entity](execution_entity.md) | 20 |  | table |
+| [execution_entity](execution_entity.md) | 21 |  | table |
 | [execution_ledger](execution_ledger.md) | 16 |  | table |
 | [execution_ledger_parked](execution_ledger_parked.md) | 20 |  | table |
 | [execution_limit_audit](execution_limit_audit.md) | 10 |  | table |
 | [execution_limit_instance_usage](execution_limit_instance_usage.md) | 5 |  | table |
-| [execution_limit_policy](execution_limit_policy.md) | 6 |  | table |
+| [execution_limit_policy](execution_limit_policy.md) | 7 |  | table |
 | [execution_limit_policy_assignment](execution_limit_policy_assignment.md) | 3 |  | table |
 | [execution_limit_policy_scope_assignment](execution_limit_policy_scope_assignment.md) | 3 |  | table |
 | [execution_limit_usage](execution_limit_usage.md) | 6 |  | table |
@@ -1454,6 +1454,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   datetime startedAt
+  VARCHAR_36_ startedById
   varchar status
   datetime stoppedAt
   varchar_2_ storedAt
@@ -1524,6 +1525,7 @@ erDiagram
 }
 "execution_limit_policy" {
   datetime_3_ createdAt
+  VARCHAR_255_ description
   varchar id PK
   INTEGER maxExecutions
   varchar_128_ name

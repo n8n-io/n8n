@@ -299,12 +299,8 @@ describe('AgentValidationService — structured issues', () => {
 		);
 
 		expect(mismatchResult.status).toBe('invalid');
-		expect(mismatchResult.issues).toEqual([
-			expect.objectContaining({
-				code: 'incompatible_credential',
-				path: 'credential',
-				capability: { kind: 'agent' },
-			}),
+		expect(mismatchResult.issues, 'a built-in model gives no reason').toEqual([
+			{ code: 'incompatible_credential', path: 'credential', capability: { kind: 'agent' } },
 		]);
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
@@ -362,11 +358,12 @@ describe('AgentValidationService — structured issues', () => {
 		expect(supported.issues).not.toEqual(
 			expect.arrayContaining([expect.objectContaining({ code: 'incompatible_credential' })]),
 		);
-		expect(unsupported.issues).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
-			]),
-		);
+		expect(unsupported.issues).toContainEqual({
+			code: 'incompatible_credential',
+			path: 'credential',
+			capability: { kind: 'agent' },
+			reason: 'chat_model_node_not_installed',
+		});
 	});
 
 	it('accepts Azure OpenAI and AWS Bedrock credentials paired with their own provider models', async () => {

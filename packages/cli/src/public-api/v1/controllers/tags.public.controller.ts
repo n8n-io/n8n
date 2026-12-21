@@ -27,10 +27,7 @@ import {
 import type { Response } from 'express';
 
 import { ConflictError, NotFoundError } from '@n8n/errors';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { TagService } from '@/services/tag.service';
 
 const tags = ['Tags'];

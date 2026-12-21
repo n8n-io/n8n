@@ -37,6 +37,8 @@ import { PromotionProvider } from '../database/entities/promotion-provider.entit
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
+import { DerivedPackageReader } from '../derived-package';
+import { commitFileSource } from '../git-commit-package-reader';
 import { PromotionChangeService } from '../promotion-change.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
@@ -156,8 +158,21 @@ type RawManifest = {
 	};
 };
 
+/** The package derived from the files on `main`. A promotion commits no `manifest.json`. */
 async function branchManifest(remoteUrl: string): Promise<RawManifest> {
-	return jsonParse<RawManifest>(await branchFile(remoteUrl, 'n8n/manifest.json'));
+	const entries = (
+		await createFixtureGit(remoteUrl).raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/'])
+	)
+		.split('\n')
+		.filter((entry) => entry.length > 0);
+	expect(entries).not.toContain('n8n/manifest.json');
+	const files = new Map<string, Buffer>();
+	for (const entry of entries) {
+		files.set(entry.replace(/^n8n\//, ''), Buffer.from(await branchFile(remoteUrl, entry)));
+	}
+	const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
+	if (!derived) throw new Error('No package on the branch');
+	return derived.manifest;
 }
 
 /** The commit, the uncommitted changes and the entries of the checkout of an environment. */

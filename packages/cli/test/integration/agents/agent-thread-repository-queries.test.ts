@@ -420,15 +420,15 @@ describe('Agent thread repository queries for system agents', () => {
 		it('removes one grant of one thread', async () => {
 			const thread = await createThread();
 			const other = await createThread();
-			await grantRepo.grant(thread.id, 'tool-a');
-			await grantRepo.grant(thread.id, 'tool-b');
-			await grantRepo.grant(other.id, 'tool-a');
+			await grantRepo.grant(thread.id, 'tool-a', {});
+			await grantRepo.grant(thread.id, 'tool-b', {});
+			await grantRepo.grant(other.id, 'tool-a', {});
 
-			await grantRepo.revoke(thread.id, 'tool-a');
-			await grantRepo.revoke(thread.id, 'missing');
+			await grantRepo.revoke(thread.id, 'tool-a', {});
+			await grantRepo.revoke(thread.id, 'missing', {});
 
-			expect(await grantRepo.findKeys(thread.id)).toEqual(new Set(['tool-b']));
-			expect(await grantRepo.findKeys(other.id)).toEqual(new Set(['tool-a']));
+			expect(await grantRepo.findKeys(thread.id, {})).toEqual(new Set(['tool-b']));
+			expect(await grantRepo.findKeys(other.id, {})).toEqual(new Set(['tool-a']));
 		});
 	});
 

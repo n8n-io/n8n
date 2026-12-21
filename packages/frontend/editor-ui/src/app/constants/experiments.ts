@@ -334,6 +334,8 @@ export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publi
 });
 // EOF Experiment cleanup
 
+export const FORCE_FIRST_WORKFLOW_EXPERIMENT = createExperiment('151_force_first_workflow');
+
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
@@ -341,6 +343,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
+	FORCE_FIRST_WORKFLOW_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup

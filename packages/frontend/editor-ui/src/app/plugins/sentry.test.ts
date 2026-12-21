@@ -1,4 +1,5 @@
 import type { App } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import * as Sentry from '@sentry/vue';
 import {
 	beforeBreadcrumb,
@@ -152,6 +153,62 @@ describe('SentryPlugin.install', () => {
 				exception: { values: [{ type: 'ResponseError', value: `${prefix}[REDACTED]` }] },
 			},
 		]);
+	});
+
+	describe('area tag', () => {
+		const component = { render: () => null };
+		const createTestRouter = () =>
+			createRouter({
+				history: createMemoryHistory(),
+				routes: [
+					{ path: '/', name: 'Homepage', component },
+					{
+						path: '/settings',
+						name: 'Settings',
+						component,
+						children: [
+							{ path: 'users', name: 'SettingsUsersView', component },
+							{ path: 'unnamed', component },
+						],
+					},
+					{ path: '/no-name', component },
+					{ path: '/blocked', name: 'Blocked', component, beforeEnter: () => false },
+				],
+			});
+
+		it('sets the area tag to the name of the current route after each navigation', async () => {
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+			});
+			const router = createTestRouter();
+			SentryPlugin.install?.(app, { router });
+
+			await router.push('/settings/users');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'SettingsUsersView');
+
+			// A child route without a name uses the closest named parent
+			await router.push('/settings/unnamed');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'Settings');
+
+			// A route without any name clears the tag of the page before
+			await router.push('/no-name');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', undefined);
+		});
+
+		it('keeps the area tag of the current page when a guard stops the navigation', async () => {
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+			});
+			const router = createTestRouter();
+			SentryPlugin.install?.(app, { router });
+			await router.push('/settings/users');
+
+			await router.push('/blocked');
+
+			expect(router.currentRoute.value.name).toBe('SettingsUsersView');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'SettingsUsersView');
+			expect(Sentry.setTag).not.toHaveBeenCalledWith('area', 'Blocked');
+		});
 	});
 
 	it('should not set server_name tag or user when serverName is omitted', () => {

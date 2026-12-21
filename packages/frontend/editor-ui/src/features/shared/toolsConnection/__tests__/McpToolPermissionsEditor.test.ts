@@ -1,4 +1,5 @@
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
 
@@ -31,4 +32,30 @@ it('opens Agent MCP categories with individual tool permissions independently', 
 	await fireEvent.click(read);
 	expect(read).toHaveAttribute('aria-expanded', 'false');
 	expect(write).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('sets Block on a tool whose category is Allow', async () => {
+	const { emitted, getByRole } = renderComponent({
+		props: {
+			availableTools: [{ id: 'list', name: 'List', category: 'read' }],
+			modelValue: {
+				categories: { read: 'always_allow', write: 'require_approval' },
+			},
+			serverTitle: 'Example',
+			status: 'connected',
+		},
+	});
+
+	await userEvent.click(getByRole('button', { name: 'Read-only tools' }));
+	await userEvent.click(screen.getByTestId('select-trigger'));
+	await userEvent.click(await screen.findByRole('option', { name: 'Block' }));
+
+	expect(emitted()['update:modelValue']).toEqual([
+		[
+			{
+				categories: { read: 'always_allow', write: 'require_approval' },
+				tools: { list: 'blocked' },
+			},
+		],
+	]);
 });

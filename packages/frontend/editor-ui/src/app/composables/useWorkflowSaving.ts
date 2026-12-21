@@ -1,4 +1,3 @@
-import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { LocationQuery, NavigationGuardNext, useRouter } from 'vue-router';
 import { computed, getCurrentInstance, watch } from 'vue';
@@ -125,7 +124,6 @@ export function useWorkflowSaving({
 	ownsAutoSave?: boolean;
 }) {
 	const uiStore = useUIStore();
-	const npsSurveyStore = useNpsSurveyStore();
 	const message = useMessage();
 	const i18n = useI18n();
 	const workflowsStore = useWorkflowsStore();
@@ -371,7 +369,6 @@ export function useWorkflowSaving({
 				const saved = await saveCurrentWorkflow({}, false);
 
 				if (saved) {
-					await npsSurveyStore.showNpsSurveyIfPossible();
 					uiStore.markStateClean();
 					const goToNext = await confirm();
 					next(goToNext);
