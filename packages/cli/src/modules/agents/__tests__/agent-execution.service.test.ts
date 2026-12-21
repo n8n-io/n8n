@@ -3321,6 +3321,9 @@ describe('AgentExecutionService', () => {
 					agentId: 'agent-1',
 					projectId: 'project-1',
 					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
 					wakeAt,
 					reason: 'Check build',
 					mode: 'same_session',
@@ -3329,7 +3332,8 @@ describe('AgentExecutionService', () => {
 					firedAt: null,
 					cancelledAt: null,
 					createdAt,
-				} as AgentWakeupTimer,
+					updatedAt: createdAt,
+				} as unknown as AgentWakeupTimer,
 			]);
 			wakeupTimerRepository.findFiredByThread.mockResolvedValue([
 				{
@@ -3337,6 +3341,9 @@ describe('AgentExecutionService', () => {
 					agentId: 'agent-1',
 					projectId: 'project-1',
 					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
 					wakeAt,
 					reason: 'Run fresh follow-up',
 					mode: 'new_session',
@@ -3345,7 +3352,8 @@ describe('AgentExecutionService', () => {
 					firedAt,
 					cancelledAt: null,
 					createdAt,
-				} as AgentWakeupTimer,
+					updatedAt: firedAt,
+				} as unknown as AgentWakeupTimer,
 			]);
 
 			const serviceWithTimers = new AgentExecutionService(
