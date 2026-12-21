@@ -34,7 +34,11 @@ function closeOnFocusLeave(event: FocusEvent) {
 	open.value = false;
 }
 
-function navigate(slug: string) {
+/** Keep the browser default for modified or non-primary clicks, for example to open a new tab. **/
+function navigate(event: MouseEvent, slug: string) {
+	if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+		return;
+	event.preventDefault();
 	open.value = false;
 	const heading = document.getElementById(slug);
 	if (!heading) return;
@@ -82,7 +86,7 @@ onUnmounted(() => {
 				:href="`#${heading.slug}`"
 				:aria-label="heading.text"
 				:aria-current="active === heading.slug ? 'location' : undefined"
-				@click.prevent="navigate(heading.slug)"
+				@click="navigate($event, heading.slug)"
 			>
 				<span
 					:class="[$style['toc-marker'], { [$style['is-active']]: active === heading.slug }]"
@@ -108,7 +112,7 @@ onUnmounted(() => {
 						:style="{
 							paddingInlineStart: `calc(${heading.depth - 1} * var(--spacing--xs))`,
 						}"
-						@click.prevent="navigate(heading.slug)"
+						@click="navigate($event, heading.slug)"
 						>{{ heading.text }}</a
 					>
 				</nav>
