@@ -48,6 +48,10 @@ tags:
     x-displayName: Credential Type Policy
     x-parent: InstanceSettings
     description: Preview — breaking changes may still occur without major version bump.
+  - name: CustomField
+    x-displayName: Custom Fields
+    x-parent: BuildAndRun
+    description: Operations about custom field definitions of workflows and agents
   - name: DataTable
     x-displayName: Data Tables
     x-parent: BuildAndRun

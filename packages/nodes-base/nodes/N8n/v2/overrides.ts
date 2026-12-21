@@ -29,6 +29,8 @@ const globalRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -108,6 +110,12 @@ export const overrides = {
 	putCredentialTypeProjectPolicy: { exclude: 'Preview API' },
 	replaceCredentialTypePolicyAttachments: { exclude: 'Preview API' },
 	updateCredentialTypePolicyDocument: { exclude: 'Preview API' },
+
+	createCustomField: { exclude: customFieldsExclude },
+	deleteCustomField: { exclude: customFieldsExclude },
+	getCustomField: { exclude: customFieldsExclude },
+	listCustomFields: { exclude: customFieldsExclude },
+	updateCustomField: { exclude: customFieldsExclude },
 
 	listDataTables: { default: true },
 

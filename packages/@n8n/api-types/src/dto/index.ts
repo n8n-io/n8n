@@ -1099,3 +1099,14 @@ export {
 export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
 export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';
 export { customFieldValuesInputSchema } from './custom-fields/custom-field-values.schema';
+export {
+	CreateCustomFieldPublicDto,
+	CustomFieldDefinitionListPublicDto,
+	CustomFieldDefinitionPublicDto,
+	customFieldDefinitionPublicSchema,
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+	ListCustomFieldsPublicQueryDto,
+	UpdateCustomFieldPublicDto,
+} from './custom-fields/custom-field-public.dto';

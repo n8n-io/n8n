@@ -37,6 +37,7 @@ const EXPECTED_GROUPS: Record<string, string[]> = {
 		'Agent',
 		'AiPreference',
 		'Credential',
+		'CustomField',
 		'DataTable',
 		'Evaluation',
 		'Executions',

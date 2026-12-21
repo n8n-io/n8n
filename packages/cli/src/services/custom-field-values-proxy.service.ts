@@ -1,5 +1,5 @@
 import type { CustomFieldValuesInput, CustomFieldValuesResponse } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { isEnvFeatureEnabled, ModuleRegistry } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 
@@ -14,12 +14,25 @@ type CustomFieldResource = 'workflow' | 'agent';
 export class CustomFieldValuesProxyService {
 	constructor(private readonly moduleRegistry: ModuleRegistry) {}
 
-	private async valuesService() {
-		if (!this.moduleRegistry.isActive('custom-fields')) return null;
-		const { CustomFieldValuesService, isCustomFieldsFeatureEnabled } = await import(
-			'@n8n/backend-module-custom-fields'
+	/** Whether the module is active and its feature flag is on. */
+	isEnabled() {
+		return (
+			this.moduleRegistry.isActive('custom-fields') &&
+			isEnvFeatureEnabled('N8N_ENV_FEAT_CUSTOM_FIELDS')
 		);
-		return isCustomFieldsFeatureEnabled() ? Container.get(CustomFieldValuesService) : null;
+	}
+
+	private async valuesService() {
+		if (!this.isEnabled()) return null;
+		const { CustomFieldValuesService } = await import('@n8n/backend-module-custom-fields');
+		return Container.get(CustomFieldValuesService);
+	}
+
+	/** The service of the custom field definitions, or `null` when the feature is off. */
+	async definitionsService() {
+		if (!this.isEnabled()) return null;
+		const { CustomFieldsService } = await import('@n8n/backend-module-custom-fields');
+		return Container.get(CustomFieldsService);
 	}
 
 	/** Adds `customFields` to each item, with one batched read for all of them. */

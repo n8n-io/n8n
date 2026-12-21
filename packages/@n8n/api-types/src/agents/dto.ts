@@ -2,6 +2,11 @@ import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
 import { customFieldValuesInputSchema } from '../dto/custom-fields/custom-field-values.schema';
+import {
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+} from '../dto/custom-fields/custom-field-public.dto';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
@@ -472,6 +477,7 @@ export class CreateAgentPublicDto extends Z.class(
 		}).optional(),
 		tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
 		availableInMCP: z.boolean().optional(),
+		customFields: customFieldValuesInputPublicSchema.optional(),
 	},
 	{ strict: true },
 ) {}
@@ -616,6 +622,7 @@ const agentBuilderStateShape = {
 export class AgentPublicDto extends Z.class({
 	...agentPublicShape,
 	parentFolder: workflowParentFolderPublicSchema.nullable(),
+	customFields: customFieldValuesPublicSchema.optional(),
 }) {}
 
 /** Single-agent response. `config` is the document `PUT` writes back. */
@@ -651,20 +658,24 @@ export class ListAgentsPublicQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	/** Narrows the list to one project. */
 	projectId: z.string().min(1).optional(),
+	customFields: customFieldsFilterQueryPublicSchema,
 }) {}
 
 /** Row of the Public API `GET /agents`. `config` stays off the row: a list row is not a full-replace body. */
-export const agentListPublicItemSchema = z.object(agentPublicShape).pick({
-	id: true,
-	name: true,
-	projectId: true,
-	availableInMCP: true,
-	isArchived: true,
-	versionId: true,
-	activeVersionId: true,
-	createdAt: true,
-	updatedAt: true,
-});
+export const agentListPublicItemSchema = z
+	.object(agentPublicShape)
+	.pick({
+		id: true,
+		name: true,
+		projectId: true,
+		availableInMCP: true,
+		isArchived: true,
+		versionId: true,
+		activeVersionId: true,
+		createdAt: true,
+		updatedAt: true,
+	})
+	.extend({ customFields: customFieldValuesPublicSchema.optional() });
 
 export class AgentListPublicItemDto extends Z.class(agentListPublicItemSchema.shape) {}
 
@@ -844,7 +855,7 @@ export class UpdateAgentDto implements UpdateAgent {
  */
 const serverManagedAgentResponseFields: ZodRawShape = Object.fromEntries(
 	[...Object.keys(AgentPublicDto.schema.shape), ...Object.keys(AgentDto.schema.shape), 'adopted']
-		.filter((field) => field !== 'config' && field !== 'configHash')
+		.filter((field) => !['config', 'configHash', 'customFields'].includes(field))
 		.map((field) => [field, strippedAgentField]),
 );
 
@@ -856,6 +867,7 @@ const updateAgentPublicObjectSchema = z
 		config: AgentJsonConfigSchema.nullable().meta(alsoNullable({ type: 'object' })),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
+		customFields: customFieldValuesInputPublicSchema.optional(),
 		...serverManagedAgentResponseFields,
 	})
 	.strict();
@@ -870,9 +882,10 @@ const updateAgentPublicSchema = updateAgentPublicObjectSchema
 			});
 		}
 	})
-	.transform(({ config, baseConfigHash, configHash }) => ({
+	.transform(({ config, baseConfigHash, configHash, customFields }) => ({
 		config,
 		baseConfigHash: baseConfigHash !== undefined ? baseConfigHash : (configHash ?? null),
+		...(customFields ? { customFields } : {}),
 	}));
 
 type UpdateAgentPublic = z.infer<typeof updateAgentPublicSchema>;
@@ -886,6 +899,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 	declare config: UpdateAgentPublic['config'];
 
 	declare baseConfigHash: UpdateAgentPublic['baseConfigHash'];
+
+	declare customFields?: UpdateAgentPublic['customFields'];
 
 	static schema = updateAgentPublicSchema;
 

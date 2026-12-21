@@ -112,6 +112,21 @@ properties:
       - parentFolderId
       - createdAt
       - updatedAt
+  customFields:
+    type: object
+    additionalProperties:
+      oneOf:
+        - $ref: customFieldSingleSelectValue.generated.yml
+        - $ref: customFieldMultiSelectValue.generated.yml
+        - $ref: customFieldUserValue.generated.yml
+      discriminator:
+        propertyName: type
+        mapping:
+          single-select: customFieldSingleSelectValue.generated.yml
+          multi-select: customFieldMultiSelectValue.generated.yml
+          user: customFieldUserValue.generated.yml
+      type: object
+    description: Custom field values, keyed by custom field key. Present only when custom fields are enabled.
 required:
   - id
   - name

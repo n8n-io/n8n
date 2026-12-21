@@ -6,6 +6,7 @@ import { properties as auditProperties } from './audit.generated';
 import { properties as communityPackageProperties } from './communityPackage.generated';
 import { properties as credentialProperties } from './credential.generated';
 import { properties as credentialTypePolicyProperties } from './credentialTypePolicy.generated';
+import { properties as customFieldProperties } from './customField.generated';
 import { properties as dataTableProperties } from './dataTable.generated';
 import { properties as discoverProperties } from './discover.generated';
 import { properties as evaluationProperties } from './evaluation.generated';
@@ -97,6 +98,7 @@ export const properties: INodeProperties[] = [
 	...communityPackageProperties,
 	...credentialProperties,
 	...credentialTypePolicyProperties,
+	...customFieldProperties,
 	...dataTableProperties,
 	...discoverProperties,
 	...evaluationProperties,
