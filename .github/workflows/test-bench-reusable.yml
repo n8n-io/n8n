@@ -33,6 +33,28 @@ jobs:
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 2
+
+      - name: Select benchmarks for master pushes
+        if: github.event_name == 'push'
+        id: benchmarks
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          exclude='--exclude benchmarks/expression-engine/patterns-legacy.bench.ts'
+          # Keep transfer benchmarks if the checkout does not contain the full push range.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD -- \
+            packages/@n8n/expression-runtime/ packages/@n8n/tournament/ packages/workflow/ \
+            packages/@n8n/errors/ packages/@n8n/utils/ packages/@n8n/constants/ \
+            packages/@n8n/config/src/configs/expression-engine.config.ts \
+            packages/cli/src/commands/base-command.ts packages/frontend/editor-ui/src/app/init/expressionEngine.ts \
+            packages/quality/efficiency/microbenchmarks/ \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml patches/ turbo.json vitest.workspace.ts \
+            .github/actions/setup-nodejs/ '.github/scripts/resolve-*-version.mjs' \
+            .github/workflows/ci-master.yml .github/workflows/test-bench-reusable.yml; then
+            exclude="$exclude --exclude benchmarks/expression-engine/transfer.bench.ts"
+          fi
+          echo "exclude=$exclude" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
@@ -44,4 +66,4 @@ jobs:
         uses: CodSpeedHQ/action@281164b0f014a4e7badd2c02cecad9b595b70537 # v4.11.1
         with:
           mode: simulation
-          run: CODSPEED=true pnpm --filter=@n8n/performance bench
+          run: CODSPEED=true pnpm --filter=@n8n/performance bench ${{ steps.benchmarks.outputs.exclude }}

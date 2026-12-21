@@ -172,6 +172,9 @@ export async function useVmEngine(): Promise<void> {
 	// default 5s timeout to fire on larger data set benchmarks (e.g. 10k items).
 	await Expression.initExpressionEngine({
 		engine: 'vm',
+		nativeEvaluation: true,
+		lazyAcquire: true,
+		compileCache: true,
 		poolSize: 1,
 		maxCodeCacheSize: 1024,
 		bridgeTimeout: 60_000,
@@ -185,6 +188,9 @@ export async function useQuickJsEngine(): Promise<void> {
 	await Expression.disposeExpressionEngine();
 	await Expression.initExpressionEngine({
 		engine: 'quickjs',
+		nativeEvaluation: true,
+		lazyAcquire: true,
+		sharedCaller: true,
 		poolSize: 1,
 		maxCodeCacheSize: 1024,
 		// QuickJS (WASM) is several times slower than isolated-vm; under CodSpeed

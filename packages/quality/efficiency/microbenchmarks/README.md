@@ -29,7 +29,9 @@ pnpm --filter=@n8n/performance bench:compare   # Compare against baseline (>10% 
 
 Benchmarks run automatically on each push to `master` that starts the master CI, not on pull requests. [CodSpeed](https://codspeed.io) counts CPU instructions instead of wall-clock time, producing deterministic results regardless of runner load. It reports results and regression warnings against the master trend.
 
-To benchmark a change before you merge it, trigger the run manually for your branch via **Actions > Test: Benchmarks > Run workflow**.
+Master pushes skip legacy expression patterns. They include transfer benchmarks when the runtime, workflow, engine settings, dependencies, benchmarks, or benchmark CI configuration change, or when Git cannot compare the push. Local runs and **Actions > Test: Benchmarks > Run workflow** include all cases.
+
+The VM and QuickJS patterns use the v3 backend and editor defaults for native evaluation and lazy acquisition. The VM uses the compile cache. QuickJS uses the editor's shared scope. Compare these patterns against a new baseline.
 
 ### Local vs CI
 

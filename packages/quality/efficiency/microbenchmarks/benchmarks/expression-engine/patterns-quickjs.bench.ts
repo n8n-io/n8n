@@ -24,14 +24,12 @@ if (Expression.getActiveImplementation() !== 'quickjs') {
 	throw new Error(`Engine not set to 'quickjs' — got '${Expression.getActiveImplementation()}'`);
 }
 
-const workflow = createWorkflow();
-await workflow.expression.acquireIsolate();
-
-afterAll(() => workflow.expression.releaseIsolate());
+// The editor shares one scope across workflows. The engine owns that scope.
+afterAll(() => Expression.disposeExpressionEngine());
 
 definePatternBenchmarks(
 	'quickjs',
-	workflow,
+	createWorkflow(),
 	evaluate,
 	makeSmallData(),
 	makeMediumData(),
