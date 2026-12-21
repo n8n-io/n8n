@@ -248,6 +248,13 @@ export class LoadNodesAndCredentials {
 		return this.known.nodes;
 	}
 
+	/** The folder of each loader: the folder of a node package, or a custom folder. */
+	get loaderDirectories(): string[] {
+		return Object.values(this.loaders).flatMap((loader) =>
+			loader instanceof DirectoryLoader ? [loader.directory] : [],
+		);
+	}
+
 	private async loadNodesFromNodeModules(
 		nodeModulesDir: string,
 		packageName: string,

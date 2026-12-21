@@ -68,8 +68,11 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	id: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
-	/** Who started this execution. Absent when n8n does not know. */
-	runBy?: ExecutionRunBy;
+	/**
+	 * Who started this execution. `null` when no account started it. Absent when the
+	 * execution did not come from `GET /executions/:id`, so n8n does not know yet.
+	 */
+	runBy?: ExecutionRunBy | null;
 }
 
 export interface IExecutionPushResponse {
@@ -80,8 +83,11 @@ export interface IExecutionPushResponse {
 
 export interface IExecutionResponse extends IExecutionBase {
 	id: string;
-	/** Who started this execution. Absent when n8n does not know. */
-	runBy?: ExecutionRunBy;
+	/**
+	 * Who started this execution. `null` when no account started it. Absent when the
+	 * execution did not come from `GET /executions/:id`, so n8n does not know yet.
+	 */
+	runBy?: ExecutionRunBy | null;
 	data?: IRunExecutionData;
 	workflowData: IWorkflowDb;
 	executedNode?: string;

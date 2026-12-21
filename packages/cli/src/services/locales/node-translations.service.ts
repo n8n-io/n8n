@@ -6,10 +6,12 @@ import path from 'node:path';
 
 import {
 	DescriptionTranslator,
+	NodeTranslator,
 	toNodeTranslationFile,
 	type LocaleTranslationFiles,
 } from './node-translations';
-import { isFileNotFoundError, readLocaleFile } from './read-locale-file';
+import { PackageTranslationsService } from './package-translations.service';
+import { isFileNotFoundError, readLocaleFile, type LocaleFileResult } from './read-locale-file';
 
 const NODES_FOLDER = 'nodes';
 const CREDENTIALS_FOLDER = 'credentials';
@@ -32,12 +34,15 @@ type LocaleFolder = {
 };
 
 /**
- * Applies the node and credential translation files of the locales folder to descriptions.
+ * Applies node and credential translation files to descriptions. The files come from two places:
+ * the locales folder of the operator, and the installed node packages
+ * (`PackageTranslationsService`). `NodeTranslator` gives the priority between them. n8n reads a
+ * package file only for a language that the locales folder supplies.
  *
  * The service holds only the folder of each language. It reads a file from disk each time a
  * caller needs it:
  * - `loadTranslator` reads all files of one language, for the write of the translated type files.
- * - `translateNode` reads the file of one node type, for a request for node descriptions.
+ * - `translateNode` reads the files of one node type, for a request for node descriptions.
  *
  * The files do not stay in memory, because the parsed files of a full translation use more than
  * 10 MB of heap for each language. In regular mode, workflow executions use the same heap.
@@ -49,7 +54,10 @@ type LocaleFolder = {
 export class NodeTranslationsService {
 	private readonly locales = new Map<string, LocaleFolder>();
 
-	constructor(private readonly logger: Logger) {}
+	constructor(
+		private readonly logger: Logger,
+		private readonly packageTranslationsService: PackageTranslationsService,
+	) {}
 
 	clear(): void {
 		this.locales.clear();
@@ -73,7 +81,7 @@ export class NodeTranslationsService {
 	 * The translator holds the parsed files of the language. The caller must release it after the
 	 * pass, so that the files of more than one language are not in memory at the same time.
 	 */
-	async loadTranslator(code: string): Promise<DescriptionTranslator | undefined> {
+	async loadTranslator(code: string): Promise<NodeTranslator | undefined> {
 		const locale = this.locales.get(code);
 		if (!locale) return undefined;
 
@@ -96,16 +104,20 @@ export class NodeTranslationsService {
 			if (content) files.credentials.set(type, content);
 		}
 
-		return new DescriptionTranslator(files);
+		return new NodeTranslator(
+			new DescriptionTranslator(await this.packageTranslationsService.loadFiles(code)),
+			new DescriptionTranslator(files),
+		);
 	}
 
 	/**
-	 * Translates one description with the file of its node type, and reads no other file. Returns
-	 * the description itself if the language or the node type has no file that n8n can use.
+	 * Translates one description with the files of its node type: the file of its node package
+	 * and the file of the operator. It reads no other file. Returns the description itself if the
+	 * language or the node type has no file that n8n can use.
 	 *
 	 * @param type The full node type, for example `n8n-nodes-base.gmail`. It is the name of the
-	 * file. The `name` of a description from a node class has no package prefix, so it cannot
-	 * supply the file name.
+	 * file of the operator. The `name` of a description from a node class has no package prefix,
+	 * so it cannot supply the file name.
 	 */
 	async translateNode(
 		code: string,
@@ -116,14 +128,25 @@ export class NodeTranslationsService {
 		if (!locale || !isVisibleType(type)) return description;
 
 		const file = path.join(locale.folder, NODES_FOLDER, type + FILE_EXTENSION);
-		const result = await readLocaleFile(file, locale.realLocalesDir, MAX_FILE_SIZE_MB);
 		// A file that n8n cannot use gets its warning in `loadTranslator`, when n8n writes the type
 		// files. No warning here, because each request for the node would repeat it.
-		if (result.status !== 'ok') return description;
+		const packageResult = await this.packageTranslationsService.readNodeFile(code, type);
+		const operatorResult = await readLocaleFile(file, locale.realLocalesDir, MAX_FILE_SIZE_MB);
 
-		// The translator finds the file by the name of the description.
-		const nodes = new Map([[description.name, toNodeTranslationFile(result.content)]]);
-		return new DescriptionTranslator({ nodes, credentials: new Map() }).translateNode(description);
+		// The translator finds the file by the name of the description. A translator without a
+		// file returns the description itself.
+		const toTranslator = (result: LocaleFileResult) =>
+			new DescriptionTranslator({
+				nodes: new Map(
+					result.status === 'ok' ? [[description.name, toNodeTranslationFile(result.content)]] : [],
+				),
+				credentials: new Map(),
+			});
+
+		return new NodeTranslator(
+			toTranslator(packageResult),
+			toTranslator(operatorResult),
+		).translateNode(description);
 	}
 
 	/** Returns the type of each JSON file of a folder, which is its path without the extension. */

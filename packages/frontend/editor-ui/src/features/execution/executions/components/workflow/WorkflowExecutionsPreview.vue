@@ -4,6 +4,10 @@ import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.e
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import {
+	executionStarter,
+	type ExecutionStarter,
+} from '@/features/execution/executions/executionStarter';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
@@ -123,9 +127,14 @@ const isAnnotationEnabled = computed(
 );
 
 // The server names who started the execution, so the header does not need the list entry.
-const runBy = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.runBy,
-);
+// `null` means no account started it: the header names the source. Other code puts
+// executions in this store without `runBy` (for example the last successful run).
+// Such an entry shows nothing, because a source label could be false for it.
+const runBy = computed<ExecutionStarter | undefined>(() => {
+	const execution = useExecutionDataStore(createExecutionDataId(executionId.value)).execution;
+	if (execution?.runBy === undefined) return undefined;
+	return executionStarter(execution.runBy ?? undefined, execution.mode);
+});
 
 const activeExecution = computed(() => {
 	return executionsStore.activeExecution as ExecutionSummary & {

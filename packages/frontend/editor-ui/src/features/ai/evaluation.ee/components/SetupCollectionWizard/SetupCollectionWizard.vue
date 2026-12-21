@@ -7,10 +7,10 @@ import {
 	N8nDialogFooter,
 	N8nIcon,
 	N8nInput,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 
@@ -51,13 +51,13 @@ const state = ref<WizardState>('collecting');
 const sourceFilter = ref<string>('all');
 const sortOrder = ref<'recent' | 'oldest'>('recent');
 
-// N8nSelect emits a broadly-typed value; narrow it back to our refs.
-const onSourceChange = (value: string | number | boolean) => {
-	sourceFilter.value = String(value);
-};
-const onSortChange = (value: string | number | boolean) => {
-	sortOrder.value = value === 'oldest' ? 'oldest' : 'recent';
-};
+function onSourceChange(value: string | number | undefined) {
+	if (typeof value === 'string') sourceFilter.value = value;
+}
+
+function onSortChange(value: string | number | undefined) {
+	if (value === 'oldest' || value === 'recent') sortOrder.value = value;
+}
 
 // Each config maps to one dataset; the collection pins `evaluationConfigId` to keep runs comparable.
 const configs = computed(
@@ -93,6 +93,11 @@ const sourceOptions = computed(() => {
 	}
 	return opts;
 });
+
+const sortItems = computed(() => [
+	{ value: 'recent', label: i18n.baseText('evaluation.setup.versions.sort.recent') },
+	{ value: 'oldest', label: i18n.baseText('evaluation.setup.versions.sort.oldest') },
+]);
 
 // Row order = filter by source, then sort. Colors are NOT tied to this order; they
 // key off versionColorByKey (a version's stable position) so re-sorting doesn't recolor rows.
@@ -320,39 +325,25 @@ const onSubmit = async () => {
 						<N8nText size="xsmall" color="text-light">
 							{{ i18n.baseText('evaluation.setup.versions.filter.source') }}
 						</N8nText>
-						<N8nSelect
+						<N8nSelect2
 							:model-value="sourceFilter"
+							:items="sourceOptions"
 							size="small"
 							:class="$style.controlSelect"
 							@update:model-value="onSourceChange"
-						>
-							<N8nOption
-								v-for="opt in sourceOptions"
-								:key="opt.value"
-								:value="opt.value"
-								:label="opt.label"
-							/>
-						</N8nSelect>
+						/>
 					</div>
 					<div :class="$style.controlChip">
 						<N8nText size="xsmall" color="text-light">
 							{{ i18n.baseText('evaluation.setup.versions.sort.label') }}
 						</N8nText>
-						<N8nSelect
+						<N8nSelect2
 							:model-value="sortOrder"
+							:items="sortItems"
 							size="small"
 							:class="$style.controlSelect"
 							@update:model-value="onSortChange"
-						>
-							<N8nOption
-								value="recent"
-								:label="i18n.baseText('evaluation.setup.versions.sort.recent')"
-							/>
-							<N8nOption
-								value="oldest"
-								:label="i18n.baseText('evaluation.setup.versions.sort.oldest')"
-							/>
-						</N8nSelect>
+						/>
 					</div>
 				</div>
 
