@@ -27,7 +27,8 @@ export function generatePath(root: string, path: Array<string | number>): string
 }
 
 export function escapeMappingString(str: string): string {
-	return str.replace(/\'/g, "\\'");
+	// Escape backslashes first, so the ones added for quotes are not escaped again
+	return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
 export function getMappedExpression({
@@ -72,8 +73,9 @@ const unquote = (str: string) => {
 		return str.slice(1, -1).replace(/\\"/g, '"');
 	}
 
+	// Only single-quoted keys come from escapeMappingString, so only they have escaped backslashes
 	if (str.startsWith("'") && str.endsWith("'")) {
-		return str.slice(1, -1).replace(/\\'/g, "'");
+		return str.slice(1, -1).replace(/\\(['\\])/g, '$1');
 	}
 
 	return str;
@@ -84,13 +86,30 @@ export function propertyNameFromExpression(expression: string, forceBracketAcces
 		.replace(/^{{\s*|\s*}}$/g, '')
 		.replace(/^(\$\(.*\)\.item\.json|\$json|\$node\[.*\]\.json)\.?(.*)/, '$2');
 
-	const isSingleBracketAccess = propPath.startsWith('[') && !propPath.slice(1).includes('[');
+	// Only a path that is one bracket segment, such as "['a b']", can be unwrapped.
+	// "['a b'].c" is nested and must stay as it is.
+	const isSingleBracketAccess =
+		propPath.startsWith('[') && propPath.endsWith(']') && !propPath.slice(1).includes('[');
 	if (isSingleBracketAccess && !forceBracketAccess) {
 		// "['Key with spaces']" -> "Key with spaces"
 		return unquote(propPath.slice(1, -1));
 	}
 
 	return propPath;
+}
+
+export function getFixedMappingPrefix(
+	parameter: INodeProperties,
+	value: NodeParameterValueType,
+): string {
+	if (parameter.requiresDataPath === 'single') return '';
+	if (parameter.requiresDataPath === 'multiple') {
+		if (typeof value === 'string' && (value.trim() === '=' || value.trim() === '')) return '';
+		return `${value}, `;
+	}
+
+	if (!value || value === '=' || typeof value === 'object') return '';
+	return ['string', 'json'].includes(parameter.type) ? `${value} ` : '';
 }
 
 export function getMappedResult(
@@ -104,23 +123,16 @@ export function getMappedResult(
 			: prevParamValue;
 
 	if (parameter.requiresDataPath) {
-		if (parameter.requiresDataPath === 'multiple') {
-			const propertyName = propertyNameFromExpression(newParamValue, true);
-			if (typeof prevValue === 'string' && (prevValue.trim() === '=' || prevValue.trim() === '')) {
-				return propertyName;
-			}
-
-			return `${prevValue}, ${propertyName}`;
-		}
-
-		return propertyNameFromExpression(newParamValue);
-	} else if (typeof prevValue === 'string' && isExpression(prevValue) && prevValue.length > 1) {
-		return `${prevValue} ${newParamValue}`;
-	} else if (prevValue && ['string', 'json'].includes(parameter.type)) {
-		return prevValue === '=' || typeof prevValue === 'object'
-			? `=${newParamValue}`
-			: `=${prevValue} ${newParamValue}`;
+		const propertyName = propertyNameFromExpression(
+			newParamValue,
+			parameter.requiresDataPath === 'multiple',
+		);
+		return getFixedMappingPrefix(parameter, prevValue) + propertyName;
 	}
 
-	return `=${newParamValue}`;
+	if (isExpression(prevValue) && prevValue.length > 1) {
+		return `${prevValue} ${newParamValue}`;
+	}
+
+	return `=${getFixedMappingPrefix(parameter, prevValue)}${newParamValue}`;
 }

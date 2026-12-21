@@ -12,7 +12,9 @@ import type {
 } from 'n8n-workflow';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
+	MANUAL_TRIGGER_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 } from 'n8n-workflow';
@@ -437,7 +439,28 @@ describe('getTriggerDetails', () => {
 			workflowId,
 		);
 		expect(res).toBe(
-			'This workflow has no production triggers (Schedule, Webhook, Form, or Chat). It can only be executed in manual mode.',
+			'This workflow has no production triggers (Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow"). It can only be executed in manual mode.',
+		);
+	});
+
+	it('reports manual-only when the workflow has only a manual trigger', async () => {
+		const manualTrigger = createTriggerNode({
+			name: 'When clicking Execute workflow',
+			type: MANUAL_TRIGGER_NODE_TYPE,
+		});
+		const res = await getTriggerDetails(
+			user,
+			[manualTrigger],
+			[],
+			baseUrl,
+			credentialsService,
+			credentialsFinderService,
+			nodeTypes,
+			endpoints,
+			workflowId,
+		);
+		expect(res).toBe(
+			'This workflow has no production triggers (Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow"). It can only be executed in manual mode.',
 		);
 	});
 
@@ -522,5 +545,146 @@ describe('getTriggerDetails', () => {
 		expect(res).not.toContain('formData: Array<');
 		expect(res).toContain('{ triggerNodeName: "<node name>" }');
 		expect(res).toContain('do not take inputs');
+	});
+
+	it('lists the input fields of each "When Executed by Another Workflow" trigger', async () => {
+		const declaredFields = createTriggerNode({
+			name: 'Declared Fields',
+			type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: {
+					values: [{ name: 'customerId', type: 'number' }, { name: 'email' }],
+				},
+			},
+		});
+		const jsonExample = createTriggerNode({
+			name: 'Json Example',
+			type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			parameters: { inputSource: 'jsonExample', jsonExample: '{"active": true}' },
+		});
+		const passthrough = createTriggerNode({
+			name: 'Passthrough',
+			type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			parameters: { inputSource: 'passthrough' },
+		});
+		const noFields = createTriggerNode({
+			name: 'No Fields',
+			type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			parameters: { inputSource: 'workflowInputs' },
+		});
+
+		const res = await getTriggerDetails(
+			user,
+			[declaredFields, jsonExample, passthrough, noFields],
+			[],
+			baseUrl,
+			credentialsService,
+			credentialsFinderService,
+			nodeTypes,
+			endpoints,
+			workflowId,
+		);
+
+		expect(res).toContain('"When Executed by Another Workflow" trigger(s)');
+		expect(res).toContain('Input fields: customerId (number), email (string)');
+		expect(res).toContain('Input fields: active (boolean)');
+		expect(res).toContain('Input fields: any fields (passthrough)');
+		expect(res).toContain('Input fields: none declared');
+		expect(res).toContain(
+			'{ triggerNodeName: "<node name>", inputs: { workflowInputs: { FIELD_NAME: VALUE } } }',
+		);
+	});
+
+	it('formats trigger details without tab indentation or redundant blank lines across all trigger types', async () => {
+		const webhookNoAuth = createWebhookNode({
+			name: 'Open Hook',
+			webhookId: 'wh-open',
+			parameters: { path: 'open', httpMethod: 'POST' },
+		});
+		const webhookHeaderAuth = createWebhookNode({
+			name: 'Auth Hook',
+			webhookId: 'wh-auth',
+			parameters: { authentication: 'headerAuth', path: 'auth', httpMethod: 'POST' },
+			credentials: { httpHeaderAuth: { id: 'cred-1', name: 'HeaderAuth' } },
+		});
+		const chat = createTriggerNode({
+			name: 'Chat Trigger',
+			type: CHAT_TRIGGER_NODE_TYPE,
+		});
+		const form = createTriggerNode({
+			name: 'Form Trigger',
+			type: FORM_TRIGGER_NODE_TYPE,
+			parameters: { formFields: { values: [{ fieldLabel: 'email' }] } },
+		});
+		const schedule = createTriggerNode({
+			name: 'Schedule Trigger',
+			type: SCHEDULE_TRIGGER_NODE_TYPE,
+		});
+		const subWorkflow = createTriggerNode({
+			name: 'Sub-workflow Trigger',
+			type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+			parameters: {
+				inputSource: 'workflowInputs',
+				workflowInputs: { values: [{ name: 'orderId', type: 'string' }] },
+			},
+		});
+
+		const headerCredsService = mockCredentialsService(() => ({
+			name: 'X-API-Key',
+			value: 'secret',
+		}));
+
+		const singleWebhook = await getTriggerDetails(
+			user,
+			[webhookNoAuth],
+			[],
+			baseUrl,
+			headerCredsService,
+			credentialsFinderService,
+			nodeTypes,
+			endpoints,
+			workflowId,
+		);
+
+		expect(singleWebhook).toBe(
+			[
+				'Webhook trigger(s):',
+				'- Node name: Open Hook',
+				'- Production URL: https://example.com/webhook/open',
+				'- Test URL: https://example.com/webhook-test/open',
+				'- HTTP Method: POST',
+				'- Response Mode: Webhook is configured to respond immediately with the message "Workflow got started."',
+				'- No credentials required for this webhook.',
+				'To execute a webhook trigger, pass triggerNodeName and inputs: { triggerNodeName: "<node name>", inputs: { webhookData: { headers?, query?, body? } } }.',
+			].join('\n'),
+		);
+
+		const allTypes = await getTriggerDetails(
+			user,
+			[webhookNoAuth, webhookHeaderAuth, chat, form, schedule, subWorkflow],
+			[],
+			baseUrl,
+			headerCredsService,
+			credentialsFinderService,
+			nodeTypes,
+			endpoints,
+			workflowId,
+		);
+
+		expect(allTypes).not.toContain('\t');
+		expect(allTypes).not.toContain('\n\n\n');
+		expect(allTypes).toBe(allTypes.trim());
+		expect(allTypes).toContain('1. Node name: Open Hook');
+		expect(allTypes).toContain('2. Node name: Auth Hook');
+		expect(allTypes).toContain(
+			'- Credentials: This webhook requires a header with name "X-API-Key" and a value that should be provided by the user.',
+		);
+		expect(allTypes).toContain('Chat trigger(s):\n- Node name: Chat Trigger');
+		expect(allTypes).toContain('Schedule trigger(s):\n- Node name: Schedule Trigger');
+		expect(allTypes).toContain('Form trigger(s):\n- Node name: Form Trigger');
+		expect(allTypes).toContain(
+			'"When Executed by Another Workflow" trigger(s):\n- Node name: Sub-workflow Trigger',
+		);
 	});
 });

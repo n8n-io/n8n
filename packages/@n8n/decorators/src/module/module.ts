@@ -3,6 +3,7 @@ import { Container, Service, type Constructable } from '@n8n/di';
 import type { NodeLoader } from 'n8n-workflow';
 
 import { ModuleMetadata } from './module-metadata';
+import type { PrometheusMetricsCollectorClass } from './prometheus-metrics';
 import type { SystemTaskClass } from '../system-task/system-task';
 
 /**
@@ -21,9 +22,10 @@ export interface BaseEntity {
 export interface CreatedAtEntity {
 	createdAt: Date;
 }
-export interface TimestampedEntity extends CreatedAtEntity {
+export interface UpdatedAtEntity {
 	updatedAt: Date;
 }
+export interface TimestampedEntity extends CreatedAtEntity, UpdatedAtEntity {}
 
 export interface TimestampedIdEntity extends TimestampedEntity {
 	id: string;
@@ -33,7 +35,8 @@ export type EntityClass = new () =>
 	| BaseEntity
 	| TimestampedIdEntity
 	| TimestampedEntity
-	| CreatedAtEntity;
+	| CreatedAtEntity
+	| UpdatedAtEntity;
 
 export type ModuleSettings = Record<string, unknown>;
 export type ModuleContext = Record<string, unknown>;
@@ -92,6 +95,15 @@ export interface ModuleInterface {
 	 * @example [ InsightsCompactionTask, InsightsPruningTask ]
 	 */
 	systemTasks?(): Promise<SystemTaskClass[]>;
+
+	/** Use dynamic imports here so collectors load only when Prometheus starts. */
+	prometheusMetrics?(): Promise<PrometheusMetricsCollectorClass[]>;
+
+	/**
+	 * Register the fold steps this module contributes to the execution ledger.
+	 * Runs after the database connects, without initializing the full module.
+	 */
+	registerFoldSteps?(): Promise<void>;
 
 	/**
 	 * Return zero or more node loaders contributed by this module.

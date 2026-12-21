@@ -1,4 +1,8 @@
-import { credentialBlockingFailures, credentialsToStub } from '../credential-missing-mode';
+import {
+	canStayUnresolved,
+	credentialBlockingFailures,
+	credentialsToStub,
+} from '../credential-missing-mode';
 import { createFailure } from '../credential.types';
 
 describe('credentialBlockingFailures', () => {
@@ -34,6 +38,32 @@ describe('credentialBlockingFailures', () => {
 			expect(
 				credentialBlockingFailures('create-stub', { successes: new Map(), failures: [failure] }),
 			).toEqual([]);
+		});
+
+		it.each([
+			['the credential exists on the instance', { existsOnInstance: true }],
+			['the reason says the project cannot use it', { reason: 'access-required' as const }],
+			[
+				'the reason says it is not a project credential',
+				{ reason: 'incompatible-usage-scope' as const },
+			],
+		])('still blocks not_found when %s', (_, extra) => {
+			const failure = {
+				...createFailure(
+					{
+						id: 'cred-1',
+						name: 'X',
+						type: 'githubApi',
+						usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+					},
+					'not_found',
+				),
+				...extra,
+			};
+			const resolution = { successes: new Map(), failures: [failure] };
+
+			expect(credentialBlockingFailures('create-stub', resolution)).toEqual([failure]);
+			expect(credentialsToStub('create-stub', resolution)).toEqual([]);
 		});
 
 		it('still blocks not_found when an explicit binding target is missing', () => {
@@ -165,5 +195,30 @@ describe('credentialsToStub', () => {
 				failures: [notFound('cred-1', ['wf-1']), other, repeated],
 			}),
 		).toEqual([repeated, other]);
+	});
+});
+
+describe('canStayUnresolved', () => {
+	const failure = createFailure(
+		{ id: 'cred-1', name: 'X', type: 'githubApi', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
+		'not_found',
+	);
+
+	it('accepts a credential that the request allows and that the matcher did not find', () => {
+		expect(canStayUnresolved(failure, new Set(['cred-1']))).toBe(true);
+	});
+
+	it.each([
+		['the request allows no credential', failure, undefined],
+		['the request allows other credentials', failure, new Set(['cred-2'])],
+		[
+			'an explicit binding names the target',
+			{ ...failure, targetId: 'target' },
+			new Set(['cred-1']),
+		],
+		['the type is unknown', { ...failure, kind: 'unknown_type' as const }, new Set(['cred-1'])],
+		['the type differs', { ...failure, kind: 'type_mismatch' as const }, new Set(['cred-1'])],
+	])('refuses when %s', (_case, candidate, allowedIds) => {
+		expect(canStayUnresolved(candidate, allowedIds)).toBe(false);
 	});
 });

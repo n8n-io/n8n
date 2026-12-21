@@ -6,10 +6,27 @@ import { mock } from 'vitest-mock-extended';
 
 import type { UserManagementMailer } from '@/user-management/email';
 
-import { AgentBudgetAlertService } from '../agent-budget-alert.service';
+import {
+	AgentBudgetAlertService,
+	type MonthlyBudgetAlertNotice,
+} from '../agent-budget-alert.service';
+import type {
+	ToolGuardrailApprovalContext,
+	ToolGuardrailApprovalService,
+} from '../guardrail-approval';
 import type { AgentRepository } from '../repositories/agent.repository';
 
-const notice = { agentId: 'agent-1', alertThresholdPercent: 80 };
+const baseNotice: MonthlyBudgetAlertNotice = { agentId: 'agent-1', alertThresholdPercent: 80 };
+
+function reviewContext(): ToolGuardrailApprovalContext {
+	return {
+		agentId: 'agent-1',
+		projectId: 'project-1',
+		published: true,
+		integrations: [],
+		configurations: [],
+	};
+}
 
 function makeService(deploymentType: string, isEmailSetUp = true) {
 	const agentRepository = mock<AgentRepository>();
@@ -17,6 +34,7 @@ function makeService(deploymentType: string, isEmailSetUp = true) {
 	const mailer = mock<UserManagementMailer>({ isEmailSetUp });
 	const urlService = mock<UrlService>();
 	urlService.getInstanceBaseUrl.mockReturnValue('https://app.n8n.cloud');
+	const reviewService = mock<ToolGuardrailApprovalService>();
 	const logger = mock<Logger>();
 	const service = new AgentBudgetAlertService(
 		mock<GlobalConfig>({ deployment: { type: deploymentType } }),
@@ -24,24 +42,27 @@ function makeService(deploymentType: string, isEmailSetUp = true) {
 		projectRepository,
 		mailer,
 		urlService,
+		reviewService,
 		logger,
 	);
-	return { service, agentRepository, projectRepository, mailer, logger };
+	return { service, agentRepository, projectRepository, mailer, reviewService, logger };
 }
 
 describe('AgentBudgetAlertService', () => {
-	it('sends no email when the deployment type is not cloud', async () => {
-		const { service, agentRepository, mailer } = makeService('default');
+	it('sends no email and routes no review when the deployment type is not cloud and no review is configured', async () => {
+		const { service, agentRepository, mailer, reviewService } = makeService('default');
 
-		service.notifyMonthlyThreshold(notice);
+		service.notifyMonthlyThreshold(baseNotice);
 		await Promise.resolve();
 
 		expect(agentRepository.findBudgetAlertTarget).not.toHaveBeenCalled();
 		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
+		expect(reviewService.routeBudgetAlert).not.toHaveBeenCalled();
 	});
 
 	it('sends one email to the project owner when the threshold is crossed on cloud', async () => {
-		const { service, agentRepository, projectRepository, mailer } = makeService('cloud');
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
 		agentRepository.findBudgetAlertTarget.mockResolvedValue({
 			name: 'Support Agent',
 			projectId: 'project-1',
@@ -52,7 +73,7 @@ describe('AgentBudgetAlertService', () => {
 		});
 		mailer.agentBudgetAlert.mockResolvedValue({ emailSent: true });
 
-		service.notifyMonthlyThreshold(notice);
+		service.notifyMonthlyThreshold(baseNotice);
 
 		await vi.waitFor(() => {
 			expect(mailer.agentBudgetAlert).toHaveBeenCalledOnce();
@@ -64,12 +85,13 @@ describe('AgentBudgetAlertService', () => {
 			agentUrl: 'https://app.n8n.cloud/projects/project-1/agents/agent-1',
 			alertThresholdPercent: 80,
 		});
+		expect(reviewService.routeBudgetAlert).not.toHaveBeenCalled();
 	});
 
 	it('sends no email when SMTP is not configured', async () => {
 		const { service, agentRepository, mailer } = makeService('cloud', false);
 
-		service.notifyMonthlyThreshold(notice);
+		service.notifyMonthlyThreshold(baseNotice);
 		await Promise.resolve();
 
 		expect(agentRepository.findBudgetAlertTarget).not.toHaveBeenCalled();
@@ -79,7 +101,7 @@ describe('AgentBudgetAlertService', () => {
 	it('sends no email when the agent or the project owner is missing', async () => {
 		const missingAgent = makeService('cloud');
 		missingAgent.agentRepository.findBudgetAlertTarget.mockResolvedValue(null);
-		missingAgent.service.notifyMonthlyThreshold(notice);
+		missingAgent.service.notifyMonthlyThreshold(baseNotice);
 		await vi.waitFor(() => {
 			expect(missingAgent.agentRepository.findBudgetAlertTarget).toHaveBeenCalledOnce();
 		});
@@ -91,7 +113,7 @@ describe('AgentBudgetAlertService', () => {
 			projectId: 'project-1',
 		});
 		missingOwner.projectRepository.findCreatorContact.mockResolvedValue(null);
-		missingOwner.service.notifyMonthlyThreshold(notice);
+		missingOwner.service.notifyMonthlyThreshold(baseNotice);
 		await vi.waitFor(() => {
 			expect(missingOwner.projectRepository.findCreatorContact).toHaveBeenCalledOnce();
 		});
@@ -110,12 +132,96 @@ describe('AgentBudgetAlertService', () => {
 		});
 		mailer.agentBudgetAlert.mockRejectedValue(new Error('smtp down'));
 
-		expect(() => service.notifyMonthlyThreshold(notice)).not.toThrow();
+		expect(() => service.notifyMonthlyThreshold(baseNotice)).not.toThrow();
 		await vi.waitFor(() => {
 			expect(logger.error).toHaveBeenCalledWith(
-				'Failed to send the agent budget alert email',
+				'Failed to deliver the agent budget alert',
 				expect.objectContaining({ agentId: 'agent-1', error: 'smtp down' }),
 			);
 		});
+	});
+
+	it('routes a review request on any deployment type when a review is configured', async () => {
+		const { service, agentRepository, mailer, reviewService } = makeService('default');
+		agentRepository.findBudgetAlertTarget.mockResolvedValue({
+			name: 'Support Agent',
+			projectId: 'project-1',
+		});
+		reviewService.routeBudgetAlert.mockResolvedValue({ routed: true });
+
+		service.notifyMonthlyThreshold({
+			...baseNotice,
+			alertConfigurationId: 'rev-1',
+			approvalContext: reviewContext(),
+			monthlyBudgetUsd: 20,
+			monthSpendUsd: 16.5,
+		});
+
+		await vi.waitFor(() => {
+			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
+		});
+		expect(reviewService.routeBudgetAlert).toHaveBeenCalledWith(
+			reviewContext(),
+			'rev-1',
+			expect.objectContaining({
+				agentId: 'agent-1',
+				agentName: 'Support Agent',
+				monthlyBudgetUsd: 20,
+				monthSpendUsd: 16.5,
+				alertThresholdPercent: 80,
+			}),
+		);
+		// Self-hosted with a review configured sends no email.
+		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
+	});
+
+	it('routes only the review and skips the email on cloud when a custom review is configured', async () => {
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
+		agentRepository.findBudgetAlertTarget.mockResolvedValue({
+			name: 'Support Agent',
+			projectId: 'project-1',
+		});
+		reviewService.routeBudgetAlert.mockResolvedValue({ routed: true });
+
+		service.notifyMonthlyThreshold({
+			...baseNotice,
+			alertConfigurationId: 'rev-1',
+			approvalContext: reviewContext(),
+			monthlyBudgetUsd: 20,
+			monthSpendUsd: 17,
+		});
+
+		await vi.waitFor(() => {
+			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
+		});
+		expect(projectRepository.findCreatorContact).not.toHaveBeenCalled();
+		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
+	});
+
+	it('does not fall back to email on cloud when the custom review does not route', async () => {
+		const { service, agentRepository, projectRepository, mailer, reviewService } =
+			makeService('cloud');
+		agentRepository.findBudgetAlertTarget.mockResolvedValue({
+			name: 'Support Agent',
+			projectId: 'project-1',
+		});
+		reviewService.routeBudgetAlert.mockResolvedValue({
+			routed: false,
+			reason: 'configuration_unavailable',
+		});
+
+		service.notifyMonthlyThreshold({
+			...baseNotice,
+			alertConfigurationId: 'rev-1',
+			approvalContext: reviewContext(),
+			monthlyBudgetUsd: 20,
+		});
+
+		await vi.waitFor(() => {
+			expect(reviewService.routeBudgetAlert).toHaveBeenCalledOnce();
+		});
+		expect(projectRepository.findCreatorContact).not.toHaveBeenCalled();
+		expect(mailer.agentBudgetAlert).not.toHaveBeenCalled();
 	});
 });

@@ -101,4 +101,29 @@ describe('N8nSettingsLayout', () => {
 		expect(backButton).toBeInTheDocument();
 		expect(content.contains(backButton)).toBe(false);
 	});
+
+	it('keeps its own top padding and renders no back row without a back action', () => {
+		const { container } = render(N8nSettingsLayout, { slots: { default: 'content' } });
+
+		const layout = container.firstElementChild as HTMLElement;
+		expect(layout.className).not.toContain('withBack');
+		expect(container.querySelector('[class*="backRow"]')).toBeNull();
+	});
+
+	it.each([
+		['show-back', { props: { showBack: true } }],
+		['a back slot', { slots: { back: '<a data-test-id="custom-back">Back</a>' } }],
+	])('pins the back row and drops the top padding with %s', (_, options) => {
+		const { container } = render(N8nSettingsLayout, {
+			...options,
+			slots: { default: 'content', ...('slots' in options ? options.slots : {}) },
+		});
+
+		// `withBack` removes the layout's top padding, so the subpage heading lines up with its parent.
+		// The pinned back row is a direct child of the layout, outside the content column.
+		const layout = container.firstElementChild as HTMLElement;
+		const backRow = container.querySelector('[class*="backRow"]') as HTMLElement;
+		expect(layout.className).toContain('withBack');
+		expect(backRow.parentElement).toBe(layout);
+	});
 });

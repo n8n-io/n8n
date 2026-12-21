@@ -19,7 +19,6 @@ const INDEX_LAZY_REQUIRE_TEST_SPECS = new Set([
 	'./skills/skills',
 	'./utils/eval-agents',
 	'./utils/agent-tree',
-	'./workspace/builder-templates-service',
 	'./workspace/create-workspace',
 	'@n8n/agents/sandbox',
 	'./workspace/lazy-runtime-workspace',
@@ -84,7 +83,7 @@ function rewriteLazyRequireForTests(): Plugin {
 // `zod` is pinned to its CJS build (via `pinCjs`) so `instanceof` checks (e.g. in
 // sanitize-mcp-schemas) hold against zod objects created in externalized CJS workspace
 // deps. See `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
-export default mergeConfig(createVitestConfig({}, { pinCjs: ['zod'] }), {
+export default mergeConfig(createVitestConfig({}, { pinCjs: ['zod', 'zod/v3'] }), {
 	plugins: [rewriteLazyRequireForTests()],
 	resolve: {
 		alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],

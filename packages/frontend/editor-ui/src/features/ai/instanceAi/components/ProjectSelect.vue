@@ -15,7 +15,7 @@ import { computed, ref, watch } from 'vue';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
-import { useMenuTriggerTooltip } from '../composables/useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 
 const PERSONAL_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 const FALLBACK_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'layers' };
@@ -127,9 +127,6 @@ function onSearch(term: string) {
 
 		<template #item-leading="{ item }">
 			<ProjectIcon v-if="item.icon" :icon="item.icon" size="small" border-less />
-		</template>
-		<template #item-trailing="{ item }">
-			<N8nIcon v-if="item.checked" icon="check" size="small" />
 		</template>
 	</N8nDropdownMenu>
 </template>

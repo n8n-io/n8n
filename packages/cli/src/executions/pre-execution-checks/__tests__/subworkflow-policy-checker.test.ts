@@ -1,6 +1,6 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
-import { Person, type Project, type WorkflowEntity } from '@n8n/db';
+import { Person, type Project, type SharedWorkflow, type WorkflowEntity } from '@n8n/db';
 import type { INode, Workflow } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
@@ -357,5 +357,38 @@ describe('SubworkflowPolicyChecker', () => {
 
 			await expect(checker.isCallAllowed(subworkflow, parentWorkflowId)).resolves.toBe(true);
 		});
+	});
+
+	describe('isCallableByProject', () => {
+		it('should allow a workflow owned by the caller project', () => {
+			const projectId = uuid();
+			const subworkflow = mock<WorkflowEntity>({
+				id: 'subworkflow-id',
+				settings: { callerPolicy: 'workflowsFromSameOwner' },
+				shared: [mock<SharedWorkflow>({ projectId, role: 'workflow:owner' })],
+			});
+
+			expect(checker.isCallableByProject(subworkflow, projectId)).toBe(true);
+		});
+
+		it.each(['none', 'workflowsFromAList', 'workflowsFromSameOwner'] as const)(
+			'should return false for the `%s` caller policy of another project, without throwing or logging',
+			(callerPolicy) => {
+				const projectId = uuid();
+				const subworkflow = mock<WorkflowEntity>({
+					id: 'subworkflow-id',
+					settings: { callerPolicy },
+					shared: [
+						mock<SharedWorkflow>({ projectId: uuid(), role: 'workflow:owner' }),
+						mock<SharedWorkflow>({ projectId, role: 'workflow:editor' }),
+					],
+				});
+				const logDenial = vi.spyOn(checker as never, 'logDenial');
+
+				expect(checker.isCallableByProject(subworkflow, projectId)).toBe(false);
+				expect(logDenial).not.toHaveBeenCalled();
+				expect(accessService.hasReadAccess).not.toHaveBeenCalled();
+			},
+		);
 	});
 });

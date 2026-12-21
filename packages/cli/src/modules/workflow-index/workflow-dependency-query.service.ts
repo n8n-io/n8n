@@ -1,4 +1,5 @@
 import type {
+	AgentCallerWorkflowsResponse,
 	DependenciesBatchResponse,
 	DependencyCountsBatchResponse,
 	DependencyResourceType,
@@ -116,6 +117,7 @@ export class WorkflowDependencyQueryService {
 				user,
 				scope,
 				options.limit ?? DEFAULT_NODE_USAGE_TYPE_LIMIT,
+				{},
 			);
 		}
 
@@ -127,8 +129,9 @@ export class WorkflowDependencyQueryService {
 				scope,
 				options.nodeType,
 				limit + 1,
+				{},
 			),
-			this.dependencyRepository.countWorkflowsInScope(user, scope),
+			this.dependencyRepository.countWorkflowsInScope(user, scope, {}),
 		]);
 
 		return {
@@ -369,6 +372,7 @@ export class WorkflowDependencyQueryService {
 				accessibleInputIds,
 				RESOURCE_DEPENDENCY_TYPES[resourceType],
 				resourceType === 'workflow',
+				{},
 			),
 			this.loadAgentDeps(resourceType, accessibleInputIds),
 		]);
@@ -510,6 +514,7 @@ export class WorkflowDependencyQueryService {
 		for (const resourceId of resourceIds) {
 			const dependencies: ResolvedDependency[] = [];
 			let inaccessibleCount = 0;
+			const inaccessibleAffectedIds = new Set<string>();
 
 			const versionsOf = (type: ResolvedDependency['type'], id: string) => {
 				if (!includeVersions) return {};
@@ -532,6 +537,7 @@ export class WorkflowDependencyQueryService {
 					});
 				} else {
 					inaccessibleCount++;
+					inaccessibleAffectedIds.add(`agent:${id}`);
 				}
 			}
 
@@ -579,6 +585,9 @@ export class WorkflowDependencyQueryService {
 						});
 					} else {
 						inaccessibleCount++;
+						if (type === 'workflowParent' || type === 'errorWorkflowParent') {
+							inaccessibleAffectedIds.add(`workflow:${id}`);
+						}
 					}
 				}
 			};
@@ -610,10 +619,41 @@ export class WorkflowDependencyQueryService {
 				}
 			}
 
-			result[resourceId] = { dependencies, inaccessibleCount };
+			result[resourceId] = {
+				dependencies,
+				inaccessibleCount,
+				...(inaccessibleAffectedIds.size > 0
+					? { inaccessibleAffectedCount: inaccessibleAffectedIds.size }
+					: {}),
+			};
 		}
 
 		return result;
+	}
+
+	/**
+	 * Workflows of the agent's project that call the agent through a Message an Agent
+	 * node, limited to the workflows the user can read.
+	 */
+	async getWorkflowsCallingAgent(
+		user: User,
+		agentId: string,
+		projectId: string,
+	): Promise<AgentCallerWorkflowsResponse> {
+		const callers = await this.dependencyRepository.findWorkflowsCallingAgent(
+			agentId,
+			projectId,
+			{},
+		);
+		const accessible = new Set(
+			await this.filterByAccess(
+				callers.map((caller) => caller.workflowId),
+				'workflow',
+				user,
+			),
+		);
+		const workflows = callers.filter((caller) => accessible.has(caller.workflowId));
+		return { workflows, inaccessibleCount: callers.length - workflows.length };
 	}
 
 	/**

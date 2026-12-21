@@ -105,6 +105,34 @@ Do these checks for each package that runs `vize lint`, before you change the `v
 3. Run `oxlint-parity.mjs` with `--vize`, as above. It must pass.
 4. Try `vue/valid-attribute-name` and `vue/valid-template-root` the same way. If the new version reports them, turn them on in `@n8n/oxlint-config/vize` and remove their entries from `oxlint-gap.json`.
 
+Then do these checks for `vize check`, the type check that `@n8n/oxlint-config/vize-check` configures. Read memory as the maximum resident set size of `/usr/bin/time -l` (macOS, in bytes) or `/usr/bin/time -v` (Linux, in kilobytes). Time the `node_modules/.bin/vize` binary directly, not `pnpm`, because pnpm reports its own process. In a package that does not run `vize check` yet, run `vize check --no-config` instead, with `CORSA_PATH` set to `vizeCheckConfig().vue.typeChecker.corsaPath`.
+
+5. Run the type-error probes. In `src/__probe__/` of a package that depends on `@n8n/design-system`, add one file for each case below. Each file has one type error. Run the check. It must fail and name each file. Then delete the directory.
+   - In `<script setup lang="ts">`: a wrong type (`const n: number = 'x'`), a missing module, and an implicit `any` parameter.
+   - In a plain `.ts` file: a wrong type.
+   - In a template: an unknown name, a property that does not exist on a `ref`, on a `v-for` item and on a slot prop, a call with too many arguments, and a narrowed type in `v-if`.
+   - On a child component: a wrong prop type, a missing required prop, a handler with a wrong parameter type for an emit or for `@click`, a wrong `v-model` type, and a wrong prop on a design-system component, such as `<N8nButton :size="42" />`.
+   - An unused `<!-- @vue-expect-error -->`, an Options API component (`defineComponent` in `<script lang="ts">`) and a generic component (`generic="T extends { id: number }"`).
+   - In `@n8n/design-system`: `<ElTag :type="42" />`, and a wrong type for an import from `element-plus` and from `element-plus/es/components/tooltip/index`.
+6. Run the `element-plus` case. In `packages/frontend/@n8n/composables`, remove the `element-plus` entries from `paths` in `tsconfig.json`. Add `src/__probe__/m.ts` with only `import 'element-plus';`. Run `vize check --no-config src/__probe__/m.ts`, with `CORSA_PATH` set as above. Vize 0.715.0 needs 16.6 GB and 10.6 s. Then restore `tsconfig.json` and delete the directory. If the new version needs much less memory, the `paths` entries may not be necessary.
+7. In `packages/frontend/editor-ui`, run `vize check` with the pinned version and with the new version. Compare the errors and the memory. With the `element-plus` entries in `paths`, Vize 0.715.0 needs 28 s and 3.9 GB. Do not raise the pin if the new version reports errors in correct code or needs much more memory.
+8. Run `pnpm typecheck` in `@n8n/design-system` and in `n8n-editor-ui`. Each directive in the table below that the new version no longer needs fails as unused (TS2578). Remove that directive and its row.
+
+These ten directives accept one `vize check` error each. They are an exception to the rule in `CONTRIBUTING.md` that forbids them. Each one fails the check by itself on the day its site stops being an error. Paths are relative to `packages/frontend/`.
+
+| Directive | File | Why Vize 0.715.0 reports an error | What removes it |
+| --- | --- | --- | --- |
+| `@vue-expect-error`, two lines | `@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItem.vue` | The item id type has no bound, but Vue types `key` as `PropertyKey` | A bound on the id type of the dropdown items |
+| `@vue-expect-error` | `@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuItems.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/components/N8nListbox/ListboxItem.vue` | Vize checks a fallthrough attribute as a prop | A new pin. Vize 0.898.0 does not report it |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Combobox/ComboboxItem.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Select/SelectItem.vue` | The same | The same |
+| `@vue-expect-error` | `@n8n/design-system/src/v2/components/Tree/TreeNode.vue` | The same | The same |
+| `@ts-expect-error` | `@n8n/design-system/src/components/N8nSelect/Select.test.ts` | Vize does not read the props that `N8nSelect` spreads from `ElSelect.props` | Props that `N8nSelect` declares itself |
+| `@vue-expect-error`, two lines | `editor-ui/src/app/components/Modals.vue` | `ModalRoot.vue` declares its default slot as an object, not as a function | A function type for the slot in `ModalRoot.vue` |
+
+After the switch, an editor that runs the Vue language tools reports the directives in `DropdownMenuItem.vue`, `DropdownMenuItems.vue`, `Select.test.ts` and `Modals.vue` as unused. Those tools do not report the error that the directive accepts.
+
 ### Frontend: rules dropped in the move to Oxlint and Vize
 
 Measured with Oxlint 1.78.0 and Vize 0.715.0. ESLint enforced these rules at `error` in the frontend packages. They have no home, or only a partial one, after the move. Each was dropped on purpose. Each row has an entry in `oxlint-gap.json`.
@@ -186,7 +214,7 @@ node scripts/lint-parity/majority.mjs
 Before changing the config, create the baseline snapshot. After the change, create the second snapshot and compare them:
 
 ```sh
-pnpm turbo run build --filter=@n8n/eslint-config
+pnpm turbo run build:lint-config --filter=@n8n/eslint-config
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-before.json
 # Change the config.
 node scripts/lint-parity/snapshot.mjs --out /tmp/lint-after.json

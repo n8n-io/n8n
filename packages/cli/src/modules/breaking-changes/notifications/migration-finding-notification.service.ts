@@ -66,6 +66,7 @@ export class MigrationFindingNotificationService {
 		}
 		const { version, title } = rule.getMetadata();
 
+		const uniqueWorkflowIds = [...new Set(workflowIds)];
 		const result: MigrationNotifyResult = { notifiedWorkflowIds: [], skipped: [] };
 		const skip = (ids: string[], reason: MigrationNotifySkipReason) => {
 			for (const workflowId of ids) result.skipped.push({ workflowId, reason });
@@ -73,11 +74,11 @@ export class MigrationFindingNotificationService {
 
 		// Only a finding that still needs a fix is worth an email. A won't fix one is resolved.
 		const findings = (
-			await this.findingRepository.listTriageableForRule(version, ruleId, workflowIds, {})
+			await this.findingRepository.listTriageableForRule(version, ruleId, uniqueWorkflowIds, {})
 		).filter((finding) => finding.status !== 'wont_fix');
 		const findingByWorkflow = new Map(findings.map((finding) => [finding.workflowId, finding]));
 		skip(
-			workflowIds.filter((workflowId) => !findingByWorkflow.has(workflowId)),
+			uniqueWorkflowIds.filter((workflowId) => !findingByWorkflow.has(workflowId)),
 			'no_finding',
 		);
 

@@ -1,3 +1,4 @@
+import { PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
 
 /**
@@ -6,3 +7,10 @@ import { ResponseError } from '@n8n/rest-api-client';
  */
 export const isLockedError = (error: unknown): error is ResponseError =>
 	error instanceof ResponseError && error.httpStatusCode === 423;
+
+/** The change preview answers 404 when the project has no environment for the direction. */
+export const isPreviewNotConfigured = (error: unknown): boolean =>
+	error instanceof ResponseError && error.httpStatusCode === 404;
+
+export const isOpenReviewsError = (error: unknown): error is ResponseError =>
+	error instanceof ResponseError && error.meta?.code === PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE;

@@ -1,4 +1,4 @@
-import { render, fireEvent, waitFor } from '@testing-library/vue';
+import { render, fireEvent, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 import N8nApprovalCard, { type ApprovalOption } from './ApprovalCard.vue';
@@ -48,6 +48,21 @@ describe('N8nApprovalCard', () => {
 			expect(getByText('Action details')).toBeVisible();
 		},
 	);
+
+	it('puts the description and the arguments in one focusable region', () => {
+		const { getByRole } = render(N8nApprovalCard, {
+			props: {
+				title: 'Review action',
+				description: 'Action details',
+				descriptionLabel: 'Details',
+				args: { value: 1 },
+			},
+		});
+		const region = getByRole('region', { name: 'Details' });
+		expect(region).toHaveAttribute('tabindex', '0');
+		expect(within(region).getByText('Action details')).toBeVisible();
+		expect(within(region).getByTestId('approval-card-args')).toBeVisible();
+	});
 
 	it('keeps the title visible and hides details when collapsed', () => {
 		const { getByText, queryByText, queryByTestId } = render(N8nApprovalCard, {
@@ -156,12 +171,26 @@ describe('N8nApprovalCard', () => {
 		expect(emitted('select')).toEqual([['allow-once']]);
 	});
 
-	it('focuses the active action when the user clicks the card', async () => {
-		const { getByRole, getByText } = render(N8nApprovalCard, {
-			props: { title: 'Approval required', autoFocus: false },
+	it('focuses the active action when the user clicks the card in a focusable parent', async () => {
+		// A scroll area viewport is a focusable parent of the card.
+		const parent = document.body.appendChild(document.createElement('div'));
+		parent.tabIndex = 0;
+		const { getByRole, emitted } = render(N8nApprovalCard, {
+			props: {
+				title: 'Approval required',
+				description: 'Action details',
+				descriptionLabel: 'Details',
+				autoFocus: false,
+			},
+			container: parent,
 		});
-		await userEvent.click(getByText('Approval required'));
+		const details = getByRole('region', { name: 'Details' });
+		await userEvent.click(details);
+		expect(details).toHaveFocus();
+		await userEvent.click(getByRole('article'));
 		expect(getByRole('button', { name: 'Allow once' })).toHaveFocus();
+		await userEvent.keyboard('2');
+		expect(emitted('select')).toEqual([['deny']]);
 	});
 
 	it('offers the standard session choice only when supported', async () => {

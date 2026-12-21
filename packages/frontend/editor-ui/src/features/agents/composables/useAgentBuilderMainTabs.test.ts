@@ -27,6 +27,11 @@ vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
 	useAgentEvalsFlag: () => evalsFlag,
 }));
 
+const qualityFlag = ref(false);
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => qualityFlag,
+}));
+
 const setup = () => useAgentBuilderMainTabs({ executionsCount: computed(() => 0) });
 
 const tabValues = () => setup().mainTabOptions.value.map((tab) => tab.value);
@@ -35,7 +40,27 @@ describe('useAgentBuilderMainTabs', () => {
 	beforeEach(() => {
 		route.query = {};
 		evalsFlag.value = false;
+		qualityFlag.value = false;
 		replace.mockClear();
+	});
+
+	it('updates the sessions warning icon when the failure state changes', () => {
+		const failedSessionCount = ref(0);
+		const { mainTabOptions } = useAgentBuilderMainTabs({
+			executionsCount: computed(() => 0),
+			failedSessionCount: computed(() => failedSessionCount.value),
+		});
+
+		expect(mainTabOptions.value.find((tab) => tab.value === 'sessions')?.icon).toBeUndefined();
+
+		failedSessionCount.value = 2;
+		expect(mainTabOptions.value.find((tab) => tab.value === 'sessions')?.icon).toBe('circle-alert');
+		expect(mainTabOptions.value.find((tab) => tab.value === 'sessions')?.tooltip).toBe(
+			'mocked-agentSessions.flagCard.title',
+		);
+
+		failedSessionCount.value = 0;
+		expect(mainTabOptions.value.find((tab) => tab.value === 'sessions')?.icon).toBeUndefined();
 	});
 
 	describe('flag gating', () => {
@@ -44,6 +69,26 @@ describe('useAgentBuilderMainTabs', () => {
 		});
 
 		it('appends the evals tab after settings when the flag is on', () => {
+			evalsFlag.value = true;
+
+			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
+		});
+
+		it('puts the quality tab before settings, next to evals, when its flag is on', () => {
+			qualityFlag.value = true;
+			evalsFlag.value = true;
+
+			expect(tabValues()).toEqual([
+				'agent',
+				'knowledge',
+				'sessions',
+				'quality',
+				'settings',
+				'evals',
+			]);
+		});
+
+		it('keeps the evals tab when only the quality flag is off', () => {
 			evalsFlag.value = true;
 
 			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
@@ -98,6 +143,37 @@ describe('useAgentBuilderMainTabs', () => {
 			await nextTick();
 
 			expect(activeMainTab.value).toBe('evals');
+		});
+
+		it('selects the quality tab from a deep link when its flag is on', () => {
+			qualityFlag.value = true;
+			route.query = { section: 'quality', comparison: 'cmp-1' };
+
+			expect(setup().activeMainTab.value).toBe('quality');
+		});
+
+		it('falls back to the agent tab for a quality deep link while its flag is off', async () => {
+			route.query = { section: 'quality' };
+			const { activeMainTab } = setup();
+			expect(activeMainTab.value).toBe('agent');
+
+			qualityFlag.value = true;
+			await nextTick();
+
+			expect(activeMainTab.value).toBe('quality');
+		});
+
+		it('closes the open comparison when the tab changes', async () => {
+			qualityFlag.value = true;
+			route.query = { section: 'quality', comparison: 'cmp-1' };
+			const { activeMainTab } = setup();
+
+			activeMainTab.value = 'settings';
+			await nextTick();
+
+			expect(replace).toHaveBeenCalledWith({
+				query: { section: 'settings', comparison: undefined },
+			});
 		});
 
 		it('leaves the sibling tabs unaffected by the flag', () => {

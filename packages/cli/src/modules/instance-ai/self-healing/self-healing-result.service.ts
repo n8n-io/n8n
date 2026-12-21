@@ -1,6 +1,9 @@
 import {
+	type ExecutionSelfHealingStatusBatchResponse,
 	type InboxSelfHealingItem,
 	type SelfHealingResultUsage,
+	type WorkflowSelfHealingStatus,
+	type WorkflowSelfHealingStatusBatchResponse,
 	type WorkflowSuggestionGraph,
 	selfHealingResultContentSchema,
 	type SelfHealingExecutionReference,
@@ -13,7 +16,7 @@ import {
 	type WorkflowSuggestionBaseline,
 	type WorkflowSuggestionProposalDetail,
 } from '@n8n/api-types';
-import { RoleService } from '@n8n/backend-services';
+import { RoleService, TelemetryProxy } from '@n8n/backend-services';
 import {
 	SharedWorkflowRepository,
 	TransactionRunner,
@@ -29,7 +32,6 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import sortBy from 'lodash/sortBy';
 import uniqBy from 'lodash/uniqBy';
 
-import { Telemetry } from '@/telemetry';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { InboxSourceQuery } from '../../inbox/inbox-source.registry';
@@ -44,7 +46,10 @@ import type { SelfHealingResult } from './database/self-healing-result.entity';
 import type { SelfHealingInvestigation } from './database/self-healing-investigation.entity';
 import { SelfHealingConfigurationRepository } from './database/self-healing-configuration.repository';
 import { SelfHealingInvestigationRepository } from './database/self-healing-investigation.repository';
-import { SelfHealingResultRepository } from './database/self-healing-result.repository';
+import {
+	SelfHealingResultRepository,
+	type SelfHealingInboxAccess,
+} from './database/self-healing-result.repository';
 import {
 	REVIEWER_SCOPES,
 	SelfHealingConfigurationService,
@@ -83,7 +88,7 @@ export class SelfHealingResultService {
 		private readonly configurationService: SelfHealingConfigurationService,
 		private readonly dependencies: WorkflowDependencyRepository,
 		private readonly workflowFinder: WorkflowFinderService,
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	private trackState(
@@ -123,11 +128,7 @@ export class SelfHealingResultService {
 		if (!user || user.disabled) {
 			throw new ForbiddenError('Workflow edit access is required.');
 		}
-		const [projectRoles, workflowRoles] = await Promise.all([
-			this.roles.rolesWithScope('project', REVIEWER_SCOPES),
-			this.roles.rolesWithScope('workflow', REVIEWER_SCOPES),
-		]);
-		return { user, globalScopes: REVIEWER_SCOPES, projectRoles, workflowRoles };
+		return await this.getReviewerAccess(user);
 	}
 
 	async listForInbox(user: User, query: InboxSourceQuery): Promise<InboxSelfHealingItem[]> {
@@ -146,6 +147,88 @@ export class SelfHealingResultService {
 	async countForInbox(user: User) {
 		const access = await this.getInboxAccess(user.id);
 		return await this.results.countForInbox(access);
+	}
+
+	private async getReviewerAccess(user: User): Promise<SelfHealingInboxAccess> {
+		const [projectRoles, workflowRoles] = await Promise.all([
+			this.roles.rolesWithScope('project', REVIEWER_SCOPES),
+			this.roles.rolesWithScope('workflow', REVIEWER_SCOPES),
+		]);
+		return { user, globalScopes: REVIEWER_SCOPES, projectRoles, workflowRoles };
+	}
+
+	async getWorkflowStatuses(
+		user: User,
+		workflowIds: string[],
+	): Promise<WorkflowSelfHealingStatusBatchResponse> {
+		if (user.disabled || !(await this.configurationService.isEnabled())) return {};
+
+		const readableIds = [
+			...(await this.workflowFinder.findWorkflowIdsWithScopeForUser(
+				[...new Set(workflowIds)],
+				user,
+				['workflow:read'],
+			)),
+		];
+		if (readableIds.length === 0) return {};
+
+		const access = await this.getReviewerAccess(user);
+		const [covering, openSummaries] = await Promise.all([
+			this.configurations.findCoveringByWorkflowIds(readableIds),
+			this.results.findOpenSummaryByWorkflowIds(access, readableIds),
+		]);
+		const coveringByWorkflowId = new Map(covering.map((row) => [row.workflowId, row]));
+		const configurableProjects = await this.configurationService.canConfigureProjects(
+			user,
+			covering.map((row) => row.projectId),
+		);
+
+		const entries: Array<[string, WorkflowSelfHealingStatus]> = [];
+		for (const workflowId of readableIds) {
+			const match = coveringByWorkflowId.get(workflowId);
+			const covered = match?.enabled ?? false;
+			const configurationId =
+				match && configurableProjects.has(match.projectId) ? match.configurationId : null;
+			const openSummary = openSummaries.get(workflowId);
+			const openFixCount = openSummary?.openFixCount ?? 0;
+			const latestOpenFix = openSummary?.latestOpenFix ?? null;
+
+			if (covered || configurationId !== null || openFixCount > 0) {
+				entries.push([workflowId, { covered, configurationId, openFixCount, latestOpenFix }]);
+			}
+		}
+		// Imported workflow IDs are free-form, so plain key assignment could hit `__proto__`.
+		return Object.fromEntries(entries);
+	}
+
+	async getExecutionStatuses(
+		user: User,
+		executionIds: string[],
+	): Promise<ExecutionSelfHealingStatusBatchResponse> {
+		if (user.disabled || !(await this.configurationService.isEnabled())) return {};
+
+		const access = await this.getReviewerAccess(user);
+		const byExecutionId = await this.results.findOpenByExecutionIds(access, [
+			...new Set(executionIds),
+		]);
+		if (byExecutionId.size === 0) return {};
+
+		// The result detail shows the execution only with `execution:read`, so the link does too.
+		const workflowIds = [...new Set([...byExecutionId.values()].map((s) => s.workflowId))];
+		const executionReadable = await this.workflowFinder.findWorkflowIdsWithScopeForUser(
+			workflowIds,
+			user,
+			['workflow:read', 'execution:read'],
+		);
+		return Object.fromEntries(
+			[...byExecutionId].filter(([, status]) => executionReadable.has(status.workflowId)),
+		);
+	}
+
+	/** Saved results stay open for review even when self-healing is off or its check fails. */
+	async isInboxAvailable(): Promise<boolean> {
+		if (await this.results.hasAnyResults()) return true;
+		return await this.configurationService.isEnabled();
 	}
 
 	async complete({
@@ -354,7 +437,7 @@ export class SelfHealingResultService {
 		const visited = new Set([workflowId]);
 		let frontier = [workflowId];
 		for (let depth = 0; depth < MAX_HIERARCHY_DEPTH && frontier.length > 0; depth++) {
-			const found = await this.dependencies.findWorkflowCalls(frontier);
+			const found = await this.dependencies.findWorkflowCalls(frontier, {});
 			const owners = await this.ownership.findOwnerProjectsByWorkflowIds(
 				found.map(({ calledWorkflowId }) => calledWorkflowId),
 			);

@@ -28,7 +28,10 @@ import { WorkflowRunner } from '@/workflow-runner';
 import * as utils from '@test-integration/utils';
 
 import { OtelTestProvider } from './otel-test-provider';
+import { admissionFor } from '@test/admission';
+
 import { TestNodeWithTracing } from './test-node-with-tracing';
+import { TestEngineRequestCaller, TestSubNode, TestSubNodeCaller } from './test-sub-node';
 import { OtelSettingsService } from '../../otel-settings.service';
 import { OtelConfig } from '../../otel.config';
 import type { TracingContext } from '../../tracing-context';
@@ -69,6 +72,7 @@ export async function initOtelTestEnvironment() {
 	Container.get(LicenseState).setLicenseProvider({
 		isLicensed: (feature) => feature === LICENSE_FEATURES.OTEL_CUSTOM_SPAN_ATTRIBUTES,
 		getValue: () => undefined,
+		isEnterprisePlan: () => false,
 	});
 	const distNodes = loadNodesFromDist([
 		'n8n-nodes-base.executeWorkflow',
@@ -79,6 +83,12 @@ export async function initOtelTestEnvironment() {
 		'n8n-nodes-base.manualTrigger': { type: new ManualTrigger(), sourcePath: '' },
 		'n8n-nodes-base.debugHelper': { type: new DebugHelper(), sourcePath: '' },
 		'n8n-nodes-base.tracingTestNode': { type: new TestNodeWithTracing(), sourcePath: '' },
+		'n8n-nodes-base.subNodeCallerTestNode': { type: new TestSubNodeCaller(), sourcePath: '' },
+		'n8n-nodes-base.engineRequestCallerTestNode': {
+			type: new TestEngineRequestCaller(),
+			sourcePath: '',
+		},
+		'n8n-nodes-base.subNodeTestNode': { type: new TestSubNode(), sourcePath: '' },
 		...distNodes,
 	});
 	await utils.initBinaryDataService();
@@ -150,13 +160,16 @@ export async function executeWorkflowOnWorker(
 	projectId: string,
 	options: { tracingContext?: TracingContext } = {},
 ): Promise<string> {
-	const executionId = await Container.get(ActiveExecutions).add({
-		workflowData: workflow,
-		projectId,
-		executionMode: 'trigger',
-		executionData: createTriggerExecutionData(workflow),
-		tracingContext: options.tracingContext,
-	});
+	const executionId = await Container.get(ActiveExecutions).addNewRun(
+		{
+			workflowData: workflow,
+			projectId,
+			executionMode: 'trigger',
+			executionData: createTriggerExecutionData(workflow),
+			tracingContext: options.tracingContext,
+		},
+		await admissionFor(workflow.id),
+	);
 
 	const job = {
 		id: `job-${executionId}`,

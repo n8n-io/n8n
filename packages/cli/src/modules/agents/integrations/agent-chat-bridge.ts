@@ -14,10 +14,10 @@ import {
 	type AgentMessageIntegrationOrigin,
 } from '@n8n/api-types';
 import { LockNamespace, LockService } from '@n8n/backend-common';
-import { type HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Attachment, Author, CardElement, Chat, Message, Thread } from 'chat';
+import { HITL_CALLBACK_PREFIX } from 'n8n-core';
 import type { Logger } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
@@ -39,6 +39,7 @@ import type {
 } from '../agent-execution-orchestrator.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
+import { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import { AgentResourceRepository } from '../repositories/agent-resource.repository';
 import {
 	integrationMemoryResourceId,
@@ -69,10 +70,12 @@ import {
 	type SuspensionHandlingResult,
 } from './agent-chat-stream-consumer';
 import { AgentOutboundFiles } from './agent-outbound-files.service';
+import { BotMessageSettler, withEditedContent } from './bot-message-settler';
 import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
 import { loadChatSdk } from './esm-loader';
+import { getInboundMessageText } from './inbound-message-text';
 import { IntegrationMessageContextService } from './integration-message-context.service';
 import { resolveEpisodicScopeDecision } from './episodic-scope-resolver';
 import { buildIntegrationOrigin, recordIntegrationOriginNames } from './integration-origin';
@@ -82,11 +85,11 @@ import type {
 	IntegrationPlatformMessageContext,
 	SessionBinding,
 } from './integration-tools';
-import { downloadDiscordAttachment } from './platforms/discord/discord-operations';
 import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior';
 
 import { type InternalThread, toInternalThreadId } from './types';
 
+import { CHAT_ACCESS_DENIED_NOTICE } from './channel-chat-access';
 import { rateLimitMessageFromError } from './channel-rate-limit';
 
 const RESET_SESSION_COMMAND = '/new';
@@ -123,6 +126,8 @@ interface TurnSession {
 	/** The session that the turn runs in. A task-session binding can redirect it. */
 	memory: { threadId: InternalThread; resourceId: string };
 	sessionMode: AgentSessionMode;
+	/** Task messages this recipient has not answered yet. The turn carries them, then they clear. */
+	priorOutboundMessages?: string[];
 }
 
 /**
@@ -147,8 +152,14 @@ interface InboundOptions {
 function buildModelMessage(
 	labelledText: string,
 	bridgeExecutionContext: BridgeExecutionContext,
+	priorOutboundMessages: string[] = [],
 ): string {
 	const modelContext: string[] = [];
+	if (priorOutboundMessages.length > 0) {
+		modelContext.push(
+			`A task sent this user the following message(s) before they replied:\n${priorOutboundMessages.join('\n---\n')}`,
+		);
+	}
 	if (bridgeExecutionContext.historyContext) {
 		modelContext.push(bridgeExecutionContext.historyContext);
 	}
@@ -185,7 +196,11 @@ interface AgentExecutor extends Pick<AgentExecutionOrchestratorService, 'resumeF
 	getSuspendedRun?(config: {
 		agentId: string;
 		runId: string;
-	}): Promise<{ threadId: string; toolResults: EarlierToolResult[] } | null>;
+	}): Promise<{
+		threadId: string;
+		toolResults: EarlierToolResult[];
+		backgroundApproval?: true;
+	} | null>;
 }
 
 /** An open checkpoint prevents automatic session rotation. */
@@ -226,6 +241,9 @@ function errorText(error: unknown): string {
  * 4. `onAction` — button clicks for HITL resume flow
  * 5. `onSlashCommand` — /new session reset for adapters that never deliver a
  *    leading "/" as a plain message (e.g. Telegram)
+ * 6. `onMessageUpdated` — only for platforms that set `botMessageSettleMs`:
+ *    edits to another bot's held message, so the agent answers the finished
+ *    reply rather than its first streamed chunk
  *
  * Stream consumption has two strategies, selected per integration via the
  * `disableStreaming` flag on `AgentChatIntegration`:
@@ -252,6 +270,9 @@ export class AgentChatBridge {
 
 	private readonly hitlResumeHandler: AgentChatHitlResumeHandler;
 
+	/** Holds other bots' streamed messages until their edits stop (platform opt-in). */
+	private readonly botMessageSettler?: BotMessageSettler;
+
 	constructor(
 		private readonly chat: Chat,
 		private readonly agentId: string,
@@ -262,10 +283,10 @@ export class AgentChatBridge {
 		private readonly integration: AgentIntegrationConfig,
 		messageContextStore?: IntegrationMessageContextService,
 		private readonly attachmentService?: AgentChatAttachmentService,
-		private readonly discordHttpClient?: HttpRequestClient,
 		private readonly messageQueue: AgentMessageQueueService = Container.get(
 			AgentMessageQueueService,
 		),
+		private readonly loadCurrentConnection?: () => Promise<AgentIntegrationConfig | undefined>,
 	) {
 		this.integrationImpl = Container.get(ChatIntegrationRegistry).get(integration.type);
 		this.messageContextBridge = new AgentChatMessageContextBridge(
@@ -294,7 +315,9 @@ export class AgentChatBridge {
 			postErrorToThread: this.postErrorToThread.bind(this),
 			handleSuspension: this.handleSuspension.bind(this),
 			handleMessage: this.handleMessage.bind(this),
-			isIntegrationActionTool: (toolName) => actionToolNamePattern.test(toolName),
+			isIntegrationActionTool: (toolName) =>
+				actionToolNamePattern.test(toolName) ||
+				(this.integrationImpl?.conversationTools.some((name) => name === toolName) ?? false),
 			postReplyFiles: async (thread, { fileIds, caption, agentThreadId, onPosted }) =>
 				await Container.get(AgentOutboundFiles).postReplyFiles(thread, integration.type, {
 					fileIds,
@@ -335,6 +358,10 @@ export class AgentChatBridge {
 				return {};
 			},
 		});
+		const botMessageSettleMs = this.integrationImpl?.botMessageSettleMs;
+		if (botMessageSettleMs !== undefined) {
+			this.botMessageSettler = new BotMessageSettler(botMessageSettleMs);
+		}
 		this.registerHandlers();
 	}
 
@@ -424,11 +451,14 @@ export class AgentChatBridge {
 			integration,
 			Container.get(IntegrationMessageContextService),
 			Container.get(AgentChatAttachmentService),
-			integration.type === 'discord'
-				? Container.get(OutboundHttp).requests({
-						useDefaultSsrfPolicy: 'unsafe', // Discord attachment URLs are restricted to its fixed CDN host
-					})
-				: undefined,
+			undefined,
+			async () =>
+				await Container.get(AgentMessageQueueRepository).findPublishedConnection(
+					agentId,
+					n8nProjectId,
+					integration.type,
+					integration.credentialId,
+				),
 		);
 	}
 
@@ -437,12 +467,24 @@ export class AgentChatBridge {
 	// ---------------------------------------------------------------------------
 
 	private registerHandlers(): void {
-		this.chat.onNewMention(async (thread, message) => {
+		this.chat.onNewMention(async (thread, inbound) => {
 			try {
-				if (!this.canUserAccess(message.author, message.raw)) return;
+				// Track bot edits before fetching access settings so early edits are not lost.
+				const message = await this.settleBotMessage(inbound);
+				if (!message) return;
+				const settings = await this.loadAccessSettings();
+				if (!settings) return;
+				if (
+					!(await this.canUserAccess(message.author, message.raw, thread.id, thread, { settings }))
+				)
+					return;
 				const anchoredThread = this.anchorInboundThread(thread, message);
 				const shouldSubscribe =
-					this.integrationImpl?.shouldSubscribeToNewMention?.({ thread, message }) ?? true;
+					this.integrationImpl?.shouldSubscribeToNewMention?.({
+						thread,
+						message,
+						integration: settings,
+					}) ?? true;
 				if (shouldSubscribe) {
 					await anchoredThread.subscribe();
 				}
@@ -464,9 +506,40 @@ export class AgentChatBridge {
 			});
 		}
 
+		if (this.botMessageSettler) {
+			const settler = this.botMessageSettler;
+			// Edits reach a held message here. They never start a turn of their own.
+			this.chat.onMessageUpdated(async (_thread, message) => {
+				settler.update(message);
+			});
+		}
+
 		this.chat.onAction(async (event) => {
 			try {
-				if (!this.canUserAccess(event.user, event.raw)) return;
+				// Reviewers need not be on the chat allowlist. `respond` verifies the signed
+				// callback and the configured recipient.
+				if (event.actionId.startsWith(HITL_CALLBACK_PREFIX)) {
+					const { AgentChannelHitlService } = await import(
+						'../approval/agent-channel-hitl.service.js'
+					);
+					const decision = await Container.get(AgentChannelHitlService).respond(
+						this.agentId,
+						this.n8nProjectId,
+						this.integration,
+						event,
+					);
+					if (decision === 'unavailable') {
+						if (event.thread)
+							await postToUserOrThread(
+								event.thread,
+								event.user,
+								'This approval request is no longer available or has already been handled',
+							);
+					} else await this.hitlResumeHandler.settleApprovalAction(event, decision);
+					return;
+				}
+				if (!(await this.canUserAccess(event.user, event.raw, event.threadId, event.thread)))
+					return;
 				await this.hitlResumeHandler.handleAction(event);
 			} catch (error) {
 				await this.postErrorToThread(event.thread, error);
@@ -484,7 +557,7 @@ export class AgentChatBridge {
 		this.chat.onSlashCommand(RESET_SESSION_COMMAND, async (event) => {
 			const thread = this.chat.thread(event.channel.id);
 			try {
-				if (!this.canUserAccess(event.user, event.raw)) return;
+				if (!(await this.canUserAccess(event.user, event.raw, thread.id, thread))) return;
 				await this.resetSession(thread);
 			} catch (error) {
 				await this.postErrorToThread(thread, error);
@@ -498,21 +571,55 @@ export class AgentChatBridge {
 	 */
 	private async handleFollowUp(
 		thread: Thread,
-		message: Message,
+		inbound: Message,
 		{ inSubscribedThread }: { inSubscribedThread: boolean },
 	): Promise<void> {
 		const unaddressed =
-			!message.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
+			!inbound.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
 		try {
-			if (!this.canUserAccess(message.author, message.raw)) return;
+			// Track bot edits before fetching access settings so early edits are not lost.
+			const message = await this.settleBotMessage(inbound);
+			if (!message) return;
+			const settings = await this.loadAccessSettings();
+			if (!settings) return;
 			if (
 				unaddressed &&
 				!this.integrationImpl?.shouldHandleUnmentionedMessage?.({
 					thread,
 					message,
-					integration: this.integration,
+					integration: settings,
 				})
 			) {
+				return;
+			}
+			const wouldRespond =
+				this.integrationImpl?.shouldHandleInboundMessage?.({
+					message,
+					integration: settings,
+				}) !== false;
+			if (!wouldRespond) return;
+			const addressed =
+				message.isMention === true ||
+				this.integrationImpl?.getReplyExpectation?.({
+					message,
+					isNewMention: false,
+					platformAgentContext: this.getPlatformAgentContext(),
+				}) === 'required';
+			const allowed = await this.canUserAccess(message.author, message.raw, thread.id, thread, {
+				settings,
+				notify: addressed,
+			});
+			if (!allowed) {
+				if (
+					inSubscribedThread &&
+					this.integrationImpl?.shouldSubscribeToNewMention?.({
+						thread,
+						message,
+						integration: settings,
+					}) === false
+				) {
+					await thread.unsubscribe?.();
+				}
 				return;
 			}
 			const anchoredThread = this.anchorInboundThread(thread, message);
@@ -535,14 +642,81 @@ export class AgentChatBridge {
 		}
 	}
 
-	private canUserAccess(author: Author, raw: unknown): boolean {
-		return (
+	/**
+	 * Another bot's message, once the bot stops editing it. Other messages pass
+	 * through at once. `undefined` when the connection closed while it was held.
+	 */
+	private async settleBotMessage(message: Message): Promise<Message | undefined> {
+		if (!this.botMessageSettler || message.author.isBot !== true || message.author.isMe) {
+			return message;
+		}
+		const latest = await this.botMessageSettler.settle(message);
+		// The edit event lacks fields the first post carried (workspace id,
+		// mention detection), so only its content is taken.
+		return latest && withEditedContent(message, latest);
+	}
+
+	/** Releases what this bridge holds in memory. Called when the connection closes. */
+	dispose(): void {
+		this.botMessageSettler?.dispose();
+	}
+
+	private async loadAccessSettings(): Promise<AgentIntegrationConfig | undefined> {
+		try {
+			return this.integrationImpl?.chatAccess?.refreshSettings && this.loadCurrentConnection
+				? await this.loadCurrentConnection()
+				: this.integration;
+		} catch (error) {
+			this.logger.warn('Failed to load agent chat access settings', {
+				agentId: this.agentId,
+				error,
+			});
+			return undefined;
+		}
+	}
+
+	private async canUserAccess(
+		author: Author,
+		raw: unknown,
+		threadId: string,
+		thread: Thread<unknown, unknown> | null,
+		options?: { settings?: AgentIntegrationConfig; notify?: boolean },
+	): Promise<boolean> {
+		const settings = options?.settings ?? (await this.loadAccessSettings());
+		if (!settings) return false;
+		const allowed =
 			this.integrationImpl?.isUserAllowed?.(
 				author,
-				this.integration,
+				settings,
 				this.integrationImpl.verifiedSender?.(raw),
-			) ?? true
-		);
+				{ threadId, raw },
+			) ?? true;
+		if (!allowed && thread && options?.notify !== false)
+			await this.postAccessDenied(thread, author);
+		return allowed;
+	}
+
+	private async postAccessDenied(thread: Thread<unknown, unknown>, author: Author): Promise<void> {
+		const access = this.integrationImpl?.chatAccess;
+		if (!access?.notifyOnDenial) return;
+		const isOneToOne = access.isOneToOneThread?.(thread.id) === true;
+		if (!isOneToOne) {
+			try {
+				if (await thread.postEphemeral(author, CHAT_ACCESS_DENIED_NOTICE, { fallbackToDM: false }))
+					return;
+			} catch {
+				// If the channel rejects the ephemeral reply, try a direct message instead.
+			}
+		}
+		try {
+			const dm = isOneToOne ? thread : await this.chat.openDM(author);
+			await dm.post(CHAT_ACCESS_DENIED_NOTICE);
+		} catch (error) {
+			this.logger.warn('Failed to send a private chat access notice', {
+				agentId: this.agentId,
+				error,
+			});
+		}
 	}
 
 	/**
@@ -856,7 +1030,7 @@ export class AgentChatBridge {
 	): Promise<InboundMessage | null> {
 		const platformAgentContext = this.getPlatformAgentContext();
 		const text = this.prepareInboundText(
-			await this.getInboundText(message),
+			await getInboundMessageText(message, { preserveCode: this.integration.type === 'slack' }),
 			platformAgentContext,
 		).trim();
 		// `?? []` guards rehydrated/serialized messages that predate the field.
@@ -989,23 +1163,47 @@ export class AgentChatBridge {
 		// currently active.
 		// A failed-send report goes to the session that sent the message, which
 		// is not always the one the thread is bound to.
-		const sessionOrigin =
-			(await this.resolveFailedSendOrigin(thread, message)) ??
-			(await this.messageContextBridge.resolveSession(this.baseThreadId(thread)));
-		if (sessionOrigin) {
+		const failedSendOrigin = await this.resolveFailedSendOrigin(thread, message);
+		if (failedSendOrigin) {
 			return {
 				activeThreadId,
 				memory: {
-					threadId: toInternalThreadId(sessionOrigin.threadId),
-					resourceId: sessionOrigin.resourceId,
+					threadId: toInternalThreadId(failedSendOrigin.threadId),
+					resourceId: failedSendOrigin.resourceId,
 				},
 				sessionMode: 'existing',
+			};
+		}
+		const replyScope = await this.messageContextBridge.resolveSessionReplyScope(
+			this.baseThreadId(thread),
+		);
+		// A task that messaged several recipients keeps one memory for all of them.
+		// A reply then runs in its own session, so it cannot see what the task sent
+		// to the others. Only the messages sent to this recipient are carried over.
+		if (replyScope && !replyScope.sharedWithOtherRecipients) {
+			return {
+				activeThreadId,
+				memory: {
+					threadId: toInternalThreadId(replyScope.binding.threadId),
+					resourceId: replyScope.binding.resourceId,
+				},
+				sessionMode: 'existing',
+				priorOutboundMessages: replyScope.outboundMessages,
+			};
+		}
+		const sessionMode = (await this.agentService.getSessionMode?.(activeThreadId.id)) ?? 'new';
+		if (replyScope) {
+			return {
+				activeThreadId,
+				memory: { threadId: activeThreadId, resourceId },
+				sessionMode,
+				priorOutboundMessages: replyScope.outboundMessages,
 			};
 		}
 		return {
 			activeThreadId,
 			memory: { threadId: activeThreadId, resourceId },
-			sessionMode: (await this.agentService.getSessionMode?.(activeThreadId.id)) ?? 'new',
+			sessionMode,
 		};
 	}
 
@@ -1092,6 +1290,7 @@ export class AgentChatBridge {
 					modelMessage: buildModelMessage(
 						`[${author.name} (${author.id})]: ${textWithNotes}`,
 						context,
+						session.priorOutboundMessages,
 					),
 					author,
 					integrationOrigin,
@@ -1111,6 +1310,12 @@ export class AgentChatBridge {
 				},
 			});
 			accepted = result.status === 'accepted';
+			if (accepted && session.priorOutboundMessages?.length) {
+				await this.messageContextBridge.consumeOutboundMessages(
+					this.baseThreadId(thread),
+					session.priorOutboundMessages,
+				);
+			}
 			if (result.status === 'accepted' && integrationOrigin) {
 				this.recordOriginNames(
 					{ thread, message, subject },
@@ -1151,17 +1356,26 @@ export class AgentChatBridge {
 	): Promise<void> {
 		const thread = await this.restoreQueuedReplyThread(payload);
 		const replyOptional = payload.messageContext.replyExpectation === 'optional';
+		if (
+			this.integrationImpl?.isUserAllowed?.(
+				payload.sender,
+				integration,
+				queuedAccessSender(payload),
+				{ threadId: payload.platformThreadId, origin: payload.integrationOrigin },
+			) === false
+		) {
+			const error = new UserError('You can no longer use this integration');
+			if (!replyOptional) {
+				if (this.integrationImpl?.chatAccess?.notifyOnDenial) {
+					await this.postAccessDenied(thread, payload.sender);
+				} else {
+					await this.postErrorToThread(thread, error);
+				}
+			}
+			throw error;
+		}
 		let statusHandle: ReturnType<typeof onceStatusHandle>;
 		try {
-			if (
-				this.integrationImpl?.isUserAllowed?.(
-					payload.sender,
-					integration,
-					queuedAccessSender(payload),
-				) === false
-			) {
-				throw new UserError('You can no longer use this integration');
-			}
 			abortSignal.throwIfAborted();
 			if (!replyOptional) {
 				const context = await this.integrationImpl?.createResumeExecutionContext?.({
@@ -1248,9 +1462,8 @@ export class AgentChatBridge {
 	}
 
 	/**
-	 * Download and persist inbound platform attachments. Slack/Telegram adapters
-	 * provide `fetchData`; Discord provides a signed CDN URL. Oversize or failed
-	 * downloads degrade to a text note on the user turn — an attachment problem
+	 * Download and persist inbound platform attachments. Oversize or failed
+	 * downloads degrade to a text note on the user turn so an attachment problem
 	 * never aborts the run. Returns stored refs plus the notes to append.
 	 */
 	private async storeInboundAttachments(
@@ -1348,12 +1561,12 @@ export class AgentChatBridge {
 	}
 
 	private async fetchAttachmentData(attachment: Attachment): Promise<Buffer | null> {
-		if (attachment.fetchData) return await attachment.fetchData();
+		if (attachment.fetchData) {
+			const fetched = await attachment.fetchData();
+			return Buffer.isBuffer(fetched) ? fetched : Buffer.from(fetched);
+		}
 		if (Buffer.isBuffer(attachment.data)) return attachment.data;
 		if (attachment.data) return Buffer.from(await attachment.data.arrayBuffer());
-		if (this.integration.type === 'discord' && attachment.url && this.discordHttpClient) {
-			return await downloadDiscordAttachment(attachment.url, this.discordHttpClient);
-		}
 		return null;
 	}
 
@@ -1396,7 +1609,24 @@ export class AgentChatBridge {
 			return 'failed';
 		}
 
-		const cardPayload = buildSuspendCardPayload(suspendPayload);
+		let cardPayload = buildSuspendCardPayload(suspendPayload);
+		if (
+			cardPayload &&
+			isRecord(suspendPayload) &&
+			suspendPayload.backgroundApproval === true &&
+			(await this.isBackgroundApproval(runId))
+		) {
+			cardPayload = {
+				...cardPayload,
+				components: [
+					...(cardPayload.components ?? []).slice(0, -1),
+					{
+						type: 'section',
+						text: 'You can keep chatting while you wait. To cancel this action, ask the agent to cancel the pending approval.',
+					},
+				],
+			};
+		}
 		if (!cardPayload) return 'skipped';
 		const callbackMetadata: CallbackMetadata = {
 			groupId: JSON.stringify([runId, toolCallId]),
@@ -1421,6 +1651,25 @@ export class AgentChatBridge {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return 'failed';
+		}
+	}
+
+	private async isBackgroundApproval(runId: string): Promise<boolean> {
+		try {
+			const suspension = await this.agentService.getSuspendedRun?.({
+				agentId: this.agentId,
+				runId,
+			});
+			return suspension?.backgroundApproval === true;
+		} catch {
+			this.logger.warn(
+				'[AgentChatBridge] Could not check whether approval runs in the background',
+				{
+					agentId: this.agentId,
+					runId,
+				},
+			);
+			return false;
 		}
 	}
 
@@ -1484,22 +1733,6 @@ export class AgentChatBridge {
 
 	private getPlatformAgentContext(): PlatformAgentContext {
 		return this.integrationImpl?.getPlatformAgentContext?.(this.chat) ?? {};
-	}
-
-	/** Keep labelled-link URLs because the Chat SDK plain-text projection removes them. */
-	private async getInboundText(message: Message): Promise<string> {
-		if (!message.formatted) return message.text;
-		const { isLinkNode, text, toPlainText, walkAst } = await loadChatSdk();
-		// Keep raw platform markdown when the adapter does not use the SDK projection.
-		if (toPlainText(message.formatted) !== message.text) return message.text;
-		const formatted = walkAst(structuredClone(message.formatted), (node) => {
-			if (!isLinkNode(node)) return node;
-			const label = toPlainText({ type: 'root', children: [node] });
-			// Keep GFM autolinks because their labels already contain the URL.
-			if ([label, `http://${label}`, `mailto:${label}`].includes(node.url)) return node;
-			return text(`[${label}](${node.url})`);
-		});
-		return toPlainText(formatted);
 	}
 
 	private prepareInboundText(text: string | undefined, context: PlatformAgentContext): string {

@@ -3,9 +3,8 @@
 import { useCanvasNode } from '../../../../composables/useCanvasNode';
 import type { CanvasNodeStickyNoteRender } from '../../../../canvas.types';
 import { ref, computed, useCssModule, onMounted, onBeforeUnmount } from 'vue';
-import { NodeResizer } from '@vue-flow/node-resizer';
-import type { OnResize } from '@vue-flow/node-resizer';
-import type { XYPosition } from '@vue-flow/core';
+import { NodeResizer } from '@xyflow/vue';
+import type { OnResize, XYPosition } from '@xyflow/vue';
 
 import { N8nSticky } from '@n8n/design-system';
 defineOptions({
@@ -97,14 +96,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-	<NodeResizer
-		:min-height="80"
-		:min-width="150"
-		:height="renderOptions.height"
-		:width="renderOptions.width"
-		:is-visible="!isReadOnly"
-		@resize="onResize"
-	/>
+	<NodeResizer :min-height="80" :min-width="150" :is-visible="!isReadOnly" @resize="onResize" />
 	<N8nSticky
 		v-bind="$attrs"
 		:id="id"

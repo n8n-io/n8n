@@ -3,11 +3,12 @@
  * back into engine v1 artifacts (`INode`, `Workflow`, run data, node execute context).
  */
 
-import { deriveLoops, isBatchStepConfig } from '@n8n/engine';
+import { isBatchStepConfig } from '@n8n/engine';
 import type {
 	GraphNode,
 	StepExecutionContext,
 	StepSlots,
+	StepOutputSources,
 	SubExecutionResumeCause,
 	WorkflowGraph,
 } from '@n8n/engine';
@@ -23,6 +24,7 @@ import type {
 	ExecuteWorkflowData,
 	IConnections,
 	IExecuteData,
+	INodeConnections,
 	IExecuteWorkflowInfo,
 	INode,
 	INodeExecutionData,
@@ -36,6 +38,7 @@ import type {
 import { createRunExecutionData, Workflow, WorkflowExecuteModeList } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 
+import { linkInputItems } from './item-links';
 import { supplySubExecutionResult } from './sub-execution-result';
 import type { SubWorkflowCalls } from './sub-workflow-calls';
 import {
@@ -50,22 +53,32 @@ import { fromStepInputs } from './io';
 import type {
 	AdditionalDataContext,
 	CreateExecuteContextParams,
+	StepData,
 	StepResumeMinters,
+	SubNode,
 	V1Execution,
 	V1NodeStepConfig,
 } from './types';
-import { emptyRun, forwardEdgesByTarget, nodeNamesById, toSourceSlots } from './v1-run-data';
+import {
+	emptyRun,
+	nodeNamesById,
+	toSourceLineage,
+	toSourcesAt,
+	linkOutputSources,
+	type SourceLineage,
+} from './v1-run-data';
 
 export function toV1Execution(
 	graph: WorkflowGraph,
 	outputsByNode: Record<string, Record<number, StepSlots>>,
 	activeNodeId: string,
 	activeIteration: number,
+	outputSourcesByNode: Record<string, Record<number, StepOutputSources>> = {},
 ): V1Execution {
 	return {
 		nodes: toV1Nodes(graph),
 		connections: toV1Connections(graph),
-		runData: toV1RunData(graph, outputsByNode, activeNodeId, activeIteration),
+		runData: toV1RunData(graph, outputsByNode, activeNodeId, activeIteration, outputSourcesByNode),
 	};
 }
 
@@ -114,41 +127,40 @@ function toV1RunData(
 	outputsByNode: Record<string, Record<number, StepSlots>>,
 	activeNodeId: string,
 	activeIteration: number,
+	outputSourcesByNode: Record<string, Record<number, StepOutputSources>>,
 ): IRunData {
-	const namesById = nodeNamesById(graph);
-	const sourcesByNodeId = toV1Sources(graph);
-	const activeLoop = deriveLoops(graph).find((loop) => loop.memberIds.has(activeNodeId));
+	const lineage = toExecuteLineage(graph, outputsByNode);
+	const activeLoop = lineage.loops.find((loop) => loop.memberIds.has(activeNodeId));
 
 	const runData: IRunData = {};
 	for (const [completedNodeId, outputsByIteration] of Object.entries(outputsByNode)) {
-		const nodeName = namesById.get(completedNodeId);
+		const nodeName = lineage.namesById.get(completedNodeId);
 		if (nodeName === undefined) continue;
 
 		const iterations = Object.keys(outputsByIteration).map(Number);
 		if (iterations.length === 0) continue;
 
-		let lastShown: number;
-		if (!activeLoop) {
-			lastShown = Math.max(...iterations);
-		} else if (activeLoop.memberIds.has(completedNodeId)) {
-			lastShown = activeIteration;
-		} else {
-			lastShown = 0;
-		}
-
-		const source = sourcesByNodeId.get(completedNodeId) ?? [];
+		const lastShown = activeLoop?.memberIds.has(completedNodeId)
+			? activeIteration
+			: Math.max(...iterations);
 
 		// A pass the node was skipped on gets an empty run rather than a gap.
 		runData[nodeName] = Array.from({ length: lastShown + 1 }, (_, iteration) => {
+			const source = toSourcesAt(lineage, completedNodeId, iteration);
 			const outputs = outputsByIteration[iteration];
 			if (outputs === undefined) return emptyRun(iteration, source);
 
+			const main = linkOutputSources(
+				fromStepInputs(outputs),
+				outputSourcesByNode[completedNodeId]?.[iteration] ?? null,
+				lineage.namesById,
+			);
 			return {
 				startTime: 0,
 				executionTime: 0,
 				executionIndex: iteration,
 				source,
-				data: { [MAIN_CONNECTION_TYPE]: fromStepInputs(outputs) },
+				data: { [MAIN_CONNECTION_TYPE]: main },
 			};
 		});
 	}
@@ -156,15 +168,34 @@ function toV1RunData(
 	return runData;
 }
 
-/** The execute path reports one pass, so no source names a `previousNodeRun`. */
-export function toV1Sources(graph: WorkflowGraph): Map<string, Array<ISourceData | null>> {
-	const namesById = nodeNamesById(graph);
+/** `toSourcesAt` for the execute path, which knows only completed steps. */
+export function toV1Sources(
+	graph: WorkflowGraph,
+	outputsByNode: Record<string, Record<number, StepSlots>>,
+	nodeId: string,
+	iteration: number,
+): Array<ISourceData | null> {
+	return toSourcesAt(toExecuteLineage(graph, outputsByNode), nodeId, iteration);
+}
 
-	const sourcesByNodeId = new Map<string, Array<ISourceData | null>>();
-	for (const [nodeId, edges] of forwardEdgesByTarget(graph)) {
-		sourcesByNodeId.set(nodeId, toSourceSlots(edges, namesById));
+/**
+ * Each node's last pass, which the source of a node after a loop names. The execute
+ * path has only completed steps, so the last pass is the highest pass among them.
+ */
+function toExecuteLineage(
+	graph: WorkflowGraph,
+	outputsByNode: Record<string, Record<number, StepSlots>>,
+): SourceLineage {
+	const lastIterationByNodeId = new Map<string, number>();
+	for (const [nodeId, outputsByIteration] of Object.entries(outputsByNode)) {
+		const iterations = Object.keys(outputsByIteration).map(Number);
+		if (iterations.length > 0) lastIterationByNodeId.set(nodeId, Math.max(...iterations));
 	}
-	return sourcesByNodeId;
+	return toSourceLineage(
+		graph,
+		lastIterationByNodeId,
+		(nodeId, iteration) => outputsByNode[nodeId]?.[iteration],
+	);
 }
 
 export function toV1Workflow(
@@ -241,7 +272,10 @@ export function toAdditionalDataContext(context: StepExecutionContext): Addition
 	};
 }
 
-export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode {
+export function toV1Node(
+	graphNode: Pick<GraphNode, 'id' | 'name'>,
+	config: V1NodeStepConfig,
+): INode {
 	const node: INode = {
 		id: graphNode.id,
 		name: graphNode.name,
@@ -251,8 +285,105 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
 		parameters: config.parameters,
 		continueOnFail: config.continueOnFail,
 	};
+	if (config.alwaysOutputData) node.alwaysOutputData = true;
+	if (config.executeOnce) node.executeOnce = true;
 	if (config.credentials !== undefined) node.credentials = config.credentials;
 	return node;
+}
+
+export function toStepExecution(
+	stepData: StepData,
+	node: Pick<GraphNode, 'id' | 'name'>,
+	subNodes: SubNode[] | undefined,
+	iteration: number,
+): V1Execution {
+	const { graph, outputsByNode, outputSourcesByNode } = stepData;
+	return withSubNodes(
+		toV1Execution(graph, outputsByNode, node.id, iteration, outputSourcesByNode),
+		node.name,
+		subNodes,
+	);
+}
+
+// v1 orders the sub-nodes on one parent input by the key order of their sources in
+// `connections`. A sub-node of two parents has one key, so one key order must fit every
+// parent's list.
+export function withSubNodes(
+	execution: V1Execution,
+	parentName: string,
+	subNodes: SubNode[] = [],
+): V1Execution {
+	const nodes = [...execution.nodes];
+	const nodeNames = new Set(nodes.map((node) => node.name));
+	const expanded = new Set<string>();
+	const linksBySource = new Map<string, Array<{ parent: string; subNode: SubNode }>>();
+	const successors = new Map<string, Set<string>>();
+
+	const addTree = (parent: string, list: SubNode[]) => {
+		list.forEach((subNode, position) => {
+			const { name } = subNode;
+			let links = linksBySource.get(name);
+			if (!links) {
+				links = [];
+				linksBySource.set(name, links);
+			}
+			links.push({ parent, subNode });
+			const previous = list[position - 1]?.name;
+			if (previous !== undefined && previous !== name) {
+				successors.set(previous, (successors.get(previous) ?? new Set()).add(name));
+			}
+			if (!nodeNames.has(name)) {
+				nodeNames.add(name);
+				nodes.push(toV1Node(subNode, subNode.config));
+			}
+			if (!expanded.has(name)) {
+				expanded.add(name);
+				addTree(name, subNode.config.subNodes ?? []);
+			}
+		});
+	};
+	addTree(parentName, subNodes);
+
+	const subNodeConnections: IConnections = {};
+	for (const source of orderSources([...linksBySource.keys()], successors)) {
+		const byType: INodeConnections = { ...execution.connections[source] };
+		for (const { parent, subNode } of linksBySource.get(source) ?? []) {
+			const { connectionType: type, connectionIndex: index } = subNode;
+			const slot = byType[type]?.[0] ?? [];
+			slot.push({ node: parent, type, index });
+			byType[type] = [slot];
+		}
+		subNodeConnections[source] = byType;
+	}
+
+	return { ...execution, nodes, connections: { ...execution.connections, ...subNodeConnections } };
+}
+
+function orderSources(sources: string[], successors: Map<string, Set<string>>): string[] {
+	const predecessorCount = new Map(sources.map((source) => [source, 0]));
+	for (const next of successors.values()) {
+		for (const source of next) {
+			predecessorCount.set(source, (predecessorCount.get(source) ?? 0) + 1);
+		}
+	}
+
+	const remaining = [...sources];
+	const ordered: string[] = [];
+	while (remaining.length > 0) {
+		const index = remaining.findIndex((source) => predecessorCount.get(source) === 0);
+		if (index === -1) {
+			throw new UnexpectedError(
+				'The sub-node lists in the tree order the same sub-nodes in conflicting ways',
+				{ extra: { sources: remaining } },
+			);
+		}
+		const [source] = remaining.splice(index, 1);
+		ordered.push(source);
+		for (const next of successors.get(source) ?? []) {
+			predecessorCount.set(next, (predecessorCount.get(next) ?? 0) - 1);
+		}
+	}
+	return ordered;
 }
 
 /**
@@ -261,7 +392,8 @@ export function toV1Node(graphNode: GraphNode, config: V1NodeStepConfig): INode 
  * preserving that failure would mean failing at every step of the execution.
  * Instead, for fault isolation, v2 maps this to `undefined`, which `Workflow`
  * tolerates by design (node kept, name and data visible to expressions, only
- * parameter defaults skipped), so only the missing node type step fails.
+ * parameter defaults skipped), so only the step whose node or sub-node tree has the
+ * missing type fails.
  */
 function tolerantNodeTypes(nodeTypes: INodeTypes): INodeTypes {
 	return {
@@ -366,17 +498,27 @@ export function toV1ExecuteContext({
 	additionalData,
 	stepContext,
 	itemsByConnection,
+	itemLinks,
 	resumeToken,
 	subWorkflowCalls,
 	subExecutionResume,
 	resumeMinters,
 }: CreateExecuteContextParams): DurableWaitExecuteContext {
-	itemsByConnection = withPairedItemLineage(itemsByConnection);
-	const firstInput = itemsByConnection[0] ?? [];
-	const connectionInputData = firstInput.length > 0 ? firstInput : [{ json: {} }];
-	const inputData: ITaskDataConnections = {
-		main: [connectionInputData, ...itemsByConnection.slice(1)],
+	itemsByConnection = linkInputItems(itemsByConnection, itemLinks);
+	// As v1 does for execution order v1: the first input with items supplies the
+	// connection data, and an empty input stays empty for the node to read.
+	const inputWithItems = itemsByConnection.find((items) => items.length > 0);
+	const connectionInputData = inputWithItems ?? [{ json: {} }];
+	const allInputData: ITaskDataConnections = {
+		main: inputWithItems ? itemsByConnection : [connectionInputData, ...itemsByConnection.slice(1)],
 	};
+	// As v1 does (`WorkflowExecute.handleExecuteOnce`): with Execute Once on, the
+	// node gets only the first item of each input. Expressions keep every item.
+	// Unlike v1, the outputs that pass the input through (a failure with
+	// continueOnFail, a timed wait's deadline) also carry only that first item.
+	const inputData: ITaskDataConnections = node.executeOnce
+		? { main: allInputData.main.map((items) => items?.slice(0, 1) ?? null) }
+		: allInputData;
 
 	const runExecutionData = createRunExecutionData({
 		resumeToken,
@@ -393,7 +535,7 @@ export function toV1ExecuteContext({
 
 	const executeData: IExecuteData = {
 		node,
-		data: inputData,
+		data: allInputData,
 		source: source.length > 0 ? { main: source } : null,
 	};
 	const mode = toV1ExecuteMode(stepContext);
@@ -414,23 +556,4 @@ export function toV1ExecuteContext({
 	context.subWorkflowCalls = subWorkflowCalls;
 	context.subExecutionResume = subExecutionResume;
 	return context;
-}
-
-/**
- * Points every input item's `pairedItem` at its own position, as v1 does before it
- * runs a node (`WorkflowExecute.addPairedItemLineage`). An item keeps the link its
- * producer gave it, which points into the producer's input. A node that passes items
- * through, like If, keeps a link that is already set, so without this the link
- * would skip a node and name the wrong item.
- *
- * v1 also keeps a tool call's `sourceOverwrite`. Engine v2 runs no tool calls: the
- * converter rejects every connection that is not `main`.
- */
-function withPairedItemLineage(itemsByConnection: INodeExecutionData[][]): INodeExecutionData[][] {
-	return itemsByConnection.map((items, inputIndex) =>
-		items.map((item, itemIndex) => ({
-			...item,
-			pairedItem: inputIndex === 0 ? { item: itemIndex } : { item: itemIndex, input: inputIndex },
-		})),
-	);
 }

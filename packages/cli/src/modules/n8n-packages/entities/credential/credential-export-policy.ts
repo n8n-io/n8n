@@ -55,6 +55,11 @@ function filterValue(value: unknown): SerializedCredentialDataValue | undefined 
 	return undefined;
 }
 
+/** The values of a credential payload that are expressions, at any depth. Settings and literals drop out. */
+export function keepExpressionValues(data: SerializedCredentialData): SerializedCredentialData {
+	return filterObject(data);
+}
+
 function filterObject(value: Record<string, unknown>): SerializedCredentialData {
 	const kept: SerializedCredentialData = {};
 	for (const [key, entry] of Object.entries(value)) {
@@ -65,20 +70,24 @@ function filterObject(value: Record<string, unknown>): SerializedCredentialData 
 	return kept;
 }
 
-/* eslint-disable @typescript-eslint/naming-convention -- API credential export policy keys */
+async function selectExpressions(
+	getDecryptedData: () => Promise<ICredentialDataDecryptedObject>,
+): Promise<SerializedCredentialData | undefined> {
+	const filtered = filterObject(await getDecryptedData());
+	return Object.keys(filtered).length > 0 ? filtered : undefined;
+}
+
 const SELECT_EXPORTED_DATA: Record<
 	CredentialExportPolicy,
 	(
 		getDecryptedData: () => Promise<ICredentialDataDecryptedObject>,
 	) => Promise<SerializedCredentialData | undefined>
 > = {
-	'expression-values-only': async (getDecryptedData) => {
-		const filtered = filterObject(await getDecryptedData());
-		return Object.keys(filtered).length > 0 ? filtered : undefined;
-	},
+	'expression-values-only': selectExpressions,
+	// The settings are added later, see `credential-file-shape.ts`.
+	'expressions-and-settings': selectExpressions,
 	'no-values': async () => undefined,
 };
-/* eslint-enable @typescript-eslint/naming-convention */
 
 /** Decides what of a credential's decrypted data travels in the package; `no-values` never decrypts. */
 export async function selectCredentialDataForExport(

@@ -103,6 +103,11 @@ export function publishedSnapshotKeys(graph: LockGraph): Set<string> {
 		}
 	}
 
+	return reachableSnapshotKeys(graph, queue);
+}
+
+export function reachableSnapshotKeys(graph: LockGraph, roots: readonly string[]): Set<string> {
+	const queue = [...roots];
 	const reachable = new Set<string>();
 	while (queue.length > 0) {
 		const key = queue.pop();
@@ -113,12 +118,15 @@ export function publishedSnapshotKeys(graph: LockGraph): Set<string> {
 	return reachable;
 }
 
-export function findLockfileSplits(graph: LockGraph, libs: readonly string[]): LockfileSplit[] {
+export function findLockfileSplits(
+	graph: LockGraph,
+	libs: readonly string[],
+	reachable = publishedSnapshotKeys(graph),
+): LockfileSplit[] {
 	const splits: LockfileSplit[] = [];
-	const published = publishedSnapshotKeys(graph);
 
 	for (const lib of libs) {
-		const keys = (graph.snapshotKeys.get(lib) ?? []).filter((key) => published.has(key)).sort();
+		const keys = (graph.snapshotKeys.get(lib) ?? []).filter((key) => reachable.has(key)).sort();
 		if (keys.length <= 1) continue;
 
 		const variants: SplitVariant[] = keys.map((key) => ({ key, importers: [] }));

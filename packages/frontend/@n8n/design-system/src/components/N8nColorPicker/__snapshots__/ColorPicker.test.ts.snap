@@ -11,7 +11,7 @@ exports[`components > N8nColorPicker > should render with input 1`] = `
       aria-description="current color is . press enter to select a new color."
       aria-disabled="false"
       aria-label="color picker"
-      class="el-color-picker el-color-picker--large el-tooltip__trigger el-tooltip__trigger"
+      class="el-color-picker el-color-picker--large el-tooltip__trigger picker"
       role="button"
       tabindex="0"
     >
@@ -108,7 +108,7 @@ exports[`components > N8nColorPicker > should render without input 1`] = `
       aria-description="current color is . press enter to select a new color."
       aria-disabled="false"
       aria-label="color picker"
-      class="el-color-picker el-color-picker--large el-tooltip__trigger el-tooltip__trigger"
+      class="el-color-picker el-color-picker--large el-tooltip__trigger picker"
       role="button"
       tabindex="0"
     >

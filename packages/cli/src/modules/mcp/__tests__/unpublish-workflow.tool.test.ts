@@ -1,3 +1,4 @@
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { type OperationContext, User } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
@@ -5,7 +6,6 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CollaborationService } from '@/collaboration/collaboration.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -16,13 +16,13 @@ describe('unpublish-workflow MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	let workflowFinderService: WorkflowFinderService;
 	let workflowService: WorkflowService;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let collaborationService: CollaborationService;
 
 	beforeEach(() => {
 		workflowFinderService = mockInstance(WorkflowFinderService);
 		workflowService = mockInstance(WorkflowService);
-		telemetry = mockInstance(Telemetry, {
+		telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 		collaborationService = mockInstance(CollaborationService, {
@@ -48,6 +48,26 @@ describe('unpublish-workflow MCP tool', () => {
 			expect(tool.config.inputSchema).toBeDefined();
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
+		});
+
+		// Unpublishing removes live triggers and external webhooks, like the Unpublish Agent tool
+		test('declares annotations that match the Unpublish Agent tool', () => {
+			const tool = createUnpublishWorkflowTool(
+				user,
+				workflowFinderService,
+				workflowService,
+				telemetry,
+				collaborationService,
+			);
+
+			expect(tool.config.annotations).toEqual(
+				expect.objectContaining({
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: true,
+					openWorldHint: true,
+				}),
+			);
 		});
 	});
 

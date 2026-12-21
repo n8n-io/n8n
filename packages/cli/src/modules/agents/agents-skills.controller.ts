@@ -1,4 +1,8 @@
-import { CreateAgentSkillDto, UpdateAttachedAgentSkillDto } from '@n8n/api-types';
+import {
+	CreateAgentSkillDto,
+	UpdateAttachedAgentSkillDto,
+	type AgentSkillWorkflowAccessResponse,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	Body,
@@ -12,6 +16,7 @@ import {
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
+import { AgentSkillWorkflowAccessService } from './agent-skill-workflow-access.service';
 import { AgentSkillsService } from './agent-skills.service';
 import { AgentWriteLockService } from './agent-write-lock.service';
 
@@ -20,6 +25,7 @@ export class AgentsSkillsController {
 	constructor(
 		private readonly agentSkillsService: AgentSkillsService,
 		private readonly agentWriteLockService: AgentWriteLockService,
+		private readonly skillWorkflowAccessService: AgentSkillWorkflowAccessService,
 	) {}
 
 	@Get('/:agentId/skills')
@@ -41,6 +47,26 @@ export class AgentsSkillsController {
 		return await this.agentSkillsService.getSkill(agentId, projectId, skillId);
 	}
 
+	@Get('/:agentId/skill-workflow-access/:skillId')
+	@ProjectScope('agent:read')
+	async getSkillWorkflowAccess(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string; skillId: string }>,
+		_res: Response,
+		@Param('agentId') agentId: string,
+		@Param('skillId') skillId: string,
+	): Promise<AgentSkillWorkflowAccessResponse> {
+		const { projectId } = req.params;
+		return {
+			outsideProjectWorkflowIds:
+				await this.skillWorkflowAccessService.findOutsideProjectWorkflowIds(
+					req.user,
+					projectId,
+					agentId,
+					skillId,
+				),
+		};
+	}
+
 	@Post('/:agentId/skills')
 	@ProjectScope('agent:update')
 	async createSkill(
@@ -58,7 +84,7 @@ export class AgentsSkillsController {
 			agentId,
 			'create skill for',
 		);
-		const { availableTo, method, ...skill } = payload;
+		const { availableTo, method, telemetry, ...skill } = payload;
 		return await this.agentSkillsService.createAndAttachSkill(
 			agentId,
 			projectId,
@@ -70,6 +96,7 @@ export class AgentsSkillsController {
 			},
 			availableTo,
 			method,
+			telemetry,
 		);
 	}
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { N8nEmptyState, N8nLoading, type EmptyStateIconCards } from '@n8n/design-system';
+import { N8nEmptyState, type EmptyStateIconCards } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { PERSONAL_SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { useI18n } from '@n8n/i18n';
 import { storeToRefs } from 'pinia';

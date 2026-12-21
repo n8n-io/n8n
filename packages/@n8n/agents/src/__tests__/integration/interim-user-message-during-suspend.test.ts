@@ -22,7 +22,7 @@
  *  3. The interim user/assistant messages are still present in memory.
  */
 import { afterEach, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { describeIf, createInMemoryAgentMemory, getModel } from './helpers';
 import { Agent, filterLlmMessages, Memory, Tool } from '../../index';

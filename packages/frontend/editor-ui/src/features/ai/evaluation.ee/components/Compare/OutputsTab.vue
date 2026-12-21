@@ -5,7 +5,7 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import type { CompareCaseRow } from '../../composables/useCompareCases';
 import type { CompareVersion } from '../../composables/useCompareData';

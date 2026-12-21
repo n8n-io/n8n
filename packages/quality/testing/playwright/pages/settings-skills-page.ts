@@ -1,8 +1,41 @@
 import { BasePage } from './BasePage';
 
 export class SettingsSkillsPage extends BasePage {
-	async goto() {
-		await this.page.goto('/settings/context/skills');
+	async goto(skillId?: string) {
+		const query = skillId ? `?${new URLSearchParams({ skillId })}` : '';
+		await this.page.goto(`/settings/context/skills${query}`);
+	}
+
+	getSkillDialog() {
+		return this.page.getByRole('dialog').filter({
+			has: this.page.locator('[data-testid="agent-skill-viewer"]'),
+		});
+	}
+
+	async openVersion(version: number) {
+		await this.getSkillDialog().getByRole('button', { name: 'Show versions' }).click();
+		// The version list is the design-system list, which names each row with its version number.
+		await this.getSkillDialog()
+			.locator(`[data-test-id="version-history-item"][data-version-id="${version}"]`)
+			.click();
+	}
+
+	async selectSkillFile(name: string) {
+		// A file is an option of the file list. Its name is the full path of the file. Compare mode
+		// and a file that blocks a save add a status to the name, so this does not find them.
+		await this.getSkillDialog().getByRole('option', { name, exact: true }).click();
+	}
+
+	getSkillDiagram(name: string) {
+		return this.getSkillDialog().getByRole('img', { name, exact: true });
+	}
+
+	getPendingDiagramFrames() {
+		return this.page.locator('iframe[srcdoc][sandbox="allow-scripts"]');
+	}
+
+	getSkillCodeBlock(source: string) {
+		return this.getSkillDialog().locator('pre > code').filter({ hasText: source });
 	}
 
 	async connect(url: string) {

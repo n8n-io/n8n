@@ -1,4 +1,8 @@
-import type { ExecutionSnapshot, StartExecutionRequest } from '@n8n/engine';
+import type {
+	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
+	StartExecutionRequest,
+} from '@n8n/engine';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -49,6 +53,20 @@ describe('EngineDataPlaneProxyService', () => {
 	it('reads no execution when no provider is registered', async () => {
 		// A read degrades to a miss; only a start is worth failing loudly.
 		await expect(proxy.getExecution(executionId)).resolves.toBeUndefined();
+	});
+
+	it('reads no execution status when no provider is registered', async () => {
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBeUndefined();
+	});
+
+	it('reads the execution status from the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		const status = mock<ExecutionProgressSnapshot>({ id: executionId });
+		provider.getExecutionProgress.mockResolvedValue(status);
+		proxy.registerProvider(provider);
+
+		await expect(proxy.getExecutionProgress(executionId)).resolves.toBe(status);
+		expect(provider.getExecutionProgress).toHaveBeenCalledWith(executionId);
 	});
 
 	it('returns an empty search without a provider', async () => {

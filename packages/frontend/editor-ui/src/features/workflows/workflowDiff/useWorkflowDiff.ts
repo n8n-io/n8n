@@ -18,6 +18,7 @@ import { useCanvasMapping } from '@/features/workflows/canvas/composables/useCan
 import type { IConnections, INodeTypeDescription, NodeDiff } from 'n8n-workflow';
 import { compareWorkflowsNodes, NodeDiffStatus } from 'n8n-workflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
@@ -97,19 +98,23 @@ function createWorkflowDiff(
 
 		return {
 			workflow: workflowRef,
-			nodes: nodes.value.map((node: CanvasNode) => {
-				node.draggable = false;
-				node.selectable = false;
-				node.focusable = false;
-				return node;
-			}),
-			connections: connections.value.map((connection: CanvasConnection) => {
-				connection.selectable = false;
-				connection.focusable = false;
-				// Remove execution data from connection labels in diff context
-				connection.label = '';
-				return connection;
-			}),
+			nodes: nodes.value.map(
+				(node: CanvasNode): CanvasNode => ({
+					...node,
+					draggable: false,
+					selectable: false,
+					focusable: false,
+				}),
+			),
+			connections: connections.value.map(
+				(connection: CanvasConnection): CanvasConnection => ({
+					...connection,
+					selectable: false,
+					focusable: false,
+					// Remove execution data from connection labels in diff context
+					label: '',
+				}),
+			),
 		};
 	});
 
@@ -124,6 +129,7 @@ function createDiffRenderData(
 	workflowRef: ComputedRef<IWorkflowDb | undefined>,
 	workflowNodes: Ref<INodeUi[]>,
 	side: string,
+	nodeTypes: { isLoading: ComputedRef<boolean>; isLoaded: ComputedRef<boolean> },
 ) {
 	const renderData = shallowRef<CanvasRenderData>(createEmptyCanvasRenderData());
 	let workflowDocumentStore: ReturnType<typeof useWorkflowDocumentStore> | null = null;
@@ -149,9 +155,11 @@ function createDiffRenderData(
 	}
 
 	watch(
-		[workflowRef, workflowNodes],
-		([wf]) => {
-			if (!wf?.id) return;
+		// `isLoaded` also hydrates again when the node types arrive after a failed load.
+		[workflowRef, workflowNodes, nodeTypes.isLoading, nodeTypes.isLoaded],
+		([wf, , isLoading]) => {
+			// The workflow object reads the node types once, when it hydrates.
+			if (!wf?.id || isLoading) return;
 
 			disposeStores();
 
@@ -185,6 +193,7 @@ export const useWorkflowDiff = (
 	targetWorkflow: MaybeRefOrGetter<IWorkflowDb | undefined>,
 ) => {
 	const nodeTypesStore = useNodeTypesStore();
+	const nodeTypes = useNodeTypesLoad();
 
 	const sourceRefs = createWorkflowRefs(sourceWorkflow);
 	const targetRefs = createWorkflowRefs(targetWorkflow);
@@ -193,11 +202,13 @@ export const useWorkflowDiff = (
 		sourceRefs.workflowRef,
 		sourceRefs.workflowNodes,
 		'source',
+		nodeTypes,
 	);
 	const { renderData: targetRenderData, dispose: disposeTarget } = createDiffRenderData(
 		targetRefs.workflowRef,
 		targetRefs.workflowNodes,
 		'target',
+		nodeTypes,
 	);
 
 	const sourceDiff = createWorkflowDiff(

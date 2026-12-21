@@ -28,6 +28,7 @@ import {
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 	sendAndWaitWebhook,
+	FORM_VERSION_OVERWRITE,
 } from '../../../../utils/sendAndWait/utils';
 import {
 	encodeEmail,
@@ -48,7 +49,7 @@ const versionDescription: INodeTypeDescription = {
 	name: 'gmail',
 	icon: 'file:gmail.svg',
 	group: ['transform'],
-	version: [2, 2.1, 2.2],
+	version: [2, 2.1, 2.2, 2.3],
 	subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 	description: 'Consume the Gmail API',
 	defaults: {
@@ -137,16 +138,21 @@ const versionDescription: INodeTypeDescription = {
 		//-------------------------------
 		...messageOperations,
 		...messageFields,
-		...getSendAndWaitProperties([
-			{
-				displayName: 'To',
-				name: 'sendTo',
-				type: 'string',
-				default: '',
-				required: true,
-				placeholder: 'e.g. info@example.com',
-			},
-		]),
+		...getSendAndWaitProperties(
+			[
+				{
+					displayName: 'To',
+					name: 'sendTo',
+					type: 'string',
+					default: '',
+					required: true,
+					placeholder: 'e.g. info@example.com',
+				},
+			],
+			'message',
+			undefined,
+			{ formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.gmail'] },
+		),
 		//-------------------------------
 		// Thread Operations
 		//-------------------------------

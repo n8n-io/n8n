@@ -13,8 +13,8 @@ import type { IExecuteFunctions, INode, NodeTypeAndVersion } from 'n8n-workflow'
 import { NodeOperationError, BINARY_ENCODING, NodeConnectionTypes } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { ZodType } from 'zod';
-import { z } from 'zod';
+import type { ZodType } from 'zod/v3';
+import { z } from 'zod/v3';
 
 import type { N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
 

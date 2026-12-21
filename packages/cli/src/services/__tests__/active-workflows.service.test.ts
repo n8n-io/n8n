@@ -1,3 +1,4 @@
+import type { WorkflowPublicationDetails } from '@n8n/api-types';
 import type { WorkflowsConfig } from '@n8n/config';
 import { GLOBAL_ADMIN_ROLE, GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE, WorkflowEntity } from '@n8n/db';
 import type { User, WorkflowRepository } from '@n8n/db';
@@ -40,7 +41,9 @@ describe('ActiveWorkflowsService', () => {
 
 			const ids = await service.getAllActiveIdsInStorage();
 			expect(ids).toEqual(['2', '3', '4']);
-			expect(workflowPublicationStatusService.getListStatusesByWorkflowIds).not.toHaveBeenCalled();
+			expect(
+				workflowPublicationStatusService.getSettledStatusesByWorkflowIds,
+			).not.toHaveBeenCalled();
 		});
 	});
 
@@ -111,11 +114,17 @@ describe('ActiveWorkflowsService', () => {
 			workflowsConfig.useWorkflowPublicationService = true;
 			activationErrorsService.getAll.mockResolvedValue({ 1: 'some error' });
 			workflowRepository.getActiveIds.mockResolvedValue(['1', '2', '3', '4', '5']);
-			workflowPublicationStatusService.getListStatusesByWorkflowIds.mockResolvedValue(
+			workflowPublicationStatusService.getSettledStatusesByWorkflowIds.mockResolvedValue(
 				new Map([
-					['2', 'failed'],
-					['3', 'partial'],
-					['5', 'published'],
+					['2', mock<WorkflowPublicationDetails>({ status: 'failed', liveVersionId: null })],
+					['3', mock<WorkflowPublicationDetails>({ status: 'partial', liveVersionId: 'v-1' })],
+					[
+						'5',
+						mock<WorkflowPublicationDetails>({
+							status: 'published',
+							liveVersionId: 'v-1',
+						}),
+					],
 				]),
 			);
 		});
@@ -138,12 +147,19 @@ describe('ActiveWorkflowsService', () => {
 			},
 		])('should drop workflows whose publication failed from $entry', async ({ read }) => {
 			expect(await read()).toEqual(['3', '4', '5']);
-			expect(workflowPublicationStatusService.getListStatusesByWorkflowIds).toHaveBeenCalledWith([
-				'2',
-				'3',
-				'4',
-				'5',
-			]);
+			expect(workflowPublicationStatusService.getSettledStatusesByWorkflowIds).toHaveBeenCalledWith(
+				['2', '3', '4', '5'],
+			);
+		});
+
+		it('keeps the previous running version after a refused republish', async () => {
+			workflowPublicationStatusService.getSettledStatusesByWorkflowIds.mockResolvedValue(
+				new Map([
+					['2', mock<WorkflowPublicationDetails>({ status: 'failed', liveVersionId: 'v-1' })],
+				]),
+			);
+
+			expect(await service.getAllActiveIdsInStorage()).toContain('2');
 		});
 
 		it('should check only the workflows a member can read', async () => {
@@ -156,10 +172,9 @@ describe('ActiveWorkflowsService', () => {
 			expect(workflowSharingService.getSharedWorkflowIds).toHaveBeenCalledWith(user, {
 				scopes: ['workflow:read'],
 			});
-			expect(workflowPublicationStatusService.getListStatusesByWorkflowIds).toHaveBeenCalledWith([
-				'2',
-				'3',
-			]);
+			expect(workflowPublicationStatusService.getSettledStatusesByWorkflowIds).toHaveBeenCalledWith(
+				['2', '3'],
+			);
 		});
 
 		describe('getActivationError', () => {

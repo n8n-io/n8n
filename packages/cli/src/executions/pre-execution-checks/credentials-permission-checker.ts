@@ -1,13 +1,22 @@
 import { Logger } from '@n8n/backend-common';
 import type { Project, User } from '@n8n/db';
-import { CredentialsRepository, SharedCredentialsRepository, UserRepository } from '@n8n/db';
+import {
+	CredentialsRepository,
+	isEntityNotFoundError,
+	SharedCredentialsRepository,
+	UserRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 import { getActiveCredentialTypes } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
-import { CredentialsFinderService, type UnusableCredential } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	type CredentialUsabilityOptions,
+	type UnusableCredential,
+} from '@n8n/backend-services';
 import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
@@ -173,7 +182,7 @@ export class CredentialsPermissionChecker {
 	private async findUnusable(
 		user: User | null,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredentials> {
 		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
 
@@ -244,12 +253,31 @@ export class CredentialsPermissionChecker {
 	async resolveInaccessibleCredentialIdsForUser(
 		user: User,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<string[]> {
 		const unusable = CredentialsPermissionChecker.flatten(
 			await this.findUnusable(user, credentialIds, options),
 		);
 		return unusable.map((c) => c.id);
+	}
+
+	/**
+	 * {@link resolveInaccessibleCredentialIdsForUser}, split by whether each
+	 * credential still exists. Nobody can use a deleted credential, so redaction
+	 * has to tell the two apart to decide who can reveal the data.
+	 */
+	async partitionInaccessibleCredentialIdsForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<{ inaccessible: string[]; deleted: string[] }> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(user, credentialIds, options),
+		);
+		return {
+			inaccessible: unusable.filter((c) => c.exists).map((c) => c.id),
+			deleted: unusable.filter((c) => !c.exists).map((c) => c.id),
+		};
 	}
 
 	/**
@@ -272,6 +300,30 @@ export class CredentialsPermissionChecker {
 			),
 		);
 		return credentials.filter((c) => !inaccessibleIds.has(c.id));
+	}
+
+	/**
+	 * Whether `user` owns the personal project of the workflow and may use any credential
+	 * on the instance. A run of such a workflow skips the credential check (see
+	 * {@link findInaccessible}), so the user may also see the data its credentials produce.
+	 * A workflow without an owner, for example a deleted one, returns false.
+	 */
+	async usesAnyCredentialInOwnWorkflow(user: User, workflowId: string): Promise<boolean> {
+		if (!hasGlobalScope(user, 'credential:use')) return false;
+
+		let homeProject: Project;
+		try {
+			homeProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		} catch (error) {
+			if (isEntityNotFoundError(error)) return false;
+			throw error;
+		}
+		if (homeProject.type !== 'personal') return false;
+
+		const homeProjectOwner = await this.ownershipService.getPersonalProjectOwnerCached(
+			homeProject.id,
+		);
+		return homeProjectOwner?.id === user.id;
 	}
 
 	/** Loads the role relation (scopes are eager) so `hasGlobalScope` can resolve. */
@@ -403,7 +455,13 @@ export class CredentialsPermissionChecker {
 			// team credential.
 			return { homeProject, inaccessibleIds: [], unusableForActingUser: [], personalRouteIds: [] };
 		}
-		const projectIds = await this.projectService.findProjectsWorkflowIsIn(workflowId);
+		// Private execution owners resolve their project without a workflow share.
+		const projectIds = [
+			...new Set([
+				homeProject.id,
+				...(await this.projectService.findProjectsWorkflowIsIn(workflowId)),
+			]),
+		];
 
 		const accessible = await this.sharedCredentialsRepository.getFilteredAccessibleCredentials(
 			projectIds,

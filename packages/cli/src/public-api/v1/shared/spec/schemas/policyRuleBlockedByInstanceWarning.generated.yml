@@ -1,0 +1,11 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - blockedByInstance
+  ruleId:
+    type: string
+required:
+  - kind
+  - ruleId

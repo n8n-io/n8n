@@ -214,6 +214,52 @@ function loadTurboExtraInputs(rootDir: string, packages: WorkspacePackage[]): Tu
 	return bindings;
 }
 
+/** Packages that own a changed file, directly or through a turbo extra input. */
+function changedPackages(
+	rootDir: string,
+	packages: WorkspacePackage[],
+	changedFiles: string[],
+): { owners: Set<string>; extraInputConsumers: Set<string> } {
+	const owners = new Set<string>();
+	for (const file of changedFiles) {
+		const owner = packages.find((p) => file === p.dir || file.startsWith(`${p.dir}/`));
+		if (owner) owners.add(owner.name);
+	}
+
+	const extraInputConsumers = new Set<string>();
+	for (const { packageName, pathPrefix } of loadTurboExtraInputs(rootDir, packages)) {
+		if (changedFiles.some((f) => f === pathPrefix || f.startsWith(`${pathPrefix}/`))) {
+			extraInputConsumers.add(packageName);
+		}
+	}
+	return { owners, extraInputConsumers };
+}
+
+function mapDependents(packages: WorkspacePackage[]): Map<string, string[]> {
+	const dependents = new Map<string, string[]>();
+	for (const pkg of packages) {
+		for (const dep of pkg.workspaceDeps) {
+			const list = dependents.get(dep) ?? [];
+			list.push(pkg.name);
+			dependents.set(dep, list);
+		}
+	}
+	return dependents;
+}
+
+/** The seeds plus everything transitively downstream of them. */
+function withDependents(seeds: Iterable<string>, dependents: Map<string, string[]>): Set<string> {
+	const reached = new Set<string>();
+	const queue = [...seeds];
+	while (queue.length > 0) {
+		const name = queue.shift()!;
+		if (reached.has(name)) continue;
+		reached.add(name);
+		queue.push(...(dependents.get(name) ?? []));
+	}
+	return reached;
+}
+
 export function affectedPackages(options: AnalyzeOptions): string[] {
 	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
 	const packages = loadWorkspacePackages(rootDir);
@@ -228,39 +274,29 @@ export function affectedPackages(options: AnalyzeOptions): string[] {
 	);
 	if (globalTrigger) return allNames;
 
-	const direct = new Set<string>();
-	for (const file of options.changedFiles) {
-		const owner = packages.find((p) => file === p.dir || file.startsWith(`${p.dir}/`));
-		if (owner) direct.add(owner.name);
-	}
-
-	for (const { packageName, pathPrefix } of loadTurboExtraInputs(rootDir, packages)) {
-		if (options.changedFiles.some((f) => f === pathPrefix || f.startsWith(`${pathPrefix}/`))) {
-			direct.add(packageName);
-		}
-	}
-
-	const dependents = new Map<string, string[]>();
-	for (const pkg of packages) {
-		for (const dep of pkg.workspaceDeps) {
-			const list = dependents.get(dep) ?? [];
-			list.push(pkg.name);
-			dependents.set(dep, list);
-		}
-	}
-
-	const affected = new Set<string>();
-	const queue = [...direct];
-	while (queue.length > 0) {
-		const name = queue.shift()!;
-		if (affected.has(name)) continue;
-		affected.add(name);
-		queue.push(...(dependents.get(name) ?? []));
-	}
+	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
+	const affected = withDependents([...owners, ...extraInputConsumers], mapDependents(packages));
 	// The lockfile impact already follows workspace links, so its packages need
 	// no dependents walk: a devDependency change does not reach a dependent.
 	if (lockfileImpact && options.changedFiles.includes(LOCKFILE)) {
 		for (const name of lockfileImpact) if (allNames.includes(name)) affected.add(name);
 	}
 	return [...affected].sort();
+}
+
+/**
+ * Packages that a changed file outside the package affects: through a
+ * workspace dependency or a turbo extra input. `vitest related` only follows
+ * the package's own files, so it cannot see these changes.
+ */
+export function dependencyAffectedPackages(options: {
+	rootDir?: string;
+	changedFiles: string[];
+}): string[] {
+	const rootDir = options.rootDir ?? findWorkspaceRoot(process.cwd());
+	const packages = loadWorkspacePackages(rootDir);
+	const dependents = mapDependents(packages);
+	const { owners, extraInputConsumers } = changedPackages(rootDir, packages, options.changedFiles);
+	const seeds = [...owners].flatMap((name) => dependents.get(name) ?? []);
+	return [...withDependents([...seeds, ...extraInputConsumers], dependents)].sort();
 }

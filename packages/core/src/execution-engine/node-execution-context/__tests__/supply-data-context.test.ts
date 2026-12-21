@@ -14,6 +14,7 @@ import type {
 	NodeConnectionType,
 	IRunData,
 	WorkflowExpression,
+	ModelUsageNodeRecord,
 } from 'n8n-workflow';
 import {
 	createRunExecutionData,
@@ -106,6 +107,46 @@ describe('SupplyDataContext', () => {
 		runExecutionData,
 	});
 
+	describe('getModelUsageContext', () => {
+		it('describes this node for the records of its model calls', () => {
+			expect(supplyDataContext.getModelUsageContext()).toMatchObject({
+				callerType: 'node',
+				nodeName: 'Test Node',
+			});
+		});
+	});
+
+	describe('getModelUsageSink', () => {
+		const contextWith = (modelUsage: IWorkflowExecuteAdditionalData['model-usage']) =>
+			new SupplyDataContext(
+				workflow,
+				node,
+				mock<IWorkflowExecuteAdditionalData>({ 'model-usage': modelUsage }),
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+
+		it('returns the sink that the model usage module provides', () => {
+			const sink = { write: vi.fn() };
+			const record = mock<ModelUsageNodeRecord>();
+
+			contextWith({ sink }).getModelUsageSink()?.write(record);
+
+			expect(sink.write).toHaveBeenCalledWith(record);
+		});
+
+		it('returns undefined while the module provides no sink', () => {
+			expect(contextWith(undefined).getModelUsageSink()).toBeUndefined();
+		});
+	});
+
 	describe('getInputData', () => {
 		const inputIndex = 0;
 
@@ -117,6 +158,27 @@ describe('SupplyDataContext', () => {
 			const expectedData = [{ json: { test: 'data' } }];
 
 			expect(supplyDataContext.getInputData(inputIndex, connectionType)).toEqual(expectedData);
+		});
+
+		it('should read input data from a map without a prototype', () => {
+			const inputDataWithoutPrototype = { ...inputData };
+			Object.setPrototypeOf(inputDataWithoutPrototype, null);
+			const context = new SupplyDataContext(
+				workflow,
+				node,
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputDataWithoutPrototype,
+				connectionType,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+
+			expect(context.getInputData(inputIndex, connectionType)).toEqual(inputData.main[inputIndex]);
 		});
 
 		it('should return an empty array if the input name does not exist', () => {
@@ -334,6 +396,33 @@ describe('SupplyDataContext', () => {
 	});
 
 	describe('addExecutionDataFunctions', () => {
+		it('should record input in a run-data map without a prototype', async () => {
+			const runData: IRunData = {};
+			Object.setPrototypeOf(runData, null);
+			const testRunExecutionData = createRunExecutionData({ resultData: { runData } });
+			const testAdditionalData = { ...additionalData, hooks: undefined };
+			const context = new SupplyDataContext(
+				workflow,
+				node,
+				testAdditionalData,
+				mode,
+				testRunExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+			const data = [[{ json: { test: 'data' } }]];
+			const inputType = NodeConnectionTypes.AiTool;
+
+			await context.addExecutionDataFunctions('input', data, inputType, node.name, 0);
+
+			expect(runData[node.name][0].data).toEqual({ [inputType]: data });
+		});
+
 		it('should preserve canceled status when execution is aborted and output has error', async () => {
 			const errorData = new ManualExecutionCancelledError('Execution was aborted');
 			const abortedSignal = mock<AbortSignal>({ aborted: true });

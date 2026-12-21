@@ -33,6 +33,7 @@ import {
 	type AgentThreadAccess,
 } from '../entities/agent-execution-thread.entity';
 import type { AgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 import {
 	getDelegatedChildCheckpoints,
 	type DelegatedChildCheckpoint,
@@ -50,6 +51,8 @@ type TaskStopScope = AgentTaskStop & { threadId: string };
 export interface AgentExecutionThreadMetadata {
 	parentThreadId?: string;
 	parentAgentId?: string;
+	/** Marks a new Preview session as a test of this task. See `AgentExecutionThread.testTaskId`. */
+	testTaskId?: string;
 }
 
 export interface AgentExecutionThreadPage {
@@ -255,6 +258,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			sessionNumber: (maxResult?.max ?? 0) + 1,
 			parentThreadId: metadata?.parentThreadId ?? null,
 			parentAgentId: metadata?.parentAgentId ?? null,
+			testTaskId: metadata?.testTaskId ?? null,
 		};
 		const insert = repository
 			.createQueryBuilder()
@@ -273,9 +277,8 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/**
-	 * Paginated thread listing sorted by updatedAt DESC.
-	 * Uses cursor-based pagination where the cursor is the updatedAt ISO string
-	 * of the last item on the previous page.
+	 * Lists threads by update time, with the thread ID as a tie-breaker.
+	 * Pass the previous page's cursor to continue the listing.
 	 */
 	async findByProjectIdPaginated(
 		projectId: string,
@@ -416,17 +419,37 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		limit: number,
 		cursor?: string,
 	): Promise<AgentExecutionThreadPage> {
-		query.orderBy('thread.updatedAt', 'DESC').take(limit + 1);
+		const updatedAt = this.updatedAtExpression();
+		if (updatedAt === 'thread.updatedAt') {
+			query.orderBy(updatedAt, 'DESC');
+		} else {
+			// TypeORM needs a selected alias for the SQLite expression when paginating joins.
+			query.addSelect(updatedAt, 'page_updated_at').orderBy('page_updated_at', 'DESC');
+		}
+		query.addOrderBy('thread.id', 'DESC').take(limit + 1);
 		if (cursor) {
-			query.andWhere(`${this.updatedAtExpression()} < :cursor`, { cursor: new Date(cursor) });
+			// Timestamp-only cursors from older clients still work.
+			const [timestamp, ...idParts] = cursor.split('|');
+			const id = idParts.join('|');
+			const date = new Date(timestamp);
+			if (Number.isNaN(date.getTime()) || cursor.includes('\0') || (idParts.length && !id)) {
+				throw new UserError('Invalid session cursor');
+			}
+			query.andWhere(
+				id
+					? `(${updatedAt} < :cursor OR (${updatedAt} = :cursor AND thread.id < :cursorId))`
+					: `${updatedAt} < :cursor`,
+				{ cursor: date, cursorId: id },
+			);
 		}
 		const threads = await query.getMany();
 		const hasMore = threads.length > limit;
 		if (hasMore) threads.pop();
 
+		const last = threads.at(-1);
 		return {
 			threads,
-			nextCursor: hasMore ? threads[threads.length - 1].updatedAt.toISOString() : null,
+			nextCursor: hasMore && last ? `${last.updatedAt.toISOString()}|${last.id}` : null,
 		};
 	}
 
@@ -436,6 +459,11 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		userId: string,
 		updatedAt: string,
 	) {
+		if (filters.sessionIds !== undefined) {
+			query.andWhere(filters.sessionIds.length ? 'thread.id IN (:...sessionIds)' : '1 = 0', {
+				sessionIds: filters.sessionIds,
+			});
+		}
 		if (filters.scope === 'mine') {
 			query.andWhere('thread.ownerId = :userId', { userId });
 		}
@@ -456,6 +484,16 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
+	}
+
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
 	}
 
 	private applyStatusFilter(
@@ -605,10 +643,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 
 	/**
 	 * Store a generated title and emoji on a thread that has no title yet. A
-	 * title that the user set before the generated one arrived stays.
+	 * title that the user set before the generated one arrived stays. Returns
+	 * whether the thread got the title.
 	 */
-	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<void> {
-		await this.update({ id: threadId, title: IsNull() }, { title, ...(emoji && { emoji }) });
+	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<boolean> {
+		const result = await this.update(
+			{ id: threadId, title: IsNull() },
+			{ title, ...(emoji && { emoji }) },
+		);
+		return result.affected === 1;
 	}
 
 	/**
@@ -731,9 +774,59 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		return chain;
 	}
 
+	/** `undefined` when the thread does not exist yet: its first turn creates it. */
+	async findTestChatState(
+		threadId: string,
+	): Promise<{ testChat: boolean; simulator: TestChatSimulatorChoice | null } | undefined> {
+		const thread = await this.findOne({
+			select: ['testChat', 'testChatSimulator'],
+			where: { id: threadId },
+		});
+		return thread
+			? { testChat: thread.testChat, simulator: thread.testChatSimulator ?? null }
+			: undefined;
+	}
+
+	/**
+	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
+	 * none. Returns the simulator that the thread holds after the update, which is the earlier
+	 * one when another turn saved first. `undefined` when the thread does not exist.
+	 */
+	async markTestChat(
+		threadId: string,
+		simulator: TestChatSimulatorChoice,
+	): Promise<TestChatSimulatorChoice | undefined> {
+		const isPostgres = this.manager.connection.options.type === 'postgres';
+		const result = await this.createQueryBuilder()
+			.update()
+			.set({
+				testChat: true,
+				testChatSimulator: () =>
+					isPostgres
+						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
+						: 'COALESCE("testChatSimulator", :simulator)',
+			})
+			.where('id = :threadId', { threadId })
+			.setParameter('simulator', JSON.stringify(simulator))
+			.execute();
+		if ((result.affected ?? 0) === 0) return undefined;
+		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
+		return (result.affected ?? 0) > 0;
+	}
+
 	async findProjectId(threadId: string): Promise<string | null> {
 		const thread = await this.findOne({ select: ['projectId'], where: { id: threadId } });
 		return thread?.projectId ?? null;
+	}
+
+	/** A schedule test runs one turn, like the scheduled run, and no background work. */
+	async isScheduleTest(threadId: string): Promise<boolean> {
+		return await this.existsBy({ id: threadId, testTaskId: Not(IsNull()) });
 	}
 
 	/** Bump updatedAt to now so the thread sorts to top of the list. */

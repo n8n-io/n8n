@@ -8,7 +8,7 @@ import {
 import { TELEMETRY_EVENT, type AssistantRuntime } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 
-import type { Telemetry } from '@/telemetry';
+import type { TelemetryProxy } from '@n8n/backend-services';
 
 export interface BuilderAskedForInput {
 	userId: string;
@@ -19,7 +19,7 @@ export interface BuilderAskedForInput {
 	payload: Record<string, unknown>;
 	/** The Assistant runtime that showed the card. */
 	runtime: AssistantRuntime;
-	/** The approval mode of the run. Absent while approval modes are off. */
+	/** The approval mode of the run. */
 	approvalMode?: InstanceAiApprovalMode;
 }
 
@@ -33,7 +33,7 @@ function toTelemetryInputType(inputType: string): string {
  * classification of a card stays the same.
  */
 export function trackBuilderAskedForInput(
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	{ userId, threadId, inputThreadId, payload, runtime, approvalMode }: BuilderAskedForInput,
 ): void {
 	const inputType = typeof payload.inputType === 'string' ? payload.inputType : undefined;
@@ -89,7 +89,7 @@ export function trackBuilderAskedForInput(
 		...(typeof payload.toolCallId === 'string' ? { tool_call_id: payload.toolCallId } : {}),
 		...(typeof payload.toolName === 'string' ? { tool_name: payload.toolName } : {}),
 		...(severity ? { severity } : {}),
-		approval_mode: approvalMode ?? 'unavailable',
+		...(approvalMode ? { approval_mode: approvalMode } : {}),
 		runtime,
 	});
 

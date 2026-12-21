@@ -9,7 +9,7 @@ import {
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { ExecutionSnapshot, StepDetail } from '@n8n/engine';
+import type { ExecutionSnapshot, ExecutionProgressSnapshot, StepDetail } from '@n8n/engine';
 import { parse, stringify } from 'flatted';
 import type { INode, IRun } from 'n8n-workflow';
 import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -28,7 +28,7 @@ import {
 	getAllExecutions,
 } from './shared/db/executions';
 import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
-import { createMember, createOwner } from './shared/db/users';
+import { createMember, createOwner, createUser } from './shared/db/users';
 import { setupTestServer } from './shared/utils';
 
 mockInstance(WaitTracker);
@@ -224,6 +224,24 @@ describe('GET /executions/:id', () => {
 		expect(response.body.data).toBeDefined();
 	});
 
+	test('names the person who started the execution, without the raw account ID', async () => {
+		const person = await createUser({ firstName: 'Ada', lastName: 'Lovelace' });
+		const workflow = await createWorkflow({}, owner);
+		const execution = await createExecution({ startedById: person.id }, workflow);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`/executions/${execution.id}`)
+			.expect(200);
+
+		expect(response.body.data.runBy).toEqual({
+			kind: 'user',
+			firstName: 'Ada',
+			lastName: 'Lovelace',
+		});
+		expect(response.body.data).not.toHaveProperty('startedById');
+	});
+
 	describe('push session fields', () => {
 		const PUSH_REF = 'push-ref-of-the-owner';
 		const PUSH_REF_USER_ID = 'user-id-of-the-owner';
@@ -274,6 +292,62 @@ describe('GET /executions/:id', () => {
 		});
 	});
 
+	describe('run identity', () => {
+		const RUN_IDENTITY = 'encrypted-run-identity';
+
+		const createRunWithIdentity = async () => {
+			const teamProject = await createTeamProject();
+			await linkUserToProject(member, teamProject, 'project:viewer');
+			const workflow = await createWorkflow({}, teamProject);
+			return await createExecution(
+				{
+					data: stringify({
+						resultData: { runData: {} },
+						executionData: {
+							contextData: {},
+							nodeExecutionStack: [],
+							metadata: {},
+							waitingExecution: {},
+							waitingExecutionSource: null,
+							runtimeData: {
+								version: 1,
+								establishedAt: 1,
+								source: 'manual',
+								credentials: RUN_IDENTITY,
+							},
+						},
+					}),
+				},
+				workflow,
+			);
+		};
+
+		test('does not return the run identity of a run without redaction', async () => {
+			const execution = await createRunWithIdentity();
+
+			const response = await testServer
+				.authAgentFor(member)
+				.get(`/executions/${execution.id}`)
+				.expect(200);
+
+			const runtimeData = parse(response.body.data.data).executionData.runtimeData;
+			expect(runtimeData).not.toHaveProperty('credentials');
+			expect(runtimeData.source).toBe('manual');
+		});
+
+		test('keeps the stored run identity after a read', async () => {
+			const execution = await createRunWithIdentity();
+
+			await testServer.authAgentFor(member).get(`/executions/${execution.id}`).expect(200);
+
+			const stored = await Container.get(ExecutionPersistence).findSingleExecution(execution.id, {
+				includeData: true,
+				unflattenData: true,
+			});
+			expect(stored?.data.executionData?.runtimeData?.credentials).toBe(RUN_IDENTITY);
+		});
+	});
+
 	test('project admins can view executions for workflows in the project without the sharing license', async () => {
 		const teamProject = await createTeamProject();
 		await linkUserToProject(member, teamProject, 'project:admin');
@@ -308,11 +382,13 @@ describe('GET /executions/:id', () => {
 		const V2_EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
 		const startExecution = vi.fn();
 		const getExecution = vi.fn();
+		const getExecutionProgress = vi.fn();
 
 		beforeAll(() => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
+				getExecutionProgress,
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -324,6 +400,7 @@ describe('GET /executions/:id', () => {
 
 		beforeEach(() => {
 			getExecution.mockReset();
+			getExecutionProgress.mockReset();
 		});
 
 		/** The workflow as the data plane stored it when the run started. */
@@ -349,9 +426,11 @@ describe('GET /executions/:id', () => {
 			},
 			workflow: ranWorkflow(workflowId),
 			parent: null,
+			errorSource: null,
 			createdAt: '2026-08-25T10:00:00.000Z',
 			updatedAt: '2026-08-25T10:00:05.000Z',
 			finishedAt: '2026-08-25T10:00:05.000Z',
+			deadline: null,
 			steps,
 		});
 
@@ -415,6 +494,7 @@ describe('GET /executions/:id', () => {
 						iteration: 0,
 						status: 'completed',
 						outputs: [[{ json: { hello: 'world' } }]],
+						outputSources: null,
 						error: null,
 						createdAt: '2026-08-25T10:00:00.000Z',
 						updatedAt: '2026-08-25T10:00:00.250Z',
@@ -464,6 +544,100 @@ describe('GET /executions/:id', () => {
 			expect(getExecution).toHaveBeenCalledWith(V2_EXECUTION_ID, { includeSteps: true });
 			// The id was understood; there is just nothing behind it.
 			expect(v2.body).toEqual(v1.body);
+		});
+
+		describe('GET /executions/:id/progress', () => {
+			const progressSnapshot = (workflowId: string): ExecutionProgressSnapshot => ({
+				id: V2_EXECUTION_ID,
+				workflowId,
+				status: 'running',
+				createdAt: '2026-08-25T10:00:00.000Z',
+				finishedAt: null,
+				steps: [
+					{
+						id: 'step-1',
+						nodeId: 'trigger-id',
+						iteration: 0,
+						status: 'completed',
+						createdAt: '2026-08-25T10:00:00.000Z',
+						updatedAt: '2026-08-25T10:00:00.250Z',
+					},
+					{
+						id: 'step-2',
+						nodeId: 'http-id',
+						iteration: 0,
+						status: 'running',
+						createdAt: '2026-08-25T10:00:01.000Z',
+						updatedAt: '2026-08-25T10:00:01.000Z',
+					},
+				],
+				subExecutions: [],
+			});
+
+			test('serves the status of each run by node id, with no data', async () => {
+				const workflow = await createWorkflow({}, owner);
+				getExecutionProgress.mockResolvedValue(progressSnapshot(workflow.id));
+
+				const response = await testServer
+					.authAgentFor(owner)
+					.get(`/executions/${V2_EXECUTION_ID}/progress`)
+					.expect(200);
+
+				expect(getExecutionProgress).toHaveBeenCalledWith(V2_EXECUTION_ID);
+				expect(response.body.data).toEqual({
+					id: V2_EXECUTION_ID,
+					workflowId: workflow.id,
+					status: 'running',
+					runsByNodeId: {
+						'trigger-id': [
+							{
+								startTime: 1787652000000,
+								executionTime: 250,
+								executionIndex: 0,
+								source: [],
+								executionStatus: 'success',
+							},
+						],
+						'http-id': [
+							{
+								startTime: 1787652001000,
+								executionTime: 0,
+								executionIndex: 1,
+								source: [],
+								executionStatus: 'running',
+							},
+						],
+					},
+				});
+			});
+
+			test('answers the same for an execution the caller cannot read and for one that does not exist', async () => {
+				const workflow = await createWorkflow({}, owner);
+				// Give the member a workflow, so the request reaches the reader.
+				await createWorkflow({}, member);
+				const agent = testServer.authAgentFor(member);
+
+				getExecutionProgress.mockResolvedValue(progressSnapshot(workflow.id));
+				const inaccessible = await agent.get(`/executions/${V2_EXECUTION_ID}/progress`).expect(404);
+				getExecutionProgress.mockResolvedValue(undefined);
+				const missing = await agent.get(`/executions/${V2_EXECUTION_ID}/progress`).expect(404);
+
+				expect(inaccessible.body).toEqual(missing.body);
+			});
+
+			test('reports the progress of an engine v1 execution as not implemented', async () => {
+				await createWorkflow({}, owner);
+
+				await testServer.authAgentFor(owner).get('/executions/123/progress').expect(501);
+
+				expect(getExecutionProgress).not.toHaveBeenCalled();
+			});
+
+			test('rejects an execution id that is neither a positive integer nor a uuid', async () => {
+				await testServer.authAgentFor(owner).get('/executions/test/progress').expect(400);
+
+				expect(getExecutionProgress).not.toHaveBeenCalled();
+			});
 		});
 	});
 });

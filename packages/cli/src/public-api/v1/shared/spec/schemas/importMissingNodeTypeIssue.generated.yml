@@ -1,0 +1,23 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - missing-node-type
+  nodeType:
+    type: string
+    description: Full node type name as used by the package's workflows.
+  typeVersion:
+    type: number
+    description: Node type version the package's workflows use.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+    description: Package consumers that use this node type and version.
+required:
+  - type
+  - nodeType
+  - typeVersion
+  - usedBy
+description: A node type — or a version of a node type — used by a package workflow that this instance does not have, under `missingNodeTypeMode=fail`. One issue is reported per missing `(nodeType, typeVersion)` pair.

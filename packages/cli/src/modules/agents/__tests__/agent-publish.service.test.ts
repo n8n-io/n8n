@@ -2,12 +2,17 @@ import { NotFoundError } from '@n8n/errors';
 import type { AgentPublishHistory } from '../entities/agent-publish-history.entity';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 import type { ToolDescriptor } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { Person } from '@n8n/db';
-import type { TransactionRunner, OperationContext, Transaction } from '@n8n/db';
+import type {
+	CredentialsRepository,
+	TransactionRunner,
+	OperationContext,
+	Transaction,
+} from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -18,7 +23,6 @@ import type { InstanceSettings } from 'n8n-core';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { ConflictError } from '@n8n/errors';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type { Telemetry } from '@/telemetry';
 
 import { runInBuilderTelemetrySession } from '../builder/builder-telemetry-session';
 import type { AgentCustomToolsService } from '../agent-custom-tools.service';
@@ -28,6 +32,7 @@ import { AgentPublishService } from '../agent-publish.service';
 import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
+import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentValidationService } from '../agent-validation.service';
@@ -62,7 +67,7 @@ const byBuilder = { by: 'builder', trigger: 'explicit' } as const;
 
 const schema: AgentJsonConfig = {
 	name: 'Support Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
 
@@ -123,7 +128,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	const taskService = mock<AgentTaskService>();
 	const agentValidationService = mock<AgentValidationService>();
 	const credentialsService = mock<CredentialsService>();
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
 	const eventService = mock<EventService>();
 	const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
 	const ctx: OperationContext = { trx: mock<Transaction>() };
@@ -133,8 +138,8 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	agentTaskRepository.replaceForAgent.mockResolvedValue(false);
 	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	const agentPolicyService = mock<AgentPolicyService>();
-	const agentFileRepository = mock<KnowledgeFileRepository>();
-	agentFileRepository.getKnowledgeTotals.mockResolvedValue({ fileCount: 0, totalBytes: 0 });
+	const knowledgeFileRepository = mock<KnowledgeFileRepository>();
+	knowledgeFileRepository.getKnowledgeTotals.mockResolvedValue({ fileCount: 0, totalBytes: 0 });
 
 	agentRepository.claimSetupCompleted.mockResolvedValue(true);
 	agentRepository.setActiveVersionFenced.mockResolvedValue(true);
@@ -163,6 +168,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 
 	const skillRefs = createAgentSkillRefsService();
 	const logger = mockLogger();
+	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const service = new AgentPublishService(
 		logger,
 		agentRepository,
@@ -183,7 +189,9 @@ function makeService({ isKnowledgeActive = true } = {}) {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
+			skillVersionTelemetry,
 		),
 		new AgentDefinitionService(
 			agentTaskRepository,
@@ -195,17 +203,21 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		),
 		agentPolicyService,
 		skillRefs,
-		agentFileRepository,
+		knowledgeFileRepository,
 		publishHistory,
 		makeKnowledgeAvailabilityService({ isKnowledgeActive }),
+		skillVersionTelemetry,
+		mock<InstanceSettings>(),
+		mock<CredentialsRepository>(),
 	);
 
 	return {
 		publishHistory,
 		service,
 		logger,
-		agentFileRepository,
+		knowledgeFileRepository,
 		skillRefs,
+		skillVersionTelemetry,
 		agentPolicyService,
 		agentUpdateBroadcaster,
 		agentRepository,
@@ -366,6 +378,7 @@ describe('AgentPublishService', () => {
 			expect.objectContaining({ versionId }),
 			[],
 			expect.anything(),
+			person,
 		);
 		expect(agentValidationService.validateAgentConfiguration).not.toHaveBeenCalled();
 		expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
@@ -618,6 +631,7 @@ describe('AgentPublishService', () => {
 			target,
 			agent.integrations,
 			expect.anything(),
+			person,
 		);
 		expect(agentValidationService.validateAgentConfiguration).not.toHaveBeenCalled();
 		expect(agentValidationService.validateAgentEntityConfiguration).not.toHaveBeenCalled();
@@ -716,7 +730,7 @@ describe('AgentPublishService', () => {
 				agent_id: agentId,
 				project_id: projectId,
 				user_id: person.id,
-				event_version: '1',
+				event_version: '2',
 				trigger: 'explicit',
 				version_id: versionId,
 			}),
@@ -958,7 +972,7 @@ describe('AgentPublishService', () => {
 
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.MCP_PUBLISHED_AGENT,
-			expect.objectContaining({ agent_id: agentId, event_version: '1', trigger: 'explicit' }),
+			expect.objectContaining({ agent_id: agentId, event_version: '2', trigger: 'explicit' }),
 		);
 		expect(telemetry.track).not.toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.BUILDER_PUBLISHED_AGENT,
@@ -973,16 +987,16 @@ describe('AgentPublishService', () => {
 	] as const)(
 		'adds the knowledge file totals to the %s publish event',
 		async (by, publishedEvent) => {
-			const { service, agentRepository, agentFileRepository, telemetry } = makeService();
+			const { service, agentRepository, knowledgeFileRepository, telemetry } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-			agentFileRepository.getKnowledgeTotals.mockResolvedValue({
+			knowledgeFileRepository.getKnowledgeTotals.mockResolvedValue({
 				fileCount: 3,
 				totalBytes: 4096,
 			});
 
 			await service.publishAgent(agentId, projectId, person, { by, trigger: 'explicit' });
 
-			expect(agentFileRepository.getKnowledgeTotals).toHaveBeenCalledWith(agentId, {});
+			expect(knowledgeFileRepository.getKnowledgeTotals).toHaveBeenCalledWith(agentId, {});
 			expect(telemetry.track).toHaveBeenCalledWith(
 				publishedEvent,
 				expect.objectContaining({ knowledge_file_count: 3, knowledge_total_bytes: 4096 }),
@@ -991,7 +1005,7 @@ describe('AgentPublishService', () => {
 	);
 
 	it('publishes and sends the event without knowledge totals when the knowledge module is inactive', async () => {
-		const { service, agentRepository, agentFileRepository, telemetry, logger } = makeService({
+		const { service, agentRepository, knowledgeFileRepository, telemetry, logger } = makeService({
 			isKnowledgeActive: false,
 		});
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
@@ -999,7 +1013,7 @@ describe('AgentPublishService', () => {
 		await service.publishAgent(agentId, projectId, person, byUser);
 
 		expect(agentRepository.setActiveVersionFenced).toHaveBeenCalled();
-		expect(agentFileRepository.getKnowledgeTotals).not.toHaveBeenCalled();
+		expect(knowledgeFileRepository.getKnowledgeTotals).not.toHaveBeenCalled();
 		expect(logger.warn).not.toHaveBeenCalled();
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
@@ -1012,9 +1026,9 @@ describe('AgentPublishService', () => {
 	});
 
 	it('publishes and sends the event without knowledge totals when the totals read fails', async () => {
-		const { service, agentRepository, agentFileRepository, telemetry } = makeService();
+		const { service, agentRepository, knowledgeFileRepository, telemetry } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
-		agentFileRepository.getKnowledgeTotals.mockRejectedValue(new Error('read failed'));
+		knowledgeFileRepository.getKnowledgeTotals.mockRejectedValue(new Error('read failed'));
 
 		await service.publishAgent(agentId, projectId, person, byUser);
 
@@ -1175,7 +1189,7 @@ describe('AgentPublishService', () => {
 					user_id: person.id,
 					changed_parts: ['instructions', 'name', 'config'],
 					changed_settings: ['tool_concurrency', 'max_iterations'],
-					event_version: '2',
+					event_version: '3',
 					has_published_version: true,
 				}),
 			);
@@ -1903,5 +1917,166 @@ describe('AgentPublishService', () => {
 		);
 		expect(agentRepository.setArchived).not.toHaveBeenCalled();
 		expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
+	});
+
+	describe('skill version pinning telemetry', () => {
+		const pinV1 = '11111111-1111-4111-8111-111111111111';
+		const pinV2 = '22222222-2222-4222-8222-222222222222';
+
+		it('forwards draft pin state on publish without emitting version-change events, and omits counts on read failure', async () => {
+			const { service, agentRepository, skillRefs, skillVersionTelemetry, telemetry } =
+				makeService();
+			const draftRefs = [
+				{ type: 'skill' as const, id: 'follows-latest' },
+				{ type: 'skill' as const, id: 'pinned-older', versionId: pinV1 },
+			];
+			const draftPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 1,
+				draft_outdated_pinned_skill_count: 1,
+			};
+			const agent = makeAgent({ schema: { ...schema, skills: draftRefs } });
+			skillRefs.draftRefs.set(agentId, draftRefs);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			skillVersionTelemetry.collectDraftSkillPinState.mockResolvedValueOnce(draftPinState);
+
+			await service.publishAgent(agentId, projectId, person, byUser);
+
+			expect(skillVersionTelemetry.collectDraftSkillPinState).toHaveBeenCalledWith(draftRefs);
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
+				expect.objectContaining(draftPinState),
+			);
+
+			telemetry.track.mockClear();
+			agent.activeVersionId = null;
+			skillVersionTelemetry.collectDraftSkillPinState.mockRejectedValueOnce(
+				new Error('draft read failed'),
+			);
+			await service.publishAgent(agentId, projectId, person, byUser);
+
+			const publishPayload = telemetry.track.mock.calls.find(
+				([entry]: [unknown, ...unknown[]]) => entry === TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT,
+			)?.[1];
+			expect(publishPayload).toBeDefined();
+			expect(publishPayload).not.toHaveProperty('draft_skill_count');
+			expect(publishPayload).not.toHaveProperty('draft_pinned_skill_count');
+			expect(publishPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+		});
+
+		it('records restored pins with origin agent_restore, forwards draft pin state, and omits counts on lookup failure', async () => {
+			const {
+				service,
+				agentRepository,
+				agentHistoryRepository,
+				taskSnapshotRepository,
+				agentTaskRepository,
+				skillRefs,
+				skillVersionTelemetry,
+				telemetry,
+			} = makeService();
+			const targetVersion = makeHistory({
+				versionId: 'published-v1',
+				schema: {
+					...schema,
+					skills: [
+						{ type: 'skill', id: 'skill-changed' },
+						{ type: 'skill', id: 'skill-same' },
+					],
+				},
+			});
+			const previousSkillRefs = [
+				{ type: 'skill' as const, id: 'skill-changed' },
+				{ type: 'skill' as const, id: 'skill-same', versionId: pinV2 },
+			];
+			const restoredPinState = {
+				draft_skill_count: 2,
+				draft_pinned_skill_count: 2,
+				draft_outdated_pinned_skill_count: 1,
+			};
+			const agent = makeAgent({
+				activeVersionId: 'published-v1',
+				activeVersion: targetVersion,
+				schema: { ...schema, skills: previousSkillRefs },
+			});
+			skillRefs.draftRefs.set(agentId, previousSkillRefs);
+			skillRefs.versionPins.set('published-v1', {
+				'skill-changed': pinV1,
+				'skill-same': pinV2,
+			});
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			agentHistoryRepository.findByVersionAndAgentId.mockResolvedValue(targetVersion);
+			taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
+			agentTaskRepository.replaceForAgent.mockResolvedValue(false);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(restoredPinState);
+
+			await service.revertToVersion(agentId, projectId, 'published-v1', person, 'user');
+
+			expect(skillVersionTelemetry.recordVersionChanges).toHaveBeenCalledWith({
+				agentId,
+				projectId,
+				userId: person.id,
+				surface: 'user',
+				origin: 'agent_restore',
+				previousSkillRefs,
+				nextSkillRefs: [
+					{ type: 'skill', id: 'skill-changed', versionId: pinV1 },
+					{ type: 'skill', id: 'skill-same', versionId: pinV2 },
+				],
+			});
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+				expect.objectContaining(restoredPinState),
+			);
+
+			// When lookup fails, recordVersionChanges resolves to undefined and restore omits counts without retrying.
+			telemetry.track.mockClear();
+			skillRefs.draftRefs.set(agentId, previousSkillRefs);
+			skillVersionTelemetry.recordVersionChanges.mockResolvedValueOnce(undefined);
+			await service.revertToVersion(agentId, projectId, 'published-v1', person, 'user');
+
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			const modifiedPayload = telemetry.track.mock.calls.find(
+				([entry]: [unknown, ...unknown[]]) => entry === TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+			)?.[1];
+			expect(modifiedPayload).toBeDefined();
+			expect(modifiedPayload).not.toHaveProperty('draft_skill_count');
+			expect(modifiedPayload).not.toHaveProperty('draft_pinned_skill_count');
+			expect(modifiedPayload).not.toHaveProperty('draft_outdated_pinned_skill_count');
+		});
+
+		it('emits no telemetry when restoration fails', async () => {
+			const {
+				service,
+				agentRepository,
+				agentHistoryRepository,
+				taskSnapshotRepository,
+				skillRefs,
+				skillVersionTelemetry,
+				telemetry,
+			} = makeService();
+			const targetVersion = makeHistory({
+				versionId: 'published-v1',
+				schema: { ...schema, skills: [{ type: 'skill', id: 'skill-1' }] },
+			});
+			const agent = makeAgent({
+				schema: { ...schema, skills: [{ type: 'skill', id: 'skill-1' }] },
+			});
+			skillRefs.versionPins.set('published-v1', { 'skill-1': pinV1 });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			agentHistoryRepository.findByVersionAndAgentId.mockResolvedValue(targetVersion);
+			taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
+			skillRefs.restoreDraftRefs.mockRejectedValueOnce(new Error('restore write failed'));
+
+			await expect(
+				service.revertToVersion(agentId, projectId, 'published-v1', person, 'user'),
+			).rejects.toThrow('restore write failed');
+
+			expect(skillVersionTelemetry.recordVersionChanges).not.toHaveBeenCalled();
+			expect(skillVersionTelemetry.collectDraftSkillPinState).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
 	});
 });

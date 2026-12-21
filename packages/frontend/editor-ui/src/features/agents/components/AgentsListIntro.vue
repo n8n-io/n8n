@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { N8nButton, N8nChatInput, N8nHeading, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nChatInput, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentTemplate } from '../agentTemplates';
 import AgentTemplateList from './AgentTemplateList.vue';
@@ -32,11 +32,6 @@ onBeforeUnmount(() => {
 	isUnmounted = true;
 });
 
-function onComposerBlur() {
-	// A focus call during the blur event is ignored. Wait until the event finishes.
-	void nextTick(() => focusComposer());
-}
-
 function onSubmit() {
 	const text = draft.value.trim();
 	if (!text || props.disabled) return;
@@ -53,9 +48,9 @@ function onSelectTemplate(template: AgentTemplate) {
 	<div :class="$style.intro" data-test-id="agents-list-intro">
 		<div :class="$style.header">
 			<N8nIcon icon="bot" size="xxlarge" color="text-light" />
-			<N8nHeading tag="h2" bold>
+			<N8nText tag="h2" bold step="md">
 				{{ i18n.baseText('agents.builder.templates.title') }}
-			</N8nHeading>
+			</N8nText>
 			<N8nText color="text-light">
 				{{ i18n.baseText('agents.builder.templates.subtitle') }}
 			</N8nText>
@@ -81,7 +76,6 @@ function onSelectTemplate(template: AgentTemplate) {
 				:disabled="disabled"
 				:placeholder="i18n.baseText('agents.list.intro.placeholder')"
 				input-test-id="agents-list-intro-input"
-				@blur="onComposerBlur"
 				@submit="onSubmit"
 			/>
 		</div>
