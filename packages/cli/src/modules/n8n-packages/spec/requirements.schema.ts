@@ -71,6 +71,11 @@ export const packageCustomFieldRequirementSchema = z.object({
 	...requirementUsage,
 });
 
+/** A definition in `custom-fields.json`. `options` holds all preset options of the definition. */
+export const packageCustomFieldDefinitionSchema = packageCustomFieldRequirementSchema.omit({
+	usedBy: true,
+});
+
 // Node types used by packaged workflows and Agents, folded into unique
 // `(type, typeVersion)` pairs. Informational/derived only: import re-derives
 // node type usage from workflow content and never trusts this section.
@@ -170,6 +175,13 @@ export type PackageWorkflowRequirement = z.infer<typeof packageWorkflowRequireme
 export type PackageAgentRequirement = z.infer<typeof packageAgentRequirementSchema>;
 export type PackageTagRequirement = z.infer<typeof packageTagRequirementSchema>;
 export type PackageVariableRequirement = z.infer<typeof packageVariableRequirementSchema>;
+export const packageCustomFieldDefinitionsSchema = z
+	.array(packageCustomFieldDefinitionSchema)
+	.superRefine((fields, ctx) =>
+		assertNoDuplicateKey(fields, ({ key }) => key, 'custom field key', ctx),
+	);
+
 export type PackageCustomFieldRequirement = z.infer<typeof packageCustomFieldRequirementSchema>;
+export type PackageCustomFieldDefinition = z.infer<typeof packageCustomFieldDefinitionSchema>;
 export type PackageNodeTypeRequirement = z.infer<typeof packageNodeTypeRequirementSchema>;
 export type PackageRequirements = z.infer<typeof packageRequirementsSchema>;

@@ -11,17 +11,27 @@ import { CustomFieldsService, CustomFieldValuesService } from '@n8n/backend-modu
 import type { Person } from '@n8n/db';
 import { UserRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { jsonParse } from 'n8n-workflow';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { createMember, createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
 import { initNodeTypes } from '@test-integration/utils';
+
+import {
+	canonicalizeManifest,
+	DerivedPackageReader,
+} from '@/modules/promotions.ee/derived-package';
+import { instancePromotionExportRequest } from '@/modules/promotions.ee/instance-package';
 
 import { CustomFieldImporter } from '../entities/custom-field/custom-field-importer';
 import { CustomFieldExporter } from '../entities/custom-field/custom-field.exporter';
 import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportPackageRequest } from '../n8n-packages.types';
 import { importPackageRequest } from './fixtures/import-request';
-import { streamToBuffer } from './utils/tar-support';
+import { streamToBuffer, unpackTar } from './utils/tar-support';
 
 process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
 
@@ -216,9 +226,86 @@ describe('custom field values in packages', () => {
 		expect(result.customFields?.created.toSorted()).toEqual(['department', 'region']);
 		expect(result.customFields?.dropped).toEqual([]);
 		const byKey = new Map((await fields.list()).map((field) => [field.key, field]));
-		// Only the options that the package uses travel.
-		expect(byKey.get('region')?.options.map(({ label }) => label)).toEqual(['EU', 'US']);
+		// All preset options travel, also the ones that no value uses.
+		expect(byKey.get('region')?.options.map(({ label }) => label)).toEqual(['EU', 'US', 'APAC']);
+		expect(byKey.get('department')?.options.map(({ label }) => label)).toEqual([
+			'Finance',
+			'Sales',
+		]);
 		expect(byKey.get('department')).toMatchObject({ type: 'single-select', required: true });
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+		});
+	});
+
+	it('writes the definitions with all preset options to custom-fields.json', async () => {
+		const { workflow } = await sourceWorkflow();
+
+		const entries = await unpackTar(await exportPackage([workflow.id]));
+
+		const file = entries.find(({ name }) => name === 'custom-fields.json');
+		expect(jsonParse(file!.content.toString('utf-8'))).toEqual([
+			{
+				key: 'department',
+				label: 'Department',
+				type: 'single-select',
+				required: true,
+				appliesTo: ['workflow'],
+				options: ['Finance', 'Sales'],
+			},
+			{
+				key: 'region',
+				label: 'Region',
+				type: 'multi-select',
+				required: false,
+				appliesTo: ['workflow'],
+				options: ['EU', 'US', 'APAC'],
+			},
+		]);
+	});
+
+	it('keeps the values and creates the definitions when a promotion applies a package without a manifest', async () => {
+		const { project, workflow } = await sourceWorkflow();
+		const targetDir = await mkdtemp(path.join(tmpdir(), 'custom-field-promotion-'));
+		const files = new Map<string, Buffer>();
+		const { manifest: exported } = await service.exportPackageToDirectory(
+			instancePromotionExportRequest({ user: owner, projectIds: [project.id], credentialIds: [] }),
+			{ targetDir },
+		);
+		try {
+			for (const entry of await readdir(targetDir, { recursive: true, withFileTypes: true })) {
+				if (!entry.isFile()) continue;
+				const absolute = path.join(entry.parentPath, entry.name);
+				const relative = path.relative(targetDir, absolute).split(path.sep).join('/');
+				// A promotion commits no manifest.
+				if (relative !== 'manifest.json') files.set(relative, await readFile(absolute));
+			}
+		} finally {
+			await rm(targetDir, { recursive: true, force: true });
+		}
+		const { manifest, reader } = await Container.get(DerivedPackageReader).readCommit({
+			commitSha: 'custom-field-promotion',
+			files,
+		});
+		expect(manifest.requirements?.customFields).toEqual(
+			canonicalizeManifest(exported).requirements?.customFields,
+		);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		await deleteDefinition('department');
+		await deleteDefinition('region');
+
+		const plan = await service.planPackage(
+			importPackageRequest({ user: owner, packageBuffer: Buffer.alloc(0) }),
+			reader,
+			'enforce',
+		);
+		const result = await service.applyPackagePlan(plan);
+
+		expect(result.customFields?.created.toSorted()).toEqual(['department', 'region']);
+		expect(result.customFields?.dropped).toEqual([]);
+		const byKey = new Map((await fields.list()).map((field) => [field.key, field]));
+		expect(byKey.get('region')?.options.map(({ label }) => label)).toEqual(['EU', 'US', 'APAC']);
 		expect(await valuesOf(result.workflows[0].localId)).toEqual({
 			department: 'Finance',
 			region: ['EU', 'US'],

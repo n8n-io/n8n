@@ -75,7 +75,10 @@ export class CustomFieldExporter {
 		return result;
 	}
 
-	/** One requirement for each key that a packaged resource has, also when its value is empty. */
+	/**
+	 * One requirement for each key that a packaged resource has, also when its value is empty.
+	 * `options` holds all options of the definition.
+	 */
 	async export(usages: CustomFieldUsage[]): Promise<PackageCustomFieldRequirement[]> {
 		const service = usages.length > 0 ? await this.proxy.definitionsService() : null;
 		if (!service) return [];
@@ -95,7 +98,7 @@ export class CustomFieldExporter {
 					type: definition.type,
 					required: definition.required,
 					appliesTo: definition.appliesTo,
-					options: [],
+					options: definition.options.map(({ label }) => label),
 					usedBy: [],
 				};
 				requirements.set(key, requirement);
