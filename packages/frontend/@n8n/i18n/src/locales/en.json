@@ -6444,6 +6444,8 @@
 	"settings.promotions.projectEnvironments.filter.allProjects": "All projects",
 	"settings.promotions.projectEnvironments.direction.promote": "Promote",
 	"settings.promotions.projectEnvironments.direction.apply": "Apply",
+	"settings.promotions.projectEnvironments.direction.hint.promote": "Promote: sends changes from this instance to the environment.",
+	"settings.promotions.projectEnvironments.direction.hint.apply": "Apply: brings changes from the environment to this instance.",
 	"settings.promotions.projectEnvironments.empty": "No environments yet",
 	"settings.promotions.projectEnvironments.empty.description": "Add an environment, then choose the projects that can use it.",
 	"settings.promotions.projectEnvironments.noMatch": "No project environments match the search or the filter",
