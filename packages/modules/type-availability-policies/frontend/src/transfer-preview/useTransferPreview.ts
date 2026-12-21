@@ -8,7 +8,6 @@ import {
 	fetchFolderTransferPreview,
 	fetchWorkflowTransferPreview,
 } from '../type-availability-policies.api';
-import { WORKFLOW_REVIEWS_MODULE_ID } from '../type-availability-policies.constants';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
 /** What is being moved. A folder also names its project, because its routes are nested there. */
@@ -68,10 +67,7 @@ export function useTransferPreview(
 		const destination = toValue(destinationProjectId);
 		if (!currentTarget || !destination) return null;
 		const reviewsApply =
-			currentTarget.resourceType !== 'credential' &&
-			settingsStore.isModuleActive(WORKFLOW_REVIEWS_MODULE_ID) &&
-			settingsStore.isEnterpriseFeatureEnabled.workflowReviews &&
-			settingsStore.settings.workflowReviews?.enabled === true;
+			currentTarget.resourceType !== 'credential' && settingsStore.isWorkflowReviewsEnabled;
 		if (!policiesStore.isEnabled && !reviewsApply) return null;
 
 		return {
