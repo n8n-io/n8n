@@ -1,0 +1,98 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Avatar
+description: A colored circle with the initials of a person.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nAvatar
+---
+
+import AvatarDemo from "../../components/demos/Avatar/AvatarDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import AvatarDemoSizes from "../../components/demos/Avatar/AvatarDemoSizes.vue";
+import AvatarDemoWithName from "../../components/demos/Avatar/AvatarDemoWithName.vue";
+import AvatarDemoEmpty from "../../components/demos/Avatar/AvatarDemoEmpty.vue";
+import AvatarDemoColors from "../../components/demos/Avatar/AvatarDemoColors.vue";
+import AvatarExampleApiKeyOwner from "../../components/demos/Avatar/AvatarExampleApiKeyOwner.vue";
+import AvatarExampleAccountMenu from "../../components/demos/Avatar/AvatarExampleAccountMenu.vue";
+import AvatarExampleProjectSharing from "../../components/demos/Avatar/AvatarExampleProjectSharing.vue";
+
+<CodeExample code="AvatarDemo">
+  <AvatarDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nAvatar } from "@n8n/design-system";
+```
+
+## Usage
+
+Use Avatar to identify a user in lists, tables, menus, and profile views. Set
+`first-name` and `last-name`. The component makes a stable color pattern from
+the name and shows the initials.
+
+### With name text
+
+The avatar has no text alternative. Show the user name as visible text next to
+it.
+
+<CodeExample code="AvatarDemoWithName">
+  <AvatarDemoWithName client:only="vue" />
+</CodeExample>
+
+### Custom colors
+
+Set `colors` to a list of CSS variable names to change the color pattern.
+
+<CodeExample code="AvatarDemoColors">
+  <AvatarDemoColors client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### API key owner
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/apiKeys/components/ApiKeyOwnerCell.vue">ApiKeyOwnerCell</CodeLink> shows the owner of each API key in a table. It uses an
+`xsmall` avatar next to the name and email.
+
+<CodeExample showCode={false}>
+  <AvatarExampleApiKeyOwner client:only="vue" />
+</CodeExample>
+
+### Account menu
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/MainSidebarAccountMenu.vue">MainSidebarAccountMenu</CodeLink> opens the account menu from the sidebar. When the
+sidebar is open, an `xxsmall` avatar shows next to the user name. When the
+sidebar is collapsed, a `small` avatar shows alone, and the button has an
+`aria-label` with the user name.
+
+<CodeExample showCode={false}>
+  <AvatarExampleAccountMenu client:only="vue" />
+</CodeExample>
+
+### Project sharing
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectSharingInfo.vue">ProjectSharingInfo</CodeLink> shows a project member with a `medium` avatar, the
+name, and the email.
+
+<CodeExample showCode={false}>
+  <AvatarExampleProjectSharing client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Use** `first-name` and `last-name` from the user record. Do not put the full
+  name in `first-name`.
+- **Must** show the user name as visible text near the avatar, or give an
+  accessible name to the parent control. The avatar has no text alternative.
+- **Use** `xsmall` in tables, filters, and dense lists.
+- **Use** `medium` or `large` in profile views.
+- **Use** CSS variable names in `colors`, not hex values.
+- **Consider** UserInfo or UserStack before you make a custom avatar and name
+  layout.
+
+## API Reference
+
+<RefTable component="N8nAvatar" />
