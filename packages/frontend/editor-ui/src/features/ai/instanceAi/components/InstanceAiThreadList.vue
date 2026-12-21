@@ -25,13 +25,8 @@ import {
 	agentThreadActions,
 	chatItemRoute,
 	chatItemTitle,
-	mergeRecentChats,
 	type RecentChatItem,
 } from '@/features/agents/n8nChatPage/mergeRecentChats';
-import {
-	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
-	RECENT_CHATS_LIMIT,
-} from '@/features/agents/constants';
 
 const props = withDefaults(
 	defineProps<{
@@ -88,27 +83,15 @@ const activeThreadId = computed(
 		props.activeThreadId ??
 		(typeof route.params.threadId === 'string' ? route.params.threadId : undefined),
 );
-// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar.
-// Reads the store directly, rather than the `history` below:
-// `useMergedChatHistory`'s `enabled` option needs this to be built before it hands `history`
-// back.
-const isRecentOnly = computed(() => showChatIcons.value && !store.threadHistory.search);
-// A search merges in agent threads too (`GET /agents/v2/n8n-chat/threads` now takes
-// `search`), but only on the unscoped "new chat" entry page: once an Assistant thread is
-// open, or for an embedding host, search stays Assistant-only, same as `isRecentOnly` /
-// `isScoped` above.
-const searchesAgentThreads = computed(
-	() => showChatIcons.value && !isRecentOnly.value && activeThreadId.value === undefined,
-);
+// When n8n Chat is available and the list is not scoped by its host, agent threads are
+// paged and merged in, with or without a search.
+const searchesAgentThreads = computed(() => showChatIcons.value);
 // Assistant agent threads show next to the Assistant threads wherever this list is not
 // scoped by its host, with or without n8n Chat.
 const includesAssistantAgentThreads = computed(
 	() => instanceAiSettingsStore.isAssistantAgentEnabled && !isScoped.value,
 );
-// The recent-only list reads the store, so only the paged list pages through them.
-const pagesAssistantAgentThreads = computed(
-	() => includesAssistantAgentThreads.value && !isRecentOnly.value,
-);
+const pagesAssistantAgentThreads = computed(() => includesAssistantAgentThreads.value);
 const usesMergedHistory = computed(
 	() => searchesAgentThreads.value || pagesAssistantAgentThreads.value,
 );
@@ -169,16 +152,6 @@ function isPrefixedRowId(itemId: string): boolean {
 }
 
 const scopedItems = computed<RecentChatItem[]>(() => {
-	// Same merge as the sidebar.
-	if (isRecentOnly.value) {
-		return mergeRecentChats(history.value.threads, agentThreadsStore.knownThreads, {
-			limit: RECENT_CHATS_LIMIT,
-			openThreadId: activeThreadId.value,
-			assistantAgentThreads: includesAssistantAgentThreads.value
-				? assistantAgentThreadsStore.knownThreads
-				: [],
-		});
-	}
 	// Agent threads merged in by the server search, and Assistant agent threads —
 	// `useMergedChatHistory` already folds the sources together, gated by the options above.
 	if (usesMergedHistory.value) return mergedItems.value;
@@ -205,9 +178,7 @@ const scopedItems = computed<RecentChatItem[]>(() => {
 	].sort((a, b) => Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt));
 });
 
-// The recent-only list never pages.
 const hasMore = computed(() => {
-	if (isRecentOnly.value) return false;
 	if (usesMergedHistory.value) return mergedHasMore.value;
 	return history.value.hasMore;
 });
@@ -280,10 +251,6 @@ function handleMenuOpenChange(open: boolean) {
 	menuOpen.value = open;
 	if (open) {
 		restoreTriggerFocus = false;
-		// Same store and page size as the sidebar, so both lists agree.
-		if (showChatIcons.value)
-			void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
-		if (includesAssistantAgentThreads.value) void assistantAgentThreadsStore.fetchRecent();
 		return;
 	}
 	if (!restoreTriggerFocus) return;

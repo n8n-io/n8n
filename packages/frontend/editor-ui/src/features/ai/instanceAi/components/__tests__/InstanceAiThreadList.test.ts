@@ -12,10 +12,7 @@ import InstanceAiThreadList from '../InstanceAiThreadList.vue';
 import { useAgentN8nChatThreadsStore } from '@/features/agents/n8nChatPage/n8nChatThreads.store';
 import { useInstanceAiStore } from '../../instanceAi.store';
 import { useAssistantAgentThreadsStore } from '../../assistantAgent/assistantAgentThreads.store';
-import {
-	INSTANCE_AI_THREAD_VIEW,
-	INSTANCE_AI_VIEW,
-} from '../../constants';
+import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '../../constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -444,16 +441,15 @@ describe('InstanceAiThreadList', () => {
 			});
 		});
 
-		it('shows its recent threads from the store in the recent-only list, without a paged request', async () => {
+		it('pages its threads with n8n Chat on', async () => {
 			n8nChatFlag.value = true;
 			mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
-			mockedStore(useAssistantAgentThreadsStore).recentThreads = [agentRuntimeThread];
 
 			const { findAllByTestId } = await renderList();
 
 			const [agentRow] = await findAllByTestId('instance-ai-assistant-agent-thread-item');
 			expect(agentRow).toHaveTextContent('Agent runtime chat');
-			expect(listSystemAgentThreadsMock).not.toHaveBeenCalled();
+			expect(listSystemAgentThreadsMock).toHaveBeenCalled();
 		});
 
 		it('leaves the open thread after deleting it, unless another thread opened meanwhile', async () => {
@@ -559,48 +555,18 @@ describe('InstanceAiThreadList', () => {
 			store.threadHistory.threads[0].updatedAt = '2026-01-01T00:00:00.000Z';
 		});
 
-		it('shows only the 5 most recent chats, like the sidebar, with no paging', async () => {
+		it('pages through all chats without a search', async () => {
 			const store = mockedStore(useInstanceAiStore);
-			store.threadHistory.threads = ['a', 'b', 'c', 'd'].map((id, index) => ({
-				...thread(id),
-				updatedAt: `2026-01-0${index + 1}T00:00:00.000Z`,
-			}));
-			store.threadHistory.hasMore = true;
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-05T00:00:00.000Z'),
-				agentThread('g2', '2026-01-06T00:00:00.000Z'),
-				agentThread('g3', '2026-01-07T00:00:00.000Z'),
-			];
-
-			const { findAllByTestId, queryAllByTestId, queryByTestId } = await renderList();
-
-			await findAllByTestId('instance-ai-agent-thread-item');
-			const rows = [
-				...queryAllByTestId('instance-ai-agent-thread-item'),
-				...queryAllByTestId('instance-ai-thread-item'),
-			];
-			expect(rows).toHaveLength(5);
-			expect(queryByTestId('dropdown-menu-load-more')).toBeNull();
-		});
-
-		it('keeps an older active assistant thread visible past the top-5 cutoff', async () => {
-			const store = mockedStore(useInstanceAiStore);
-			const threads = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, index) => ({
-				...thread(id),
-				updatedAt: `2026-01-0${index + 1}T00:00:00.000Z`,
-			}));
-			store.threadHistory.threads = threads;
+			store.threadHistory.threads = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => thread(id));
 			store.threadHistory.hasMore = true;
 
-			const { findAllByTestId } = await renderList({ props: { activeThreadId: 'a' } });
+			const { getAllByTestId, getByTestId } = await renderList();
 
-			const rows = await findAllByTestId('instance-ai-thread-item');
-			expect(rows.map((row) => row.textContent)).toContainEqual(
-				expect.stringContaining('Thread a'),
-			);
+			expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(7);
+			expect(getByTestId('dropdown-menu-load-more')).toBeInTheDocument();
 		});
 
-		it('pages through every Assistant match while searching, without the recent-chats limit', async () => {
+		it('pages through every Assistant match while searching', async () => {
 			const store = mockedStore(useInstanceAiStore);
 			store.threadHistory.search = 'invoice';
 			store.threadHistory.threads = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => thread(id));
@@ -639,7 +605,7 @@ describe('InstanceAiThreadList', () => {
 			expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(1);
 		});
 
-		it('does not request agent threads again after the search is cleared on the entry page', async () => {
+		it('requests agent threads without the search term after the search is cleared', async () => {
 			const store = mockedStore(useInstanceAiStore);
 			store.threadHistory = {
 				search: 'invoice',
@@ -658,13 +624,16 @@ describe('InstanceAiThreadList', () => {
 			listN8nChatThreadsMock.mockClear();
 
 			store.threadHistory = { ...store.threadHistory, search: '' };
-			await nextTick();
-			await nextTick();
 
-			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+			await vi.waitFor(() =>
+				expect(listN8nChatThreadsMock).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({ search: undefined }),
+				),
+			);
 		});
 
-		it('does not request agent threads while searching inside an open Assistant thread', async () => {
+		it('merges agent threads while searching inside an open Assistant thread', async () => {
 			const store = mockedStore(useInstanceAiStore);
 			store.threadHistory = {
 				search: 'invoice',
@@ -674,37 +643,37 @@ describe('InstanceAiThreadList', () => {
 				error: false,
 			};
 
-			const { getAllByTestId, queryAllByTestId } = await renderList({
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-02-01T00:00:00.000Z')],
+				nextCursor: null,
+			});
+
+			const { findAllByTestId, getAllByTestId } = await renderList({
 				props: { activeThreadId: 'a' },
 			});
 
+			expect(await findAllByTestId('instance-ai-agent-thread-item')).toHaveLength(1);
 			expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(2);
-			expect(queryAllByTestId('instance-ai-agent-thread-item')).toHaveLength(0);
-			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+			expect(listN8nChatThreadsMock).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ search: 'invoice' }),
+			);
 		});
 
 		it('does not load agent threads when the user cannot execute an agent', async () => {
 			mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-05T00:00:00.000Z'),
-			];
 
 			const { queryAllByTestId } = await renderList();
 
 			expect(queryAllByTestId('instance-ai-agent-thread-item')).toHaveLength(0);
-			expect(mockedStore(useAgentN8nChatThreadsStore).fetchRecent).not.toHaveBeenCalled();
-		});
-
-		it('refreshes the shared recent agent threads when the menu opens', async () => {
-			await renderList();
-
-			expect(mockedStore(useAgentN8nChatThreadsStore).fetchRecent).toHaveBeenCalledWith(10);
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
 		});
 
 		it('merges agent threads in by updatedAt, with icons and a delete-only action', async () => {
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-02T00:00:00.000Z'),
-			];
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-01-02T00:00:00.000Z')],
+				nextCursor: null,
+			});
 
 			const { findAllByTestId, queryAllByTestId } = await renderList();
 
@@ -734,7 +703,7 @@ describe('InstanceAiThreadList', () => {
 
 		it('deletes an agent thread through the agent threads store, not the Assistant store', async () => {
 			const g1 = agentThread('g1', '2026-01-02T00:00:00.000Z');
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [g1];
+			listN8nChatThreadsMock.mockResolvedValue({ data: [g1], nextCursor: null });
 			const agentStore = mockedStore(useAgentN8nChatThreadsStore);
 			agentStore.deleteThread.mockResolvedValue(true);
 			const instanceAiStore = mockedStore(useInstanceAiStore);
@@ -749,9 +718,10 @@ describe('InstanceAiThreadList', () => {
 		});
 
 		it('falls back to the sidebar untitled label for an agent thread with no title', async () => {
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-02T00:00:00.000Z', null),
-			];
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-01-02T00:00:00.000Z', null)],
+				nextCursor: null,
+			});
 
 			const { findByText } = await renderList();
 
@@ -759,9 +729,10 @@ describe('InstanceAiThreadList', () => {
 		});
 
 		it('navigates to the agent chat route when an agent item is selected', async () => {
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-02T00:00:00.000Z'),
-			];
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-01-02T00:00:00.000Z')],
+				nextCursor: null,
+			});
 
 			const { findByText } = await renderList();
 			const row = await findByText('Agent g1');
@@ -777,9 +748,10 @@ describe('InstanceAiThreadList', () => {
 		});
 
 		it('shows only Assistant threads when the list is scoped by a filter', async () => {
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-02T00:00:00.000Z'),
-			];
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-01-02T00:00:00.000Z')],
+				nextCursor: null,
+			});
 
 			const { findAllByTestId, queryAllByTestId } = await renderList({
 				props: { filter: () => true },
@@ -790,9 +762,10 @@ describe('InstanceAiThreadList', () => {
 		});
 
 		it('shows only Assistant threads when navigation is disabled', async () => {
-			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
-				agentThread('g1', '2026-01-02T00:00:00.000Z'),
-			];
+			listN8nChatThreadsMock.mockResolvedValue({
+				data: [agentThread('g1', '2026-01-02T00:00:00.000Z')],
+				nextCursor: null,
+			});
 
 			const { findAllByTestId, queryAllByTestId } = await renderList({
 				props: { navigate: false },
