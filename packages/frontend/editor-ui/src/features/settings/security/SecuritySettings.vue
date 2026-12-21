@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAsyncState } from '@vueuse/core';
 import { I18nT } from 'vue-i18n';
@@ -27,6 +27,7 @@ import { EnterpriseEditionFeature, SECURITY_POLICIES_DOCS_URL } from '@/app/cons
 import EnterpriseEdition from '@/app/components/EnterpriseEdition.ee.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import DataRedactionSection from './DataRedactionSection.vue';
 import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
@@ -42,7 +43,12 @@ const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const i18n = useI18n();
 const { showToast, showError } = useToast();
+const documentTitle = useDocumentTitle();
 const pageRedirectionHelper = usePageRedirectionHelper();
+
+onMounted(() => {
+	documentTitle.set(i18n.baseText('settings.security'));
+});
 const posthogStore = usePostHog();
 const { canManagePolicies: canManageTypePolicies, entryRouteName: typePoliciesRouteName } =
 	usePolicyAdminAccess();
@@ -99,6 +105,7 @@ function goToUpgrade() {
 }
 
 const { state, isReady, error } = useAsyncState(async () => {
+	if (!isPersonalSpacePolicyLicensed.value) return undefined;
 	const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
 	// The route guard of the projects page reads the policy from the settings store.
 	if (settings.workflowReviews) settingsStore.setWorkflowReviewsPolicy(settings.workflowReviews);

@@ -251,6 +251,16 @@ describe('SecuritySettings', () => {
 		expect(getByText('Personal space')).toBeInTheDocument();
 	});
 
+	// GOV-668
+	it('should set the browser tab title to Policies', async () => {
+		document.title = 'Users - n8n';
+		renderView();
+
+		await waitFor(() => {
+			expect(document.title).toBe('Policies - n8n');
+		});
+	});
+
 	it('should use the shared settings page composition', async () => {
 		const { getByTestId } = renderView();
 
@@ -662,56 +672,35 @@ describe('SecuritySettings', () => {
 	});
 
 	describe('when personalSpacePolicy feature is not licensed', () => {
+		const originalReportError = globalThis.reportError;
+		const reportErrorSpy = vi.fn();
+
 		beforeEach(() => {
+			globalThis.reportError = reportErrorSpy;
 			settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.PersonalSpacePolicy] =
 				false;
 		});
 
-		it('should show upgrade badges on sharing and publishing titles', async () => {
-			const { getAllByText, getByTestId } = renderView();
+		afterEach(() => {
+			globalThis.reportError = originalReportError;
+		});
+
+		// GOV-668
+		it('should not call getSecuritySettings and should not report errors when unlicensed', async () => {
+			document.title = 'Users - n8n';
+			const { getAllByText, queryByTestId } = renderView();
 
 			await waitFor(() => {
-				expect(getByTestId('security-personal-space-sharing-toggle')).toBeInTheDocument();
+				expect(document.title).toBe('Policies - n8n');
 			});
 
+			expect(getSecuritySettings).not.toHaveBeenCalled();
+			expect(reportErrorSpy).not.toHaveBeenCalled();
+			expect(showError).not.toHaveBeenCalled();
 			// Two upgrade badges for sharing + publishing (plus one for MFA if unlicensed)
-			const upgradeBadges = getAllByText('Upgrade');
-			expect(upgradeBadges.length).toBeGreaterThanOrEqual(2);
-		});
-
-		it('should render disabled sharing toggle when unlicensed', async () => {
-			const { getByTestId } = renderView();
-
-			await waitFor(() => {
-				expect(getByTestId('security-personal-space-sharing-toggle')).toBeInTheDocument();
-			});
-
-			const sharingToggle = getByTestId('security-personal-space-sharing-toggle');
-			expect(sharingToggle).toHaveAttribute('data-disabled');
-		});
-
-		it('should render disabled publishing toggle when unlicensed', async () => {
-			const { getByTestId } = renderView();
-
-			await waitFor(() => {
-				expect(getByTestId('security-personal-space-publishing-toggle')).toBeInTheDocument();
-			});
-
-			const publishingToggle = getByTestId('security-personal-space-publishing-toggle');
-			expect(publishingToggle).toHaveAttribute('data-disabled');
-		});
-
-		it('should not call updateSecuritySettings when clicking disabled toggle', async () => {
-			const { getByTestId } = renderView();
-
-			await waitFor(() => {
-				expect(getByTestId('security-personal-space-sharing-toggle')).toBeInTheDocument();
-			});
-
-			const sharingToggle = getByTestId('security-personal-space-sharing-toggle');
-			await userEvent.click(sharingToggle);
-
-			expect(updateSecuritySettings).not.toHaveBeenCalled();
+			expect(getAllByText('Upgrade').length).toBeGreaterThanOrEqual(2);
+			expect(queryByTestId('security-personal-space-sharing-toggle')).not.toBeInTheDocument();
+			expect(queryByTestId('security-personal-space-publishing-toggle')).not.toBeInTheDocument();
 		});
 	});
 
@@ -1004,12 +993,13 @@ describe('SecuritySettings', () => {
 
 		describe('when security settings endpoint is unlicensed (403)', () => {
 			beforeEach(() => {
+				settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.PersonalSpacePolicy] =
+					false;
 				settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DataRedaction] = false;
-				// Reproduce the 403: useAsyncState keeps state === undefined.
 				getSecuritySettings.mockRejectedValue(new Error('Forbidden'));
 			});
 
-			it('should still render the data redaction section when the endpoint 403s', async () => {
+			it('should still render the data redaction section when unlicensed', async () => {
 				const { getByTestId } = renderView();
 
 				await waitFor(() => {
@@ -1017,9 +1007,10 @@ describe('SecuritySettings', () => {
 				});
 
 				expect(getByTestId('enable-redaction-enforcement')).toHaveAttribute('data-disabled');
+				expect(getSecuritySettings).not.toHaveBeenCalled();
 			});
 
-			it('should show the Upgrade badges and disabled scope dropdown when endpoint 403s', async () => {
+			it('should show the Upgrade badges and disabled scope dropdown when unlicensed', async () => {
 				const { getByTestId, getAllByText } = renderView();
 
 				await waitFor(() => {
@@ -1032,7 +1023,7 @@ describe('SecuritySettings', () => {
 				expect(getAllByText('Upgrade').length).toBeGreaterThanOrEqual(2);
 			});
 
-			it('should not show an error toast when the endpoint 403s', async () => {
+			it('should not show an error toast when unlicensed', async () => {
 				const { getByTestId } = renderView();
 
 				await waitFor(() => {
