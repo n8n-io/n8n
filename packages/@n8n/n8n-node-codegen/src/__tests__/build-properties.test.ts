@@ -113,6 +113,26 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should show a required parameter outside Options and without required when a field override sets required to false', () => {
+		const properties = build(
+			row(
+				'updateOtelSettings',
+				{
+					method: 'PUT',
+					parameters: [parameter('exporterHeaders', { location: 'body', required: true })],
+				},
+				{ exporterHeaders: { required: false } },
+			),
+		);
+
+		const headers = named(properties, 'exporterHeaders');
+		expect(headers).toMatchObject({
+			routing: { send: { type: 'body', property: 'exporterHeaders' } },
+		});
+		expect(headers).not.toHaveProperty('required');
+		expect(named(properties, 'options')).toBeUndefined();
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {

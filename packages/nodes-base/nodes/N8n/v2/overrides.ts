@@ -20,6 +20,12 @@ const aiPreferenceWriteScope: Partial<INodeProperties> = {
 	noDataExpression: true,
 };
 
+const otelSettingsFields: Fields = {
+	exporterTracingPath: { default: '/v1/traces' },
+	exporterHeaders: { required: false },
+	startupConnectivityTimeoutMs: { default: 2000 },
+};
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -270,6 +276,8 @@ export const overrides = {
 		default: true,
 		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
 	},
+	testOtelTrace: { fields: otelSettingsFields },
+	updateOtelSettings: { fields: otelSettingsFields },
 
 	getRateLimitSettings: { default: true },
 

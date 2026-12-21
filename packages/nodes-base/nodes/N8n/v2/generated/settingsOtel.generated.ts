@@ -79,7 +79,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Exporter Tracing Path",
 		name: "exporterTracingPath",
 		type: "string",
-		default: "",
+		default: "/v1/traces",
 		description: "The path appended to the endpoint for the OTLP traces signal. Ignored when `exporterProtocol` is `grpc`, which takes no URL path.",
 		routing: {
 			send: {
@@ -135,7 +135,6 @@ export const properties: INodeProperties[] = [
 				property: "exporterHeaders"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				resource: [
@@ -151,7 +150,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Startup Connectivity Timeout Ms",
 		name: "startupConnectivityTimeoutMs",
 		type: "number",
-		default: 0,
+		default: 2000,
 		typeOptions: {
 			minValue: 0
 		},
@@ -268,7 +267,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Exporter Tracing Path",
 		name: "exporterTracingPath",
 		type: "string",
-		default: "",
+		default: "/v1/traces",
 		description: "The path appended to the endpoint for the OTLP traces signal. Ignored when `exporterProtocol` is `grpc`, which takes no URL path.",
 		routing: {
 			send: {
@@ -324,7 +323,6 @@ export const properties: INodeProperties[] = [
 				property: "exporterHeaders"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				resource: [
@@ -368,7 +366,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Startup Connectivity Timeout Ms",
 		name: "startupConnectivityTimeoutMs",
 		type: "number",
-		default: 0,
+		default: 2000,
 		typeOptions: {
 			minValue: 0
 		},

@@ -301,11 +301,14 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = required.map((parameter) => ({
-		...build(parameter),
-		required: true,
-		displayOptions: { show: showFor(show, parameter) },
-	}));
+	const properties: INodeProperties[] = required.map((parameter) => {
+		const { required: isRequired = true, ...property } = build(parameter);
+		return {
+			...property,
+			...(isRequired ? { required: true } : {}),
+			displayOptions: { show: showFor(show, parameter) },
+		};
+	});
 	if (operation.paginated || pagination) {
 		properties.push({
 			...returnAllProperty(
