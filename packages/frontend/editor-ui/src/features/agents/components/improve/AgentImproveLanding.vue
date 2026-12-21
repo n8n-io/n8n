@@ -102,8 +102,9 @@ const note = computed(() =>
 				/>
 			</div>
 
+			<!-- With real comparisons, no note: the tab makes no claim until the backend recommends. -->
 			<div
-				v-else
+				v-else-if="state !== 'neutral'"
 				:key="state"
 				:class="$style.note"
 				data-test-id="agent-improve-note"

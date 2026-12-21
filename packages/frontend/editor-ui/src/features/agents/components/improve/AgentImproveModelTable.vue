@@ -45,6 +45,8 @@ export interface ModelTableRow {
 	openable?: boolean;
 	/** The model still runs on the gold cases: a short note under the label. */
 	running?: string;
+	/** The comparison failed or was cancelled: its status, as a short note under the label. */
+	ended?: string;
 	/** The model is applied to the draft: the second line says so, with Undo. */
 	applied?: boolean;
 }
@@ -100,6 +102,8 @@ const shown = computed(() =>
 
 function formatValue(value: LandingValue): string {
 	if (value.goals) {
+		// No graded run: the goals are not known, not zero.
+		if (!value.goals.total) return i18n.baseText('agentImprove.value.unknown');
 		return i18n.baseText('agentImprove.value.goals', {
 			interpolate: { reached: String(value.goals.reached), total: String(value.goals.total) },
 		});
@@ -124,6 +128,13 @@ function formatDelta(delta: LandingDelta | null): string {
 			return i18n.baseText(
 				delta.direction === 'down' ? 'agentImprove.delta.down' : 'agentImprove.delta.up',
 				{ interpolate: { percent: String(delta.percent) } },
+			);
+		case 'points':
+			return i18n.baseText(
+				delta.direction === 'down'
+					? 'agentImprove.delta.pointsDown'
+					: 'agentImprove.delta.pointsUp',
+				{ interpolate: { points: String(delta.points) } },
 			);
 		case 'goals':
 			return i18n.baseText(
@@ -223,6 +234,13 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 									data-test-id="agent-improve-model-running"
 									>{{ row.running }}</N8nText
 								>
+								<N8nText
+									v-if="row.ended"
+									step="xs"
+									color="danger"
+									data-test-id="agent-improve-model-ended"
+									>{{ row.ended }}</N8nText
+								>
 							</span>
 							<span
 								v-for="slot in row.slots"
@@ -293,7 +311,7 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 												>{{ i18n.baseText('agentImprove.models.details') }}</N8nButton
 											>
 											<N8nButton
-												v-if="canApply"
+												v-if="canApply && !row.ended"
 												variant="solid"
 												size="small"
 												:aria-label="

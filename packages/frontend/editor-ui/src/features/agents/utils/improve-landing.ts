@@ -6,13 +6,20 @@ import type { ModelAggregate } from '@n8n/api-types';
 
 export type LandingMetricId = 'goals' | 'cost' | 'time';
 export type LandingTone = 'better' | 'worse' | 'same';
-/** What the Improve tab shows under now: a suggestion, or a short note. */
-export type ImproveSlotState = 'suggestion' | 'few' | 'none';
+/**
+ * What the Improve tab shows under now: a suggestion, a short note, or nothing. `neutral` is for
+ * real comparisons: until the backend recommends a model, the tab makes no claim about them.
+ */
+export type ImproveSlotState = 'suggestion' | 'few' | 'none' | 'neutral';
 
-/** A change in words, before i18n: a percent up or down, or a count of goals. */
+/**
+ * A change in words, before i18n: a percent up or down, a count of goals, or a change of the goal
+ * rate in percentage points.
+ */
 export type LandingDelta =
 	| { kind: 'percent'; direction: 'up' | 'down'; percent: number }
 	| { kind: 'goals'; direction: 'more' | 'fewer'; count: number }
+	| { kind: 'points'; direction: 'up' | 'down'; points: number }
 	| { kind: 'same' };
 
 export interface LandingValue {
@@ -52,13 +59,16 @@ export function formatChatCost(usd: number): string {
 }
 
 /**
- * What the Improve tab shows under now. A fixture (`?quality=few-examples`) wins, for screenshots
- * and reviews. Without one: the suggestion when there is one, else the note that all is good.
+ * What the Improve tab shows under now. With real comparisons, nothing: no fixture, and no claim
+ * that all is good. Otherwise a fixture (`?quality=few-examples`) wins, for screenshots and
+ * reviews. Without one: the suggestion when there is one, else the note that all is good.
  */
 export function improveSlotState(
 	fixture: string | undefined,
 	hasSuggestion: boolean,
+	hasRealComparison = false,
 ): ImproveSlotState {
+	if (hasRealComparison) return 'neutral';
 	if (fixture === 'few-examples') return 'few';
 	return hasSuggestion ? 'suggestion' : 'none';
 }
@@ -83,13 +93,19 @@ function percentDelta(from: number | null, to: number | null): LandingDelta | nu
 const percentTone = (delta: LandingDelta | null): LandingTone =>
 	delta?.kind !== 'percent' ? 'same' : delta.direction === 'down' ? 'better' : 'worse';
 
-/** The share of goals reached, so rows with a different number of runs compare fairly. */
-const goalRate = (numbers: ModelNumbers) => (numbers.total ? numbers.reached / numbers.total : 0);
+/**
+ * The share of goals reached, so rows with a different number of runs compare fairly. `null` when
+ * no run is graded: an unknown rate is not a rate of zero.
+ */
+const goalRate = (numbers: ModelNumbers) =>
+	numbers.total ? numbers.reached / numbers.total : null;
 
 /**
  * The cells of a model row. With `now`, each cell also says how it moved against the model of now:
  * more goals is better, lower cost and time are better. When the two rows have the same number of
- * graded runs, the goals change is a count. Otherwise it is the percent of the goal rate.
+ * graded runs, the goals change is a count. Otherwise it is the change of the goal rate in
+ * percentage points. When a row has no graded run, the goals change is not known and shows no
+ * delta.
  */
 export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell[] {
 	const goals = { reached: numbers.reached, total: numbers.total };
@@ -100,9 +116,14 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 			{ id: 'time', value: { ms: numbers.durationMs }, delta: null, tone: 'same' },
 		];
 	}
-	let goalsDelta: LandingDelta;
+	let goalsDelta: LandingDelta | null;
 	let goalsTone: LandingTone;
-	if (numbers.total === now.total) {
+	const rate = goalRate(numbers);
+	const nowRate = goalRate(now);
+	if (rate === null || nowRate === null) {
+		goalsDelta = null;
+		goalsTone = 'same';
+	} else if (numbers.total === now.total) {
 		const diff = numbers.reached - now.reached;
 		goalsDelta =
 			diff === 0
@@ -110,16 +131,12 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 				: { kind: 'goals', direction: diff > 0 ? 'more' : 'fewer', count: Math.abs(diff) };
 		goalsTone = diff === 0 ? 'same' : diff > 0 ? 'better' : 'worse';
 	} else {
-		const diff = goalRate(numbers) - goalRate(now);
+		const points = Math.round((rate - nowRate) * 100);
 		goalsDelta =
-			Math.round(diff * 100) === 0
+			points === 0
 				? { kind: 'same' }
-				: {
-						kind: 'percent',
-						direction: diff > 0 ? 'up' : 'down',
-						percent: Math.abs(Math.round(diff * 100)),
-					};
-		goalsTone = goalsDelta.kind === 'same' ? 'same' : diff > 0 ? 'better' : 'worse';
+				: { kind: 'points', direction: points > 0 ? 'up' : 'down', points: Math.abs(points) };
+		goalsTone = points === 0 ? 'same' : points > 0 ? 'better' : 'worse';
 	}
 	const cost = percentDelta(now.costUsd, numbers.costUsd);
 	const time = percentDelta(now.durationMs, numbers.durationMs);

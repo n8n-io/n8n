@@ -6,18 +6,22 @@
  *
  * Real data: the model comparisons of the agent. The newest completed comparison gives "Now" (its
  * baseline) and the finished rows of "Testing other models" (its candidates). A comparison that
- * runs adds its candidates as rows that still run. "Try another model" starts a comparison.
+ * runs adds its candidates as rows that still run. A comparison that failed or was cancelled after
+ * it keeps its rows, with access to its report. "Try another model" starts a comparison. While the
+ * report of the newest completed comparison loads, the tab shows a loading state. When it fails to
+ * load, the tab shows an error with Retry.
  * View details opens the report of the comparison in the tab, from `?comparison=<id>`. An
  * embedded builder keeps the open report in local state, because it must not change the URL of
  * its host.
  *
- * Fixture data, from `utils/improveFixtures.ts`: "At launch", our suggestion, and "Now" while the
- * agent has no completed comparison. `?quality=good` hides the suggestion and
- * `?quality=few-examples` shows the note for too few gold cases, for reviews and screenshots.
+ * Fixture data, from `utils/improveFixtures.ts`: "At launch", our suggestion, "Now" and the note
+ * under it, only while the agent has no comparison at all. Real data and fixture data never show
+ * together. `?quality=good` hides the suggestion and `?quality=few-examples` shows the note for too
+ * few examples, for reviews and screenshots.
  */
 import type { ModelAggregate, ModelComparisonSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nEmptyState } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nLoading2 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -125,6 +129,18 @@ const activeSummaries = computed(() => summaries.value.filter(isActive));
 const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
 );
+/** The agent has a comparison of its own. Then the tab shows no fixture data. */
+const hasRealComparison = computed(() => summaries.value.length > 0);
+/**
+ * The comparisons that failed or were cancelled after the newest completed one. Their rows stay,
+ * so a run that ends badly does not disappear from the tab.
+ */
+const endedSummaries = computed(() => {
+	const newer = latestCompleted.value
+		? summaries.value.slice(0, summaries.value.indexOf(latestCompleted.value))
+		: summaries.value;
+	return newer.filter((summary) => summary.status === 'failed' || summary.status === 'cancelled');
+});
 /** The report of the newest completed comparison. A copy from while it ran does not count. */
 const latestReport = computed(() => {
 	if (!latestCompleted.value) return undefined;
@@ -183,18 +199,47 @@ watch(
 	{ immediate: true },
 );
 
+/** The comparison whose report failed to load. The tab shows an error with Retry for it. */
+const reportFailedId = ref<string | null>(null);
+const retryingReport = ref(false);
+
+async function loadReport(summary: ModelComparisonSummary) {
+	const agentId = props.agentId;
+	try {
+		await comparisonsStore.load(props.projectId, agentId, summary.id);
+		if (reportFailedId.value === summary.id) reportFailedId.value = null;
+	} catch {
+		if (agentId === props.agentId) reportFailedId.value = summary.id;
+	}
+}
+
 watch(
 	latestCompleted,
 	async (summary) => {
 		if (!summary || latestReport.value) return;
-		try {
-			await comparisonsStore.load(props.projectId, props.agentId, summary.id);
-		} catch {
-			// The rows of this comparison stay away. The rest of the tab still works.
-		}
+		await loadReport(summary);
 	},
 	{ immediate: true },
 );
+
+async function retryReport() {
+	if (!latestCompleted.value) return;
+	retryingReport.value = true;
+	try {
+		await loadReport(latestCompleted.value);
+	} finally {
+		retryingReport.value = false;
+	}
+}
+
+/**
+ * The state of the report of the newest completed comparison. The tab does not show the rows
+ * until the report is there, so it never fills the gap with fixture data.
+ */
+const reportState = computed<'ready' | 'loading' | 'error'>(() => {
+	if (!latestCompleted.value || latestReport.value) return 'ready';
+	return reportFailedId.value === latestCompleted.value.id ? 'error' : 'loading';
+});
 
 function openCompareModal() {
 	uiStore.openModalWithData({
@@ -233,28 +278,50 @@ const baseline = computed<ModelAggregate | undefined>(() =>
 	latestReport.value?.models.find((model) => model.isBaseline),
 );
 
-/** Now: the baseline of the newest completed comparison, else the fixture. */
-const now = computed(() =>
-	baseline.value
-		? {
-				name: shortName(baseline.value.modelKey),
-				modelKey: modelOfKey(baseline.value.modelKey),
-				numbers: aggregateNumbers(baseline.value),
-			}
-		: FIXTURE_NOW,
-);
+interface NowModel {
+	name: string;
+	modelKey: string;
+	/** Not known while the agent has comparisons but none completed. */
+	numbers?: ModelNumbers;
+}
 
-/** Our suggestion (fixture). `?quality=good` and `?quality=few-examples` hide it. */
+/**
+ * Now: the baseline of the newest completed comparison. With comparisons but none completed, the
+ * baseline model of the newest one, without numbers. Without any comparison, the fixture.
+ */
+const now = computed<NowModel>(() => {
+	if (baseline.value) {
+		return {
+			name: shortName(baseline.value.modelKey),
+			modelKey: modelOfKey(baseline.value.modelKey),
+			numbers: aggregateNumbers(baseline.value),
+		};
+	}
+	const newest = summaries.value[0];
+	if (newest) {
+		return {
+			name: shortName(newest.baselineModelKey),
+			modelKey: modelOfKey(newest.baselineModelKey),
+		};
+	}
+	return FIXTURE_NOW;
+});
+
+/**
+ * Our suggestion (fixture). `?quality=good` and `?quality=few-examples` hide it. It shows only
+ * while the agent has no comparison, because fixture numbers do not compare with real ones. The
+ * backend does not recommend a model yet.
+ */
 const suggestion = computed(() => {
 	if (fixture.value === 'good' || fixture.value === 'few-examples') return null;
-	// The fixture numbers do not compare with a real baseline. Show the suggestion only next to the
-	// fixture "Now", until the backend suggests a model on the same gold cases.
-	if (baseline.value) return null;
+	if (hasRealComparison.value) return null;
 	if (!FIXTURE_SUGGESTION || FIXTURE_SUGGESTION.modelKey === now.value.modelKey) return null;
 	return FIXTURE_SUGGESTION;
 });
 
-const slotState = computed(() => improveSlotState(fixture.value, Boolean(suggestion.value)));
+const slotState = computed(() =>
+	improveSlotState(fixture.value, Boolean(suggestion.value), hasRealComparison.value),
+);
 
 interface TriedModel {
 	id: string;
@@ -262,11 +329,14 @@ interface TriedModel {
 	modelKey: string;
 	numbers?: ModelNumbers;
 	running?: string;
+	/** The comparison failed or was cancelled: its status. */
+	ended?: string;
 }
 
 /**
- * The models you test: the candidates of the comparisons that run, then the candidates of the
- * newest completed comparison. A model shows once, with its newest result.
+ * The models you test: the candidates of the comparisons that run, then of the comparisons that
+ * failed or were cancelled after the newest completed one, then of the newest completed one. A
+ * model shows once, with its newest result.
  */
 const triedModels = computed<TriedModel[]>(() => {
 	const seen = new Set<string>();
@@ -288,6 +358,22 @@ const triedModels = computed<TriedModel[]>(() => {
 			});
 		}
 	}
+	for (const summary of endedSummaries.value) {
+		for (const modelKey of summary.modelKeys) {
+			if (seen.has(modelKey)) continue;
+			seen.add(modelKey);
+			rows.push({
+				id: `${summary.id}:${modelKey}`,
+				comparisonId: summary.id,
+				modelKey,
+				ended: i18n.baseText(
+					summary.status === 'cancelled'
+						? 'agentComparison.status.cancelled'
+						: 'agentComparison.status.failed',
+				),
+			});
+		}
+	}
 	const report = latestReport.value;
 	for (const model of report?.models ?? []) {
 		if (model.isBaseline || seen.has(model.modelKey) || !report) continue;
@@ -305,7 +391,7 @@ const triedModels = computed<TriedModel[]>(() => {
 /** The best value of each metric, among now, the suggestion and the models that finished. */
 const winners = computed(() =>
 	metricWinners([
-		{ id: NOW_ID, numbers: now.value.numbers },
+		...(now.value.numbers ? [{ id: NOW_ID, numbers: now.value.numbers }] : []),
 		...(suggestion.value ? [{ id: SUGGESTION_ID, numbers: suggestion.value.numbers }] : []),
 		...triedModels.value.flatMap((tried) =>
 			tried.numbers ? [{ id: tried.id, numbers: tried.numbers }] : [],
@@ -322,12 +408,12 @@ function goalsPart(delta: LandingDelta): string {
 			{ adjustToNumber: delta.count, interpolate: { count: String(delta.count) } },
 		);
 	}
-	if (delta.kind === 'percent') {
+	if (delta.kind === 'points') {
 		return i18n.baseText(
 			delta.direction === 'up'
 				? 'agentImprove.summary.higherGoals'
 				: 'agentImprove.summary.lowerGoals',
-			{ interpolate: { percent: String(delta.percent) } },
+			{ interpolate: { points: String(delta.points) } },
 		);
 	}
 	return i18n.baseText('agentImprove.summary.sameGoals');
@@ -350,7 +436,6 @@ function percentPart(delta: LandingDelta | null, metric: 'cost' | 'time'): strin
 function summaryOf(cells: ModelCell[]): string | undefined {
 	const deltaOf = (id: ModelCell['id']) => cells.find((cell) => cell.id === id)?.delta ?? null;
 	const goals = deltaOf('goals');
-	if (!goals) return undefined;
 	const moved = [percentPart(deltaOf('cost'), 'cost'), percentPart(deltaOf('time'), 'time')].filter(
 		(part): part is string => Boolean(part),
 	);
@@ -360,6 +445,12 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 					interpolate: { first: moved[0], second: moved[1] },
 				})
 			: moved[0];
+	// Without graded runs, the change of the goals is not known. The sentence leaves it out.
+	if (!goals) {
+		return changes
+			? capitalize(i18n.baseText('agentImprove.summary.only', { interpolate: { first: changes } }))
+			: undefined;
+	}
 	const goalsText = goalsPart(goals);
 	// When the goals move, they lead. When they hold, the cost and the time lead.
 	const [first, second] = goals.kind === 'same' ? [changes, goalsText] : [goalsText, changes];
@@ -369,6 +460,10 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 			: i18n.baseText('agentImprove.summary.only', {
 					interpolate: { first: first ?? second ?? goalsText },
 				});
+	return capitalize(sentence);
+}
+
+function capitalize(sentence: string): string {
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
@@ -376,9 +471,12 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 const appliedId = ref<string | null>(null);
 const undoChange = ref<Partial<AgentJsonConfig> | null>(null);
 
-/** At launch and now. At launch hides when the agent still runs the model it launched with. */
+/**
+ * At launch and now. At launch is fixture data, so it shows only while the agent has no
+ * comparison. It also hides when the agent still runs the model it launched with.
+ */
 const baselineRows = computed<ModelTableRow[]>(() => [
-	...(FIXTURE_LAUNCH.modelKey === now.value.modelKey
+	...(hasRealComparison.value || FIXTURE_LAUNCH.modelKey === now.value.modelKey
 		? []
 		: [
 				{
@@ -394,7 +492,7 @@ const baselineRows = computed<ModelTableRow[]>(() => [
 		kind: 'now',
 		label: i18n.baseText('agentImprove.now'),
 		model: now.value.name,
-		cells: modelCells(now.value.numbers),
+		cells: now.value.numbers ? modelCells(now.value.numbers) : [],
 	},
 ]);
 
@@ -424,9 +522,14 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			label: shortName(tried.modelKey),
 			cells,
 			wins: tried.numbers ? winners.value[tried.id] : undefined,
-			summary: tried.numbers ? summaryOf(cells) : undefined,
+			summary: tried.ended
+				? i18n.baseText('agentImprove.models.ended')
+				: tried.numbers
+					? summaryOf(cells)
+					: undefined,
 			openable: true,
 			running: tried.running,
+			ended: tried.ended,
 			applied: appliedId.value === tried.id,
 		};
 	}),
@@ -448,6 +551,7 @@ watch(
 		appliedId.value = null;
 		undoChange.value = null;
 		localComparisonId.value = null;
+		reportFailedId.value = null;
 	},
 );
 
@@ -458,7 +562,9 @@ function onOpen(rowId: string) {
 
 function modelKeyOfRow(rowId: string): string | undefined {
 	if (rowId === SUGGESTION_ID) return suggestion.value?.modelKey;
-	return triedModels.value.find((model) => model.id === rowId)?.modelKey;
+	const tried = triedModels.value.find((model) => model.id === rowId);
+	// A model without results cannot go to the draft.
+	return tried?.numbers ? tried.modelKey : undefined;
 }
 
 function onApply(rowId: string) {
@@ -513,6 +619,32 @@ function onUndo() {
 			</N8nButton>
 		</template>
 	</N8nEmptyState>
+
+	<N8nEmptyState
+		v-else-if="loadedAgentId === agentId && reportState === 'error'"
+		:icon="{ type: 'icon', value: 'circle-alert' }"
+		:heading="i18n.baseText('agentComparison.report.loadError')"
+		:description="i18n.baseText('agentImprove.loadError.description')"
+		data-test-id="agent-improve-report-error"
+	>
+		<template #additionalContent>
+			<N8nButton
+				variant="outline"
+				icon="refresh-cw"
+				:loading="retryingReport"
+				data-test-id="agent-improve-report-retry"
+				@click="retryReport"
+			>
+				{{ i18n.baseText('generic.retry') }}
+			</N8nButton>
+		</template>
+	</N8nEmptyState>
+
+	<N8nLoading2
+		v-else-if="loadedAgentId === agentId && reportState === 'loading'"
+		:rows="4"
+		data-test-id="agent-improve-loading"
+	/>
 
 	<AgentImproveLanding
 		v-else-if="loadedAgentId === agentId"

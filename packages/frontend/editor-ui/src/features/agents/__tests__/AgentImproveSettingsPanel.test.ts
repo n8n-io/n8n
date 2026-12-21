@@ -5,7 +5,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentImproveSettingsPanel from '@/features/agents/components/improve/AgentImproveSettingsPanel.vue';
 
-const renderComponent = createComponentRenderer(AgentImproveSettingsPanel);
+const renderComponent = createComponentRenderer(AgentImproveSettingsPanel, {
+	props: { projectId: 'p-1', agentId: 'a-1' },
+});
+
+const pinia = () => createTestingPinia({ initialState: { users: { currentUserId: 'u-1' } } });
+const storedEmails = (key: string) =>
+	(JSON.parse(localStorage.getItem(key) ?? '{}') as { emails?: string[] }).emails;
 
 describe('AgentImproveSettingsPanel', () => {
 	beforeEach(() => {
@@ -14,7 +20,7 @@ describe('AgentImproveSettingsPanel', () => {
 
 	it('shows one setting row for each setting, with the default settings', () => {
 		const { getByTestId, getByText, queryByText, queryByTestId } = renderComponent({
-			pinia: createTestingPinia(),
+			pinia: pinia(),
 		});
 
 		expect(getByTestId('agent-improve-settings')).toBeInTheDocument();
@@ -31,8 +37,8 @@ describe('AgentImproveSettingsPanel', () => {
 
 	it('disables the controls without edit access', () => {
 		const { getByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: { disabled: true },
+			pinia: pinia(),
+			props: { projectId: 'p-1', agentId: 'a-1', disabled: true },
 		});
 
 		for (const id of ['agent-improve-mode', 'agent-improve-try', 'agent-improve-when']) {
@@ -43,7 +49,7 @@ describe('AgentImproveSettingsPanel', () => {
 	});
 
 	it('describes the option, not the selection, and starts with no extra address', () => {
-		const { getByText, getByTestId } = renderComponent({ pinia: createTestingPinia() });
+		const { getByText, getByTestId } = renderComponent({ pinia: pinia() });
 
 		expect(
 			getByText("Changes always show in the agent's Inbox. You can also get them by email."),
@@ -52,16 +58,32 @@ describe('AgentImproveSettingsPanel', () => {
 	});
 
 	it('keeps the valid addresses once each and stores them in this browser', async () => {
-		const { getByRole } = renderComponent({ pinia: createTestingPinia() });
+		const { getByRole } = renderComponent({ pinia: pinia() });
 		const input = getByRole('textbox', { name: 'Who hears about it' });
 
 		for (const value of ['sam@example.com', 'not an address', 'sam@example.com', 'jo@example.org']) {
 			await userEvent.type(input, `${value}{Enter}`);
 		}
 
-		const stored = JSON.parse(localStorage.getItem('N8N_AGENT_IMPROVE_SETTINGS') ?? '{}') as {
-			emails?: string[];
-		};
-		expect(stored.emails).toEqual(['sam@example.com', 'jo@example.org']);
+		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1')).toEqual([
+			'sam@example.com',
+			'jo@example.org',
+		]);
+	});
+
+	it('keeps the settings of each user, project and agent apart', async () => {
+		localStorage.setItem(
+			'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-2',
+			JSON.stringify({ emails: ['other@example.com'] }),
+		);
+		const { getByRole, getByTestId } = renderComponent({ pinia: pinia() });
+		// The addresses of another agent do not show here.
+		expect(getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]')).toHaveLength(0);
+
+		await userEvent.type(getByRole('textbox', { name: 'Who hears about it' }), 'sam@example.com{Enter}');
+
+		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1')).toEqual(['sam@example.com']);
+		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-2')).toEqual(['other@example.com']);
+		expect(localStorage.getItem('N8N_AGENT_IMPROVE_SETTINGS')).toBeNull();
 	});
 });

@@ -43,12 +43,19 @@ describe('modelCells', () => {
 		expect(cost).toMatchObject({ delta: { direction: 'up', percent: 39 }, tone: 'worse' });
 	});
 
-	it('compares the goal rate when the rows have a different number of runs', () => {
+	it('compares the goal rate in percentage points when the rows have a different number of runs', () => {
 		const [goals] = modelCells({ reached: 10, total: 10, costUsd: 0.044, durationMs: 1 }, now);
 		expect(goals).toMatchObject({
-			delta: { kind: 'percent', direction: 'up', percent: 20 },
+			delta: { kind: 'points', direction: 'up', points: 20 },
 			tone: 'better',
 		});
+	});
+
+	it('shows no goals change when a row has no graded run', () => {
+		const [goals] = modelCells({ reached: 0, total: 0, costUsd: 0.044, durationMs: 1 }, now);
+		expect(goals).toMatchObject({ delta: null, tone: 'same' });
+		const [fromUngraded] = modelCells(now, { ...now, reached: 0, total: 0 });
+		expect(fromUngraded).toMatchObject({ delta: null, tone: 'same' });
 	});
 
 	it('shows no change for a cost or a time that is not known', () => {
@@ -59,6 +66,15 @@ describe('modelCells', () => {
 });
 
 describe('metricWinners', () => {
+	it('gives the goals to nobody among rows without a graded run', () => {
+		expect(
+			metricWinners([
+				{ id: 'now', numbers: { ...now, reached: 0, total: 0 } },
+				{ id: 'mini', numbers: { reached: 0, total: 0, costUsd: null, durationMs: null } },
+			]),
+		).toEqual({});
+	});
+
 	it('gives each metric to the one row with the best value', () => {
 		expect(
 			metricWinners([
@@ -94,6 +110,11 @@ describe('improveSlotState', () => {
 
 	it('shows the note for too few gold cases with the fixture', () => {
 		expect(improveSlotState('few-examples', true)).toBe('few');
+	});
+
+	it('shows no note and no fixture with real comparisons', () => {
+		expect(improveSlotState(undefined, false, true)).toBe('neutral');
+		expect(improveSlotState('few-examples', false, true)).toBe('neutral');
 	});
 });
 

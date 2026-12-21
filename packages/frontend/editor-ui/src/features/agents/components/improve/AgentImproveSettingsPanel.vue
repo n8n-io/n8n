@@ -4,8 +4,8 @@
  * the other Settings panels: a label and a hint on the left, the control on the right. A change
  * applies at once.
  *
- * Fixture data: the backend does not keep these settings yet. They stay in this browser, with the
- * defaults and the reviewer from `utils/improveFixtures.ts`.
+ * Fixture data: the backend does not keep these settings yet. They stay in this browser, for each
+ * user, project and agent, with the defaults and the reviewer from `utils/improveFixtures.ts`.
  */
 import {
 	N8nSelect2,
@@ -17,6 +17,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useLocalStorage } from '@vueuse/core';
 import { computed, useId } from 'vue';
 
+import { useUsersStore } from '@n8n/stores/users.store';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
 import {
 	FIXTURE_PROJECT_REVIEWER,
@@ -28,13 +29,22 @@ import {
 } from '@/features/agents/utils/improveFixtures';
 import shared from '@/features/agents/styles/agent-panel.module.scss';
 
-defineProps<{ disabled?: boolean }>();
+const props = defineProps<{ projectId: string; agentId: string; disabled?: boolean }>();
 
 const i18n = useI18n();
 const emailsLabelId = useId();
 
+const usersStore = useUsersStore();
+
+// One entry for each user, project and agent, so the recipients and the mode of one agent do not
+// apply to another.
+const storageKey = computed(
+	() =>
+		`N8N_AGENT_IMPROVE_SETTINGS:${usersStore.currentUserId ?? ''}:${props.projectId}:${props.agentId}`,
+);
+
 const settings = useLocalStorage<ImproveSettings>(
-	'N8N_AGENT_IMPROVE_SETTINGS',
+	storageKey,
 	{ ...FIXTURE_SETTINGS },
 	{ mergeDefaults: true },
 );

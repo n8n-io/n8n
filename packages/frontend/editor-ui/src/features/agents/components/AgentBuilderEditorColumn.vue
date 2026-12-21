@@ -709,7 +709,12 @@ defineExpose({ onSetupTaskAction });
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
-						<AgentImproveSettingsPanel v-if="isImproveEnabled" :disabled="childrenDisabled" />
+						<AgentImproveSettingsPanel
+							v-if="isImproveEnabled"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:disabled="childrenDisabled"
+						/>
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
