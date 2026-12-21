@@ -783,12 +783,10 @@ defineExpose({
 		display: flex;
 		gap: var(--spacing--4xs);
 		align-items: center;
+	}
 
-		input {
-			min-height: 0;
-			width: 196px;
-			height: 32px;
-		}
+	.resourceList {
+		width: 196px;
 	}
 
 	@include breakpoints.breakpoint('xs-only') {
@@ -796,7 +794,7 @@ defineExpose({
 		grid-auto-columns: unset;
 		grid-template-columns: 1fr;
 
-		.sort-and-filter input {
+		.resourceList {
 			width: 100%;
 		}
 	}
