@@ -1,4 +1,4 @@
-import type { ModuleInterface } from '@n8n/decorators';
+import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
@@ -12,6 +12,13 @@ export class DurableLeasesModule implements ModuleInterface {
 		const { DurableLeaseService } = await import('./durable-lease.service.js');
 		// Builds the service at startup, so invalid lease timings stop n8n before any kind registers.
 		this.service = Container.get(DurableLeaseService);
+	}
+
+	async systemTasks(): Promise<SystemTaskClass[]> {
+		const { ExpiredLeaseSessionCleanupTask } = await import(
+			'./expired-lease-session-cleanup.task.js'
+		);
+		return [ExpiredLeaseSessionCleanupTask];
 	}
 
 	// Runs on every instance that loads the module, so it stops only a service that init built.

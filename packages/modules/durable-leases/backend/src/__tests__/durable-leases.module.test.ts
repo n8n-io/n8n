@@ -4,6 +4,7 @@ import { UserError } from '@n8n/errors';
 
 import { DurableLeaseService } from '../durable-lease.service';
 import { DurableLeasesModule } from '../durable-leases.module';
+import { ExpiredLeaseSessionCleanupTask } from '../expired-lease-session-cleanup.task';
 
 describe('DurableLeasesModule', () => {
 	let service: ReturnType<typeof mockInstance<DurableLeaseService>>;
@@ -49,5 +50,11 @@ describe('DurableLeasesModule', () => {
 
 		expect(get).not.toHaveBeenCalled();
 		expect(service.stop).not.toHaveBeenCalled();
+	});
+
+	it('returns the expired session cleanup task from systemTasks', async () => {
+		await expect(new DurableLeasesModule().systemTasks()).resolves.toEqual([
+			ExpiredLeaseSessionCleanupTask,
+		]);
 	});
 });
