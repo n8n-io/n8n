@@ -29,6 +29,12 @@ export { generateHostInstanceId } from './utils/generators';
 export { isEntityNotFoundError } from './utils/is-entity-not-found-error';
 export { isForeignKeyConstraintError } from './utils/is-foreign-key-constraint-error';
 export { isStringArray } from './utils/is-string-array';
+export {
+	applyCustomFieldsFilter,
+	buildCustomFieldValueSubquery,
+	isCustomFieldsFilter,
+	type CustomFieldsFilter,
+} from './utils/custom-field-value-subquery';
 export { isUniqueConstraintError } from './utils/is-unique-constraint-error';
 export { isValidEmail } from './utils/is-valid-email';
 export { principalFromUser } from './utils/principal-from-user';

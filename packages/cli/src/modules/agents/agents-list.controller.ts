@@ -34,7 +34,11 @@ export class AgentsListController {
 	) {}
 
 	@Get('/')
-	async list(req: AuthenticatedRequest, res: Response, @Query query: ListAgentsQueryDto) {
+	async list(req: AuthenticatedRequest, res: Response, @Query listQuery: ListAgentsQueryDto) {
+		const query = {
+			...listQuery,
+			filter: await this.customFieldValues.listFilter(listQuery.filter),
+		};
 		if (query.filter?.availableInChat !== undefined) {
 			res.json(await this.agentsService.findChatReachableByUserPaginated(req.user, query));
 			return;
