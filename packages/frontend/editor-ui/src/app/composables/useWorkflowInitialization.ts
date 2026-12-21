@@ -468,9 +468,6 @@ export function useWorkflowInitialization(
 	}
 
 	async function initializeWorkflow(force = false) {
-		const run = ++latestInitializationRun;
-		const isSuperseded = () => run !== latestInitializationRun;
-
 		// Handle blank redirect (used by template import to prevent double initialization)
 		// The flag is set by openWorkflowTemplate before navigation. We clear it here
 		// when detected, ensuring WorkflowLayout doesn't interfere with template import.
@@ -504,6 +501,9 @@ export function useWorkflowInitialization(
 			isLoading.value = false;
 			return;
 		}
+
+		const run = ++latestInitializationRun;
+		const isSuperseded = () => run !== latestInitializationRun;
 
 		isLoading.value = true;
 

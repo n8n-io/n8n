@@ -624,6 +624,36 @@ describe('useWorkflowInitialization', () => {
 			expect(vi.mocked(disposeWorkflowDocumentStore)).not.toHaveBeenCalledWith(storeY);
 			expect(init.initializedWorkflowId.value).toBe('wf-y');
 		});
+
+		it('lets a forced refresh finish when an unforced run finds the workflow already initialized', async () => {
+			mockRoute.name = VIEWS.WORKFLOW;
+			const firstStore = createDocumentStore('wf-1');
+			const refreshedStore = createDocumentStore('wf-1');
+			mockInitializeWorkspace
+				.mockResolvedValueOnce({ workflowDocumentStore: firstStore })
+				.mockResolvedValueOnce({ workflowDocumentStore: refreshedStore });
+			const refreshedWorkflow = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore)
+				.fetchWorkflow.mockResolvedValueOnce({ id: 'wf-1', name: 'v1' } as IWorkflowDb)
+				.mockReturnValueOnce(refreshedWorkflow.promise);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			await init.initializeWorkflow(true);
+			const refresh = init.initializeWorkflow(true);
+			await flushPromises();
+			await init.initializeWorkflow(false);
+
+			refreshedWorkflow.resolve({ id: 'wf-1', name: 'v2' } as IWorkflowDb);
+			await refresh;
+
+			expect(storeRef.value).toBe(refreshedStore);
+			expect(init.isLoading.value).toBe(false);
+		});
 	});
 
 	describe('recovery path (initializeWorkspace failure)', () => {
