@@ -47,6 +47,48 @@ describe('zodToDraft202012', () => {
 		).toBe(true);
 	});
 
+	// Regression test: `zod-to-json-schema` reads zod 3 schemas only, so a zod 4
+	// schema used to come back with no `properties` at all. The MCP Server
+	// Trigger then published an empty input schema for zod 4 tools.
+	it('publishes the properties of a zod 4 object schema', () => {
+		const result = zodToDraft202012(
+			z4.object({
+				hoursWorked: z4.number(),
+				dedupFields: z4.array(z4.string()),
+				note: z4.string().optional(),
+			}),
+			{ removeAdditionalStrategy: 'strict' },
+		);
+
+		expect(result.$schema).toBe(JSON_SCHEMA_DRAFT_2020_12);
+		expect(result).toMatchObject({
+			type: 'object',
+			properties: {
+				hoursWorked: { type: 'number' },
+				dedupFields: { type: 'array', items: { type: 'string' } },
+				note: { type: 'string' },
+			},
+			required: ['hoursWorked', 'dedupFields'],
+			additionalProperties: true,
+		});
+		expect(result).not.toHaveProperty('default');
+	});
+
+	it('keeps a closed zod 4 object closed under the strict strategy', () => {
+		const result = zodToDraft202012(
+			z4.object({
+				nested: z4.object({ b: z4.string() }),
+				closed: z4.strictObject({ c: z4.string() }),
+			}),
+			{ removeAdditionalStrategy: 'strict' },
+		);
+
+		const properties = result.properties as Record<string, Record<string, unknown>>;
+		expect(result.additionalProperties).toBe(true);
+		expect(properties.nested.additionalProperties).toBe(true);
+		expect(properties.closed.additionalProperties).toBe(false);
+	});
+
 	it('points a named schema at $defs', () => {
 		const result = zodToDraft202012(z.object({ a: z.string() }), { name: 'Tool' });
 
