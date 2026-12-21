@@ -1819,7 +1819,7 @@ export class AgentRuntimeReconstructionService {
 					// tool call: a cached runtime lives on while the user makes room.
 					getKnowledgeUnavailableReason:
 						params.runType === 'test'
-							? () => this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+							? async () => await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
 							: undefined,
 				}),
 			);
