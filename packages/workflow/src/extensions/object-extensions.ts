@@ -221,7 +221,7 @@ removeFieldsContaining.doc = {
 		},
 		{
 			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('Han')",
-			evaluated: '{ age: 42 }',
+			evaluated: "{ name: 'Mr Nathan', city: 'hanoi', age: 42 }",
 		},
 		{
 			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('nathan')",
