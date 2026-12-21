@@ -5,6 +5,7 @@ import { cp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { rimraf } from 'rimraf';
 
+import { checkTranslationFiles, copyTranslationFiles } from '../translations/translation-files';
 import { runCommand } from '../utils/child-process';
 import { ensureN8nPackage, getCommandHeader } from '../utils/prompts';
 
@@ -20,6 +21,13 @@ export default class Build extends Command {
 		intro(await getCommandHeader(commandName));
 
 		await ensureN8nPackage(commandName);
+
+		try {
+			await checkTranslationFiles(process.cwd());
+		} catch (error) {
+			cancel(error instanceof Error ? error.message : String(error));
+			this.exit(1);
+		}
 
 		const buildSpinner = spinner();
 		buildSpinner.start('Building TypeScript files');
@@ -59,11 +67,13 @@ export async function copyStaticFiles() {
 		ignore: STATIC_ASSET_IGNORE,
 	});
 
-	return await Promise.all(
+	await Promise.all(
 		staticFiles.map(async (filePath) => {
 			const destPath = path.join('dist', filePath);
 			await mkdir(path.dirname(destPath), { recursive: true });
 			return await cp(filePath, destPath, { recursive: true });
 		}),
 	);
+
+	await copyTranslationFiles(process.cwd());
 }

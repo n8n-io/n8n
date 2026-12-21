@@ -691,7 +691,8 @@ export async function triggerReload(baseUrl: string): Promise<Result<void, strin
 	}
 }
 
-const STATIC_ASSET_PATTERN = /\.(png|svg)$|__schema__[\\/].*\.json$/;
+// Each change below `translations` counts, because a renamed language folder names only the folder.
+const STATIC_ASSET_PATTERN = /\.(png|svg)$|__schema__[\\/].*\.json$|^translations[\\/]/;
 
 /**
  * Every top-level directory `copyStaticFiles` can read from. Dotted directories
@@ -711,7 +712,7 @@ function watchableAssetDirs(): string[] {
 
 /**
  * Watch static assets on the host. `copyStaticFiles()` only runs at startup, so
- * without this an icon or schema edit never reaches `dist`.
+ * without this an icon, schema or translation edit never reaches `dist`.
  */
 export function watchStaticFiles(onChange: () => void): () => void {
 	const watchers: FSWatcher[] = [];
@@ -727,10 +728,10 @@ export function watchStaticFiles(onChange: () => void): () => void {
 			return false;
 		}
 
-		// `filename` is relative to `target`, which the pattern already allows for.
+		// `filename` is relative to `target`. The pattern of a translation file needs the directory.
 		const watcher = watch(target, { recursive: true }, (_event, filename) => {
 			if (!filename) return;
-			if (!STATIC_ASSET_PATTERN.test(filename)) return;
+			if (!STATIC_ASSET_PATTERN.test(path.join(dir, filename))) return;
 			onChange();
 		});
 		watcher.unref();
