@@ -1,0 +1,87 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Context Menu
+description: A menu of actions opened with a right-click.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nContextMenu
+---
+
+import ContextMenuDemo from "../../components/demos/ContextMenu/ContextMenuDemo.vue";
+import ContextMenuDemoAdditionalActions from "../../components/demos/ContextMenu/ContextMenuDemoAdditionalActions.vue";
+import ContextMenuDemoNested from "../../components/demos/ContextMenu/ContextMenuDemoNested.vue";
+import ContextMenuExampleCanvasNode from "../../components/demos/ContextMenu/ContextMenuExampleCanvasNode.vue";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="ContextMenuDemo">
+  <ContextMenuDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nContextMenu, type ContextMenuNode } from "@n8n/design-system";
+```
+
+## Usage
+
+Use ContextMenu to give quick access to actions for the object under the
+pointer, such as a node on the canvas or a row in a list. The user opens it with
+a right-click or with the keyboard on the focused trigger.
+
+### Additional actions
+
+Do not make a context menu the only way to do an action. Users may not find or
+open a context menu, mainly on touch devices or with assistive technology.
+Always show visible controls for the actions that are in the context menu.
+
+In this demo, a click on a skill opens a dialog with its details and all
+actions. The context menu is a shortcut to the core actions, without the full
+detail of the dialog.
+
+<CodeExample code="ContextMenuDemoAdditionalActions">
+  <ContextMenuDemoAdditionalActions client:only="vue" />
+</CodeExample>
+
+### Nested menus
+
+Use a `submenu` item to group related choices under one parent, such as
+destinations or export formats. Keep to one level of nesting where possible.
+
+<CodeExample code="ContextMenuDemoNested">
+  <ContextMenuDemoNested client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Canvas node
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/shared/contextMenu/composables/useContextMenuItems.ts">useContextMenuItems</CodeLink> composable builds the menu that opens when the user
+right-clicks a node on the canvas. Groups separate node actions, layout,
+structure, selection, and Delete. Each item shows its keyboard shortcut, and
+items that do not apply to the node are disabled.
+
+<CodeExample showCode={false}>
+  <ContextMenuExampleCanvasNode client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- Always give visible controls for the actions in the context menu.
+- Use a `submenu` to group related choices instead of a long flat list.
+- Use the `destructive` variant for actions that delete or remove data.
+
+## API reference
+
+<RefTable component="N8nContextMenu" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+Use `N8nContextMenu` with a focusable element in the `trigger` slot. Give each
+demo a page-unique `id`. Always pair the context menu with a visible control,
+such as an `N8nDropdownMenu` on an `N8nIconButton`, that has the same actions.
+
+</MarkdownOnly>
