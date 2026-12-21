@@ -167,8 +167,10 @@ export class LeaseSessionManager {
 		if (id !== undefined) this.deleteRow(id);
 
 		await this.waitForInserts();
-		await Promise.all(this.pendingDeletes);
-		await this.inFlightCount;
+		const deletesAndCount = Promise.all([...this.pendingDeletes, this.inFlightCount]).then(
+			() => {},
+		);
+		await this.raceLease(deletesAndCount).finished;
 	}
 
 	private async waitForInserts(): Promise<void> {

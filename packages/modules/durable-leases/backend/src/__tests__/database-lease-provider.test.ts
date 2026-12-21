@@ -35,6 +35,7 @@ describe('DatabaseLeaseProvider', () => {
 		fullPassSeconds: 300,
 		handoverSeconds: 30,
 		disarmGraceSeconds: 10,
+		shutdownGraceSeconds: 10,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -496,29 +497,64 @@ describe('DatabaseLeaseProvider', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it('waits for every claimer to stop before it stops the session managers', async () => {
-		const claimerStops: Array<() => void> = [];
-		const stopClaimer = vi
-			.spyOn(LeaseClaimer.prototype, 'stop')
-			.mockImplementation(
-				async () => await new Promise<void>((resolve) => claimerStops.push(resolve)),
+	describe('stop order of claimer and session manager', () => {
+		const claimerStopsByKind = new Map<string, () => void>();
+
+		const kindOf = (instance: object): string =>
+			(Reflect.get(instance, 'deps') as { kind: string }).kind;
+
+		const holdClaimerStops = () =>
+			vi.spyOn(LeaseClaimer.prototype, 'stop').mockImplementation(async function (
+				this: LeaseClaimer,
+			) {
+				await new Promise<void>((resolve) => claimerStopsByKind.set(kindOf(this), resolve));
+			});
+
+		const stoppedManagerKinds = (stopManager: { mock: { contexts: unknown[] } }): string[] =>
+			stopManager.mock.contexts.map((manager) => kindOf(manager as object));
+
+		afterEach(async () => {
+			for (const finish of claimerStopsByKind.values()) finish();
+			claimerStopsByKind.clear();
+			await vi.advanceTimersByTimeAsync(0);
+		});
+
+		it('stops the session manager of a kind once its own claimer stops, without waiting for other kinds', async () => {
+			holdClaimerStops();
+			const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
+			await provider.registerHolder('kind-a', options, hold);
+			await provider.registerHolder('kind-b', options, hold);
+			const stopping = provider.stop();
+			await vi.advanceTimersByTimeAsync(0);
+			expect([...claimerStopsByKind.keys()].sort()).toEqual(['kind-a', 'kind-b']);
+			expect(stoppedManagerKinds(stopManager)).toEqual([]);
+
+			claimerStopsByKind.get('kind-b')!();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(stoppedManagerKinds(stopManager)).toEqual(['kind-b']);
+
+			claimerStopsByKind.get('kind-a')!();
+			await stopping;
+			expect(stoppedManagerKinds(stopManager)).toEqual(['kind-b', 'kind-a']);
+		});
+
+		it('stops the claimer before the session manager when the first session insert fails', async () => {
+			holdClaimerStops();
+			const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
+			sessions.insertSession.mockRejectedValueOnce(new Error('database unavailable'));
+
+			await expect(provider.registerHolder('test-kind', options, hold)).rejects.toThrow(
+				'database unavailable',
 			);
-		const stopManager = vi.spyOn(LeaseSessionManager.prototype, 'stop');
-		await provider.registerHolder('kind-a', options, hold);
-		await provider.registerHolder('kind-b', options, hold);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(stoppedManagerKinds(stopManager)).toEqual([]);
 
-		const stopping = provider.stop();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(stopClaimer).toHaveBeenCalledTimes(2);
-		expect(stopManager).not.toHaveBeenCalled();
+			claimerStopsByKind.get('test-kind')!();
+			await vi.advanceTimersByTimeAsync(0);
 
-		claimerStops[0]();
-		await vi.advanceTimersByTimeAsync(0);
-		expect(stopManager).not.toHaveBeenCalled();
-
-		claimerStops[1]();
-		await stopping;
-		expect(stopManager).toHaveBeenCalledTimes(2);
+			expect(stoppedManagerKinds(stopManager)).toEqual(['test-kind']);
+		});
 	});
 
 	describe('startup sync', () => {

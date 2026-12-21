@@ -37,6 +37,7 @@ export interface LeaseClaimerDeps {
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
 		| 'disarmGraceSeconds'
+		| 'shutdownGraceSeconds'
 		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
@@ -88,6 +89,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private stopped = false;
 
+	private stopping: Promise<void> | undefined;
+
 	private pollTimer: NodeJS.Timeout | undefined;
 
 	private pollInFlight: Promise<void> | undefined;
@@ -125,12 +128,64 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	async stop(): Promise<void> {
+		this.stopping ??= this.shutDown();
+		await this.stopping;
+	}
+
+	private async shutDown(): Promise<void> {
 		this.stopped = true;
 		clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
-		// The session manager stops after this, so no claim transaction may still be open.
-		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+		await this.waitForRoundAndHolders();
+		await this.releaseSession();
+	}
+
+	/** Waits at most the shutdown grace, then warns for each key whose holder has not returned. */
+	private async waitForRoundAndHolders(): Promise<void> {
+		const { kind, config, logger } = this.deps;
+		let timer: NodeJS.Timeout | undefined;
+		const timedOut = new Promise<'timedOut'>((resolve) => {
+			timer = setTimeout(() => resolve('timedOut'), config.shutdownGraceSeconds * 1000);
+		});
+		const finished = Promise.all([this.pollInFlight, ...this.holdersInFlight]).then(
+			() => 'finished' as const,
+		);
+		const outcome = await Promise.race([finished, timedOut]);
+		clearTimeout(timer);
+		const stuckKeys = outcome === 'timedOut' ? [...this.keysWithUnfinishedHolders.values()] : [];
+		for (const key of stuckKeys) {
+			logger.warn('Lease holder did not return within the shutdown grace', {
+				kind,
+				key,
+				shutdownGraceSeconds: config.shutdownGraceSeconds,
+			});
+		}
+		if (outcome === 'timedOut' && this.pollInFlight) {
+			logger.warn('Lease claim round did not finish within the shutdown grace', {
+				kind,
+				shutdownGraceSeconds: config.shutdownGraceSeconds,
+			});
+		}
+	}
+
+	private async releaseSession(): Promise<void> {
+		const { kind, leases, logger, metrics, session } = this.deps;
+		const sessionId = session.currentSessionId;
+		if (sessionId !== undefined) {
+			const startFailed = [...this.heldLeasesByKey.values()].flatMap((lease) => {
+				const ending = this.endingOf(lease, false, '');
+				return lease.leaseSessionId === sessionId && ending.type === 'start-failed'
+					? [{ id: lease.id, fencingToken: lease.fencingToken, error: ending.error }]
+					: [];
+			});
+			try {
+				await leases.releaseAllOfSession(kind, sessionId, startFailed, {});
+			} catch (error) {
+				logger.warn('Failed to release the leases of the session', { kind, sessionId, error });
+				metrics.recordError(kind, 'release');
+			}
+		}
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {

@@ -24,6 +24,7 @@ describe('LeaseClaimer', () => {
 	const MARGIN_SECONDS = 2;
 	const START_TIMEOUT_SECONDS = 60;
 	const DISARM_GRACE_SECONDS = 10;
+	const SHUTDOWN_GRACE_SECONDS = 4;
 	const FAIL_SAFE_MS = 36_500;
 	const txCtx = { trx: 'transaction' } as unknown as OperationContext;
 
@@ -88,6 +89,7 @@ describe('LeaseClaimer', () => {
 				handoverSeconds: HANDOVER_SECONDS,
 				marginSeconds: MARGIN_SECONDS,
 				disarmGraceSeconds: DISARM_GRACE_SECONDS,
+				shutdownGraceSeconds: SHUTDOWN_GRACE_SECONDS,
 			},
 			leases,
 			kinds,
@@ -980,6 +982,149 @@ describe('LeaseClaimer', () => {
 
 			expect(stopped).toBe(true);
 			expect(hold).not.toHaveBeenCalled();
+		});
+
+		it('releases the rows of a claim round that commits after stop', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			let commit!: () => void;
+			let committed = false;
+			txRunner.run.mockImplementationOnce(async (_ctx, fn) => {
+				const result = await fn(txCtx);
+				await new Promise<void>((resolve) => (commit = resolve));
+				committed = true;
+				return result;
+			});
+			let committedBeforeRelease: boolean | undefined;
+			leases.releaseAllOfSession.mockImplementation(async () => {
+				committedBeforeRelease = committed;
+			});
+			await startAndPoll();
+			const stopping = claimer.stop();
+			await vi.advanceTimersByTimeAsync(0);
+
+			commit();
+			await stopping;
+
+			expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', [], {});
+			expect(committedBeforeRelease).toBe(true);
+			expect(hold).not.toHaveBeenCalled();
+		});
+
+		describe('with a holder that never returns', () => {
+			const stuckHolders: Array<() => void> = [];
+
+			beforeEach(() => {
+				leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+				leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+				hold.mockImplementation(async (lease) => {
+					await untilAborted(lease);
+					await new Promise<void>((resolve) => stuckHolders.push(resolve));
+				});
+			});
+
+			afterEach(async () => {
+				for (const finish of stuckHolders.splice(0)) finish();
+				await vi.advanceTimersByTimeAsync(0);
+			});
+
+			it('resolves stop after the shutdown grace, then releases the session and warns with the stuck key', async () => {
+				await startAndPoll();
+				let stopped = false;
+				const stopping = claimer.stop().then(() => {
+					stopped = true;
+				});
+
+				await vi.advanceTimersByTimeAsync(SHUTDOWN_GRACE_SECONDS * 1000 - 1);
+				expect(stopped).toBe(false);
+				expect(leases.releaseAllOfSession).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				expect(stopped).toBe(true);
+				expect(leases.releaseAllOfSession).toHaveBeenCalledTimes(1);
+				expect(leases.releaseAllOfSession).toHaveBeenCalledWith('test-kind', 'session-1', [], {});
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({ kind: 'test-kind', key: { workflowId: 'a' } }),
+				);
+				await stopping;
+			});
+		});
+
+		it('keeps the attempt of a lease whose start timed out when its holder is still running at shutdown', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			let finishStuckHolder!: () => void;
+			hold.mockImplementation(async (lease) => {
+				if (lease.key.workflowId === 'a') {
+					await new Promise<void>((resolve) => (finishStuckHolder = resolve));
+				} else {
+					await untilAborted(lease);
+				}
+			});
+			await startAndPoll();
+			await vi.advanceTimersByTimeAsync(START_TIMEOUT_SECONDS * 1000);
+
+			const stopping = claimer.stop();
+			await vi.advanceTimersByTimeAsync(SHUTDOWN_GRACE_SECONDS * 1000);
+			await stopping;
+			finishStuckHolder();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(leases.releaseAllOfSession).toHaveBeenCalledWith(
+				'test-kind',
+				'session-1',
+				[
+					{
+						id: ROW_IDS.a,
+						fencingToken: 11,
+						error: `Holder did not become ready within ${START_TIMEOUT_SECONDS} seconds`,
+					},
+				],
+				{},
+			);
+		});
+
+		it('warns once and still releases the session when a claim round outlives the shutdown grace', async () => {
+			leases.hasClaimableWithoutLocking.mockImplementationOnce(
+				async () => await new Promise<boolean>(() => {}),
+			);
+			await startAndPoll();
+			const stopping = claimer.stop();
+
+			await vi.advanceTimersByTimeAsync(SHUTDOWN_GRACE_SECONDS * 1000);
+			await stopping;
+
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Lease claim round did not finish within the shutdown grace',
+				{ kind: 'test-kind', shutdownGraceSeconds: SHUTDOWN_GRACE_SECONDS },
+			);
+			expect(leases.releaseAllOfSession).toHaveBeenCalledTimes(1);
+		});
+
+		it('releases the session once, after every holder that returned has released its own lease', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);
+			const HOLDER_CLEANUP_MS = 1000;
+			hold.mockImplementation(async (lease) => {
+				await untilAborted(lease);
+				await new Promise<void>((resolve) => setTimeout(resolve, HOLDER_CLEANUP_MS));
+			});
+			await startAndPoll();
+			const stopping = claimer.stop();
+			const stoppingAgain = claimer.stop();
+
+			await vi.advanceTimersByTimeAsync(HOLDER_CLEANUP_MS);
+			await stopping;
+			await stoppingAgain;
+
+			expect(leases.releaseAllOfSession).toHaveBeenCalledTimes(1);
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(2);
+			expect(Math.max(...leases.releaseIfStillHeld.mock.invocationCallOrder)).toBeLessThan(
+				leases.releaseAllOfSession.mock.invocationCallOrder[0],
+			);
 		});
 
 		it('stops polling', async () => {
