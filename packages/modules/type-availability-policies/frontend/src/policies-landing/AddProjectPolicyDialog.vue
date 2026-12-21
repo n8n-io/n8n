@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ProjectPolicySummary } from '@n8n/api-types';
+import type { ProjectIcon, ProjectPolicySummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -10,6 +10,8 @@ import {
 	N8nInputLabel,
 	N8nSelect2,
 	N8nText,
+	isIconOrEmoji,
+	type IconOrEmoji,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -17,7 +19,6 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-import ProjectPolicyIcon from '../components/ProjectPolicyIcon.vue';
 import { createProjectPolicy } from '../type-availability-policies.api';
 import { PROJECT_POLICY_VIEW } from '../type-availability-policies.constants';
 
@@ -49,11 +50,12 @@ const projectItems = computed(() =>
 	projects.map((project) => ({
 		value: project.projectId,
 		label: project.name,
+		icon: projectSelectIcon(project.icon),
 	})),
 );
 
-function projectIcon(value: string | number) {
-	return projects.find((project) => project.projectId === value)?.icon;
+function projectSelectIcon(icon: ProjectIcon | null): IconOrEmoji {
+	return isIconOrEmoji(icon) ? icon : { type: 'icon', value: 'layers' };
 }
 
 function onProjectChange(value: string | number | undefined) {
@@ -126,11 +128,7 @@ async function onAdd() {
 					size="large"
 					data-test-id="add-project-policy-select"
 					@update:model-value="onProjectChange"
-				>
-					<template #item-leading="{ item, ui }">
-						<ProjectPolicyIcon :class="ui.class" :icon="projectIcon(item.value)" size="small" />
-					</template>
-				</N8nSelect2>
+				/>
 			</N8nInputLabel>
 			<N8nText tag="p" size="xsmall" color="text-light">
 				{{ i18n.baseText('typeAvailabilityPolicies.addProjectPolicy.teamOnly') }}
