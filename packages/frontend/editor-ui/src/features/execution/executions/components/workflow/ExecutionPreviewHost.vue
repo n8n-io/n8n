@@ -26,6 +26,7 @@ const props = defineProps<{
 	workflowId: string;
 	executionId: string;
 	nodeId?: string;
+	expandGroupsByDefault?: boolean;
 	source?: ExecutionPreviewSource;
 }>();
 
@@ -88,8 +89,7 @@ provide(
 		aiBuilder: false,
 		executionSuccessToasts: false,
 		executionErrorToasts: false,
-		// Keep groups collapsed but surface the ones that contain a failed node.
-		expandGroups: 'errored',
+		expandGroups: props.expandGroupsByDefault ? 'all' : 'errored',
 		pastRun: pastRun.value,
 	})),
 );

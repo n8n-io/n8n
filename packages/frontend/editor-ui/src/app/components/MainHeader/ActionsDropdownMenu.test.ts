@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { useRoute } from 'vue-router';
 import ActionsDropdownMenu from '@/app/components/MainHeader/ActionsDropdownMenu.vue';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
 import { InstanceAiEditorCapabilityKey } from '@/app/composables/useInstanceAiEditorCapability';
 import {
@@ -115,6 +116,49 @@ async function settle() {
 }
 
 describe('ActionsDropdownMenu', () => {
+	describe('Auto-expand groups', () => {
+		function renderOn(name: string) {
+			setActivePinia(createTestingPinia());
+			workflowDocumentStoreRef.value = useWorkflowDocumentStore(
+				createWorkflowDocumentId(WORKFLOW_ID),
+			);
+			vi.mocked(useRoute).mockReturnValue({
+				name,
+				params: { workflowId: WORKFLOW_ID },
+				query: {},
+				meta: {},
+			} as unknown as ReturnType<typeof useRoute>);
+			mockWorkflowSettingsCache();
+			return renderComponent();
+		}
+
+		afterEach(() => {
+			localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
+			vi.clearAllMocks();
+		});
+
+		it('lets viewers toggle and save the preference on the Executions tab', async () => {
+			const { getByTestId, getByRole } = renderOn(VIEWS.EXECUTION_PREVIEW);
+			await userEvent.click(getByTestId('workflow-menu'));
+			const option = getByRole('menuitemcheckbox', { name: 'Auto-expand groups' });
+			expect(option).not.toBeChecked();
+
+			await userEvent.click(option);
+			expect(option).toBeChecked();
+			expect(localStorage.getItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS)).toBe('true');
+
+			await userEvent.click(option);
+			expect(option).not.toBeChecked();
+			expect(localStorage.getItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS)).toBe('false');
+		});
+
+		it('hides the preference in the editor', async () => {
+			const { getByTestId, queryByText } = renderOn(VIEWS.WORKFLOW);
+			await userEvent.click(getByTestId('workflow-menu'));
+			expect(queryByText('Auto-expand groups')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('Push to git', () => {
 		async function openMenu(scopes: Scope[]) {
 			const pinia = createTestingPinia({ stubActions: false });

@@ -1,6 +1,8 @@
-import { waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { waitFor, within } from '@testing-library/vue';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -10,8 +12,15 @@ import {
 	CanvasNodeRenderType,
 	type CanvasEventBusEvents,
 } from '../canvas.types';
-import { createTestNode, createTestWorkflow, defaultNodeDescriptions } from '@/__tests__/mocks';
+import {
+	createTestNode,
+	createTestTaskData,
+	createTestWorkflow,
+	createTestWorkflowExecutionResponse,
+	defaultNodeDescriptions,
+} from '@/__tests__/mocks';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import {
 	useWorkflowDocumentStore,
@@ -45,6 +54,12 @@ vi.mock('@xyflow/vue', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@xyflow/vue')>();
 	return { ...actual, setupVueFlow: vi.fn(actual.setupVueFlow) };
 });
+
+function getTestVueFlow() {
+	const result = vi.mocked(setupVueFlow).mock.results[0];
+	if (result?.type !== 'return') throw new Error('Render the canvas first');
+	return result.value;
+}
 
 function setupWorkflow(workflow: IWorkflowDb) {
 	useWorkflowsStore().workflowId = workflow.id;
@@ -132,7 +147,7 @@ describe('WorkflowCanvas', () => {
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
 		// jsdom has no ResizeObserver to report the node sizes, so measure the nodes again
-		vi.mocked(setupVueFlow).mock.results[0].value.updateNodeInternals(['1', '2']);
+		getTestVueFlow().updateNodeInternals(['1', '2']);
 		await nextTick();
 
 		expect(container.querySelector('[data-id="1"]')).toBeInTheDocument();
@@ -191,6 +206,135 @@ describe('WorkflowCanvas', () => {
 			).toBeInTheDocument(),
 		);
 		expect(container.querySelector('[data-id="1"]')).not.toBeInTheDocument();
+	});
+
+	it('restores the selected expansion default when switching modes or reloading groups', async () => {
+		mockMeasuredNodeSize();
+		const workflow = createTestWorkflow({
+			nodes: [
+				createTestNode({ id: '1', name: 'Failed node' }),
+				createTestNode({ id: '2', name: 'Other node', position: [400, 0] }),
+			],
+			connections: { 'Failed node': { main: [[{ node: 'Other node', type: 'main', index: 0 }]] } },
+			nodeGroups: [
+				{ id: 'g1', name: 'Failed group', nodeIds: ['1'] },
+				{ id: 'g2', name: 'Other group', nodeIds: ['2'] },
+			],
+		});
+		setupWorkflow(workflow);
+		const data = createEmptyRunExecutionData();
+		data.resultData.runData['Failed node'] = [createTestTaskData({ executionStatus: 'error' })];
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflow.id)).setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({ workflowData: workflow, data }),
+		);
+
+		const { container, rerender } = renderComponent({
+			props: { readOnly: true, groupExpansionMode: 'errored' },
+		});
+		const failedNode = () => container.querySelector('[data-id="1"]');
+		const otherNode = () => container.querySelector('[data-id="2"]');
+		await waitFor(() => expect(failedNode()).toBeInTheDocument());
+		expect(otherNode()).not.toBeInTheDocument();
+
+		await rerender({ groupExpansionMode: 'all' });
+		await waitFor(() => expect(otherNode()).toBeInTheDocument());
+		const vueFlow = getTestVueFlow();
+		expect(vueFlow.getSelectedNodes.value).toHaveLength(0);
+		vueFlow.updateNodeInternals(['1', '2']);
+		await waitFor(() =>
+			expect(
+				container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
+			).toBeInTheDocument(),
+		);
+		const otherGroup = container.querySelector<HTMLElement>(
+			`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g2"]`,
+		)!;
+		await userEvent.click(within(otherGroup).getByTestId('canvas-node-group-toggle'));
+		await waitFor(() => expect(otherNode()).not.toBeInTheDocument());
+
+		// Selecting another execution of the same version hydrates the same document.
+		setupWorkflow(workflow);
+		await waitFor(() => expect(otherNode()).toBeInTheDocument());
+
+		await rerender({ groupExpansionMode: 'errored' });
+		await waitFor(() => expect(otherNode()).not.toBeInTheDocument());
+		expect(failedNode()).toBeInTheDocument();
+
+		// A new document must not inherit the expanded state of a group with the same ID.
+		const nextWorkflow = createTestWorkflow({
+			id: '2',
+			nodes: [createTestNode({ id: '3', name: 'Next node' })],
+			connections: {},
+			nodeGroups: [{ id: 'g1', name: 'Next group', nodeIds: ['3'] }],
+		});
+		setupWorkflow(nextWorkflow);
+		await waitFor(() => expect(container).toHaveTextContent('Next group'));
+		expect(container.querySelector('[data-id="3"]')).not.toBeInTheDocument();
+	});
+
+	it('keeps selection synchronized with group members when groupExpansionMode toggles', async () => {
+		const workflow = createTestWorkflow({
+			nodes: [
+				createTestNode({ id: '1', name: 'Failed node' }),
+				createTestNode({ id: '2', name: 'Member A', position: [400, 0] }),
+				createTestNode({ id: '3', name: 'Member B', position: [600, 0] }),
+			],
+			connections: {},
+			nodeGroups: [
+				{ id: 'g1', name: 'Failed group', nodeIds: ['1'] },
+				{ id: 'g2', name: 'Other group', nodeIds: ['2', '3'] },
+			],
+		});
+		setupWorkflow(workflow);
+		const data = createEmptyRunExecutionData();
+		data.resultData.runData['Failed node'] = [createTestTaskData({ executionStatus: 'error' })];
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflow.id)).setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({ workflowData: workflow, data }),
+		);
+
+		const { container, rerender } = renderComponent({
+			props: { readOnly: true, groupExpansionMode: 'errored' },
+		});
+		const groupNodeId = `${CANVAS_NODE_GROUP_ID_PREFIX}g2`;
+		await waitFor(() =>
+			expect(container.querySelector(`[data-id="${groupNodeId}"]`)).toBeInTheDocument(),
+		);
+
+		const vueFlow = getTestVueFlow();
+		vueFlow.addSelectedNodes([vueFlow.getNode(groupNodeId)!]);
+		await waitFor(() =>
+			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
+		);
+
+		// Expanding extends the selected collapsed group header to its newly visible members.
+		await rerender({ groupExpansionMode: 'all' });
+		await waitFor(() =>
+			expect([...vueFlow.getSelectedNodes.value.map(({ id }) => id)].sort()).toEqual(
+				['2', '3', groupNodeId].sort(),
+			),
+		);
+
+		// Collapsing drops hidden members while keeping the group header selected.
+		await rerender({ groupExpansionMode: 'errored' });
+		await waitFor(() =>
+			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
+		);
+
+		// Opening another group must not turn a direct member selection into a group selection.
+		vueFlow.removeSelectedNodes([...vueFlow.getSelectedNodes.value]);
+		vueFlow.addSelectedNodes([vueFlow.getNode('1')!]);
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']));
+		await rerender({ groupExpansionMode: 'all' });
+		await waitFor(() => expect(container.querySelector('[data-id="2"]')).toBeInTheDocument());
+		expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']);
+
+		// Collapsing also drops a standalone selected member when the header was not selected.
+		vueFlow.removeSelectedNodes([...vueFlow.getSelectedNodes.value]);
+		vueFlow.addSelectedNodes([vueFlow.getNode('2')!]);
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['2']));
+
+		await rerender({ groupExpansionMode: 'errored' });
+		await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(0));
 	});
 
 	it('should handle empty nodes and connections gracefully', async () => {

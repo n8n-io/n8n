@@ -10,6 +10,7 @@ export const enum WORKFLOW_MENU_ACTIONS {
 	UNARCHIVE = 'unarchive',
 	RENAME = 'rename',
 	VERSION_HISTORY = 'version-history',
+	AUTO_EXPAND_GROUPS = 'auto-expand-groups',
 	PRODUCTION_CHECKLIST = 'production-checklist',
 	REVIEW_WITH_ASSISTANT = 'review-with-assistant',
 	CHANGE_OWNER = 'change-owner',

@@ -8,7 +8,6 @@ import {
 	parseCanvasGroupNodeId,
 	type BoundingBox,
 	type CanvasConnection,
-	type CanvasGroupNodeData,
 	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import { computeGroupFrameRects } from './useCanvasMapping.groups';
@@ -31,8 +30,8 @@ export interface UseCanvasNodeGroupSelectionDeps {
  * - a title bar mounting around a fully selected member set selects itself
  *   (grouping the current selection via toolbar/shortcut/context menu).
  *
- * Collapsed groups are left alone: their members are hidden, so the title bar
- * stands in for them and bulk operations expand membership at operation time
+ * On collapse, drop the newly hidden members. Later selections of collapsed
+ * groups are left alone. Bulk operations expand membership at operation time
  * (see `selectedNodeIdsWithGroupMembers` in Canvas.vue).
  */
 export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDeps) {
@@ -51,6 +50,24 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	// Vue Flow 2 builds the selected nodes again for each node change, also when the selection
 	// stays the same. Reconcile only when the selected ids change.
 	const selectedIdsKey = computed(() => [...selectedIds.value].sort().join('|'));
+
+	// Track mounted groups and their collapse state, not changes to their layout.
+	const groupCollapseState = computed<Map<string, boolean>>((previous) => {
+		const state = new Map<string, boolean>();
+		for (const node of nodes.value) {
+			if (!isCanvasGroupNode(node)) continue;
+			const id = parseCanvasGroupNodeId(node.id);
+			if (id !== undefined) state.set(id, deps.isGroupCollapsed(id));
+		}
+		if (
+			previous?.size === state.size &&
+			[...state].every(([id, collapsed]) => previous.get(id) === collapsed)
+		) {
+			return previous;
+		}
+		return state;
+	});
+	let lastGroupCollapseState = groupCollapseState.value;
 
 	// Mounted group title bars with their members, so that a change of members reconciles too
 	const mountedGroupNodeIdsKey = computed(() =>
@@ -83,6 +100,19 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		const added = [...currentIds].filter((id) => !lastSelectedIds.has(id));
 		const removed = [...lastSelectedIds].filter((id) => !currentIds.has(id));
 		const target = new Set(currentIds);
+
+		// A change to the expansion default bypasses the title bar click handler.
+		if (groupCollapseState.value !== lastGroupCollapseState) {
+			for (const [id, collapsed] of groupCollapseState.value) {
+				const wasCollapsed = lastGroupCollapseState.get(id);
+				if (wasCollapsed === undefined || wasCollapsed === collapsed) continue;
+				if (!collapsed && !target.has(createCanvasGroupNodeId(id))) continue;
+				for (const memberId of deps.getGroupById(id)?.nodeIds ?? []) {
+					if (collapsed) target.delete(memberId);
+					else target.add(memberId);
+				}
+			}
+		}
 
 		// Selecting a title bar selects the group's members.
 		for (const id of added) {
@@ -120,7 +150,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 				group.nodeIds.length === 1 &&
 				!deps.isEmptyGroup(group.id) &&
 				!target.has(groupNodeId) &&
-				added.includes(group.nodeIds[0]);
+				(lastGroupCollapseState.has(group.id) || added.includes(group.nodeIds[0]));
 			if (isDirectMemberSelection) continue;
 			if (group.nodeIds.every((memberId) => target.has(memberId))) {
 				target.add(groupNodeId);
@@ -179,10 +209,11 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		return count;
 	});
 
-	watch([selectedIdsKey, userSelectionActive, mountedGroupNodeIdsKey], () => {
+	watch([selectedIdsKey, userSelectionActive, mountedGroupNodeIdsKey, groupCollapseState], () => {
 		if (!toValue(deps.isEnabled)) {
 			explicitlySelectedGroupIds.value = new Set();
 			lastSelectedIds = selectedIds.value;
+			lastGroupCollapseState = groupCollapseState.value;
 			return;
 		}
 		// Rubber-band selection updates continuously while the box is drawn;
@@ -216,6 +247,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		// Snapshot the applied state (not the computed target) so ids that
 		// resolved to no node don't get re-processed as removals.
 		lastSelectedIds = new Set(getSelectedNodes.value.map((node) => node.id));
+		lastGroupCollapseState = groupCollapseState.value;
 
 		// A selection that folds into a single element (one node, or one whole
 		// group) surfaces itself — drop VueFlow's selection box.
@@ -246,7 +278,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 			let width = internalNode.measured.width ?? 0;
 			let height = internalNode.measured.height ?? 0;
 			if (isCanvasGroupNode(node)) {
-				const data = node.data as CanvasGroupNodeData;
+				const data = node.data;
 				if (!data.isCollapsed) {
 					const { expanded } = computeGroupFrameRects(data.nodesRect);
 					width = Math.max(width, expanded.width);

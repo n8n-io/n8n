@@ -264,6 +264,7 @@ async function onVote(vote: AnnotationVote | null) {
 			:workflow-id="workflowId"
 			:execution-id="executionId"
 			:node-id="nodeId"
+			:expand-groups-by-default="executionsStore.expandGroupsByDefault"
 		/>
 	</div>
 </template>
