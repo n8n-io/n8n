@@ -367,7 +367,8 @@ defineExpose({ open: () => menu.value?.open() });
 	.label::after {
 		content: '';
 		position: absolute;
-		inset: 0 calc(var(--spacing--xs) + var(--spacing--2xs) * 2) 0 0;
+		inset: 0;
+		inset-inline-end: calc(var(--spacing--xs) + var(--spacing--2xs) * 2);
 	}
 }
 </style>

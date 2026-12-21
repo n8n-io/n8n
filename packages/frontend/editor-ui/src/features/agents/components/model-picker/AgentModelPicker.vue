@@ -561,6 +561,9 @@ async function finishCredential(credential: ICredentialsResponse) {
 	// The user closed or reopened the dialog during the wait. That choice stands.
 	if (credentialFlow.value !== flow) return;
 	credentialFlow.value = null;
+	if (shownProviders.value.length > 0 && !shownProviders.value.includes(flow.provider)) {
+		shownProviders.value = [...shownProviders.value, flow.provider];
+	}
 	if (flow.returnStep) step.value = flow.returnStep;
 	else open.value = false;
 }
@@ -772,6 +775,7 @@ defineExpose({ open: openPicker });
 						<N8nButton
 							variant="outline"
 							size="small"
+							:disabled="credentialBusy"
 							data-testid="agent-model-picker-use-existing"
 							@click="chooseExistingCredential"
 						>
@@ -993,8 +997,8 @@ defineExpose({ open: openPicker });
 
 				<!--
 					The create row of the Agent pickers, always in view under the list: more models
-					come from another provider. Its markup and styles are those of the row in
-					`ToolsConnectionModal.vue`.
+					come from another provider. A raw button, because no N8n component is a full-width
+					row with an icon, a title and a description. The same row is in `ToolsConnectionModal.vue`.
 				-->
 				<button
 					v-if="props.providers.length > 0 && props.canCreateCredential"
@@ -1227,7 +1231,7 @@ $form-fade-clearance: var(--spacing--xl);
 	border-radius: var(--radius--2xs);
 	background: none;
 	color: inherit;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 
 	&:hover {
