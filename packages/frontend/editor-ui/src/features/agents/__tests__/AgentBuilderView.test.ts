@@ -55,6 +55,7 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 
 const fullWidthAiPanelEnabled = ref(false);
@@ -2158,6 +2159,41 @@ describe('AgentBuilderView — preview routing', () => {
 			expect.objectContaining({
 				name: AGENT_BUILDER_VIEW,
 			}),
+		);
+	});
+
+	it('passes the budget focus marker to the editor column and clears it from history', async ({
+		onTestFinished,
+	}) => {
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_BUDGET_FOCUS_STATE]: true,
+			existingState: 'keep',
+		});
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget')).toBe(
+			true,
+		);
+		expect(history.state).toMatchObject({
+			[PENDING_BUDGET_FOCUS_STATE]: null,
+			existingState: 'keep',
+		});
+	});
+
+	it('leaves the budget focus off without the history marker', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget')).toBe(
+			false,
 		);
 	});
 

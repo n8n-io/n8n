@@ -5,6 +5,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
 import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
 
+import { AGENT_BUILDER_VIEW, PENDING_BUDGET_FOCUS_STATE } from '../constants';
 import {
 	parseBudgetAmount,
 	type BudgetAmountField,
@@ -47,8 +48,11 @@ const props = withDefaults(
 		canIncrease?: boolean;
 		/** True while the cap increase is being saved. */
 		pending?: boolean;
+		/** Locate the agent's builder view, for the dismissed state's Guardrails link. */
+		projectId?: string;
+		agentId?: string;
 	}>(),
-	{ canIncrease: false, pending: false },
+	{ canIncrease: false, pending: false, projectId: undefined, agentId: undefined },
 );
 
 const emit = defineEmits<{
@@ -62,6 +66,18 @@ const amount = ref<number | undefined>();
 
 const copy = computed(() => COPY[props.code]);
 const isCredits = computed(() => props.code === 'budget.credits');
+/** Budget notices other than the credits one point at the builder's Guardrails section. */
+const guardrailsRoute = computed(() =>
+	props.projectId && props.agentId && !isCredits.value
+		? {
+				name: AGENT_BUILDER_VIEW,
+				params: { projectId: props.projectId, agentId: props.agentId },
+				state: { [PENDING_BUDGET_FOCUS_STATE]: true },
+			}
+		: undefined,
+);
+/** Dismissed copy around the `{link}` placeholder; no placeholder, no link. */
+const dismissedParts = computed(() => i18n.baseText(copy.value.dismissed).split('{link}'));
 const field = computed<BudgetAmountField>(() =>
 	props.code === 'budget.session' ? 'sessionCostCapUsd' : 'monthlyBudgetUsd',
 );
@@ -91,7 +107,18 @@ function topUp() {
 				{{ i18n.baseText(copy.message) }}
 			</N8nText>
 			<N8nText v-if="dismissed" size="small" data-testid="agent-budget-notice-dismissed">
-				{{ i18n.baseText(copy.dismissed) }}
+				{{ dismissedParts[0] }}
+				<template v-if="dismissedParts.length > 1">
+					<RouterLink
+						v-if="guardrailsRoute"
+						:to="guardrailsRoute"
+						data-testid="agent-budget-notice-guardrails-link"
+					>
+						{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}
+					</RouterLink>
+					<template v-else>{{ i18n.baseText('agents.chat.budget.guardrailsLink') }}</template>
+					{{ dismissedParts[1] }}
+				</template>
 			</N8nText>
 			<template v-else>
 				<label v-if="canIncrease && copy.input !== undefined" :class="$style.amount">

@@ -133,6 +133,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -356,6 +357,16 @@ function clearPendingAssistantHandoff() {
 	// Clear the entry before the handoff can start another navigation.
 	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
 	pendingAssistantHandoff.value = null;
+}
+function readPendingBudgetFocusFromHistory(): boolean {
+	const state: unknown = history.state;
+	return isRecord(state) && state[PENDING_BUDGET_FOCUS_STATE] === true;
+}
+const pendingBudgetFocus = ref(readPendingBudgetFocusFromHistory());
+if (pendingBudgetFocus.value) {
+	// One-shot marker: clear it so a later back/forward does not focus again.
+	const routerHistory = router.options.history;
+	routerHistory.replace(routerHistory.location, { [PENDING_BUDGET_FOCUS_STATE]: null });
 }
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
@@ -3977,6 +3988,7 @@ useKeybindings({
 					:is-preview-open="isPreviewDockOpen"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:focus-budget="pendingBudgetFocus"
 					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"

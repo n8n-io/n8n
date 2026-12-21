@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch, type ComponentPublicInstance } from 'vue';
 import { I18nT } from 'vue-i18n';
 import {
 	N8nCallout,
@@ -31,8 +31,10 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
+		/** Open the usage disclosure and scroll to it, from a budget notice link. */
+		focus?: boolean;
 	}>(),
-	{ disabled: false, embedded: false },
+	{ disabled: false, embedded: false, focus: false },
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -43,6 +45,12 @@ const { dismissed: coverageCaptionDismissed, dismiss: dismissCoverageCaption } =
 	useBudgetCoverageCalloutDismissal();
 const monthlyOpen = ref(false);
 const sessionOpen = ref(false);
+const rootEl = ref<ComponentPublicInstance | null>(null);
+onMounted(() => {
+	if (!props.focus) return;
+	const el = rootEl.value?.$el as HTMLElement | undefined;
+	el?.scrollIntoView({ block: 'start' });
+});
 const spentUsd = ref<number | undefined>();
 const spendState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
 let spendRequest = 0;
@@ -132,12 +140,13 @@ const sessionValue = computed(() => {
 <template>
 	<component
 		:is="embedded ? AgentPanelDisclosure : AgentPanel"
+		ref="rootEl"
 		v-bind="
 			embedded
 				? {
 						title: i18n.baseText('agents.builder.budget.usage.label'),
 						description: usageDescription,
-						defaultOpen: monthlyBudget !== undefined || sessionCap !== undefined,
+						defaultOpen: focus || monthlyBudget !== undefined || sessionCap !== undefined,
 					}
 				: {
 						header: i18n.baseText('agents.builder.budget.title'),

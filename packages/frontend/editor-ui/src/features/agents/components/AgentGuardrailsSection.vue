@@ -44,6 +44,8 @@ const props = withDefaults(
 		approvalContext?: AgentHitlContext;
 		/** Whether tool guardrails are available on this instance (the approvals module). */
 		toolGuardrailsEnabled?: boolean;
+		/** Open and scroll to the budget ("Monthly usage") disclosure, from a budget notice link. */
+		focusBudget?: boolean;
 	}>(),
 	{
 		tools: () => [],
@@ -51,6 +53,7 @@ const props = withDefaults(
 		validationIssues: () => [],
 		approvalContext: undefined,
 		toolGuardrailsEnabled: true,
+		focusBudget: false,
 	},
 );
 
@@ -293,6 +296,7 @@ function onModalRemove() {
 			:project-id="projectId"
 			:agent-id="agentId"
 			:disabled="disabled"
+			:focus="focusBudget"
 			@update:config="emit('update:budget-config', $event)"
 		/>
 

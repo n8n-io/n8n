@@ -586,6 +586,8 @@ useKeybindings({
 						:code="budgetStop.code"
 						:can-increase="props.increaseBudget !== undefined"
 						:pending="budgetIncreasePending"
+						:project-id="projectId"
+						:agent-id="agentId"
 						@increase="onIncreaseBudget"
 					/>
 				</template>
