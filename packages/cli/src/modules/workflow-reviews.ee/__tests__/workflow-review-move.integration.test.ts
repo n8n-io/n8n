@@ -415,7 +415,7 @@ describe('previewing a workflow move into a project that requires reviews', () =
 	});
 });
 
-describe('a move that both a policy and a missing review unpublish', () => {
+describe('previewing a move that both a policy and a missing review unpublish', () => {
 	const policyReason = [expect.objectContaining({ checkId: PUBLISH_CHECK_ID })];
 
 	beforeEach(async () => {
@@ -423,26 +423,22 @@ describe('a move that both a policy and a missing review unpublish', () => {
 		publishRefusingProjectIds.add(teamProject.id);
 	});
 
-	test('previews and reports only the policy reason for a workflow', async () => {
+	test('shows only the policy reason for a workflow', async () => {
 		const { workflow } = await createPublishedWorkflow(owner);
 
 		const preview = await ownerAgent
 			.get(`/workflows/${workflow.id}/transfer-preview`)
 			.query({ destinationProjectId: teamProject.id })
 			.expect(200);
-		const move = await moveWorkflow(ownerAgent, workflow.id, {
-			destinationProjectId: teamProject.id,
-		}).expect(200);
 
 		expect(preview.body.data).toEqual({
 			restricted: [],
 			unpublishReasons: policyReason,
 			checkFailed: false,
 		});
-		expect(move.body.data).toEqual({ unpublishReasons: policyReason });
 	});
 
-	test('previews and reports only the policy reason for a workflow in a folder', async () => {
+	test('shows only the policy reason for a workflow in a folder', async () => {
 		const folder = await createFolder(ownerProject);
 		const { workflow } = await createPublishedWorkflow(ownerProject, {
 			name: 'Both',
@@ -453,15 +449,8 @@ describe('a move that both a policy and a missing review unpublish', () => {
 			.get(`/projects/${ownerProject.id}/folders/${folder.id}/transfer-preview`)
 			.query({ destinationProjectId: teamProject.id })
 			.expect(200);
-		const move = await ownerAgent
-			.put(`/projects/${ownerProject.id}/folders/${folder.id}/transfer`)
-			.send({ destinationProjectId: teamProject.id, destinationParentFolderId: '0' })
-			.expect(200);
 
 		expect(preview.body.data.workflowsToUnpublish).toEqual([{ id: workflow.id, name: 'Both' }]);
-		expect(move.body.data).toEqual({
-			unpublishedWorkflows: [{ id: workflow.id, name: 'Both', unpublishReasons: policyReason }],
-		});
 	});
 });
 

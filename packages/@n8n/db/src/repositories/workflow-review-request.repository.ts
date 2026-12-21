@@ -208,6 +208,9 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 				.select('requestWorkflow.workflowId', 'workflowId')
 				.addSelect('requestWorkflow.workflowVersionId', 'versionId')
 				.where('request.decision = :decision', { decision })
+				.andWhere('requestWorkflow.workflowId IN (:...workflowIds)', {
+					workflowIds: chunk.map(({ workflowId }) => workflowId),
+				})
 				.andWhere('requestWorkflow.workflowVersionId IN (:...versionIds)', {
 					versionIds: chunk.map(({ versionId }) => versionId),
 				})

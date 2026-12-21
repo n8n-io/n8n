@@ -1650,8 +1650,6 @@ describe('EnterpriseWorkflowService', () => {
 		});
 
 		it('moves the folder without asking the transfer policy', async () => {
-			policyEnforcementService.hasChecksFor.mockReturnValue(false);
-
 			await service.transferFolder(user, 'proj-source', 'folder-1', 'proj-dest', '0');
 
 			expect(workflowRepository.findInFoldersForTransfer).toHaveBeenCalledWith(['folder-1'], {

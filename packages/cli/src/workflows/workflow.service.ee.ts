@@ -885,7 +885,6 @@ export class EnterpriseWorkflowService {
 			['workflow:move'],
 			{
 				includeParentFolder: true,
-				includeActiveVersion: true,
 			},
 		);
 		NotFoundError.isDefinedAndNotNull(
@@ -962,9 +961,7 @@ export class EnterpriseWorkflowService {
 		// 9. Move workflow to the right folder if any
 		await this.workflowRepository.update({ id: workflow.id }, { parentFolder });
 
-		if (unpublishedWorkflowIds.has(workflowId)) {
-			return await this.reviewUnpublishResult(workflow, destinationProject.id);
-		}
+		if (unpublishedWorkflowIds.has(workflowId)) return { reviewRequired: true };
 
 		// 10. try to activate it again if it was active. The destination's policy can refuse
 		// the republish, and then the move unpublishes the workflow.
@@ -1118,32 +1115,19 @@ export class EnterpriseWorkflowService {
 		workflow: WorkflowEntity,
 		targetProjectId: string,
 	): Promise<{ transfer: PolicyDecision; publish: PolicyDecision }> {
+		const { activeVersion } = workflow;
+
 		const [transfer, publish] = await Promise.all([
 			this.policyEnforcementService.evaluateWorkflowTransfer({ workflow, targetProjectId }),
-			this.evaluatePublishInto(workflow, targetProjectId),
+			activeVersion
+				? this.policyEnforcementService.evaluateWorkflowPublish({
+						workflow: { id: workflow.id, name: workflow.name, nodes: activeVersion.nodes },
+						projectId: targetProjectId,
+					})
+				: emptyDecision(),
 		]);
 
 		return { transfer, publish };
-	}
-
-	private async evaluatePublishInto(
-		workflow: WorkflowEntity,
-		projectId: string,
-	): Promise<PolicyDecision> {
-		const { activeVersion } = workflow;
-		if (!activeVersion) return emptyDecision();
-		return await this.policyEnforcementService.evaluateWorkflowPublish({
-			workflow: { id: workflow.id, name: workflow.name, nodes: activeVersion.nodes },
-			projectId,
-		});
-	}
-
-	private async reviewUnpublishResult(
-		workflow: WorkflowEntity,
-		projectId: string,
-	): Promise<WorkflowTransferResult> {
-		const { violations } = await this.evaluatePublishInto(workflow, projectId);
-		return violations.length > 0 ? { unpublishReasons: violations } : { reviewRequired: true };
 	}
 
 	/** Moving a folder moves its workflows, so the user needs `workflow:move` on each of them. */
@@ -1225,7 +1209,7 @@ export class EnterpriseWorkflowService {
 
 		const workflows = await this.workflowRepository.findInFoldersForTransfer(
 			[...childrenFolderIds, sourceFolderId],
-			{ withNodes: this.policyEnforcementService.hasChecksFor('workflowPublish') },
+			{ withNodes: false },
 		);
 
 		const activeWorkflows = workflows.filter((x) => this.isActiveWorkflow(x));
@@ -1290,11 +1274,7 @@ export class EnterpriseWorkflowService {
 		const unpublishedWorkflows: UnpublishedWorkflow[] = [];
 		for (const workflow of activeWorkflows) {
 			if (unpublishedWorkflowIds.has(workflow.id)) {
-				unpublishedWorkflows.push({
-					id: workflow.id,
-					name: workflow.name,
-					...(await this.reviewUnpublishResult(workflow, destinationProject.id)),
-				});
+				unpublishedWorkflows.push({ id: workflow.id, name: workflow.name, reviewRequired: true });
 				continue;
 			}
 			const result = await this.attemptWorkflowReactivation(
