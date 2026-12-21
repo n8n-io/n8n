@@ -29,6 +29,7 @@
     "./style.css": "./dist/style.css",
     "./theme.css": "./dist/theme.css",
     "./css/*": "./dist/css/*",
+    "./node-icons/*": "./dist/node-icons/*",
     "./package.json": "./package.json"
   },
   "sideEffects": [

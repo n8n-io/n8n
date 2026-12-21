@@ -149,7 +149,22 @@ condition.
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |
 | `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
 | `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/node-icons/*` | The built-in node icons as plain SVG files. See [Node icons](#node-icons).                   |
 | `@n8n/design-system/package.json` | The manifest.                                                                                |
+
+### Node icons
+
+Each built-in node icon `node:<name>` is available as the plain SVG file
+`node-icons/<name>.svg`. Use it in tools that run outside the editor. You do not need Vue
+or a build tool:
+
+```js
+const file = require.resolve('@n8n/design-system/node-icons/http-request.svg');
+const svg = fs.readFileSync(file, 'utf8');
+```
+
+The SVGs use `currentColor`. The matching colours are the
+`--node--icon--color--<iconColor>` tokens in `theme.css`.
 
 ## Develop the package
 
