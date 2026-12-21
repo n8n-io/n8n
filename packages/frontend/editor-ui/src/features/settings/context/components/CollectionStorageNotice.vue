@@ -90,7 +90,7 @@ const notice = computed((): { state: KnowledgeStorageState; lines: string[] } =>
 </script>
 
 <template>
-	<N8nText size="small" color="text-light" data-test-id="collection-storage-usage">
+	<N8nText step="sm" color="text-light" data-test-id="collection-storage-usage">
 		{{ usage }}
 	</N8nText>
 	<N8nCallout
