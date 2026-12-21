@@ -18,7 +18,6 @@ import {
 	parseSourceRepo,
 	resolvePackage,
 	resolveVersion,
-	RULE_CONFIG_COMMENT_MESSAGE,
 	ScanInputError,
 	SOURCE_FILE_PATTERNS,
 } from './scanner.js';
@@ -480,66 +479,85 @@ describe('lintDirectory', () => {
 		});
 	});
 
-	it.each([
-		['turns a rule off', "/* eslint no-console: 'off' */"],
-		['turns a rule into a warning', "/* eslint no-console: 'warn' */"],
-		['has no space after the comment start', '/*eslint no-console:0*/'],
-	])('fails a rule configuration comment that %s', async (_, comment) => {
-		fixtureDir = makeFixturePackage({
-			'package.json': {
-				name: 'n8n-nodes-fixture',
-				version: '1.0.0',
-				description: 'A fixture community node package',
-				license: 'MIT',
-				author: { name: 'Test Author', email: 'test@example.com' },
-				keywords: ['n8n-community-node-package'],
-				peerDependencies: { 'n8n-workflow': '*' },
-				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
-			},
-			'nodes/Foo/Foo.node.ts': `${comment}\nconsole.log('debug');\nexport class Foo {}\n`,
+	describe('inline ESLint comments', () => {
+		const packageJson = {
+			name: 'n8n-nodes-fixture',
+			version: '1.0.0',
+			description: 'A fixture community node package',
+			license: 'MIT',
+			author: { name: 'Test Author', email: 'test@example.com' },
+			keywords: ['n8n-community-node-package'],
+			peerDependencies: { 'n8n-workflow': '*' },
+			n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+		};
+
+		it('lets an inline comment turn off a rule, and lists the comment in suppressions', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'nodes/Foo/Foo.node.ts':
+					"export class Foo {}\n// eslint-disable-next-line no-console -- debug output\nconsole.log('debug');\n",
+			});
+
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+			expect(result.passed).toBe(true);
+			expect(result.suppressions).toEqual([
+				{
+					file: path.join('nodes', 'Foo', 'Foo.node.ts'),
+					line: 2,
+					column: 1,
+					comment: '// eslint-disable-next-line no-console -- debug output',
+				},
+			]);
 		});
 
-		const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+		it('lists a rule configuration comment in suppressions', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'nodes/Foo/Foo.node.ts':
+					"/*eslint no-console:0*/\nconsole.log('debug');\nexport class Foo {}\n",
+			});
 
-		expect(result.passed).toBe(false);
-		expect(result.findings).toEqual([
-			{
-				file: path.join('nodes', 'Foo', 'Foo.node.ts'),
-				line: 1,
-				column: 1,
-				rule: null,
-				message: RULE_CONFIG_COMMENT_MESSAGE,
-			},
-		]);
-		expect(result.details).toContain(RULE_CONFIG_COMMENT_MESSAGE);
-	});
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
 
-	it('lets an inline comment turn off a rule, and reports the suppressed finding as a warning', async () => {
-		fixtureDir = makeFixturePackage({
-			'package.json': {
-				name: 'n8n-nodes-fixture',
-				version: '1.0.0',
-				description: 'A fixture community node package',
-				license: 'MIT',
-				author: { name: 'Test Author', email: 'test@example.com' },
-				keywords: ['n8n-community-node-package'],
-				peerDependencies: { 'n8n-workflow': '*' },
-				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
-			},
-			'nodes/Foo/Foo.node.ts':
-				"// eslint-disable-next-line no-console -- debug output\nconsole.log('debug');\nexport class Foo {}\n",
+			expect(result.passed).toBe(true);
+			expect(result.suppressions?.map(({ comment }) => comment)).toEqual([
+				'/*eslint no-console:0*/',
+			]);
 		});
 
-		const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+		it('lists a comment in a file that ESLint can not parse', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'nodes/Foo/Foo.node.ts': '/* eslint-disable */\nexport class Foo {\n',
+			});
 
-		expect(result.passed).toBe(true);
-		expect(result.warnings).toContainEqual({
-			file: path.join('nodes', 'Foo', 'Foo.node.ts'),
-			line: 2,
-			column: 1,
-			rule: 'no-console',
-			message: 'Unexpected console statement.',
-			suppressed: true,
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+			expect(result.suppressions?.map(({ comment }) => comment)).toEqual(['/* eslint-disable */']);
+		});
+
+		it.each([
+			['a JSON file', 'nodes/Foo/config.json', '/* eslint no-console: "off" */\n{}\n'],
+			['a global comment', 'nodes/Foo/Foo.node.ts', '/* global process */\nexport class Foo {}\n'],
+			['an exported comment', 'nodes/Foo/Foo.node.ts', '/* exported Foo */\nexport class Foo {}\n'],
+		])('lists an inline comment in %s', async (_, file, contents) => {
+			fixtureDir = makeFixturePackage({ 'package.json': packageJson, [file]: contents });
+
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+			expect(result.suppressions).toHaveLength(1);
+		});
+
+		it('does not list comments that only mention ESLint', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'nodes/Foo/Foo.node.ts': '// eslintrc is not used here\nexport class Foo {}\n',
+			});
+
+			const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+			expect(result.suppressions).toEqual([]);
 		});
 	});
 
@@ -634,6 +652,33 @@ describe('analyzeLocalPackage', () => {
 			'a failed scan still reports the warnings of both lint runs',
 		).toEqual(['source', 'package']);
 		expect(result.findings?.map((f) => [f.origin, f.file])).toEqual([
+			['source', path.join('nodes', 'Foo', 'Foo.node.ts')],
+			['package', path.join('dist', 'nodes', 'Foo', 'Foo.node.js')],
+		]);
+	});
+
+	it('lists the inline ESLint comments of the sources and the compiled output', async () => {
+		fixtureDir = makeFixturePackage({
+			'package.json': {
+				name: 'n8n-nodes-fixture',
+				version: '1.0.0',
+				description: 'A fixture community node package',
+				license: 'MIT',
+				author: { name: 'Test Author', email: 'test@example.com' },
+				keywords: ['n8n-community-node-package'],
+				peerDependencies: { 'n8n-workflow': '*' },
+				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+			},
+			'nodes/Foo/Foo.node.ts':
+				"// eslint-disable-next-line no-console\nconsole.log('debug');\nexport class Foo {}\n",
+			'dist/nodes/Foo/Foo.node.js':
+				"// eslint-disable-next-line no-console\nconsole.log('debug');\nexports.Foo = class Foo {};\n",
+		});
+
+		const result = await analyzeLocalPackage(fixtureDir);
+
+		expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+		expect(result.suppressions?.map((s) => [s.origin, s.file])).toEqual([
 			['source', path.join('nodes', 'Foo', 'Foo.node.ts')],
 			['package', path.join('dist', 'nodes', 'Foo', 'Foo.node.js')],
 		]);
@@ -745,9 +790,25 @@ describe('toJsonReport', () => {
 			message: null,
 			findings: [],
 			warnings: [],
+			suppressions: [],
 			skippedChecks: [],
 			source: null,
 		});
+		const suppression = {
+			file: 'nodes/Foo/Foo.node.ts',
+			line: 1,
+			column: 1,
+			comment: '// eslint-disable-next-line no-console',
+			origin: 'source',
+		} as const;
+		expect(
+			toJsonReport({
+				packageName: 'n8n-nodes-foo',
+				version: '1.0.0',
+				passed: true,
+				suppressions: [suppression],
+			}),
+		).toMatchObject({ status: 'passed', suppressions: [suppression] });
 		expect(
 			toJsonReport({
 				packageName: 'n8n-nodes-foo',
