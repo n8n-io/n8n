@@ -97,3 +97,41 @@ describe('createHitlToolkit with a zod 4 tool keeps the zod 3 HITL validation', 
 		expect(zod4Wrapped.safeParse(input).success).toBe(false);
 	});
 });
+
+describe('createHitlToolkit with a zod 4 tool keeps the zod 3 HITL defaults', () => {
+	const defaultsNode: INode = {
+		...hitlNode,
+		parameters: { count: "={{ $fromAI('count', 'Number of approvers', 'number', 5) }}" },
+	};
+
+	const wrapWithDefaults = (schema: z.ZodTypeAny | z4.ZodType) =>
+		createHitlToolkit(
+			new DynamicStructuredTool({
+				name: 'gated_tool',
+				description: 'Gated tool',
+				schema: schema as z4.ZodObject,
+				func: async () => 'result',
+			}),
+			defaultsNode,
+		).tools[0].schema as { safeParse: (value: unknown) => { success: boolean; data?: unknown } };
+
+	const zod3WithDefaults = wrapWithDefaults(z.object({ input: z.string() }));
+	const zod4WithDefaults = wrapWithDefaults(z4.object({ input: z4.string() }));
+	const toolParameters = { input: 'x' };
+
+	it('fills a missing defaulted parameter, like a zod 3 tool', () => {
+		const input = { toolParameters, hitlParameters: {} };
+		const expected = { toolParameters, hitlParameters: { count: 5 } };
+
+		expect(zod3WithDefaults.safeParse(input).data).toEqual(expected);
+		expect(zod4WithDefaults.safeParse(input).data).toEqual(expected);
+	});
+
+	it('does not show a defaulted parameter as required, like a zod 3 tool', () => {
+		const hitlJsonSchema = (schema: unknown) =>
+			(toJsonSchema(schema as z4.ZodType) as { properties: { hitlParameters: unknown } }).properties
+				.hitlParameters;
+
+		expect(hitlJsonSchema(zod4WithDefaults)).toEqual(hitlJsonSchema(zod3WithDefaults));
+	});
+});
