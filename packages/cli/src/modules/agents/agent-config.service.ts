@@ -2,6 +2,7 @@ import type {
 	AgentConfigMutationResponse,
 	AgentJsonConfig,
 	AgentJsonToolConfig,
+	CustomFieldValuesInput,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { TransactionRunner, type OperationContext, type User } from '@n8n/db';
@@ -9,6 +10,8 @@ import { Container, Service } from '@n8n/di';
 import isEqual from 'lodash/isEqual';
 
 import { ConflictError, UserError } from '@n8n/errors';
+
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import {
@@ -57,6 +60,8 @@ interface AgentConfigUpdateOptions {
 	modifiedBy: AgentActor;
 	/** Push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
 	pushRef?: string;
+	/** Written in the transaction of the config write. A change of values only is also saved. */
+	customFields?: CustomFieldValuesInput;
 }
 
 @Service()
@@ -73,6 +78,7 @@ export class AgentConfigService {
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 		private readonly definitionService: AgentDefinitionService,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -267,6 +273,13 @@ export class AgentConfigService {
 			existingTaskIds.every((id) => entity.schema?.tasks?.some((ref) => ref.id === id))
 		) {
 			Object.assign(entity, previous);
+			const { customFields } = options;
+			if (customFields) {
+				await this.transactionRunner.run(
+					{},
+					async (ctx) => await this.customFieldValues.write('agent', agentId, customFields, ctx),
+				);
+			}
 			return {
 				config: composeJsonConfig(entity, previousSkillRefs) ?? replacement.nextSchema,
 				configHash: options.baseConfigHash,
@@ -364,6 +377,9 @@ export class AgentConfigService {
 			await this.agentSkillRefs.replaceDraftRefs(entity, skillRefs, ctx);
 			await this.removeUnreferencedTasks(entity, existingTaskIds, ctx);
 			await this.definitionService.captureVersion(entity, user, ctx, options.modifiedBy);
+			if (options.customFields) {
+				await this.customFieldValues.write('agent', agentId, options.customFields, ctx);
+			}
 			return {
 				saved: entity,
 				savedSkillRefs: await this.agentSkillRefs.refsForDraft(entity, ctx),

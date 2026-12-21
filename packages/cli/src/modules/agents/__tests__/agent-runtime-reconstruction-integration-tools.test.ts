@@ -110,6 +110,7 @@ import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -340,6 +341,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		agentExecutionOrchestratorService = new AgentExecutionOrchestratorService(
 			logger,
@@ -456,6 +458,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock(),
 			mock<AgentServiceAccountService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(
