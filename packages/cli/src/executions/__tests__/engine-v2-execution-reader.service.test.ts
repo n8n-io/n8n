@@ -148,6 +148,63 @@ describe('EngineV2ExecutionReader', () => {
 			expect(dataPlane.getExecution).not.toHaveBeenCalled();
 		});
 
+		it('reads a page larger than one search in several searches', async () => {
+			const cursor = { id: EXECUTION_ID, createdAt: '2026-08-25T10:00:00.000Z' };
+			dataPlane.searchExecutions
+				.mockResolvedValueOnce({
+					items: Array.from({ length: 100 }, () => snapshot()),
+					total: 150,
+					nextCursor: cursor,
+				})
+				.mockResolvedValueOnce({
+					items: Array.from({ length: 50 }, () => snapshot()),
+					nextCursor: null,
+				});
+
+			const result = await reader.findMany({ limit: 150 }, 'all', { includeTotal: true });
+
+			expect(dataPlane.searchExecutions).toHaveBeenCalledTimes(2);
+			expect(dataPlane.searchExecutions).toHaveBeenNthCalledWith(
+				1,
+				expect.objectContaining({ limit: 100, before: undefined, includeTotal: true }),
+			);
+			expect(dataPlane.searchExecutions).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({ limit: 50, before: cursor, includeTotal: false }),
+			);
+			expect(result.items).toHaveLength(150);
+			expect(result).toMatchObject({ total: 150, hasMore: false });
+		});
+
+		it('stops when the data plane has no more executions', async () => {
+			dataPlane.searchExecutions.mockResolvedValueOnce({
+				items: Array.from({ length: 30 }, () => snapshot()),
+				nextCursor: null,
+			});
+
+			const result = await reader.findMany({ limit: 150 }, 'all');
+
+			expect(dataPlane.searchExecutions).toHaveBeenCalledTimes(1);
+			expect(result.items).toHaveLength(30);
+			expect(result.hasMore).toBe(false);
+		});
+
+		// The data plane refuses a cursor together with a status-first order.
+		it('searches once for a status-first order', async () => {
+			dataPlane.searchExecutions.mockResolvedValueOnce({
+				items: Array.from({ length: 100 }, () => snapshot()),
+				nextCursor: { id: EXECUTION_ID, createdAt: '2026-08-25T10:00:00.000Z' },
+			});
+
+			const result = await reader.findMany({ limit: 150, order: { top: 'running' } }, 'all');
+
+			expect(dataPlane.searchExecutions).toHaveBeenCalledTimes(1);
+			expect(dataPlane.searchExecutions).toHaveBeenCalledWith(
+				expect.objectContaining({ limit: 100 }),
+			);
+			expect(result.hasMore).toBe(true);
+		});
+
 		it('lists a sub-execution in integrated mode, whatever host mode it inherited', async () => {
 			dataPlane.searchExecutions.mockResolvedValue({
 				items: [

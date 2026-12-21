@@ -8,6 +8,7 @@ import type {
 	ExecutionStatus,
 	FindLatestExecutionRequest,
 	SearchExecutionsRequest,
+	SearchExecutionsResponse,
 } from '@n8n/engine';
 import type {
 	ExecutionStatus as ExecutionStatusV1,
@@ -63,6 +64,9 @@ export type EngineV2LatestQuery = Pick<
  */
 const MAX_SCOPE_SIZE = 10_000;
 
+/** The most executions one data plane search returns. */
+const MAX_SEARCH_LIMIT = 100;
+
 /**
  * Reads an engine v2 execution. The data plane is its only store:
  * the workflow comes from the copy captured when the run started, so an edit
@@ -90,12 +94,30 @@ export class EngineV2ExecutionReader {
 			status,
 			includeTotal,
 		);
-		const page = await this.dataPlane.searchExecutions(request);
+		const items: ExecutionListItem[] = [];
+		let total: number | undefined;
+		let nextCursor: SearchExecutionsResponse['nextCursor'] = null;
+
+		// One search returns at most `MAX_SEARCH_LIMIT` executions, so a larger page takes
+		// more searches. The data plane refuses a cursor together with a status-first
+		// order, so that order gets one search.
+		do {
+			const page = await this.dataPlane.searchExecutions({
+				...request,
+				before: nextCursor ?? request.before,
+				limit: Math.min(query.limit - items.length, MAX_SEARCH_LIMIT),
+				// The first search already counts every match.
+				includeTotal: includeTotal && total === undefined,
+			});
+			items.push(...page.items);
+			total ??= page.total ?? 0;
+			nextCursor = page.nextCursor;
+		} while (nextCursor && items.length < query.limit && !query.order?.top);
 
 		return {
-			items: page.items.map((item) => this.toExecutionSummary(item)),
-			total: page.total ?? 0,
-			hasMore: page.nextCursor !== null,
+			items: items.map((item) => this.toExecutionSummary(item)),
+			total,
+			hasMore: nextCursor !== null,
 		};
 	}
 
