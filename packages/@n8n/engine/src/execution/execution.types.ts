@@ -110,12 +110,11 @@ export const STEP_KINDS = ['graph', 'spawned'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has stopped running, and its worker is done with it. Planning
- * decisions are made over settled predecessors only, so they hold no matter
- * when they're computed.
+ * A settled step has stopped running, and its worker is done with it.
  *
  * Only the orchestrator decides what a `failed` step means for its execution,
- * when it handles the step's settled event.
+ * when it handles the step's settled event. So planning reads decided steps
+ * only (`isDecidedStatus`).
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -123,6 +122,21 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
+}
+
+/**
+ * A decided step has settled, and its status does not change again. Planning
+ * decisions are made over decided predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * A `failed` step has settled, but is not decided: its handler can still give
+ * it another run, so planning waits for that handler. If the failure ends the
+ * execution, nothing after the step is planned.
+ */
+export const DECIDED_STEP_STATUSES = ['completed', 'skipped', 'cancelled'] as const;
+
+export function isDecidedStatus(status: StepStatus): boolean {
+	return (DECIDED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
 
 /**
