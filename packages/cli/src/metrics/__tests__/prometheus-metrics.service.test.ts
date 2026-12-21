@@ -200,40 +200,40 @@ describe('PrometheusMetricsService', () => {
 		it('should call init on all enabled collectors', async () => {
 			await service.init(app);
 
-			expect(cache.init).toHaveBeenCalledWith(app);
-			expect(eventBus.init).toHaveBeenCalledWith(app);
-			expect(queue.init).toHaveBeenCalledWith(app);
-			expect(route.init).toHaveBeenCalledWith(app);
-			expect(roleInstance.init).toHaveBeenCalledWith(app);
-			expect(activeWorkflow.init).toHaveBeenCalledWith(app);
-			expect(workflowEngine.init).toHaveBeenCalledWith(app);
-			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app);
-			expect(workflowStatistics.init).toHaveBeenCalledWith(app);
-			expect(executionData.init).toHaveBeenCalledWith(app);
-			expect(pss.init).toHaveBeenCalledWith(app);
-			expect(version.init).toHaveBeenCalledWith(app);
-			expect(defaultMetrics.init).toHaveBeenCalledWith(app);
-			expect(tokenExchange.init).toHaveBeenCalledWith(app);
-			expect(ssrf.init).toHaveBeenCalledWith(app);
-			expect(dnsCache.init).toHaveBeenCalledWith(app);
-			expect(webhook.init).toHaveBeenCalledWith(app);
-			expect(workflowInfo.init).toHaveBeenCalledWith(app);
-			expect(instanceAi.init).toHaveBeenCalledWith(app);
-			expect(agent.init).toHaveBeenCalledWith(app);
-			expect(mcpPostSave.init).toHaveBeenCalledWith(app);
-			expect(dbPool.init).toHaveBeenCalledWith(app);
-			expect(workflowPublication.init).toHaveBeenCalledWith(app);
-			expect(scheduler.init).toHaveBeenCalledWith(app);
-			expect(pollTrigger.init).toHaveBeenCalledWith(app);
-			expect(encryption.init).toHaveBeenCalledWith(app);
-			expect(systemTask.init).toHaveBeenCalledWith(app);
-			expect(memoryGuard.init).toHaveBeenCalledWith(app);
-			expect(executionLedger.init).toHaveBeenCalledWith(app);
-			expect(executionLimits.init).toHaveBeenCalledWith(app);
-			expect(lease.init).toHaveBeenCalledWith(app);
-			expect(license.init).toHaveBeenCalledWith(app);
-			expect(ssoLogin.init).toHaveBeenCalledWith(app);
-			expect(modelUsage.init).toHaveBeenCalledWith(app);
+			expect(cache.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(eventBus.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(queue.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(route.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(roleInstance.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(activeWorkflow.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(workflowEngine.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(workflowStatistics.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(executionData.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(pss.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(version.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(defaultMetrics.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(tokenExchange.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(ssrf.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(dnsCache.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(webhook.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(workflowInfo.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(instanceAi.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(agent.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(mcpPostSave.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(dbPool.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(workflowPublication.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(scheduler.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(pollTrigger.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(encryption.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(systemTask.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(memoryGuard.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(executionLedger.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(executionLimits.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(lease.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(license.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(ssoLogin.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(modelUsage.init).toHaveBeenCalledWith(app, promClient.register);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
@@ -250,8 +250,8 @@ describe('PrometheusMetricsService', () => {
 			expect(lease.init).not.toHaveBeenCalled();
 
 			// Still call enabled ones
-			expect(version.init).toHaveBeenCalledWith(app);
-			expect(eventBus.init).toHaveBeenCalledWith(app);
+			expect(version.init).toHaveBeenCalledWith(app, promClient.register);
+			expect(eventBus.init).toHaveBeenCalledWith(app, promClient.register);
 		});
 
 		it.each(['main', 'worker', 'webhook'] as const)(

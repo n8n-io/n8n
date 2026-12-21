@@ -2982,6 +2982,9 @@ importers:
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
+      prom-client:
+        specifier: 15.1.3
+        version: 15.1.3
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*

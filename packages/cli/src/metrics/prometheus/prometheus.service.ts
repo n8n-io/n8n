@@ -146,7 +146,7 @@ export class PrometheusMetricsService {
 				this.logger.debug(
 					`Initialization of prometheus metrics: init '${collector.constructor.name}'.`,
 				);
-				collector.init(app);
+				collector.init(app, promClient.register);
 			});
 	}
 
