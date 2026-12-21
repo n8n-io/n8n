@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { N8nCallout, N8nText } from '@n8n/design-system';
+import { N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
@@ -22,13 +22,6 @@ const sizes = computed(() => ({
 	collections: formatStorageSize(props.collectionsBytes),
 }));
 
-const usage = computed(() =>
-	i18n.baseText(
-		props.filesOnly ? 'agents.builder.storage.usageFilesOnly' : 'agents.builder.storage.usage',
-		{ interpolate: sizes.value },
-	),
-);
-
 const text = computed(() => {
 	const interpolate = sizes.value;
 	// Near includes exactly at the limit, where nothing more fits.
@@ -49,9 +42,6 @@ const text = computed(() => {
 </script>
 
 <template>
-	<N8nText step="sm" color="text-light" data-test-id="agent-storage-usage">
-		{{ usage }}
-	</N8nText>
 	<N8nCallout
 		v-if="props.state !== 'ok'"
 		:theme="props.state === 'over' ? 'danger' : 'warning'"

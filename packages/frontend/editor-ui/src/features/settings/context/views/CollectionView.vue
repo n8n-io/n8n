@@ -15,6 +15,7 @@ import {
 } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { formatStorageSize } from '@n8n/utils/number/bytes';
 import { ResponseError } from '@n8n/rest-api-client';
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -691,6 +692,11 @@ async function deleteFile(file: KnowledgeCollectionFileDto) {
 				:header="i18n.baseText('settings.context.collections.contents.title')"
 				:description="i18n.baseText('settings.context.collections.contents.description')"
 			>
+				<template #header-actions>
+					<N8nText color="text-light" data-test-id="collection-storage-usage">
+						{{ formatStorageSize(collectionBytes) }}
+					</N8nText>
+				</template>
 				<CollectionStorageNotice
 					:collection-bytes="collectionBytes"
 					:limit-bytes="limitBytes"

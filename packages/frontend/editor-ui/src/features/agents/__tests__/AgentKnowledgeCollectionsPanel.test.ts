@@ -141,6 +141,7 @@ function render(
 		addDisabledReason?: string;
 		availableBytes?: number;
 		limitBytes?: number;
+		usedBytes?: number;
 	} = {},
 	projectScopes: string[] = [],
 ) {
@@ -168,6 +169,12 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		const result = render();
 
 		expect(chipNames(result)).toEqual(['Collection a 600 MB']);
+	});
+
+	it('shows the storage that the collections use in the header', () => {
+		const { getByTestId } = render({ usedBytes: 8 * 1024 * 1024 });
+
+		expect(getByTestId('agent-collections-used')).toHaveTextContent('8 MB');
 	});
 
 	it('disables the add button with the reason that the host gives', () => {

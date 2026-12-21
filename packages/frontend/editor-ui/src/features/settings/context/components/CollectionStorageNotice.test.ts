@@ -17,26 +17,12 @@ const render = createComponentRenderer(CollectionStorageNotice, {
 });
 
 describe('CollectionStorageNotice', () => {
-	it('shows the usage of the collection while everything has room', () => {
-		const { getByTestId, queryByTestId } = render({
+	it('shows nothing while everything has room', () => {
+		const { container } = render({
 			props: { agents: [agent('Support agent', 5 * MB)] },
 		});
 
-		expect(getByTestId('collection-storage-usage')).toHaveTextContent('2 MB of 10 MB used');
-		expect(queryByTestId('collection-storage-near')).not.toBeInTheDocument();
-	});
-
-	it('shows a collection below 1 MB in KB, not as 0 MB', () => {
-		const { getByTestId } = render({ props: { collectionBytes: 125 } });
-
-		expect(getByTestId('collection-storage-usage')).toHaveTextContent('1 KB of 10 MB used');
-	});
-
-	it('keeps the usage line next to a warning', () => {
-		const { getByTestId } = render({ props: { collectionBytes: 9.5 * MB } });
-
-		expect(getByTestId('collection-storage-usage')).toHaveTextContent('9.5 MB of 10 MB used');
-		expect(getByTestId('collection-storage-near')).toBeInTheDocument();
+		expect(container).toHaveTextContent('');
 	});
 
 	it('warns when the collection is near its limit', () => {

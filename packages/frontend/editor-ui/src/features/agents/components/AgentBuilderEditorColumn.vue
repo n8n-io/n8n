@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
+import { formatStorageSize } from '@n8n/utils/number/bytes';
 import { useI18n } from '@n8n/i18n';
 import type {
 	AgentConfigValidationIssue,
@@ -588,6 +589,11 @@ defineExpose({ onSetupTaskAction });
 						:header="i18n.baseText('agents.builder.files.title')"
 						:description="i18n.baseText('agents.builder.files.titleTooltip')"
 					>
+						<template #header-actions>
+							<N8nText color="text-light" data-testid="agent-files-used">
+								{{ formatStorageSize(knowledgeStorage.ownBytes) }}
+							</N8nText>
+						</template>
 						<AgentFilesPanel
 							:agent-id="agentId"
 							:files="agentFiles"
@@ -613,6 +619,7 @@ defineExpose({ onSetupTaskAction });
 						:add-disabled-reason="storageAddDisabledReason"
 						:available-bytes="knowledgeStorage.availableBytes"
 						:limit-bytes="knowledgeStorage.limitBytes"
+						:used-bytes="knowledgeStorage.collectionsBytes"
 						@set-membership="
 							(collectionId, added) => emit('set-collection-membership', collectionId, added)
 						"

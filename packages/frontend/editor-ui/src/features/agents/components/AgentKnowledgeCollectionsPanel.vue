@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/api-types';
-import { N8nButton, N8nEmptyState, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nIcon, N8nText } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
@@ -38,6 +38,8 @@ const props = defineProps<{
 	/** The storage that the agent has left. Without it, the picker does not check the sizes. */
 	availableBytes?: number;
 	limitBytes?: number;
+	/** The storage that the collections of the agent use, shown in the header. */
+	usedBytes?: number;
 }>();
 
 const emit = defineEmits<{
@@ -194,6 +196,11 @@ function openManageCollections() {
 		:description="i18n.baseText('agents.builder.collections.description')"
 		data-testid="agent-collections-panel"
 	>
+		<template v-if="props.usedBytes !== undefined" #header-actions>
+			<N8nText color="text-light" data-testid="agent-collections-used">
+				{{ formatStorageSize(props.usedBytes) }}
+			</N8nText>
+		</template>
 		<AgentChipRow
 			:label="i18n.baseText('agents.builder.collections.label')"
 			:item-count="collectionsUsedByAgent.length"
