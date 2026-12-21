@@ -1,6 +1,7 @@
 import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
+import { customFieldValuesInputSchema } from '../dto/custom-fields/custom-field-values.schema';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
@@ -398,6 +399,7 @@ const createAgentShape = {
 	skills: z.record(z.string(), agentSkillSchema).optional(),
 	/** Tag ids assigned to the new agent, as the workflow create endpoint takes them. */
 	tags: z.array(z.string().min(1)).max(50).optional(),
+	customFields: customFieldValuesInputSchema.optional(),
 };
 
 const createAgentSchema = z
@@ -424,6 +426,8 @@ export class CreateAgentDto implements CreateAgent {
 	declare skills?: CreateAgent['skills'];
 
 	declare tags?: CreateAgent['tags'];
+
+	declare customFields?: CreateAgent['customFields'];
 
 	static schema = createAgentSchema;
 
@@ -756,6 +760,7 @@ const updateAgentObjectSchema = z
 		config: z.record(z.string(), z.unknown()),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
+		customFields: customFieldValuesInputSchema.optional(),
 		id: strippedAgentField,
 		name: strippedAgentField,
 		projectId: strippedAgentField,
@@ -791,9 +796,10 @@ const updateAgentSchema = updateAgentObjectSchema
 			});
 		}
 	})
-	.transform(({ config, baseConfigHash, configHash }) => ({
+	.transform(({ config, baseConfigHash, configHash, customFields }) => ({
 		config,
 		baseConfigHash: baseConfigHash !== undefined ? baseConfigHash : (configHash ?? null),
+		...(customFields ? { customFields } : {}),
 	}));
 
 type UpdateAgent = z.infer<typeof updateAgentSchema>;
@@ -807,6 +813,8 @@ export class UpdateAgentDto implements UpdateAgent {
 	declare config: UpdateAgent['config'];
 
 	declare baseConfigHash: UpdateAgent['baseConfigHash'];
+
+	declare customFields?: UpdateAgent['customFields'];
 
 	static schema = updateAgentSchema;
 
