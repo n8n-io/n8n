@@ -15,6 +15,9 @@ vi.mock('@n8n/design-system', () => ({
 	N8nButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
 	},
+	N8nBadge: {
+		template: '<span v-bind="$attrs"><slot /></span>',
+	},
 	N8nCheckbox: {
 		props: ['modelValue', 'label'],
 		emits: ['update:modelValue'],
@@ -43,11 +46,11 @@ vi.mock('element-plus', () => ({
 }));
 
 describe('AgentSessionsFilter', () => {
-	it('emits composed status and origin filters and shows the active filter dot', async () => {
+	it('emits composed status and origin filters and shows the active filter count', async () => {
 		const wrapper = mount(AgentSessionsFilter, {
 			props: { modelValue: defaultAgentSessionFilters() },
 		});
-		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-count"]').exists()).toBe(false);
 
 		await wrapper.get('[data-test-id="agent-sessions-filter-status"]').setValue('error');
 		await wrapper.setProps({
@@ -58,7 +61,7 @@ describe('AgentSessionsFilter', () => {
 		const filters = { status: 'error', origin: 'slack', startDate: '', endDate: '' } as const;
 		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([filters]);
 		await wrapper.setProps({ modelValue: filters });
-		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(true);
+		expect(wrapper.get('[data-test-id="agent-sessions-filter-count"]').text()).toBe('2');
 	});
 
 	it('resets every active filter', async () => {
@@ -73,7 +76,7 @@ describe('AgentSessionsFilter', () => {
 			},
 		});
 
-		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-count"]').exists()).toBe(true);
 		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
 
 		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([defaultAgentSessionFilters()]);
@@ -91,13 +94,13 @@ describe('AgentSessionsFilter', () => {
 		const wrapper = mount(AgentSessionsFilter, {
 			props: { modelValue: defaultAgentSessionFilters(), showGoldFilter: true, goldOnly: false },
 		});
-		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-count"]').exists()).toBe(false);
 
 		await wrapper.get('[data-test-id="agent-sessions-filter-gold-only"]').setValue(true);
 		expect(wrapper.emitted('update:goldOnly')?.at(-1)).toEqual([true]);
 
 		await wrapper.setProps({ goldOnly: true });
-		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-count"]').exists()).toBe(true);
 	});
 
 	it('clears the gold case filter on reset', async () => {

@@ -228,14 +228,6 @@ vi.mock('../components/AgentSessionFlagCard.vue', () => ({
 	},
 }));
 
-vi.mock('@/features/agents/components/AgentComparisonsMenu.vue', () => ({
-	default: {
-		name: 'AgentComparisonsMenu',
-		emits: ['compare', 'open-past'],
-		template: '<div data-test-id="agent-comparisons-menu" />',
-	},
-}));
-
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
@@ -292,8 +284,6 @@ vi.mock('@/app/utils/formatters/dateFormatter', () => ({
 
 vi.mock('@/features/agents/constants', () => ({
 	AGENT_SESSION_DETAIL_VIEW: 'AgentSessionDetailView',
-	AGENT_MODEL_COMPARISON_LIST_VIEW: 'AgentModelComparisonListView',
-	AGENT_MODEL_COMPARISON_MODAL_KEY: 'agentModelComparisonModal',
 	CONTINUE_SESSION_ID_PARAM: 'continueSessionId',
 	EXECUTIONS_SECTION_KEY: '__executions',
 }));
@@ -308,7 +298,6 @@ import {
 	AGENT_SESSION_ASSISTANT_KEY,
 	OPEN_AGENT_PREVIEW_KEY,
 } from '../components/agentBuilderInjectionKeys';
-import { useUIStore } from '@/app/stores/ui.store';
 
 const defaultFilters: AgentSessionFilters = {
 	status: 'all',
@@ -1375,61 +1364,6 @@ describe('AgentSessionsListView gold case toggle', () => {
 	});
 });
 
-describe('AgentSessionsListView model comparison entry points', () => {
-	beforeEach(() => {
-		goldCases.enabled.value = true;
-		agentPermissions.canExecute.value = true;
-		agentPermissions.canUpdate.value = true;
-		goldCases.state = {};
-		goldCases.load.mockReset().mockResolvedValue(undefined);
-		routerPush.mockReset();
-		fetchThreads.mockReset().mockResolvedValue(undefined);
-	});
-
-	afterEach(() => {
-		goldCases.enabled.value = false;
-	});
-
-	it('opens the compare modal for this agent', async () => {
-		const wrapper = await mountView();
-		const uiStore = useUIStore();
-
-		wrapper.getComponent({ name: 'AgentComparisonsMenu' }).vm.$emit('compare');
-		await flushPromises();
-
-		expect(uiStore.openModalWithData).toHaveBeenCalledWith({
-			name: 'agentModelComparisonModal',
-			data: { projectId: 'project-1', agentId: 'agent-1' },
-		});
-	});
-
-	it('opens the list of past comparisons', async () => {
-		const wrapper = await mountView();
-
-		wrapper.getComponent({ name: 'AgentComparisonsMenu' }).vm.$emit('open-past');
-		await flushPromises();
-
-		expect(routerPush).toHaveBeenCalledWith({
-			name: 'AgentModelComparisonListView',
-			params: { projectId: 'project-1', agentId: 'agent-1' },
-		});
-	});
-
-	it('shows no entry point when the evals flag is off', async () => {
-		goldCases.enabled.value = false;
-		const wrapper = await mountView();
-
-		expect(wrapper.findComponent({ name: 'AgentComparisonsMenu' }).exists()).toBe(false);
-	});
-
-	it('shows no entry point without the permission to run the agent', async () => {
-		agentPermissions.canExecute.value = false;
-		const wrapper = await mountView();
-
-		expect(wrapper.findComponent({ name: 'AgentComparisonsMenu' }).exists()).toBe(false);
-	});
-});
-
 describe('AgentSessionsListView gold case filter', () => {
 	beforeEach(() => {
 		goldCases.enabled.value = true;
@@ -1527,6 +1461,29 @@ describe('AgentSessionsListView gold case filter', () => {
 		await flushPromises();
 
 		await setGoldOnly(wrapper, true);
+
+		expect(loadMore).toHaveBeenCalledTimes(1);
+	});
+
+	it('searches the gold cases again after other filters load the first page again', async () => {
+		goldCases.state = { 'thread-1': 'gold', 'thread-5': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		storeState.nextCursor = 'cursor-2';
+		await flushPromises();
+		await setGoldOnly(wrapper, true);
+		loadMore.mockClear();
+		setFilters.mockImplementationOnce(async () => {
+			// The new filters reload the first page, so the gold case on page 2 is gone again.
+			storeState.threads = [makeThread({ id: 'thread-1' })];
+			storeState.nextCursor = 'cursor-2';
+		});
+		loadMore.mockImplementation(async () => {
+			storeState.threads = [...storeState.threads, makeThread({ id: 'thread-5' })];
+			storeState.nextCursor = null;
+		});
+
+		filter(wrapper).vm.$emit('filterChanged', { ...defaultFilters, status: 'success' });
+		await flushPromises();
 
 		expect(loadMore).toHaveBeenCalledTimes(1);
 	});

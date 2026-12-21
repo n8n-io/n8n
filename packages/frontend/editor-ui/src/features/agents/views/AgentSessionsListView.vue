@@ -12,14 +12,8 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
-import AgentComparisonsMenu from '@/features/agents/components/AgentComparisonsMenu.vue';
 import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
-import {
-	AGENT_MODEL_COMPARISON_LIST_VIEW,
-	AGENT_MODEL_COMPARISON_MODAL_KEY,
-	AGENT_SESSION_DETAIL_VIEW,
-} from '@/features/agents/constants';
-import { useUIStore } from '@/app/stores/ui.store';
+import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
 import { buildAgentSessionFixWithAssistantPrompt } from '@/features/agents/utils/fix-with-assistant';
 import type { SessionTreeRow } from '@/features/agents/utils/session-tree';
@@ -90,10 +84,7 @@ const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(p
 
 const goldCasesStore = useAgentGoldCasesStore();
 const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
-const { canUpdate, canExecute } = useAgentPermissions(projectId);
-const uiStore = useUIStore();
-// Starting a comparison needs the execute scope, and the model comparison flag.
-const comparisonEnabled = computed(() => isComparisonFlagEnabled.value && canExecute.value);
+const { canUpdate } = useAgentPermissions(projectId);
 // Marking a gold case writes eval data, so it needs the update scope as well as the flag.
 const goldCaseEnabled = computed(() => isComparisonFlagEnabled.value && canUpdate.value);
 
@@ -121,9 +112,14 @@ const visibleThreads = computed(() =>
 		: sessionsStore.threads,
 );
 
+// A new search stops the one before it. Each search loads from the first page of the current list.
+let goldSearch = 0;
+
 async function loadRemainingGoldCases() {
+	const search = ++goldSearch;
 	for (let page = 0; page < MAX_GOLD_FILTER_PAGES; page++) {
 		if (
+			search !== goldSearch ||
 			!goldOnly.value ||
 			!sessionsStore.nextCursor ||
 			visibleThreads.value.length >= goldCaseCount.value
@@ -142,20 +138,6 @@ async function loadRemainingGoldCases() {
 function onGoldOnlyChange(value: boolean) {
 	goldOnly.value = value;
 	if (goldOnly.value) void loadRemainingGoldCases();
-}
-
-function openCompareModal() {
-	uiStore.openModalWithData({
-		name: AGENT_MODEL_COMPARISON_MODAL_KEY,
-		data: { projectId: projectId.value, agentId: agentId.value },
-	});
-}
-
-function openComparisons() {
-	void router.push({
-		name: AGENT_MODEL_COMPARISON_LIST_VIEW,
-		params: { projectId: projectId.value, agentId: agentId.value },
-	});
 }
 
 // A failed session cannot be a gold case.
@@ -592,7 +574,10 @@ async function onFiltersChange(value: AgentSessionFilters) {
 		await sessionsStore.setFilters(projectId.value, agentId.value, value);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('agentSessions.showError.load'));
+		return;
 	}
+	// New filters load the list from the first page again. Find the gold cases in it again.
+	if (goldOnly.value) await loadRemainingGoldCases();
 }
 </script>
 
@@ -611,11 +596,6 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<div :class="$style.toolbar">
-				<AgentComparisonsMenu
-					v-if="comparisonEnabled"
-					@compare="openCompareModal"
-					@open-past="openComparisons"
-				/>
 				<AgentSessionsFilter
 					:model-value="sessionsStore.filters"
 					:show-gold-filter="goldCaseEnabled"
@@ -682,6 +662,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 						? goldCasesStore.stateFor(row.thread.id)
 						: undefined
 				"
+				:reserve-gold-slot="goldCaseEnabled"
 				@action="onAction($event, row.thread)"
 				@toggle-gold-case="onToggleGoldCase(row.thread)"
 			/>

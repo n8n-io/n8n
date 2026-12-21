@@ -18,10 +18,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { MODAL_CONFIRM } from '@/app/constants';
 import PageViewLayout from '@/app/components/layouts/PageViewLayout.vue';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { useAgentConfirmationModal } from '@/features/agents/composables/useAgentConfirmationModal';
 import {
 	AGENT_BUILDER_VIEW,
+	AGENT_MODEL_COMPARISON_MODAL_KEY,
 	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	EXECUTIONS_SECTION_KEY,
 } from '@/features/agents/constants';
@@ -35,6 +38,16 @@ const comparisonsStore = useAgentComparisonsStore();
 
 const projectId = computed(() => route.params.projectId as string);
 const agentId = computed(() => route.params.agentId as string);
+const uiStore = useUIStore();
+// A comparison runs the agent, so starting one needs the execute scope.
+const { canExecute } = useAgentPermissions(projectId);
+
+function openCompareModal() {
+	uiStore.openModalWithData({
+		name: AGENT_MODEL_COMPARISON_MODAL_KEY,
+		data: { projectId: projectId.value, agentId: agentId.value },
+	});
+}
 
 const STATUS_KEYS = {
 	queued: 'agentComparison.status.queued',
@@ -109,6 +122,17 @@ async function onDelete(comparisonId: string) {
 					<N8nText tag="h2" size="large" bold>{{
 						i18n.baseText('agentComparison.list.title')
 					}}</N8nText>
+					<N8nButton
+						v-if="canExecute"
+						:class="$style.compare"
+						variant="outline"
+						size="small"
+						icon="plus"
+						data-test-id="comparison-list-compare"
+						@click="openCompareModal"
+					>
+						{{ i18n.baseText('agentComparison.compareButton') }}
+					</N8nButton>
 				</div>
 			</template>
 
@@ -184,6 +208,10 @@ async function onDelete(comparisonId: string) {
 	align-items: center;
 	gap: var(--spacing--xs);
 	margin-bottom: var(--spacing--md);
+}
+
+.compare {
+	margin-inline-start: auto;
 }
 
 // The page content is a full-height grid. Keep the empty state at its own height.

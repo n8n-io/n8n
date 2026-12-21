@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nPopover,
@@ -137,11 +138,14 @@ function reset() {
 				:class="$style.filterButton"
 			>
 				<template v-if="activeFilterCount > 0" #default>
-					<span
-						:class="$style.filterDot"
+					<N8nBadge
+						:class="$style.filterBadge"
+						variant="primary"
 						aria-hidden="true"
-						data-test-id="agent-sessions-filter-dot"
-					/>
+						data-test-id="agent-sessions-filter-count"
+					>
+						{{ activeFilterCount }}
+					</N8nBadge>
 				</template>
 			</N8nButton>
 		</template>
@@ -284,15 +288,11 @@ function reset() {
 	position: relative;
 }
 
-.filterDot {
+.filterBadge {
 	position: absolute;
-	inset-block-start: var(--spacing--5xs);
-	inset-inline-end: var(--spacing--5xs);
-	width: var(--spacing--3xs);
-	height: var(--spacing--3xs);
-	border-radius: 50%;
-	background-color: var(--background--brand);
-	outline: 1px solid var(--background--surface);
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	transform: translate(50%, -50%);
 	pointer-events: none;
 }
 
