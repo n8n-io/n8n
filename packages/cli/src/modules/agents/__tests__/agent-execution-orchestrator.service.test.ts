@@ -4613,15 +4613,14 @@ describe('AgentExecutionOrchestratorService', () => {
 		},
 	);
 
-	it('persists inherited reply context and episodic scope on the new thread for a new_session wake', async () => {
-		const { service, runtimeCacheService, integrationMessageContextService } = makeService();
-		const messageContext = {
-			...selectedContext,
-			replyTarget: { type: 'thread' as const, threadId: 'slack:channel-1:1' },
-		};
-		const inheritedScope = { writeScopeId: 'slack:T1:C1', readScopeIds: ['slack:T1:C1'] };
-		integrationMessageContextService.getLatest.mockResolvedValue(messageContext);
-		integrationMessageContextService.getEpisodicScope.mockResolvedValue(inheritedScope);
+	it('runs a new_session integration wake in isolation without auto-delivering to the old thread', async () => {
+		const {
+			service,
+			runtimeCacheService,
+			integrationMessageContextService,
+			executionService,
+			bridge,
+		} = makeService();
 		const runtime = makeRuntime([
 			{ type: 'text-delta', id: 'text-1', delta: 'Started fresh.' },
 			{ type: 'finish', finishReason: 'stop' },
@@ -4634,7 +4633,6 @@ describe('AgentExecutionOrchestratorService', () => {
 			projectId,
 			message: 'Wake up in a new session.',
 			memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
-			sourceThreadId: 'thread-origin',
 			sessionMode: 'new',
 			onAdmitted,
 			identity: {
@@ -4645,36 +4643,23 @@ describe('AgentExecutionOrchestratorService', () => {
 			abortSignal: new AbortController().signal,
 		});
 
-		expect(integrationMessageContextService.getLatest).toHaveBeenCalledWith('thread-origin');
-		expect(integrationMessageContextService.getEpisodicScope).toHaveBeenCalledWith(
-			'thread-origin',
-			'integration:slack:user-1',
-		);
+		expect(integrationMessageContextService.getLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.getEpisodicScope).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setEpisodicScope).not.toHaveBeenCalled();
+		expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
 		expect(onAdmitted).toHaveBeenCalledOnce();
-		expect(integrationMessageContextService.setLatest).toHaveBeenCalledWith(
-			'thread-new',
-			'integration:slack:user-1',
-			messageContext,
-		);
-		expect(integrationMessageContextService.setEpisodicScope).toHaveBeenCalledWith(
-			'thread-new',
-			'integration:slack:user-1',
-			inheritedScope,
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
 		);
 	});
 
 	it('records a failed start with sessionMode new when runtime creation fails on a new_session wake', async () => {
-		const {
-			service,
-			agentRepository,
-			executionService,
-			runtimeCacheService,
-			integrationMessageContextService,
-		} = makeService();
-		integrationMessageContextService.getLatest.mockResolvedValue({
-			...selectedContext,
-			replyTarget: { type: 'thread' as const, threadId: 'slack:channel-1:1' },
-		});
+		const { service, agentRepository, executionService, runtimeCacheService } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue({
 			id: agentId,
 			name: 'Support Agent (draft)',
@@ -4691,7 +4676,6 @@ describe('AgentExecutionOrchestratorService', () => {
 				projectId,
 				message: 'Wake up in a new session.',
 				memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
-				sourceThreadId: 'thread-origin',
 				sessionMode: 'new',
 				identity: {
 					type: 'published',

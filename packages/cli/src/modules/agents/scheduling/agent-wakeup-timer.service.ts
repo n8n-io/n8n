@@ -909,9 +909,6 @@ export class AgentWakeupTimerService {
 						abortSignal: signal,
 						identity,
 						sessionMode,
-						...(timer.threadId && timer.threadId !== targetThreadId
-							? { sourceThreadId: timer.threadId }
-							: {}),
 						onAdmitted: async () => {
 							await this.timerRepository.claimForFire(timer.id, fireTime);
 							claimedInAdmitted = true;

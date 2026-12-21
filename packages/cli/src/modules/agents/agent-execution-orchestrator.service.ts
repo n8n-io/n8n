@@ -312,8 +312,6 @@ export interface ExecuteForWakeConfig extends AgentExecutionInput {
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. */
 	onRuntimeStarted?: () => void;
-	/** Originating thread for a `new_session` wakeup so chat-integration delivery keeps its reply context. */
-	sourceThreadId?: string;
 	/** Session mode for the wake turn; defaults to `'existing'`. */
 	sessionMode?: AgentSessionMode;
 	identity:
@@ -1550,43 +1548,23 @@ export class AgentExecutionOrchestratorService {
 		}
 		const access: AgentThreadAccess = setup?.access ?? { accessScope: 'project', ownerId: null };
 		const integrationType = isDraft ? N8N_CHAT_INTEGRATION_TYPE : identity.integrationType;
-		const contextThreadId = config.sourceThreadId ?? memory.threadId;
-		const messageContext = await this.integrationMessageContextService.getLatest(contextThreadId);
+		const isNewSession = config.sessionMode === 'new';
+
+		const messageContext = isNewSession
+			? null
+			: await this.integrationMessageContextService.getLatest(memory.threadId);
 		const episodicScope =
-			!isDraft && !productionUserId
-				? await this.loadIntegrationEpisodicScope(contextThreadId, memory.resourceId)
+			!isDraft && !productionUserId && !isNewSession
+				? await this.loadIntegrationEpisodicScope(memory.threadId, memory.resourceId)
 				: undefined;
-		const delivery = setup
-			? undefined
-			: await this.getWakeDelivery(agentId, integrationType, messageContext);
+		const delivery =
+			setup || isNewSession
+				? undefined
+				: await this.getWakeDelivery(agentId, integrationType, messageContext);
+
 		let usageWrite: Promise<void> | undefined;
-		const shouldPersistInheritedContext =
-			Boolean(config.sourceThreadId) &&
-			config.sourceThreadId !== memory.threadId &&
-			(Boolean(messageContext) || Boolean(episodicScope));
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
-			...(shouldPersistInheritedContext
-				? {
-						onAdmitted: async () => {
-							await config.onAdmitted?.();
-							if (messageContext) {
-								await this.integrationMessageContextService.installIncoming(
-									messageContext,
-									memory,
-									memory,
-								);
-							}
-							if (episodicScope) {
-								await this.persistIntegrationEpisodicScope(
-									memory.threadId,
-									memory.resourceId,
-									episodicScope,
-								);
-							}
-						},
-					}
-				: {}),
 			onRuntimeStarted: () => {
 				config.onRuntimeStarted?.();
 				if (!isDraft) usageWrite = this.recordProductionExecution();
