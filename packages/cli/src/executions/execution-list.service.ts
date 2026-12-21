@@ -1,6 +1,11 @@
+import type { ExecutionRunBy } from '@n8n/api-types';
 import type { ExecutionSummaries, User } from '@n8n/db';
+import { PersonRepository, ServiceAccountRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
+import type { ExecutionSummary } from 'n8n-workflow';
+
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { RoleService, WorkflowSharingService } from '@n8n/backend-services';
@@ -30,6 +35,9 @@ export class ExecutionListService {
 		private readonly dataPlane: EngineDataPlaneProxyService,
 		private readonly workflowSharingService: WorkflowSharingService,
 		private readonly roleService: RoleService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
+		private readonly personRepository: PersonRepository,
+		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {}
 
 	/** Lists executions for the executions page. */
@@ -86,6 +94,51 @@ export class ExecutionListService {
 
 		for (const s of summaries) {
 			s.scopes = scopes[s.workflowId] ?? [];
+		}
+	}
+
+	/**
+	 * Assigns who started each execution, in place, and removes the raw ID. Keeps a
+	 * `runBy` that is already set. Resolves each page with one query for each kind of account.
+	 */
+	async addRunBy(
+		user: User,
+		summaries: Array<Pick<ExecutionSummary, 'startedById'> & { runBy?: ExecutionRunBy | null }>,
+	) {
+		const accountIds = [
+			...new Set(summaries.flatMap((s) => (s.startedById && !s.runBy ? [s.startedById] : []))),
+		];
+
+		const [agents, people, serviceAccounts] = await Promise.all([
+			this.agentRunAttribution.resolveAccounts(user, accountIds),
+			this.personRepository.getNamesByIds(accountIds),
+			this.serviceAccountRepository.findNamesByIds(accountIds),
+		]);
+		const peopleById = new Map(people.map((person) => [person.id, person]));
+		const serviceAccountsById = new Map(serviceAccounts.map((account) => [account.id, account]));
+
+		for (const s of summaries) {
+			const accountId = s.startedById;
+			delete s.startedById;
+			if (!accountId || s.runBy) continue;
+
+			const agent = agents.get(accountId);
+			const person = peopleById.get(accountId);
+			// With the agents module off, the account of an agent shows its own name.
+			const serviceAccount = serviceAccountsById.get(accountId);
+			if (agent) {
+				s.runBy = { kind: 'agent', agent };
+			} else if (person) {
+				s.runBy = {
+					kind: 'user',
+					firstName: person.firstName ?? null,
+					lastName: person.lastName ?? null,
+				};
+			} else if (serviceAccount) {
+				s.runBy = { kind: 'user', firstName: serviceAccount.name, lastName: null };
+			} else {
+				s.runBy = { kind: 'deleted' };
+			}
 		}
 	}
 

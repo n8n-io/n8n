@@ -120,7 +120,11 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'credentialResolver:create',
 			'credentialResolver:update',
 			'credentialResolver:delete',
-			'sourceControl:manage', // Environments (Source Control)
+			'sourceControl:manage', // Environments (classic and v2)
+			'promotions:readProviders', // Environments v2
+			'promotions:readEnvironments',
+			'promotions:manageProviders',
+			'promotions:manageEnvironments',
 			'externalSecretsProvider:list', // External Secrets
 			'externalSecretsProvider:update',
 			'saml:manage', // Single Sign-On
@@ -215,6 +219,12 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 		// it stays a strict superset of View, matching `user`.
 		View: ['tag:read', 'tag:list'],
 		Manage: ['tag:read', 'tag:list', 'tag:create', 'tag:update', 'tag:delete'],
+	},
+	customField: {
+		// These scopes gate the custom field definitions only. Values on a workflow or agent use
+		// the scopes of that resource.
+		View: ['customField:read'],
+		Manage: ['customField:read', 'customField:create', 'customField:update', 'customField:delete'],
 	},
 	variable: {
 		// Global (instance-level) variables only; project variables are granted per

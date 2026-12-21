@@ -33,6 +33,7 @@ import {
 	type AgentThreadAccess,
 } from '../entities/agent-execution-thread.entity';
 import type { AgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 import {
 	getDelegatedChildCheckpoints,
 	type DelegatedChildCheckpoint,
@@ -486,6 +487,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
 	}
 
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
+	}
+
 	private applyStatusFilter(
 		query: SelectQueryBuilder<AgentExecutionThread>,
 		status: NonNullable<AgentSessionQueryFilters['status']>,
@@ -765,15 +775,42 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/** `undefined` when the thread does not exist yet: its first turn creates it. */
-	async findTestChatState(threadId: string): Promise<{ testChat: boolean } | undefined> {
-		const thread = await this.findOne({ select: ['testChat'], where: { id: threadId } });
-		return thread ? { testChat: thread.testChat } : undefined;
+	async findTestChatState(
+		threadId: string,
+	): Promise<{ testChat: boolean; simulator: TestChatSimulatorChoice | null } | undefined> {
+		const thread = await this.findOne({
+			select: ['testChat', 'testChatSimulator'],
+			where: { id: threadId },
+		});
+		return thread
+			? { testChat: thread.testChat, simulator: thread.testChatSimulator ?? null }
+			: undefined;
 	}
 
-	/** Returns false when the thread does not exist. */
-	async markTestChat(threadId: string): Promise<boolean> {
-		const result = await this.update({ id: threadId }, { testChat: true });
-		return (result.affected ?? 0) > 0;
+	/**
+	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
+	 * none. Returns the simulator that the thread holds after the update, which is the earlier
+	 * one when another turn saved first. `undefined` when the thread does not exist.
+	 */
+	async markTestChat(
+		threadId: string,
+		simulator: TestChatSimulatorChoice,
+	): Promise<TestChatSimulatorChoice | undefined> {
+		const isPostgres = this.manager.connection.options.type === 'postgres';
+		const result = await this.createQueryBuilder()
+			.update()
+			.set({
+				testChat: true,
+				testChatSimulator: () =>
+					isPostgres
+						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
+						: 'COALESCE("testChatSimulator", :simulator)',
+			})
+			.where('id = :threadId', { threadId })
+			.setParameter('simulator', JSON.stringify(simulator))
+			.execute();
+		if ((result.affected ?? 0) === 0) return undefined;
+		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
 	}
 
 	/** Marks a session of a model comparison. `false` when the session does not exist yet. */

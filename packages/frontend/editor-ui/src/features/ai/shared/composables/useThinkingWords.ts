@@ -66,6 +66,10 @@ export const WORKFLOW_THINKING_WORD_KEYS: readonly BaseTextKey[] = [
 export const ThinkingWordKey: InjectionKey<Readonly<Ref<string | undefined>>> =
 	Symbol('ThinkingWord');
 
+/** True when the thread streams progress into the thinking step. Without a provider, it is false. */
+export const ThinkingStreamsProgressKey: InjectionKey<Readonly<Ref<boolean>>> =
+	Symbol('ThinkingStreamsProgress');
+
 function pickRandom<T>(items: readonly T[]): T {
 	return items[Math.floor(Math.random() * items.length)];
 }

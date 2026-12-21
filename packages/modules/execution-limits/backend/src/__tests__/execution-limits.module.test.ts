@@ -61,12 +61,21 @@ describe('ExecutionLimitsModule', () => {
 		await new ExecutionLimitsModule().init();
 
 		const registeredControllers = [...controllerMetadata.controllerClasses];
-		expect(registeredControllers).toHaveLength(1);
+		expect(registeredControllers).toHaveLength(2);
 		const { ExecutionLimitsController } = await import('../execution-limits.controller.js');
-		expect(registeredControllers).toEqual([ExecutionLimitsController]);
+		const { ExecutionLimitPoliciesController } = await import(
+			'../execution-limit-policies.controller.js'
+		);
+		expect(registeredControllers).toEqual([
+			ExecutionLimitsController,
+			ExecutionLimitPoliciesController,
+		]);
 		expect(
 			controllerMetadata.getControllerMetadata(ExecutionLimitsController as never).basePath,
 		).toBe('/execution-limits');
+		expect(
+			controllerMetadata.getControllerMetadata(ExecutionLimitPoliciesController as never).basePath,
+		).toBe('/execution-limits/policies');
 		expect(registeredCheckNames()).toContain('ExecutionLimitPolicyCheck');
 		expect(snapshot.start).toHaveBeenCalledTimes(1);
 		expect(usageCache.start).toHaveBeenCalledTimes(1);

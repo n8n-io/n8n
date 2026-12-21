@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { flattenCatalog } from '../shared/flatten-catalog.mjs';
+import { isMainModule } from '../shared/is-main-module.mjs';
 import {
 	CATALOG_PATH,
 	catalogUrl,
@@ -93,8 +92,7 @@ function readFile(path) {
 	}
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
-if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
+if (isMainModule(import.meta.url)) {
 	process.exitCode = await run({
 		argv: process.argv.slice(2),
 		stdout: process.stdout,

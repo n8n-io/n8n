@@ -592,6 +592,10 @@ export class AgentWorkflowExecutionService {
 			agentId: telemetryAgentId,
 			...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
 			...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(budget?.alertConfigurationId
+				? { alertConfigurationId: budget.alertConfigurationId }
+				: {}),
+			...(guardrailApproval ? { approvalContext: guardrailApproval } : {}),
 		};
 		const options = withBudgetGuardrail(
 			{
@@ -1015,9 +1019,14 @@ export class AgentWorkflowExecutionService {
 		const snapshot = jsonParse<WorkflowRunSnapshot>(serializedSnapshot);
 		const call = Object.values(checkpoint.pendingToolCalls).find((entry) => entry.suspended);
 		if (!call) throw new OperationalError('The Agent has no pending tool call');
-		if (!(await this.agentRepository.findByIdAndProjectId(params.agentId, params.projectId))) {
+		const agent = await this.agentRepository.findByIdAndProjectId(params.agentId, params.projectId);
+		if (!agent) {
 			throw new UserError('Agent not found or not accessible');
 		}
+		const publishedById =
+			snapshot.runType === 'production'
+				? (agent.activeVersion?.publishedById ?? undefined)
+				: undefined;
 		const reconstructed =
 			await this.agentRuntimeReconstructionService.reconstructFromResolvedSource({
 				config: snapshot.config,
@@ -1030,7 +1039,10 @@ export class AgentWorkflowExecutionService {
 					params.projectId,
 					undefined,
 					params.agentId,
+					undefined,
+					publishedById,
 				),
+				...(publishedById !== undefined ? { publishedById } : {}),
 				runtimeProfile: 'top-level',
 				runType: snapshot.runType,
 				workflowToolExecutionMode: snapshot.runType === 'production' ? 'integrated' : 'manual',
@@ -1166,11 +1178,16 @@ export class AgentWorkflowExecutionService {
 			throw new OperationalError('Agent not found or not accessible.');
 		}
 
+		const publishedById = useDraftVersion
+			? undefined
+			: (agentEntity.activeVersion?.publishedById ?? undefined);
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			undefined,
 			agentId,
+			undefined,
+			publishedById,
 		);
 
 		const runSource = await resolveAgentRunSource(

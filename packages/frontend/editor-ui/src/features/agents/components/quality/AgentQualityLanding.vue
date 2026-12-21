@@ -3,7 +3,8 @@
  * The top of the Quality tab, as separate cards in one column grid:
  *
  * 1. The model of now.
- * 2. Under now, a subtle note when there are too few examples to compare.
+ * 2. Under now, one of: a scheduled check that still runs, or a subtle note that there are too few
+ *    examples to compare.
  * 3. The models the builder tests, under "Testing other models", once there is one.
  * 4. "Try another model", which adds a model to the third card.
  *
@@ -11,12 +12,17 @@
  */
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
 import AgentModelSelector from '@/features/agents/components/AgentModelSelector.vue';
 import AgentQualityModelTable, {
 	type ModelTableRow,
 } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
+import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
+import type {
+	AgentRunLineData,
+	AgentRunPhase,
+} from '@/features/agents/components/runs/agentRunTile.types';
 import type {
 	AgentCredentialsByProvider,
 	AgentModelProvider,
@@ -25,12 +31,21 @@ import type {
 } from '@/features/agents/model-providers';
 import type { ImproveSlotState } from '@/features/agents/utils/quality-landing';
 
+export interface CheckRun {
+	phase: AgentRunPhase;
+	lines: AgentRunLineData[];
+	focusLineId?: string;
+	startedAt?: number;
+}
+
 const props = defineProps<{
 	/** The model of now. */
 	baselineRows: ModelTableRow[];
 	/** The models the builder tests. */
 	triedRows: ModelTableRow[];
 	state: ImproveSlotState;
+	/** The run tile of the check, when `state` is `checking`. */
+	checkRun?: CheckRun;
 	selectedId: string;
 	projectId: string;
 	/** The models you can still try, for the model selector. */
@@ -55,6 +70,28 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+
+/**
+ * The running check updates itself: its lines, its elapsed time and its light. A user who reads it
+ * can pause what it shows. The check goes on, and Resume shows where it is now.
+ */
+const checkPaused = ref(false);
+const pausedCheckRun = ref<CheckRun | undefined>();
+const shownCheckRun = computed(() => (checkPaused.value ? pausedCheckRun.value : props.checkRun));
+function toggleCheckPaused() {
+	pausedCheckRun.value = checkPaused.value ? undefined : props.checkRun;
+	checkPaused.value = !checkPaused.value;
+}
+// A new check starts shown live.
+watch(
+	() => props.state,
+	(state) => {
+		if (state !== 'checking') {
+			checkPaused.value = false;
+			pausedCheckRun.value = undefined;
+		}
+	},
+);
 const radioName = useId();
 const selector = useTemplateRef('selector');
 
@@ -89,8 +126,42 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			:enter-active-class="$style.blockEnter"
 			:leave-active-class="$style.blockLeave"
 		>
+			<!-- A scheduled check that still runs: its run tile is the card. -->
 			<div
-				v-if="state === 'few'"
+				v-if="state === 'checking'"
+				key="checking"
+				:class="$style.checking"
+				role="status"
+				data-test-id="agent-quality-checking"
+			>
+				<AgentRunTile
+					v-if="shownCheckRun"
+					:title="i18n.baseText('agentQuality.models.note.checking')"
+					:phase="shownCheckRun.phase"
+					:lines="shownCheckRun.lines"
+					:focus-line-id="shownCheckRun.focusLineId"
+					:started-at="shownCheckRun.startedAt"
+					:paused="checkPaused"
+				/>
+				<N8nButton
+					v-if="shownCheckRun"
+					variant="ghost"
+					size="small"
+					:icon="checkPaused ? 'play' : 'pause'"
+					:class="$style.checkPause"
+					:aria-pressed="checkPaused"
+					data-test-id="agent-quality-checking-pause"
+					@click="toggleCheckPaused"
+					>{{
+						i18n.baseText(
+							checkPaused ? 'agentQuality.models.check.resume' : 'agentQuality.models.check.pause',
+						)
+					}}</N8nButton
+				>
+			</div>
+
+			<div
+				v-else-if="state === 'few'"
 				:key="state"
 				:class="$style.note"
 				data-test-id="agent-quality-note"
@@ -192,6 +263,22 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 }
 
 // A subtle card under now: no shadow, a quiet fill, and one line of plain words.
+// The running check, with its pause control under it.
+.checking {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--3xs);
+
+	> :first-child {
+		align-self: stretch;
+	}
+}
+
+.checkPause {
+	align-self: flex-end;
+}
+
 .note {
 	display: flex;
 	flex-direction: column;

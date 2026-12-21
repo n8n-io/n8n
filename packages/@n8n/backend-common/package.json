@@ -19,6 +19,15 @@
   "main": "dist/index.js",
   "module": "src/index.ts",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./environment": "./dist/environment.js",
+    "./n8n-version": "./dist/n8n-version.js",
+    "./package.json": "./package.json",
+    "./dist/*.js": "./dist/*.js",
+    "./dist/*": "./dist/*.js",
+    "./*": "./*"
+  },
   "files": [
     "dist/**/*"
   ],

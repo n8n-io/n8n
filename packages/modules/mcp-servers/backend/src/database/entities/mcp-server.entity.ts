@@ -1,7 +1,6 @@
+import type { McpServerPreviewAccess } from '@n8n/api-types';
 import { DateTimeColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
-
-export type McpServerPreviewAccess = 'editors' | 'members';
 
 /**
  * A custom MCP server of a project. The row holds the identity and two pointers. The name, the

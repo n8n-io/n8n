@@ -86,6 +86,7 @@ erDiagram
   varchar_36_ versionId
 }
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email
@@ -121,6 +122,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  json testChatSimulator
   varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens

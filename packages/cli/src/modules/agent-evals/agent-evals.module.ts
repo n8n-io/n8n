@@ -1,6 +1,8 @@
+import { Logger } from '@n8n/backend-common';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { InstanceSettings } from 'n8n-core';
 
 /**
  * Agent-scoped evaluations: runs eval datasets against a real agent, persists
@@ -22,12 +24,17 @@ export class AgentEvalsModule implements ModuleInterface {
 			'./entities/agent-model-comparison-recording.entity.js'
 		);
 
+		const { AgentQualityCheckSchedule } = await import(
+			'./entities/agent-quality-check-schedule.entity.js'
+		);
+
 		return [
 			AgentGoldCase,
 			AgentModelDismissal,
 			AgentModelComparison,
 			AgentModelComparisonRun,
 			AgentModelComparisonRecording,
+			AgentQualityCheckSchedule,
 		];
 	}
 
@@ -52,5 +59,36 @@ export class AgentEvalsModule implements ModuleInterface {
 			'./model-comparison/model-comparison-runner.service.js'
 		);
 		await Container.get(ModelComparisonRunner).cleanupInterrupted();
+
+		await this.startQualityChecks();
+	}
+
+	/**
+	 * Registers the handler of the scheduled quality checks and brings their jobs in line with the
+	 * schedules. Only a main runs the durable scheduler.
+	 */
+	private async startQualityChecks() {
+		if (Container.get(InstanceSettings).instanceType !== 'main') return;
+
+		const { QualityCheckJobRegistrar } = await import(
+			'./quality-check/quality-check-job-registrar.js'
+		);
+		const registrar = Container.get(QualityCheckJobRegistrar);
+		if (registrar.isEnabled()) {
+			const { QualityCheckTaskHandler } = await import(
+				'./quality-check/quality-check-task-handler.js'
+			);
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const handler = Container.get(QualityCheckTaskHandler);
+			Container.get(DurableScheduler).registerTaskHandler(handler.taskType, handler);
+		}
+
+		try {
+			await registrar.reconcileAll();
+		} catch (error) {
+			Container.get(Logger).error('[AgentEvals] Failed to reconcile the quality check jobs', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 }

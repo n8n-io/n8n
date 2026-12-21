@@ -46,6 +46,12 @@ export class AgentsModule implements ModuleInterface {
 		);
 		registerGymSimulationBackend();
 
+		// In queue mode and multi-main, the mains share the worlds of test chats through Redis.
+		const { shareTestChatWorldsInScaling } = await import(
+			'./simulation/redis-simulation-world-store.js'
+		);
+		shareTestChatWorldsInScaling();
+
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
@@ -114,6 +120,14 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentProjectLookupProxy } = await import('@n8n/backend-services');
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
+
+		// Model usage shows agent names through this lookup: system agents too, archived agents too.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map((await agentRepository.findNamesByIds(agentIds)).map(({ id, name }) => [id, name])),
+		});
 
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
@@ -257,14 +271,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {
@@ -364,6 +390,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -416,6 +443,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

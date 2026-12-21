@@ -8,7 +8,7 @@ import {
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -66,7 +66,10 @@ import {
 	toListCursor,
 } from '../utils/mcp-server-resource-tools';
 import { inputNamesOf } from '../utils/mcp-server-tool-draft';
-import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import {
+	McpServerProtectedResource,
+	type McpServerServed,
+} from './mcp-server-protected-resource.service';
 import { McpServerRunCap } from './mcp-server-run-cap.service';
 
 // The type imports and `lazyImport` both resolve the CommonJS declarations of the SDK, so the
@@ -102,6 +105,9 @@ const skillsGetParams = z.object({ uri: z.string() });
 const ANY_INPUT: WorkflowToolInputSchema = { type: 'object', additionalProperties: true };
 
 export const SERVER_BUSY_MESSAGE = 'The server is busy. Try again in a moment.';
+
+export const PREVIEW_READ_ONLY_MESSAGE =
+	'This n8n instance is protected (read-only), so the Test URL cannot run tools. Use the Production URL.';
 
 /** The only node whose error text is written for the users of a workflow, as in Apps. */
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
@@ -317,11 +323,12 @@ export class McpServerRuntimeService {
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
 		private readonly files: McpServerFilePort,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
-	/** Checks the token and the connect scope of the person, for this server only. */
-	async admit(server: McpServerRecord, req: RuntimeHttpRequest): Promise<AdmissionResult> {
-		const { resource, inbound } = this.inboundOf(server, req);
+	/** Checks the token and the scopes of the person for this URL of this server. */
+	async admit(served: McpServerServed, req: RuntimeHttpRequest): Promise<AdmissionResult> {
+		const { resource, inbound } = this.inboundOf(served, req);
 		const extracted = extractBearer(inbound);
 		if (!extracted.ok) return this.admission.refuse(inbound, extracted.reason);
 		return await this.admission.admit(resource, extracted.value);
@@ -332,10 +339,10 @@ export class McpServerRuntimeService {
 	 * Only n8n's own authorization server keeps grants. An external trusted source can map
 	 * its client ID to a local one, so its requests are skipped.
 	 */
-	recordClientUse(server: McpServerRecord, req: RuntimeHttpRequest, context: SecurityContext) {
+	recordClientUse(served: McpServerServed, req: RuntimeHttpRequest, context: SecurityContext) {
 		if (context.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) return;
 		if (context.clientId === undefined) return;
-		const extracted = extractBearer(this.inboundOf(server, req).inbound);
+		const extracted = extractBearer(this.inboundOf(served, req).inbound);
 		if (!extracted.ok) return;
 		this.clientUsage.recordUse({
 			userId: context.subject.id,
@@ -344,8 +351,8 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	private inboundOf(server: McpServerRecord, req: RuntimeHttpRequest) {
-		const resource = this.resources.forServer(server);
+	private inboundOf(served: McpServerServed, req: RuntimeHttpRequest) {
+		const resource = this.resources.forServer(served);
 		const inbound = inboundFrom(resource, {
 			...inboundRequestOf(req),
 			url: resource.getResourceUrl(),
@@ -381,12 +388,16 @@ export class McpServerRuntimeService {
 		});
 	}
 
-	/** A new MCP server object for one request, as the instance MCP does. */
+	/**
+	 * A new MCP server object for one request, as the instance MCP does. The preview URL serves the
+	 * draft: its tools run the drafts of workflows and agents.
+	 */
 	async createServer(
-		server: McpServerRecord,
+		{ server, target }: McpServerServed,
 		caller: McpServerCaller,
 		signals: RuntimeSignals = {},
 	) {
+		const preview = target === 'preview';
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
@@ -428,7 +439,7 @@ export class McpServerRuntimeService {
 			skillIds.length > 0 && !declaresSkillsExtension(envelope);
 
 		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
-			const listed = await this.listTools(server);
+			const listed = await this.listTools(server, preview);
 			const extra = [
 				...(skillToolsFor(ctx.mcpReq.envelope) ? SKILL_TOOLS : []),
 				...(hasFiles ? RESOURCE_TOOLS : []),
@@ -459,7 +470,7 @@ export class McpServerRuntimeService {
 					`Unknown tool: ${request.params.name}`,
 				);
 			}
-			const outcome = await this.callTool(server, tool, request, caller);
+			const outcome = await this.callTool(server, tool, request, caller, preview);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
 			}
@@ -678,7 +689,7 @@ export class McpServerRuntimeService {
 	}
 
 	/** A broken tool stays in the list with its name, so the client sees it and gets the reason on a call. */
-	private async listTools(server: McpServerRecord): Promise<ListToolsResult> {
+	private async listTools(server: McpServerRecord, preview: boolean): Promise<ListToolsResult> {
 		// A skill row holds a key in the tool name column. It is not a tool.
 		const tools = (await this.tools.listByVersion(server.versionId)).filter(
 			(tool) => tool.kind !== 'skill',
@@ -688,7 +699,7 @@ export class McpServerRuntimeService {
 				tools.map(async (tool) => ({
 					name: tool.toolName,
 					...(tool.description && { description: tool.description }),
-					inputSchema: await this.inputSchema(server, tool),
+					inputSchema: await this.inputSchema(server, tool, preview),
 				})),
 			),
 		};
@@ -697,11 +708,12 @@ export class McpServerRuntimeService {
 	private async inputSchema(
 		server: McpServerRecord,
 		tool: McpServerTool,
+		preview: boolean,
 	): Promise<ToolInputSchema> {
 		switch (tool.kind) {
 			case 'workflow':
 				return tool.targetId
-					? await this.workflowInputSchema(server, tool, tool.targetId)
+					? await this.workflowInputSchema(server, tool, tool.targetId, preview)
 					: toToolInputSchema(ANY_INPUT);
 			case 'agent':
 				return AGENT_INPUT;
@@ -720,8 +732,13 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		tool: McpServerTool,
 		workflowId: string,
+		preview: boolean,
 	): Promise<ToolInputSchema> {
-		const described = await this.workflows.describe(server.projectId, workflowId);
+		const described = await this.workflows.describe(
+			server.projectId,
+			workflowId,
+			preview ? { draft: true } : undefined,
+		);
 		if (!described.callable) return toToolInputSchema(ANY_INPUT);
 		return toToolInputSchema(
 			applyInputSettings(described.inputSchema, readInputSettings(tool.toolData)),
@@ -733,13 +750,14 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		request: CallToolRequest,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
 		try {
-			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller);
+			outcome = await this.runTool(server, tool, request.params.arguments ?? {}, caller, preview);
 		} catch (error) {
-			await this.recordAndTrackCall(server, tool, caller, {
+			await this.recordAndTrackCall(server, tool, caller, preview, {
 				status: 'error',
 				startedAt,
 				durationMs: Math.max(0, Date.now() - startedAt.getTime()),
@@ -770,7 +788,7 @@ export class McpServerRuntimeService {
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
 					};
-		await this.recordAndTrackCall(server, tool, caller, details);
+		await this.recordAndTrackCall(server, tool, caller, preview, details);
 		return outcome;
 	}
 
@@ -779,7 +797,17 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		input: unknown,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
+		// The Test URL runs drafts as manual runs. A protected instance refuses manual runs.
+		if (preview && this.instanceWriteAccess.isReadOnly()) {
+			return {
+				status: 'error',
+				result: errorResult(PREVIEW_READ_ONLY_MESSAGE),
+				errorMessage: PREVIEW_READ_ONLY_MESSAGE,
+				errorReason: 'refused',
+			};
+		}
 		if (tool.kind === 'node') return await this.runNodeTool(server, tool, input);
 		if (!tool.targetId) {
 			return {
@@ -791,9 +819,9 @@ export class McpServerRuntimeService {
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller, preview);
 			case 'agent':
-				return await this.runAgentTool(server, tool, tool.targetId, input, caller);
+				return await this.runAgentTool(server, tool, tool.targetId, input, caller, preview);
 			default:
 				return {
 					status: 'error',
@@ -876,6 +904,7 @@ export class McpServerRuntimeService {
 		agentId: string,
 		input: unknown,
 		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const { message, sessionId } = isRecord(input) ? input : {};
 		if (typeof message !== 'string' || message.trim() === '') {
@@ -895,6 +924,7 @@ export class McpServerRuntimeService {
 					{
 						waitMs: RUN_WAIT_MS,
 						maxRunMs: AGENT_MAX_RUN_MS,
+						...(preview && { draft: true }),
 						onHardStop: (durationMs) => {
 							this.events.emit('mcp-server-agent-run-stopped', {
 								serverId: server.id,
@@ -964,8 +994,10 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		caller: McpServerCaller,
+		preview: boolean,
 	): Promise<CallOutcome | { invalidInput: string }> {
-		const prepared = await this.prepareInputs(server, tool, workflowId, input);
+		const prepared = await this.prepareInputs(server, tool, workflowId, input, preview);
 		if (!prepared.ok) {
 			return {
 				status: 'error',
@@ -981,6 +1013,7 @@ export class McpServerRuntimeService {
 			async () =>
 				await this.workflows.run(server.projectId, workflowId, prepared.input, {
 					waitMs: RUN_WAIT_MS,
+					...(preview && { draft: { userId: caller.userId } }),
 				}),
 		);
 		if (!run) {
@@ -1074,15 +1107,16 @@ export class McpServerRuntimeService {
 	}
 
 	/**
-	 * Validates fixed values against the published trigger, checks required AI inputs, and merges
-	 * fixed values into the call arguments. Only inputs that the published trigger still declares
-	 * count. Without a required or fixed input, the published version is not loaded.
+	 * Validates fixed values against the published trigger (the draft trigger for the preview),
+	 * checks required AI inputs, and merges fixed values into the call arguments. Only inputs that
+	 * the trigger still declares count. Without a required or fixed input, no version is loaded.
 	 */
 	private async prepareInputs(
 		server: McpServerRecord,
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		preview: boolean,
 	): Promise<
 		| { ok: true; input: unknown }
 		| {
@@ -1097,7 +1131,11 @@ export class McpServerRuntimeService {
 			(setting) => setting.mode === 'fixed' || setting.required,
 		);
 		if (!needsDescribe) return { ok: true, input };
-		const described = await this.workflows.describe(server.projectId, workflowId);
+		const described = await this.workflows.describe(
+			server.projectId,
+			workflowId,
+			preview ? { draft: true } : undefined,
+		);
 		// A broken tool goes on to the run, which returns the reason.
 		if (!described.callable) return { ok: true, input };
 		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
@@ -1121,6 +1159,7 @@ export class McpServerRuntimeService {
 		server: McpServerRecord,
 		tool: McpServerTool,
 		caller: McpServerCaller,
+		preview: boolean,
 		details: {
 			status: McpServerToolCallStatus;
 			startedAt: Date;
@@ -1143,7 +1182,7 @@ export class McpServerRuntimeService {
 			await this.toolCalls.insert({
 				serverId: server.id,
 				versionId: server.versionId,
-				isPreview: false,
+				isPreview: preview,
 				// The row of this version, so the log keeps the exact tool. Events use the stable key.
 				toolId: tool.id,
 				toolName: tool.toolName,
@@ -1173,6 +1212,9 @@ export class McpServerRuntimeService {
 			clientName: registered ?? 'unknown',
 			isCreator: typeof server.createdById === 'string' && server.createdById === caller.userId,
 			toolKind: tool.kind,
+			// The preview serves the draft, which has no number.
+			versionNumber: preview ? null : server.versionNumber,
+			isPreview: preview,
 			...(details.workflowTrigger && { workflowTrigger: details.workflowTrigger }),
 			status: details.status,
 			...(details.errorReason && { errorReason: details.errorReason }),

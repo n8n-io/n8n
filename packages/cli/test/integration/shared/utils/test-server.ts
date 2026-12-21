@@ -267,7 +267,7 @@ export const setupTestServer = ({
 						const { CacheService } = await import('@n8n/backend-services');
 						await Container.get(CacheService).init();
 						const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');
-						Container.get(PrometheusMetricsService).init(app);
+						await Container.get(PrometheusMetricsService).init(app);
 						break;
 					}
 

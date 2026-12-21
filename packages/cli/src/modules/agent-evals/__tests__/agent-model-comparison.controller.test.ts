@@ -17,6 +17,7 @@ import type { QualityDecisionService } from '../quality-decisions/quality-decisi
 import type { ModelComparisonPlanner } from '../model-comparison/comparison-planner.service';
 import type { ModelComparisonService } from '../model-comparison/model-comparison.service';
 import type { ModelComparisonRunner } from '../model-comparison/model-comparison-runner.service';
+import type { QualityCheckScheduleService } from '../quality-check/quality-check-schedule.service';
 
 vi.mock('../model-comparison-flag-gate', () => ({
 	ModelComparisonFlagGate: class ModelComparisonFlagGate {},
@@ -34,6 +35,9 @@ vi.mock('../model-comparison/model-comparison.service', () => ({
 vi.mock('../model-comparison/model-comparison-runner.service', () => ({
 	ModelComparisonRunner: class ModelComparisonRunner {},
 }));
+vi.mock('../quality-check/quality-check-schedule.service', () => ({
+	QualityCheckScheduleService: class QualityCheckScheduleService {},
+}));
 
 describe('AgentModelComparisonController', () => {
 	const user = mock<User>({ id: 'user-1' });
@@ -42,6 +46,7 @@ describe('AgentModelComparisonController', () => {
 	let comparisons: MockProxy<ModelComparisonService>;
 	let runner: MockProxy<ModelComparisonRunner>;
 	let planner: MockProxy<ModelComparisonPlanner>;
+	let checks: MockProxy<QualityCheckScheduleService>;
 	let decisions: MockProxy<QualityDecisionService>;
 	let controller: AgentModelComparisonController;
 
@@ -60,6 +65,7 @@ describe('AgentModelComparisonController', () => {
 		comparisons = mock<ModelComparisonService>();
 		runner = mock<ModelComparisonRunner>();
 		planner = mock<ModelComparisonPlanner>();
+		checks = mock<QualityCheckScheduleService>();
 		decisions = mock<QualityDecisionService>();
 		controller = new AgentModelComparisonController(
 			goldCases,
@@ -67,6 +73,7 @@ describe('AgentModelComparisonController', () => {
 			comparisons,
 			runner,
 			planner,
+			checks,
 			decisions,
 		);
 	});
@@ -88,6 +95,10 @@ describe('AgentModelComparisonController', () => {
 			getModelComparison: 'agent:read',
 			cancelModelComparison: 'agent:update',
 			deleteModelComparison: 'agent:update',
+			getQualityCheckSchedule: 'agent:read',
+			// A schedule changes the agent. The service checks `agent:execute` on the user who saves it.
+			saveQualityCheckSchedule: 'agent:update',
+			deleteQualityCheckSchedule: 'agent:update',
 			listQualityDecisions: 'agent:read',
 			dismissModel: 'agent:update',
 			undoModelDismissal: 'agent:update',
@@ -150,6 +161,7 @@ describe('AgentModelComparisonController', () => {
 				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 				totalRuns: 12,
 				estimatedCostUsd: 1.5,
+				safeTestingEnabled: true,
 			});
 
 			const result = await controller.estimateModelComparison(
@@ -339,6 +351,19 @@ describe('AgentModelComparisonController', () => {
 				'deleteModelComparison',
 				async () => await controller.deleteModelComparison(comparisonReq()),
 			],
+			['getQualityCheckSchedule', async () => await controller.getQualityCheckSchedule(agentReq())],
+			[
+				'saveQualityCheckSchedule',
+				async () =>
+					await controller.saveQualityCheckSchedule(agentReq(), undefined, {
+						cadence: 'weekly',
+						spendCapUsd: 5,
+					}),
+			],
+			[
+				'deleteQualityCheckSchedule',
+				async () => await controller.deleteQualityCheckSchedule(agentReq()),
+			],
 			['listQualityDecisions', async () => await controller.listQualityDecisions(agentReq())],
 			[
 				'dismissModel',
@@ -372,9 +397,34 @@ describe('AgentModelComparisonController', () => {
 			expect(comparisons.list).not.toHaveBeenCalled();
 			expect(comparisons.get).not.toHaveBeenCalled();
 			expect(comparisons.remove).not.toHaveBeenCalled();
+			expect(checks.get).not.toHaveBeenCalled();
+			expect(checks.save).not.toHaveBeenCalled();
+			expect(checks.remove).not.toHaveBeenCalled();
 			expect(decisions.list).not.toHaveBeenCalled();
 			expect(decisions.dismiss).not.toHaveBeenCalled();
 			expect(decisions.undoDismissal).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('quality check schedule', () => {
+		it('reads the schedule of the agent', async () => {
+			checks.get.mockResolvedValue(null);
+
+			expect(await controller.getQualityCheckSchedule(agentReq())).toBeNull();
+			expect(checks.get).toHaveBeenCalledWith('p-1', 'a-1');
+		});
+
+		it('saves the schedule as the caller', async () => {
+			const body = { cadence: 'monthly' as const, spendCapUsd: 7 };
+
+			await controller.saveQualityCheckSchedule(agentReq(), undefined, body);
+
+			expect(checks.save).toHaveBeenCalledWith(user, 'p-1', 'a-1', body);
+		});
+
+		it('removes the schedule', async () => {
+			expect(await controller.deleteQualityCheckSchedule(agentReq())).toEqual({ success: true });
+			expect(checks.remove).toHaveBeenCalledWith('p-1', 'a-1');
 		});
 	});
 });

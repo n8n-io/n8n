@@ -35,6 +35,8 @@ vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
 vi.mock('@/features/agents/composables/useQualityModels', () => ({
 	useQualityModels: () => ({
 		exampleCount: ref(5),
+		isChecking: computed(() => false),
+		checkRun: computed(() => undefined),
 		tried: ref([
 			{
 				modelKey: TRIED_KEY,
@@ -84,7 +86,7 @@ const renderSection = createComponentRenderer(AgentQualitySection, {
 	props: {
 		projectId: 'p1',
 		agentId: 'a1',
-		config: { model: 'openai/gpt', credential: 'c1' },
+		config: { name: 'Agent', instructions: '', model: 'openai/gpt', credential: 'c1' },
 		activeVersionId: 'v1',
 	},
 });

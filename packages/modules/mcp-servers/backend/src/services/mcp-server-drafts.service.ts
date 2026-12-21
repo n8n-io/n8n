@@ -21,6 +21,7 @@ import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error
 export type McpServerDraft = {
 	serverId: string;
 	versionId: string;
+	slug: string;
 	previous: McpServerRecord;
 	ctx: OperationContext;
 };
@@ -31,6 +32,10 @@ export type McpServerDraftSave = {
 	/** The slug that the client last saw. A save refuses a draft whose slug changed since. */
 	expectedSlug?: string;
 	userId: string | null;
+	/** Start from the published version instead of the current draft. */
+	revert?: boolean;
+	/** Restore the fields and tools of this version instead of copying the current draft. */
+	restoreVersionId?: string;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
 	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
 };
@@ -58,8 +63,8 @@ export type McpServerDraftPublish = {
 export type McpServerDraftPublishResult<T> = {
 	/** The server with the fields of the published version, which is also the draft. */
 	server: McpServerRecord;
-	/** The server with the fields of the version that was published before, or `null`. */
-	previous: McpServerRecord | null;
+	/** The previous live version, including after an unpublish. `null` for the first publish. */
+	previous: McpServerVersion | null;
 	versionNumber: number;
 	result: T;
 };
@@ -121,7 +126,14 @@ export class McpServerDraftsService {
 	async save<T = undefined>(
 		projectId: string,
 		serverId: string,
-		{ seenDraftVersionId, expectedSlug, userId, changes = {} }: McpServerDraftSave,
+		{
+			seenDraftVersionId,
+			expectedSlug,
+			userId,
+			changes = {},
+			revert,
+			restoreVersionId,
+		}: McpServerDraftSave,
 		apply?: (draft: McpServerDraft) => Promise<T>,
 	): Promise<McpServerDraftSaveResult<T>> {
 		const saved = await this.txRunner.run({}, async (ctx) => {
@@ -135,21 +147,25 @@ export class McpServerDraftsService {
 				throw new McpServerUrlChangedError();
 			}
 
-			const slug = changes.slug ?? previous.slug;
+			const source = await this.saveSource(projectId, serverId, previous, ctx, {
+				revert,
+				restoreVersionId,
+			});
+			const slug = changes.slug ?? source.slug;
 			if (slug !== previous.slug) await this.servers.reserveSlug(serverId, slug, ctx);
 			const version = await this.versions.insert(
 				{
 					serverId,
-					name: changes.name ?? previous.name,
+					name: changes.name ?? source.name,
 					slug,
-					description: changes.description ?? previous.description,
+					description: changes.description ?? source.description,
 					createdById: userId,
 				},
 				ctx,
 			);
-			await this.tools.copyVersion(serverId, previous.draftVersionId, version.id, ctx);
+			await this.tools.copyVersion(serverId, source.versionId, version.id, ctx);
 			const result = apply
-				? await apply({ serverId, versionId: version.id, previous, ctx })
+				? await apply({ serverId, versionId: version.id, slug, previous, ctx })
 				: (undefined as T);
 			// The fence: if another save moved the draft after the read, nothing changes.
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
@@ -163,6 +179,72 @@ export class McpServerDraftsService {
 		return saved;
 	}
 
+	/** Picks the version that a save copies: the published version, a restored version, or the draft. */
+	private async saveSource(
+		projectId: string,
+		serverId: string,
+		previous: McpServerRecord,
+		ctx: OperationContext,
+		{ revert, restoreVersionId }: Pick<McpServerDraftSave, 'revert' | 'restoreVersionId'>,
+	): Promise<Pick<McpServerRecord, 'name' | 'slug' | 'description' | 'versionId'>> {
+		if (revert) {
+			const published = await this.servers.findPublishedInProject(projectId, serverId, ctx);
+			if (!published) throw new BadRequestError('This server is not published yet.');
+			if (!previous.hasPendingChanges) {
+				throw new BadRequestError('The draft has no changes to revert.');
+			}
+			return published;
+		}
+		if (restoreVersionId) {
+			const restored = await this.versions.findInServer(serverId, restoreVersionId, ctx);
+			if (!restored) throw new McpServerNotFoundError();
+			return { ...restored, versionId: restored.id };
+		}
+		return previous;
+	}
+
+	private async copyVersion(
+		source: McpServerRecord,
+		userId: string | null,
+		ctx: OperationContext,
+		changes: McpServerDraftSave['changes'] = {},
+	) {
+		const version = await this.versions.insert(
+			{
+				serverId: source.id,
+				name: changes.name ?? source.name,
+				slug: changes.slug ?? source.slug,
+				description: changes.description ?? source.description,
+				createdById: userId,
+			},
+			ctx,
+		);
+		await this.tools.copyVersion(source.id, source.versionId, version.id, ctx);
+		return version;
+	}
+
+	async unpublish(projectId: string, serverId: string, userId: string) {
+		return await this.txRunner.run({}, async (ctx) => {
+			const row = await this.servers.lockInProject(projectId, serverId, ctx);
+			if (!row) throw new McpServerNotFoundError();
+			const published = row.publishedVersionId
+				? await this.versions.findInServer(serverId, row.publishedVersionId, ctx)
+				: null;
+			if (!published || published.number === null) {
+				throw new BadRequestError('This server is not published yet.');
+			}
+			await this.servers.clearPublished(serverId, ctx);
+			await this.versions.insertPublishEvent(
+				{ serverId, versionId: published.id, event: 'unpublished', userId },
+				ctx,
+			);
+			return {
+				server: await this.read(projectId, serverId, ctx),
+				versionNumber: published.number,
+			};
+		});
+	}
+
 	/**
 	 * Publishes the draft in one transaction: gives it the next number and the label, points the
 	 * server URL to it, and writes the event `published`. A publish with a stale
@@ -174,7 +256,7 @@ export class McpServerDraftsService {
 		{ seenDraftVersionId, userId, label, prepare }: McpServerDraftPublish,
 		onPublished?: (published: {
 			server: McpServerRecord;
-			previous: McpServerRecord | null;
+			previous: McpServerVersion | null;
 			ctx: OperationContext;
 		}) => Promise<T>,
 	): Promise<McpServerDraftPublishResult<T>> {
@@ -183,12 +265,22 @@ export class McpServerDraftsService {
 			const row = await this.servers.lockInProject(projectId, serverId, ctx);
 			if (!row) throw new McpServerNotFoundError();
 			if (row.draftVersionId !== seenDraftVersionId) throw new McpServerDraftChangedError();
-			const version = await this.versions.findInServer(serverId, seenDraftVersionId, ctx);
-			if (!version) throw new McpServerNotFoundError();
-			if (version.number !== null) {
+			const draft = await this.read(projectId, serverId, ctx);
+			if (!draft.hasPendingChanges) {
 				throw new BadRequestError('The draft has no changes to publish.');
 			}
-			const previous = await this.servers.findPublishedInProject(projectId, serverId, ctx);
+			// Republish an unchanged server as a new version. Keep the old number and label intact.
+			const version =
+				draft.versionNumber === null
+					? { ...draft, id: draft.versionId }
+					: await this.copyVersion(draft, userId, ctx);
+			if (
+				version.id !== seenDraftVersionId &&
+				!(await this.servers.moveDraft(serverId, seenDraftVersionId, version.id, ctx))
+			) {
+				throw new McpServerDraftChangedError();
+			}
+			const previous = await this.versions.lastPublished(serverId, ctx);
 			const dependencies = await prepare(ctx);
 
 			const versionNumber = await this.versions.assignNextNumber(serverId, version.id, ctx);

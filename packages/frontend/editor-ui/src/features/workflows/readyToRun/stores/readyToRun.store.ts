@@ -110,6 +110,7 @@ export const useReadyToRunStore = defineStore(STORES.READY_TO_RUN, () => {
 	const userCanClaimOpenAiCredits = computed(() => {
 		return (
 			settingsStore.isAiCreditsEnabled &&
+			!settingsStore.isAiGatewayEnabled &&
 			!userHasOpenAiCredentialAlready.value &&
 			!userHasClaimedAiCreditsAlready.value
 		);

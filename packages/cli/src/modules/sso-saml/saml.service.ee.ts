@@ -18,14 +18,16 @@ import type express from 'express';
 import { Cipher, InstanceSettings } from 'n8n-core';
 import { CREDENTIAL_BLANKING_VALUE, jsonParse } from 'n8n-workflow';
 import { type IdentityProviderInstance, type ServiceProviderInstance } from 'samlify';
-import type {
-	BindingContext,
-	ESamlHttpRequest,
-	PostBindingContext,
-} from 'samlify/types/src/entity';
+import type { BindingContext, PostBindingContext } from 'samlify/types/src/entity';
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
 import type { SsoLoginPath } from '@/events/maps/relay.event-map';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
+import {
+	SamlResponseVerifier,
+	samlRejectionReasonOf,
+} from '@/modules/inbound-auth-core/saml/saml-response.verifier';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
@@ -40,7 +42,6 @@ import {
 
 import { SAML_PREFERENCES_DB_KEY } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
 import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
@@ -53,7 +54,6 @@ import {
 } from './saml-helpers';
 import { toSamlSettings } from './saml-trusted-source';
 import { SamlTrustedSourceSyncService } from './saml-trusted-source-sync.service';
-import { SamlValidator } from './saml-validator';
 import {
 	getServiceProviderEntityId,
 	getServiceProviderInstance,
@@ -67,11 +67,6 @@ const TEST_CONFIG_CACHE_PREFIX = 'saml:pending-test-config:';
 @Service()
 export class SamlService {
 	private identityProviderInstance: IdentityProviderInstance | undefined;
-
-	/** The identity provider of the trusted source, with the metadata it was made from. */
-	private trustedSourceIdentityProvider:
-		| { metadata: string; instance: IdentityProviderInstance }
-		| undefined;
 
 	/**
 	 * Set when the start-up step could not bring the trusted sources in line with the SAML
@@ -127,6 +122,7 @@ export class SamlService {
 		private readonly logger: Logger,
 		private readonly urlService: UrlService,
 		private readonly validator: SamlValidator,
+		private readonly responseVerifier: SamlResponseVerifier,
 		private readonly personRepository: PersonRepository,
 		private readonly settingsRepository: SettingsRepository,
 		private readonly instanceSettings: InstanceSettings,
@@ -285,7 +281,7 @@ export class SamlService {
 		const outcome = await this.trustedSourceSync.syncOnStartup({
 			settings: this.samlPreferences,
 			entityIdOf: async (metadata) =>
-				(await this.createIdentityProviderFromMetadata(metadata)).entityMeta.getEntityID(),
+				(await this.responseVerifier.identityProviderFrom(metadata)).entityMeta.getEntityID(),
 			// The row, not the loaded settings: these can hold a document from the metadata URL.
 			settingsUnchanged: async () =>
 				(await this.settingsRepository.findOne({ where: { key: SAML_PREFERENCES_DB_KEY } }))
@@ -299,21 +295,12 @@ export class SamlService {
 		}
 	}
 
+	/** Loads the SAML library. The trusted-source layer sets the schema check of responses. */
 	async loadSamlify() {
 		if (this.samlify === undefined) {
 			this.logger.debug('Loading samlify library into memory');
-			await this.validator.init();
-			this.samlify = await import('samlify');
 		}
-
-		this.samlify.setSchemaValidator({
-			validate: async (response: string) => {
-				const valid = await this.validator.validateResponse(response);
-				if (!valid) {
-					throw new InvalidSamlMetadataError();
-				}
-			},
-		});
+		this.samlify = await this.responseVerifier.init();
 	}
 
 	getIdentityProviderInstance(forceRecreate = false): IdentityProviderInstance {
@@ -362,7 +349,7 @@ export class SamlService {
 		}
 
 		const idp = metadata
-			? await this.createIdentityProviderFromMetadata(metadata)
+			? await this.responseVerifier.identityProviderFrom(metadata)
 			: this.getIdentityProviderInstance();
 
 		binding ??= this._samlPreferences.loginBinding ?? 'redirect';
@@ -402,22 +389,6 @@ export class SamlService {
 		if (metadata === undefined) return undefined;
 		await this.cacheService.delete(key);
 		return metadata;
-	}
-
-	private async createIdentityProviderFromMetadata(
-		metadata: string,
-	): Promise<IdentityProviderInstance> {
-		await this.loadSamlify();
-		if (this.samlify === undefined) {
-			throw new UnexpectedError('Samlify is not initialized');
-		}
-		const validationResult = await this.validator.validateMetadata(metadata);
-		if (!validationResult) {
-			throw new InvalidSamlMetadataError();
-		}
-		const idp = this.samlify.IdentityProvider({ metadata });
-		this.validator.validateIdentityProvider(idp);
-		return idp;
 	}
 
 	/**
@@ -463,20 +434,6 @@ export class SamlService {
 		const loginResult = await this.handleSamlLogin(req, binding, undefined, sourceSettings);
 		const ssoLoginPath: SsoLoginPath = sourceSettings ? 'trusted-source' : 'settings-fallback';
 		return { ...loginResult, ssoLoginPath };
-	}
-
-	/** The identity provider of the trusted source. Built again only when its metadata changes. */
-	private async getTrustedSourceIdentityProvider(
-		metadata: string | undefined,
-	): Promise<IdentityProviderInstance> {
-		if (!metadata) throw new InvalidSamlMetadataError('the trusted source has no metadata');
-		if (this.trustedSourceIdentityProvider?.metadata !== metadata) {
-			this.trustedSourceIdentityProvider = {
-				metadata,
-				instance: await this.createIdentityProviderFromMetadata(metadata),
-			};
-		}
-		return this.trustedSourceIdentityProvider.instance;
 	}
 
 	/** `sourceSettings`: the settings of the trusted source, when the source decides the login. */
@@ -922,7 +879,11 @@ export class SamlService {
 		return;
 	}
 
-	/** `sourceSettings`: the settings of the trusted source, when the source decides the login. */
+	/**
+	 * The trusted-source layer checks the response. The identity provider comes from
+	 * `metadataOverride` for a connection test, from `sourceSettings` when the trusted source
+	 * decides the login, and from the SAML settings in other cases.
+	 */
 	async getAttributesFromLoginResponse(
 		req: express.Request,
 		binding: SamlLoginBinding,
@@ -937,24 +898,20 @@ export class SamlService {
 			await this.loadSamlify();
 			let idp: IdentityProviderInstance;
 			if (metadataOverride) {
-				idp = await this.createIdentityProviderFromMetadata(metadataOverride);
+				idp = await this.responseVerifier.identityProviderFrom(metadataOverride);
 			} else if (sourceSettings) {
-				idp = await this.getTrustedSourceIdentityProvider(sourceSettings.metadata);
+				idp = await this.responseVerifier.trustedSourceIdentityProvider(sourceSettings.metadata);
 			} else {
 				idp = this.getIdentityProviderInstance();
 			}
-			const samlRequest: ESamlHttpRequest = {
-				body: req.body,
-				query: req.query,
-			};
-			parsedSamlResponse = await this.getServiceProviderInstance().parseLoginResponse(
-				idp,
+			parsedSamlResponse = await this.responseVerifier.verify({
+				identityProvider: idp,
+				serviceProvider: this.getServiceProviderInstance(),
 				binding,
-				samlRequest,
-			);
+				request: { body: req.body, query: req.query },
+			});
 		} catch (error) {
-			// INFO: The error can be a string. Samlify rejects promises with strings.
-			const reason = error instanceof Error ? error.message : String(error);
+			const reason = samlRejectionReasonOf(error);
 			const loggedReason = truncate(reason.replace(/\s+/g, ' '), 200);
 			const expectedEntityId = getServiceProviderEntityId();
 			const expectedAcsUrl = getServiceProviderReturnUrl();

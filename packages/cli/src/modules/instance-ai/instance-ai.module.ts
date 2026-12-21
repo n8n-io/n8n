@@ -62,6 +62,11 @@ export class InstanceAiModule implements ModuleInterface {
 			'./instance-ai-setup-telemetry.service.js'
 		);
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
+		// Instantiating it registers its listeners for the server start and settings saves.
+		const { AssistantCloudBrowserTelemetryService } = await import(
+			'./assistant-agent/assistant-cloud-browser-telemetry.service.js'
+		);
+		Container.get(AssistantCloudBrowserTelemetryService);
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
 		await import('./assistant-usage/assistant-usage.controller.js');
@@ -128,11 +133,9 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 	}
 
-	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
+	/** Serve the agent test chats whose simulator is the LLM mock. */
 	private async registerSimulationBackend(): Promise<void> {
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
-		const { AgentsConfig } = await import('@n8n/config');
-		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);

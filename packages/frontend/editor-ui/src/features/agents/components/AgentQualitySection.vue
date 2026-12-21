@@ -101,13 +101,17 @@ const {
 	tryPicked,
 	retry,
 	remove,
+	isChecking,
+	checkRun,
 } = useQualityModels({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
 	currentModelKey: () => currentModelKey.value,
 });
 
-const slotState = computed(() => improveSlotState(exampleCount.value));
+const slotState = computed(() =>
+	isChecking.value ? 'checking' : improveSlotState(exampleCount.value),
+);
 
 // ---------------------------------------------------------------------------
 // The rows
@@ -185,9 +189,16 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
-/** The sentence on the model of the open comparison, for "What we found" on its page. */
+/**
+ * The sentence on the model of the open comparison, for "What we found" on its page. The rows of one
+ * scheduled check share its comparison, so the model in the URL picks the row.
+ */
 const openFound = computed(() => {
-	const row = tried.value.find(({ comparisonId }) => comparisonId === openComparisonId.value);
+	const candidate = queryString('candidate');
+	const rows = tried.value.filter(({ comparisonId }) => comparisonId === openComparisonId.value);
+	const row =
+		rows.find(({ modelKey }) => modelKey === candidate) ??
+		(rows.length === 1 ? rows[0] : undefined);
 	return row?.hasResult && row.numbers
 		? summaryOf(modelCells(row.numbers, row.baselineNumbers ?? undefined))
 		: undefined;
@@ -295,7 +306,7 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			wins: row.hasResult ? winners.value[row.modelKey] : undefined,
 			summary: row.hasResult ? summaryOf(cells) : undefined,
 			openable: row.hasResult,
-			removable: true,
+			removable: row.removable,
 			applied: appliedKey.value === row.modelKey,
 			decision: candidateDecision(row.modelKey),
 			failed,
@@ -457,6 +468,7 @@ function onUndo() {
 				:baseline-rows="baselineRows"
 				:tried-rows="triedRows"
 				:state="slotState"
+				:check-run="checkRun"
 				:selected-id="shownSelectedId"
 				:project-id="projectId"
 				:try-models="tryModels"
