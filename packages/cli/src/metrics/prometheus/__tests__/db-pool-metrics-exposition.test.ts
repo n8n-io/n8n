@@ -24,7 +24,6 @@ import type { PrometheusEventBusMetricsService } from '../event-bus-metrics.serv
 import type { PrometheusExecutionDataMetricsService } from '../execution-data-metrics.service';
 import type { PrometheusAgentMetricsService } from '../agent-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../instance-role-metrics.service';
-import type { PrometheusMcpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../poll-trigger-metrics.service';
 import { PrometheusMetricsService } from '../prometheus.service';
 import type { PrometheusPssMetricsService } from '../pss-metrics.service';
@@ -79,7 +78,6 @@ describe('database pool metrics exposition', () => {
 		webhook: mock<PrometheusWebhookAndFormMetricsService>({ enabled: false }),
 		workflowInfo: mock<PrometheusWorkflowInfoMetricsService>({ enabled: false }),
 		agent: mock<PrometheusAgentMetricsService>({ enabled: false }),
-		mcpPostSave: mock<PrometheusMcpPostSaveMetricsService>({ enabled: false }),
 		workflowPublication: mock<PrometheusWorkflowPublicationMetricsService>({ enabled: false }),
 		scheduler: mock<PrometheusSchedulerMetricsService>({ enabled: false }),
 		pollTrigger: mock<PrometheusPollTriggerMetricsService>({ enabled: false }),
@@ -161,7 +159,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.webhook,
 			disabledCollectors.workflowInfo,
 			disabledCollectors.agent,
-			disabledCollectors.mcpPostSave,
 			poolMetrics,
 			disabledCollectors.workflowPublication,
 			disabledCollectors.scheduler,

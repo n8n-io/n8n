@@ -23,7 +23,6 @@ import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metr
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
 import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
-import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
 import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
@@ -70,7 +69,6 @@ export class PrometheusMetricsService {
 		webhook: PrometheusWebhookAndFormMetricsService,
 		workflowInfo: PrometheusWorkflowInfoMetricsService,
 		agent: PrometheusAgentMetricsService,
-		mcpPostSave: PrometheusMcpPostSaveMetricsService,
 		dbPool: PrometheusDbPoolMetricsService,
 		workflowPublication: PrometheusWorkflowPublicationMetricsService,
 		scheduler: PrometheusSchedulerMetricsService,
@@ -110,7 +108,6 @@ export class PrometheusMetricsService {
 			webhook,
 			workflowInfo,
 			agent,
-			mcpPostSave,
 			dbPool,
 			workflowPublication,
 			scheduler,

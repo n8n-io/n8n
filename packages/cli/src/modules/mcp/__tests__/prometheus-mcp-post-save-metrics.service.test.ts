@@ -5,7 +5,7 @@ import promClient from 'prom-client';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusMcpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
+import { PrometheusMcpPostSaveMetricsService } from '../prometheus-mcp-post-save-metrics.service';
 
 vi.mock('prom-client');
 
