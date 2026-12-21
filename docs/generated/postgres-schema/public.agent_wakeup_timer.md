@@ -47,6 +47,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_b794b18ae3498d9a04b783044a | CREATE INDEX "IDX_b794b18ae3498d9a04b783044a" ON public.agent_wakeup_timer USING btree ("projectId", status, "wakeAt") |
+| IDX_e35f091a38e7cea814fcd943f0 | CREATE INDEX "IDX_e35f091a38e7cea814fcd943f0" ON public.agent_wakeup_timer USING btree ("agentId", status) |
 | IDX_fec4bb68912dbbf7087d26baa3 | CREATE INDEX "IDX_fec4bb68912dbbf7087d26baa3" ON public.agent_wakeup_timer USING btree ("threadId", status, "wakeAt") |
 | PK_d366638bba7b6695e9b87e2650b | CREATE UNIQUE INDEX "PK_d366638bba7b6695e9b87e2650b" ON public.agent_wakeup_timer USING btree (id) |
 

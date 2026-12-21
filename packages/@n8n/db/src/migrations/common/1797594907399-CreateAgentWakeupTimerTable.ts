@@ -49,6 +49,7 @@ export class CreateAgentWakeupTimerTable1797594907399 implements ReversibleMigra
 			)
 			.withIndexOn(['threadId', 'status', 'wakeAt'])
 			.withIndexOn(['projectId', 'status', 'wakeAt'])
+			.withIndexOn(['agentId', 'status'])
 			.withForeignKey('threadId', {
 				tableName: THREADS_TABLE,
 				columnName: 'id',

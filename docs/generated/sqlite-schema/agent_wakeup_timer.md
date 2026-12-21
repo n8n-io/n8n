@@ -49,6 +49,7 @@ CREATE TABLE "agent_wakeup_timer" ("id" varchar PRIMARY KEY NOT NULL, "threadId"
 | Name | Definition |
 | ---- | ---------- |
 | IDX_b794b18ae3498d9a04b783044a | CREATE INDEX "IDX_b794b18ae3498d9a04b783044a" ON "agent_wakeup_timer" ("projectId", "status", "wakeAt")  |
+| IDX_e35f091a38e7cea814fcd943f0 | CREATE INDEX "IDX_e35f091a38e7cea814fcd943f0" ON "agent_wakeup_timer" ("agentId", "status")  |
 | IDX_fec4bb68912dbbf7087d26baa3 | CREATE INDEX "IDX_fec4bb68912dbbf7087d26baa3" ON "agent_wakeup_timer" ("threadId", "status", "wakeAt")  |
 | sqlite_autoindex_agent_wakeup_timer_1 | PRIMARY KEY (id) |
 
