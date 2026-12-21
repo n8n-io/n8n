@@ -1,0 +1,115 @@
+import { z } from 'zod';
+
+import { Z } from '../../zod-class';
+import {
+	ExecutionUsageDto,
+	toExecutionUsage,
+	type ExecutionUsageSource,
+} from './execution-usage.dto';
+import { ProjectExecutionLimitDto, toProjectLimitPolicy } from './project-execution-limit.dto';
+import type {
+	ProjectUsageSource,
+	ProjectUsageWithPolicySource,
+} from './project-execution-usage.dto';
+
+const usageShape = ExecutionUsageDto.schema.shape;
+const limitPolicySchema = ProjectExecutionLimitDto.schema.shape.policy.unwrap();
+const policyShape = limitPolicySchema.shape;
+
+const statusPolicySchema = limitPolicySchema.extend({
+	id: policyShape.id.meta({
+		format: 'uuid',
+		description: 'The ID of the named policy, or null when the project has limits of its own.',
+	}),
+	name: policyShape.name.meta({
+		description: 'The name of the named policy, or null when the project has limits of its own.',
+		example: 'Standard team',
+	}),
+	remaining: usageShape.remaining.meta({
+		description:
+			'Executions left in the current period, never below 0. Null when the policy has no maximum.',
+		example: 57_500,
+	}),
+	resetsAt: usageShape.resetsAt.meta({
+		description: 'Start of the next period of the policy, at 00:00 UTC.',
+		example: '2027-01-01T00:00:00.000Z',
+	}),
+});
+
+/** The execution limit of the instance and its status in the current period. */
+export class InstanceExecutionLimitStatusDto extends Z.class({
+	periodUnit: usageShape.periodUnit.meta({
+		description: 'The period over which the instance counts its executions.',
+		example: 'month',
+	}),
+	maxExecutions: usageShape.maxExecutions.meta({
+		description:
+			'Maximum executions of the instance per period, or null when the instance has no limit.',
+		example: 100_000,
+	}),
+	remaining: usageShape.remaining.meta({
+		description:
+			'Executions left in the current period, never below 0. Null when the instance has no limit.',
+		example: 57_500,
+	}),
+	resetsAt: usageShape.resetsAt.meta({
+		description: 'Start of the next period, at 00:00 UTC.',
+		example: '2027-01-01T00:00:00.000Z',
+	}),
+}) {}
+
+/** The execution limit of one team or personal project and its status in the current period. */
+export class ProjectExecutionLimitStatusDto extends Z.class({
+	projectId: z.string().meta({
+		description: 'The ID of the project.',
+		example: 'a1B2c3D4e5F6g7H8',
+	}),
+	policy: statusPolicySchema.nullable().meta({
+		description:
+			'The limit of the project and its status in the current period. Null when no policy applies.',
+	}),
+}) {}
+
+/** The execution limit status of one team project that has a policy. Each item of the list. */
+export class ProjectExecutionLimitStatusListItemDto extends Z.class({
+	projectId: z.string().meta({
+		description: 'The ID of the team project.',
+		example: 'a1B2c3D4e5F6g7H8',
+	}),
+	policy: statusPolicySchema.meta({
+		description: 'The limit of the project and its status in the current period.',
+	}),
+}) {}
+
+export class ProjectExecutionLimitStatusListDto extends Z.class({
+	data: z.array(ProjectExecutionLimitStatusListItemDto.schema),
+	nextCursor: z.string().nullable(),
+}) {}
+
+export function toInstanceExecutionLimitStatus(
+	usage: ExecutionUsageSource,
+	maxExecutions: number | null,
+): InstanceExecutionLimitStatusDto {
+	const { periodUnit, remaining, resetsAt } = toExecutionUsage(usage, maxExecutions);
+
+	return { periodUnit, maxExecutions, remaining, resetsAt };
+}
+
+export function toProjectExecutionLimitStatusListItem({
+	projectId,
+	usage,
+	limits,
+}: ProjectUsageWithPolicySource): ProjectExecutionLimitStatusListItemDto {
+	const { remaining, resetsAt } = toExecutionUsage(usage, limits.maxExecutions);
+
+	return { projectId, policy: { ...toProjectLimitPolicy(limits), remaining, resetsAt } };
+}
+
+/** A project with no policy has `policy: null`. */
+export function toProjectExecutionLimitStatus(
+	project: ProjectUsageSource,
+): ProjectExecutionLimitStatusDto {
+	if (project.usage === null) return { projectId: project.projectId, policy: null };
+
+	return toProjectExecutionLimitStatusListItem(project);
+}
