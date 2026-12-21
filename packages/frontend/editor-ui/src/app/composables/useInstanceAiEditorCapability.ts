@@ -9,7 +9,8 @@ export type InstanceAiEditorActionSource =
 	| 'node_error_view'
 	| 'node_version_banner'
 	| 'workflow_menu'
-	| 'workflow_error_nudge';
+	| 'workflow_error_nudge'
+	| 'byok_model_suggestion'; // Experiment cleanup (171_gateway_credits_adoption_nudges)
 
 /**
  * A first message that n8n wrote for a workflow hand-off. With an opener, the host

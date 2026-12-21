@@ -17,6 +17,7 @@ import {
 	ServiceUnavailableError,
 } from '@n8n/errors';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
+import type { AiModelPricesService } from '@/services/ai-model-prices.service';
 import type { AiUsageService } from '@/services/ai-usage.service';
 import type { WorkflowBuilderService } from '@/services/ai-workflow-builder.service';
 import type { AiService } from '@/services/ai.service';
@@ -30,6 +31,7 @@ describe('AiController', () => {
 	const freeAiCreditsService = mock<FreeAiCreditsService>();
 	const aiUsageService = mock<AiUsageService>();
 	const aiGatewayService = mock<AiGatewayService>();
+	const aiModelPricesService = mock<AiModelPricesService>();
 	const globalConfig = mock<GlobalConfig>({ ai: { allowSendingParameterValues: true } });
 	const controller = new AiController(
 		aiService,
@@ -37,6 +39,7 @@ describe('AiController', () => {
 		freeAiCreditsService,
 		aiUsageService,
 		aiGatewayService,
+		aiModelPricesService,
 		globalConfig,
 	);
 
@@ -675,6 +678,34 @@ describe('AiController', () => {
 				payload.messageId,
 				undefined,
 			);
+		});
+	});
+
+	describe('getGatewayModelPrices', () => {
+		it('returns the prices of the requested models', async () => {
+			const prices = { 'openai/gpt-4.1': { input: 2, output: 8 }, 'acme/unknown': null };
+			aiModelPricesService.getPrices.mockResolvedValue(prices);
+
+			const result = await controller.getGatewayModelPrices(request, response, {
+				models: ['openai/gpt-4.1', 'acme/unknown'],
+			});
+
+			expect(aiModelPricesService.getPrices).toHaveBeenCalledWith([
+				'openai/gpt-4.1',
+				'acme/unknown',
+			]);
+			expect(result).toEqual(prices);
+		});
+
+		it('rejects when Gateway credits are off', async () => {
+			aiGatewayService.assertEnabled.mockImplementation(() => {
+				throw new BadRequestError('Gateway credits are not enabled on this instance');
+			});
+
+			await expect(
+				controller.getGatewayModelPrices(request, response, { models: ['openai/gpt-4.1'] }),
+			).rejects.toThrow(BadRequestError);
+			expect(aiModelPricesService.getPrices).not.toHaveBeenCalled();
 		});
 	});
 

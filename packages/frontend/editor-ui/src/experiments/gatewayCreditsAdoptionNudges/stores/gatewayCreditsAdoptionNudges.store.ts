@@ -12,7 +12,7 @@ type ExperimentVariant =
 	| typeof GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.control
 	| typeof GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.variant;
 
-export type AdoptionNudgePlacement = 'node_credential_backup';
+export type AdoptionNudgePlacement = 'node_credential_backup' | 'chat_model_suggestion';
 
 export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES,
