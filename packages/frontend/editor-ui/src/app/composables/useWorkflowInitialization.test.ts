@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref, shallowRef, defineComponent, h } from 'vue';
+import { ref, reactive, shallowRef, defineComponent, h } from 'vue';
 import { setActivePinia } from 'pinia';
+import { useRoute } from 'vue-router';
 import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
@@ -16,6 +17,9 @@ import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
+import * as workflowsApi from '@/app/api/workflows';
+import { useWorkflowId } from '@/app/composables/useWorkflowId';
+import { useWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 const mockSetDocumentTitle = vi.hoisted(() => vi.fn());
 const mockResetDocumentTitle = vi.hoisted(() => vi.fn());
@@ -479,6 +483,106 @@ describe('useWorkflowInitialization', () => {
 
 			expect(mockWorkflowDocumentStore.setHomeProject).not.toHaveBeenCalled();
 			expect(mockWorkflowDocumentStore.setScopes).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('overlapping initialization runs', () => {
+		function createDocumentStore(id: string) {
+			return {
+				...mockWorkflowDocumentStore,
+				workflowId: id,
+				setName: vi.fn(),
+				setHomeProject: vi.fn(),
+				setScopes: vi.fn(),
+				setParentFolder: vi.fn(),
+				setHydrated: vi.fn(),
+				onNameChange: vi.fn(),
+			};
+		}
+
+		async function startNewWorkflowThenOpenExisting() {
+			const workflowIdRef = ref('new-wf');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(workflowIdRef);
+			const route = reactive({ ...mockRoute, query: { new: 'true' }, meta: { nodeView: true } });
+			vi.mocked(useRoute).mockReturnValueOnce(route as unknown as ReturnType<typeof useRoute>);
+
+			const newWorkflowStore = createDocumentStore('new-wf');
+			const existingWorkflowStore = createDocumentStore('existing-wf');
+			vi.mocked(useWorkflowDocumentStore).mockReturnValueOnce(
+				newWorkflowStore as unknown as ReturnType<typeof useWorkflowDocumentStore>,
+			);
+			mockInitializeWorkspace.mockResolvedValueOnce({
+				workflowDocumentStore: existingWorkflowStore,
+			});
+
+			const newWorkflowData = Promise.withResolvers<{ name: string; settings: object }>();
+			vi.mocked(workflowsApi.getNewWorkflowData).mockReturnValueOnce(
+				newWorkflowData.promise as ReturnType<typeof workflowsApi.getNewWorkflowData>,
+			);
+			const existingWorkflowData = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockReturnValueOnce(
+				existingWorkflowData.promise,
+			);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			});
+
+			const newWorkflowRun = init.initializeWorkflow(true);
+			await flushPromises();
+			workflowIdRef.value = 'existing-wf';
+			route.query = {};
+			const existingWorkflowRun = init.initializeWorkflow(true);
+
+			return {
+				init,
+				existingWorkflowStore,
+				newWorkflowRun,
+				existingWorkflowRun,
+				resolveNewWorkflow: () => newWorkflowData.resolve({ name: 'My workflow', settings: {} }),
+				resolveExistingWorkflow: () =>
+					existingWorkflowData.resolve({ id: 'existing-wf', name: 'Existing' } as IWorkflowDb),
+			};
+		}
+
+		it('keeps loading until the latest run opens its workflow', async () => {
+			const run = await startNewWorkflowThenOpenExisting();
+			await flushPromises();
+
+			run.resolveNewWorkflow();
+			await run.newWorkflowRun;
+			await flushPromises();
+
+			const isLoadingAfterSupersededRun = run.init.isLoading.value;
+			const initializedIdAfterSupersededRun = run.init.initializedWorkflowId.value;
+
+			run.resolveExistingWorkflow();
+			await run.existingWorkflowRun;
+
+			expect(isLoadingAfterSupersededRun).toBe(true);
+			expect(initializedIdAfterSupersededRun).toBeUndefined();
+			expect(run.init.isLoading.value).toBe(false);
+			expect(run.init.initializedWorkflowId.value).toBe('existing-wf');
+			expect(run.init.currentWorkflowDocumentStore.value).toBe(run.existingWorkflowStore);
+		});
+
+		it('does not write to the newer workflow document from a superseded run', async () => {
+			const run = await startNewWorkflowThenOpenExisting();
+			await flushPromises();
+
+			run.resolveExistingWorkflow();
+			await run.existingWorkflowRun;
+			run.resolveNewWorkflow();
+			await run.newWorkflowRun;
+			await flushPromises();
+
+			expect(run.existingWorkflowStore.setName).not.toHaveBeenCalled();
+			expect(run.existingWorkflowStore.setHomeProject).not.toHaveBeenCalled();
+			expect(run.existingWorkflowStore.setHydrated).not.toHaveBeenCalled();
+			expect(run.init.isLoading.value).toBe(false);
+			expect(run.init.initializedWorkflowId.value).toBe('existing-wf');
+			expect(run.init.currentWorkflowDocumentStore.value).toBe(run.existingWorkflowStore);
 		});
 	});
 
