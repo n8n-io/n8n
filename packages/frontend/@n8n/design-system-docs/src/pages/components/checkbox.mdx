@@ -1,0 +1,116 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Checkbox
+description: A control to select or clear an option.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/v2/components/Checkbox
+---
+
+import CheckboxDemo from "../../components/demos/Checkbox/CheckboxDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import CheckboxDemoMultipleOptions from "../../components/demos/Checkbox/CheckboxDemoMultipleOptions.vue";
+import CheckboxDemoLabel from "../../components/demos/Checkbox/CheckboxDemoLabel.vue";
+import CheckboxDemoSelectAll from "../../components/demos/Checkbox/CheckboxDemoSelectAll.vue";
+import CheckboxDemoDisabled from "../../components/demos/Checkbox/CheckboxDemoDisabled.vue";
+import CheckboxDemoNoLabel from "../../components/demos/Checkbox/CheckboxDemoNoLabel.vue";
+import CheckboxExampleShowArchived from "../../components/demos/Checkbox/CheckboxExampleShowArchived.vue";
+import CheckboxExampleEventSelection from "../../components/demos/Checkbox/CheckboxExampleEventSelection.vue";
+import CheckboxExampleEula from "../../components/demos/Checkbox/CheckboxExampleEula.vue";
+
+<CodeExample code="CheckboxDemo">
+  <CheckboxDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCheckbox } from "@n8n/design-system";
+```
+
+## Usage
+
+Checkboxes are one of the 3 main controls, along with <CodeLink href="/components/radio-group">Radio Group</CodeLink> and <CodeLink href="/components/switch">Switch</CodeLink>, to help users make choices.
+Use a checkbox to select zero or more options from a list. The user submits
+the selection later, for example with a "Save" button.
+
+Alternatively, if the user makes an immediate on/off change, use a <CodeLink href="/components/switch">Switch</CodeLink> instead.
+If the user can select only one option from a list, use a <CodeLink href="/components/radio-group">Radio Group</CodeLink> instead.
+
+### Multiple options in a list
+
+Each checkbox is independent. The user can select one, many, or no options.
+Put a visible title above the list, and add `role="group"` and
+`aria-labelledby` to the container.
+
+<CodeExample code="CheckboxDemoMultipleOptions">
+  <CheckboxDemoMultipleOptions client:only="vue" />
+</CodeExample>
+
+### Select all
+
+Use `indeterminate` on a parent checkbox when only some child items are
+selected. The component does not calculate this state. Calculate it from the
+child items. When the user clicks the parent, select or clear all child items.
+
+<CodeExample code="CheckboxDemoSelectAll">
+  <CheckboxDemoSelectAll client:only="vue" />
+</CodeExample>
+
+### Disabled
+
+Use `disabled` when the user cannot change the value, for example in read-only
+mode.
+
+<CodeExample code="CheckboxDemoDisabled">
+  <CheckboxDemoDisabled client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Show archived workflows
+
+The `WorkflowsView` filters use a checkbox to show or hide archived
+workflows. It binds the value with `:model-value` and `@update:model-value`.
+
+<CodeExample showCode={false}>
+  <CheckboxExampleShowArchived client:only="vue" />
+</CodeExample>
+
+### Event selection
+
+The `EventSelection` for log streaming has a parent checkbox for each event
+group. The parent shows the indeterminate state when only some events are
+selected.
+
+<CodeExample showCode={false}>
+  <CheckboxExampleEventSelection client:only="vue" />
+</CodeExample>
+
+### License agreement
+
+The `EulaAcceptanceModal` uses the `label` slot to put a link in the
+label. The accept button stays disabled until the user selects the checkbox.
+
+<CodeExample showCode={false}>
+  <CheckboxExampleEula client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** give every checkbox an accessible name. Use `label`, the `label`
+  slot, or `aria-label`.
+- **Must** calculate `indeterminate` from the child state. The component does
+  not do this.
+- **Must** add `role="group"` and `aria-labelledby` to the container when a set
+  of checkboxes has a visible group label.
+- **Use** `disabled` when the user cannot change the value.
+- **Use** the `label` slot only when the label needs markup, such as bold text.
+- **Consider** `N8nSwitch` when the change takes effect immediately.
+- **Consider** `N8nRadioGroup` when the user can select only one option from a
+  set.
+
+## API reference
+
+<RefTable component="N8nCheckbox" />
