@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.test.ts
+  s_b8b70532fa106e::t_e24bb5bfe81f9d 1305,1369
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_b8b70532fa106e::t_99b698bfbc871f 4094
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.vue
+  s_b8b70532fa106e::t_99b698bfbc871f 353
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_b8b70532fa106e::t_9d4ba0be283bf4 13,51
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.ts
+  s_b8b70532fa106e::t_99b698bfbc871f 15,22-27,33,39
+  s_b8b70532fa106e::t_21adb474d83142 9,43-59
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_b8b70532fa106e::t_9d4ba0be283bf4 30
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.test.ts
+  s_b8b70532fa106e::t_bea6697edf222d 23,87,90,96,98-99,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "399d54808268ae8f612874fea7a335768c8a39c9",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
