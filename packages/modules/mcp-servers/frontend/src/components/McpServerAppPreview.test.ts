@@ -40,12 +40,13 @@ describe('McpServerAppPreview', () => {
 		const input = screen.getByRole('textbox', { name: 'Input (JSON)' });
 		const run = screen.getByRole('button', { name: 'Run preview' });
 		await userEvent.clear(input);
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.queryByText('Enter a JSON object for the tool input')).not.toBeInTheDocument();
 		expect(run).toBeEnabled();
 		await userEvent.click(run);
 		expect(input).toHaveFocus();
 		expect(input).toHaveAttribute('aria-invalid', 'true');
 		expect(input).toHaveAccessibleDescription('Enter a JSON object for the tool input');
+		expect(screen.queryAllByRole('alert')).toHaveLength(0);
 		await userEvent.type(input, '{{}');
 		expect(input).not.toHaveAttribute('aria-invalid', 'true');
 		expect(input).not.toHaveAttribute('aria-describedby');

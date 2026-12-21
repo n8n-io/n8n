@@ -556,7 +556,8 @@ describe('McpServerContentsTab', () => {
 			await user.paste(values.name);
 			await user.clear(html);
 			await user.paste(values.html);
-			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+			expect(screen.queryByText(values.nameError)).not.toBeInTheDocument();
+			expect(screen.queryByText(values.htmlError)).not.toBeInTheDocument();
 			expect(save).toBeEnabled();
 			await user.click(save);
 
@@ -565,6 +566,7 @@ describe('McpServerContentsTab', () => {
 			expect(name).toHaveAccessibleDescription(values.nameError);
 			expect(html).toHaveAttribute('aria-invalid', 'true');
 			expect(html).toHaveAccessibleDescription(values.htmlError);
+			expect(screen.queryAllByRole('alert')).toHaveLength(0);
 			await user.clear(name);
 			await user.type(name, 'Totals');
 			expect(name).not.toHaveAttribute('aria-invalid', 'true');

@@ -205,7 +205,7 @@ watch(
 				/>
 			</N8nInputLabel>
 		</div>
-		<N8nText v-if="invalidInput" :id="errorId" role="alert" size="small" color="danger">
+		<N8nText v-if="invalidInput" :id="errorId" size="small" color="danger">
 			{{ i18n.baseText('mcpServers.apps.preview.invalidInput') }}
 		</N8nText>
 		<N8nText v-if="failed" role="alert" size="small" color="danger">

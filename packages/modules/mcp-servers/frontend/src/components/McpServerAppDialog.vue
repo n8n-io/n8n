@@ -218,7 +218,7 @@ function inspect(toolId: string) {
 						:aria-invalid="nameError ? 'true' : undefined"
 						:aria-describedby="nameError ? nameErrorId : undefined"
 					/>
-					<N8nText v-if="nameError" :id="nameErrorId" role="alert" size="small" color="danger">
+					<N8nText v-if="nameError" :id="nameErrorId" size="small" color="danger">
 						{{ nameError }}
 					</N8nText>
 				</N8nInputLabel>
@@ -235,7 +235,7 @@ function inspect(toolId: string) {
 						:spellcheck="false"
 						:class="$style.code"
 					/>
-					<N8nText v-if="htmlError" :id="htmlErrorId" role="alert" size="small" color="danger">
+					<N8nText v-if="htmlError" :id="htmlErrorId" size="small" color="danger">
 						{{ htmlError }}
 					</N8nText>
 				</N8nInputLabel>
