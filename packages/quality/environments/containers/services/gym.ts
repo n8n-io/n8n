@@ -73,16 +73,45 @@ export class GymHelper {
 		return (await response.json()) as T;
 	}
 
-	async withSlackTenant(channel: string, use: (tenant: SlackTenant) => Promise<void>) {
+	private async withTenant(
+		service: 'slack' | 'anthropic',
+		use: (path: string, token: string) => Promise<void>,
+	) {
 		const id = randomUUID();
 		const path = '/' + id;
-		await this.admin('', 'POST', { id, services: ['slack'] });
+		await this.admin('', 'POST', { id, services: [service] });
 		try {
+			const { token } = await this.admin<{ token: string }>(path + '/credentials', 'POST', {
+				service,
+			});
+			await use(path, token);
+		} finally {
+			await this.admin(path, 'DELETE');
+		}
+	}
+
+	async withAnthropicTenant(use: (tenant: AnthropicTenant) => Promise<void>) {
+		await this.withTenant('anthropic', async (path, token) => {
+			await use({
+				token,
+				reply: async (match, text) => {
+					const { seeded } = await this.admin<{ seeded: number }>(
+						path + '/seed/anthropic',
+						'POST',
+						{
+							scripts: [{ service: 'anthropic', match, text }],
+						},
+					);
+					if (seeded !== 1) throw new Error('Gym did not seed the Anthropic reply');
+				},
+			});
+		});
+	}
+
+	async withSlackTenant(channel: string, use: (tenant: SlackTenant) => Promise<void>) {
+		await this.withTenant('slack', async (path, token) => {
 			await this.admin(path + '/seed/slack', 'POST', {
 				channel: { id: channel, name: 'approvals', members: 'U01GYMBOT01' },
-			});
-			const { token } = await this.admin<{ token: string }>(path + '/credentials', 'POST', {
-				service: 'slack',
 			});
 			await use({
 				token,
@@ -104,10 +133,13 @@ export class GymHelper {
 					return blocks;
 				},
 			});
-		} finally {
-			await this.admin(path, 'DELETE');
-		}
+		});
 	}
+}
+
+export interface AnthropicTenant {
+	token: string;
+	reply: (match: string, text: string) => Promise<void>;
 }
 
 export interface SlackTenant {

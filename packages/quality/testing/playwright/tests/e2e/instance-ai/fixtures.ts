@@ -547,6 +547,15 @@ async function waitForInstanceAiIdle(backendUrl: string, testSlug: string): Prom
 	);
 }
 
+export async function resetInstanceAi(backendUrl: string, testSlug: string) {
+	await fetchOrThrow(
+		`${backendUrl}/rest/instance-ai/test/reset`,
+		{ method: 'POST' },
+		'resetting test state',
+	);
+	await waitForInstanceAiIdle(backendUrl, testSlug);
+}
+
 export const instanceAiTestConfig = {
 	timezoneId: 'America/New_York',
 	capability: {
@@ -620,12 +629,7 @@ export const test = base.extend<InstanceAiFixtures>({
 			// Wipe instance-ai threads, per-thread in-memory state, background tasks,
 			// and user workflows before clearing the proxy so cleanup traffic from a
 			// previous test cannot be captured into this test's recording.
-			await fetchOrThrow(
-				`${backendUrl}/rest/instance-ai/test/reset`,
-				{ method: 'POST' },
-				'resetting test state',
-			);
-			await waitForInstanceAiIdle(backendUrl, testSlug);
+			await resetInstanceAi(backendUrl, testSlug);
 
 			await services.proxy.reset();
 
