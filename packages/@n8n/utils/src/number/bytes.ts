@@ -27,17 +27,22 @@ export function formatMbOrGb(sizeInBytes: number): string {
 /**
  * Format a stored size for a user: whole kilobytes below 1 MB (at least 1 KB), megabytes with
  * one decimal below 1 GB, gigabytes with two decimals from there on. Rounds down, so a size
- * below a limit never reads as the limit
+ * below a limit never reads as the limit. `roundUp` is for a size that must not read smaller,
+ * such as what an upload needs
  */
-export function formatStorageSize(sizeInBytes: number): string {
+export function formatStorageSize(
+	sizeInBytes: number,
+	{ roundUp = false }: { roundUp?: boolean } = {},
+): string {
+	const round = roundUp ? Math.ceil : Math.floor;
 	if (sizeInBytes > 0 && sizeInBytes < 1024 * 1024) {
-		return `${Math.max(1, Math.floor(sizeInBytes / 1024))} KB`;
+		return `${Math.max(1, round(sizeInBytes / 1024))} KB`;
 	}
 	if (sizeInBytes < 1024 * 1024 * 1024) {
-		return `${Math.floor((sizeInBytes / (1024 * 1024)) * 10) / 10} MB`;
+		return `${round((sizeInBytes / (1024 * 1024)) * 10) / 10} MB`;
 	}
 
-	return `${Math.floor((sizeInBytes / (1024 * 1024 * 1024)) * 100) / 100} GB`;
+	return `${round((sizeInBytes / (1024 * 1024 * 1024)) * 100) / 100} GB`;
 }
 
 /**

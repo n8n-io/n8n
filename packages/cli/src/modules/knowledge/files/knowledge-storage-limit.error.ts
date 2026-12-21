@@ -54,7 +54,7 @@ export function agentStorageLimitError({
 }): KnowledgeStorageLimitError {
 	const availableBytes = Math.max(0, limitBytes - usedBytes);
 	return new KnowledgeStorageLimitError(
-		`Not enough storage. ${ADDITION_SUBJECT[addition]} ${formatStorageSize(requiredBytes)}, but this agent has ${formatStorageSize(availableBytes)} left of its ${formatMbOrGb(limitBytes)}. Remove files or collections to make room.`,
+		`Not enough storage. ${ADDITION_SUBJECT[addition]} ${formatStorageSize(requiredBytes, { roundUp: true })}, but this agent has ${formatStorageSize(availableBytes)} left of its ${formatMbOrGb(limitBytes)}. Remove files or collections to make room.`,
 		{ limit: 'storage', scope: 'agent', limitBytes, requiredBytes, availableBytes },
 	);
 }

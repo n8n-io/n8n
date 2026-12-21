@@ -77,6 +77,17 @@ describe('KnowledgeStorageLimitError', () => {
 				'Not enough storage. These files need 500 KB, but this agent has 300 KB left of its 1.5 GB. Remove files or collections to make room.',
 			);
 		});
+
+		it('never shows the needed size as equal to the space left', () => {
+			const error = agentStorageLimitError({
+				limitBytes,
+				usedBytes: limitBytes - 1024,
+				requiredBytes: 1025,
+				addition: 'files',
+			});
+
+			expect(error.message).toContain('These files need 2 KB, but this agent has 1 KB left');
+		});
 	});
 
 	describe('agentsStorageLimitError', () => {

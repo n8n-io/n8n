@@ -71,4 +71,13 @@ describe('formatStorageSize', () => {
 	])('formats %i bytes as %s', (input, expected) => {
 		expect(formatStorageSize(input)).toBe(expected);
 	});
+
+	test.each([
+		[1025, '2 KB'],
+		[10.04 * 1024 * 1024, '10.1 MB'],
+		[10 * 1024 * 1024, '10 MB'],
+		[1536 * 1024 * 1024 + 1, '1.51 GB'],
+	])('rounds %i bytes up to %s on request', (input, expected) => {
+		expect(formatStorageSize(input, { roundUp: true })).toBe(expected);
+	});
 });
