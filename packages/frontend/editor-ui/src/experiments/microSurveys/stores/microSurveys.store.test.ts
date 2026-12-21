@@ -424,15 +424,26 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('does not show on an Enterprise plan', () => {
+	it.each(['Enterprise', 'Enterprise Reseller', 'Acme Embed Partner License', 'OEM License'])(
+		'does not show on the sales-led plan "%s"',
+		(planName) => {
+			useSettingsStore().settings.license = { ...useSettingsStore().settings.license, planName };
+			store.trigger('workflow_published');
+			vi.advanceTimersByTime(5000);
+
+			expect(store.activeSurvey).toBeNull();
+		},
+	);
+
+	it('shows on a Trial plan', () => {
 		useSettingsStore().settings.license = {
 			...useSettingsStore().settings.license,
-			planName: 'Enterprise',
+			planName: 'Trial',
 		};
 		store.trigger('workflow_published');
-		vi.advanceTimersByTime(5000);
+		vi.advanceTimersByTime(1000);
 
-		expect(store.activeSurvey).toBeNull();
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 
 	it('shows on an Enterprise plan when the survey includes Enterprise', () => {

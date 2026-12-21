@@ -241,7 +241,7 @@ const surveySchema = z
 		 * always gets the same answer for a survey, so nobody moves in and out.
 		 */
 		samplePercent: z.number().int().min(1).max(100).optional(),
-		/** Enterprise customers are skipped unless the survey includes them. */
+		/** Enterprise, Embed and OEM customers are skipped unless the survey includes them. */
 		includeEnterprise: z.boolean().default(false),
 		/**
 		 * Event properties that must match for an event trigger. All must be equal.
@@ -465,6 +465,17 @@ export function isStepVisible(step: MicroSurveyStep, answers: MicroSurveyAnswers
 }
 
 /** True when `now` is inside the survey's optional start and end dates. */
+/**
+ * Sales-led plans: Enterprise and its variants, Embed partner licenses and OEM
+ * licenses. Their names vary, for example "Enterprise Reseller" or
+ * "<partner> Embed Partner License", so the check looks for words in the name.
+ */
+const SALES_LED_PLAN_PATTERN = /enterprise|embed|partner|\boem\b/i;
+
+export function isSalesLedPlan(planName: string): boolean {
+	return SALES_LED_PLAN_PATTERN.test(planName);
+}
+
 export function isWithinDates(survey: MicroSurvey, now = Date.now()): boolean {
 	// A date that does not parse counts as outside the dates, so a survey never runs forever.
 	if (survey.startsAt) {

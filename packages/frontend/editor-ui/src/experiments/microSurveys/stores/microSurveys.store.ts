@@ -16,6 +16,7 @@ import {
 	N8N_OPENED_TRIGGER,
 	isStepVisible,
 	isVersionAtLeast,
+	isSalesLedPlan,
 	isWithinDates,
 	sampleBucket,
 	matchesTriggerProperties,
@@ -299,9 +300,9 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 				);
 			}
 			return (
-				// Enterprise customers expect to control what their staff see, so a
-				// survey reaches them only when it says so.
-				(!settingsStore.isEnterprisePlan || survey.includeEnterprise) &&
+				// Enterprise, Embed and OEM customers expect to control what their staff
+				// see, so a survey reaches them only when it says so.
+				(!isSalesLedPlan(settingsStore.planName) || survey.includeEnterprise) &&
 				// Test mode skips this rule, so a new local account can still demo a survey.
 				(!survey.experiencedUsersOnly || testMode || isExperiencedUser()) &&
 				(testMode || matchesAudience(survey)) &&
