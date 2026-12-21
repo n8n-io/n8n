@@ -1052,28 +1052,13 @@ Scripts in `.github/scripts/`:
 | `publish-existing-npm-packages.mjs` | Publish only packages that already exist on npm and reject unpublished runtime dependencies | `ci-pr-quality.yml`, `util-check-static-analysis.yml`, `release-publish.yml`, `set-latest-for-monorepo-packages.mjs` |
 | `onboard-npm-package.mjs` | Interactive CLI to bootstrap a new npm package and configure GitHub Actions Trusted Publishing | Manual (local admin) |
 
-### Rehearse a Docker release
-
-In **Actions → Docker: Build and Push → Run workflow**, select the branch and enable **rehearsal**.
-This option overrides the push and architecture inputs. It builds all six images on amd64 and arm64.
-It does not publish to an external registry, sign images, or create a release.
-
-In parallel, the release SBOM job generates the source SBOM and third-party license list from the same commit.
-It checks all source components for valid SPDX licenses or permitted license references. It does not upload release assets.
-
-Both release and rehearsal use the same Bake action. Rehearsal builders upload OCI archives for one day. One validation runner imports them into a temporary
-loopback registry, verifies each index, and runs six SBOM and license checks in parallel on the host architecture.
-At the same time, the Compose and Cloud runtime smoke jobs pull the amd64 images by digest from a local registry on each runner.
-The summary shows build times, local index digests, and scan results. The policy tests simulate verification failures.
-Only smoke jobs can request OIDC tokens for Currents. This run does not test release signing or registry writes. To retry a failed export, rerun all jobs so that the build context uses the same run attempt.
-
 ### Docker Scripts
 
 | Script                  | Purpose           | Called By              |
 |-------------------------|-------------------|------------------------|
 | `docker/docker-config.mjs`| Build context   | `docker-build-push.yml`|
 | `docker/docker-tags.mjs`  | Image tags      | `bake.mjs`, `merge-manifests.mjs` |
-| `docker/bake.mjs` | Build images or export OCI archives | `bake-release` |
+| `docker/bake.mjs` | Build platform images | `docker-build-push.yml` |
 | `docker/kafka-native-smoke-check.mjs`| Verify librdkafka binary loads in built image | `docker-build-smoke.yml`|
 | `docker/edit-image-native-smoke-check.mjs`| Verify the Edit Image v2 bindings load and draw text with the image's Arial font | `docker-build-smoke.yml`|
 | `docker/native-addons-smoke-check.mjs`| Verify isolated-vm and sqlite3 work in the built image, and that it has no build toolchain | `docker-build-smoke.yml`|

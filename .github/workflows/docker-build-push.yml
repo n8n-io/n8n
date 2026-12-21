@@ -1,5 +1,5 @@
 name: 'Docker: Build and Push'
-run-name: "${{ inputs.rehearsal && 'Docker: Release rehearsal (no push)' || github.event_name == 'workflow_dispatch' && format('Docker: Build and Push {0} (push={1}, arm64={2})', github.ref_name, inputs.push_enabled, inputs.include_arm64) || '' }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Docker: Build and Push {0} (push={1}, arm64={2})', github.ref_name, inputs.push_enabled, inputs.include_arm64) || '' }}"
 
 env:
   NODE_OPTIONS: '--max-old-space-size=7168'
@@ -94,10 +94,6 @@ on:
 
   workflow_dispatch:
     inputs:
-      rehearsal:
-        description: 'Rehearse all release images locally on CI. Overrides push and architecture options.'
-        type: boolean
-        default: false
       push_enabled:
         description: 'Push image to registry'
         required: false
@@ -128,7 +124,6 @@ jobs:
       build_matrix: ${{ steps.context.outputs.build_matrix }}
       short_sha: ${{ steps.sha.outputs.short_sha }}
       source_sha: ${{ steps.sha.outputs.source_sha }}
-      started: ${{ steps.sha.outputs.started }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,7 +135,6 @@ jobs:
         id: sha
         run: |
           {
-            echo "started=$(date +%s)"
             echo "short_sha=$(git rev-parse --short=7 HEAD)"
             echo "source_sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
@@ -172,16 +166,9 @@ jobs:
           N8N_VERSION: ${{ inputs.n8n_version }}
           RELEASE_TYPE: ${{ inputs.release_type }}
           PUSH_ENABLED: ${{ inputs.push_enabled }}
-          REHEARSAL: ${{ inputs.rehearsal }}
           INCLUDE_ARM64: ${{ inputs.include_arm64 }}
           GITHUB_REF: ${{ github.ref_name }}
         run: |
-          if [ "$REHEARSAL" = true ]; then
-            PUSH_ENABLED=false
-            INCLUDE_ARM64=true
-            N8N_VERSION=$(jq -er .version package.json)
-            RELEASE_TYPE=stable
-          fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             test "$N8N_VERSION" = "$(jq -er .version package.json)"
             [[ "$RELEASE_TYPE" == stable || "$RELEASE_TYPE" == rc ]]
@@ -227,9 +214,9 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           build-command: pnpm build:n8n
         env:
-          TURBO_CACHE: ${{ (inputs.create_attestations || inputs.rehearsal) && 'local:rw' || 'local:rw,remote:rw' }}
+          TURBO_CACHE: ${{ inputs.create_attestations && 'local:rw' || 'local:rw,remote:rw' }}
           RELEASE: ${{ needs.determine-build-context.outputs.n8n_version }}
-          SENTRY_AUTH_TOKEN: ${{ !inputs.rehearsal && secrets.SENTRY_AUTH_TOKEN || '' }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
       - name: Archive the build context with file modes and symlinks
         id: archive
@@ -245,31 +232,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  rehearse-source-sbom:
-    if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
-    needs: determine-build-context
-    permissions:
-      contents: read
-    uses: ./.github/workflows/sbom-validation-callable.yml
-    with:
-      sha: ${{ needs.determine-build-context.outputs.source_sha }}
-
-  rehearse:
-    if: github.event_name == 'workflow_dispatch' && inputs.rehearsal
-    needs: [determine-build-context, build-app]
-    permissions:
-      contents: read
-      packages: read
-      id-token: write # Currents authentication in smoke jobs only
-    uses: ./.github/workflows/docker-rehearse.yml
-    with:
-      started: ${{ needs.determine-build-context.outputs.started }}
-      context_sha: ${{ needs.build-app.outputs.context_sha }}
-      matrix: ${{ needs.determine-build-context.outputs.build_matrix }}
-      version: ${{ needs.determine-build-context.outputs.n8n_version }}
-
   build-and-push-docker:
-    if: ${{ !inputs.rehearsal }}
     outputs:
       amd64: ${{ steps.digests.outputs.amd64 }}
       arm64: ${{ steps.digests.outputs.arm64 }}
@@ -291,6 +254,17 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Set up Docker Buildx
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
+        with:
+          # Blacksmith stores a separate Sticky Disk variant per architecture.
+          cache-key: n8n-io/n8n
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+
       - name: Login to Docker registries
         if: needs.determine-build-context.outputs.push_enabled == 'true'
         uses: ./.github/actions/docker-registry-login
@@ -300,17 +274,21 @@ jobs:
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - uses: ./.github/actions/bake-release
-        with:
-          mode: ${{ needs.determine-build-context.outputs.push_enabled == 'true' && 'publish' || 'build' }}
-          context-sha: ${{ needs.build-app.outputs.context_sha }}
+      - name: Check the application archive and build images
+        shell: bash
         env:
+          EXPECTED: ${{ needs.build-app.outputs.context_sha }}
+          PUSH_ENABLED: ${{ needs.determine-build-context.outputs.push_enabled }}
           N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
           N8N_RELEASE_TYPE: ${{ needs.determine-build-context.outputs.release_type }}
           PLATFORMS: ${{ matrix.docker_platform }}
           DATE_TAG: ${{ inputs.date_tag }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
           PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
+          tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
+          node .github/scripts/docker/bake.mjs
 
       - name: Keep only the digests for this architecture
         id: digests
@@ -318,7 +296,7 @@ jobs:
         env:
           ARCH: ${{ matrix.platform }}
         run: |
-          digests=$(jq -ce 'map_values(.["containerimage.digest"])' "$RUNNER_TEMP/oci/metadata.json")
+          digests=$(jq -ce 'map_values(.["containerimage.digest"])' "$RUNNER_TEMP/bake-metadata.json")
           echo "$ARCH=$digests" >> "$GITHUB_OUTPUT"
 
   create_multi_arch_manifest:
