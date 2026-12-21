@@ -1133,6 +1133,86 @@ describe('AiGatewayService', () => {
 			]);
 		});
 
+		it('asks the AI Gateway to include actions', async () => {
+			requestMock.mockResolvedValueOnce(ok({ servers: [] }));
+
+			await makeService().fetchAiGatewayMcpServers();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				expect.objectContaining({ url: `${BASE_URL}/v1/gateway/mcp-servers?actions=true` }),
+			);
+		});
+
+		it.each([
+			{ case: 'an action', kind: 'action', expected: 'action' },
+			{ case: 'a vendor server', kind: undefined, expected: undefined },
+			{ case: 'a kind this version does not know', kind: 'bundle', expected: undefined },
+		])('marks the row of $case', async ({ kind, expected }) => {
+			requestMock.mockResolvedValueOnce(
+				ok({
+					servers: [
+						{
+							slug: 'read-web-page',
+							...(kind ? { kind } : {}),
+							name: 'com.n8n/gateway-action-read-web-page',
+							title: 'Read web page',
+							description: 'Read one web page as clean markdown',
+							tagline: 'Read a web page',
+							version: '1.0.0',
+							updatedAt: '2026-11-30T10:00:00.000Z',
+							icons: [],
+							tools: [{ name: 'read_web_page' }],
+						},
+					],
+				}),
+			);
+
+			const [row] = await makeService().fetchAiGatewayMcpServers();
+
+			expect(parseMcpRegistryServer(row)).toEqual(row);
+			expect(row.aiGatewayKind).toBe(expected);
+		});
+
+		it.each([
+			{
+				case: 'with a website',
+				provider: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
+				expected: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
+			},
+			{
+				case: 'without a website',
+				provider: { name: 'Firecrawl' },
+				expected: { name: 'Firecrawl' },
+			},
+			{ case: 'that the gateway does not name', provider: undefined, expected: undefined },
+			{ case: 'with a null provider', provider: null, expected: undefined },
+		])('keeps the provider of an action $case', async ({ provider, expected }) => {
+			requestMock.mockResolvedValueOnce(
+				ok({
+					servers: [
+						{
+							slug: 'read-web-page',
+							kind: 'action',
+							name: 'com.n8n/gateway-action-read-web-page',
+							title: 'Read web page',
+							description: 'Read one web page as clean markdown',
+							tagline: 'Read a web page',
+							version: '1.0.0',
+							updatedAt: '2026-11-30T10:00:00.000Z',
+							icons: [],
+							tools: [{ name: 'read_web_page' }],
+							...(provider !== undefined ? { provider } : {}),
+						},
+					],
+				}),
+			);
+
+			const [row] = await makeService().fetchAiGatewayMcpServers();
+
+			expect(parseMcpRegistryServer(row)).toEqual(row);
+			expect(row.provider).toEqual(expected);
+		});
+
 		it.each([
 			{ case: 'does not match the contract', response: ok({ servers: [{ slug: 'firecrawl' }] }) },
 			{ case: 'has a non-2xx status', response: fail(502) },

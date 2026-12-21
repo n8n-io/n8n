@@ -21,7 +21,6 @@ jobs:
         github.event.pull_request.draft == true &&
         !contains(github.event.pull_request.labels.*.name, 'run-ci') &&
         github.event.pull_request.base.ref != 'master' &&
-        github.event.pull_request.base.ref != '3.x' &&
         github.event.pull_request.base.ref != '1.x' &&
         github.event.pull_request.base.ref != '2.x' &&
         !startsWith(github.event.pull_request.base.ref, 'release/') &&
@@ -194,12 +193,19 @@ jobs:
       - name: Install format tools
         uses: ./.github/actions/setup-nodejs
         with:
-          install-command: pnpm install --frozen-lockfile --filter n8n-monorepo --ignore-scripts
+          # The setup action splits this input on spaces. Quotes would become part of the selectors.
+          install-command: >-
+            pnpm install --frozen-lockfile --ignore-scripts
+            --filter .>turbo
+            --filter .>@biomejs/biome
+            --filter .>prettier
+            --filter .>yaml
           build-command: ''
-          # Keep the partial pnpm store separate from the full install cache.
+          # Use a separate store cache when the list of tools changes.
           cache-dependency-path: |
             pnpm-lock.yaml
             package.json
+            .github/workflows/ci-pull-requests.yml
 
       - name: Check dependency policy
         run: pnpm check:dependencies
@@ -211,6 +217,8 @@ jobs:
   unit-test:
     name: Unit tests
     if: needs.install-and-build.outputs.unit == 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/test-unit-reusable.yml
     needs: [install-and-build, format-check]
     with:

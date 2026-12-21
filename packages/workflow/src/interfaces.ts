@@ -4219,6 +4219,13 @@ export interface IWorkflowExecutionDataProcess {
 	tracingContext?: Omit<ExecutionTracingContext, 'identity'>;
 	/** Encrypted credential context for a triggered execution. */
 	encryptedRunnerIdentity?: string;
+	/**
+	 * The n8n user that n8n verified as the caller, for "Started by": the caller of a
+	 * trigger with n8n user auth, the visitor of an app, or the user who ran the
+	 * workflow from the assistant or an MCP client. Unlike `userId`, never the user
+	 * who published the workflow.
+	 */
+	triggerUserId?: string;
 	/** Parent evaluation TestRun.id, exposed to expressions as `$evaluation.runId`. */
 	evaluationRunId?: string;
 }
@@ -4334,6 +4341,8 @@ export interface IWorkflowExecuteAdditionalData {
 		resourceUrl: string,
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
+	/** The n8n user whose identity `establishTriggerIdentity` accepted. */
+	triggerUserId?: string;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
 	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
@@ -4507,7 +4516,7 @@ export interface WorkflowTestData {
 			requestBody?: RequestBodyMatcher;
 			requestHeaders?: Record<string, RequestHeaderMatcher>;
 			statusCode: number;
-			responseBody: string | object;
+			responseBody: string | object | boolean;
 			responseHeaders?: ReplyHeaders;
 		}>;
 	};
@@ -4714,6 +4723,8 @@ export interface ExecutionSummary {
 		[key: string]: IExecutionSummaryNodeExecutionResult;
 	};
 	usedPrivateCredentials?: boolean;
+	/** The account that started this execution: a person, or the service account of an agent. */
+	startedById?: string | null;
 	annotation?: {
 		vote?: AnnotationVote | null;
 		tags: Array<{

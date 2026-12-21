@@ -167,7 +167,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(new TsAiGym(logger));
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(
+			new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()),
+		);
 		registry.register(llmMock);
 		const mainConfig = Object.assign(Object.create(globalConfig) as GlobalConfig, {
 			featureFlags: { ...globalConfig.featureFlags, override: flags },

@@ -87,7 +87,7 @@ export const findPolicyRow = async (id: string) =>
 		.getRepository(ExecutionLimitPolicy)
 		.findOne({
 			where: { id },
-			select: { id: true, name: true, periodUnit: true, maxExecutions: true },
+			select: { id: true, name: true, description: true, periodUnit: true, maxExecutions: true },
 		});
 export const setProjectSpecific = async (projectId: string, limits: ExecutionLimits) => {
 	await Container.get(ExecutionLimitAssignmentService).setProjectSpecificLimits(

@@ -37,8 +37,7 @@
     "pinia": "catalog:frontend",
     "reka-ui": "catalog:frontend",
     "vue": "catalog:frontend",
-    "vue-i18n": "catalog:frontend",
-    "vue-router": "catalog:frontend"
+    "vue-i18n": "catalog:frontend"
   },
   "devDependencies": {
     "@iconify/json": "catalog:",

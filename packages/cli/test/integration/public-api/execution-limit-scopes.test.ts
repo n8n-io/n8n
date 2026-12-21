@@ -50,10 +50,13 @@ let readOnlyOwner: User;
 
 const agent = (user: User = owner) => testServer.publicApiAgentFor(user);
 
-const createPolicy = async (name = `Policy ${randomUUID()}`): Promise<string> => {
+const createPolicy = async (
+	name = `Policy ${randomUUID()}`,
+	description?: string,
+): Promise<string> => {
 	const response = await agent()
 		.post('/execution-limits/policies')
-		.send({ name, periodUnit: 'month', maxExecutions: 1000 });
+		.send({ name, description, periodUnit: 'month', maxExecutions: 1000 });
 	expect(response.statusCode).toBe(201);
 	return response.body.id as string;
 };
@@ -89,7 +92,13 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		async (scopePath) => {
 			const policyId = await createPolicy('Standard');
 			const expected = {
-				policy: { id: policyId, name: 'Standard', periodUnit: 'month', maxExecutions: 1000 },
+				policy: {
+					id: policyId,
+					name: 'Standard',
+					description: null,
+					periodUnit: 'month',
+					maxExecutions: 1000,
+				},
 			};
 
 			const assigned = await agent().put(scopePath).send({ policyId });
@@ -101,6 +110,19 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			expect(removed.statusCode).toBe(204);
 			expect(removed.body).toEqual({});
 			expect((await agent().get(scopePath)).body).toEqual({ policy: null });
+		},
+	);
+
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'returns the description of the scope policy for %s',
+		async (scopePath) => {
+			const policyId = await createPolicy('Described', 'Limit for trials');
+
+			const assigned = await agent().put(scopePath).send({ policyId });
+
+			expect(assigned.statusCode).toBe(200);
+			expect(assigned.body.policy.description).toBe('Limit for trials');
+			expect((await agent().get(scopePath)).body.policy.description).toBe('Limit for trials');
 		},
 	);
 
