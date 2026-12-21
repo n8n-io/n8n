@@ -484,7 +484,8 @@ const hostEventItems = computed(() => {
 				itemsByGroupId.set(
 					group.id,
 					getHostEventItems(group.hostEvents, extensions, {
-						showTransient: !group.finalMessage?.content.trim(),
+						// Narration stays the final message while later tool-only steps run.
+						showTransient: !getVisibleTurnText(group.id).trim(),
 						stepToolCallIds: getStepToolCallIds(group.id),
 					}),
 				);
@@ -658,6 +659,8 @@ interface GroupTurn extends AgentTurnLayout {
 	promptsByCardId: Map<string, AgentTurnLayout['response']>;
 	/** The text shown below the steps and cards. */
 	responseText: string;
+	/** All response text in order, also the prompts above cards. Narration is not included. */
+	visibleText: string;
 }
 
 function isLiveGroup(group: TurnDisplayGroup): boolean {
@@ -668,7 +671,8 @@ function isLiveGroup(group: TurnDisplayGroup): boolean {
 /** The trace and the response of each assistant group, in the real order of the run. */
 const turnsByGroupId = computed(() => {
 	const turns = new Map<string, GroupTurn>();
-	for (const group of displayGroups.value) {
+	const groups = displayGroups.value;
+	for (const [index, group] of groups.entries()) {
 		if (!isAssistantGroup(group)) continue;
 		const messages = groupMessages(group);
 		const interactives =
@@ -697,9 +701,10 @@ const turnsByGroupId = computed(() => {
 				responseText.push(part.text);
 			}
 		}
-		const failed = messages.some(
-			(message) => message.status === CHAT_MESSAGE_STATUS.ERROR || message.errorNotice,
-		);
+		const failed =
+			messages.some(
+				(message) => message.status === CHAT_MESSAGE_STATUS.ERROR || message.errorNotice,
+			) || isFollowedByErrorNotice(group, groups[index + 1]);
 		const times = getTurnTimes(messages);
 		turns.set(group.id, {
 			...layout,
@@ -708,13 +713,29 @@ const turnsByGroupId = computed(() => {
 			workDurationSec: elapsedSec(times.start, times.end),
 			promptsByCardId,
 			responseText: responseText.join('\n\n'),
+			visibleText: layout.response.map((part) => part.text).join('\n\n'),
 		});
 	}
 	return turns;
 });
 
+/**
+ * A failed run shows its error notice as a separate group after the run. A
+ * notice without an execution ID belongs to the run before it.
+ */
+function isFollowedByErrorNotice(group: TurnDisplayGroup, next: DisplayGroup | undefined): boolean {
+	if (next?.kind !== DISPLAY_GROUP_KIND.MESSAGE || !next.message.errorNotice) return false;
+	const executionId =
+		group.kind === DISPLAY_GROUP_KIND.TOOL_RUN ? group.executionId : group.message.executionId;
+	return next.message.executionId === undefined || next.message.executionId === executionId;
+}
+
 function getGroupTurn(groupId: string): GroupTurn | undefined {
 	return turnsByGroupId.value.get(groupId);
+}
+
+function getVisibleTurnText(groupId: string): string {
+	return getGroupTurn(groupId)?.visibleText ?? '';
 }
 
 /** The text below the steps: the response, else the text of the final message. */
@@ -758,7 +779,7 @@ const typingGroupId = computed(() => {
 
 function getAssistantGroupContent(group: DisplayGroup): string {
 	const turn = getGroupTurn(group.id);
-	if (turn) return turn.responseText;
+	if (turn) return turn.visibleText;
 
 	if (group.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL) return '';
 	if (group.kind === DISPLAY_GROUP_KIND.TOOL_RUN) {

@@ -2869,6 +2869,30 @@ describe('AgentChatMessageList', () => {
 			expect(renderOrder(wrapper)).toEqual([]);
 		});
 
+		it('shows transient events of a tool-only step after narration in the same run', () => {
+			const narration = assistantMessage([], {
+				id: 'narration',
+				executionId: 'run',
+				content: "I'll search",
+				renderParts: [
+					{ type: 'text', text: "I'll search" },
+					{ type: 'tool-call', toolCallId: 'search' },
+				],
+				toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			});
+			const step = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'connecting')], {
+				id: 'step',
+				executionId: 'run',
+				content: '',
+				status: 'streaming',
+				toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'running' }],
+			});
+			const wrapper = mountList([narration, step]);
+			onTestFinished(() => wrapper.unmount());
+
+			expect(renderOrder(wrapper)).toContain('transient:connecting');
+		});
+
 		it('hides transient events when a tool run finishes without text', async () => {
 			const events = [hostEvent(TEST_HOST_EVENT.TRANSIENT, 't')];
 			const wrapper = mountList([
@@ -3200,6 +3224,66 @@ describe('AgentChatMessageList ordered trace', () => {
 			'false',
 		);
 		wrapper.unmount();
+	});
+
+	it('copies the text above a rendered card with the text after it', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'results',
+						role: 'assistant',
+						content: 'Here are the results\n\nTotal: 12',
+						status: 'success',
+						renderParts: [
+							{ type: 'text', text: 'Here are the results' },
+							{ type: 'tool-call', toolCallId: 'card' },
+							{ type: 'interactive', toolCallId: 'card' },
+							{ type: 'text', text: 'Total: 12' },
+						],
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'card', state: 'done' }],
+						interactive: {
+							toolName: 'chat_action',
+							toolCallId: 'card',
+							resolvedAt: 1,
+							input: {
+								card: {
+									components: [{ type: 'fields', fields: [{ label: 'Rows', value: '12' }] }],
+								},
+							},
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+		onTestFinished(() => wrapper.unmount());
+
+		await wrapper.get('[data-test-id="agent-chat-message-copy"]').trigger('click');
+		expect(copySpy).toHaveBeenLastCalledWith('Here are the results\n\nTotal: 12');
+	});
+
+	it('keeps the work open when an error notice follows a finished tool step', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					...run.slice(0, 3).map((message) => ({ ...message, status: 'success' as const })),
+					{
+						id: 'notice',
+						role: 'assistant',
+						content: 'The model call failed.',
+						status: 'error',
+						errorNotice: true,
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+		onTestFinished(() => wrapper.unmount());
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
 	});
 
 	it('keeps the work of a failed run open', () => {
