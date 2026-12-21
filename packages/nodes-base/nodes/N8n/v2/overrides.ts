@@ -37,19 +37,27 @@ const logStreamingDestinationFields: Fields = {
 	maxFailures: { default: LOGSTREAMING_CB_DEFAULT_MAX_FAILURES },
 	failureWindow: { default: LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS },
 	method: { default: 'POST' },
-	specifyHeaders: { default: 'keypair' },
+	specifyHeaders: { default: 'keypair', displayOptions: { show: { sendHeaders: [true] } } },
 	headerParameters: {
-		hint: 'Used when Send Headers is on and Specify Headers is keypair, for example {"parameters": [{"name": "Authorization", "value": "Bearer <token>"}]}',
+		default: '{"parameters": []}',
+		hint: 'For example {"parameters": [{"name": "Authorization", "value": "Bearer <token>"}]}',
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['keypair'] } },
 	},
 	jsonHeaders: {
-		hint: 'Used when Send Headers is on and Specify Headers is json, for example {"Authorization": "Bearer <token>"}',
+		required: true,
+		hint: 'For example {"Authorization": "Bearer <token>"}',
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['json'] } },
 	},
-	specifyQuery: { default: 'keypair' },
+	specifyQuery: { default: 'keypair', displayOptions: { show: { sendQuery: [true] } } },
 	queryParameters: {
-		hint: 'Used when Send Query is on and Specify Query is keypair, for example {"parameters": [{"name": "token", "value": "<token>"}]}',
+		default: '{"parameters": []}',
+		hint: 'For example {"parameters": [{"name": "token", "value": "<token>"}]}',
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['keypair'] } },
 	},
 	jsonQuery: {
-		hint: 'Used when Send Query is on and Specify Query is json, for example {"token": "<token>"}',
+		required: true,
+		hint: 'For example {"token": "<token>"}',
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['json'] } },
 	},
 	options: {
 		displayName: 'HTTP Options',
@@ -60,6 +68,17 @@ const logStreamingDestinationFields: Fields = {
 	facility: { default: 16 },
 	app_name: { default: 'n8n' },
 };
+
+const logStreamingTopLevel = [
+	'sendHeaders',
+	'specifyHeaders',
+	'headerParameters',
+	'jsonHeaders',
+	'sendQuery',
+	'specifyQuery',
+	'queryParameters',
+	'jsonQuery',
+];
 
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
@@ -79,6 +98,7 @@ interface Overrides {
 				flatten?: string;
 				pagination?: 'offset';
 				splitItems?: true;
+				topLevel?: string[];
 				eslintDisable?: string[];
 				fields?: Fields;
 				default?: true;
@@ -209,12 +229,14 @@ export const overrides = {
 
 	createLogStreamingDestination: {
 		flatten: 'circuitBreaker',
+		topLevel: logStreamingTopLevel,
 		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-json'],
 		fields: logStreamingDestinationFields,
 	},
 	getLogStreamingDestinations: { default: true, splitItems: true },
 	updateLogStreamingDestination: {
 		flatten: 'circuitBreaker',
+		topLevel: logStreamingTopLevel,
 		fields: logStreamingDestinationFields,
 	},
 

@@ -49,6 +49,8 @@ flowchart LR
     See [Get pages with an offset](#get-pages-with-an-offset).
   - `splitItems: true`: the node returns one item for each element of the list
     in the response. See [Split a list into items](#split-a-list-into-items).
+  - `topLevel`: the optional fields that are outside `Options`. See
+    [Show a field outside Options](#show-a-field-outside-options).
   - `eslintDisable`: the lint rules that the file of the resource turns off.
     See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
@@ -184,14 +186,69 @@ export const overrides = {
   field into the new field.
 - `{ type: 'string' }` in an entry gives the field from the spec without the
   `'*'` change.
-- Do not set `name`, `displayOptions`, `required`, or `routing`. The generator
-  sets them.
+- Do not set `name` or `routing`. The generator sets them. For `required`,
+  see [Show a field outside Options](#show-a-field-outside-options). For
+  `displayOptions`, see
+  [Show a field only for some values](#show-a-field-only-for-some-values).
 - `options` replaces all the options of a dropdown. Use it to correct a name,
   for example `gRPC` for `grpc`. The generator does not rename or sort these
   options, so keep them in alphabetical order. Keep each value of the enum.
 - A resource locator on a path parameter gets the request URL, so that the URL
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
+
+### Show a field outside Options
+
+The generator puts an optional field in `Options`, so the user does not see the
+field until they add it. Some optional fields must show with their default
+value, for example Specify Headers with `keypair`. `topLevel` shows these fields
+outside `Options`:
+
+```ts
+export const overrides = {
+	createLogStreamingDestination: {
+		topLevel: ['sendHeaders', 'specifyHeaders'],
+		fields: { specifyHeaders: { default: 'keypair' } },
+	},
+};
+```
+
+- The node sends a field outside `Options` each time it shows the field, also
+  with the default value. Put only fields with a useful default outside
+  `Options`, or make them required. n8n checks `required` for text, dropdown,
+  and date fields, but not for JSON fields. Give a JSON field a default that
+  the API accepts.
+- A field from `topLevel` is not required. `required: true` in `fields` makes it
+  required. `required: false` in `fields` makes a required field optional, and
+  the field stays outside `Options`.
+- A required field is outside `Options` already. The generator gives an error
+  for a required field or a missing field in `topLevel`.
+
+### Show a field only for some values
+
+`displayOptions.show` in `fields` adds conditions to the conditions of the
+generator. For example, Specify Headers shows only when Send Headers is on, and
+JSON Headers shows only for `json`:
+
+```ts
+const headerFields = {
+	specifyHeaders: { displayOptions: { show: { sendHeaders: [true] } } },
+	jsonHeaders: {
+		required: true,
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['json'] } },
+	},
+};
+```
+
+- The generator keeps its conditions for the resource, the operation, and the
+  variant. When a key is in both, the condition of the generator applies.
+- The node does not send a field that it does not show, and does not require
+  it. So a required field with a condition is required only when it shows.
+- Only a required field or a field from `topLevel` can have `displayOptions`.
+  The generator gives an error for a field in `Options`. For a field in
+  `Options`, the editor reads the condition from the other fields in `Options`,
+  but the node reads it from the fields outside `Options`. So the editor can
+  show a field that the node does not send.
 
 ### Turn off a lint rule
 
@@ -265,6 +322,8 @@ you add it to the node.
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
 | Add `splitItems` to an operation, or remove it | The node returns one item for each element, or one item for the full response. |
+| Add a field to `topLevel`, or remove it | The field moves into or out of `Options` and loses its value. |
+| Add or change a condition in `displayOptions` of a field | The field shows for other values. When the node does not show the field, it does not send its value. |
 | Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |
 | Change the order of the variants, so that another variant is first | A workflow that kept the default gets another variant. To keep the old default, set `fields.<discriminator>.default` in `overrides.ts`. |
 | Remove a variant, or a field from a variant | The saved value does not fit, or the field loses its value. |

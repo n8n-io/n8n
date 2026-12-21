@@ -9,6 +9,14 @@ const syslogDestination = {
 	circuitBreaker: { maxFailures: 3 },
 };
 
+const webhookDestination = {
+	id: 'destination3',
+	type: 'webhook',
+	url: 'https://example.com/n8n-events',
+	sendHeaders: true,
+	specifyHeaders: 'keypair',
+};
+
 const sentryDestination = {
 	id: 'destination2',
 	type: 'sentry',
@@ -44,6 +52,37 @@ describe('N8nV2 log streaming operations', () => {
 				},
 			],
 			[syslogDestination],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send keypair as Specify Headers when Send Headers is on and the user does not change Specify Headers',
+			{
+				resource: 'logStreaming',
+				operation: 'createLogStreamingDestination',
+				type: 'webhook',
+				url: 'https://example.com/n8n-events',
+				sendHeaders: true,
+				headerParameters: '{"parameters": [{"name": "Authorization", "value": "Bearer token"}]}',
+			},
+			[
+				{
+					method: 'post',
+					path: '/settings/log-streaming/destinations',
+					requestBody: {
+						type: 'webhook',
+						url: 'https://example.com/n8n-events',
+						sendHeaders: true,
+						specifyHeaders: 'keypair',
+						headerParameters: { parameters: [{ name: 'Authorization', value: 'Bearer token' }] },
+						sendQuery: false,
+					},
+					statusCode: 200,
+					responseBody: webhookDestination,
+				},
+			],
+			[webhookDestination],
 		),
 	);
 

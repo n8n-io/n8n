@@ -279,7 +279,7 @@ function optionGroups(operation: SpecOperation, optional: ApiParameter[], show: 
 }
 
 function operationProperties(row: OperationRow, options: SpecOptions): INodeProperties[] {
-	const { operation, resource, pagination, fields } = row;
+	const { operation, resource, pagination, fields, topLevel = [] } = row;
 	const show: Show = { resource: [resource.id], operation: [operation.operationId] };
 	const locator = pathLocator(row);
 	const build = (parameter: ApiParameter, standard: Partial<INodeProperties> = {}) =>
@@ -293,20 +293,29 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(operation.paginated || pagination !== undefined) && parameter.name === limitName;
 	const isField = (parameter: ApiParameter) =>
 		!isLimit(parameter) && !(pagination && parameter.name === options.skipParameter);
-	const required = operation.parameters.filter(
-		(parameter) => parameter.required && isField(parameter),
+	const isTopLevel = (parameter: ApiParameter) =>
+		parameter.required || topLevel.includes(parameter.name);
+	const atTopLevel = operation.parameters.filter(
+		(parameter) => isTopLevel(parameter) && isField(parameter),
 	);
 	const optional = operation.parameters.filter(
-		(parameter) => !parameter.required && isField(parameter),
+		(parameter) => !isTopLevel(parameter) && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = required.map((parameter) => {
-		const { required: isRequired = true, ...property } = build(parameter);
+	const properties: INodeProperties[] = atTopLevel.map((parameter) => {
+		const {
+			required: isRequired = parameter.required,
+			displayOptions,
+			...property
+		} = build(parameter);
 		return {
 			...property,
 			...(isRequired ? { required: true } : {}),
-			displayOptions: { show: showFor(show, parameter) },
+			displayOptions: {
+				...displayOptions,
+				show: { ...displayOptions?.show, ...showFor(show, parameter) },
+			},
 		};
 	});
 	if (operation.paginated || pagination) {

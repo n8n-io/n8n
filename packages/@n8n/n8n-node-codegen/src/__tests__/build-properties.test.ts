@@ -133,6 +133,53 @@ describe('buildProperties', () => {
 		expect(named(properties, 'options')).toBeUndefined();
 	});
 
+	it('should show a topLevel parameter outside Options, without required unless a field override sets it', () => {
+		const properties = build({
+			...row(
+				'createLogStreamingDestination',
+				{
+					method: 'POST',
+					parameters: ['sendHeaders', 'jsonHeaders', 'method'].map((name) =>
+						parameter(name, { location: 'body' }),
+					),
+				},
+				{ jsonHeaders: { required: true } },
+			),
+			topLevel: ['sendHeaders', 'jsonHeaders'],
+		});
+
+		expect(named(properties, 'sendHeaders')).not.toHaveProperty('required');
+		expect(named(properties, 'sendHeaders')).toMatchObject({
+			routing: { send: { type: 'body', property: 'sendHeaders' } },
+		});
+		expect(named(properties, 'jsonHeaders')).toMatchObject({ required: true });
+		expect(choicesOf(named(properties, 'options')).map((option) => option.name)).toEqual([
+			'method',
+		]);
+	});
+
+	it('should add the display conditions of a field override to the generated conditions, and keep the generated ones for the same key', () => {
+		const properties = build(
+			row(
+				'createLogStreamingDestination',
+				{ method: 'POST', parameters: [parameter('url', { location: 'body', required: true })] },
+				{
+					url: {
+						displayOptions: { show: { sendHeaders: [true], operation: ['getWorkflow'] } },
+					},
+				},
+			),
+		);
+
+		expect(named(properties, 'url')?.displayOptions).toEqual({
+			show: {
+				sendHeaders: [true],
+				resource: ['workflow'],
+				operation: ['createLogStreamingDestination'],
+			},
+		});
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {

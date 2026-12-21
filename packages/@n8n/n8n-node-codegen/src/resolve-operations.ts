@@ -89,6 +89,38 @@ function splitItemsErrors(rows: OperationRow[]): string[] {
 		);
 }
 
+function topLevelErrors(rows: OperationRow[]): string[] {
+	return rows.flatMap(({ operation, topLevel = [] }) =>
+		topLevel.flatMap((name) => {
+			const parameter = operation.parameters.find((candidate) => candidate.name === name);
+			if (!parameter) return [`topLevel: "${operation.operationId}" has no field "${name}".`];
+			return parameter.required
+				? [
+						`topLevel: "${name}" of "${operation.operationId}" is required, so it is at the top level.`,
+					]
+				: [];
+		}),
+	);
+}
+
+function displayOptionsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => !row.excludeReason)
+		.flatMap(({ operation, fields, topLevel = [] }) =>
+			operation.parameters
+				.filter(
+					(parameter) =>
+						fields[parameter.name]?.displayOptions &&
+						!parameter.required &&
+						!topLevel.includes(parameter.name),
+				)
+				.map(
+					(parameter) =>
+						`fields: "${parameter.name}" of "${operation.operationId}" has displayOptions, but only a required field or a field in topLevel can have them.`,
+				),
+		);
+}
+
 function entryErrors(
 	rows: OperationRow[],
 	entries: Record<string, OverridesEntry>,
@@ -192,6 +224,7 @@ export function resolveOperations(
 			flatten,
 			pagination,
 			splitItems,
+			topLevel,
 			eslintDisable,
 			fields,
 			default: isDefault,
@@ -203,6 +236,7 @@ export function resolveOperations(
 			isDefault: isDefault === true,
 			pagination,
 			splitItems,
+			topLevel,
 			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
 		};
@@ -213,6 +247,8 @@ export function resolveOperations(
 		errors: [
 			...entryErrors(rows, entries, options),
 			...splitItemsErrors(rows),
+			...topLevelErrors(rows),
+			...displayOptionsErrors(rows),
 			...nodeErrors(rows),
 			...defaultErrors(rows, defaultResource),
 		],

@@ -171,6 +171,272 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "Send Headers",
+		name: "sendHeaders",
+		type: "boolean",
+		default: false,
+		description: "Whether to attach custom headers to the request",
+		routing: {
+			send: {
+				type: "body",
+				property: "sendHeaders"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Specify Headers",
+		name: "specifyHeaders",
+		type: "options",
+		default: "keypair",
+		options: [
+			{
+				name: "Json",
+				value: "json"
+			},
+			{
+				name: "Keypair",
+				value: "keypair"
+			}
+		],
+		description: "How custom headers are provided — `keypair` or `json`",
+		routing: {
+			send: {
+				type: "body",
+				property: "specifyHeaders"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Header Parameters",
+		name: "headerParameters",
+		type: "json",
+		default: "{\"parameters\": []}",
+		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
+		hint: "For example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
+		routing: {
+			send: {
+				type: "body",
+				property: "headerParameters",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				specifyHeaders: [
+					"keypair"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Json Headers",
+		name: "jsonHeaders",
+		type: "string",
+		default: "",
+		description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
+		hint: "For example {\"Authorization\": \"Bearer <token>\"}",
+		routing: {
+			send: {
+				type: "body",
+				property: "jsonHeaders"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				specifyHeaders: [
+					"json"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Send Query",
+		name: "sendQuery",
+		type: "boolean",
+		default: false,
+		description: "Whether to attach query parameters to the request",
+		routing: {
+			send: {
+				type: "body",
+				property: "sendQuery"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Specify Query",
+		name: "specifyQuery",
+		type: "options",
+		default: "keypair",
+		options: [
+			{
+				name: "Json",
+				value: "json"
+			},
+			{
+				name: "Keypair",
+				value: "keypair"
+			}
+		],
+		description: "How query parameters are provided — `keypair` or `json`",
+		routing: {
+			send: {
+				type: "body",
+				property: "specifyQuery"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Query Parameters",
+		name: "queryParameters",
+		type: "json",
+		default: "{\"parameters\": []}",
+		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
+		hint: "For example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
+		routing: {
+			send: {
+				type: "body",
+				property: "queryParameters",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				specifyQuery: [
+					"keypair"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Json Query",
+		name: "jsonQuery",
+		type: "string",
+		default: "",
+		description: "Query parameters as a JSON string when `specifyQuery` is `json`",
+		hint: "For example {\"token\": \"<token>\"}",
+		routing: {
+			send: {
+				type: "body",
+				property: "jsonQuery"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				specifyQuery: [
+					"json"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"createLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Host",
 		name: "host",
 		type: "string",
@@ -287,21 +553,6 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
-				displayName: "Header Parameters",
-				name: "headerParameters",
-				type: "json",
-				default: "{}",
-				description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-				hint: "Used when Send Headers is on and Specify Headers is keypair, for example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
-				routing: {
-					send: {
-						type: "body",
-						property: "headerParameters",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
 				displayName: "Idempotency Key",
 				name: "idempotencyKey",
 				type: "string",
@@ -313,34 +564,6 @@ export const properties: INodeProperties[] = [
 						headers: {
 							"Idempotency-Key": "={{ $value || undefined }}"
 						}
-					}
-				}
-			},
-			{
-				displayName: "Json Headers",
-				name: "jsonHeaders",
-				type: "string",
-				default: "",
-				description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
-				hint: "Used when Send Headers is on and Specify Headers is json, for example {\"Authorization\": \"Bearer <token>\"}",
-				routing: {
-					send: {
-						type: "body",
-						property: "jsonHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Json Query",
-				name: "jsonQuery",
-				type: "string",
-				default: "",
-				description: "Query parameters as a JSON string when `specifyQuery` is `json`",
-				hint: "Used when Send Query is on and Specify Query is json, for example {\"token\": \"<token>\"}",
-				routing: {
-					send: {
-						type: "body",
-						property: "jsonQuery"
 					}
 				}
 			},
@@ -412,93 +635,6 @@ export const properties: INodeProperties[] = [
 						type: "body",
 						property: "options",
 						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Query Parameters",
-				name: "queryParameters",
-				type: "json",
-				default: "{}",
-				description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-				hint: "Used when Send Query is on and Specify Query is keypair, for example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
-				routing: {
-					send: {
-						type: "body",
-						property: "queryParameters",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Send Headers",
-				name: "sendHeaders",
-				type: "boolean",
-				default: false,
-				description: "Whether to attach custom headers to the request",
-				routing: {
-					send: {
-						type: "body",
-						property: "sendHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Send Query",
-				name: "sendQuery",
-				type: "boolean",
-				default: false,
-				description: "Whether to attach query parameters to the request",
-				routing: {
-					send: {
-						type: "body",
-						property: "sendQuery"
-					}
-				}
-			},
-			{
-				displayName: "Specify Headers",
-				name: "specifyHeaders",
-				type: "options",
-				default: "keypair",
-				options: [
-					{
-						name: "Json",
-						value: "json"
-					},
-					{
-						name: "Keypair",
-						value: "keypair"
-					}
-				],
-				description: "How custom headers are provided — `keypair` or `json`",
-				routing: {
-					send: {
-						type: "body",
-						property: "specifyHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Specify Query",
-				name: "specifyQuery",
-				type: "options",
-				default: "keypair",
-				options: [
-					{
-						name: "Json",
-						value: "json"
-					},
-					{
-						name: "Keypair",
-						value: "keypair"
-					}
-				],
-				description: "How query parameters are provided — `keypair` or `json`",
-				routing: {
-					send: {
-						type: "body",
-						property: "specifyQuery"
 					}
 				}
 			},
@@ -989,6 +1125,272 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "Send Headers",
+		name: "sendHeaders",
+		type: "boolean",
+		default: false,
+		description: "Whether to attach custom headers to the request",
+		routing: {
+			send: {
+				type: "body",
+				property: "sendHeaders"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Specify Headers",
+		name: "specifyHeaders",
+		type: "options",
+		default: "keypair",
+		options: [
+			{
+				name: "Json",
+				value: "json"
+			},
+			{
+				name: "Keypair",
+				value: "keypair"
+			}
+		],
+		description: "How custom headers are provided — `keypair` or `json`",
+		routing: {
+			send: {
+				type: "body",
+				property: "specifyHeaders"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Header Parameters",
+		name: "headerParameters",
+		type: "json",
+		default: "{\"parameters\": []}",
+		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
+		hint: "For example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
+		routing: {
+			send: {
+				type: "body",
+				property: "headerParameters",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				specifyHeaders: [
+					"keypair"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Json Headers",
+		name: "jsonHeaders",
+		type: "string",
+		default: "",
+		description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
+		hint: "For example {\"Authorization\": \"Bearer <token>\"}",
+		routing: {
+			send: {
+				type: "body",
+				property: "jsonHeaders"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				sendHeaders: [
+					true
+				],
+				specifyHeaders: [
+					"json"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Send Query",
+		name: "sendQuery",
+		type: "boolean",
+		default: false,
+		description: "Whether to attach query parameters to the request",
+		routing: {
+			send: {
+				type: "body",
+				property: "sendQuery"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Specify Query",
+		name: "specifyQuery",
+		type: "options",
+		default: "keypair",
+		options: [
+			{
+				name: "Json",
+				value: "json"
+			},
+			{
+				name: "Keypair",
+				value: "keypair"
+			}
+		],
+		description: "How query parameters are provided — `keypair` or `json`",
+		routing: {
+			send: {
+				type: "body",
+				property: "specifyQuery"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Query Parameters",
+		name: "queryParameters",
+		type: "json",
+		default: "{\"parameters\": []}",
+		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
+		hint: "For example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
+		routing: {
+			send: {
+				type: "body",
+				property: "queryParameters",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				specifyQuery: [
+					"keypair"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Json Query",
+		name: "jsonQuery",
+		type: "string",
+		default: "",
+		description: "Query parameters as a JSON string when `specifyQuery` is `json`",
+		hint: "For example {\"token\": \"<token>\"}",
+		routing: {
+			send: {
+				type: "body",
+				property: "jsonQuery"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				sendQuery: [
+					true
+				],
+				specifyQuery: [
+					"json"
+				],
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Host",
 		name: "host",
 		type: "string",
@@ -1105,49 +1507,6 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
-				displayName: "Header Parameters",
-				name: "headerParameters",
-				type: "json",
-				default: "{}",
-				description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-				hint: "Used when Send Headers is on and Specify Headers is keypair, for example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
-				routing: {
-					send: {
-						type: "body",
-						property: "headerParameters",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Json Headers",
-				name: "jsonHeaders",
-				type: "string",
-				default: "",
-				description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
-				hint: "Used when Send Headers is on and Specify Headers is json, for example {\"Authorization\": \"Bearer <token>\"}",
-				routing: {
-					send: {
-						type: "body",
-						property: "jsonHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Json Query",
-				name: "jsonQuery",
-				type: "string",
-				default: "",
-				description: "Query parameters as a JSON string when `specifyQuery` is `json`",
-				hint: "Used when Send Query is on and Specify Query is json, for example {\"token\": \"<token>\"}",
-				routing: {
-					send: {
-						type: "body",
-						property: "jsonQuery"
-					}
-				}
-			},
-			{
 				displayName: "Label",
 				name: "label",
 				type: "string",
@@ -1215,93 +1574,6 @@ export const properties: INodeProperties[] = [
 						type: "body",
 						property: "options",
 						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Query Parameters",
-				name: "queryParameters",
-				type: "json",
-				default: "{}",
-				description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-				hint: "Used when Send Query is on and Specify Query is keypair, for example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
-				routing: {
-					send: {
-						type: "body",
-						property: "queryParameters",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Send Headers",
-				name: "sendHeaders",
-				type: "boolean",
-				default: false,
-				description: "Whether to attach custom headers to the request",
-				routing: {
-					send: {
-						type: "body",
-						property: "sendHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Send Query",
-				name: "sendQuery",
-				type: "boolean",
-				default: false,
-				description: "Whether to attach query parameters to the request",
-				routing: {
-					send: {
-						type: "body",
-						property: "sendQuery"
-					}
-				}
-			},
-			{
-				displayName: "Specify Headers",
-				name: "specifyHeaders",
-				type: "options",
-				default: "keypair",
-				options: [
-					{
-						name: "Json",
-						value: "json"
-					},
-					{
-						name: "Keypair",
-						value: "keypair"
-					}
-				],
-				description: "How custom headers are provided — `keypair` or `json`",
-				routing: {
-					send: {
-						type: "body",
-						property: "specifyHeaders"
-					}
-				}
-			},
-			{
-				displayName: "Specify Query",
-				name: "specifyQuery",
-				type: "options",
-				default: "keypair",
-				options: [
-					{
-						name: "Json",
-						value: "json"
-					},
-					{
-						name: "Keypair",
-						value: "keypair"
-					}
-				],
-				description: "How query parameters are provided — `keypair` or `json`",
-				routing: {
-					send: {
-						type: "body",
-						property: "specifyQuery"
 					}
 				}
 			},

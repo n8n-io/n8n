@@ -10,6 +10,7 @@ const entrySchema = z
 		flatten: z.string().optional(),
 		pagination: z.literal('offset').optional(),
 		splitItems: z.literal(true).optional(),
+		topLevel: z.array(z.string()).optional(),
 		eslintDisable: z.array(z.string()).optional(),
 		fields: fieldsSchema.optional(),
 		default: z.literal(true).optional(),
