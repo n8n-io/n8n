@@ -61,12 +61,12 @@ function isTool(value: unknown): value is StructuredTool | Tool {
 	);
 }
 
-/** A zod 4 schema that parses with the zod 3 HITL schema and shows its JSON Schema to the model. */
-function toZod4HitlSchema(hitlNodeSchema: z.ZodTypeAny) {
-	const { $schema, ...jsonSchema } = toJsonSchema(hitlNodeSchema) as Record<string, unknown>;
+/** A zod 4 object with the keys of the zod 3 HITL schema that parses with it and shows its JSON Schema to the model. */
+function toZod4HitlSchema(hitlNodeSchema: z.AnyZodObject, jsonSchema: Record<string, unknown>) {
+	const shape = Object.fromEntries(Object.keys(hitlNodeSchema.shape).map((key) => [key, z4.any()]));
 
 	return z4
-		.any()
+		.object(shape)
 		.check((payload) => {
 			const result = hitlNodeSchema.safeParse(payload.value);
 			if (result.success) {
@@ -82,7 +82,7 @@ function toZod4HitlSchema(hitlNodeSchema: z.ZodTypeAny) {
 				});
 			}
 		})
-		.meta(jsonSchema);
+		.meta(structuredClone(jsonSchema));
 }
 
 export function createHitlToolkit(
@@ -98,7 +98,9 @@ export function createHitlToolkit(
 
 	// toolParameters and tool are filled programmatically in createEngineRequests, don't need to be in the schema
 	const hitlNodeSchema = getSchema(hitlNode).omit({ toolParameters: true, tool: true });
-	const zod4HitlSchema = toZod4HitlSchema(hitlNodeSchema);
+	const { $schema, additionalProperties, ...hitlJsonSchema } = toJsonSchema(
+		hitlNodeSchema,
+	) as Record<string, unknown>;
 	// Wrap each tool: sourceNodeName routes to HITL node, gatedToolNodeName is the tool to execute after approval
 	const gatedTools = connectedTools.map((tool) => {
 		let schema = tool.schema;
@@ -106,7 +108,9 @@ export function createHitlToolkit(
 			// A zod 4 schema cannot sit in a zod 3 object, so the HITL schema is wrapped in zod 4.
 			schema = z4.object({
 				toolParameters: tool.schema.describe('Input parameters for the tool'),
-				hitlParameters: zod4HitlSchema.describe('Parameters for the Human-in-the-Loop layer'),
+				hitlParameters: toZod4HitlSchema(hitlNodeSchema, hitlJsonSchema).describe(
+					'Parameters for the Human-in-the-Loop layer',
+				),
 			});
 		} else if (tool.schema instanceof ZodType) {
 			schema = z.object({
