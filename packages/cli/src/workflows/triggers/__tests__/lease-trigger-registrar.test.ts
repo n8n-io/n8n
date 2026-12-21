@@ -101,7 +101,7 @@ describe('LeaseTriggerRegistrar', () => {
 			await expect(registrar.register('wf', [node('a', 't')])).rejects.toBe(error);
 		});
 
-		it('keeps the rows and warns when the lease kind is not registered yet', async () => {
+		it('keeps the rows and warns when the lease kind is not registered', async () => {
 			workflowRepository.lockPublishedNodeIds.mockResolvedValue({
 				versionId: 'v1',
 				nodeIds: new Set(['a']),
@@ -112,13 +112,10 @@ describe('LeaseTriggerRegistrar', () => {
 			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
 
 			expect(committed).toBe(true);
-			expect(logger.warn).toHaveBeenCalledWith(
-				'Workflow trigger lease kind is not registered yet',
-				{
-					workflowId: 'wf',
-					nodeIds: ['a'],
-				},
-			);
+			expect(logger.warn).toHaveBeenCalledWith('Workflow trigger lease kind is not registered', {
+				workflowId: 'wf',
+				nodeIds: ['a'],
+			});
 		});
 
 		it('rejects and does not announce when the transaction rejects', async () => {
@@ -150,6 +147,19 @@ describe('LeaseTriggerRegistrar', () => {
 			leaseService.changed.mockRejectedValue(error);
 
 			await expect(registrar.deregister('wf', ['a'])).rejects.toBe(error);
+		});
+
+		it('deletes the rows and warns when the lease kind is not registered', async () => {
+			repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
+			leaseService.changed.mockRejectedValue(new UnknownLeaseKindError('workflow-trigger'));
+
+			await expect(registrar.deregister('wf', ['a'])).resolves.toBeUndefined();
+
+			expect(committed).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith('Workflow trigger lease kind is not registered', {
+				workflowId: 'wf',
+				nodeIds: ['a'],
+			});
 		});
 
 		it('opens no transaction and announces nothing for no nodes', async () => {

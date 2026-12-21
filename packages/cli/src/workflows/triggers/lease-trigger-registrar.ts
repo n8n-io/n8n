@@ -46,17 +46,10 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 			);
 		});
 		if (rows.length === 0) return;
-		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
-		try {
-			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
-		} catch (error) {
-			if (!(error instanceof UnknownLeaseKindError)) throw error;
-			// The rows are committed, and the first sync after the kind registers picks them up.
-			this.logger.warn('Workflow trigger lease kind is not registered yet', {
-				workflowId,
-				nodeIds: keys.map(({ nodeId }) => nodeId),
-			});
-		}
+		await this.announceChange(
+			workflowId,
+			rows.map(({ nodeId }) => nodeId),
+		);
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
@@ -67,11 +60,21 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 				await this.registrationRepository.deleteRegistrations(workflowId, nodeIds, ctx),
 		);
 		// Every requested node, deleted now or by an earlier attempt whose announcement failed.
-		const keys = [...new Set(nodeIds)].map((nodeId) => ({ workflowId, nodeId }));
-		await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		await this.announceChange(workflowId, [...new Set(nodeIds)]);
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {
 		return new Set(await this.registrationRepository.findNodeIds(workflowId));
+	}
+
+	private async announceChange(workflowId: string, nodeIds: string[]): Promise<void> {
+		const keys = nodeIds.map((nodeId) => ({ workflowId, nodeId }));
+		try {
+			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		} catch (error) {
+			if (!(error instanceof UnknownLeaseKindError)) throw error;
+			// The rows are committed, and the first sync after the kind registers reads them.
+			this.logger.warn('Workflow trigger lease kind is not registered', { workflowId, nodeIds });
+		}
 	}
 }
