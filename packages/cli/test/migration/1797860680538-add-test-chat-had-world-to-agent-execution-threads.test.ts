@@ -10,7 +10,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-const MIGRATION_NAME = 'AddTestChatHadWorldToAgentExecutionThreads1797624555815';
+const MIGRATION_NAME = 'AddTestChatHadWorldToAgentExecutionThreads1797860680538';
 
 describe('AddTestChatHadWorldToAgentExecutionThreads migration', () => {
 	let projectId: string;
