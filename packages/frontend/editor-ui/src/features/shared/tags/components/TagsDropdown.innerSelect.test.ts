@@ -232,6 +232,70 @@ describe('TagsDropdown - combobox input', () => {
 		expect(getByTestId('tags-input-tag')).toHaveTextContent('alpha');
 	});
 
+	it('does not reopen the dropdown when a slow create finishes after close', async () => {
+		let finishCreate!: (tag: {
+			id: string;
+			name: string;
+			createdAt: string;
+			updatedAt: string;
+		}) => void;
+		const createTag = vi.fn().mockReturnValue(
+			new Promise((resolve) => {
+				finishCreate = resolve;
+			}),
+		);
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: [],
+				isLoading: false,
+				tagsById: {},
+				createEnabled: true,
+				manageEnabled: true,
+				createTag,
+			},
+		});
+		await flush();
+
+		const input = container.querySelector<HTMLInputElement>('input')!;
+		await userEvent.click(input);
+		await userEvent.type(input, 'new-tag');
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')?.textContent).toContain('new-tag');
+		});
+
+		await userEvent.keyboard('{Enter}');
+		await waitFor(() => {
+			expect(createTag).toHaveBeenCalledWith('new-tag');
+		});
+
+		const otherField = document.createElement('input');
+		otherField.setAttribute('aria-label', 'workflow name');
+		document.body.appendChild(otherField);
+		await userEvent.click(otherField);
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')).not.toBeInTheDocument();
+		});
+
+		finishCreate({
+			id: 'tag-1',
+			name: 'new-tag',
+			createdAt: '',
+			updatedAt: '',
+		});
+		await flush();
+		await waitFor(() => {
+			expect(emitted()['update:modelValue']).toEqual([[['tag-1']]]);
+		});
+
+		expect(document.querySelector('[role="listbox"]')).not.toBeInTheDocument();
+		expect(document.activeElement).toBe(otherField);
+		otherField.remove();
+	});
+
 	it('shows chosen tags only and no create action while tags are loading', async () => {
 		const { container, getByTestId } = renderComponent(TagsDropdown, {
 			pinia: createTestingPinia(),

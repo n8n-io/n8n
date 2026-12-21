@@ -251,7 +251,10 @@ async function onCreate() {
 		const input = container.value?.querySelector('input');
 		if (input instanceof HTMLInputElement) {
 			input.value = '';
-			input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+			// A synthetic input event reopens a closed combobox and takes focus back.
+			if (focused.value) {
+				input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+			}
 		}
 	} catch (error) {
 		showError(error, i18n.baseText('tagsDropdown.showError.title'), {
