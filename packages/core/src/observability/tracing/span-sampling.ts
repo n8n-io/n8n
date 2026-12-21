@@ -35,7 +35,13 @@ const STREAMING_INCOMING_PATHS = [
 	/^\/mcp-test(\/|$)/, // test MCP webhook (endpoints.mcpTest default)
 ];
 
-const TELEMETRY_HOSTNAME = 'telemetry.n8n.io';
+/**
+ * Outbound calls that carry no tracing signal. They run from background work
+ * with no active span, so each call becomes a root transaction:
+ * - `telemetry.n8n.io`: telemetry batch calls.
+ * - `manifest.n8n.io`: log-streaming (event destination) calls to the n8n event ingest.
+ */
+const IGNORED_OUTGOING_HOSTNAMES = new Set(['telemetry.n8n.io', 'manifest.n8n.io']);
 
 /** Whether an incoming request path should be skipped before a server span is created. */
 export function shouldIgnoreIncomingRequest(urlPath: string): boolean {
@@ -46,12 +52,12 @@ export function shouldIgnoreIncomingRequest(urlPath: string): boolean {
 	);
 }
 
-/** Outbound telemetry batch calls and OpenTelemetry exports carry no tracing signal. */
+/** Outbound telemetry, log-streaming ingest and OpenTelemetry export calls carry no tracing signal. */
 export function shouldIgnoreOutgoingRequest(url: string): boolean {
 	if (isTracingSuppressed(context.active())) return true;
 
 	try {
-		return new URL(url).hostname === TELEMETRY_HOSTNAME;
+		return IGNORED_OUTGOING_HOSTNAMES.has(new URL(url).hostname);
 	} catch {
 		return false;
 	}

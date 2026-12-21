@@ -291,8 +291,17 @@ describe('shouldIgnoreOutgoingRequest', () => {
 	);
 
 	it.each([
+		'https://manifest.n8n.io/api/v1/ingest/n8n-events/4942c6e2-19b7-49d3-ba9f-40fb6e0a9d2a',
+		'https://manifest.n8n.io:443/api/v1/ingest/n8n-events/abc?foo=bar',
+	])('ignores outbound log-streaming call to the n8n event ingest %s', (url) => {
+		expect(shouldIgnoreOutgoingRequest(url)).toBe(true);
+	});
+
+	it.each([
 		'https://ph.n8n.io/decide',
 		'https://api.n8n.io/x',
+		'https://manifest.n8n.io.example.com/api/v1/ingest/n8n-events/abc',
+		'https://example.com/ingest?to=https://manifest.n8n.io/api/v1/ingest',
 		'https://api.example.com/redirect?to=https://telemetry.n8n.io/v1/batch',
 		'https://telemetry.n8n.io.example.com/v1/batch',
 		'telemetry.n8n.io/v1/batch',
