@@ -438,14 +438,15 @@ export class CustomFieldsService {
 		]);
 
 		// Move the renamed options to temporary keys first, so that two options
-		// can swap labels without a conflict on the unique index.
+		// can swap labels without a conflict on the unique index. A temporary key
+		// starts with an uppercase letter, so it never equals a lowercase label key.
 		if (renames.size > 1) {
 			for (const optionId of renames.keys()) {
 				const current = currentById.get(optionId);
 				if (!current) continue;
 				await this.optionRepository.updateLabel(
 					optionId,
-					{ label: current.label, labelKey: `#${optionId}` },
+					{ label: current.label, labelKey: `RENAME#${optionId}` },
 					ctx,
 				);
 			}

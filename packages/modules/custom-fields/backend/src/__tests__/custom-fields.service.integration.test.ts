@@ -134,6 +134,31 @@ describe('CustomFieldsService (database)', () => {
 			expect(await labelsOf(created.id)).toEqual(['Sales', 'Finance']);
 		});
 
+		it('swaps labels when another option has a label like an option id', async () => {
+			const created = await createSelect();
+			const [finance, sales] = created.options;
+			await service.update(
+				actor,
+				created.id,
+				{ options: [...created.options, { label: `#${finance.id}` }] },
+				{},
+			);
+
+			await service.update(
+				actor,
+				created.id,
+				{
+					options: [
+						{ id: finance.id, label: 'Sales' },
+						{ id: sales.id, label: 'Finance' },
+					],
+				},
+				{},
+			);
+
+			expect(await labelsOf(created.id)).toEqual(['Sales', 'Finance', `#${finance.id}`]);
+		});
+
 		it('saves and reports nothing for an update that changes nothing', async () => {
 			const created = await createSelect();
 			const emitSpy = emit();
