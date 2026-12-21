@@ -84,10 +84,7 @@ export class ExecutionCrashService {
 		);
 	}
 
-	/**
-	 * Announces a run the caller already moved to `crashed`, and records its `ended` row.
-	 * Does not count it: the caller's lifecycle hooks do that.
-	 */
+	/** Announces a run the caller claimed as `crashed`. Does not count it: the caller's lifecycle hooks do that. */
 	async announceStalledExecution(executionId: string, workflowName?: string): Promise<void> {
 		const execution = await this.executionRepository.findSingleExecution(executionId, {
 			includeData: false,
@@ -106,10 +103,6 @@ export class ExecutionCrashService {
 			tracingContext: execution.tracingContext ?? undefined,
 		};
 		this.announce([crashed], 'stall');
-		// The hooks on main did not run this run, so the ledger handler skips it.
-		if (this.executionLedger.isEnabled) {
-			void this.executionLedger.recordEndedInSequence([toEndedFactsFromCrash(crashed)]);
-		}
 	}
 
 	async markWorkflowExecutionsAsCrashed(workflowId: string): Promise<CrashedExecution[]> {

@@ -106,6 +106,7 @@ const getMockRun = ({ lastNodeOutput }: { lastNodeOutput: Array<INodeExecutionDa
 		finished: true,
 		mode: 'manual',
 		startedAt: new Date(),
+		stoppedAt: new Date(),
 		status: 'new',
 		waitTill: undefined,
 	});
@@ -916,7 +917,7 @@ describe('WorkflowExecuteAdditionalData', () => {
 				);
 				executeErrorWorkflow.mockClear();
 				vi.mocked(executionPersistence.saveExecutionOutcome).mockClear();
-				executionLedger.recordEnded.mockClear();
+				executionLedger.recordEndedInTransaction.mockClear();
 				vi.mocked(WorkflowExecute).mockClear();
 				activeExecutions.finalizeExecution.mockClear();
 			});
@@ -982,6 +983,8 @@ describe('WorkflowExecuteAdditionalData', () => {
 							resultData: expect.objectContaining({ failedBeforeStart: 'policy' }),
 						}),
 					}),
+					undefined,
+					expect.anything(),
 				);
 			});
 
@@ -1034,6 +1037,8 @@ describe('WorkflowExecuteAdditionalData', () => {
 							resultData: expect.objectContaining({ failedBeforeStart: 'startFailed' }),
 						}),
 					}),
+					undefined,
+					expect.anything(),
 				);
 				expect(logger.warn).toHaveBeenCalledWith(
 					'Refused to start a sub-workflow because the worker is shutting down',
@@ -1149,6 +1154,8 @@ describe('WorkflowExecuteAdditionalData', () => {
 				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
 					EXECUTION_ID,
 					expect.objectContaining({ status: 'error' }),
+					undefined,
+					expect.anything(),
 				);
 			});
 
@@ -1207,31 +1214,24 @@ describe('WorkflowExecuteAdditionalData', () => {
 				await expect(runSubWorkflow(false)).rejects.toThrow('run failed');
 			});
 
-			it('records the ended row when the failure save finished the run', async () => {
+			it('passes the ended facts to the failure save, so the ledger row commits with it', async () => {
 				processRunExecutionData.mockReturnValueOnce(Promise.reject(new Error('run failed')));
-				vi.mocked(executionPersistence.saveExecutionOutcome).mockResolvedValueOnce({
-					updated: true,
-					ended: true,
-				});
 
 				await expect(runSubWorkflow(false)).rejects.toThrow('run failed');
 
-				expect(executionLedger.recordEnded).toHaveBeenCalledWith(
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
+					EXECUTION_ID,
+					expect.anything(),
+					undefined,
 					expect.objectContaining({
-						executionId: EXECUTION_ID,
-						workflowId: 'sub-id',
-						outcome: 'error',
-						mode: 'integrated',
+						ledgerEnded: expect.objectContaining({
+							executionId: EXECUTION_ID,
+							workflowId: 'sub-id',
+							outcome: 'error',
+							mode: 'integrated',
+						}),
 					}),
 				);
-			});
-
-			it('records no ended row when the engine already finished the run', async () => {
-				processRunExecutionData.mockReturnValueOnce(Promise.reject(new Error('run failed')));
-
-				await expect(runSubWorkflow(false)).rejects.toThrow('run failed');
-
-				expect(executionLedger.recordEnded).not.toHaveBeenCalled();
 			});
 
 			it('leaves the error workflow to the engine hooks when the run itself fails', async () => {
