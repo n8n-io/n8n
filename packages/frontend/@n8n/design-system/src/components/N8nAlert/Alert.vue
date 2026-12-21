@@ -157,6 +157,10 @@ const alertBoxClassNames = computed(() => {
 		&.light {
 			color: var(--color--gold-700);
 
+			&:not(.background) {
+				color: var(--text-color--warning);
+			}
+
 			&.background {
 				background-color: var.$alert-warning-color;
 				border-color: var(--color--gold-700);
@@ -171,11 +175,11 @@ const alertBoxClassNames = computed(() => {
 			color: var.$color-white;
 
 			&:not(.background) {
-				color: var(--color--gold-700);
+				color: var(--text-color--warning);
 			}
 
 			&.background {
-				background-color: var(--color--gold-700);
+				background-color: light-dark(var(--color--gold-700), var(--color--warning));
 				border-color: var.$color-white;
 			}
 		}
