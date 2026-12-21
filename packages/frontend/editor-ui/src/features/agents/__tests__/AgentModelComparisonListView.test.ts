@@ -101,6 +101,17 @@ describe('AgentModelComparisonListView', () => {
 		expect(row.text()).toContain('agentComparison.report.progress:{"finished":6,"total":18}');
 	});
 
+	it('shows a model key without a credential in full', async () => {
+		const wrapper = await mountList([
+			summary('cmp-1', { baselineModelKey: 'openai/gpt-4o-mini', modelKeys: ['openai/o3'] }),
+		]);
+
+		const row = wrapper.get('[data-test-id="comparison-list-row"]');
+		expect(row.text()).toContain('openai/gpt-4o-mini');
+		expect(row.text()).toContain('openai/o3');
+		expect(row.text()).not.toMatch(/openai\/o(?!3)/);
+	});
+
 	it('says that there is no comparison yet', async () => {
 		const wrapper = await mountList([]);
 

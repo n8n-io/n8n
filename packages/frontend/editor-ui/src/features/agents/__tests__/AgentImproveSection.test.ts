@@ -139,7 +139,20 @@ async function mountSection({
 	live.reports = reports;
 	route.query = { ...query };
 	const wrapper = mount(AgentImproveSection, {
-		props: { projectId: 'p-1', agentId: 'a-1', config, canRun, canEdit, embedded },
+		props: {
+			projectId: 'p-1',
+			agentId: 'a-1',
+			config,
+			canRun,
+			canEdit,
+			embedded,
+			// The builder merges each change into the draft, as the real parent does.
+			'onUpdate:config': (change: Partial<AgentJsonConfig>) => {
+				void wrapper.setProps({
+					config: { ...(wrapper.props('config') as AgentJsonConfig), ...change },
+				});
+			},
+		},
 	});
 	mounted.push(wrapper);
 	await flushPromises();
@@ -1080,5 +1093,127 @@ describe('AgentImproveSection', () => {
 			'agentImprove.models.applied',
 		);
 		expect(row.find(testId('agent-improve-undo')).exists()).toBe(true);
+	});
+
+	it('undoes only the fields that Apply changed, and keeps a later draft edit', async () => {
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		const row = () => wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
+		await row().get(testId('agent-improve-model-row')).trigger('click');
+		await row().get(testId('agent-improve-apply')).trigger('click');
+		await flushPromises();
+
+		// The user edits the instructions and the provider tools of the draft after Apply.
+		const edited = {
+			...(wrapper.props('config') as AgentJsonConfig),
+			instructions: 'Edited after Apply',
+			providerTools: { 'openai.web_search': {} },
+		} as unknown as AgentJsonConfig;
+		await wrapper.setProps({ config: edited });
+
+		await row().get(testId('agent-improve-undo')).trigger('click');
+		const undo = wrapper.emitted('update:config')?.[1][0] as Partial<AgentJsonConfig>;
+		expect(undo).toEqual({ model: 'openai/gpt-5.4', credential: 'cred-openai' });
+		expect(undo).not.toHaveProperty('instructions');
+		expect(undo).not.toHaveProperty('providerTools');
+	});
+
+	it('hides Undo when the user changed the applied model since', async () => {
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		const row = () => wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
+		await row().get(testId('agent-improve-model-row')).trigger('click');
+		await row().get(testId('agent-improve-apply')).trigger('click');
+		await flushPromises();
+		expect(row().find(testId('agent-improve-undo')).exists()).toBe(true);
+
+		await wrapper.setProps({
+			config: { ...(wrapper.props('config') as AgentJsonConfig), model: 'openai/o3' },
+		});
+
+		expect(row().find(testId('agent-improve-undo')).exists()).toBe(false);
+		expect(row().text()).not.toContain('agentImprove.models.applied');
+		expect(wrapper.emitted('update:config')).toHaveLength(1);
+	});
+
+	it('keeps an older run that fails after a newer one completed', async () => {
+		vi.useFakeTimers();
+		const older = summary('cmp-old', {
+			status: 'running',
+			finishedRuns: 1,
+			createdAt: '2026-12-04T09:00:00.000Z',
+			modelKeys: ['openai/o3@c1'],
+		});
+		const newer = summary('cmp-new', { status: 'running', finishedRuns: 1 });
+		const wrapper = await mountSection({ summaries: [newer, older] });
+		expect(wrapper.find(testId('agent-improve-model-cmp-old:openai/o3@c1')).exists()).toBe(true);
+
+		// The newer run completes first, then the older one fails on its final poll.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new'), older];
+			live.reports = { 'cmp-new': report('cmp-new') };
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new'), { ...older, status: 'failed', finishedRuns: 2 }];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		const row = wrapper.get(testId('agent-improve-model-cmp-old:openai/o3@c1'));
+		expect(row.get(testId('agent-improve-model-ended')).text()).toBe(
+			'agentComparison.status.failed',
+		);
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:openai/gpt-4o@c1')).exists()).toBe(
+			true,
+		);
+	});
+
+	it('keeps an older run that completes after a newer one, with access to its report', async () => {
+		vi.useFakeTimers();
+		const older = summary('cmp-old', {
+			status: 'running',
+			finishedRuns: 1,
+			createdAt: '2026-12-04T09:00:00.000Z',
+			modelKeys: ['openai/o3@c1'],
+		});
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-new'), older],
+			reports: { 'cmp-new': report('cmp-new') },
+		});
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new'), { ...older, status: 'completed', finishedRuns: 2 }];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		const row = wrapper.get(testId('agent-improve-model-cmp-old:openai/o3@c1'));
+		expect(row.get(testId('agent-improve-model-ended')).text()).toBe(
+			'agentComparison.status.completed',
+		);
+		// The newest completed comparison still gives the results.
+		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
+	});
+
+	it('orders the runs by when they started, not by their place in the list', async () => {
+		const wrapper = await mountSection({
+			// The list comes back oldest first.
+			summaries: [
+				summary('cmp-old', { createdAt: '2026-12-01T10:00:00.000Z', modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-new'),
+			],
+			reports: { 'cmp-new': report('cmp-new') },
+		});
+
+		// The newest completed comparison gives the rows, not the first in the list.
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:openai/gpt-4o@c1')).exists()).toBe(
+			true,
+		);
+		expect(state.load).not.toHaveBeenCalledWith('p-1', 'a-1', 'cmp-old');
 	});
 });

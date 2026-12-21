@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentJsonConfig } from '@/features/agents/types';
 
-import { modelChangeFor, undoChangeFor } from './improve-apply';
+import { appliedFieldsFor, isStillApplied, modelChangeFor, undoChangeFor } from './improve-apply';
 
 const config = {
 	name: 'Agent',
@@ -41,13 +41,28 @@ describe('modelChangeFor', () => {
 	});
 });
 
-describe('undoChangeFor', () => {
-	it('keeps the parts of the config that a model change can change', () => {
-		expect(undoChangeFor(config)).toEqual({
-			model: 'openai/gpt-5.4',
-			credential: 'cred-openai',
-			config: undefined,
-			providerTools: undefined,
+describe('appliedFieldsFor, isStillApplied and undoChangeFor', () => {
+	it('keeps only the fields that the change sets to a new value', () => {
+		const fields = appliedFieldsFor(config, {
+			model: 'anthropic/claude-sonnet-4-5',
+			credential: 'cred-anthropic',
+			providerTools: config.providerTools,
 		});
+
+		expect(fields.map((field) => field.key)).toEqual(['model', 'credential']);
+		expect(undoChangeFor(fields)).toEqual({ model: 'openai/gpt-5.4', credential: 'cred-openai' });
+	});
+
+	it('says whether the draft still has every applied value', () => {
+		const fields = appliedFieldsFor(config, { model: 'openai/gpt-5.4-mini' });
+		const applied = { ...config, model: 'openai/gpt-5.4-mini' } as AgentJsonConfig;
+
+		expect(isStillApplied(applied, fields)).toBe(true);
+		expect(isStillApplied({ ...applied, instructions: 'Edited' } as AgentJsonConfig, fields)).toBe(
+			true,
+		);
+		expect(isStillApplied({ ...applied, model: 'openai/gpt-4o' } as AgentJsonConfig, fields)).toBe(
+			false,
+		);
 	});
 });

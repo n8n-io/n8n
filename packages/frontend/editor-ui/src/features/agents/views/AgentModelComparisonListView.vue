@@ -65,8 +65,14 @@ onMounted(async () => {
 	}
 });
 
-/** The name of a model without its credential: `openai/gpt-4o@abc` is `openai/gpt-4o`. */
-const modelName = (modelKey: string) => modelKey.slice(0, modelKey.lastIndexOf('@'));
+/**
+ * The name of a model without its credential: `openai/gpt-4o@abc` is `openai/gpt-4o`. A key
+ * without a credential stays as it is.
+ */
+const modelName = (modelKey: string) => {
+	const at = modelKey.lastIndexOf('@');
+	return at < 0 ? modelKey : modelKey.slice(0, at);
+};
 
 function formatDate(fullDate: string) {
 	const { date, time } = convertToDisplayDate(fullDate);

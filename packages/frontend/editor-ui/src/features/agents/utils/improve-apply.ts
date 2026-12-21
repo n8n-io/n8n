@@ -4,6 +4,7 @@
  * supports.
  */
 import type { AgentCatalogModel } from '@n8n/api-types';
+import isEqual from 'lodash/isEqual';
 
 import { resolveModelCapabilities } from '@/features/agents/provider-capabilities';
 import type { AgentJsonConfig } from '@/features/agents/types';
@@ -53,12 +54,37 @@ export function modelChangeFor(
 	};
 }
 
-/** The parts of the config that "Apply to draft" can change, so Undo can put them back. */
-export function undoChangeFor(config: AgentJsonConfig | null): Partial<AgentJsonConfig> {
-	return {
-		model: config?.model,
-		credential: config?.credential,
-		config: config?.config,
-		providerTools: config?.providerTools,
-	};
+/** One field that "Apply to draft" changed: its value before, and the value that Apply set. */
+export interface AppliedField {
+	key: keyof AgentJsonConfig;
+	before: unknown;
+	after: unknown;
+}
+
+/**
+ * The fields that a change sets to a new value, with their values before. A field that the change
+ * sets to the value it already has is not part of it, so Undo does not touch it.
+ */
+export function appliedFieldsFor(
+	config: AgentJsonConfig | null,
+	change: Partial<AgentJsonConfig>,
+): AppliedField[] {
+	return (Object.entries(change) as Array<[keyof AgentJsonConfig, unknown]>)
+		.filter(([key, after]) => !isEqual(config?.[key], after))
+		.map(([key, after]) => ({ key, before: config?.[key], after }));
+}
+
+/**
+ * The draft still has every value that Apply set. When the user changed one of them since, Undo
+ * would overwrite that edit, so it does not show.
+ */
+export function isStillApplied(config: AgentJsonConfig | null, fields: AppliedField[]): boolean {
+	return fields.every((field) => isEqual(config?.[field.key], field.after));
+}
+
+/** The change that puts back only the fields that Apply changed. */
+export function undoChangeFor(fields: AppliedField[]): Partial<AgentJsonConfig> {
+	return Object.fromEntries(
+		fields.map((field) => [field.key, field.before]),
+	) as Partial<AgentJsonConfig>;
 }

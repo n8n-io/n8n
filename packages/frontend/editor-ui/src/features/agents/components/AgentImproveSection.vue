@@ -24,7 +24,7 @@
 import type { ModelAggregate, ModelComparisonSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nEmptyState, N8nLoading2 } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -43,7 +43,13 @@ import {
 	COMPARISON_QUERY_PARAM,
 } from '@/features/agents/constants';
 import type { AgentJsonConfig } from '@/features/agents/types';
-import { modelChangeFor, undoChangeFor } from '@/features/agents/utils/improve-apply';
+import {
+	appliedFieldsFor,
+	isStillApplied,
+	modelChangeFor,
+	undoChangeFor,
+	type AppliedField,
+} from '@/features/agents/utils/improve-apply';
 import {
 	FIXTURE_LAUNCH,
 	FIXTURE_NOW,
@@ -145,11 +151,18 @@ const loadedAgentId = ref<string | null>(null);
 const failedAgentId = ref<string | null>(null);
 const retrying = ref(false);
 
-/** The comparisons of the agent. A demo has none. */
-const summaries = computed(() => (demo.value ? [] : comparisonsStore.summariesFor(props.agentId)));
+const createdTime = (summary: ModelComparisonSummary) => Date.parse(summary.createdAt);
+/** The comparisons of the agent, newest first by when they started. A demo has none. */
+const summaries = computed(() =>
+	demo.value
+		? []
+		: [...comparisonsStore.summariesFor(props.agentId)].sort(
+				(a, b) => createdTime(b) - createdTime(a),
+			),
+);
 const isActive = (summary: ModelComparisonSummary) =>
 	summary.status === 'queued' || summary.status === 'running';
-/** The comparisons that still run. The list is newest first. */
+/** The comparisons that still run, newest first. */
 const activeSummaries = computed(() => summaries.value.filter(isActive));
 const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
@@ -168,15 +181,47 @@ const startState = computed<'pending' | 'error' | null>(() => {
 	return startMisses.value >= MAX_START_MISSES ? 'error' : 'pending';
 });
 /**
- * The comparisons that failed or were cancelled after the newest completed one. Their rows stay,
- * so a run that ends badly does not disappear from the tab.
+ * The comparisons that this page saw run, by id. A run can end in any order: an older run can fail
+ * or complete after a newer one completed. Its rows stay, so it does not disappear on its final
+ * poll.
  */
-const endedSummaries = computed(() => {
-	const newer = latestCompleted.value
-		? summaries.value.slice(0, summaries.value.indexOf(latestCompleted.value))
-		: summaries.value;
-	return newer.filter((summary) => summary.status === 'failed' || summary.status === 'cancelled');
-});
+const seenRunningIds = ref(new Set<string>());
+watch(
+	summaries,
+	(list) => {
+		const running = list.filter(isActive).filter((item) => !seenRunningIds.value.has(item.id));
+		if (!running.length) return;
+		seenRunningIds.value = new Set([...seenRunningIds.value, ...running.map((item) => item.id)]);
+	},
+	{ immediate: true },
+);
+
+/**
+ * The comparisons that ended and keep their own rows, newest first: those that failed or were
+ * cancelled after the newest completed one started, and those that this page saw run and that
+ * ended since in any way, except the newest completed one, whose rows show its results.
+ */
+const endedSummaries = computed(() =>
+	summaries.value.filter((summary) => {
+		if (isActive(summary) || summary.id === latestCompleted.value?.id) return false;
+		if (seenRunningIds.value.has(summary.id)) return true;
+		const endedBadly = summary.status === 'failed' || summary.status === 'cancelled';
+		return (
+			endedBadly &&
+			(!latestCompleted.value || createdTime(summary) > createdTime(latestCompleted.value))
+		);
+	}),
+);
+/** The ended comparisons that started after the newest completed one. Their rows come first. */
+const newerEndedSummaries = computed(() =>
+	endedSummaries.value.filter(
+		(summary) =>
+			!latestCompleted.value || createdTime(summary) > createdTime(latestCompleted.value),
+	),
+);
+const olderEndedSummaries = computed(() =>
+	endedSummaries.value.filter((summary) => !newerEndedSummaries.value.includes(summary)),
+);
 /** The report of the newest completed comparison. A copy from while it ran does not count. */
 const latestReport = computed(() => {
 	if (!latestCompleted.value) return undefined;
@@ -278,9 +323,20 @@ interface AppliedChange {
 	comparisonId?: string;
 	/** The row as it was when you applied it. Shows when the rows no longer have the model. */
 	row?: ModelTableRow;
+	/** The fields of the draft that Apply changed. Undo puts back only these. Empty in a demo. */
+	fields: AppliedField[];
 }
 const applied = ref<AppliedChange | null>(null);
-const undoChange = ref<Partial<AgentJsonConfig> | null>(null);
+/**
+ * The applied change while the draft still has every value that Apply set. After the user changed
+ * one of them, the row no longer says "Applied" and Undo does not show, so Undo never overwrites a
+ * later edit.
+ */
+const activeApplied = computed(() =>
+	applied.value && isStillApplied(props.config ?? null, applied.value.fields)
+		? applied.value
+		: null,
+);
 /** The row you picked. Until then, our suggestion, or now. */
 const selectedId = ref<string | null>(null);
 /** The comparison whose report failed to load. The tab shows an error with Retry for it. */
@@ -293,12 +349,12 @@ watch(
 	() => {
 		selectedId.value = null;
 		applied.value = null;
-		undoChange.value = null;
 		localComparisonId.value = null;
 		reportFailedId.value = null;
 		stopReportRetries();
 		startedId.value = null;
 		startMisses.value = 0;
+		seenRunningIds.value = new Set();
 		// The list of the other agent must load again before the tab shows it.
 		loadedAgentId.value = null;
 		failedAgentId.value = null;
@@ -324,7 +380,6 @@ watch(demoInUrl, (next) => {
 	demo.value = next;
 	selectedId.value = null;
 	applied.value = null;
-	undoChange.value = null;
 	if (next === null && openComparisonId.value === null) refresh();
 	else polling.stop();
 });
@@ -434,7 +489,6 @@ function openCompareModal() {
 					demo.value = null;
 					selectedId.value = null;
 					applied.value = null;
-					undoChange.value = null;
 					if (!props.embedded) {
 						void router.replace({
 							query: { ...route.query, [IMPROVE_DEMO_QUERY_PARAM]: undefined },
@@ -516,22 +570,32 @@ const suggestion = computed(() =>
 
 const slotState = computed(() => improveSlotState(demo.value));
 
+type EndedStatus = 'failed' | 'cancelled' | 'completed';
+const ENDED_STATUS_KEYS = {
+	failed: 'agentComparison.status.failed',
+	cancelled: 'agentComparison.status.cancelled',
+	completed: 'agentComparison.status.completed',
+} as const satisfies Record<EndedStatus, BaseTextKey>;
+
 interface TriedModel {
 	id: string;
 	comparisonId: string;
 	modelKey: string;
 	numbers?: ModelNumbers;
 	running?: string;
-	/** The comparison failed or was cancelled: its status. */
+	/** The comparison ended without results on this tab: its status. */
 	ended?: string;
+	/** The second line of an ended row: why it has no results here. */
+	endedSummary?: string;
 	/** The comparison that this page started, before the list shows it. */
 	pending?: boolean;
 }
 
 /**
  * The models you test: the comparison that this page started, then the candidates of the
- * comparisons that run, then of the comparisons that failed or were cancelled after the newest
- * completed one, then of the newest completed one. A model shows once, with its newest result.
+ * comparisons that run, then of the comparisons that ended after the newest completed one started,
+ * then of the newest completed one, then of older comparisons that this page saw end. A model
+ * shows once, with its newest result.
  */
 const triedModels = computed<TriedModel[]>(() => {
 	const seen = new Set<string>();
@@ -562,7 +626,7 @@ const triedModels = computed<TriedModel[]>(() => {
 			});
 		}
 	}
-	for (const summary of endedSummaries.value) {
+	const addEnded = (summary: ModelComparisonSummary) => {
 		for (const modelKey of summary.modelKeys) {
 			if (seen.has(modelKey)) continue;
 			seen.add(modelKey);
@@ -570,14 +634,16 @@ const triedModels = computed<TriedModel[]>(() => {
 				id: `${summary.id}:${modelKey}`,
 				comparisonId: summary.id,
 				modelKey,
-				ended: i18n.baseText(
-					summary.status === 'cancelled'
-						? 'agentComparison.status.cancelled'
-						: 'agentComparison.status.failed',
+				ended: i18n.baseText(ENDED_STATUS_KEYS[summary.status as EndedStatus]),
+				endedSummary: i18n.baseText(
+					summary.status === 'completed'
+						? 'agentImprove.models.completedEarlier'
+						: 'agentImprove.models.ended',
 				),
 			});
 		}
-	}
+	};
+	newerEndedSummaries.value.forEach(addEnded);
 	const report = latestReport.value;
 	for (const model of report?.models ?? []) {
 		if (model.isBaseline || seen.has(model.modelKey) || !report) continue;
@@ -589,6 +655,9 @@ const triedModels = computed<TriedModel[]>(() => {
 			numbers: aggregateNumbers(model),
 		});
 	}
+	// Older runs that this page saw end after the newest completed one. Their results are in their
+	// own report.
+	olderEndedSummaries.value.forEach(addEnded);
 	return rows;
 });
 
@@ -715,7 +784,7 @@ const suggestionRows = computed<ModelTableRow[]>(() => {
 			cells,
 			wins: winners.value[SUGGESTION_ID],
 			summary: summaryOf(cells),
-			applied: applied.value?.rowId === SUGGESTION_ID,
+			applied: activeApplied.value?.rowId === SUGGESTION_ID,
 		},
 	];
 });
@@ -732,11 +801,7 @@ const latestTriedRows = computed<ModelTableRow[]>(() =>
 				: shortName(tried.modelKey),
 			cells,
 			wins: tried.numbers ? winners.value[tried.id] : undefined,
-			summary: tried.ended
-				? i18n.baseText('agentImprove.models.ended')
-				: tried.numbers
-					? summaryOf(cells)
-					: undefined,
+			summary: tried.ended ? tried.endedSummary : tried.numbers ? summaryOf(cells) : undefined,
 			openable: !tried.pending,
 			running: tried.running,
 			ended: tried.ended,
@@ -750,7 +815,7 @@ const latestTriedRows = computed<ModelTableRow[]>(() =>
  * the changes against a baseline that it was not measured with.
  */
 const triedRows = computed<ModelTableRow[]>(() => {
-	const change = applied.value;
+	const change = activeApplied.value;
 	const appliedHere = (row: ModelTableRow) => {
 		const tried = triedModels.value.find((model) => model.id === row.id);
 		return Boolean(change && tried?.numbers && tried.modelKey === change.modelKey);
@@ -791,27 +856,27 @@ function onApply(rowId: string) {
 	// In a demo, Apply and Undo change only this page. The draft keeps its model.
 	if (demo.value) {
 		if (rowId === SUGGESTION_ID && suggestion.value) {
-			applied.value = { rowId, modelKey: suggestion.value.modelKey };
+			applied.value = { rowId, modelKey: suggestion.value.modelKey, fields: [] };
 		}
 		return;
 	}
 	const modelKey = modelKeyOfRow(rowId);
 	if (!modelKey) return;
-	const before = undoChangeFor(props.config ?? null);
 	const change = modelChangeFor(
 		modelKey,
 		props.config ?? null,
 		(provider, model) => catalog.value[provider]?.models[model]?.reasoning,
 	);
 	if (!change) return;
+	const fields = appliedFieldsFor(props.config ?? null, change);
 	emit('update:config', change);
-	undoChange.value = before;
 	const row = latestTriedRows.value.find((item) => item.id === rowId);
 	const tried = triedModels.value.find((model) => model.id === rowId);
 	applied.value = {
 		rowId,
 		modelKey,
 		comparisonId: tried?.comparisonId,
+		fields,
 		row: row && {
 			...row,
 			// Its changes were measured against an older baseline. The values stay.
@@ -823,11 +888,11 @@ function onApply(rowId: string) {
 	};
 }
 
-/** Puts the model of the draft back. */
+/** Puts back the fields that Apply changed, while the draft still has the applied values. */
 function onUndo() {
-	if (undoChange.value) emit('update:config', undoChange.value);
-	undoChange.value = null;
+	const change = activeApplied.value;
 	applied.value = null;
+	if (change?.fields.length) emit('update:config', undoChangeFor(change.fields));
 }
 </script>
 
