@@ -1,4 +1,3 @@
-import { Tournament } from '@n8n/tournament';
 import { Workflow, Expression } from 'n8n-workflow';
 import type { INodeTypes, INodeType, INodeTypeDescription, INodeExecutionData } from 'n8n-workflow';
 
@@ -159,12 +158,6 @@ export function makeLongTextItemsData(): INodeExecutionData[] {
 }
 
 // ── Engine switching helpers ──
-
-export async function useLegacyEngine(): Promise<void> {
-	await Expression.disposeExpressionEngine();
-	Expression.registerLegacyEvaluator(Tournament);
-	Expression.setExpressionEngine('legacy');
-}
 
 export async function useVmEngine(): Promise<void> {
 	// Use a higher timeout for benchmarks — CodSpeed's instruction-counting

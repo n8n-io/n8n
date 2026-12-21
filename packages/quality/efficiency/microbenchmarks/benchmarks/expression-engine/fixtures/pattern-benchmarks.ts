@@ -1,10 +1,7 @@
 /**
- * Shared benchmark definitions for Tier 1 pattern benchmarks.
- * Used by both patterns-legacy.bench.ts and patterns-vm.bench.ts.
- *
- * NOTE: CodSpeed ignores describe block names, so every defineBench() name must be
- * globally unique. Each name is prefixed with `{engine}: {group} -` to ensure
- * that current and vm benchmarks are distinguishable in reports.
+ * Shared pattern benchmarks for VM and QuickJS.
+ * CodSpeed ignores describe block names. Prefix each benchmark name with the
+ * engine and group to keep it unique.
  */
 import type { Workflow, INodeExecutionData } from 'n8n-workflow';
 
