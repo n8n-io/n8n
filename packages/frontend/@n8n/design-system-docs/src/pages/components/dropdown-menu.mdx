@@ -1,0 +1,114 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Dropdown Menu
+description: A list of actions or options opened by a button.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nDropdownMenu
+---
+
+import DropdownMenuDemo from "../../components/demos/DropdownMenu/DropdownMenuDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import DropdownMenuDemoSelection from "../../components/demos/DropdownMenu/DropdownMenuDemoSelection.vue";
+import DropdownMenuDemoActions from "../../components/demos/DropdownMenu/DropdownMenuDemoActions.vue";
+import DropdownMenuDemoSearchable from "../../components/demos/DropdownMenu/DropdownMenuDemoSearchable.vue";
+import DropdownMenuExampleWorkflow from "../../components/demos/DropdownMenu/DropdownMenuExampleWorkflow.vue";
+import DropdownMenuExampleWorkflowCard from "../../components/demos/DropdownMenu/DropdownMenuExampleWorkflowCard.vue";
+import DropdownMenuExampleChatHistory from "../../components/demos/DropdownMenu/DropdownMenuExampleChatHistory.vue";
+
+<CodeExample code="DropdownMenuDemo">
+  <DropdownMenuDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nDropdownMenu } from "@n8n/design-system";
+```
+
+## Usage
+
+Use DropdownMenu to group actions for one object, such as renaming, exporting,
+or archiving a workflow. It can also list objects, such as users or chat history.
+
+Use a visible button for a frequent or primary action instead of hiding it in a
+menu. Use a <CodeLink href="/components/select">Select</CodeLink> when the user needs to set a form field value.
+
+### Displaying actions
+
+The main demo shows the recommended menu structure: an item array, related
+groups, and optional child items.
+
+Consider adding read-only information only when it's relevant to the same object as the actions.
+Always keep it visually separate from the actions.
+
+<CodeExample code="DropdownMenuDemoActions">
+  <DropdownMenuDemoActions client:only="vue" />
+</CodeExample>
+
+### Toggling attributes
+
+Use checkbox or radio items for actions that have many attributes such as filters or sorting. Keep the menu open when users are likely to change more than one setting. Use a group to visually differentiate an action (e.g Reset) from the filter options.
+
+When that option is selected, either display the label or add some marker to indicate a value is selected.
+
+<CodeExample code="DropdownMenuDemoSelection">
+  <DropdownMenuDemoSelection client:only="vue" />
+</CodeExample>
+
+### Searchable lists
+
+Use search when the list can grow, such as a list of users. The menu filters item
+labels. Give the search field a specific placeholder and explain when there are
+no matches.
+
+<CodeExample code="DropdownMenuDemoSearchable">
+  <DropdownMenuDemoSearchable client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Workflow actions
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.vue">ActionsDropdownMenu</CodeLink> in the workflow header uses an icon button to open all actions for the current
+workflow. Related actions are in groups, Import has child items, and Archive is
+last in its own destructive group.
+
+<CodeExample showCode={false}>
+  <DropdownMenuExampleWorkflow client:only="vue" />
+</CodeExample>
+
+### Workflow card actions
+
+Each <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/WorkflowCard.vue">WorkflowCard</CodeLink> has a menu with the actions for that workflow only. The
+status stays visible next to the trigger, and Archive is last in its own group.
+
+<CodeExample showCode={false}>
+  <DropdownMenuExampleWorkflowCard client:only="vue" />
+</CodeExample>
+
+### Session history
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue">AgentTestDock</CodeLink> uses the session name as the trigger for a list of
+past sessions. The list can grow, so it has search. Headers group the sessions
+by date, and a check mark shows the current session.
+
+<CodeExample showCode={false}>
+  <DropdownMenuExampleChatHistory client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** keep actions related to one object. Do not mix unrelated actions and
+  objects as sibling items.
+- **Must** put destructive actions last in a separate group.
+- **Must** give icon-only triggers an accessible name that identifies the menu's
+  purpose.
+- **Use** menu to list actions or objects. Object lists should always have an action.
+- **Use** stable item IDs to route actions, not visible labels.
+- **Consider** confirmation for actions that cannot be undone. Destructive styling
+  does not provide confirmation.
+
+## API Reference
+
+<RefTable component="N8nDropdownMenu" />
