@@ -746,6 +746,7 @@ const commonStubs = {
 			'configValidationStatus',
 			'saveStatus',
 			'beforePublish',
+			'isOverStorageLimit',
 			'tasks',
 		],
 		emits: [
@@ -811,7 +812,7 @@ const commonStubs = {
 	AgentVersionHistoryPanel: {
 		name: 'AgentVersionHistoryPanel',
 		template: '<aside />',
-		props: ['activeTab', 'beforePublish'],
+		props: ['activeTab', 'beforePublish', 'isOverStorageLimit'],
 		emits: ['update:activeTab', 'close'],
 	},
 	InstanceAiChatPanel: {
@@ -2725,10 +2726,46 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+	});
+
+	describe('knowledge storage when the user returns to the tab', () => {
+		const overLimitFile = {
+			id: 'file-1',
+			agentId: 'a1',
+			fileName: 'existing.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES + 1,
+			createdAt: '2026-06-01T10:00:00.000Z',
+		};
+
+		it('allows publishing and adding again after space was freed in another tab', async () => {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+			listAgentFilesMock.mockResolvedValue([overLimitFile]);
+			const wrapper = await renderView({ knowledgeBaseEnabled: true });
+			const header = () => wrapper.getComponent({ name: 'AgentBuilderHeader' });
+			const column = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			header().vm.$emit('open-publish-timeline');
+			await flushPromises();
+			const panel = () => wrapper.getComponent({ name: 'AgentVersionHistoryPanel' });
+			expect(header().props('isOverStorageLimit')).toBe(true);
+			expect(panel().props('isOverStorageLimit')).toBe(true);
+			expect(column().props('knowledgeStorage')).toMatchObject({
+				state: 'over',
+				availableBytes: 0,
+			});
+
+			listAgentFilesMock.mockResolvedValue([]);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flushPromises();
+
+			expect(header().props('isOverStorageLimit')).toBe(false);
+			expect(panel().props('isOverStorageLimit')).toBe(false);
+			expect(column().props('knowledgeStorage').availableBytes).toBeGreaterThan(0);
+		});
 	});
 
 	describe('knowledge funnel telemetry', () => {
