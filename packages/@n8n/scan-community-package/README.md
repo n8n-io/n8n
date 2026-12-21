@@ -100,6 +100,8 @@ The scanner runs these steps in sequence. It stops at the first step that fails.
 
 If a rule reports a problem that is not correct for your code, you can turn off the rule with an `eslint-disable` comment, for example `// eslint-disable-next-line <rule> -- <reason>`. Write the reason after `--`. The scan does not fail on a finding that a comment turns off. It shows the finding as a warning with `"suppressed": true`, so reviewers can see it.
 
+Do not use rule configuration comments such as `/* eslint no-console: "off" */`. ESLint keeps no record of the findings that they hide, so the scan fails when a file contains one.
+
 ### Exit codes
 
 | Code | Meaning |

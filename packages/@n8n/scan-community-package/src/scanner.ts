@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ESLint, type Linter } from 'eslint';
+import { parse } from '@typescript-eslint/parser';
 import { spawnSync } from 'node:child_process';
 import { isRecord } from '@n8n/utils/is-record';
 import tmp from 'tmp';
@@ -504,12 +505,62 @@ const suppressedFindings = (packageDir: string, results: readonly ESLint.LintRes
 		})),
 	);
 
+export const RULE_CONFIG_COMMENT_MESSAGE =
+	'Rule configuration comments are not allowed. To turn off a rule, use an eslint-disable comment';
+
+/**
+ * Finds block comments such as `/* eslint no-console: "off" *\/`. ESLint
+ * applies them before the rules run, so a rule that they turn off reports
+ * nothing, and the scan could not show what they hide. Only `/*` comments
+ * configure rules. `eslint-disable` comments do not match, because of the
+ * hyphen.
+ */
+const findRuleConfigComments = (filePath: string): Linter.LintMessage[] => {
+	if (!/\.[cm]?[jt]s$/.test(filePath)) return [];
+
+	let comments;
+	try {
+		comments =
+			parse(fs.readFileSync(filePath, 'utf8'), { comment: true, loc: true }).comments ?? [];
+	} catch {
+		// ESLint reports the parse error
+		return [];
+	}
+
+	return comments
+		.filter((comment) => comment.type === 'Block' && /^\s*eslint(\s|$)/.test(comment.value))
+		.map((comment) => ({
+			ruleId: null,
+			severity: ESLINT_SEVERITY.ERROR,
+			message: RULE_CONFIG_COMMENT_MESSAGE,
+			line: comment.loc.start.line,
+			column: comment.loc.start.column + 1,
+			endLine: comment.loc.end.line,
+			endColumn: comment.loc.end.column + 1,
+		}));
+};
+
+const withRuleConfigComments = (results: readonly ESLint.LintResult[]): ESLint.LintResult[] =>
+	results.map((result) => {
+		const messages = findRuleConfigComments(result.filePath);
+		if (messages.length === 0) return result;
+		return {
+			...result,
+			messages: [...result.messages, ...messages].sort(
+				(a, b) => a.line - b.line || a.column - b.column,
+			),
+			errorCount: result.errorCount + messages.length,
+		};
+	});
+
 export const lintDirectory = async (
 	packageDir: string,
 	filePatterns = ['**/*.js', '**/*.ts', '**/*.json'],
 ): Promise<AnalysisResult> => {
-	// Inline comments let authors turn off a rule that reports a false positive.
-	// The scan lists each suppressed finding as a warning, so reviewers can see it.
+	// `eslint-disable` comments let authors turn off a rule that reports a false
+	// positive. The scan lists each suppressed finding as a warning, so
+	// reviewers can see it. Rule configuration comments fail the scan, because
+	// ESLint keeps no record of what they hide.
 	const eslint = new ESLint({
 		cwd: packageDir,
 		overrideConfigFile: true,
@@ -531,7 +582,7 @@ export const lintDirectory = async (
 			return { passed: true, message: 'No files found to analyze' };
 		}
 
-		const results = await eslint.lintFiles(filesToLint);
+		const results = withRuleConfigComments(await eslint.lintFiles(filesToLint));
 		const findings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.ERROR);
 		const warnings = [
 			...findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.WARNING),
