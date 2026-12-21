@@ -10,7 +10,6 @@ import { Service } from '@n8n/di';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
 import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
-import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
@@ -49,7 +48,11 @@ import {
 import { DerivedPackageReader, type CommitPackageFiles } from './derived-package';
 import { LocalPackageEntities } from './local-package-entities.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import {
 	collectCredentialReferences,
 	collectVariableReferences,
@@ -57,6 +60,7 @@ import {
 	compare,
 } from './package-references';
 import { buildPreview, previewRevision, resourceKey, type PreviewSide } from './promotion-preview';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 export type ApplyPreview = {
 	resources: PromotionResource[];
@@ -490,7 +494,11 @@ export class ApplyPreviewService {
 	}
 }
 
-/** Compares this instance with the package files at the branch commit, by the rules of the operation. */
+/**
+ * Compares this instance with the package files at the branch commit, by the rules of the operation.
+ * Workflows compare without credential names: Apply writes the name on this instance into each
+ * node, so a name from the branch never stays.
+ */
 function compareWithBranch({
 	operation,
 	projectIds,
@@ -510,14 +518,17 @@ function compareWithBranch({
 		projectIds,
 		base: {
 			manifest: instance.manifest,
-			blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
+			blobByPath: applyComparisonShas(instance),
 		},
 		desired: {
 			ownedCredentials: visibleCredentialIds !== undefined,
 			visibleCredentialIds,
 			manifest,
 			blobByPath: new Map(
-				[...files].map(([path, content]) => [`${PACKAGE_SUBFOLDER}/${path}`, gitBlobSha(content)]),
+				[...files].map(([path, content]) => [
+					`${PACKAGE_SUBFOLDER}/${path}`,
+					applyComparisonSha(path, content),
+				]),
 			),
 		},
 	});

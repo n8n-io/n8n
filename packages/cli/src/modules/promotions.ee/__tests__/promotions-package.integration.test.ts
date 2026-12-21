@@ -5204,6 +5204,72 @@ describe('Apply credential changes', () => {
 		expect(await storedCredential(credential.id)).toEqual(before);
 	});
 
+	describe('lists no workflow change after Apply when only the credential name in a node differs', () => {
+		const changedWorkflows = async (projectId: string) =>
+			(await listApplyChanges(projectId)).filter(({ type }) => type === 'workflow');
+
+		it('after a rename on the source that the workflow file does not hold yet', async () => {
+			const { remote, environments, project, credential, workflow } =
+				await prepareCredentialApply();
+			// The credential file has the new name. The node keeps the name of its last save.
+			await changeBranchCredentials(remote, {
+				[credential.id]: { name: 'Billing header v2', data: { name: 'X-Token', value: 'secret' } },
+			});
+
+			await service.apply(environments.apply.id, owner);
+			await service.apply(environments.apply.id, owner);
+
+			const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: workflow.id });
+			expect(stored.nodes[0].credentials?.httpHeaderAuth).toEqual({
+				id: credential.id,
+				name: 'Billing header v2',
+			});
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('after a rename on this instance of a credential that has no file on the branch', async () => {
+			const { remote, environments, project, credential } = await prepareCredentialApply();
+			await removeCredentialFile(path.join(remote.workingDir, 'n8n'), credential.id);
+			await commitAndPushRemote(remote, 'Export without the credential file');
+			await service.apply(environments.apply.id, owner);
+			await Container.get(CredentialsRepository).update(credential.id, { name: 'Local name' });
+
+			await service.apply(environments.apply.id, owner);
+
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('on an older branch without credential names in workflow.json', async () => {
+			const { remote, environments, project } = await prepareCredentialApply();
+			await removeCredentialNamesFromWorkflowFiles(path.join(remote.workingDir, 'n8n'));
+			await commitAndPushRemote(remote, 'Export without credential names');
+
+			expect(await changedWorkflows(project.id)).toEqual([]);
+			await service.apply(environments.apply.id, owner);
+			expect(await changedWorkflows(project.id)).toEqual([]);
+		});
+
+		it('but lists a workflow whose node uses another credential', async () => {
+			const { environments, project, credential, reportCredential, workflow } =
+				await prepareCredentialApply();
+			await service.apply(environments.apply.id, owner);
+			await Container.get(WorkflowRepository).update(workflow.id, {
+				nodes: [
+					{
+						...headerAuthNode(credential),
+						credentials: {
+							httpHeaderAuth: { id: reportCredential.id, name: reportCredential.name },
+						},
+					},
+				],
+			});
+
+			expect(await changedWorkflows(project.id)).toEqual([
+				expect.objectContaining({ id: workflow.id, change: 'modified' }),
+			]);
+		});
+	});
+
 	it('writes a credential that a selected workflow uses, and leaves one that only an unselected workflow uses', async () => {
 		const { remote, project, credential, reportCredential, workflow } =
 			await prepareCredentialApply();
