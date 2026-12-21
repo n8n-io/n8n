@@ -202,6 +202,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			variables: [],
 			dataTables: [],
 			tags: [],
+			customFields: [],
 		});
 	});
 

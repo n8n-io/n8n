@@ -32,6 +32,7 @@ import { mergeRequirementConsumers } from '@/modules/n8n-packages/spec/requireme
 import {
 	packageCredentialRequirementSchema,
 	type PackageCredentialRequirement,
+	type PackageCustomFieldRequirement,
 	type PackageDataTableRequirement,
 	type PackageNodeTypeRequirement,
 	type PackageRequirementConsumer,
@@ -141,6 +142,9 @@ export function canonicalizeManifest(manifest: PackageManifest): PackageManifest
 						...(req.workflows ? { workflows: sortRows(req.workflows, byId) } : {}),
 						...(req.agents ? { agents: sortRows(req.agents, byId) } : {}),
 						...(req.tags ? { tags: sortRows(req.tags, byId) } : {}),
+						...(req.customFields
+							? { customFields: sortRows(req.customFields, ({ key }) => key) }
+							: {}),
 						...(req.variables ? { variables: sortRows(req.variables, ({ name }) => name) } : {}),
 						...(req.nodeTypes
 							? {
@@ -295,6 +299,8 @@ function deriveRequirements(
 	}
 	const tags = [...tagRowsById.values()];
 
+	const customFields = deriveCustomFieldRequirements(inventory);
+
 	const nodeTypes: PackageNodeTypeRequirement[] = collectNodeTypeUsage(
 		inventory.workflows.map((workflow) => ({
 			workflowId: workflow.id,
@@ -308,8 +314,35 @@ function deriveRequirements(
 		variables,
 		workflows,
 		tags,
+		customFields,
 		nodeTypes,
 	});
+}
+
+/**
+ * One row for each key that a workflow has and `custom-fields.json` defines. The file gives the
+ * preset options. The option labels of the values that the file does not hold are added.
+ */
+function deriveCustomFieldRequirements(
+	inventory: PackageDirectoryInventory,
+): PackageCustomFieldRequirement[] {
+	const definitions = new Map(
+		inventory.customFields.map(({ definition }) => [definition.key, definition]),
+	);
+	const rows = new Map<string, PackageCustomFieldRequirement>();
+	for (const workflow of inventory.workflows) {
+		for (const [key, values] of Object.entries(workflow.customFields ?? {})) {
+			const definition = definitions.get(key);
+			if (!definition) continue;
+			const row = rows.get(key) ?? { ...definition, options: [...definition.options], usedBy: [] };
+			for (const label of definition.type === 'user' ? [] : values) {
+				if (!row.options.includes(label)) row.options.push(label);
+			}
+			row.usedBy.push({ kind: 'workflow', id: workflow.id });
+			rows.set(key, row);
+		}
+	}
+	return [...rows.values()];
 }
 
 export function derivePackage(

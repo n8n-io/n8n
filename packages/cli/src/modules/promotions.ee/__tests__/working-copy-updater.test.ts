@@ -389,6 +389,41 @@ describe('WorkingCopyUpdater', () => {
 	});
 
 	describe('applySelection', () => {
+		it('keeps the custom field definitions of other projects and updates its own', async () => {
+			const definition = (key: string, options: string[]) => ({
+				key,
+				label: key,
+				type: 'single-select',
+				required: false,
+				appliesTo: ['workflow'],
+				options,
+			});
+			await apply(
+				{
+					manifest: makeManifest({ projects: [alpha] }),
+					files: {
+						'projects/alpha/project.json': projectFile,
+						'custom-fields.json': JSON.stringify([
+							definition('team', ['Core']),
+							definition('region', ['EU']),
+						]),
+					},
+				},
+				{
+					manifest: makeManifest({ projects: [alpha] }),
+					files: {
+						'projects/alpha/project.json': projectFile,
+						'custom-fields.json': JSON.stringify([definition('region', ['EU', 'US'])]),
+					},
+				},
+			);
+
+			expect(JSON.parse(await readExported('custom-fields.json'))).toEqual([
+				definition('region', ['EU', 'US']),
+				definition('team', ['Core']),
+			]);
+		});
+
 		it('keeps selected and unselected archived workflows on the branch', async () => {
 			const selected = { ...wf('w1'), isArchived: true };
 			const unselected = { ...wf('w2'), isArchived: true };

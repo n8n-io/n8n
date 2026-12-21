@@ -8,7 +8,8 @@ import path from 'node:path';
 import { z } from 'zod/v3';
 
 import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
-import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import { CUSTOM_FIELDS_FILE, readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
 import {
 	entityIdOfSegment,
 	PACKAGE_ENTITY_LAYOUT,
@@ -16,6 +17,10 @@ import {
 } from '@/modules/n8n-packages/io/manifest-entry';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
+import {
+	packageCustomFieldDefinitionsSchema,
+	type PackageCustomFieldDefinition,
+} from '@/modules/n8n-packages/spec/requirements.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
@@ -553,6 +558,7 @@ export class WorkingCopyUpdater {
 			await this.relocateBranchContainers(workFolder, moves);
 
 			await this.overlayDirectory(stagingFolder, workFolder, outOfScopeInStaging);
+			await this.mergeCustomFieldDefinitions(exportFolder, stagingFolder, workFolder);
 
 			const backupPath = path.join(tempBase, `.${path.basename(exportFolder)}-bak-${randomUUID()}`);
 			await fs.rename(exportFolder, backupPath);
@@ -772,6 +778,31 @@ export class WorkingCopyUpdater {
 		} finally {
 			await fs.rm(stash, { recursive: true, force: true });
 		}
+	}
+
+	/**
+	 * All projects share one definitions file. Keep the definitions of the other projects on the
+	 * branch. For a key in both files, the staging export wins.
+	 */
+	private async mergeCustomFieldDefinitions(
+		branchFolder: string,
+		stagingFolder: string,
+		workFolder: string,
+	): Promise<void> {
+		const read = async (folder: string): Promise<PackageCustomFieldDefinition[]> => {
+			const raw = await fs.readFile(path.join(folder, CUSTOM_FIELDS_FILE), 'utf-8').catch(() => '');
+			const parsed = packageCustomFieldDefinitionsSchema.safeParse(
+				jsonParse(raw, { fallbackValue: null }),
+			);
+			return parsed.success ? parsed.data : [];
+		};
+		const branch = await read(branchFolder);
+		if (branch.length === 0) return;
+		const byKey = new Map(
+			[...branch, ...(await read(stagingFolder))].map((definition) => [definition.key, definition]),
+		);
+		const merged = [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+		await fs.writeFile(path.join(workFolder, CUSTOM_FIELDS_FILE), formatEntityFile(merged));
 	}
 
 	/**

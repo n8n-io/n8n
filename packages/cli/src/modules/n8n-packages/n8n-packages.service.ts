@@ -82,6 +82,7 @@ import {
 } from './n8n-packages.types';
 import { compactRequirements } from './spec/compact-requirements';
 import {
+	CUSTOM_FIELDS_FILE,
 	EXTENDED_FORMAT_VERSION,
 	FORMAT_VERSION,
 	SKILL_SNAPSHOT_FORMAT_VERSION,
@@ -447,6 +448,12 @@ export class N8nPackagesService {
 			writer,
 		});
 
+		const customFields = await this.customFieldExporter.export(requirements.customFields ?? []);
+		if (customFields.length > 0) {
+			// A promotion commits no manifest, so the definitions also go in their own file.
+			const definitions = customFields.map(({ usedBy: _, ...definition }) => definition);
+			await writer.writeFile(CUSTOM_FIELDS_FILE, formatEntityFile(definitions));
+		}
 		const manifestRequirements = compactRequirements({
 			agents: agentExportResult?.agentRequirements,
 			credentials: credentialExportResult.requirements,
@@ -454,7 +461,7 @@ export class N8nPackagesService {
 			workflows: workflowRequirementExportResult.requirements,
 			variables: variableExportResult.requirements,
 			tags: tagExportResult.requirements,
-			customFields: await this.customFieldExporter.export(requirements.customFields ?? []),
+			customFields,
 			nodeTypes: collectNodeTypeUsage(requirements.nodeTypes),
 		});
 

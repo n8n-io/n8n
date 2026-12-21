@@ -134,6 +134,8 @@ export class CustomFieldImporter {
 					} else {
 						reservedKeys.add(key);
 						plan.creations.push(requirement);
+						// The preset options come first. The labels of the values follow.
+						if (requirement.options.length > 0) plan.options.set(key, [...requirement.options]);
 					}
 				}
 				if (overLimit.has(key)) {
