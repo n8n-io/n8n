@@ -5,34 +5,30 @@ import {
 	type AgentProviderModelsResponse,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
-import { OutboundHttp } from '@n8n/backend-network';
+import { ModelCatalogService } from '@n8n/backend-module-model-catalog';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Get, Param, ProjectScope, Query, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
 import { BadRequestError } from '@n8n/errors';
-import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { AgentIntegrationPersistenceService } from './agent-integration-persistence.service';
 import { AgentModelCatalogService } from './agent-model-catalog.service';
 import { CHAT_MODEL_NODE_PROVIDER, listChatModelNodes } from './json-config/chat-model-node';
-import { filterOfferedAgentModelProviders } from './model-catalog';
+import { toAgentProviderCatalog, type AgentProviderInfo } from './model-catalog';
 
 @RestController('/projects/:projectId/agents/v2')
 export class AgentsCatalogController {
 	constructor(
 		private readonly agentIntegrationPersistenceService: AgentIntegrationPersistenceService,
 		private readonly agentModelCatalogService: AgentModelCatalogService,
-		private readonly outboundHttp: OutboundHttp,
+		private readonly modelCatalogService: ModelCatalogService,
 	) {}
 
 	@Get('/catalog/models')
 	@ProjectScope('agent:read')
-	async getModelCatalog() {
-		const { fetchProviderCatalog } = await import('@n8n/agents');
-		return filterOfferedAgentModelProviders(
-			await fetchProviderCatalog({ fetch: createAiProxyFetch(this.outboundHttp) }),
-		);
+	getModelCatalog(): Record<string, AgentProviderInfo> {
+		return toAgentProviderCatalog(this.modelCatalogService.getCatalog()?.catalog);
 	}
 
 	@Get('/catalog/models/:provider')

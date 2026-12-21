@@ -39,9 +39,11 @@ catalog.getCatalog(); // { catalog, revision, fetchedAt } | undefined
 
 ## Turn the catalog on or off
 
-The module is off by default. Set `N8N_ENABLED_MODULES=model-catalog` to turn it on, and
-`N8N_DISABLED_MODULES=model-catalog` to turn it off. When it is off, no process makes a request
-and every read returns `undefined`.
+The module is on by default. Set `N8N_DISABLED_MODULES=model-catalog` to turn it off. When it is
+off, no process makes a request and every read returns `undefined`.
+
+The agent model picker reads the catalog. When the catalog is off or not loaded, the picker shows
+only the models that a credential lists.
 
 The catalog URL is a constant: `https://model-catalog.n8n.io`.
 

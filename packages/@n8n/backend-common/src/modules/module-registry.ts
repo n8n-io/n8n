@@ -92,6 +92,7 @@ export class ModuleRegistry {
 		'workflow-reviews',
 		'inbox',
 		'promotions',
+		'model-catalog',
 		// skills precedes instance-ai and agents: agents keeps its skills in the
 		// skills module, so skills must start first. See `eligibleModules`.
 		'skills',

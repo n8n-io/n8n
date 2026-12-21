@@ -1,6 +1,6 @@
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
-import type { OutboundHttp } from '@n8n/backend-network';
 import { mockLogger } from '@n8n/backend-test-utils';
+import type { CatalogV1, ModelCatalogService, ModelV1 } from '@n8n/backend-module-model-catalog';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -8,48 +8,43 @@ import { AgentModelCatalogService } from '../agent-model-catalog.service';
 import type { AgentDefaultModelResolverService } from '../agent-default-model-resolver.service';
 import type { BuilderModelLiveLookupService } from '../builder/builder-model-live-lookup.service';
 
-const fetchProviderCatalog = vi.fn();
-vi.mock('@n8n/agents', () => ({
-	fetchProviderCatalog: (...args: unknown[]) => fetchProviderCatalog(...args) as unknown,
-}));
-vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
-
 const user = mock<User>({ id: 'user-1' });
 const credentialId = 'cred-1';
 
-const catalogFixture = {
+function chatModel(name: string, pricing?: { input: number; output: number }): ModelV1 {
+	return {
+		name,
+		capabilities: { reasoning: { supported: true }, toolCalling: { supported: true } },
+		...(pricing && { pricing }),
+	};
+}
+
+const catalogFixture: CatalogV1['providers'] = {
 	anthropic: {
-		id: 'anthropic',
 		name: 'Anthropic',
 		models: {
-			'claude-sonnet-4-6': {
-				id: 'claude-sonnet-4-6',
-				name: 'Claude Sonnet 4.6',
-				reasoning: true,
-				toolCall: true,
-				cost: { input: 3, output: 15 },
-			},
-			'claude-opus-4-0': {
-				id: 'claude-opus-4-0',
-				name: 'Claude Opus 4',
-				reasoning: true,
-				toolCall: true,
-			},
+			'claude-sonnet-4-6': chatModel('Claude Sonnet 4.6', { input: 3, output: 15 }),
+			'claude-opus-4-0': chatModel('Claude Opus 4'),
 		},
 	},
 	google: {
-		id: 'google',
 		name: 'Google',
-		models: {
-			'gemini-2.5-flash': {
-				id: 'gemini-2.5-flash',
-				name: 'Gemini 2.5 Flash',
-				reasoning: true,
-				toolCall: true,
-			},
-		},
+		models: { 'gemini-2.5-flash': chatModel('Gemini 2.5 Flash') },
 	},
 };
+
+const modelCatalog = mock<ModelCatalogService>();
+
+function setCatalog(providers: CatalogV1['providers'] | undefined) {
+	const revision = '0123456789abcdef';
+	modelCatalog.getCatalog.mockReturnValue(
+		providers && {
+			catalog: { schemaVersion: 1, revision, notice: 'test', providers },
+			revision,
+			fetchedAt: new Date(),
+		},
+	);
+}
 
 function makeService() {
 	const lookupService = mock<BuilderModelLiveLookupService>();
@@ -59,15 +54,15 @@ function makeService() {
 		logger,
 		lookupService,
 		defaultModelResolver,
-		mock<OutboundHttp>(),
+		modelCatalog,
 	);
 	return { service, lookupService, defaultModelResolver, logger };
 }
 
 describe('AgentModelCatalogService', () => {
 	beforeEach(() => {
-		fetchProviderCatalog.mockReset();
-		fetchProviderCatalog.mockResolvedValue(catalogFixture);
+		modelCatalog.getCatalog.mockReset();
+		setCatalog(catalogFixture);
 	});
 
 	it('lists Ollama models with endpoint metadata and no static pricing', async () => {
@@ -101,7 +96,7 @@ describe('AgentModelCatalogService', () => {
 				{ id: 'legacy:latest', name: 'legacy:latest', toolCall: false },
 			],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		expect(lookupService.lookup).toHaveBeenCalledWith(
 			user,
 			'project-1',
@@ -118,7 +113,7 @@ describe('AgentModelCatalogService', () => {
 			verified: false,
 			models: [],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		expect(lookupService.lookup).not.toHaveBeenCalled();
 	});
 
@@ -141,7 +136,7 @@ describe('AgentModelCatalogService', () => {
 			unavailable: true,
 			models: [],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 	});
 
 	it('keeps catalog models the provider still reports live, with catalog metadata, and prunes the rest', async () => {
@@ -234,23 +229,15 @@ describe('AgentModelCatalogService', () => {
 			unavailable: true,
 			models: [],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 	});
 
 	it('uses the gateway exact (snapshot) id for the managed tag, not the catalog alias', async () => {
 		const { service, lookupService } = makeService();
-		fetchProviderCatalog.mockResolvedValue({
+		setCatalog({
 			anthropic: {
-				id: 'anthropic',
 				name: 'Anthropic',
-				models: {
-					'claude-haiku-4-5': {
-						id: 'claude-haiku-4-5',
-						name: 'Claude Haiku 4.5',
-						reasoning: true,
-						toolCall: true,
-					},
-				},
+				models: { 'claude-haiku-4-5': chatModel('Claude Haiku 4.5') },
 			},
 		});
 		// The gateway returns the dated snapshot — its allowlist matches this, not the alias.
@@ -327,24 +314,13 @@ describe('AgentModelCatalogService', () => {
 
 	it('verifies a catalog alias when the provider lists only its dated snapshot', async () => {
 		const { service, lookupService } = makeService();
-		fetchProviderCatalog.mockResolvedValue({
+		setCatalog({
 			anthropic: {
-				id: 'anthropic',
 				name: 'Anthropic',
 				models: {
-					// models.dev keeps the versionless alias and drops the snapshot…
-					'claude-haiku-4-5': {
-						id: 'claude-haiku-4-5',
-						name: 'Claude Haiku 4.5',
-						reasoning: true,
-						toolCall: true,
-					},
-					'claude-opus-4-0': {
-						id: 'claude-opus-4-0',
-						name: 'Claude Opus 4',
-						reasoning: true,
-						toolCall: true,
-					},
+					// The catalog has the versionless alias but not the snapshot…
+					'claude-haiku-4-5': chatModel('Claude Haiku 4.5'),
+					'claude-opus-4-0': chatModel('Claude Opus 4'),
 				},
 			},
 		});
@@ -364,7 +340,7 @@ describe('AgentModelCatalogService', () => {
 
 	it('does not add live models that are missing from the catalog', async () => {
 		const { service, lookupService } = makeService();
-		// Live list includes a model models.dev has no entry for, alongside a known one.
+		// Live list includes a model the catalog has no entry for, alongside a known one.
 		lookupService.lookup.mockResolvedValue({
 			status: 'success',
 			policy: 'curated',
@@ -502,7 +478,7 @@ describe('AgentModelCatalogService', () => {
 				{ id: 'qwen3-coder', name: 'qwen3-coder', toolCall: true },
 			],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 	});
 
 	it('returns the default model when a custom endpoint exposes it', async () => {
@@ -546,7 +522,7 @@ describe('AgentModelCatalogService', () => {
 			unavailable: true,
 			models: [],
 		});
-		expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		expect(logger.warn).toHaveBeenCalledWith(
 			expect.stringContaining('Live model list failed'),
 			expect.objectContaining({ provider: 'openai', error: 'endpoint unavailable' }),
@@ -565,18 +541,10 @@ describe('AgentModelCatalogService', () => {
 
 	it('falls back to the catalog list for providers without a live lookup', async () => {
 		const { service, lookupService } = makeService();
-		fetchProviderCatalog.mockResolvedValue({
+		setCatalog({
 			'aws-bedrock': {
-				id: 'aws-bedrock',
-				name: 'AWS Bedrock',
-				models: {
-					'anthropic.claude-sonnet-4-6-v1:0': {
-						id: 'anthropic.claude-sonnet-4-6-v1:0',
-						name: 'Claude Sonnet 4.6',
-						reasoning: true,
-						toolCall: true,
-					},
-				},
+				name: 'Amazon Bedrock',
+				models: { 'anthropic.claude-sonnet-4-6-v1:0': chatModel('Claude Sonnet 4.6') },
 			},
 		});
 
@@ -613,7 +581,7 @@ describe('AgentModelCatalogService', () => {
 				'project-1',
 				credentialId,
 			);
-			expect(fetchProviderCatalog).not.toHaveBeenCalled();
+			expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		});
 
 		it('reports why the deployments are unavailable, without a catalog fallback', async () => {
@@ -690,7 +658,7 @@ describe('AgentModelCatalogService', () => {
 				'project-1',
 				credentialId,
 			);
-			expect(fetchProviderCatalog).not.toHaveBeenCalled();
+			expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		});
 
 		it('offers no models before a credential is connected', async () => {
@@ -699,7 +667,7 @@ describe('AgentModelCatalogService', () => {
 			const result = await service.getProviderModels(user, 'project-1', 'community');
 
 			expect(result).toEqual({ provider: 'community', verified: false, models: [] });
-			expect(fetchProviderCatalog).not.toHaveBeenCalled();
+			expect(modelCatalog.getCatalog).not.toHaveBeenCalled();
 		});
 
 		it('reports the list as unavailable when the node cannot list its models', async () => {
@@ -717,9 +685,9 @@ describe('AgentModelCatalogService', () => {
 		});
 	});
 
-	it('still returns live models (verified: true) when the catalog fetch fails', async () => {
+	it('still returns live models (verified: true) when the catalog is not loaded', async () => {
 		const { service, lookupService } = makeService();
-		fetchProviderCatalog.mockRejectedValue(new Error('models.dev unreachable'));
+		setCatalog(undefined);
 		lookupService.lookup.mockResolvedValue({
 			status: 'success',
 			policy: 'curated',
@@ -735,9 +703,9 @@ describe('AgentModelCatalogService', () => {
 		expect(result.models[0]).not.toHaveProperty('reasoning');
 	});
 
-	it('returns an empty unverified list when both the lookup and the catalog fail', async () => {
+	it('returns an empty unverified list when the lookup fails and the catalog is not loaded', async () => {
 		const { service, lookupService } = makeService();
-		fetchProviderCatalog.mockRejectedValue(new Error('models.dev unreachable'));
+		setCatalog(undefined);
 		lookupService.lookup.mockResolvedValue({
 			status: 'unavailable',
 			policy: 'curated',
