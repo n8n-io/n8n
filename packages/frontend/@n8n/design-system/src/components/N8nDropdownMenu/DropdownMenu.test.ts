@@ -942,7 +942,7 @@ describe('N8nDropdownMenu', () => {
 			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
 		});
 
-		it('should retry a page that adds no items only after the end comes back into view', async () => {
+		it('should request the next page when a page ends without new items and the end stays visible', async () => {
 			const wrapper = render(DropdownMenu, {
 				props: { items: createItems(3), modelValue: true, hasMore: true },
 			});
@@ -952,16 +952,26 @@ describe('N8nDropdownMenu', () => {
 			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
 
 			await wrapper.rerender({ loadingMore: true });
-			setNearEnd(false);
-			setNearEnd(true);
 			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
+
+			/** The page loads, but the consumer shows no new items, e.g. all of them are filtered out. **/
+			await wrapper.rerender({ loadingMore: false });
+			expect(wrapper.getAllByRole('menuitem')).toHaveLength(3);
+			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
+		});
+
+		it('should not request the next page when loading ends and the end is not visible', async () => {
+			const wrapper = render(DropdownMenu, {
+				props: { items: createItems(3), modelValue: true, hasMore: true },
+			});
+			await wrapper.findByTestId('dropdown-menu-load-more');
+
+			setNearEnd(true);
+			await wrapper.rerender({ loadingMore: true });
+			setNearEnd(false);
 
 			await wrapper.rerender({ loadingMore: false });
 			expect(wrapper.emitted('load-more')).toEqual([[undefined]]);
-
-			setNearEnd(false);
-			setNearEnd(true);
-			expect(wrapper.emitted('load-more')).toEqual([[undefined], [undefined]]);
 		});
 
 		it('should let the user reach every async search result in a searchable sub-menu', async () => {

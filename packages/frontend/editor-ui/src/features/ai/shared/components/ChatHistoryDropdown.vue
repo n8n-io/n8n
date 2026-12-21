@@ -33,6 +33,8 @@ const props = withDefaults(
 		/** Pinned above every date group, e.g. a "New chat" entry — never grouped, filtered, or hidden by the empty/loading state. */
 		leadingItem?: ChatHistoryItem;
 		trailingItems?: ChatHistoryItem[];
+		hasMore?: boolean;
+		loadingMore?: boolean;
 	}>(),
 	{
 		modelValue: undefined,
@@ -46,6 +48,8 @@ const props = withDefaults(
 		itemDoubleClickEnabled: false,
 		leadingItem: undefined,
 		trailingItems: () => [],
+		hasMore: false,
+		loadingMore: false,
 	},
 );
 
@@ -55,6 +59,7 @@ const emit = defineEmits<{
 	select: [itemId: string];
 	action: [actionId: string, itemId: string];
 	'item-dblclick': [itemId: string];
+	'load-more': [];
 }>();
 
 const slots = defineSlots<{
@@ -198,6 +203,8 @@ defineExpose({ highlightFirstItem, focusTrigger });
 		:items="groupedItems"
 		:loading="!props.leadingItem && props.loading"
 		:max-height="props.maxHeight"
+		:has-more="props.hasMore && !props.loading"
+		:loading-more="props.loadingMore"
 		:data-test-id="props.dataTestId"
 		:content-test-id="props.contentTestId"
 		:search-placeholder="props.searchPlaceholder"
@@ -209,6 +216,7 @@ defineExpose({ highlightFirstItem, focusTrigger });
 		@update:model-value="emit('update:modelValue', $event)"
 		@search="emit('search', $event)"
 		@select="emit('select', $event)"
+		@load-more="emit('load-more')"
 	>
 		<template v-if="slots.trigger" #trigger>
 			<slot name="trigger" />

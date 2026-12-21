@@ -6,7 +6,7 @@ import type { InstanceAiThreadSummary, SystemAgentThreadSummary } from '@n8n/api
 import { useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_THREADS_VIEW } from '../constants';
+import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '../constants';
 import { useInstanceAiStore } from '../instanceAi.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
@@ -58,7 +58,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-	close: [];
 	select: [threadId: string];
 	deleted: [wasActive: boolean];
 }>();
@@ -154,7 +153,6 @@ const threadActions: Array<ActionDropdownItem<'rename' | 'delete'>> = [
 const agentActions = agentThreadActions(i18n);
 
 const RETRY_ITEM_ID = '__retry__';
-const VIEW_ALL_ITEM_ID = '__view-all__';
 const AGENT_ITEM_ID_PREFIX = 'agent:';
 const ASSISTANT_AGENT_ITEM_ID_PREFIX = 'assistant-agent:';
 
@@ -260,15 +258,6 @@ const trailingItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryIt
 			divided: true,
 		});
 	}
-	if (props.navigate) {
-		items.push({
-			id: VIEW_ALL_ITEM_ID,
-			label: i18n.baseText('instanceAi.threads.viewAll'),
-			icon: { type: 'icon', value: 'list' },
-			testId: 'instance-ai-view-all-threads',
-			divided: true,
-		});
-	}
 	return items;
 });
 
@@ -276,10 +265,6 @@ const itemsById = computed(
 	() => new Map(scopedItems.value.map((item) => [itemRowId(item), item] as const)),
 );
 
-const lastVisibleItemId = computed(() => {
-	const last = scopedItems.value.at(-1);
-	return last ? itemRowId(last) : undefined;
-});
 let restoreTriggerFocus = false;
 
 // Counts the shown rows, so a search that only matches agent threads also highlights.
@@ -305,11 +290,6 @@ function handleMenuOpenChange(open: boolean) {
 
 	restoreTriggerFocus = false;
 	void nextTick(() => historyDropdownRef.value?.focusTrigger());
-}
-
-function closeMenu() {
-	restoreTriggerFocus = true;
-	handleMenuOpenChange(false);
 }
 
 useEventListener(
@@ -355,12 +335,6 @@ async function handleDeleteThread(threadId: string) {
 	} else {
 		void router.push({ name: INSTANCE_AI_VIEW });
 	}
-}
-
-function openAllThreads() {
-	closeMenu();
-	emit('close');
-	void router.push({ name: INSTANCE_AI_THREADS_VIEW });
 }
 
 function setRenameInput(element: unknown) {
@@ -437,10 +411,6 @@ function handleMenuSelect(itemId: string) {
 		loadMore();
 		return;
 	}
-	if (itemId === VIEW_ALL_ITEM_ID) {
-		openAllThreads();
-		return;
-	}
 	if (props.disabled) return;
 	if (!isPrefixedRowId(itemId)) {
 		handleThreadSelect(itemId);
@@ -495,6 +465,8 @@ function handleThreadAction(action: string, itemId: string) {
 		:items="menuItems"
 		:trailing-items="trailingItems"
 		:loading="isLoading && scopedItems.length === 0"
+		:has-more="hasMore && !error"
+		:loading-more="isLoading && scopedItems.length > 0"
 		:max-height="props.maxHeight"
 		:search-placeholder="i18n.baseText('instanceAi.threads.searchPlaceholder')"
 		:action-button-label="i18n.baseText('instanceAi.threads.actions')"
@@ -505,6 +477,7 @@ function handleThreadAction(action: string, itemId: string) {
 		content-test-id="instance-ai-thread-list"
 		@search="search = $event"
 		@select="handleMenuSelect"
+		@load-more="loadMore"
 		@action="handleThreadAction"
 		@item-dblclick="startRename"
 		@update:model-value="handleMenuOpenChange"
@@ -582,16 +555,7 @@ function handleThreadAction(action: string, itemId: string) {
 			</div>
 		</template>
 
-		<template #item-trailing="{ item }">
-			<div
-				v-if="item.id === lastVisibleItemId && hasMore && !isLoading && !error"
-				ref="sentinelRef"
-				:class="$style.sentinel"
-				data-test-id="instance-ai-thread-sentinel"
-			/>
-		</template>
-
-		<template v-if="scopedItems.length > 0 && (isLoading || error)" #footer>
+		<template v-if="scopedItems.length > 0 && ((isLoading && !hasMore) || error)" #footer>
 			<div :class="$style.footer">
 				<div v-if="isLoading" :class="$style.status" role="status">
 					<N8nText size="small" color="text-light">
