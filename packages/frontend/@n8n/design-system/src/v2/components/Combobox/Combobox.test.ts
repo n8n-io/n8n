@@ -1023,10 +1023,8 @@ describe('v2/components/Combobox', () => {
 
 			await userEvent.keyboard('{Enter}');
 
-			await waitFor(() => {
-				expect(input).toHaveValue('');
-				expect(input).toHaveFocus();
-			});
+			await waitFor(() => expect(input).toHaveFocus());
+			expect(input).toHaveValue('');
 		});
 	});
 
