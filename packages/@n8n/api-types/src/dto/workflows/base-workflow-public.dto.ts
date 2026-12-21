@@ -11,6 +11,7 @@ import {
 	workflowSettingsFieldDocs,
 } from './workflow-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
+import { customFieldValuesInputPublicSchema } from '../custom-fields/custom-field-public.dto';
 
 const customTelemetryTagPublicSchema = z
 	.object({
@@ -201,4 +202,5 @@ export const workflowWritePublicShape = {
 	tags: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.tags),
 	shared: z.array(sharedWorkflowWritePublicSchema).optional().meta(workflowCreateFieldDocs.shared),
 	activeVersion: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.activeVersion),
+	customFields: customFieldValuesInputPublicSchema.optional(),
 } as const;

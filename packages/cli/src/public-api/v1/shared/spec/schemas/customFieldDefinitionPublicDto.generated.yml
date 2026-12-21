@@ -1,0 +1,55 @@
+type: object
+properties:
+  id:
+    type: string
+  key:
+    type: string
+  label:
+    type: string
+  type:
+    type: string
+    enum:
+      - single-select
+      - multi-select
+      - user
+  required:
+    type: boolean
+  appliesTo:
+    type: array
+    items:
+      type: string
+      enum:
+        - workflow
+        - agent
+  options:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        position:
+          type: number
+      required:
+        - id
+        - label
+        - position
+    description: Sorted by position. Always empty for the user type.
+  createdAt:
+    type: string
+    format: date-time
+  updatedAt:
+    type: string
+    format: date-time
+required:
+  - id
+  - key
+  - label
+  - type
+  - required
+  - appliesTo
+  - options
+  - createdAt
+  - updatedAt

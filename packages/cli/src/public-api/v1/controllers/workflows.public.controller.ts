@@ -86,6 +86,7 @@ import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflo
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
 import { toPublicProject } from '@/public-api/v1/shared/project.mapper';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { TagService } from '@/services/tag.service';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { createWorkflowEntityFromPayload } from '@/workflows/workflow-entity-mapper';
@@ -293,6 +294,7 @@ export class WorkflowsPublicController {
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
 		private readonly workflowExecutionService: WorkflowExecutionService,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	@Get('/')
@@ -351,6 +353,7 @@ export class WorkflowsPublicController {
 					isArchived: query.isArchived,
 					tagNames: query.tags ? parseTagNames(query.tags) : undefined,
 					projectId: query.projectId,
+					customFields: this.customFieldValues.isEnabled() ? query.customFields : undefined,
 				},
 				offset,
 				limit,
@@ -367,34 +370,36 @@ export class WorkflowsPublicController {
 			publicApi: req.publicApiClient,
 		});
 
+		const data = workflows.map((workflow) => ({
+			id: workflow.id,
+			name: workflow.name,
+			// oxlint-disable-next-line typescript/no-deprecated
+			active: workflow.active,
+			activeVersionId: workflow.activeVersionId,
+			createdAt: workflow.createdAt.toISOString(),
+			updatedAt: workflow.updatedAt.toISOString(),
+			isArchived: workflow.isArchived,
+			versionId: workflow.versionId,
+			triggerCount: workflow.triggerCount,
+			nodes: workflow.nodes,
+			connections: workflow.connections,
+			nodeGroups: workflow.nodeGroups,
+			settings: toPublicJson(workflow.settings),
+			staticData: toPublicJson(workflow.staticData),
+			meta: toPublicJson(workflow.meta),
+			...(query.excludePinnedData ? {} : { pinData: toPublicJson(workflow.pinData) }),
+			...(workflow.tags ? { tags: workflow.tags.map(toPublicTag) } : {}),
+			shared: workflow.shared.map(toPublicListSharedWorkflow),
+			...(query.includeParentFolder
+				? { parentFolder: toPublicParentFolderRef(workflow.parentFolder) }
+				: {}),
+			activeVersion: workflow.activeVersion
+				? toPublicActiveVersionWithoutHistory(workflow.activeVersion)
+				: null,
+		}));
+
 		return {
-			data: workflows.map((workflow) => ({
-				id: workflow.id,
-				name: workflow.name,
-				// oxlint-disable-next-line typescript/no-deprecated
-				active: workflow.active,
-				activeVersionId: workflow.activeVersionId,
-				createdAt: workflow.createdAt.toISOString(),
-				updatedAt: workflow.updatedAt.toISOString(),
-				isArchived: workflow.isArchived,
-				versionId: workflow.versionId,
-				triggerCount: workflow.triggerCount,
-				nodes: workflow.nodes,
-				connections: workflow.connections,
-				nodeGroups: workflow.nodeGroups,
-				settings: toPublicJson(workflow.settings),
-				staticData: toPublicJson(workflow.staticData),
-				meta: toPublicJson(workflow.meta),
-				...(query.excludePinnedData ? {} : { pinData: toPublicJson(workflow.pinData) }),
-				...(workflow.tags ? { tags: workflow.tags.map(toPublicTag) } : {}),
-				shared: workflow.shared.map(toPublicListSharedWorkflow),
-				...(query.includeParentFolder
-					? { parentFolder: toPublicParentFolderRef(workflow.parentFolder) }
-					: {}),
-				activeVersion: workflow.activeVersion
-					? toPublicActiveVersionWithoutHistory(workflow.activeVersion)
-					: null,
-			})),
+			data: await this.customFieldValues.addTo('workflow', data),
 			nextCursor: encodeNextCursor({
 				offset,
 				limit,
@@ -417,7 +422,7 @@ export class WorkflowsPublicController {
 		_res: Response,
 		@Body body: CreateWorkflowPublicDto,
 	): Promise<CreatedWorkflowPublicDto> {
-		const { projectId, parentFolderId, shared: _shared, ...rest } = body;
+		const { projectId, parentFolderId, shared: _shared, customFields, ...rest } = body;
 
 		const workflow = createWorkflowEntityFromPayload(rest);
 
@@ -431,16 +436,17 @@ export class WorkflowsPublicController {
 				parentFolderId: parentFolderId ?? undefined,
 				publicApi: req.publicApiClient,
 				source: 'api',
+				customFields,
 			},
 			req.ctx,
 		);
 
-		return {
+		return await this.withCustomFields({
 			...this.toWorkflowPublicDto(createdWorkflow),
 			parentFolder: createdWorkflow.parentFolder
 				? toPublicFolder(createdWorkflow.parentFolder)
 				: null,
-		};
+		});
 	}
 
 	@Get('/:workflowId')
@@ -477,10 +483,10 @@ export class WorkflowsPublicController {
 			publicApi: req.publicApiClient,
 		});
 
-		return {
+		return await this.withCustomFields({
 			...this.toWorkflowPublicDto(workflow, { excludePinnedData: query.excludePinnedData }),
 			parentFolder: workflow.parentFolder ? toPublicFolder(workflow.parentFolder) : null,
-		};
+		});
 	}
 
 	@Put('/:workflowId')
@@ -519,7 +525,7 @@ export class WorkflowsPublicController {
 		@Body body: UpdateWorkflowPublicDto,
 		@Query query: UpdateWorkflowQueryDto,
 	): Promise<UpdatedWorkflowPublicDto> {
-		const { parentFolderId, shared: _shared, ...rest } = body;
+		const { parentFolderId, shared: _shared, customFields, ...rest } = body;
 
 		// null moves the workflow to the project root, absent leaves the current folder untouched
 		const resolvedParentFolderId = parentFolderId === null ? PROJECT_ROOT : parentFolderId;
@@ -541,6 +547,7 @@ export class WorkflowsPublicController {
 					// A save can publish, so the key's publish scope has to be enforced too
 					apiKeyScopes: req.tokenGrant?.apiKeyScopes ?? [],
 					source: 'api',
+					customFields,
 				},
 				req.ctx,
 			);
@@ -552,7 +559,7 @@ export class WorkflowsPublicController {
 			throw error;
 		}
 
-		return this.toUpdatedWorkflowPublicDto(updatedWorkflow);
+		return await this.withCustomFields(this.toUpdatedWorkflowPublicDto(updatedWorkflow));
 	}
 
 	@Delete('/:workflowId')
@@ -665,6 +672,11 @@ export class WorkflowsPublicController {
 			{ publicApi: req.publicApiClient, source: 'api' },
 			req.ctx,
 		);
+	}
+
+	private async withCustomFields<T extends { id: string }>(workflow: T) {
+		const [result] = await this.customFieldValues.addTo('workflow', [workflow]);
+		return result;
 	}
 
 	/** Every public workflow field except the relations each route loads differently. */

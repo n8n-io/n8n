@@ -118,6 +118,18 @@ paths:
   /credentials/{credentialId}/dependencies:
     get:
       $ref: ./handlers/credentials/spec/paths/getCredentialDependencies.generated.yml
+  /custom-fields:
+    get:
+      $ref: ./handlers/custom-fields/spec/paths/listCustomFields.generated.yml
+    post:
+      $ref: ./handlers/custom-fields/spec/paths/createCustomField.generated.yml
+  /custom-fields/{customFieldId}:
+    get:
+      $ref: ./handlers/custom-fields/spec/paths/getCustomField.generated.yml
+    patch:
+      $ref: ./handlers/custom-fields/spec/paths/updateCustomField.generated.yml
+    delete:
+      $ref: ./handlers/custom-fields/spec/paths/deleteCustomField.generated.yml
   /data-tables:
     get:
       $ref: ./handlers/data-tables/spec/paths/listDataTables.generated.yml

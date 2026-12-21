@@ -1,0 +1,82 @@
+operationId: updateCustomField
+tags:
+  - CustomField
+summary: Update a custom field
+description: |-
+  Update a custom field definition. Fields that are not in the body stay unchanged. An option with an ID is renamed, an option without an ID is added. Options that are not in the body stay.
+
+  Requires the `customField:update` API key scope.
+x-required-scope: customField:update
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the custom field
+    name: customFieldId
+    in: path
+requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          key:
+            type: string
+            maxLength: 64
+            pattern: ^[a-z][a-z0-9_]*$
+          type:
+            type: string
+            enum:
+              - single-select
+              - multi-select
+              - user
+          label:
+            type: string
+            minLength: 1
+            maxLength: 128
+          required:
+            type: boolean
+          appliesTo:
+            type: array
+            items:
+              type: string
+              enum:
+                - workflow
+                - agent
+            minItems: 1
+          options:
+            type: array
+            items:
+              type: object
+              properties:
+                id:
+                  type: string
+                  minLength: 1
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+              required:
+                - label
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/customFieldDefinitionPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

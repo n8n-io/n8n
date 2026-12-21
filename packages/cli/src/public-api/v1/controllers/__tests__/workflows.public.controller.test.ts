@@ -7,6 +7,7 @@ import type {
 import type { OperationContext } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError } from '@n8n/errors';
@@ -15,7 +16,12 @@ import type { PublicApiRequest } from '@/public-api/public-api-client';
 import type { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
 import { WorkflowsPublicController } from '../workflows.public.controller';
+
+/** The real proxy with an inactive module: reads add nothing and writes do nothing. */
+const noCustomFields = () => new CustomFieldValuesProxyService(mock<ModuleRegistry>());
 
 describe('WorkflowsPublicController', () => {
 	let controller: WorkflowsPublicController;
@@ -36,6 +42,7 @@ describe('WorkflowsPublicController', () => {
 			mock(), // workflowDependencyQueryService
 			mock(), // workflowExecutionService
 			mock(), // workflowPublicationStatusService
+			noCustomFields(),
 		);
 	});
 

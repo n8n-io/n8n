@@ -1,0 +1,31 @@
+operationId: getCustomField
+tags:
+  - CustomField
+summary: Retrieve a custom field
+description: |-
+  Retrieve one custom field definition, with its options.
+
+  Requires the `customField:read` API key scope.
+x-required-scope: customField:read
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the custom field
+    name: customFieldId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/customFieldDefinitionPublicDto.generated.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
