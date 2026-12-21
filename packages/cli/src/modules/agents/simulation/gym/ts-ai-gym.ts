@@ -98,8 +98,9 @@ export class TsAiGym implements AgentSimulationGym {
 
 	async mcpServerForHost(host: string, providers?: string[]): Promise<GymMcpServer | undefined> {
 		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
 		const servers = (index.mcpServersByHost.get(normalizeHost(host)) ?? []).filter((server) =>
-			inScope(index, server.vendor, providers),
+			inScope(index, server.vendor, scope),
 		);
 		// The request names no server URL, so the Gym cannot choose between two servers on a host.
 		return servers.length === 1 ? servers[0] : undefined;

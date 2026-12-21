@@ -146,5 +146,18 @@ describe('TsAiGym', () => {
 				url: 'https://mcp.example.com/two',
 			});
 		});
+
+		it('ignores an unknown provider ID in the scope, as the routing of a request does', async () => {
+			manifest.providers = [mcpProvider('one', { 'https://mcp.example.com/mcp': 'one' })];
+			const ai = newGym();
+
+			const server = { vendor: 'one', url: 'https://mcp.example.com/mcp' };
+			// One ID is known: only its provider is in scope.
+			await expect(ai.mcpServerForHost('mcp.example.com', ['one', 'onee'])).resolves.toEqual(
+				server,
+			);
+			// No ID is known: every built-in provider is in scope.
+			await expect(ai.mcpServerForHost('mcp.example.com', ['onee'])).resolves.toEqual(server);
+		});
 	});
 });
