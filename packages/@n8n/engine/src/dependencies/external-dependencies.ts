@@ -13,7 +13,7 @@ import type {
 } from '../execution';
 import type { JsonValue } from '../common';
 import type { GraphNode, WorkflowGraph } from '../graph';
-import type { LifecycleEventCallback } from '../lifecycle-events';
+import type { LifecycleEventCallback, LifecycleEventPublisher } from '../lifecycle-events';
 import type { ResponseEmitter, ResponseExpectation } from '../response-channel';
 
 /**
@@ -267,6 +267,13 @@ export interface ExternalDependencies {
 	v1StepExecutor?: IStepExecutor;
 	/** Ships lifecycle events to the host. A failed delivery never fails a step. */
 	lifecycleEventCallback?: LifecycleEventCallback;
+	/**
+	 * Gets the lifecycle events of every execution, in the process that records
+	 * them. Unlike `lifecycleEventCallback`, it does not follow the lifecycle
+	 * event subscription of the execution. A `publish` that throws and a `stop`
+	 * that rejects are only logged. The engine calls `stop` when it stops.
+	 */
+	localLifecycleEventPublisher?: LifecycleEventPublisher;
 	/**
 	 * Deletes the binary files of a pruned execution. The engine has no store of
 	 * its own, so the host that owns the store deletes them. Required when
