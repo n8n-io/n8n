@@ -4,9 +4,11 @@ import type {
 	IDataObject,
 	IExecuteFunctions,
 	ILoadOptionsFunctions,
+	INode,
 	INodeProperties,
 	INodePropertyRegexValidation,
 } from 'n8n-workflow';
+import { NodeApiError } from 'n8n-workflow';
 import { DateTime, Settings } from 'luxon';
 import type { MockInstance } from 'vitest';
 
@@ -441,6 +443,30 @@ describe('Linear v2', () => {
 
 			expect(requestAll.mock.calls[0][1]?.variables.filter).toEqual({
 				team: { id: { eq: 'team-1' } },
+			});
+		});
+
+		it('keeps the explanation from Linear in the error item when continueOnFail is enabled', async () => {
+			// Linear sends a short message and a readable explanation (userPresentableMessage)
+			request.mockRejectedValue(
+				new NodeApiError(
+					{ name: 'Linear' } as INode,
+					{},
+					{
+						message: 'status not in scope',
+						description: 'The status "Backlog" is not available to the project\'s lead team.',
+					},
+				),
+			);
+
+			const result = await run(
+				{ resource: 'project', operation: 'create', name: 'P', teamIds: ['t1'] },
+				{ continueOnFail: true },
+			);
+
+			expect(result[0][0].json).toEqual({
+				error: 'status not in scope',
+				description: 'The status "Backlog" is not available to the project\'s lead team.',
 			});
 		});
 

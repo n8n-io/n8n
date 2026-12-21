@@ -5,6 +5,7 @@ import type {
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeProperties,
+	NodeApiError,
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 
@@ -435,7 +436,12 @@ export async function router(
 			);
 		} catch (error) {
 			if (!this.continueOnFail()) throw error;
-			returnData.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+			// Linear explains most input errors in the description, for example which field is wrong
+			const { message, description } = error as NodeApiError;
+			returnData.push({
+				json: { error: message, ...(description ? { description } : {}) },
+				pairedItem: { item: i },
+			});
 		}
 	}
 	return [returnData];

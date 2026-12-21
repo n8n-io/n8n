@@ -14,7 +14,11 @@ import {
 } from '../properties';
 
 // Linear replaced the `state` string of projects with a configurable status
-const status = locator('Status', 'statusId', 'getProjectStatuses');
+const status = {
+	...locator('Status', 'statusId', 'getProjectStatuses'),
+	description:
+		"A workspace can limit a status to some teams. Choose a status that the project's lead team uses.",
+};
 
 export const project = defineResource({
 	displayName: 'Project',
