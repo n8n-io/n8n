@@ -464,10 +464,11 @@ const knowledgeUploadClientFailureReason = z.enum([
 	'total_limit',
 ]);
 
-/** A collection also checks names before it sends the files. */
+/** A collection also checks names, and the storage left of the agents that use it, before it sends the files. */
 const knowledgeCollectionUploadClientFailureReason = z.enum([
 	...knowledgeUploadClientFailureReason.options,
 	'duplicate_name',
+	'agent_total_limit',
 ]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
@@ -476,6 +477,7 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'file_size',
 	'too_many_files',
 	'total_limit',
+	'agent_total_limit',
 	'duplicate_name',
 	'pdf_no_text',
 	'invalid_file_name',

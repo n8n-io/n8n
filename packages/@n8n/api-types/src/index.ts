@@ -8,6 +8,7 @@ export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
 export type * from './service-accounts';
+export type * from './custom-fields';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';

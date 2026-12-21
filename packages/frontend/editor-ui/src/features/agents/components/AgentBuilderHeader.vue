@@ -49,6 +49,8 @@ const props = defineProps<{
 	configValidationStatus?: 'valid' | 'invalid' | null;
 	configValidationIssues?: AgentConfigValidationIssue[];
 	beforePublish?: () => Promise<boolean>;
+	/** The agent is over its knowledge storage limit, so publishing is blocked. */
+	isOverStorageLimit?: boolean;
 	tasks?: Array<SetupTask<SetupTaskId>>;
 }>();
 
@@ -316,6 +318,7 @@ function onMenuSelect(id: string) {
 				:config-validation-status="configValidationStatus"
 				:config-validation-issues="props.configValidationIssues ?? []"
 				:before-publish="beforePublish"
+				:is-over-storage-limit="isOverStorageLimit"
 				@publish-ready="emit('publish-ready', $event)"
 				@open-publish-timeline="emit('open-publish-timeline')"
 				@published="(a: AgentResource) => emit('published', a)"
