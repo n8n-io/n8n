@@ -56,6 +56,21 @@ export class FooRepository { private readonly table: FooTable; }`,
 		expect(await rule.analyze({ rootDir, addedFiles: [added] })).toEqual([]);
 	});
 
+	it.each(['frontend/editor-ui', 'cli'])(
+		'rejects fixed waits in new %s unit tests',
+		async (pkg) => {
+			const file = write(
+				`packages/${pkg}/src/example.test.ts`,
+				`import { sleep as pause } from '@n8n/utils/sleep';
+await pause(100);
+await new Promise((done) => setTimeout(done, 50));
+await new Promise((done) => setTimeout(done, 0));`,
+			);
+			const violations = await rule.analyze({ rootDir, addedFiles: [file] });
+			expect(violations.map((v) => v.line)).toEqual([2, 3]);
+		},
+	);
+
 	it('rejects named/namespace withTransaction, QueryFailedError string-matching, and inline sleep Promises', async () => {
 		const added = write(
 			'packages/cli/src/modules/foo/foo.service.ts',

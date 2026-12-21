@@ -1,12 +1,11 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
 import { Node, Project, SyntaxKind } from 'ts-morph';
-import type { SourceFile } from 'ts-morph';
+import type { CallExpression, SourceFile } from 'ts-morph';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
-import { sleepTimer } from './sleep-timer.js';
 
 const REPOSITORY_BASE_NAMES = new Set(['BaseRepository', 'Repository']);
 const QUERY_FAILED_ERROR_NAME = 'QueryFailedError';
@@ -21,12 +20,79 @@ function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join('/');
 }
 
+function sleepTimer(newExpr: Node): CallExpression | undefined {
+	if (!Node.isNewExpression(newExpr)) return undefined;
+	if (newExpr.getExpression().getText() !== 'Promise') return undefined;
+	const args = newExpr.getArguments();
+	if (args.length !== 1) return undefined;
+
+	const executor = args[0];
+	if (!Node.isArrowFunction(executor) && !Node.isFunctionExpression(executor)) return undefined;
+
+	const params = executor.getParameters();
+	if (params.length !== 1) return undefined;
+	const resolveName = params[0].getName();
+	const body = executor.getBody();
+
+	let callExpr: Node | undefined;
+	if (Node.isCallExpression(body)) {
+		callExpr = body;
+	} else if (Node.isBlock(body) && body.getStatements().length === 1) {
+		const stmt = body.getStatements()[0];
+		if (Node.isExpressionStatement(stmt) && Node.isCallExpression(stmt.getExpression())) {
+			callExpr = stmt.getExpression();
+		} else if (
+			Node.isReturnStatement(stmt) &&
+			stmt.getExpression() &&
+			Node.isCallExpression(stmt.getExpression())
+		) {
+			callExpr = stmt.getExpression();
+		}
+	}
+
+	if (!callExpr || !Node.isCallExpression(callExpr)) return undefined;
+	if (callExpr.getExpression().getText() !== 'setTimeout') return undefined;
+	const firstArg = callExpr.getArguments()[0];
+	if (!firstArg) return undefined;
+
+	if (Node.isIdentifier(firstArg) && firstArg.getText() === resolveName) return callExpr;
+	if (Node.isArrowFunction(firstArg) || Node.isFunctionExpression(firstArg)) {
+		const thunkBody = firstArg.getBody();
+		if (Node.isCallExpression(thunkBody) && thunkBody.getExpression().getText() === resolveName) {
+			return callExpr;
+		}
+	}
+	return undefined;
+}
+
+function fixedDelays(source: SourceFile) {
+	const helpers = new Set<string>();
+	for (const declaration of source.getImportDeclarations()) {
+		const module = declaration.getModuleSpecifierValue();
+		if (!['@n8n/utils/sleep', 'node:timers/promises', 'timers/promises'].includes(module)) continue;
+		for (const item of declaration.getNamedImports()) {
+			if (item.getName() === (module === '@n8n/utils/sleep' ? 'sleep' : 'setTimeout')) {
+				helpers.add(item.getAliasNode()?.getText() ?? item.getName());
+			}
+		}
+	}
+	return source.getDescendantsOfKind(SyntaxKind.AwaitExpression).filter((wait) => {
+		const expr = wait.getExpression();
+		const delay =
+			Node.isCallExpression(expr) && helpers.has(expr.getExpression().getText())
+				? expr.getArguments()[0]
+				: sleepTimer(expr)?.getArguments()[1];
+		return Node.isNumericLiteral(delay) && delay.getLiteralValue() > 0;
+	});
+}
+
 /**
  * Enforces added-file persistence and hygiene rules without churning legacy files:
  * - Exported repositories compose a file-private BaseRepository instead of extending it.
  * - New code uses TransactionRunner instead of deprecated withTransaction (named or namespace).
  * - Business logic does not string-match TypeORM's QueryFailedError by error.name.
  * - New production files use `sleep` from `@n8n/utils/sleep` instead of inline setTimeout Promises.
+ * - New unit tests wait for results rather than fixed delays.
  * - New CLI test files avoid `as never` casts.
  * - New editor-ui source files use `@/` instead of parent-relative `../` imports (static & dynamic).
  */
@@ -66,13 +132,31 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 			violations.push(...this.analyzeProdFile(file, rel));
 		}
 
-		const cliTestTargets = normalized.filter(
-			(rel) => rel.startsWith('packages/cli/') && rel.endsWith('.test.ts'),
-		);
-		for (const rel of cliTestTargets) {
+		for (const rel of normalized) {
+			if (!rel.startsWith('packages/') || !/\.(test|spec)\.ts$/.test(rel)) continue;
+			const cliTest = rel.startsWith('packages/cli/') && rel.endsWith('.test.ts');
+			const unitTest = rel.startsWith('packages/cli/')
+				? /^packages\/cli\/(src|test\/unit)\//.test(rel) && !rel.endsWith('.integration.test.ts')
+				: !/(?:\/(?:integration|e2e|playwright)\/|\.(?:integration|e2e)\.(test|spec)\.ts$)/.test(
+						rel,
+					);
+			if (!cliTest && !unitTest) continue;
 			const fullPath = path.join(rootDir, rel);
 			if (!fs.existsSync(fullPath)) continue;
 			const file = project.addSourceFileAtPath(fullPath);
+			if (unitTest) {
+				for (const wait of fixedDelays(file)) {
+					violations.push(
+						this.createViolation(
+							fullPath,
+							wait.getStartLineNumber(),
+							1,
+							'Wait for the result or advance a fake clock instead of using a fixed delay.',
+						),
+					);
+				}
+			}
+			if (!cliTest) continue;
 			for (const asExpr of file.getDescendantsOfKind(SyntaxKind.AsExpression)) {
 				if (asExpr.getTypeNode()?.getKind() !== SyntaxKind.NeverKeyword) continue;
 				violations.push(

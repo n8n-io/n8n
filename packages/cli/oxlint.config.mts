@@ -1,4 +1,4 @@
-import { defineConfig } from 'oxlint';
+import { defineConfig, type OxlintOverride } from 'oxlint';
 import { backendConfig } from '@n8n/oxlint-config/backend';
 import { createRequire } from 'node:module';
 
@@ -18,6 +18,27 @@ const POLICY_INTERNAL_RESTRICTION = {
 	message:
 		'Only PolicyEnforcementService may mint a policy clearance. Call enforce*/evaluate* instead.',
 };
+
+const integrationMessage =
+	'Use *.integration.test.ts for tests that start a server or use the database.';
+const integrationFixtures = [
+	{
+		regex:
+			'(^@test-integration|/test/integration/shared)/(db(/|$)|utils/test-(server|command)([.]|$))',
+		allowTypeImports: true,
+		message: integrationMessage,
+	},
+	{
+		group: [
+			'@test-integration/utils',
+			'**/test/integration/shared/utils',
+			'@n8n/backend-test-utils',
+		],
+		importNames: ['setupTestServer', 'setupTestCommand', 'testDb'],
+		allowTypeImports: true,
+		message: integrationMessage,
+	},
+];
 
 const instanceAiLazyRuntimeImports = [
 	'@joplin/turndown-plugin-gfm',
@@ -350,6 +371,25 @@ export default defineConfig({
 				],
 			},
 		},
+		// Keep the test restrictions above. Oxlint replaces, rather than merges, rule options.
+		...['./src', './src/modules/engine-v2', './test/unit'].map(
+			(dir): OxlintOverride => ({
+				files: [`${dir}/**/*.test.ts`, `${dir}/**/*.spec.ts`],
+				excludeFiles: ['**/*.integration.test.ts'],
+				rules: {
+					'no-restricted-imports': [
+						'error',
+						{
+							paths:
+								dir === './src'
+									? [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport]
+									: [POLICY_INTERNAL_RESTRICTION],
+							patterns: [skillsModuleEntryForTests, ...integrationFixtures],
+						},
+					],
+				},
+			}),
+		),
 		{
 			// Only the PEP may import the clearance minter.
 			files: ['./src/policy/policy-enforcement.service.ts'],
