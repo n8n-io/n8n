@@ -198,7 +198,6 @@ main {
 			margin-block-start: calc(var(--docs-flow) / 0.8125);
 			font-size: 0.8125em;
 			line-height: 1.5;
-			text-transform: uppercase;
 		}
 
 		&:where(h4 + p, h5 + p, h6 + p) {
