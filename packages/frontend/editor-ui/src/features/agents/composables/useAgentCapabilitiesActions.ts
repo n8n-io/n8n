@@ -24,6 +24,7 @@ import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { createAgentSkill, getSkillDetail, getNewSkillName, updateAgentSkill } from './useAgentApi';
 import { isPersistedSave, type AutosaveResult } from './useAgentConfigAutosave';
 import { useAgentProjectBreadcrumb } from './useAgentProjectBreadcrumb';
+import { saveSkill } from '@/features/settings/context/skills.api';
 import { mcpServerToNode } from './useMcpServerAdapter';
 import {
 	AGENT_TOOLS_MODAL_KEY,
@@ -569,6 +570,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				projectLabel: projectName.value ?? undefined,
 				agentName: agent.value?.name,
 				canCreateInstanceSkills: rbacStore.hasScope('skill:create'),
+				getAttachedSkills: () =>
+					appliedSkills.value.map(({ id, skill }) => ({ id, name: skill.name })),
+				onAttach: async (librarySkill: AttachableSkill) =>
+					await attachSkillRef(
+						() => agentId.value === targetAgentId,
+						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
+					),
 				onUseLatestVersion: (skillId: string) => {
 					if (agentId.value !== targetAgentId) return;
 					void useLatestSkillVersion(skillId);
@@ -783,12 +791,17 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					availableTo,
 					method,
 					telemetry,
+					id: skillId,
+					baseSkillHash,
+					copyFromId,
 				}: {
 					id?: string;
 					skill: AgentSkill;
 					availableTo?: AgentSkillAvailability;
 					method?: SkillCreateMethod;
 					telemetry?: SkillTelemetryContext;
+					baseSkillHash?: string;
+					copyFromId?: string;
 				}): Promise<AgentSkillConfirmResult> => {
 					if (localSkills) {
 						if (!isCurrentTarget()) return undefined;
@@ -804,6 +817,40 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					}
 
 					const sanitizedSkill = normalizeAgentSkillForSave(skill);
+					if (skillId) {
+						if (!baseSkillHash || !isCurrentTarget()) return { saved: false };
+						try {
+							const saved = await saveSkill(rootStore.restApiContext, skillId, {
+								...sanitizedSkill,
+								references: sanitizedSkill.references ?? [],
+								baseSkillHash,
+							});
+							if (!isCurrentTarget()) return undefined;
+							if (agent.value?.id === targetAgentId) {
+								agent.value = {
+									...agent.value,
+									skillHashes: {
+										...(agent.value.skillHashes ?? {}),
+										[skillId]: saved.skillHash,
+									},
+									skills: { ...(agent.value.skills ?? {}), [skillId]: saved.skill },
+								};
+							}
+							void refreshAgentAfterMutation?.(targetProjectId, targetAgentId).catch((error) => {
+								showError(error, locale.baseText('agents.builder.loadError'));
+							});
+							return { saved: true, skillId };
+						} catch (error) {
+							if (isSkillNameTakenError(error)) {
+								return {
+									saved: false,
+									nameError: locale.baseText('settings.context.skills.error.nameTaken'),
+								};
+							}
+							showError(error, locale.baseText('settings.context.skills.error.save'));
+							return { saved: false };
+						}
+					}
 					try {
 						await beforeAgentMutation?.();
 					} catch {
@@ -861,13 +908,30 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 							return;
 						}
 						if (refreshed && isCurrentTarget() && localConfig.value) {
-							localConfig.value = {
-								...localConfig.value,
-								skills: [
-									...(localConfig.value.skills ?? []).filter((ref) => ref.id !== skillId),
-									{ type: 'skill', id: skillId },
-								],
-							};
+							const currentSkills = localConfig.value.skills ?? [];
+							const replaceSource =
+								copyFromId && currentSkills.some((ref) => ref.id === copyFromId);
+							const withoutCopy = currentSkills.filter((ref) => ref.id !== skillId);
+							const skills = replaceSource
+								? withoutCopy.map((ref) =>
+										ref.id === copyFromId ? { type: 'skill' as const, id: skillId } : ref,
+									)
+								: [...withoutCopy, { type: 'skill' as const, id: skillId }];
+							if (!replaceSource) {
+								localConfig.value = { ...localConfig.value, skills };
+								return;
+							}
+							scheduleConfigUpdate({ skills });
+							if (!flushConfigSave) return;
+							try {
+								const saveResult = await flushConfigSave();
+								if (!isPersistedSave(saveResult)) throw new Error('Copy ref was not saved');
+							} catch {
+								showMessage({
+									title: locale.baseText('agents.builder.skills.copy.replaceError'),
+									type: 'error',
+								});
+							}
 						}
 					})();
 					return { saved: true, skillId: result.id };

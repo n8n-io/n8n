@@ -162,6 +162,32 @@ describe('openSkill', () => {
 		expect(onRemove).toHaveBeenCalledTimes(1);
 	});
 
+	it('passes the attachment controls of an MCP server to the editor', async () => {
+		mockedStore(useSkillsStore).fetchSkill.mockResolvedValue(detail());
+		const onAttach = vi.fn();
+		const getAttachedSkills = () => [{ id: 'skill-1', name: 'Brand voice' }];
+
+		const data = await open({
+			skillId: 'skill-1',
+			onAttach,
+			onRemove: vi.fn(),
+			getAttachedSkills,
+		});
+		await data.onAttach?.({
+			id: 'skill-1',
+			name: 'Brand voice',
+			description: 'Write in our voice',
+			scope: 'instance',
+		});
+
+		expect(data).toMatchObject({
+			skillRefsEnabled: true,
+			pickerTarget: 'mcp_server',
+			getAttachedSkills,
+		});
+		expect(onAttach).toHaveBeenCalledWith('skill-1');
+	});
+
 	it('saves the content with the hash of each save, so a restore can save again', async () => {
 		const skillsStore = mockedStore(useSkillsStore);
 		skillsStore.fetchSkill.mockResolvedValue(detail());
