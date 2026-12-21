@@ -51,14 +51,19 @@ const tags = ['ExecutionLimits'];
 
 const PREVIEW = '**Preview** — breaking changes may still occur without major version bump.\n\n';
 
+const COUNTED_EXECUTIONS =
+	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.';
+
+const COUNT_DELAY = 'The count can be a few seconds behind the latest executions.';
+
 const PROJECT_USAGE_RULES = [
-	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.',
+	COUNTED_EXECUTIONS,
 	'A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. Each project counts over the period of its own policy, so `periodUnit`, `periodStart`, and `resetsAt` can be different for each project.',
 	'`source` shows where the limit comes from: `policy` for a named policy, with its `policyId` and `policyName`, or `project` for the limits of this project only. `policyId` and `policyName` are `null` when `source` is not `policy`.',
 	'When the policy has no maximum, `maxExecutions` and `remaining` are `null`.',
 	'`workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.',
 	'A project with no executions in the period has `workflowExecutions: 0`.',
-	'The count can be a few seconds behind the latest executions.',
+	COUNT_DELAY,
 ]
 	.map((rule) => `- ${rule}`)
 	.join('\n');
