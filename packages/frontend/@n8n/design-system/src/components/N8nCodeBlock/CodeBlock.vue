@@ -72,17 +72,19 @@ watch(
 const highlighted = computed(() => {
 	void languagesReady.value;
 	if (normalizedLanguage.value === 'auto') {
-		return hljs.highlightAuto(props.code, [...CODE_BLOCK_LANGUAGES]);
+		const result = hljs.highlightAuto(props.code, [...CODE_BLOCK_LANGUAGES]);
+		return { html: result.value, language: result.language };
 	}
 
 	if (!hljs.getLanguage(normalizedLanguage.value)) {
-		return { value: escapeHtml(props.code.replace(/&/g, '&amp;')), language: undefined };
+		return { html: escapeHtml(props.code.replace(/&/g, '&amp;')), language: undefined };
 	}
 
-	return hljs.highlight(props.code, {
+	const result = hljs.highlight(props.code, {
 		language: normalizedLanguage.value,
 		ignoreIllegals: true,
 	});
+	return { html: result.value, language: result.language };
 });
 
 /** The theme uses the `language-*` class for language-specific colors, such as JSON keys. **/
@@ -184,7 +186,7 @@ function onHeightTransitionEnd(event: TransitionEvent) {
 			:aria-label="ariaLabel"
 			:tabindex="ariaLabel ? 0 : undefined"
 			@transitionend="onHeightTransitionEnd"
-		><code :class="codeClass" v-html="highlighted.value" /></pre>
+		><code :class="codeClass" v-html="highlighted.html" /></pre>
 		<div v-if="copyable" :class="$style.actions">
 			<N8nTooltip :content="copyButtonLabel">
 				<N8nButton

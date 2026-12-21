@@ -4,9 +4,9 @@
  * Darker steps on light surfaces and lighter steps on dark surfaces keep syntax readable.
  **/
 @mixin tokens {
-	--code-block--color--comment: light-dark(var(--color--neutral-500), var(--color--neutral-600));
-	--code-block--color--muted: var(--text-color--subtler);
-	--code-block--color--accent: light-dark(var(--color--pink-700), var(--color--pink-500));
+	--code-block--color--comment: light-dark(var(--color--neutral-700), var(--color--neutral-500));
+	--code-block--color--muted: light-dark(var(--color--neutral-700), var(--color--neutral-400));
+	--code-block--color--accent: light-dark(var(--color--pink-800), var(--color--pink-500));
 	--code-block--color--string: light-dark(var(--color--mint-800), var(--color--mint-300));
 }
 
