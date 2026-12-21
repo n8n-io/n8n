@@ -193,6 +193,17 @@ describe('McpServerShareView', () => {
 		);
 	});
 
+	it('shows the unpublished message instead of client setup', async () => {
+		api.getMcpServerPublicShare.mockRejectedValue(
+			new ResponseError('Not found', { httpStatusCode: 404, meta: { reason: 'unpublished' } }),
+		);
+
+		renderComponent();
+
+		expect(await screen.findByText('This server is not published yet.')).toBeInTheDocument();
+		expect(screen.queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
+	});
+
 	it('shows "not found" for an unknown server', async () => {
 		api.getMcpServerPublicShare.mockRejectedValue(
 			new ResponseError('Not found', { httpStatusCode: 404 }),

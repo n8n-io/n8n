@@ -11,6 +11,7 @@ import {
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
 	getGuardrailCheckWorkflowIncompatibilityReason,
+	getVectorStoreToolName,
 	getWorkflowToolIncompatibilityReason,
 	isDraftAgentConfig,
 	integrationNeedsCredential,
@@ -57,6 +58,10 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentPolicyService } from './agent-policy.service';
+import {
+	findReservedToolNameCollisions,
+	findReservedVectorStoreToolNameCollisions,
+} from './tools/reserved-tool-names';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import {
 	getAgentDefinitionContent,
@@ -405,7 +410,7 @@ export class AgentValidationService {
 			await this.prefetchReferenceLookups(ctx, skillWorkflowTools);
 
 		this.collectCoreIssues(config, issues);
-		this.collectReservedToolNameIssues(config, issues);
+		this.collectReservedToolNameIssues(config, issues, scope);
 		this.collectVectorStoreIssues(config, issues);
 		// Tool guardrails ride the approvals module: with it off, stale guardrails
 		// stay inert at run time and must not block publish or run with issues.
@@ -628,7 +633,16 @@ export class AgentValidationService {
 			AgentModelSchema.safeParse(model).success &&
 			!this.credentialSupportsModel(credential.type, model)
 		) {
-			issues.push(agentIssue('incompatible_credential', 'credential'));
+			issues.push(
+				getProviderPrefix(model) === CHAT_MODEL_NODE_PROVIDER
+					? issue(
+							'incompatible_credential',
+							'credential',
+							{ kind: 'agent' },
+							'chat_model_node_not_installed',
+						)
+					: agentIssue('incompatible_credential', 'credential'),
+			);
 		}
 
 		if (scope === 'publish') {
@@ -739,14 +753,19 @@ export class AgentValidationService {
 	}
 
 	/**
-	 * Every user tool is deferred into the tool catalog, so names reserved by
-	 * the catalog (`find_tools`, `call_tool`) fail at runtime build time.
+	 * Publish rejects every built-in tool name. Runtime keeps only the catalog names,
+	 * so agents saved before the wider check still run.
 	 */
 	private collectReservedToolNameIssues(
 		config: AgentJsonConfig,
 		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
 	) {
-		for (const collision of findReservedToolCatalogNameCollisions(config)) {
+		const collisions =
+			scope === 'publish'
+				? findReservedToolNameCollisions(config)
+				: findReservedToolCatalogNameCollisions(config);
+		for (const collision of collisions) {
 			const path =
 				collision.toolType === 'custom'
 					? `tools.${collision.index}.id`
@@ -757,6 +776,16 @@ export class AgentValidationService {
 					id: collision.name,
 					index: collision.index,
 					toolType: collision.toolType,
+				}),
+			);
+		}
+		if (scope !== 'publish') return;
+		for (const { index, storeName } of findReservedVectorStoreToolNameCollisions(config)) {
+			issues.push(
+				issue('invalid_value', `vectorStores.${index}.name`, {
+					kind: 'vectorStore',
+					id: storeName,
+					index,
 				}),
 			);
 		}
@@ -774,7 +803,7 @@ export class AgentValidationService {
 		const stores = config.vectorStores ?? [];
 		for (let index = 0; index < stores.length; index++) {
 			const store = stores[index];
-			if (!collisions.has(`search_${store.name.replace(/-/g, '_')}`)) continue;
+			if (!collisions.has(getVectorStoreToolName(store.name))) continue;
 			issues.push(
 				issue('invalid_value', `vectorStores.${index}.name`, {
 					kind: 'vectorStore',

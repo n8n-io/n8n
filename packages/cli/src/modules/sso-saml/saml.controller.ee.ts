@@ -23,6 +23,7 @@ import { getChangedFields } from '@/utils/changed-fields';
 
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
 import {
 	samlLicensedAndEnabledMiddleware,
 	samlLicensedMiddleware,
@@ -40,10 +41,13 @@ import { getInitSSOFormView } from './views/init-sso-post';
 /**
  * The bounded reason telemetry reports for a SAML sign-in the service refused. A `ForbiddenError`
  * covers the role mapping that grants no access and an account that may not sign in through SAML.
+ * `email_not_verified` is the refused link to an existing user by email.
  */
 function samlLoginFailureReason(error: unknown): LoginFailureReason {
 	if (error instanceof SamlEmailNotVerifiedError) return 'email_not_verified';
 	if (error instanceof ForbiddenError) return 'access_denied';
+	if (error instanceof SamlLoginDisabledError) return 'sso_login_disabled';
+	if (error instanceof SamlResponseRejectedError && error.category) return error.category;
 	return 'other';
 }
 
@@ -177,7 +181,10 @@ export class SamlController {
 			}
 			const loginResult = throughTrustedSource
 				? await this.samlService.handleSamlLoginThroughTrustedSource(req, binding)
-				: await this.samlService.handleSamlLogin(req, binding, metadataOverride);
+				: {
+						...(await this.samlService.handleSamlLogin(req, binding, metadataOverride)),
+						ssoLoginPath: 'settings' as const,
+					};
 			// if RelayState is set to the test connection Url, this is a test connection
 			if (isConnectionTestRequest(payload)) {
 				const rawAttributesJson = JSON.stringify(loginResult.rawAttributes ?? {}, null, 2);
@@ -202,6 +209,7 @@ export class SamlController {
 					this.eventService.emit('user-logged-in', {
 						user: loginResult.authenticatedUser,
 						authenticationMethod: 'saml',
+						ssoLoginPath: loginResult.ssoLoginPath,
 					});
 
 					if (loginResult.onboardingRequired) {

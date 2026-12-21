@@ -1,13 +1,11 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { dataTableColumnTypeSchema } from '../../schemas/data-table.schema';
-import { projectIconSchema } from '../../schemas/project.schema';
 import {
 	dataTableUnresolvedKindSchema,
 	tagUnresolvedKindSchema,
 } from '../packages/import-blocking-issue.schema';
+import { serializedProjectSchema } from '../packages/project.schema';
 import { variableTypeSchema, variableValueSchema } from '../variables/base.dto';
 
 const sourceId = z.string().min(1);
@@ -23,7 +21,7 @@ export const promotionInstanceProjectSchema = z.object({
 });
 // Report package values unchanged. The create API validates them when used.
 export const promotionMissingProjectSchema = promotionBindingProjectSchema.extend({
-	icon: z.object({ type: projectIconSchema.shape.type, value: z.string() }).optional(),
+	icon: serializedProjectSchema.shape.icon,
 	description: z.string().optional(),
 	customTelemetryTags: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
 });
@@ -36,10 +34,10 @@ export const promotionBindingConsumerSchema = z.object({
 const consumersSchema = z.array(promotionBindingConsumerSchema).min(1);
 
 export const promotionVariableScopeSchema = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('global') }).openapi('PromotionGlobalVariableScope'),
+	z.object({ kind: z.literal('global') }).meta({ id: 'PromotionGlobalVariableScope' }),
 	z
 		.object({ kind: z.literal('project'), project: promotionBindingProjectSchema })
-		.openapi('PromotionProjectVariableScope'),
+		.meta({ id: 'PromotionProjectVariableScope' }),
 ]);
 
 /**
@@ -64,7 +62,7 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 		z.string(),
 		z.number(),
 		z.boolean(),
-		z.array(z.lazy(() => promotionCredentialDataValueSchema)).openapi({
+		z.array(z.lazy(() => promotionCredentialDataValueSchema)).meta({
 			type: 'array',
 			items: promotionCredentialDataValueRef,
 		}),
@@ -73,12 +71,13 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 				z.string(),
 				z.lazy(() => promotionCredentialDataValueSchema),
 			)
-			.openapi({
+			.meta({
 				type: 'object',
 				additionalProperties: promotionCredentialDataValueRef,
 			}),
 	])
-	.openapi(dataValueComponentName, {
+	.meta({
+		id: dataValueComponentName,
 		description:
 			'Values can be strings, numbers, booleans, arrays, or nested objects. A string leaf is an ' +
 			'expression, except a setting of the credential type or the allowed domains list.',
@@ -86,7 +85,7 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 
 export const promotionCredentialExpressionDataSchema = z
 	.record(z.string(), promotionCredentialDataValueSchema)
-	.openapi({
+	.meta({
 		description: 'Credential expressions.',
 	});
 
@@ -99,7 +98,7 @@ const credentialSchema = z.object({
 });
 
 export const promotionMissingCredentialBindingSchema = credentialSchema.extend({
-	consumers: z.array(promotionBindingConsumerSchema).openapi({
+	consumers: z.array(promotionBindingConsumerSchema).meta({
 		description:
 			'Workflows that use the credential. Empty for a selected credential that no workflow uses.',
 	}),
@@ -139,7 +138,7 @@ export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
 			type: dataTableColumnTypeSchema,
 			destructive: z.literal(false),
 		})
-		.openapi('PromotionDataTableAddColumnChange'),
+		.meta({ id: 'PromotionDataTableAddColumnChange' }),
 	z
 		.object({
 			kind: z.literal('remove-column'),
@@ -147,7 +146,7 @@ export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
 			type: dataTableColumnTypeSchema,
 			destructive: z.literal(true),
 		})
-		.openapi('PromotionDataTableRemoveColumnChange'),
+		.meta({ id: 'PromotionDataTableRemoveColumnChange' }),
 	z
 		.object({
 			kind: z.literal('change-column-type'),
@@ -156,7 +155,7 @@ export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
 			to: dataTableColumnTypeSchema,
 			destructive: z.literal(true),
 		})
-		.openapi('PromotionDataTableChangeColumnTypeChange'),
+		.meta({ id: 'PromotionDataTableChangeColumnTypeChange' }),
 	z
 		.object({
 			kind: z.literal('rename-column'),
@@ -164,10 +163,10 @@ export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
 			to: z.string(),
 			destructive: z.literal(false),
 		})
-		.openapi('PromotionDataTableRenameColumnChange'),
+		.meta({ id: 'PromotionDataTableRenameColumnChange' }),
 	z
 		.object({ kind: z.literal('reorder-columns'), destructive: z.literal(false) })
-		.openapi('PromotionDataTableReorderColumnsChange'),
+		.meta({ id: 'PromotionDataTableReorderColumnsChange' }),
 	z
 		.object({
 			kind: z.literal('rename-table'),
@@ -175,7 +174,7 @@ export const promotionDataTableChangeSchema = z.discriminatedUnion('kind', [
 			to: z.string(),
 			destructive: z.literal(false),
 		})
-		.openapi('PromotionDataTableRenameTableChange'),
+		.meta({ id: 'PromotionDataTableRenameTableChange' }),
 ]);
 
 const crossProjectMoveSchema = z.object({
@@ -199,25 +198,25 @@ const crossProjectMoveSchema = z.object({
 export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 	credentialConflictSchema
 		.extend({ code: z.literal('missing-id') })
-		.openapi('PromotionCredentialMissingIdConflict'),
+		.meta({ id: 'PromotionCredentialMissingIdConflict' }),
 	credentialConflictSchema
 		.extend({ code: z.literal('conflicting-types') })
-		.openapi('PromotionCredentialConflictingTypesConflict'),
+		.meta({ id: 'PromotionCredentialConflictingTypesConflict' }),
 	credentialConflictSchema
 		.extend({ code: z.literal('unknown-type') })
-		.openapi('PromotionCredentialUnknownTypeConflict'),
+		.meta({ id: 'PromotionCredentialUnknownTypeConflict' }),
 	credentialConflictSchema
 		.extend({
 			code: z.literal('type-mismatch'),
 			targetType: z.string(),
 		})
-		.openapi('PromotionCredentialTypeMismatchConflict'),
+		.meta({ id: 'PromotionCredentialTypeMismatchConflict' }),
 	credentialConflictSchema
 		.extend({
 			code: z.literal('incompatible-usage-scope'),
 			usageScope: z.string(),
 		})
-		.openapi('PromotionCredentialIncompatibleUsageScopeConflict'),
+		.meta({ id: 'PromotionCredentialIncompatibleUsageScopeConflict' }),
 	z
 		.object({
 			kind: z.literal('variable'),
@@ -226,7 +225,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			referenceFiles: z.array(z.string()).min(1),
 			consumers: consumersSchema,
 		})
-		.openapi('PromotionVariableMissingDefinitionConflict'),
+		.meta({ id: 'PromotionVariableMissingDefinitionConflict' }),
 	z
 		.object({
 			kind: z.literal('project'),
@@ -235,7 +234,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			filePath: z.string(),
 			workflows: z.array(workflowSchema),
 		})
-		.openapi('PromotionProjectNotTeamConflict'),
+		.meta({ id: 'PromotionProjectNotTeamConflict' }),
 	/** A full apply deletes each team project that the package does not hold. */
 	z
 		.object({
@@ -243,7 +242,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			code: z.literal('project-deletion'),
 			project: promotionBindingProjectSchema,
 		})
-		.openapi('PromotionProjectDeletionConflict'),
+		.meta({ id: 'PromotionProjectDeletionConflict' }),
 	z
 		.object({
 			kind: z.literal('data-table'),
@@ -254,7 +253,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			/** Every change that the import would make, destructive or not. */
 			changes: z.array(promotionDataTableChangeSchema).min(1),
 		})
-		.openapi('PromotionDataTableDestructiveChangeConflict'),
+		.meta({ id: 'PromotionDataTableDestructiveChangeConflict' }),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */
 	z
 		.object({
@@ -269,7 +268,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			reason: z.string().optional(),
 			consumers: consumersSchema,
 		})
-		.openapi('PromotionWorkflowConflict'),
+		.meta({ id: 'PromotionWorkflowConflict' }),
 	/**
 	 * The project role cannot create, move or rename this folder. `consumers` lists the workflows
 	 * that the import writes into it, and is empty for an empty folder.
@@ -283,7 +282,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			reason: z.enum(['create', 'update']),
 			consumers: z.array(promotionBindingConsumerSchema),
 		})
-		.openapi('PromotionFolderForbiddenConflict'),
+		.meta({ id: 'PromotionFolderForbiddenConflict' }),
 	z
 		.object({
 			kind: z.literal('data-table'),
@@ -294,7 +293,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			reason: dataTableUnresolvedKindSchema,
 			consumers: consumersSchema,
 		})
-		.openapi('PromotionDataTableConflict'),
+		.meta({ id: 'PromotionDataTableConflict' }),
 	z
 		.object({
 			kind: z.literal('tag'),
@@ -305,7 +304,7 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			reason: tagUnresolvedKindSchema,
 			consumers: consumersSchema,
 		})
-		.openapi('PromotionTagConflict'),
+		.meta({ id: 'PromotionTagConflict' }),
 	/** Stops every workflow of the project. */
 	z
 		.object({
@@ -319,14 +318,14 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			project: promotionBindingProjectSchema,
 			reason: z.string().optional(),
 		})
-		.openapi('PromotionProjectConflict'),
+		.meta({ id: 'PromotionProjectConflict' }),
 	/** Apply cannot move a workflow or folder between projects. The fields name both projects. */
 	crossProjectMoveSchema
 		.extend({
 			kind: z.enum(['workflow', 'folder']),
 			code: z.literal('moved'),
 		})
-		.openapi('PromotionMovedConflict'),
+		.meta({ id: 'PromotionMovedConflict' }),
 ]);
 
 const promotionVariableShadowedWarningSchema = z.object({
@@ -378,15 +377,15 @@ export const promotionMissingDependencyReasonSchema = z.enum([
  */
 export const promotionMissingDependencySchema = z
 	.object({
-		kind: promotionMissingDependencyKindSchema.openapi({
+		kind: promotionMissingDependencyKindSchema.meta({
 			description: 'A sub-workflow and an error workflow are both `workflow`.',
 		}),
-		id: sourceId.optional().openapi({
+		id: sourceId.optional().meta({
 			description: 'The id that the workflows reference. A variable has no id.',
 		}),
 		name: z.string(),
 		credentialType: z.string().min(1).optional(),
-		group: promotionMissingDependencyGroupSchema.openapi({
+		group: promotionMissingDependencyGroupSchema.meta({
 			description:
 				'`needs-action` (Apply): you can resolve it on this instance. ' +
 				'`outside-access`: it is in a project that you cannot access, or (Apply, reason `not-on-branch`) the branch does not hold it under a project. ' +
@@ -394,22 +393,22 @@ export const promotionMissingDependencySchema = z
 				'`personal` (Promote): it is in a personal project, which a promotion does not carry.',
 		}),
 		reason: promotionMissingDependencyReasonSchema,
-		accessible: z.boolean().openapi({
+		accessible: z.boolean().meta({
 			description: 'Whether you can access the project that holds the dependency.',
 		}),
-		project: promotionBindingProjectSchema.optional().openapi({
+		project: promotionBindingProjectSchema.optional().meta({
 			description:
 				'The team project that holds the dependency. Only an entry of the group `other-project` has it, because you can access that project.',
 		}),
-		blocking: z.boolean().openapi({
+		blocking: z.boolean().meta({
 			description:
 				'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.',
 		}),
-		condition: z.enum(['target-selected', 'target-not-selected']).optional().openapi({
+		condition: z.enum(['target-selected', 'target-not-selected']).optional().meta({
 			description:
 				'Only in the Apply preview of a project, for a workflow entry. The entry holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with this `id`. Without it, the entry holds for every selection.',
 		}),
-		consumers: z.array(promotionBindingConsumerSchema).openapi({
+		consumers: z.array(promotionBindingConsumerSchema).meta({
 			description:
 				'Workflows that use the dependency. Empty only for a selected credential that no workflow uses.',
 		}),
@@ -418,7 +417,7 @@ export const promotionMissingDependencySchema = z
 		message: 'Only a credential can have no consumers',
 		path: ['consumers'],
 	})
-	.openapi('PromotionMissingDependency');
+	.meta({ id: 'PromotionMissingDependency' });
 
 /** A dependency that a workflow references and that does not exist on the source instance. */
 export const promotionDependencyWarningSchema = z
@@ -429,14 +428,14 @@ export const promotionDependencyWarningSchema = z
 		name: z.string(),
 		consumers: consumersSchema,
 	})
-	.openapi('PromotionDependencyWarning');
+	.meta({ id: 'PromotionDependencyWarning' });
 
 /** What an Apply reports without stopping. */
 export const promotionApplyWarningSchema = z
 	.discriminatedUnion('code', [
-		promotionVariableShadowedWarningSchema.openapi('PromotionVariableShadowedWarning'),
+		promotionVariableShadowedWarningSchema.meta({ id: 'PromotionVariableShadowedWarning' }),
 	])
-	.openapi('PromotionApplyWarning');
+	.meta({ id: 'PromotionApplyWarning' });
 
 /**
  * What stops an Apply. Source IDs define creation scope.
@@ -445,7 +444,7 @@ export const promotionApplyWarningSchema = z
  */
 export const promotionApplyCheckSchema = z
 	.object({
-		missingProjects: z.array(promotionMissingProjectSchema).openapi({
+		missingProjects: z.array(promotionMissingProjectSchema).meta({
 			description:
 				'Projects in the package that do not exist on this instance. ' +
 				'The check keeps their metadata without checking project creation rules. ' +
@@ -453,14 +452,14 @@ export const promotionApplyCheckSchema = z
 		}),
 		missingBindings: z.array(
 			z.discriminatedUnion('kind', [
-				promotionMissingCredentialBindingSchema.openapi('PromotionMissingCredentialBinding'),
-				promotionMissingVariableBindingSchema.openapi('PromotionMissingVariableBinding'),
+				promotionMissingCredentialBindingSchema.meta({ id: 'PromotionMissingCredentialBinding' }),
+				promotionMissingVariableBindingSchema.meta({ id: 'PromotionMissingVariableBinding' }),
 			]),
 		),
 		accessRequirements: z.array(promotionBindingAccessRequirementSchema),
 		conflicts: z.array(promotionBindingConflictSchema),
 		warnings: z.array(promotionApplyWarningSchema),
-		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
+		missingDependencies: z.array(promotionMissingDependencySchema).meta({
 			description:
 				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
 				'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
@@ -468,18 +467,26 @@ export const promotionApplyCheckSchema = z
 		}),
 	})
 	// One component for the Apply results and the Apply preview.
-	.openapi('PromotionApplyCheck');
+	.meta({ id: 'PromotionApplyCheck' });
 
-/** The Apply check of the preview, with the moves between projects as separate lists. */
-export const promotionPreviewCheckSchema = promotionApplyCheckSchema.extend({
-	/**
-	 * Workflows that the branch holds in one project and this instance holds in another, where one of
-	 * the two is this project. Apply cannot move them between projects.
-	 */
-	movedWorkflows: z.array(crossProjectMoveSchema),
-	/** Folders that the branch and this instance hold in different projects, as for workflows. */
-	movedFolders: z.array(crossProjectMoveSchema),
-});
+/**
+ * The Apply check of the preview, with the moves between projects as separate lists.
+ *
+ * An intersection and not `.extend()`, so that the spec shows the Apply check as a `$ref` in an
+ * `allOf`. zod-to-openapi writes an extended `.meta()` schema inline.
+ */
+export const promotionPreviewCheckSchema = z.intersection(
+	promotionApplyCheckSchema,
+	z.object({
+		/**
+		 * Workflows that the branch holds in one project and this instance holds in another, where one
+		 * of the two is this project. Apply cannot move them between projects.
+		 */
+		movedWorkflows: z.array(crossProjectMoveSchema),
+		/** Folders that the branch and this instance hold in different projects, as for workflows. */
+		movedFolders: z.array(crossProjectMoveSchema),
+	}),
+);
 
 export type PromotionBindingProject = z.infer<typeof promotionBindingProjectSchema>;
 export type PromotionMissingProject = z.infer<typeof promotionMissingProjectSchema>;

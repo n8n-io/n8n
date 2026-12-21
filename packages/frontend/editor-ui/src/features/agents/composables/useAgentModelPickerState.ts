@@ -2,6 +2,7 @@ import { computed, watch, type Ref } from 'vue';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
+import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { sleep } from '@n8n/utils/sleep';
@@ -13,15 +14,22 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 import {
+	builtInProviderDisplay,
+	installedProviderDisplay,
+	toInstalledPickerModels,
 	toPickerModels,
 	type ModelPickerProvider,
+	type ModelPickerSelection,
 } from '@/features/agents/components/model-picker/modelPicker.utils';
 import {
 	AGENT_MODEL_PROVIDERS,
+	INSTALLED_PROVIDER_PREFIX,
 	type AgentCredentialsByProvider,
 	type AgentModelOption,
 	type AgentModelProvider,
 	type AgentModelsByProvider,
+	type InstalledChatModelGroup,
+	type InstalledChatModelSelection,
 } from '@/features/agents/model-providers';
 import { sanitizeModelId } from '@/features/agents/utils/model-string';
 import type { useAgentModelCredentials } from './useAgentModelCredentials';
@@ -38,8 +46,12 @@ type ModelCatalog = ReturnType<typeof useModelCatalog>;
  */
 export function useAgentModelPickerState(options: {
 	projectId: Ref<string | undefined>;
-	/** The agent's model, or null when it has none. */
+	/** The agent's model on a built-in provider, or null. */
 	selected: Ref<AgentModelOption | null>;
+	/** The chat model nodes from community packages and custom extensions. */
+	installedGroups: Ref<InstalledChatModelGroup[]>;
+	/** The agent's model when it runs an installed node, or null. */
+	installedSelected: Ref<InstalledChatModelSelection | null>;
 	/** The credential that the agent's config binds. */
 	boundCredential: () => string | undefined;
 	/** The credential of each provider, staged choices included. */
@@ -54,7 +66,8 @@ export function useAgentModelPickerState(options: {
 	/** Makes a new credential the one that its provider uses. */
 	useCredential: (provider: AgentModelProvider, credentialId: string) => void;
 }) {
-	const { projectId, selected, credentials, models, modelCredentials } = options;
+	const { projectId, selected, installedGroups, installedSelected, credentials, models } = options;
+	const { modelCredentials } = options;
 	const i18n = useI18n();
 	const { showError } = useToast();
 	const credentialsStore = useCredentialsStore();
@@ -76,14 +89,45 @@ export function useAgentModelPickerState(options: {
 		{ immediate: true },
 	);
 
-	const rows = computed(() => toPickerModels(models.value));
+	const { credentialTypeRestriction } = useTypeAvailability(projectId);
+
+	/** Set when the project restricts every credential type of the node, so no credential can run it. */
+	function restrictionOf({ credentialTypes }: InstalledChatModelGroup) {
+		const restrictions = credentialTypes.map((type) => credentialTypeRestriction(type));
+		return restrictions.every((restriction) => restriction !== null) ? restrictions[0] : undefined;
+	}
+
+	const usableInstalledGroups = computed(() =>
+		installedGroups.value.filter((group) => !restrictionOf(group)),
+	);
+
+	const rows = computed(() => [
+		...toPickerModels(models.value),
+		...toInstalledPickerModels(usableInstalledGroups.value),
+	]);
 	const catalog = computed(() => toPickerModels(getCatalogForPicker()));
+
+	/** The model of the agent in the picker. A model of an installed node uses the node's id. */
+	const selection = computed<ModelPickerSelection | null>(() => {
+		const installed = installedSelected.value;
+		if (!installed) return selected.value;
+		const group = installedGroups.value.find(({ nodeType }) => nodeType === installed.nodeType);
+		return {
+			// Without its credential the node is unknown. The id then matches no row.
+			provider: `${INSTALLED_PROVIDER_PREFIX}${installed.nodeType ?? ''}`,
+			model: installed.model,
+			name: group?.models.find(({ id }) => id === installed.model)?.name ?? installed.model,
+		};
+	});
 
 	const gatewayCreditsName = computed(() =>
 		i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
 	);
 
 	const selectedCredentialName = computed(() => {
+		if (installedSelected.value) {
+			return credentialsStore.getCredentialById(installedSelected.value.credentialId)?.name;
+		}
 		const provider = selected.value?.provider;
 		const credentialId = provider ? credentials.value?.[provider] : undefined;
 		if (!credentialId) return undefined;
@@ -93,7 +137,7 @@ export function useAgentModelPickerState(options: {
 	});
 
 	/** Each provider with a way to pay for it: Gateway credits first, then the credentials. */
-	const providers = computed<ModelPickerProvider[]>(() =>
+	const builtInProviders = computed<ModelPickerProvider[]>(() =>
 		AGENT_MODEL_PROVIDERS.flatMap((provider) => {
 			const selectedId = credentials.value?.[provider] ?? null;
 			const providerCredentials = [
@@ -106,10 +150,47 @@ export function useAgentModelPickerState(options: {
 					.map(({ id, name }) => ({ id, name })),
 			];
 			return providerCredentials.length > 0
-				? [{ provider, credentials: providerCredentials, selectedId }]
+				? [
+						{
+							provider,
+							...builtInProviderDisplay(provider),
+							credentials: providerCredentials,
+							selectedId,
+						},
+					]
 				: [];
 		}),
 	);
+
+	/**
+	 * The built-in providers, then the installed nodes. A restricted node goes last.
+	 * It has no credentials or models, only the restriction.
+	 */
+	const providers = computed<ModelPickerProvider[]>(() => [
+		...builtInProviders.value,
+		...usableInstalledGroups.value
+			.filter((group) => group.credentials.length > 0)
+			.map((group) => ({
+				provider: `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}` as const,
+				...installedProviderDisplay(group),
+				credentials: group.credentials,
+				selectedId: group.credentialId,
+			})),
+		...installedGroups.value.flatMap((group) => {
+			const restriction = restrictionOf(group);
+			return restriction
+				? [
+						{
+							provider: `${INSTALLED_PROVIDER_PREFIX}${group.nodeType}` as const,
+							...installedProviderDisplay(group),
+							credentials: [],
+							selectedId: null,
+							restriction,
+						},
+					]
+				: [];
+		}),
+	]);
 
 	/**
 	 * The credential cannot run the agent's model: the list that its provider confirmed
@@ -133,6 +214,8 @@ export function useAgentModelPickerState(options: {
 	 * An unbound Gateway credits default does not count.
 	 */
 	const isCredentialMissing = computed(() => {
+		// The type of the credential selects the node, so an unknown node means a missing credential.
+		if (installedSelected.value) return installedSelected.value.nodeType === null;
 		const model = selected.value;
 		if (!model || modelCredentials.credentialsByProvider.value === null) return false;
 		const bound = options.boundCredential();
@@ -187,6 +270,7 @@ export function useAgentModelPickerState(options: {
 	return {
 		rows,
 		catalog,
+		selection,
 		selectedCredentialName,
 		providers,
 		isModelUnavailable,

@@ -180,7 +180,9 @@ export class DataTablesPublicController {
 	@ApiSummary('List all data tables')
 	@ApiDescription(
 		'Retrieve a list of all data tables with optional filtering, sorting, and pagination. ' +
-			'Each table includes `sizeBytes`, the value the `size` sort option orders by.',
+			'Each table includes `sizeBytes`. The `size` sort option orders by the disk space of each ' +
+			'table. When the data tables are near the storage limit, the disk space can be higher ' +
+			'than `sizeBytes`, so the order can differ from the `sizeBytes` values.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, DataTableListPublicDto)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
-import { N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
+import { N8nPreviewBadge, N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -35,7 +35,11 @@ onMounted(() => {
 			:title="i18n.baseText('executionLimits.page.title')"
 			:description="i18n.baseText('executionLimits.page.description')"
 			:docs-url="EXECUTION_LIMITS_DOCS_URL"
-		/>
+		>
+			<template #titleTrailing>
+				<N8nPreviewBadge data-test-id="execution-limits-preview-badge" />
+			</template>
+		</N8nSettingsPageHeader>
 		<InstancePolicySection />
 	</N8nSettingsLayout>
 </template>

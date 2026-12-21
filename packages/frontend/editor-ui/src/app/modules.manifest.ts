@@ -19,6 +19,7 @@ import { HtmlDisplayModeModule } from '@n8n/frontend-module-html-display-mode/ht
 import { McpServersModule } from '@n8n/frontend-module-mcp-servers/mcp-servers.module';
 import { ApiKeysModule } from '@n8n/frontend-module-api-keys/api-keys.module';
 import { RolesModule } from '@n8n/frontend-module-roles/roles.module';
+import { ModelUsageModule } from '@n8n/frontend-module-model-usage/model-usage.module';
 
 /**
  * The static list is the design, not a placeholder (design §9). n8n self-hosted
@@ -57,4 +58,5 @@ export const modules: FrontendModuleDescription[] = [
 	McpServersModule,
 	ApiKeysModule,
 	RolesModule,
+	ModelUsageModule,
 ];

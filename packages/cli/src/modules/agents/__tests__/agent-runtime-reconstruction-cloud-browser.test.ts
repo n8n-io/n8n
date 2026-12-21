@@ -6,6 +6,7 @@ import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-netw
 import { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
@@ -16,7 +17,7 @@ import type { AiService } from '@/services/ai.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
-import type { WorkflowRepository } from '@n8n/db';
+import type { User, WorkflowRepository } from '@n8n/db';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
@@ -121,9 +122,17 @@ async function reconstruct(
 	{
 		runtimeProfile = 'sub-agent',
 		parentAgentId = 'assistant',
-	}: { runtimeProfile?: 'top-level' | 'sub-agent' | 'inline'; parentAgentId?: string } = {},
+		...run
+	}: {
+		runtimeProfile?: 'top-level' | 'sub-agent' | 'inline';
+		parentAgentId?: string;
+		backgroundJobId?: string;
+		parentThreadId?: string;
+		user?: User;
+	} = {},
 ) {
 	return await service.reconstructFromResolvedSource({
+		...run,
 		config,
 		memoryOwnerAgentId: 'browser-agent',
 		parentAgentIdForDelegation: parentAgentId,
@@ -182,6 +191,23 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
+	it('gives the run a run end hook that releases the browser session of the thread', async () => {
+		const { service } = setup();
+
+		const runtime = await reconstruct(service);
+		await runtime.onRunEnd?.('thread-1');
+
+		expect(Container.get(CloudBrowserSessionManager).release).toHaveBeenCalledWith('thread-1');
+	});
+
+	it('gives a run without the cloud browser no run end hook', async () => {
+		const { service } = setup({ available: false });
+
+		const runtime = await reconstruct(service);
+
+		expect(runtime.onRunEnd).toBeUndefined();
+	});
+
 	it('checks availability again when the run opens a session', async () => {
 		const { service, availability } = setup();
 		await reconstruct(service);
@@ -209,12 +235,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
 	});
 
-	it('lets the system agent name who pays for a session, with the thread that delegated the run', async () => {
+	it('lets the system agent name who pays for a session, with the thread that delegated the run and the job', async () => {
 		const { service } = setup();
 		const systemAgents = new SystemAgentRegistry();
 		const cloudBrowserSessionAttribution = vi.fn(() => ({
 			instanceAiThreadId: 'parent-thread-1',
-			instanceAiTaskId: 'thread-1',
+			instanceAiTaskId: 'job-1',
 		}));
 		systemAgents.register(
 			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserSessionAttribution }),
@@ -227,6 +253,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			memoryOwnerAgentId: 'browser-agent',
 			parentAgentIdForDelegation: 'assistant',
 			parentThreadId: 'parent-thread-1',
+			backgroundJobId: 'job-1',
 			projectId: 'project-1',
 			credentialProvider: mock<CredentialProvider>(),
 			toolDescriptors: {},
@@ -261,13 +288,216 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			agentId: 'browser-agent',
 			threadId: 'thread-1',
 			parentThreadId: 'parent-thread-1',
+			backgroundJobId: 'job-1',
 		});
 		expect(sessions.start).toHaveBeenCalledWith(
 			expect.objectContaining({
-				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
+				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'job-1' },
 			}),
 			expect.anything(),
+			expect.anything(),
 		);
+	});
+
+	it('gives the run no tool that captures secrets or creates credentials when the system agent has no credential policy', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		// A provider without the hook. A deep mock would have every hook.
+		systemAgents.register({ agentId: 'assistant' } as SystemAgentProvider);
+		Container.set(SystemAgentRegistry, systemAgents);
+
+		await reconstruct(service);
+
+		expect(deferredToolNames()).toContain('browser_navigate');
+		expect(deferredToolNames()).not.toContain('browser_capture_secret');
+		expect(deferredToolNames()).not.toContain('browser_create_credential');
+	});
+
+	it('asks the system agent for the policy, and the sessions for the credentials of the run', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		const cloudBrowserCredentialPolicy = vi.fn(() => 'require_approval' as const);
+		systemAgents.register(
+			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserCredentialPolicy }),
+		);
+		Container.set(SystemAgentRegistry, systemAgents);
+		// A session whose toolkit has the create tool, so the call reaches the credential gate.
+		const toolkit = {
+			tools: [
+				{
+					name: 'browser_create_credential',
+					inputSchema: z.object({}).passthrough(),
+					execute: vi.fn(),
+					getAffectedResources: vi.fn(),
+				},
+			],
+			connection: {
+				getConnection: () => ({ activePageId: 'page-1', adapter: { getPageUrl: () => undefined } }),
+			},
+		};
+		const sessions = Container.get(CloudBrowserSessionManager);
+		vi.mocked(sessions.use).mockImplementation(async (_threadId, fn) => await fn(toolkit as never));
+		vi.mocked(sessions.getAllowedCredentialsOf).mockReturnValue(undefined);
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'browser-agent',
+			parentAgentIdForDelegation: 'assistant',
+			parentThreadId: 'parent-thread-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			allowBackgroundTasks: false,
+			allowPlanTools: false,
+		});
+		// The credential tools are deferred, like every browser tool but browser_start_session.
+		const createTool = builtAgent.deferredTool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_create_credential') as
+			| agents.BuiltTool
+			| undefined;
+
+		const call = createTool?.handler?.(
+			{ credentialsKey: 'openai', type: 'openAiApi', name: 'OpenAI' },
+			{
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+				hostContext: { requester: { id: 'user-1' } },
+			},
+		);
+
+		await expect(call).rejects.toThrow('This task has no credentials to create.');
+		expect(cloudBrowserCredentialPolicy).toHaveBeenCalledWith('browser-agent');
+		expect(sessions.getAllowedCredentialsOf).toHaveBeenCalledWith('thread-1');
+	});
+
+	describe('saved login policy', () => {
+		/** Opens a session in a run of the browser sub-agent, and returns the login hooks that it got. */
+		async function loginHooksOfSession(
+			provider: SystemAgentProvider,
+			run: Parameters<typeof reconstruct>[1] = {},
+		) {
+			const { service } = setup();
+			const systemAgents = new SystemAgentRegistry();
+			systemAgents.register(provider);
+			Container.set(SystemAgentRegistry, systemAgents);
+			const sessions = Container.get(CloudBrowserSessionManager);
+			vi.mocked(sessions.start).mockRejectedValue(new Error('stop here'));
+			await reconstruct(service, run);
+			const startTool = builtAgent.tool.mock.calls
+				.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+				.find((tool) => (tool as unknown as { name: string }).name === 'browser_start_session') as
+				| agents.BuiltTool
+				| undefined;
+			await startTool
+				?.handler?.(
+					{ url: 'https://example.com' },
+					{
+						persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+						hostContext: { requester: { id: 'user-1' } },
+						approvalContext: {
+							approvedKeys: new Set([JSON.stringify(['cloud-browser-hostname', 'example.com'])]),
+							onDecision: vi.fn(),
+						},
+					},
+				)
+				.catch(() => {});
+			const hooks = vi.mocked(sessions.start).mock.calls[0]?.[2];
+			if (!hooks) throw new Error('The session got no login hooks');
+			return hooks;
+		}
+
+		async function savedLoginPolicyOfSession(provider: SystemAgentProvider) {
+			const policy = (await loginHooksOfSession(provider)).isSavedLoginAllowed;
+			if (!policy) throw new Error('The session got no saved login policy');
+			return policy;
+		}
+
+		it('reports what happened to the logins to the system agent, for the agent that runs', async () => {
+			const onCloudBrowserLoginsSettled = vi.fn();
+			const { reportLoginResults } = await loginHooksOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserLoginsSettled }),
+			);
+
+			await reportLoginResults?.('thread-1', [{ domain: 'github.com', status: 'saved' }]);
+
+			expect(onCloudBrowserLoginsSettled).toHaveBeenCalledWith('browser-agent', 'thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+		});
+
+		it('reports the session events of a background job to the system agent, with the job', async () => {
+			const onCloudBrowserSessionEvent = vi.fn();
+			const { onSessionEvent } = await loginHooksOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserSessionEvent }),
+				{
+					backgroundJobId: 'job-1',
+					parentThreadId: 'parent-thread-1',
+					user: mock<User>({ id: 'user-1' }),
+				},
+			);
+			const event = {
+				type: 'sessionStarted' as const,
+				sessionId: 'session-1',
+				openedWithSavedLogin: false,
+			};
+
+			onSessionEvent?.(event);
+
+			expect(onCloudBrowserSessionEvent).toHaveBeenCalledWith(
+				{ agentId: 'browser-agent', userId: 'user-1', threadId: 'parent-thread-1', jobId: 'job-1' },
+				event,
+			);
+		});
+
+		it('reports no session event of a run that is not a background job', async () => {
+			const onCloudBrowserSessionEvent = vi.fn();
+			const { onSessionEvent } = await loginHooksOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', onCloudBrowserSessionEvent }),
+				{ parentThreadId: 'parent-thread-1', user: mock<User>({ id: 'user-1' }) },
+			);
+
+			onSessionEvent?.({
+				type: 'sessionStarted',
+				sessionId: 'session-1',
+				openedWithSavedLogin: false,
+			});
+
+			expect(onCloudBrowserSessionEvent).not.toHaveBeenCalled();
+		});
+
+		it('asks the system agent about the site for the agent that runs', async () => {
+			const canSaveCloudBrowserLogin = vi.fn(async () => true);
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', canSaveCloudBrowserLogin }),
+			);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(true);
+			expect(canSaveCloudBrowserLogin).toHaveBeenCalledWith('browser-agent', 'github.com');
+		});
+
+		it.each([
+			['says no', async () => false],
+			['fails', async () => await Promise.reject(new Error('settings not loaded'))],
+			['gives no clear yes', async () => 'yes' as unknown as boolean],
+		])('keeps saved logins off when the system agent %s', async (_, canSaveCloudBrowserLogin) => {
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(
+				mock<SystemAgentProvider>({ agentId: 'assistant', canSaveCloudBrowserLogin }),
+			);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(false);
+		});
+
+		it('keeps saved logins off for a system agent without the hook', async () => {
+			const provider = mock<SystemAgentProvider>({ agentId: 'assistant' });
+			// A mock answers every method, so the hook must be removed to be absent.
+			provider.canSaveCloudBrowserLogin = undefined;
+			const isSavedLoginAllowed = await savedLoginPolicyOfSession(provider);
+
+			await expect(isSavedLoginAllowed('github.com')).resolves.toBe(false);
+		});
 	});
 
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {

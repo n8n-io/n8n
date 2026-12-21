@@ -492,17 +492,11 @@ describe('router', () => {
 	});
 
 	describe('workflow limits settings', () => {
-		let previousEnvFeatureFlags: typeof settingsStore.settings.envFeatureFlags;
-
 		beforeEach(() => {
-			previousEnvFeatureFlags = settingsStore.settings.envFeatureFlags;
-			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
 			settingsStore.settings.enterprise = createMockEnterpriseSettings();
 		});
 
 		afterEach(() => {
-			vi.unstubAllEnvs();
-			settingsStore.settings.envFeatureFlags = previousEnvFeatureFlags;
 			settingsStore.settings.activeModules = [];
 			settingsStore.settings.enterprise.executionLimits = false;
 			useRBACStore().setGlobalScopes([]);
@@ -523,23 +517,6 @@ describe('router', () => {
 			expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
 			expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
 		});
-
-		test.each([undefined, 'false'])(
-			'redirects to the homepage when the settings flag is %s',
-			async (flag) => {
-				vi.stubEnv('N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS', undefined);
-				settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: flag };
-				settingsStore.settings.activeModules = ['execution-limits'];
-				settingsStore.settings.enterprise.executionLimits = true;
-				useRBACStore().setGlobalScopes(['executionLimit:read']);
-
-				await router.push({ name: EXECUTION_LIMITS_VIEW });
-
-				const route = router.currentRoute.value;
-				expect(route.redirectedFrom?.name).toBe(EXECUTION_LIMITS_VIEW);
-				expect(route.matched.map(({ name }) => name)).toContain(VIEWS.HOMEPAGE);
-			},
-		);
 
 		test('opens the workflow limits page when all access checks pass', async () => {
 			settingsStore.settings.activeModules = ['execution-limits'];

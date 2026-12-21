@@ -13,10 +13,6 @@ import { useIntersectionObserver } from '@vueuse/core';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
-import {
-	AGENT_MODEL_PROVIDER_DEFINITIONS,
-	getProviderCredentialTypes,
-} from '@/features/agents/model-providers';
 
 import {
 	formatContext,
@@ -155,8 +151,6 @@ const displayRows = computed(() =>
 	sortedRows.value.slice(0, limit.value).map(({ model, presetLabel }) => ({
 		model,
 		presetLabel,
-		iconCredentialType: getProviderCredentialTypes(model.provider)[0],
-		providerName: AGENT_MODEL_PROVIDER_DEFINITIONS[model.provider].displayName,
 		// Every feature, so each keeps its own place across the rows.
 		features: FEATURES.map((feature) => ({ ...feature, present: feature.has(model) })),
 		metrics: columns.value.map((column) => ({ ...column, value: metric(model, column.id) })),
@@ -227,14 +221,17 @@ function onSelect(key: string | undefined) {
 					<div :class="$style.model">
 						<span :class="$style.label">
 							<!-- The same model can be on two providers. The icon tells them apart. -->
-							<N8nTooltip :content="row.providerName" placement="top" :enterable="false">
+							<N8nTooltip :content="row.model.providerName" placement="top" :enterable="false">
 								<span :class="$style.icon">
-									<ModelSelectorTriggerIcon :credential-type-name="row.iconCredentialType" />
+									<ModelSelectorTriggerIcon
+										:credential-type-name="row.model.icon.credentialType ?? null"
+										:node-type-name="row.model.icon.nodeType"
+									/>
 								</span>
 							</N8nTooltip>
 							<N8nText size="small" :class="$style.name" :title="row.model.name">
 								{{ row.model.name }}
-								<N8nVisuallyHidden>{{ row.providerName }}</N8nVisuallyHidden>
+								<N8nVisuallyHidden>{{ row.model.providerName }}</N8nVisuallyHidden>
 							</N8nText>
 						</span>
 						<!-- Why the model is suggested: the design system's default badge beside the name, like the balance in the Providers menu. -->

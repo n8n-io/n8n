@@ -5,6 +5,7 @@ import {
 	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyPageQueryDto,
+	ExecutionLimitScopePolicyDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
 	toExecutionLimitScopePolicy,
@@ -219,6 +220,7 @@ describe('ExecutionLimitPolicyDto', () => {
 			periodUnit: 'week' as const,
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 			createdAt: new Date(),
 		};
 
@@ -228,19 +230,80 @@ describe('ExecutionLimitPolicyDto', () => {
 			periodUnit: 'week',
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 		});
+	});
+
+	test('rejects an unknown scope', () => {
+		const source = {
+			id: 'a1',
+			name: 'Standard',
+			periodUnit: 'week' as const,
+			maxExecutions: null,
+			projectCount: 3,
+			scopes: ['instance'],
+		};
+
+		expect(ExecutionLimitPolicyDto.safeParse(source).success).toBe(false);
 	});
 });
 
 describe('toExecutionLimitScopePolicy', () => {
-	test('maps the policy of a scope to its id and name', () => {
-		expect(toExecutionLimitScopePolicy({ id: 'policy-1', name: 'Standard team' })).toEqual({
-			policyId: 'policy-1',
-			policyName: 'Standard team',
+	test('maps the policy of a scope to its id, name, period and maximum', () => {
+		expect(
+			toExecutionLimitScopePolicy({
+				id: 'policy-1',
+				name: 'Standard team',
+				periodUnit: 'week',
+				maxExecutions: null,
+			}),
+		).toEqual({
+			policy: { id: 'policy-1', name: 'Standard team', periodUnit: 'week', maxExecutions: null },
 		});
 	});
 
-	test('maps a scope with no policy to null values', () => {
-		expect(toExecutionLimitScopePolicy(null)).toEqual({ policyId: null, policyName: null });
+	test('maps a scope with no policy to a null policy', () => {
+		expect(toExecutionLimitScopePolicy(null)).toEqual({ policy: null });
+	});
+
+	test('keeps only id, name, periodUnit and maxExecutions', () => {
+		const policyWithCount = {
+			id: 'policy-1',
+			name: 'Standard team',
+			periodUnit: 'day' as const,
+			maxExecutions: 5,
+			projectCount: 3,
+		};
+
+		expect(toExecutionLimitScopePolicy(policyWithCount)).toEqual({
+			policy: { id: 'policy-1', name: 'Standard team', periodUnit: 'day', maxExecutions: 5 },
+		});
+	});
+
+	test('keeps scopes out of the scope policy', () => {
+		const policy = {
+			id: '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11',
+			name: 'Standard team',
+			periodUnit: 'month' as const,
+			maxExecutions: 1000,
+		};
+
+		expect(
+			ExecutionLimitScopePolicyDto.parse({ policy: { ...policy, scopes: ['newProjects'] } }),
+		).toEqual({ policy });
+	});
+
+	test('produces output that the response DTO accepts', () => {
+		const withPolicy = toExecutionLimitScopePolicy({
+			id: '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11',
+			name: 'Standard team',
+			periodUnit: 'month',
+			maxExecutions: 1000,
+		});
+
+		expect(ExecutionLimitScopePolicyDto.safeParse(withPolicy).success).toBe(true);
+		expect(ExecutionLimitScopePolicyDto.safeParse(toExecutionLimitScopePolicy(null)).success).toBe(
+			true,
+		);
 	});
 });
