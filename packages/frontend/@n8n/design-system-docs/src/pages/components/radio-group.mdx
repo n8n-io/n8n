@@ -1,0 +1,126 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Radio Group
+description: A set of options where the user picks one.
+related: [forms]
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nRadioGroup
+---
+
+import CodeExample from "../../components/docs/CodeExample.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import RadioGroupDemo from "../../components/demos/RadioGroup/RadioGroupDemo.vue";
+import RadioGroupDemoSingleOption from "../../components/demos/RadioGroup/RadioGroupDemoSingleOption.vue";
+import RadioGroupDemoDefault from "../../components/demos/RadioGroup/RadioGroupDemoDefault.vue";
+import RadioGroupDemoOrientation from "../../components/demos/RadioGroup/RadioGroupDemoOrientation.vue";
+import RadioGroupExampleAddDataTable from "../../components/demos/RadioGroup/RadioGroupExampleAddDataTable.vue";
+import RadioGroupExampleDeleteFolder from "../../components/demos/RadioGroup/RadioGroupExampleDeleteFolder.vue";
+import RadioGroupExampleApiKeyScopes from "../../components/demos/RadioGroup/RadioGroupExampleApiKeyScopes.vue";
+
+<CodeExample code="RadioGroupDemo">
+  <RadioGroupDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nRadioGroup, N8nRadioGroupItem } from "@n8n/design-system";
+```
+
+## Usage
+
+Radio groups are one of the 3 main controls, along with <CodeLink href="/components/checkbox">Checkbox</CodeLink> and <CodeLink href="/components/switch">Switch</CodeLink>, to help users make choices.
+Use a radio group when the user must select exactly one option from a short
+list. Put each option in an `N8nRadioGroupItem`.
+
+Alternatively, if the user can select more than one option, use a <CodeLink href="/components/checkbox">Checkbox</CodeLink> instead.
+If the user makes an immediate on/off change, use a <CodeLink href="/components/switch">Switch</CodeLink> instead.
+
+### Single option in list
+
+The user can select only one option. When the user selects a new option, the
+group clears the previous one. Use `description` to explain each option.
+
+<CodeExample code="RadioGroupDemoSingleOption">
+  <RadioGroupDemoSingleOption client:only="vue" />
+</CodeExample>
+
+### Default
+
+Always select one option at the start. Use `v-model` with an initial value, or
+`default-value` when you do not need to read the value. If "no choice" is
+valid, add a "None" option and make it the default.
+
+<CodeExample code="RadioGroupDemoDefault">
+  <RadioGroupDemoDefault client:only="vue" />
+</CodeExample>
+
+### Orientation
+
+Use `orientation="vertical"` for most lists. Use `orientation="horizontal"`
+only for 2 or 3 short labels. The arrow keys follow the orientation.
+
+<CodeExample code="RadioGroupDemoOrientation">
+  <RadioGroupDemoOrientation client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Add data table
+
+The `AddDataTableModal` uses a radio group to select how to create a data
+table. When the user selects "Import CSV", the modal shows an upload area.
+
+<CodeExample showCode={false}>
+  <RadioGroupExampleAddDataTable client:only="vue" />
+</CodeExample>
+
+### Delete folder
+
+The `DeleteFolderModal` uses the `content` slot to show a folder field under
+the selected option.
+
+<CodeExample showCode={false}>
+  <RadioGroupExampleDeleteFolder client:only="vue" />
+</CodeExample>
+
+### API key scopes
+
+The `ScopesSelector` puts each item in a card. The user can click the full
+card to select the option.
+
+<CodeExample showCode={false}>
+  <RadioGroupExampleApiKeyScopes client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** list options in a logical order, for example from smallest to
+  largest, or from most common to least common.
+- **Must** make one option the default.
+- **Use** a "None" option as the unselected state. Do not leave the group
+  empty.
+- **Consider** an "Other" option, or a <CodeLink href="/components/select">Select</CodeLink>, when the list is long.
+- **Consider** a <CodeLink href="/components/checkbox">Checkbox</CodeLink> when the user can select more than one option.
+
+## API reference
+
+<RefTable component="N8nRadioGroup" />
+
+<RefTable component="N8nRadioGroupItem" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+Verified examples in `n8n-io/n8n`:
+
+- `packages/frontend/editor-ui/src/features/core/dataTable/components/AddDataTableModal.vue`
+  shows a basic group that controls which section shows.
+- `packages/frontend/editor-ui/src/features/core/folders/components/DeleteFolderModal.vue`
+  shows the `label` and `content` slots.
+- `packages/frontend/editor-ui/src/app/components/scopes/ScopesSelector.vue`
+  shows items with `description` inside clickable cards.
+
+</MarkdownOnly>
