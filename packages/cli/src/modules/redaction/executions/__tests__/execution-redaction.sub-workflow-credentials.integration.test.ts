@@ -40,10 +40,19 @@ describe('ExecutionRedactionService with credentials that a sub-workflow reporte
 	const createCredentialIn = async (project: Project) =>
 		await createCredentials({ name: 'Shared tooling', type: 'httpHeaderAuth', data: '' }, project);
 
+	const storedCall: INode = {
+		id: 'call',
+		name: 'Execute Workflow',
+		type: 'n8n-nodes-base.executeWorkflow',
+		typeVersion: 1.2,
+		position: [0, 0],
+		parameters: { source: 'database' },
+	};
+
 	const callerExecution = (
 		workflowId: string,
 		reportedCredentialId: string,
-		nodes: INode[] = [],
+		nodes: INode[] = [storedCall],
 	): RedactableExecution => ({
 		id: 'execution-1',
 		mode: 'webhook',
@@ -171,7 +180,7 @@ describe('ExecutionRedactionService with credentials that a sub-workflow reporte
 		};
 
 		const execution = await redaction.processExecution(
-			callerExecution(workflow.id, credential.id, [ownNode]),
+			callerExecution(workflow.id, credential.id, [storedCall, ownNode]),
 			{ user: author },
 		);
 
