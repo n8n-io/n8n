@@ -90,8 +90,15 @@ const queryString = (key: string) => {
 	return typeof value === 'string' && value ? value : undefined;
 };
 
-/** The design demo, read once. `null` shows real data. */
-const demo = ref(props.embedded ? null : parseImproveDemo(route.query[IMPROVE_DEMO_QUERY_PARAM]));
+/** The design demo that the URL asks for. An embedded builder does not read the URL. */
+const demoInUrl = computed(() =>
+	props.embedded ? null : parseImproveDemo(route.query[IMPROVE_DEMO_QUERY_PARAM]),
+);
+/**
+ * The design demo that shows. `null` shows real data. It follows the URL, also on back and
+ * forward. A real comparison ends it at once, before the URL drops the demo.
+ */
+const demo = ref(demoInUrl.value);
 
 /** The section is gone. A late callback must not start work for it. */
 let disposed = false;
@@ -188,7 +195,9 @@ async function loadList(): Promise<{ status: string }> {
 	} catch (error) {
 		failure = { error };
 	}
-	if (generation !== listGeneration || agentId !== props.agentId) {
+	// A load for a page that closed, for another agent, or older than the newest load, changes
+	// nothing and shows no toast.
+	if (disposed || generation !== listGeneration || agentId !== props.agentId) {
 		if (failure) throw failure.error;
 		return { status: 'running' };
 	}
@@ -235,15 +244,21 @@ function refresh() {
 }
 
 async function retry() {
+	const agentId = props.agentId;
 	retrying.value = true;
 	startMisses.value = 0;
+	const load = loadList();
+	const generation = listGeneration;
+	// The page can close, the agent can change, or a newer load can start while Retry waits. Then
+	// Retry changes nothing: no polling, and no pending state for the other agent.
+	const current = () => !disposed && agentId === props.agentId && generation === listGeneration;
 	try {
-		await loadList();
-		if (activeSummaries.value.length || startState.value === 'pending') refresh();
+		await load;
+		if (current() && (activeSummaries.value.length || startState.value === 'pending')) refresh();
 	} catch {
 		// The error state comes back. A started comparison that the list still does not show
 		// must not stay pending while nothing polls.
-		if (startState.value === 'pending') startMisses.value = MAX_START_MISSES;
+		if (current() && startState.value === 'pending') startMisses.value = MAX_START_MISSES;
 	} finally {
 		retrying.value = false;
 	}
@@ -287,6 +302,18 @@ watch(
 	},
 	{ immediate: true },
 );
+
+// The URL changes the demo, as on back and forward. What the demo picked and applied stays in
+// it. A comparison that this page started stays: the list shows it when real data shows again.
+watch(demoInUrl, (next) => {
+	if (next === demo.value) return;
+	demo.value = next;
+	selectedId.value = null;
+	appliedId.value = null;
+	undoChange.value = null;
+	if (next === null && openComparisonId.value === null) refresh();
+	else polling.stop();
+});
 
 /**
  * A completed comparison can return its report from while it ran, until the backend writes the
@@ -735,7 +762,7 @@ function onUndo() {
 <template>
 	<AgentModelComparisonReport
 		v-if="openComparisonId"
-		:key="openComparisonId"
+		:key="`${agentId}:${openComparisonId}`"
 		:project-id="projectId"
 		:agent-id="agentId"
 		:comparison-id="openComparisonId"
@@ -749,6 +776,7 @@ function onUndo() {
 		:suggestion-rows="suggestionRows"
 		:tried-rows="[]"
 		:state="slotState"
+		:demo="Boolean(demo)"
 		:selected-id="shownSelectedId"
 		:can-try="canRun"
 		:can-apply="canEdit"
@@ -863,6 +891,7 @@ function onUndo() {
 		:suggestion-rows="[]"
 		:tried-rows="triedRows"
 		:state="slotState"
+		:demo="Boolean(demo)"
 		:selected-id="shownSelectedId"
 		:can-try="canRun"
 		:can-apply="canEdit"

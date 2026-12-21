@@ -161,4 +161,23 @@ describe('AgentImproveSettingsPanel', () => {
 		expect(getByTestId('agent-improve-emails')).not.toHaveTextContent('demo@example.com');
 		expect(storedEmails(key)).toEqual(['real@example.com']);
 	});
+
+	it('starts a new demo from the fixture settings', async () => {
+		const { getByRole, getByTestId, rerender } = renderComponent({
+			pinia: pinia(),
+			props: { projectId: 'p-1', agentId: 'a-1', demo: true },
+		});
+		const tags = () =>
+			getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]');
+		await userEvent.type(
+			getByRole('textbox', { name: 'Who hears about it' }),
+			'demo@example.com{Enter}',
+		);
+		expect(tags()).toHaveLength(1);
+
+		await rerender({ projectId: 'p-1', agentId: 'a-1', demo: false });
+		await rerender({ projectId: 'p-1', agentId: 'a-1', demo: true });
+
+		expect(tags()).toHaveLength(0);
+	});
 });

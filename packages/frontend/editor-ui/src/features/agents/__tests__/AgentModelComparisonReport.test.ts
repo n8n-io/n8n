@@ -308,4 +308,23 @@ describe('AgentModelComparisonReport', () => {
 		expect(state.showError).not.toHaveBeenCalled();
 		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
 	});
+
+	it('shows no toast for a load that fails after the page closed', async () => {
+		let failLoad: (error: Error) => void = () => {};
+		state.load.mockImplementation(
+			async () =>
+				await new Promise((_, reject) => {
+					failLoad = reject;
+				}),
+		);
+		const wrapper = await mountReport(null);
+		const pending = state.pollingFetch?.().catch(() => {});
+		wrapper.unmount();
+
+		failLoad(Object.assign(new Error('not found'), { httpStatusCode: 404 }));
+		await pending;
+		await flushPromises();
+
+		expect(state.showError).not.toHaveBeenCalled();
+	});
 });

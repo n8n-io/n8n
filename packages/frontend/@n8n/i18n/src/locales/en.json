@@ -12989,6 +12989,7 @@
 	"agents.builder.header.tab.improve": "Improve",
 	"agentImprove.title": "Models on your examples",
 	"agentImprove.intro": "We continuously check your agent with different models to see if it performs better.",
+	"agentImprove.introManual": "Try other models on your examples to see if one performs better.",
 	"agentImprove.baselineTitle": "At launch and now",
 	"agentImprove.testingTitle": "Testing other models",
 	"agentImprove.atLaunch": "At launch",

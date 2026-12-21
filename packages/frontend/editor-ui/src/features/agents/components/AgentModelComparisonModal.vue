@@ -112,7 +112,15 @@ const canCompare = computed(
 		!estimateError.value,
 );
 
+/**
+ * The newest start. A start that ends after the modal closed, or opened again for another agent,
+ * changes nothing in the modal and does not navigate.
+ */
+let startRequest = 0;
+
 function reset() {
+	startRequest += 1;
+	starting.value = false;
 	unchecked.value = new Set();
 	models.value = [];
 	repeats.value = COMPARISON_REPEATS.default;
@@ -142,6 +150,7 @@ watch(
 	([open]) => {
 		if (!open) {
 			casesRequest += 1;
+			startRequest += 1;
 			return;
 		}
 		reset();
@@ -229,23 +238,31 @@ function closeModal() {
 
 async function onCompare() {
 	if (!canCompare.value) return;
+	const own = ++startRequest;
+	// The values of this start. The modal can open again for another agent while it runs.
+	const { onStarted } = props.data;
+	const project = projectId.value;
+	const agent = agentId.value;
 	starting.value = true;
 	startError.value = null;
 	try {
-		const { id } = await comparisonsStore.start(projectId.value, agentId.value, input.value);
-		// The report opens in the Improve tab of the agent.
-		if (props.data.onStarted) props.data.onStarted(id);
-		else
+		const { id } = await comparisonsStore.start(project, agent, input.value);
+		// The caller gets every start, also a late one, and checks that it still applies.
+		if (onStarted) onStarted(id);
+		if (own !== startRequest) return;
+		// Without a caller, the report opens in the Improve tab of the agent.
+		if (!onStarted) {
 			await router.push({
 				name: AGENT_BUILDER_VIEW,
-				params: { projectId: projectId.value, agentId: agentId.value },
+				params: { projectId: project, agentId: agent },
 				query: { section: IMPROVE_SECTION_KEY, [COMPARISON_QUERY_PARAM]: id },
 			});
+		}
 		closeModal();
 	} catch (cause) {
-		startError.value = getErrorMessage(cause);
+		if (own === startRequest) startError.value = getErrorMessage(cause);
 	} finally {
-		starting.value = false;
+		if (own === startRequest) starting.value = false;
 	}
 }
 </script>

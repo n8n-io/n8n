@@ -32,6 +32,11 @@ const props = defineProps<{
 	canTry: boolean;
 	/** The user can change the agent: Apply to draft shows. */
 	canApply: boolean;
+	/**
+	 * A design demo. Its intro says that we check the agent all the time. Real data cannot say so
+	 * until automatic checks exist.
+	 */
+	demo?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -61,9 +66,14 @@ const note = computed(() =>
 		:aria-label="i18n.baseText('agentImprove.title')"
 		data-test-id="agent-improve-landing"
 	>
-		<N8nText tag="p" step="sm" color="text-light" :class="$style.intro">{{
-			i18n.baseText('agentImprove.intro')
-		}}</N8nText>
+		<N8nText
+			tag="p"
+			step="sm"
+			color="text-light"
+			:class="$style.intro"
+			data-test-id="agent-improve-intro"
+			>{{ i18n.baseText(demo ? 'agentImprove.intro' : 'agentImprove.introManual') }}</N8nText
+		>
 
 		<AgentImproveModelTable
 			:rows="baselineRows"

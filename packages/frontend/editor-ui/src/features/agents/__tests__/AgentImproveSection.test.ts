@@ -15,8 +15,10 @@ const state = vi.hoisted(() => ({
 	routerReplace: vi.fn(),
 	showError: vi.fn(),
 	openModalWithData: vi.fn(),
-	query: {} as Record<string, string>,
 }));
+
+/** The route of the tab. Reactive, so a test can change the URL, as back and forward do. */
+const route = reactive({ query: {} as Record<string, string> });
 
 /** The data of the comparisons store. Reactive, so a test can change it while the tab shows. */
 const live = reactive({
@@ -31,7 +33,7 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 vi.mock('vue-router', () => ({
-	useRoute: () => reactive({ query: state.query }),
+	useRoute: () => route,
 	useRouter: () => ({ push: state.routerPush, replace: state.routerReplace }),
 }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: state.showError }) }));
@@ -135,7 +137,7 @@ async function mountSection({
 } = {}) {
 	live.summaries = summaries;
 	live.reports = reports;
-	state.query = query;
+	route.query = { ...query };
 	const wrapper = mount(AgentImproveSection, {
 		props: { projectId: 'p-1', agentId: 'a-1', config, canRun, canEdit, embedded },
 	});
@@ -304,16 +306,146 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(false);
 	});
 
-	it('ignores the quality param of earlier builds, and reads the demo only once', async () => {
+	it('ignores the quality param of earlier builds', async () => {
 		const wrapper = await mountSection({ query: { quality: 'few-examples' } });
-		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
 
-		// A later change of the URL does not turn real data into a demo.
-		state.query.improveDemo = 'suggestion';
-		await wrapper.setProps({ canRun: false });
-		await flushPromises();
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
+	});
+
+	it('follows the demo in the URL on back and forward, and forgets what the demo applied', async () => {
+		const wrapper = await mountSection({
+			query: { improveDemo: 'suggestion' },
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper
+			.get(testId('agent-improve-suggestion'))
+			.get(testId('agent-improve-apply'))
+			.trigger('click');
+		expect(wrapper.text()).toContain('agentImprove.models.applied');
+
+		// Back to the real URL.
+		delete route.query.improveDemo;
+		await flushPromises();
+
+		expect(state.list).toHaveBeenCalledWith('p-1', 'a-1');
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
+		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
+		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
+
+		// Forward to the demo again: it starts fresh.
+		route.query.improveDemo = 'suggestion';
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(true);
+		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
+		expect(wrapper.text()).not.toContain('gpt-4o-mini');
+	});
+
+	it('keeps a started comparison when the demo comes back and goes again', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		data.onStarted('cmp-new');
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:pending')).exists()).toBe(true);
+
+		route.query.improveDemo = 'good';
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:pending')).exists()).toBe(false);
+		state.list.mockClear();
+		await vi.advanceTimersByTimeAsync(5000 * 3);
+		// A demo loads nothing.
+		expect(state.list).not.toHaveBeenCalled();
+
+		delete route.query.improveDemo;
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:pending')).exists()).toBe(true);
+	});
+
+	it('shows the intro of the demo only in a demo', async () => {
+		const real = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		expect(real.get(testId('agent-improve-intro')).text()).toBe('agentImprove.introManual');
+
+		const demo = await mountSection({ query: { improveDemo: 'good' } });
+		expect(demo.get(testId('agent-improve-intro')).text()).toBe('agentImprove.intro');
+	});
+
+	it('does not poll after the page closed when a late Retry works', async () => {
+		vi.useFakeTimers();
+		state.list.mockRejectedValueOnce(new Error('offline'));
+		const wrapper = await mountSection();
+		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(true);
+
+		let finishList: () => void = () => {};
+		state.list.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((resolve) => {
+					finishList = () => {
+						live.summaries = [summary('cmp-2', { status: 'running', finishedRuns: 1 })];
+						resolve();
+					};
+				}),
+		);
+		await wrapper.get(testId('agent-improve-retry')).trigger('click');
+		wrapper.unmount();
+		finishList();
+		await flushPromises();
+		state.list.mockClear();
+		await vi.advanceTimersByTimeAsync(5000 * 3);
+
+		expect(state.list).not.toHaveBeenCalled();
+		expect(state.showError).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not change the pending state of a new agent when a late Retry fails', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		data.onStarted('cmp-a1');
+		await vi.advanceTimersByTimeAsync(5000 * 10);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+
+		let failList: (error: Error) => void = () => {};
+		state.list.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((_, reject) => {
+					failList = reject;
+				}),
+		);
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+
+		// The user goes to another agent and starts a comparison there.
+		await wrapper.setProps({ agentId: 'a-2' });
+		await flushPromises();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const second = state.openModalWithData.mock.calls[1][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		second.data.onStarted('cmp-a2');
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
+
+		failList(new Error('offline'));
+		await flushPromises();
+
+		// The new agent stays pending.
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
 	});
 
 	it('ends the demo and shows real data when a comparison starts from it', async () => {

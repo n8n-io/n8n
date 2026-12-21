@@ -14,7 +14,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
@@ -57,12 +57,19 @@ const loadFailed = ref(false);
 /** The error toast for the current attempt has shown. */
 let errorShown = false;
 
+/** The page closed. A late response shows no toast. */
+let disposed = false;
+onBeforeUnmount(() => {
+	disposed = true;
+});
+
 async function fetchReport() {
 	try {
 		const loaded = await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
 		errorShown = false;
 		return loaded;
 	} catch (error) {
+		if (disposed) throw error;
 		// A permanent error ends the polling, also when a report from an earlier load is on the
 		// page: the comparison is gone, or the user has no access to it. The page shows an error
 		// with Retry, and the toast shows once.
@@ -100,8 +107,9 @@ async function onCancel() {
 		await comparisonsStore.cancel(projectId.value, agentId.value, comparisonId.value);
 		await fetchReport();
 	} catch (error) {
-		// A permanent load error already shows its own toast and the error state.
-		if (!loadFailed.value) {
+		// A permanent load error already shows its own toast and the error state. A closed page
+		// shows nothing.
+		if (!disposed && !loadFailed.value) {
 			toast.showError(error, i18n.baseText('agentComparison.report.cancelError'));
 		}
 	} finally {

@@ -432,4 +432,52 @@ describe('AgentModelComparisonModal', () => {
 		expect(state.routerPush).not.toHaveBeenCalled();
 		expect(compare(wrapper).attributes('disabled')).toBeUndefined();
 	});
+
+	it('does not navigate or show an error for a start that ends after the modal opened for another agent', async () => {
+		let finishStart: (value: { id: string }) => void = () => {};
+		state.start.mockImplementation(
+			async () =>
+				await new Promise<{ id: string }>((resolve) => {
+					finishStart = resolve;
+				}),
+		);
+		const wrapper = mountModal();
+		await settle();
+		await pickModel(wrapper);
+		await compare(wrapper).trigger('click');
+		await settle();
+
+		await wrapper.setProps({ data: { projectId: 'p-1', agentId: 'a-2' } });
+		await settle();
+		finishStart({ id: 'cmp-late' });
+		await settle();
+
+		expect(state.routerPush).not.toHaveBeenCalled();
+		expect(state.closeModal).not.toHaveBeenCalled();
+		expect(wrapper.find('[data-test-id="comparison-modal-error"]').exists()).toBe(false);
+	});
+
+	it('still hands a late start to the caller, which checks that it applies', async () => {
+		let finishStart: (value: { id: string }) => void = () => {};
+		state.start.mockImplementation(
+			async () =>
+				await new Promise<{ id: string }>((resolve) => {
+					finishStart = resolve;
+				}),
+		);
+		const onStarted = vi.fn();
+		const wrapper = mountModal({ onStarted });
+		await settle();
+		await pickModel(wrapper);
+		await compare(wrapper).trigger('click');
+		await settle();
+
+		await wrapper.setProps({ data: { projectId: 'p-1', agentId: 'a-2', onStarted } });
+		await settle();
+		finishStart({ id: 'cmp-late' });
+		await settle();
+
+		expect(onStarted).toHaveBeenCalledWith('cmp-late');
+		expect(state.closeModal).not.toHaveBeenCalled();
+	});
 });

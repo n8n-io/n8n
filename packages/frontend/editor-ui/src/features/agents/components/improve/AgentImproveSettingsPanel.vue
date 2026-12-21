@@ -17,7 +17,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useLocalStorage } from '@vueuse/core';
-import { computed, ref, useId } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 
 import { useUsersStore } from '@n8n/stores/users.store';
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
@@ -60,6 +60,13 @@ const storedSettings = useLocalStorage<ImproveSettings>(
 const demoSettings = ref<ImproveSettings>({ ...FIXTURE_SETTINGS, emails: [] });
 /** What the controls show and change: the demo settings in the demo, else the stored ones. */
 const settings = computed(() => (props.demo ? demoSettings.value : storedSettings.value));
+// A new demo, as after back and forward, starts from the fixture settings again.
+watch(
+	() => props.demo,
+	(demo) => {
+		if (demo) demoSettings.value = { ...FIXTURE_SETTINGS, emails: [] };
+	},
+);
 
 const MODES: ImproveMode[] = ['off', 'suggest', 'apply'];
 const TRY: ImproveTry[] = ['both', 'newer', 'cheaper'];
