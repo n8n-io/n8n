@@ -967,6 +967,16 @@ describe('useAgentKnowledge', () => {
 		});
 	});
 
+	it('reads the collections once the collections flag turns on after the page loaded', async () => {
+		const flag = ref(false);
+		setup({ isCollectionsEnabled: computed(() => flag.value) });
+
+		flag.value = true;
+		await flushPromises();
+
+		expect(listCollectionsMock).toHaveBeenCalledTimes(1);
+	});
+
 	describe('returning to the tab', () => {
 		it('reads the files and the collections again, so freed space counts', async () => {
 			listAgentFilesMock.mockResolvedValue([makeAgentFile({ fileSizeBytes: 900 })]);

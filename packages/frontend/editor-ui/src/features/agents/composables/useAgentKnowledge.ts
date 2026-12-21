@@ -1,4 +1,4 @@
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
 import type {
 	AgentFileDto,
 	AgentKnowledgeCollectionDto,
@@ -218,6 +218,11 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		limitBytes: limitBytes.value,
 		availableBytes: availableBytes.value,
 	}));
+
+	// The collections flag can resolve after the page loads, so the list is read once it turns on.
+	watch(deps.isCollectionsEnabled, (enabled) => {
+		if (enabled && deps.initialized.value) void fetchAgentCollections();
+	});
 
 	// Another tab can free or fill storage, so returning to this tab reads the total again.
 	useDocumentVisibility().onDocumentVisible(() => {
