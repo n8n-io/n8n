@@ -9611,6 +9611,8 @@
 	"executionLimits.limitPolicyForm.review": "Review the limit",
 	"executionLimits.limitPolicyForm.discard": "Discard",
 	"executionLimits.limitPolicyForm.save": "Save limits",
+	"executionLimits.projectsTable.search.placeholder": "Search projects",
+	"executionLimits.projectsTable.loadMore": "Load more",
 	"executionUsage.currentUsage": "{text} {count}",
 	"executionUsage.currentUsage.text": "You are in a free trial with limited executions. You have",
 	"executionUsage.currentUsage.count": "{n} day left. | {n} days left.",
