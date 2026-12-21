@@ -51,27 +51,21 @@ export const FIXTURE_SUGGESTION: FixtureModel | null = {
 export type ImproveMode = 'off' | 'suggest' | 'apply';
 export type ImproveTry = 'both' | 'newer' | 'cheaper';
 export type ImproveWhen = 'newModel' | 'weekly';
-export type ImproveChannel = 'inbox' | 'inboxSlack' | 'inboxEmail';
 
 export interface ImproveSettings {
 	mode: ImproveMode;
 	tryWhat: ImproveTry;
 	when: ImproveWhen;
-	channel: ImproveChannel;
-	/** People who hear about it besides the agent's owner. Names, not user IDs. */
-	people: string[];
+	/** Changes always show in the Inbox of the agent. These addresses also get an email. */
+	emails: string[];
 }
 
 export const FIXTURE_SETTINGS: ImproveSettings = {
 	mode: 'suggest',
 	tryWhat: 'both',
 	when: 'newModel',
-	channel: 'inbox',
-	people: [],
+	emails: [],
 };
 
 /** Backend ask: the reviewer named in the project rules. */
 export const FIXTURE_PROJECT_REVIEWER = 'Sam Rivera';
-
-/** Backend ask: the project members who can hear about Improve. */
-export const FIXTURE_PROJECT_PEOPLE = ['Sam Rivera', 'Jordan Lee', 'Priya Natarajan'];
