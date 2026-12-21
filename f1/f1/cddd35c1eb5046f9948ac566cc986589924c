@@ -1,0 +1,59 @@
+packages/@n8n/api-types/src/dto/otel/otel-settings-public.openapi.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 11,38,52,64,84,89-90
+packages/cli/src/public-api/v1/shared/spec/schemas/otelSettingsPublicDto.generated.yml
+  ai_agent 5,27,37,46,58,62
+packages/nodes-base/nodes/N8n/v2/generated/settingsRateLimit.generated.ts
+  ai_agent 3-282
+packages/@n8n/n8n-node-codegen/src/types.ts
+  s_3f031a4b8f98db::t_260f3ca58ef4ec 11
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/testOtelTrace.generated.yml
+  ai_agent 38,47
+packages/cli/src/public-api/v1/shared/spec/schemas/securityPolicyPublicDto.generated.yml
+  ai_agent 5,9,35
+packages/@n8n/api-types/src/dto/security-settings/security-policy-public.openapi.ts
+  s_3f031a4b8f98db::t_f56942ec4cf860 44
+  s_3f031a4b8f98db::t_95c931aae902ba 5,9,29
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateSecurityPolicy.generated.yml
+  ai_agent 19,23,34,41,45,49
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_3f031a4b8f98db::t_ea0db6bd6fc04d 382-402
+  s_3f031a4b8f98db::t_843e60140ecf6c 346-381
+packages/@n8n/api-types/src/dto/public-api-rate-limit-settings/rate-limit-settings-public.dto.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 11,16,22,28,34
+packages/@n8n/api-types/src/dto/otel/otel-test-trace-public.openapi.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 23,28
+packages/cli/src/public-api/v1/shared/spec/schemas/rateLimitSettingsPublicDto.generated.yml
+  ai_agent 5,14,23,32,41
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateOtelSettings.generated.yml
+  ai_agent 19,42,52,61,75,79
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_3f031a4b8f98db::t_b63fa89d88bc0b 271-274
+  s_3f031a4b8f98db::t_117ebd94cef8c2 32-33,260,275-276,278
+  s_3f031a4b8f98db::t_4ed4305359e0f3 261-264
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_3f031a4b8f98db::t_260f3ca58ef4ec 70-75,320-324
+packages/nodes-base/nodes/N8n/v2/generated/securityPolicy.generated.ts
+  ai_agent 3-128
+packages/nodes-base/nodes/N8n/v2/generated/settingsOtel.generated.ts
+  ai_agent 1,4-540
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateRateLimitSettings.generated.yml
+  ai_agent 19,28,37,46,55
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  ai_agent 72-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f1f1cddd35c1eb5046f9948ac566cc986589924c",
+  "prompts": {},
+  "sessions": {
+    "s_3f031a4b8f98db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7efaa99f-9e18-4d6e-9569-03e596b75b2d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
