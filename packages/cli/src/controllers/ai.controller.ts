@@ -6,7 +6,6 @@ import type {
 import {
 	AiChatRequestDto,
 	AiApplySuggestionRequestDto,
-	AiAskRequestDto,
 	AiFreeCreditsRequestDto,
 	AiBuilderChatRequestDto,
 	AiSessionRetrievalRequestDto,
@@ -219,26 +218,6 @@ export class AiController {
 		}
 	}
 
-	/**
-	 * @deprecated Both callers are deprecated: the Code node's "Ask AI" tab is
-	 * hidden, and the AI Transform node is hidden and has an automated migration
-	 * to the Code node. Removed in v3.
-	 */
-	@Licensed('feat:askAi')
-	@Post('/ask-ai', { ipRateLimit: { limit: 100 } })
-	async askAi(
-		req: AuthenticatedRequest,
-		_: Response,
-		@Body payload: AiAskRequestDto,
-	): Promise<AiAssistantSDK.AskAiResponsePayload> {
-		try {
-			// oxlint-disable-next-line typescript/no-deprecated
-			return await this.aiService.askAi(payload, req.user.toIUser());
-		} catch (e) {
-			throw this.toResponseError(e);
-		}
-	}
-
 	@Post('/free-credits')
 	async aiCredits(req: AuthenticatedRequest, _: Response, @Body payload: AiFreeCreditsRequestDto) {
 		try {
@@ -382,6 +361,14 @@ export class AiController {
 		_res: Response,
 		@Body payload: AiModelTrainingSettingsRequestDto,
 	): Promise<void> {
+		const fromEnv = this.globalConfig.ai.allowModelTraining;
+		if (fromEnv !== undefined) {
+			// Accept the value the env var sets, so a client can send back what it read.
+			if (payload.allowModelTraining === fromEnv) return;
+			throw new BadRequestError(
+				'Model training is set by the N8N_AI_ALLOW_MODEL_TRAINING environment variable. Remove it and restart n8n to change it here.',
+			);
+		}
 		await this.aiUsageService.updateModelTrainingSetting(payload.allowModelTraining);
 	}
 }

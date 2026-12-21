@@ -104,6 +104,16 @@ describe('Instance AI skills', () => {
 		expect(skill).toContain('.group(name, members, { description })');
 	});
 
+	// A cue for this rule matched English words only, so it lives in the skill.
+	it('tells the workflow-builder skill to link version notes before a node version change', () => {
+		const skill = readFileSync(
+			join(INSTANCE_AI_SKILLS_DIR, 'workflow-builder', 'SKILL.md'),
+			'utf-8',
+		);
+		expect(skill).toContain("Before changing a node's `version`");
+		expect(skill).toContain('intent="node-help", nodeType, maxPages=1');
+	});
+
 	it('defers sticky and other SDK defects to the build source lint', () => {
 		const skill = readFileSync(
 			join(INSTANCE_AI_SKILLS_DIR, 'workflow-builder', 'SKILL.md'),
@@ -223,6 +233,7 @@ describe('Instance AI skills', () => {
 			'credential-choices',
 			'credential-recipe-research',
 			'credential-setup-with-browser-use',
+			'data-source-schemas',
 			'error-workflows',
 			'model-selection',
 			'one-off-operations',
@@ -241,17 +252,20 @@ describe('Instance AI skills', () => {
 		expect(loaded).not.toContain('[Linked files');
 	});
 
-	it('shares the Browser Use credential setup reference with agent-builder', async () => {
-		const source = loadInstanceAiSkills();
-		const skill = source.registry.skills.find(
-			(entry) => entry.id === 'credential-setup-with-browser-use',
-		);
+	it.each(['credential-setup-with-browser-use', 'data-source-schemas'])(
+		'shares the %s reference with agent-builder',
+		async (referenceId) => {
+			const source = loadInstanceAiSkills();
+			const skill = source.registry.skills.find((entry) => entry.id === referenceId);
 
-		expect(skill?.parents).toEqual(['workflow-builder', 'agent-builder']);
-		expect(
-			skillLoadText(await createSkillLoadTool(source).handler?.({ skillId: 'agent-builder' }, {})),
-		).toContain('- "credential-setup-with-browser-use": ');
-	});
+			expect(skill?.parents).toEqual(['workflow-builder', 'agent-builder']);
+			expect(
+				skillLoadText(
+					await createSkillLoadTool(source).handler?.({ skillId: 'agent-builder' }, {}),
+				),
+			).toContain(`- "${referenceId}": `);
+		},
+	);
 
 	it('loads the bundled data-table-manager skill and its linked files', async () => {
 		expect(existsSync(INSTANCE_AI_SKILLS_DIR)).toBe(true);
@@ -354,6 +368,9 @@ describe('Instance AI skills', () => {
 		// The skill and task tools no longer carry the templates, so these load gates must stay.
 		expect(loaded?.instructions).toContain('Load `agent-builder-target-skills`');
 		expect(loaded?.instructions).toContain('Load `agent-builder-target-tasks`');
+		// Agent builds search existing attachable skills before creating duplicates or writing procedures inline.
+		expect(loaded?.instructions).toContain('attachableToAgentId');
+		expect(loaded?.instructions).toContain('skills({ action: "list"');
 	});
 
 	it('loads the bundled Browser Use credential setup skill', async () => {
@@ -486,6 +503,7 @@ describe('Instance AI skills', () => {
 			'Do NOT wire branches as standalone statements after `export default`',
 		);
 		expect(builderCueText).toContain('calls never reach the builder');
+		expect(builderCueText).toContain('every node `version` exactly as `get_workflow_as_code`');
 	});
 
 	it('loads the bundled one-off-operations skill', async () => {
@@ -537,6 +555,9 @@ describe('Instance AI skills', () => {
 		);
 		expect(credentialChoices).toContain(
 			'Ask which auth type to use when a service supports more than one** only for a\nstandalone credential request',
+		);
+		expect(credentialChoices).toMatch(
+			/Skip the question and open setup\s+directly when the user named an auth type[\s\S]*check\s+existing credentials first[\s\S]*exactly one\s+candidate type[\s\S]*skip the question and\s+open setup for that type/,
 		);
 		expect(credentialChoices).toMatch(
 			/In a\s+workflow build, never ask about the auth type, before or after the build/,

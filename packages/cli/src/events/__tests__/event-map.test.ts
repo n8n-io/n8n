@@ -2,8 +2,13 @@
 import type { McpDiscoveryEventMap } from '@/modules/mcp-discovery/events';
 // EOF Experiment cleanup
 import type { ExecutionLedgerMetricsEventMap } from '@n8n/backend-module-execution-ledger';
+import type { ExecutionLimitsMetricsEventMap } from '@n8n/backend-module-execution-limits';
+import type { ModelUsageMetricsEventMap } from '@n8n/backend-module-model-usage';
 import { EventService, type EventMap } from '@n8n/backend-services';
 import { expectTypeOf } from 'vitest';
+
+import type { KnowledgeEventMap } from '@/modules/knowledge/knowledge-events';
+import type { OAuthServerEventMap } from '@/modules/oauth-server/oauth-server.events';
 
 import type { AgentMetricsEventMap } from '../maps/agent-metrics.event-map';
 import type { AiEventMap } from '../maps/ai.event-map';
@@ -30,7 +35,11 @@ describe('CLI event map', () => {
 			WorkflowPublicationMetricsEventMap &
 			PollTriggerMetricsEventMap &
 			SystemTaskMetricsEventMap &
-			ExecutionLedgerMetricsEventMap;
+			ExecutionLedgerMetricsEventMap &
+			ExecutionLimitsMetricsEventMap &
+			ModelUsageMetricsEventMap &
+			OAuthServerEventMap &
+			KnowledgeEventMap;
 
 		expectTypeOf<EventMap>().toMatchTypeOf<CliEventMap>();
 		expectTypeOf<CliEventMap>().toMatchTypeOf<EventMap>();

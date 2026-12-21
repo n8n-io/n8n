@@ -221,9 +221,13 @@ builder code, pass an expression with \`expr('{{ ... }}')\` and build static
 strings with **template literals**.
 
 Use a **Code node** only for: multi-pass algorithms (loops over loops,
-recursion), \`$getWorkflowStaticData\` counters or state kept across runs,
-parsing model output that needs fence stripping, try/catch around upstream
+recursion), parsing model output that needs fence stripping, try/catch around upstream
 node access, or a step that would otherwise need three or more native nodes.
+
+Keep state between runs in a Data Table, or use **Remove Duplicates** with
+previous executions to skip items already handled. Use
+\`$getWorkflowStaticData\` only when the user asks for it: manual runs do not
+save it.
 `;
 }
 

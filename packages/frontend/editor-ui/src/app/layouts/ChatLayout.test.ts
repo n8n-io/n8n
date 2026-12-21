@@ -5,7 +5,7 @@ import ChatLayout from './ChatLayout.vue';
 const renderComponent = createComponentRenderer(ChatLayout, {
 	global: {
 		stubs: {
-			ChatSidebar: {
+			ChatHubSidebar: {
 				template: '<div data-test-id="chat-sidebar">Chat Sidebar</div>',
 			},
 			RouterView: {
@@ -39,7 +39,7 @@ describe('ChatLayout', () => {
 		const { getByText } = renderComponent({
 			global: {
 				stubs: {
-					ChatSidebar: {
+					ChatHubSidebar: {
 						template: '<div data-test-id="chat-sidebar">Chat Sidebar</div>',
 					},
 					RouterView: {
@@ -60,12 +60,12 @@ describe('ChatLayout', () => {
 		expect(sidebarElement).toBeInTheDocument();
 	});
 
-	it('should render ChatSidebar component in sidebar slot', () => {
+	it('should render ChatHubSidebar component in sidebar slot', () => {
 		const { getByTestId } = renderComponent();
 		expect(getByTestId('chat-sidebar')).toBeInTheDocument();
 	});
 
-	it('should wrap ChatSidebar in Suspense', () => {
+	it('should wrap ChatHubSidebar in Suspense', () => {
 		const { container } = renderComponent();
 		const sidebarElement = container.querySelector('aside#sidebar');
 		expect(sidebarElement).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('ChatLayout', () => {
 		const { getByText, getByTestId } = renderComponent({
 			global: {
 				stubs: {
-					ChatSidebar: {
+					ChatHubSidebar: {
 						template: '<div data-test-id="chat-sidebar">Chat Sidebar</div>',
 					},
 					RouterView: {

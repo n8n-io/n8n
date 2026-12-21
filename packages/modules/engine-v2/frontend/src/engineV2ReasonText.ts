@@ -6,101 +6,225 @@ import type {
 	EngineCompatibilityReasonKind,
 } from './engineV2Check';
 
-/**
- * The editor's own text for a code: one key, one key for each `kind` when the code has more
- * than one meaning, or `null` to show the package's `message`. Use `null` when the `message`
- * carries details that a fixed text can't hold, such as a second node name or a count.
- */
-type ReasonText = BaseTextKey | Partial<Record<EngineCompatibilityReasonKind, BaseTextKey>> | null;
+/** The editor's text for a reason and an optional fix. */
+interface ReasonKeys {
+	reason: BaseTextKey;
+	fix?: BaseTextKey;
+	/** The name that both texts put in `{setting}`. */
+	setting?: BaseTextKey;
+}
 
-/**
- * Every code of the package has an entry, so the typecheck fails when the package adds a code.
- * A text says what the package's `message` says, without the node name, which the dialog
- * shows, and without the engine v1 advice, which `describeCompatibilityReason` adds. When a
- * package rule changes what its `message` says, change the text in the same PR, or use `null`.
- */
-const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
-	ERROR_WORKFLOW: 'engineV2Compatibility.reason.errorWorkflow',
-	REDACTION_POLICY: 'engineV2Compatibility.reason.redactionPolicy',
-	END_USER_CREDENTIALS: 'engineV2Compatibility.reason.endUserCredentials',
-	TRIGGER_EXTERNAL_IDENTITY: 'engineV2Compatibility.reason.triggerExternalIdentity',
+/** Codes with more than one meaning have separate keys for each kind. */
+type ReasonText = ReasonKeys | Partial<Record<EngineCompatibilityReasonKind, ReasonKeys>>;
 
-	AI_NODE: 'engineV2Compatibility.reason.aiNode',
-	COMMUNITY_NODE: 'engineV2Compatibility.reason.communityNode',
-	CHAT_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	EVALUATION_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	EXECUTION_DATA_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	FORM_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	MCP_SERVER_TRIGGER: 'engineV2Compatibility.reason.unsupportedNode',
-	MESSAGE_AN_AGENT_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	MICROSOFT_AGENT365_TRIGGER: 'engineV2Compatibility.reason.unsupportedNode',
-	TIME_SAVED_NODE: 'engineV2Compatibility.reason.unsupportedNode',
-	TRIGGER_WAITS_FOR_RUN: 'engineV2Compatibility.reason.unsupportedNode',
-
-	CONTINUE_ERROR_OUTPUT: 'engineV2Compatibility.reason.continueErrorOutput',
-	RETRY_ON_FAIL: 'engineV2Compatibility.reason.retryOnFail',
-	ALWAYS_OUTPUT_DATA: 'engineV2Compatibility.reason.alwaysOutputData',
-	EXECUTE_ONCE: 'engineV2Compatibility.reason.executeOnce',
-	MERGE_CHOOSE_BRANCH: 'engineV2Compatibility.reason.mergeChooseBranch',
-	MERGE_MODE_EXPRESSION: 'engineV2Compatibility.reason.mergeModeExpression',
-	SPLIT_IN_BATCHES_VERSION: null,
-	SPLIT_IN_BATCHES_OPTIONS_EXPRESSION:
-		'engineV2Compatibility.reason.splitInBatchesOptionsExpression',
-	SPLIT_IN_BATCHES_RESET: 'engineV2Compatibility.reason.splitInBatchesReset',
-	SPLIT_IN_BATCHES_BATCH_SIZE: {
-		permanent: 'engineV2Compatibility.reason.splitInBatchesBatchSize.expression',
-		invalid: 'engineV2Compatibility.reason.splitInBatchesBatchSize.invalid',
-	},
-	NON_MAIN_CONNECTION: null,
-	SUB_WORKFLOW_FOR_EACH_ITEM: 'engineV2Compatibility.reason.subWorkflowForEachItem',
-	SUB_WORKFLOW_NOT_IN_DATABASE: 'engineV2Compatibility.reason.subWorkflowNotInDatabase',
-
-	CYCLE_WITHOUT_SPLIT_IN_BATCHES: 'engineV2Compatibility.reason.cycleWithoutSplitInBatches',
-	LOOP_ENTERED_MID_BODY: 'engineV2Compatibility.reason.loopEnteredMidBody',
-	LOOP_MULTIPLE_ENTRIES: null,
-	LOOP_MULTIPLE_RETURNS: null,
-	NESTED_LOOP: null,
-	LOOP_EXITS_MID_BODY: null,
-	INPUT_SLOT_CONVERGENCE: null,
-	NODE_REACHED_ONLY_THROUGH_DISABLED_NODE:
-		'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
-	LOOP_DONE_OUTPUT_FEEDS_BODY: 'engineV2Compatibility.reason.loopDoneOutputFeedsBody',
-	LOOP_INPUT_NOT_FIRST: 'engineV2Compatibility.reason.loopInputNotFirst',
-	LOOP_OUTPUT_NOT_DONE_OR_LOOP: 'engineV2Compatibility.reason.loopOutputNotDoneOrLoop',
-	LOOP_WITHOUT_RETURN: 'engineV2Compatibility.reason.loopWithoutReturn',
+const UNSUPPORTED_NODE: ReasonKeys = {
+	reason: 'engineV2Compatibility.reason.unsupportedNode',
+	fix: 'engineV2Compatibility.fix.removeNode',
 };
 
-function textKey({ code, kind }: EngineCompatibilityReason): BaseTextKey | undefined {
-	// `?? null` covers a code from a newer package than this map knows.
-	const text = REASON_TEXT_KEYS[code] ?? null;
-	if (text === null) return undefined;
-	return typeof text === 'string' ? text : text[kind];
+/** A node setting that engine v2 can't run yet. The texts use its name from the node settings. */
+function unsupportedNodeSetting(setting: BaseTextKey): ReasonKeys {
+	return {
+		reason: 'engineV2Compatibility.reason.nodeSetting',
+		fix: 'engineV2Compatibility.fix.nodeSetting',
+		setting,
+	};
 }
 
 /**
- * The text of one reason, and the node name to show before it. A reason shown with the
- * package's `message` gets no node name when the `message` already names the node.
+ * A setting on a sub-node that engine v2 can't run yet. The node settings hide
+ * these settings on tools and chat models, so the user can't turn them off there.
  */
-export function describeCompatibilityReason(reason: EngineCompatibilityReason): {
-	nodeName?: string;
+function unsupportedSubNodeSetting(setting: BaseTextKey): ReasonKeys {
+	return {
+		reason: 'engineV2Compatibility.reason.nodeSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+		setting,
+	};
+}
+
+/** Translate every known code. The checker only supplies counts and other node names in English prose. */
+const REASON_TEXT_KEYS: Record<EngineCompatibilityReasonCode, ReasonText> = {
+	REDACTION_POLICY: {
+		reason: 'engineV2Compatibility.reason.redactionPolicy',
+		fix: 'engineV2Compatibility.fix.redactionPolicy',
+	},
+	END_USER_CREDENTIALS: {
+		reason: 'engineV2Compatibility.reason.endUserCredentials',
+		fix: 'engineV2Compatibility.fix.endUserCredentials',
+	},
+	TRIGGER_EXTERNAL_IDENTITY: {
+		reason: 'engineV2Compatibility.reason.triggerExternalIdentity',
+		fix: 'engineV2Compatibility.fix.temporary',
+	},
+
+	AI_NODE: {
+		reason: 'engineV2Compatibility.reason.aiNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_AGENT_VERSION: {
+		reason: 'engineV2Compatibility.reason.aiAgentVersion',
+		fix: 'engineV2Compatibility.fix.aiAgentVersion',
+	},
+	AI_MEMORY_NODE: {
+		reason: 'engineV2Compatibility.reason.aiMemoryNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_OUTPUT_PARSER: {
+		reason: 'engineV2Compatibility.reason.aiOutputParser',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_NOT_SUPPORTED: {
+		reason: 'engineV2Compatibility.reason.aiToolNotSupported',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_WORKFLOW_TOOL: {
+		reason: 'engineV2Compatibility.reason.aiWorkflowTool',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	AI_TOOL_ERROR_SETTING: {
+		reason: 'engineV2Compatibility.reason.aiToolErrorSetting',
+		fix: 'engineV2Compatibility.fix.subNodeSetting',
+	},
+	SUB_NODE_EXECUTE_ONCE: unsupportedSubNodeSetting('nodeSettings.executeOnce.displayName'),
+	SUB_NODE_RETRY_ON_FAIL: unsupportedSubNodeSetting('nodeSettings.retryOnFail.displayName'),
+	SUB_NODE_INVALID: {
+		reason: 'engineV2Compatibility.reason.subNodeInvalid',
+		fix: 'engineV2Compatibility.fix.subNodeInvalid',
+	},
+	COMMUNITY_NODE: {
+		reason: 'engineV2Compatibility.reason.communityNode',
+		fix: 'engineV2Compatibility.fix.removeNode',
+	},
+	CHAT_NODE: UNSUPPORTED_NODE,
+	EVALUATION_NODE: UNSUPPORTED_NODE,
+	EXECUTION_DATA_NODE: UNSUPPORTED_NODE,
+	FORM_NODE: UNSUPPORTED_NODE,
+	MCP_SERVER_TRIGGER: UNSUPPORTED_NODE,
+	MESSAGE_AN_AGENT_NODE: UNSUPPORTED_NODE,
+	MICROSOFT_AGENT365_TRIGGER: UNSUPPORTED_NODE,
+	TIME_SAVED_NODE: UNSUPPORTED_NODE,
+	TRIGGER_WAITS_FOR_RUN: UNSUPPORTED_NODE,
+
+	CONTINUE_ERROR_OUTPUT: {
+		reason: 'engineV2Compatibility.reason.continueErrorOutput',
+		fix: 'engineV2Compatibility.fix.continueErrorOutput',
+	},
+	RETRY_ON_FAIL: unsupportedNodeSetting('nodeSettings.retryOnFail.displayName'),
+	MERGE_CHOOSE_BRANCH: {
+		reason: 'engineV2Compatibility.reason.mergeChooseBranch',
+		fix: 'engineV2Compatibility.fix.mergeChooseBranch',
+	},
+	MERGE_MODE_EXPRESSION: {
+		reason: 'engineV2Compatibility.reason.mergeModeExpression',
+		fix: 'engineV2Compatibility.fix.mergeModeExpression',
+	},
+	SPLIT_IN_BATCHES_VERSION: { reason: 'engineV2Compatibility.reason.splitInBatchesVersion' },
+	SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA: unsupportedNodeSetting(
+		'nodeSettings.alwaysOutputData.displayName',
+	),
+	SPLIT_IN_BATCHES_EXECUTE_ONCE: unsupportedNodeSetting('nodeSettings.executeOnce.displayName'),
+	SPLIT_IN_BATCHES_OPTIONS_EXPRESSION: {
+		reason: 'engineV2Compatibility.reason.splitInBatchesOptionsExpression',
+		fix: 'engineV2Compatibility.fix.splitInBatchesOptionsExpression',
+	},
+	SPLIT_IN_BATCHES_RESET: {
+		reason: 'engineV2Compatibility.reason.splitInBatchesReset',
+		fix: 'engineV2Compatibility.fix.splitInBatchesReset',
+	},
+	SPLIT_IN_BATCHES_BATCH_SIZE: {
+		permanent: {
+			reason: 'engineV2Compatibility.reason.splitInBatchesBatchSize.expression',
+			fix: 'engineV2Compatibility.fix.splitInBatchesBatchSize.expression',
+		},
+		invalid: {
+			reason: 'engineV2Compatibility.reason.splitInBatchesBatchSize.invalid',
+			fix: 'engineV2Compatibility.fix.splitInBatchesBatchSize.invalid',
+		},
+	},
+	NON_MAIN_CONNECTION: { reason: 'engineV2Compatibility.reason.nonMainConnection' },
+	SUB_WORKFLOW_FOR_EACH_ITEM: {
+		reason: 'engineV2Compatibility.reason.subWorkflowForEachItem',
+		fix: 'engineV2Compatibility.fix.subWorkflowForEachItem',
+	},
+	SUB_WORKFLOW_NOT_IN_DATABASE: {
+		reason: 'engineV2Compatibility.reason.subWorkflowNotInDatabase',
+		fix: 'engineV2Compatibility.fix.subWorkflowNotInDatabase',
+	},
+
+	CYCLE_WITHOUT_SPLIT_IN_BATCHES: {
+		reason: 'engineV2Compatibility.reason.cycleWithoutSplitInBatches',
+		fix: 'engineV2Compatibility.fix.cycleWithoutSplitInBatches',
+	},
+	LOOP_ENTERED_MID_BODY: {
+		reason: 'engineV2Compatibility.reason.loopEnteredMidBody',
+		fix: 'engineV2Compatibility.fix.loopEnteredMidBody',
+	},
+	LOOP_MULTIPLE_ENTRIES: { reason: 'engineV2Compatibility.reason.loopMultipleEntries' },
+	LOOP_MULTIPLE_RETURNS: { reason: 'engineV2Compatibility.reason.loopMultipleReturns' },
+	NESTED_LOOP: { reason: 'engineV2Compatibility.reason.nestedLoop' },
+	LOOP_EXITS_MID_BODY: { reason: 'engineV2Compatibility.reason.loopExitsMidBody' },
+	INPUT_SLOT_CONVERGENCE: {
+		reason: 'engineV2Compatibility.reason.inputSlotConvergence',
+		fix: 'engineV2Compatibility.fix.inputSlotConvergence',
+	},
+	NODE_REACHED_ONLY_THROUGH_DISABLED_NODE: {
+		reason: 'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
+		fix: 'engineV2Compatibility.fix.nodeReachedOnlyThroughDisabledNode',
+	},
+	LOOP_DONE_OUTPUT_FEEDS_BODY: {
+		reason: 'engineV2Compatibility.reason.loopDoneOutputFeedsBody',
+		fix: 'engineV2Compatibility.fix.loopDoneOutputFeedsBody',
+	},
+	LOOP_INPUT_NOT_FIRST: {
+		reason: 'engineV2Compatibility.reason.loopInputNotFirst',
+		fix: 'engineV2Compatibility.fix.loopInputNotFirst',
+	},
+	LOOP_OUTPUT_NOT_DONE_OR_LOOP: {
+		reason: 'engineV2Compatibility.reason.loopOutputNotDoneOrLoop',
+		fix: 'engineV2Compatibility.fix.loopOutputNotDoneOrLoop',
+	},
+	LOOP_WITHOUT_RETURN: {
+		reason: 'engineV2Compatibility.reason.loopWithoutReturn',
+		fix: 'engineV2Compatibility.fix.loopWithoutReturn',
+	},
+};
+
+function textKeys({ code, kind }: EngineCompatibilityReason): ReasonKeys | undefined {
+	const text = REASON_TEXT_KEYS[code];
+	if (!text) return undefined;
+	return 'reason' in text ? text : text[kind];
+}
+
+type Finding = {
+	severity: EngineCompatibilityReason['severity'];
 	text: string;
-} {
-	const key = textKey(reason);
-	// The package's `message` already ends with the engine v1 advice for a temporary reason.
-	if (!key) {
-		const { nodeName, message } = reason;
-		return nodeName && !message.includes(`"${nodeName}"`)
-			? { nodeName, text: message }
-			: { text: message };
-	}
+	fix?: string;
+};
+
+/** Use the package message only for a code or kind the editor does not know. */
+function describeCompatibilityReason(reason: EngineCompatibilityReason): Finding {
+	const keys = textKeys(reason);
+	if (!keys) return { severity: reason.severity, text: reason.message };
 
 	const i18n = useI18n();
-	const text = i18n.baseText(key);
+	const options = keys.setting
+		? { interpolate: { setting: i18n.baseText(keys.setting) } }
+		: undefined;
 	return {
-		nodeName: reason.nodeName,
-		text:
-			reason.kind === 'temporary'
-				? `${text} ${i18n.baseText('engineV2Compatibility.kind.temporary')}`
-				: text,
+		severity: reason.severity,
+		text: i18n.baseText(keys.reason, options),
+		fix: keys.fix ? i18n.baseText(keys.fix, options) : undefined,
 	};
+}
+
+/** Different inputs on one node can produce the same translated finding. */
+export function describeCompatibilityReasons(reasons: EngineCompatibilityReason[]): Finding[] {
+	const seen = new Set<string>();
+	return reasons.map(describeCompatibilityReason).filter(({ severity, text, fix }) => {
+		const key = JSON.stringify([severity, text, fix]);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }

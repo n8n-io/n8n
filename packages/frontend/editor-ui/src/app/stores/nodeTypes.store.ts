@@ -7,11 +7,12 @@ import type {
 } from '@n8n/api-types';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
 import { HTTP_REQUEST_NODE_TYPE, CREDENTIAL_ONLY_HTTP_NODE_VERSION } from '@/app/constants';
-import { getNodeGatingModule, HUMAN_REVIEW_MODULE, isHumanReviewNodeType } from '@n8n/constants';
+import { getNodeGatingModule, AGENT_APPROVAL_MODULE, isHumanReviewNodeType } from '@n8n/constants';
 import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { STORES } from '@n8n/stores';
 import type { NodeTypesByTypeNameAndVersion } from '@/Interface';
 import { addHeaders, addNodeTranslation } from '@n8n/i18n';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
 import { omit } from '@/app/utils/typesUtils';
 import type {
 	INode,
@@ -34,6 +35,8 @@ import { useActionsGenerator } from '@/features/shared/nodeCreator/composables/u
 import { removePreviewToken } from '@/features/shared/nodeCreator/nodeCreator.utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
+import type * as DataWorker from '@/app/workers';
+import { UnexpectedError } from '@n8n/errors';
 import type { WorkflowObjectAccessors } from '../types';
 
 export type NodeTypesStore = ReturnType<typeof useNodeTypesStore>;
@@ -50,6 +53,10 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	const actionsGenerator = useActionsGenerator();
 
 	const settingsStore = useSettingsStore();
+
+	// Read once, so the store never mixes two sources. A change of the flag takes effect after a reload.
+	let dataWorkerEnabled: boolean | undefined;
+	const usesDataWorker = () => (dataWorkerEnabled ??= isDataWorkerEnabled());
 
 	// ---------------------------------------------------------------------------
 	// #region Computed
@@ -110,7 +117,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	// True for a module-gated node type whose module is off. Admins can also turn agents off in settings.
 	function isNodeTypeModuleDisabled(nodeTypeName: string): boolean {
 		if (isHumanReviewNodeType(nodeTypeName))
-			return !settingsStore.isAgentModuleActive(HUMAN_REVIEW_MODULE);
+			return !settingsStore.isAgentModuleActive(AGENT_APPROVAL_MODULE);
 		const moduleName = getNodeGatingModule(nodeTypeName);
 		if (!moduleName) return false;
 		if (moduleName === AGENTS_MODULE_NAME) return !settingsStore.isAgentsEnabled;
@@ -327,7 +334,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	// #region Methods
 	// ---------------------------------------------------------------------------
 
-	const setNodeTypes = (newNodeTypes: INodeTypeDescription[] = []) => {
+	const mergeNodeTypes = (newNodeTypes: INodeTypeDescription[]) => {
 		const groupedNodeTypes = groupNodeTypesByNameAndType(newNodeTypes);
 		nodeTypes.value = {
 			...nodeTypes.value,
@@ -335,52 +342,67 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		};
 	};
 
-	const removeNodeTypes = (nodeTypesToRemove: INodeTypeDescription[]) => {
+	const setNodeTypes = (newNodeTypes: INodeTypeDescription[] = []) => {
+		if (usesDataWorker()) {
+			throw new UnexpectedError('Node types can only come from the data worker');
+		}
+		mergeNodeTypes(newNodeTypes);
+	};
+
+	// With the data worker, the cache holds only what the worker returned, and its `ETag`.
+	let cachedEtag: string | null = null;
+	let lastRead = 0;
+	let lastAppliedRead = 0;
+
+	// Replaces the cache, so removed types leave it. A read that ends after a newer one is dropped.
+	const readNodeTypesFromDataWorker = async (worker: typeof DataWorker) => {
+		const read = ++lastRead;
+		const snapshot = await worker.getAllNodeTypes();
+		if (snapshot.nodeTypes.length === 0) {
+			throw new UnexpectedError('The data worker holds no node types');
+		}
+		if (read < lastAppliedRead) return;
+
+		lastAppliedRead = read;
+		cachedEtag = snapshot.etag;
+		nodeTypes.value = groupNodeTypesByNameAndType(snapshot.nodeTypes);
+	};
+
+	// App initialization connects the data worker, and calls this when another tab changed the node types.
+	const onDataWorkerNodeTypesChanged = (etag: string | null) => {
+		// Without an ETag, as behind a proxy that strips it, every notice is read.
+		if (etag !== null && etag === cachedEtag) return;
+		import('@/app/workers').then(readNodeTypesFromDataWorker).catch((error: unknown) => {
+			console.error('Failed to read the changed node types from the data worker', error);
+		});
+	};
+
+	// The worker syncs with the server first, then the cache is replaced from the worker.
+	const syncNodeTypesFromDataWorker = async () => {
+		const worker = await import('@/app/workers');
+		await worker.syncNodeTypes();
+		await readNodeTypesFromDataWorker(worker);
+	};
+
+	const removeNodeTypes = async (nodeTypesToRemove: INodeTypeDescription[]) => {
+		// The server rewrites types/nodes.json before it sends the removal, so a sync removes the type.
+		if (usesDataWorker()) {
+			await syncNodeTypesFromDataWorker();
+			return;
+		}
 		nodeTypes.value = nodeTypesToRemove.reduce(
 			(oldNodes, newNodeType) => omit(newNodeType.name, oldNodes),
 			nodeTypes.value,
 		);
 	};
 
-	// Read full node descriptions from the local SQLite database, falling back to
-	// REST for any node not present locally (e.g. community/dynamic nodes).
-	const loadNodesInformationFromLocalDb = async (
-		nodeInfos: INodeTypeNameVersion[],
-	): Promise<INodeTypeDescription[]> => {
-		try {
-			const { getNodeType } = await import('@/app/workers');
-			const found: INodeTypeDescription[] = [];
-			const missing: INodeTypeNameVersion[] = [];
-
-			for (const nodeInfo of nodeInfos) {
-				const nodeType = await getNodeType(nodeInfo.name, nodeInfo.version);
-				if (nodeType) {
-					found.push(nodeType);
-				} else {
-					missing.push(nodeInfo);
-				}
-			}
-
-			if (missing.length) {
-				found.push(...(await nodeTypesApi.getNodesInformation(rootStore.restApiContext, missing)));
-			}
-
-			return found;
-		} catch (error) {
-			return await nodeTypesApi.getNodesInformation(rootStore.restApiContext, nodeInfos);
-		}
-	};
-
 	const getNodesInformation = async (
 		nodeInfos: INodeTypeNameVersion[],
 		replace = true,
 	): Promise<INodeTypeDescription[]> => {
-		// The local DB holds untranslated descriptions, so only read from it for
-		// the English locale; other locales need per-node translations from REST.
-		const nodesInformation =
-			isDataWorkerEnabled() && rootStore.defaultLocale === 'en'
-				? await loadNodesInformationFromLocalDb(nodeInfos)
-				: await nodeTypesApi.getNodesInformation(rootStore.restApiContext, nodeInfos);
+		const nodesInformation = usesDataWorker()
+			? await (await import('@/app/workers')).getNodesInformation(nodeInfos)
+			: await nodeTypesApi.getNodesInformation(rootStore.restApiContext, nodeInfos);
 
 		nodesInformation.forEach((nodeInformation) => {
 			if (nodeInformation.translation) {
@@ -389,7 +411,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 				addNodeTranslation({ [nodeType]: nodeInformation.translation }, rootStore.defaultLocale);
 			}
 		});
-		if (replace) setNodeTypes(nodesInformation);
+		if (replace) mergeNodeTypes(nodesInformation);
 
 		return nodesInformation;
 	};
@@ -405,38 +427,33 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		}
 	};
 
-	// Sync the local SQLite database with the server (cheap incremental diff after
-	// the initial load) and read all node descriptions back from it. Returns an
-	// empty array if the database is unavailable so the caller can fall back to REST.
-	const loadNodeTypesFromLocalDb = async (): Promise<INodeTypeDescription[]> => {
-		try {
-			const { initialize, loadNodeTypes, getAllNodeTypes } = await import('@/app/workers');
-			// The worker must be initialized before it can sync. A second call returns at once.
-			await initialize({ version: rootStore.versionCli });
-			await loadNodeTypes(rootStore.baseUrl);
-			return await getAllNodeTypes();
-		} catch (error) {
-			return [];
-		}
-	};
-
 	const getNodeTypes = async () => {
-		const fetchedNodeTypes = isDataWorkerEnabled() ? await loadNodeTypesFromLocalDb() : [];
-		const nodeTypes = fetchedNodeTypes.length
-			? fetchedNodeTypes
-			: await nodeTypesApi.getNodeTypes(rootStore.baseUrl);
+		// No REST fallback: a broken data worker shows the types-load error.
+		if (usesDataWorker()) {
+			await syncNodeTypesFromDataWorker();
+			return;
+		}
+
+		const locale = getTypeFilesLocale();
+		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl, locale);
 
 		if (nodeTypes.length) {
 			setNodeTypes(nodeTypes);
+			nodeTypesLocale = locale;
 		}
 	};
+
+	// The language of the loaded node types. A user of a different language can sign in without
+	// a page reload, so the editor loads the node types again for that user.
+	let nodeTypesLocale: string | undefined;
 
 	// Callers that start while a load runs share that load, so the editor sends one request.
 	// The promise is cleared when the load ends, so a failed load can retry on the next call.
 	let nodeTypesLoad: Promise<void> | undefined;
 
 	const loadNodeTypesIfNotLoaded = async () => {
-		if (hasNodeTypes.value) {
+		const isCurrentLocale = usesDataWorker() || nodeTypesLocale === getTypeFilesLocale();
+		if (hasNodeTypes.value && isCurrentLocale) {
 			return;
 		}
 
@@ -604,6 +621,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getNodeTranslationHeaders,
 		setNodeTypes,
 		removeNodeTypes,
+		onDataWorkerNodeTypesChanged,
 		getCommunityNodeAttributes,
 		getIsNodeInstalled,
 		isNodeTypeUnavailable,

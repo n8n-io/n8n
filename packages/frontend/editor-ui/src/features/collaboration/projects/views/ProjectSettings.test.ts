@@ -4,15 +4,18 @@ import { waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	clickDropdownItem,
 	getDropdownItems,
 	mockedStore,
 	type MockedStore,
 	useEmitters,
+	waitAllPromises,
 	type Emitter,
 } from '@/__tests__/utils';
 import ProjectSettings from './ProjectSettings.vue';
 import { useProjectsStore } from '../projects.store';
-import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { Project } from '../projects.types';
 import { ProjectTypes } from '../projects.types';
 import { createProjectListItem } from '../__tests__/utils';
@@ -23,6 +26,7 @@ import { useRolesStore } from '@n8n/stores/roles.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { FrontendSettings } from '@n8n/api-types';
 import { EnterpriseEditionFeature } from '@/app/constants';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 const mockTrack = vi.fn();
 const mockShowMessage = vi.fn();
@@ -33,6 +37,12 @@ let routeLeaveGuard: RouteLeaveGuard | undefined;
 const { emitters, addEmitter } = useEmitters<
 	'projectMembersTable' | 'n8nUserSelect' | 'n8nIconPicker'
 >();
+
+const restApi = vi.hoisted(() => ({ getServiceAccounts: vi.fn() }));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	...restApi,
+}));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({
@@ -98,6 +108,7 @@ vi.mock('../components/ProjectMembersTable.vue', () => ({
 			'<div data-test-id="members-total">{{ data.count }}</div>' +
 			'<div data-test-id="members-ids">{{ data.items.map((item) => item.id).join(",") }}</div>' +
 			'<div data-test-id="members-page">{{ tableOptions?.page }}</div>' +
+			'<div data-test-id="members-labels">{{ data.items.map((item) => `${item.firstName}: ${item.email}`).join(",") }}</div>' +
 			'</div>',
 	}),
 }));
@@ -129,7 +140,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				return {};
 			},
 			template:
-				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')">' +
+				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')" :data-user-labels="users.map((u) => `${u.fullName ?? u.firstName}: ${u.email}`).join(\',\')" :data-disabled-user-ids="users.filter((u) => u.disabled).map((u) => u.id).join(\',\')">' +
 				'<input data-test-id="project-members-select-query" @input="remoteMethod?.($event.target.value)" />' +
 				'</div>',
 		}),
@@ -303,7 +314,7 @@ describe('ProjectSettings', () => {
 
 		const transferSelect = r1.getByTestId('project-sharing-select');
 		const transferOptions = await getDropdownItems(transferSelect);
-		await userEvent.click(transferOptions[0]);
+		await clickDropdownItem(transferOptions[0]);
 		await nextTick();
 
 		await userEvent.click(r1.getByTestId('project-settings-delete-confirm-button'));
@@ -1402,6 +1413,127 @@ describe('ProjectSettings', () => {
 		);
 	});
 
+	describe('Worker pools', () => {
+		beforeEach(() => {
+			settingsStore.settings = {
+				...settingsStore.settings,
+				workerPools: { enabled: true },
+			} as FrontendSettings;
+		});
+
+		const deferPoolSettingsFetches = (count: number) => {
+			const fetches = Array.from({ length: count }, () => createDeferredPromise());
+			for (const fetch of fetches) {
+				projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+					await fetch.promise;
+					projectsStore.currentProjectPoolSettings = {
+						defaultPool: 'pool-a',
+						availablePools: ['pool-a', 'pool-b'],
+					};
+				});
+			}
+			return fetches;
+		};
+
+		const waitForPoolFetches = async (count: number) =>
+			await vi.waitFor(() =>
+				expect(projectsStore.fetchProjectPoolSettings).toHaveBeenCalledTimes(count),
+			);
+
+		const switchToProject = async (projectId: string, fetchCount: number) => {
+			projectsStore.currentProject = { ...projectsStore.currentProject!, id: projectId };
+			projectsStore.currentProjectId = projectId;
+			await waitForPoolFetches(fetchCount);
+		};
+
+		it('locks the pool selector until the pool settings load', async () => {
+			const [fetch] = deferPoolSettingsFetches(1);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			fetch.resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+			expect(poolInput).toHaveValue('pool-a');
+		});
+
+		it('keeps the pool selector locked when an older fetch for the same project settles', async () => {
+			const fetches = deferPoolSettingsFetches(3);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+			await switchToProject('123', 3);
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			const poolInput = getInput(getByTestId('project-default-pool-input'));
+			expect(poolInput).toBeDisabled();
+
+			fetches[2].resolve();
+
+			await vi.waitFor(() => expect(poolInput).toBeEnabled());
+		});
+
+		it('keeps a pool selection when a fetch for the previous project settles', async () => {
+			const fetches = deferPoolSettingsFetches(2);
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+			await switchToProject('456', 2);
+
+			fetches[1].resolve();
+			const poolSelect = getByTestId('project-default-pool-input');
+			await vi.waitFor(() => expect(getInput(poolSelect)).toBeEnabled());
+			const poolOptions = await getDropdownItems(poolSelect);
+			await clickDropdownItem(poolOptions[2]);
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+
+			fetches[0].resolve();
+			await waitAllPromises();
+
+			expect(getInput(poolSelect)).toHaveValue('pool-b');
+		});
+
+		it('unlocks the pool selector when the pool settings fetch fails', async () => {
+			projectsStore.fetchProjectPoolSettings.mockRejectedValueOnce(new Error('network down'));
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await vi.waitFor(() =>
+				expect(getInput(getByTestId('project-default-pool-input'))).toBeEnabled(),
+			);
+		});
+
+		it('saves no pool while the pool settings load', async () => {
+			// The store still holds the pool settings of the project opened before.
+			projectsStore.currentProjectPoolSettings = {
+				defaultPool: 'pool-a',
+				availablePools: ['pool-a'],
+			};
+			const fetch = createDeferredPromise();
+			projectsStore.fetchProjectPoolSettings.mockImplementationOnce(async () => {
+				projectsStore.currentProjectPoolSettings = null;
+				await fetch.promise;
+			});
+			const { getByTestId } = renderComponent();
+			await waitForPoolFetches(1);
+
+			await userEvent.type(getInput(getByTestId('project-settings-name-input')), ' Renamed');
+			await userEvent.click(getByTestId('project-settings-save-button'));
+
+			await vi.waitFor(() =>
+				expect(projectsStore.updateProject).toHaveBeenCalledWith(
+					'123',
+					expect.objectContaining({ name: 'Test Project Renamed' }),
+				),
+			);
+			expect(projectsStore.updateCurrentProjectPoolSettings).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('External secrets permission (no project:update)', () => {
 		beforeEach(() => {
 			projectsStore.currentProject = {
@@ -1413,7 +1545,6 @@ describe('ProjectSettings', () => {
 					multipleConnections: false,
 					forProjects: true,
 					roleBasedAccess: false,
-					systemRolesEnabled: false,
 				},
 			};
 			const rbacStore = mockedStore(useRBACStore);
@@ -1711,6 +1842,216 @@ describe('ProjectSettings', () => {
 			await nextTick();
 
 			expect(getByTestId('members-count').textContent).toBe('1');
+		});
+	});
+	describe('service accounts', () => {
+		const serviceAccount = {
+			id: 'sa-1',
+			name: 'Deploy bot',
+			description: null,
+			role: 'global:member',
+			clientId: 'client-1',
+			disabled: false,
+			lastUsedAt: null,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			createdBy: null,
+		};
+
+		/** Turns on the flag and gives the current user the scope to list service accounts. */
+		function allowServiceAccounts({ flag = true, scope = true } = {}) {
+			settingsStore.isServiceAccountsEnabled = flag;
+			const rbacStore = mockedStore(useRBACStore);
+			rbacStore.hasScope.mockImplementation(
+				(checked) => scope && checked === 'serviceAccount:list',
+			);
+		}
+
+		beforeEach(() => {
+			restApi.getServiceAccounts.mockReset();
+			restApi.getServiceAccounts.mockResolvedValue({ items: [serviceAccount], count: 1 });
+		});
+
+		it('lists people only, with the flag off', async () => {
+			allowServiceAccounts({ flag: false });
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(restApi.getServiceAccounts).not.toHaveBeenCalled();
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toBe(
+				'2,current-user',
+			);
+		});
+
+		it('lists people only, without the scope to list service accounts', async () => {
+			allowServiceAccounts({ scope: false });
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(restApi.getServiceAccounts).not.toHaveBeenCalled();
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).not.toContain(
+				'sa-1',
+			);
+		});
+
+		it('lists service accounts in the picker, marked as service accounts', async () => {
+			allowServiceAccounts();
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-labels')).toContain(
+					'Deploy bot: Service account',
+				),
+			);
+			expect(restApi.getServiceAccounts).toHaveBeenCalledWith(expect.anything(), {
+				skip: 0,
+				take: 50,
+				search: undefined,
+			});
+		});
+
+		it('still lists people when the service accounts cannot load', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockRejectedValue(new Error('Not found'));
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() => expect(restApi.getServiceAccounts).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toBe(
+					'2,current-user',
+				),
+			);
+			expect(mockShowError).not.toHaveBeenCalled();
+		});
+
+		it('shows the search error when the people cannot load', async () => {
+			allowServiceAccounts();
+			usersStore.fetchUsers.mockRejectedValue(new Error('Server error'));
+			renderComponent();
+
+			await waitFor(() =>
+				expect(mockShowError).toHaveBeenCalledWith(expect.any(Error), expect.any(String)),
+			);
+		});
+
+		it('marks a disabled service account as disabled in the picker', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockResolvedValue({
+				items: [
+					serviceAccount,
+					{ ...serviceAccount, id: 'sa-2', name: 'Legacy sync', disabled: true },
+				],
+				count: 2,
+			});
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toContain(
+					'sa-2',
+				),
+			);
+			expect(getByTestId('project-members-select').getAttribute('data-disabled-user-ids')).toBe(
+				'sa-2',
+			);
+		});
+
+		it('searches service accounts with the same query as people', async () => {
+			allowServiceAccounts();
+			const { getByTestId } = renderComponent();
+			await waitFor(() => expect(restApi.getServiceAccounts).toHaveBeenCalledTimes(1));
+
+			await userEvent.type(getByTestId('project-members-select-query'), 'deploy');
+
+			await waitFor(() =>
+				expect(restApi.getServiceAccounts).toHaveBeenLastCalledWith(expect.anything(), {
+					skip: 0,
+					take: 50,
+					search: 'deploy',
+				}),
+			);
+		});
+
+		it('adds a service account with a role, and lists it as a service account', async () => {
+			allowServiceAccounts();
+			projectsStore.addMember.mockResolvedValue(undefined);
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toContain(
+					'sa-1',
+				),
+			);
+
+			emitters.n8nUserSelect.emit('update:model-value', 'sa-1');
+
+			await waitFor(() =>
+				expect(projectsStore.addMember).toHaveBeenCalledWith('123', {
+					userId: 'sa-1',
+					role: 'project:admin',
+				}),
+			);
+			expect(getByTestId('members-labels').textContent).toContain('Deploy bot: Service account');
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).not.toContain(
+				'sa-1',
+			);
+		});
+
+		it('marks a service account in the member list', async () => {
+			allowServiceAccounts({ flag: false });
+			projectsStore.currentProject = {
+				...(projectsStore.currentProject as Project),
+				relations: [
+					...(projectsStore.currentProject as Project).relations,
+					{
+						id: 'sa-1',
+						firstName: 'Deploy bot',
+						lastName: '',
+						email: '',
+						kind: 'service',
+						role: 'project:viewer',
+					},
+				],
+			};
+
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(getByTestId('members-labels').textContent).toContain('Deploy bot: Service account');
+			expect(getByTestId('members-labels').textContent).toContain('John: john@example.com');
+		});
+
+		it('changes the role of a service account and removes it', async () => {
+			allowServiceAccounts();
+			projectsStore.currentProject = {
+				...(projectsStore.currentProject as Project),
+				relations: [
+					...(projectsStore.currentProject as Project).relations,
+					{
+						id: 'sa-1',
+						firstName: 'Deploy bot',
+						lastName: '',
+						email: '',
+						kind: 'service',
+						role: 'project:viewer',
+					},
+				],
+			};
+			projectsStore.updateMemberRole.mockResolvedValue(undefined);
+			projectsStore.removeMember.mockResolvedValue(undefined);
+			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			emitters.projectMembersTable.emit('update:role', { userId: 'sa-1', role: 'project:editor' });
+			await waitFor(() =>
+				expect(projectsStore.updateMemberRole).toHaveBeenCalledWith(
+					'123',
+					'sa-1',
+					'project:editor',
+				),
+			);
+
+			emitters.projectMembersTable.emit('action', { action: 'remove', userId: 'sa-1' });
+			await waitFor(() => expect(projectsStore.removeMember).toHaveBeenCalledWith('123', 'sa-1'));
+			await waitFor(() => expect(getByTestId('members-ids').textContent).toBe('1'));
 		});
 	});
 });

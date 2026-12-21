@@ -1,4 +1,6 @@
+import type { EventService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
+import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import {
@@ -9,7 +11,11 @@ import {
 	type SerializableAgentState,
 	type StreamChunk,
 } from '@n8n/agents';
-import type { AgentJsonConfig } from '@n8n/api-types';
+import type {
+	AgentJsonConfig,
+	AgentModelGuardrailConfig,
+	AgentToolGuardrailConfig,
+} from '@n8n/api-types';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { AiConfig } from '@n8n/config';
 import type { OperationContext, TransactionRunner } from '@n8n/db';
@@ -27,6 +33,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { JSONSchema7 } from 'json-schema';
 import { OperationalError, UserError } from '@n8n/errors';
 import { createRunExecutionData, jsonParse } from 'n8n-workflow';
+import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { ExecuteAgentWorkflowContext, IRunExecutionData } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -54,6 +61,7 @@ import {
 } from '../agent-sandbox-principal';
 import { AgentBudgetAlertService } from '../agent-budget-alert.service';
 import { AgentSpendLedger } from '../budget-guardrail';
+import * as toolGuardrails from '../tool-guardrails';
 import { AgentWorkflowExecutionService } from '../agent-workflow-execution.service';
 import type { ProjectAgent } from '../entities/agent.entity';
 import type { NodeToolAiGatewayService } from '../json-config/node-tool-ai-gateway.service';
@@ -172,6 +180,8 @@ function makeService(
 	const checkpointStorage = mock<N8NCheckpointStorage>();
 	const runtimeCheckpointStorage = options.checkpointStorage ?? checkpointStorage;
 	const backgroundJobs = mock<AgentBackgroundJobRepository>();
+	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
+	collectionTelemetry.countCollections.mockResolvedValue(undefined);
 	integrationMessageContextService.getLatest.mockResolvedValue(null);
 
 	executionService.startExecutionRecording.mockImplementation(async (_params, startedAt) => ({
@@ -200,6 +210,7 @@ function makeService(
 			mock<AgentToolApprovalService>(),
 			knowledgeUsageTracker,
 			mock<AgentSandboxFilesService>(),
+			mock<EventService>(),
 		),
 		telemetry,
 		credentialsService,
@@ -214,6 +225,7 @@ function makeService(
 		runtimeCheckpointStorage,
 		backgroundJobs,
 		mock<AgentsConfig>({ humanReviewEnabled: options.humanReviewEnabled ?? true }),
+		collectionTelemetry,
 	);
 
 	return {
@@ -231,6 +243,7 @@ function makeService(
 		executionLevelTracer,
 		nodeToolAiGatewayService,
 		integrationMessageContextService,
+		collectionTelemetry,
 		logger,
 	};
 }
@@ -353,7 +366,7 @@ describe('workflow approval continuation', () => {
 		);
 		expect(result.waiting).toBeUndefined();
 		expect(result.structuredOutput).toEqual({ approvedWorkDone: true });
-		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution');
+		expect(backgroundJobs.consumeApprovalJob).toHaveBeenCalledWith('decision-execution', {});
 	});
 });
 
@@ -581,6 +594,40 @@ describe('AgentWorkflowExecutionService', () => {
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
+
+	it('records the collection count in the run telemetry of a stored agent', async () => {
+		const {
+			service,
+			agentRepository,
+			reconstructionService,
+			executionService,
+			collectionTelemetry,
+		} = makeService();
+		collectionTelemetry.countCollections.mockResolvedValue(2);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(
+			makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+		);
+
+		await service.executeForWorkflow(
+			agentId,
+			'hello',
+			'execution-1',
+			'thread-1',
+			projectId,
+			userId,
+		);
+
+		expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId, projectId);
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				telemetry: expect.objectContaining({
+					configuration: expect.objectContaining({ collection_count: 2 }),
+				}),
+			}),
+			expect.any(Date),
+		);
+	});
 
 	it('executes workflow runs with thread-scoped persistence and tool-call output', async () => {
 		const {
@@ -955,7 +1002,7 @@ describe('AgentWorkflowExecutionService', () => {
 		const hook = options.guardrails?.hooks[0];
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
 		await hook.after(
-			{ callId: 'call-1', model: 'anthropic/claude-sonnet-5-5', source: 'turn' },
+			{ callId: 'call-1', model: 'anthropic/claude-sonnet-5-5', source: 'turn', input: '' },
 			{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 },
 		);
 
@@ -964,6 +1011,129 @@ describe('AgentWorkflowExecutionService', () => {
 			agentId,
 			alertThresholdPercent: 80,
 		});
+	});
+
+	it('stores the generated title on the thread list while the run is live', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		await options.onThreadTitle?.({ threadId: 'thread-1', title: 'Rain alert', emoji: '🌧️' });
+		expect(executionService.applyGeneratedTitle).toHaveBeenCalledWith(
+			expect.objectContaining({ projectId, agentId, threadId: 'thread-1' }),
+			'Rain alert',
+			'🌧️',
+		);
+	});
+
+	it('enforces the configured tool guardrails on a workflow-invoked run', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const runtime = {
+			...makeRuntime(),
+			toolGuardrails: [
+				{
+					kind: 'keywords',
+					id: 'block_secrets',
+					stage: 'before',
+					keywords: ['secret'],
+				} satisfies AgentToolGuardrailConfig,
+			],
+		};
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		const hook = options.guardrails?.hooks.find((candidate) => candidate.beforeTool !== undefined);
+		if (!hook?.beforeTool) throw new Error('Expected a tool-guardrail hook on the run options');
+		const decision = await hook.beforeTool({
+			toolCallId: 'tc-1',
+			toolName: 'lookup',
+			input: 'share the secret now',
+			runId: 'run-1',
+		});
+		expect(decision).toMatchObject({
+			action: 'stop',
+			code: 'guardrail.keywords.block_secrets',
+		});
+	});
+
+	it('enforces model guardrails on a workflow-invoked run that has no tool guardrails', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const runtime = {
+			...makeRuntime(),
+			modelGuardrails: [
+				{
+					kind: 'keywords',
+					id: 'block_secrets',
+					stage: 'before',
+					response: 'block',
+					keywords: ['secret'],
+				} satisfies AgentModelGuardrailConfig,
+			],
+		};
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		const hook = options.guardrails?.hooks.find((candidate) => candidate.before !== undefined);
+		if (!hook?.before) throw new Error('Expected a model-guardrail hook on the run options');
+		const decision = await hook.before({
+			callId: 'mc-1',
+			model: 'openai/gpt-4o-mini',
+			source: 'turn',
+			input: 'share the secret now',
+		});
+		expect(decision).toMatchObject({
+			action: 'stop',
+			code: 'guardrail.keywords.block_secrets',
+		});
+	});
+
+	it('passes the run budget and model ID to workflow-invoked guardrails', async () => {
+		const ledger = mock<AgentSpendLedger>();
+		Container.set(AgentSpendLedger, ledger);
+		const attach = vi.spyOn(toolGuardrails, 'withToolGuardrails');
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			budget: { enabled: true, monthlyBudgetUsd: 20 },
+			guardrailModelId: 'openai/gpt-4o-mini',
+			toolGuardrails: [{ kind: 'jailbreak', id: 'check' }],
+		});
+
+		try {
+			await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+			expect(attach).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					guardrailModelId: 'openai/gpt-4o-mini',
+					budget: expect.objectContaining({ ledger, agentId, monthlyBudgetUsd: 20 }),
+				}),
+			);
+		} finally {
+			attach.mockRestore();
+		}
+	});
+
+	it('attaches no tool-guardrail hook when the agent has none configured', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const runtime = makeRuntime();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId);
+
+		const options = runtime.agent.stream.mock.calls[0]?.[1] as RunOptions & ExecutionOptions;
+		expect(options.guardrails?.hooks ?? []).toEqual([]);
 	});
 
 	it('omits the telemetry option from stream() when AgentRunTracingService.build resolves undefined', async () => {
@@ -2121,5 +2291,57 @@ describe('AgentWorkflowExecutionService', () => {
 				}
 			},
 		);
+	});
+});
+
+describe('model usage call scope of a workflow run', () => {
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('runs the agent in a scope with the workflow, execution, node and agent', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const runtime = makeRuntime();
+		// A workflow context adds the input data tool, which needs these.
+		Object.assign(runtime.agent, { tool: vi.fn(), declaredTools: [] });
+		let callContext: ModelCallContext | undefined;
+		runtime.agent.stream.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return {
+				runId: 'runtime-run-1',
+				stream: makeReadableStream([{ type: 'finish', finishReason: 'stop' }]),
+			};
+		});
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+		executionService.finalizeExecution.mockResolvedValue('agent-execution-1');
+
+		await service.executeForWorkflow(
+			agentId,
+			'hello',
+			'execution-1',
+			'thread-1',
+			projectId,
+			userId,
+			undefined,
+			undefined,
+			{
+				workflowId: 'workflow-1',
+				callingNodeName: 'Message an Agent',
+				inputData: [],
+				nodes: [],
+				runExecutionData: createRunExecutionData({ resultData: { runData: {} } }),
+			},
+		);
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			agentId,
+			threadId: 'thread-1',
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: 'execution-1',
+			nodeName: 'Message an Agent',
+		});
 	});
 });

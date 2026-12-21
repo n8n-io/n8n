@@ -11,6 +11,7 @@ import {
 } from 'reka-ui';
 import { computed, inject, nextTick, onBeforeUnmount, ref, useCssModule, watch } from 'vue';
 
+import { useScrollEdges } from '../../composables/useScrollEdges';
 import Icon from '../N8nIcon/Icon.vue';
 import N8nLoading from '../N8nLoading';
 import {
@@ -23,6 +24,8 @@ import {
 	type DropdownMenuItemSlots,
 	type DropdownMenuSearchMode,
 } from './DropdownMenu.types';
+import DropdownMenuItemTooltip from './DropdownMenuItemTooltip.vue';
+import N8nDropdownMenuLoadMore from './DropdownMenuLoadMore.vue';
 import DropdownMenuSearchableContent from './DropdownMenuSearchableContent.vue';
 import N8nText from '../N8nText/Text.vue';
 
@@ -53,6 +56,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId: T];
 	'update:subMenuOpen': [open: boolean];
 	pointermove: [event: PointerEvent];
+	'load-more': [itemId: T];
 }>();
 
 const $style = useCssModule();
@@ -68,6 +72,7 @@ const internalSubMenuOpen = ref(false);
 // so the parent's prop never finds it closed.
 const subMenuOpenedByParent = ref(false);
 const childrenContainerRef = ref<HTMLElement | null>(null);
+const { scrollMaskAttrs } = useScrollEdges(childrenContainerRef, { axis: 'vertical' });
 const subContentMaxHeight = ref<string>();
 
 const SUB_MENU_ITEM_GLIMPSE_RATIO = 0.5;
@@ -80,6 +85,14 @@ const waitForLayout = async () => {
 
 const handleChildSearch = (term: string, itemId: T) => {
 	emit('search', term, itemId);
+};
+
+const handleLoadMore = () => {
+	emit('load-more', props.id);
+};
+
+const handleChildLoadMore = (itemId: T) => {
+	emit('load-more', itemId);
 };
 
 const hasChildren = computed(() => props.children && props.children.length > 0);
@@ -266,7 +279,7 @@ onBeforeUnmount(() => {
 			@update:open="handleSubMenuOpenChange"
 		>
 			<DropdownMenuSubTrigger
-				:id="htmlId"
+				:data-searchable-item-id="htmlId"
 				:data-virtual-highlighted="highlighted ? '' : undefined"
 				:disabled="disabled"
 				:data-test-id="testId"
@@ -399,7 +412,9 @@ onBeforeUnmount(() => {
 									ref="childrenContainerRef"
 									:class="$style['children-container']"
 									data-menu-items
+									v-bind="scrollMaskAttrs"
 								>
+									<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 									<template v-for="(child, childIndex) in props.children" :key="child.id">
 										<N8nDropdownMenuItem
 											v-bind="child"
@@ -411,6 +426,7 @@ onBeforeUnmount(() => {
 											:divided="child.divided && childIndex > 0"
 											@select="handleSelect"
 											@search="handleChildSearch"
+											@load-more="handleChildLoadMore"
 											@update:sub-menu-open="
 												searchableContent.onSubMenuOpenChange(childIndex, $event)
 											"
@@ -427,6 +443,12 @@ onBeforeUnmount(() => {
 											</template>
 										</N8nDropdownMenuItem>
 									</template>
+									<N8nDropdownMenuLoadMore
+										v-if="hasMore"
+										:item-count="props.children?.length ?? 0"
+										:loading="!!loadingMore"
+										@load-more="handleLoadMore"
+									/>
 								</div>
 							</template>
 							<div v-else :class="$style['empty-state']">No items</div>
@@ -444,7 +466,13 @@ onBeforeUnmount(() => {
 							/>
 						</div>
 						<template v-else-if="hasChildren">
-							<div ref="childrenContainerRef" :class="$style['children-container']" data-menu-items>
+							<div
+								ref="childrenContainerRef"
+								:class="$style['children-container']"
+								data-menu-items
+								v-bind="scrollMaskAttrs"
+							>
+								<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 								<template v-for="(child, childIndex) in props.children" :key="child.id">
 									<N8nDropdownMenuItem
 										v-bind="child"
@@ -452,6 +480,7 @@ onBeforeUnmount(() => {
 										:search-mode="searchMode"
 										@select="handleSelect"
 										@search="handleChildSearch"
+										@load-more="handleChildLoadMore"
 									>
 										<template #item-leading="leadingProps">
 											<slot name="item-leading" v-bind="leadingProps" />
@@ -464,6 +493,12 @@ onBeforeUnmount(() => {
 										</template>
 									</N8nDropdownMenuItem>
 								</template>
+								<N8nDropdownMenuLoadMore
+									v-if="hasMore"
+									:item-count="props.children?.length ?? 0"
+									:loading="!!loadingMore"
+									@load-more="handleLoadMore"
+								/>
 							</div>
 						</template>
 					</template>
@@ -509,55 +544,66 @@ onBeforeUnmount(() => {
 					{{ label }}
 				</N8nText>
 			</slot>
-			<slot name="item-trailing" :item="props" :ui="trailingProps" />
+			<!-- A consumer's trailing content, such as a switch, replaces the check. -->
+			<slot name="item-trailing" :item="props" :ui="trailingProps">
+				<Icon
+					v-if="checked"
+					icon="check"
+					:class="$style['item-check']"
+					size="large"
+					:color="disabled ? 'text-xlight' : 'text-dark'"
+					data-test-id="dropdown-menu-item-check"
+				/>
+			</slot>
 		</DropdownMenuCheckboxItem>
 
 		<!-- Regular item without children -->
-		<DropdownMenuItem
-			v-else
-			:id="htmlId"
-			:data-virtual-highlighted="highlighted ? '' : undefined"
-			:disabled="disabled"
-			:data-test-id="testId"
-			:class="[
-				$style.item,
-				props.class,
-				{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
-			]"
-			@pointermove.capture="handlePointerMove"
-			@select="handleItemSelect"
-		>
-			<slot name="item-leading" :item="props" :ui="leadingProps">
+		<DropdownMenuItemTooltip v-else :content="hoverTooltip">
+			<DropdownMenuItem
+				:id="htmlId"
+				:data-virtual-highlighted="highlighted ? '' : undefined"
+				:disabled="disabled"
+				:data-test-id="testId"
+				:class="[
+					$style.item,
+					props.class,
+					{ 'is-disabled': !!disabled, [$style.destructive]: destructive },
+				]"
+				@pointermove.capture="handlePointerMove"
+				@select="handleItemSelect"
+			>
+				<slot name="item-leading" :item="props" :ui="leadingProps">
+					<Icon
+						v-if="icon?.type === 'icon'"
+						:icon="icon.value"
+						:class="[$style['item-leading'], $style.icon]"
+						:color="disabled ? 'text-xlight' : 'text-light'"
+						:size="iconSize"
+					/>
+					<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
+						{{ icon.value }}
+					</span>
+				</slot>
+				<slot name="item-label" :item="props" :ui="labelProps">
+					<N8nText
+						:class="$style['item-label']"
+						:title="titleAttr"
+						size="medium"
+						:color="disabled ? 'text-xlight' : 'text-dark'"
+					>
+						{{ label }}
+					</N8nText>
+				</slot>
+				<slot name="item-trailing" :item="props" :ui="trailingProps" />
 				<Icon
-					v-if="icon?.type === 'icon'"
-					:icon="icon.value"
-					:class="[$style['item-leading'], $style.icon]"
+					v-if="checked"
+					icon="check"
+					:class="$style['item-check']"
+					size="large"
 					:color="disabled ? 'text-xlight' : 'text-light'"
-					:size="iconSize"
 				/>
-				<span v-else-if="icon?.type === 'emoji'" :class="[$style['item-leading'], $style.emoji]">
-					{{ icon.value }}
-				</span>
-			</slot>
-			<slot name="item-label" :item="props" :ui="labelProps">
-				<N8nText
-					:class="$style['item-label']"
-					:title="titleAttr"
-					size="medium"
-					:color="disabled ? 'text-xlight' : 'text-dark'"
-				>
-					{{ label }}
-				</N8nText>
-			</slot>
-			<slot name="item-trailing" :item="props" :ui="trailingProps" />
-			<Icon
-				v-if="checked"
-				icon="check"
-				:class="$style['item-check']"
-				size="large"
-				:color="disabled ? 'text-xlight' : 'text-light'"
-			/>
-		</DropdownMenuItem>
+			</DropdownMenuItem>
+		</DropdownMenuItemTooltip>
 	</div>
 </template>
 
@@ -575,12 +621,7 @@ onBeforeUnmount(() => {
 	max-height: inherit;
 	overflow-y: auto;
 	@include scrollbar-mixins.hoverable-scroll-bar;
-	mask-image: linear-gradient(
-		to bottom,
-		black 0,
-		black calc(100% - var(--spacing--sm)),
-		transparent 100%
-	);
+	@include scrollbar-mixins.scroll-mask-when-y;
 }
 
 .section-header {
@@ -626,7 +667,8 @@ onBeforeUnmount(() => {
 
 	// Searchable menus keep Reka focus on the row under the pointer.
 	// Hide that highlight when keyboard focus is on a different row.
-	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]) {
+	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]),
+	:global([data-footer-highlighted]) &:not([data-virtual-highlighted]) {
 		&[data-highlighted] {
 			background-color: transparent;
 

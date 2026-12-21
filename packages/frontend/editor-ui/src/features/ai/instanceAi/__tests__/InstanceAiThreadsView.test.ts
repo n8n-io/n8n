@@ -1,6 +1,11 @@
 import { N8nIcon, N8nInput } from '@n8n/design-system';
+import { useUsersStore } from '@n8n/stores/users.store';
 import userEvent from '@testing-library/user-event';
+import { createTestingPinia } from '@pinia/testing';
+import { setActivePinia } from 'pinia';
 import { shallowMount } from '@vue/test-utils';
+import { mockedStore } from '@/__tests__/utils';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import RecentChatIcon from '@/features/agents/n8nChatPage/components/RecentChatIcon.vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive, ref } from 'vue';
@@ -42,13 +47,20 @@ vi.mock('../assistantAgent/assistantAgentThreads.store', async (importOriginal) 
 	useAssistantAgentThreadsStore: () => assistantAgentThreadsStore,
 }));
 vi.mock('../instanceAiSettings.store', () => ({ useInstanceAiSettingsStore: () => settingsStore }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('vue-router', () => ({
+	useRouter: () => ({ push: vi.fn() }),
+	useRoute: () => ({ name: undefined, params: {}, query: {}, path: '/' }),
+}));
 
 // Flag off by default, matching production until the 125_agents_n8n_chat experiment
 // is on — the agent side of `useMergedChatHistory` is covered separately.
 const n8nChatFlag = ref(false);
 vi.mock('@/features/agents/composables/useAgentsN8nChatFlag', () => ({
 	useAgentsN8nChatFlag: () => n8nChatFlag,
+}));
+
+vi.mock('@/features/agents/composables/useAgentsN8nChatVariantC', () => ({
+	useAgentsInChat: () => n8nChatFlag,
 }));
 
 const listN8nChatThreadsMock = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
@@ -86,6 +98,7 @@ function mountView() {
 describe('InstanceAiThreadsView', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
+		setActivePinia(createTestingPinia());
 		store.resetThreadHistory();
 		n8nChatFlag.value = false;
 		vi.clearAllMocks();
@@ -293,6 +306,24 @@ describe('InstanceAiThreadsView', () => {
 	describe('with the n8n Chat flag on', () => {
 		beforeEach(() => {
 			n8nChatFlag.value = true;
+			mockedStore(useUsersStore).currentUser = { globalScopes: ['agent:execute'] } as never;
+			mockedStore(useProjectsStore).myProjects = [];
+		});
+
+		it('keeps agent threads out when the user cannot execute an agent', async () => {
+			mockedStore(useUsersStore).currentUser = { globalScopes: [] } as never;
+			store.threadHistory.threads = [
+				{ id: 'a', title: 'Assistant chat', createdAt: '2026-01-01', updatedAt: '2026-01-02' },
+			];
+			store.threadHistory.hasMore = false;
+
+			const wrapper = mountView();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(listN8nChatThreadsMock).not.toHaveBeenCalled();
+			expect(wrapper.text()).not.toContain('Agent chat');
+			expect(wrapper.findComponent(RecentChatIcon).exists()).toBe(false);
+			expect(wrapper.findComponent(N8nIcon).props('icon')).toBe('message-circle');
 		});
 
 		it('merges agent threads into the list by updatedAt, each with its own actions menu', async () => {

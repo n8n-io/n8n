@@ -126,6 +126,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   datetime startedAt
+  VARCHAR_36_ startedById
   varchar status
   datetime stoppedAt
   varchar_2_ storedAt
@@ -139,6 +140,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  BOOLEAN collectTraces
   datetime_3_ createdAt
   varchar_36_ id PK
   varchar identityId FK

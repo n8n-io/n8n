@@ -41,7 +41,7 @@ function getCurrentPageQuery(): Record<string, string | string[]> | undefined {
 
 export async function loadPreviousSession(sessionId: string, options: ChatOptions) {
 	const method = options.webhookConfig?.method === 'POST' ? post : get;
-	return await method<LoadPreviousSessionResponse>(
+	const response = await method<LoadPreviousSessionResponse>(
 		`${options.webhookUrl}`,
 		{
 			action: 'loadPreviousSession',
@@ -52,7 +52,10 @@ export async function loadPreviousSession(sessionId: string, options: ChatOption
 			headers: options.webhookConfig?.headers,
 		},
 	);
+	return response.data;
 }
+
+type WebhookReply = SendMessageResponse & { meta?: { code?: string } };
 
 export async function sendMessage(
 	message: string,
@@ -60,42 +63,32 @@ export async function sendMessage(
 	sessionId: string,
 	options: ChatOptions,
 ) {
-	let response: SendMessageResponse;
 	const query = getCurrentPageQuery();
+	const body = {
+		action: 'sendMessage',
+		[options.chatSessionKey as string]: sessionId,
+		[options.chatInputKey as string]: message,
+		...(query ? { chatQueryParameters: query } : {}),
+		...(options.metadata ? { metadata: options.metadata } : {}),
+	};
+	const request = { headers: options.webhookConfig?.headers };
+	const method = options.webhookConfig?.method === 'POST' ? post : get;
+	const { status, data } =
+		files.length > 0
+			? await postWithFiles<WebhookReply>(options.webhookUrl, body, files, request)
+			: await method<WebhookReply>(options.webhookUrl, body, request);
 
-	if (files.length > 0) {
-		response = await postWithFiles<SendMessageResponse>(
-			`${options.webhookUrl}`,
-			{
-				action: 'sendMessage',
-				[options.chatSessionKey as string]: sessionId,
-				[options.chatInputKey as string]: message,
-				...(query ? { chatQueryParameters: query } : {}),
-				...(options.metadata ? { metadata: options.metadata } : {}),
-			},
-			files,
-			{
-				headers: options.webhookConfig?.headers,
-			},
-		);
-	} else {
-		const method = options.webhookConfig?.method === 'POST' ? post : get;
-		response = await method<SendMessageResponse>(
-			`${options.webhookUrl}`,
-			{
-				action: 'sendMessage',
-				[options.chatSessionKey as string]: sessionId,
-				[options.chatInputKey as string]: message,
-				...(query ? { chatQueryParameters: query } : {}),
-				...(options.metadata ? { metadata: options.metadata } : {}),
-			},
-			{
-				headers: options.webhookConfig?.headers,
-			},
-		);
+	// Workflows can return custom non-2xx replies. Only mark public policy refusals.
+	if (
+		(status === 403 || status === 429 || status === 503) &&
+		data?.meta?.code === 'policy_refusal' &&
+		typeof data.message === 'string' &&
+		data.message.length > 0
+	) {
+		return { ...data, message: `Error: ${data.message}` };
 	}
 
-	return response;
+	return data;
 }
 
 const PROXY_TIMEOUT_ERROR_MESSAGE =

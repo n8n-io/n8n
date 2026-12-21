@@ -1,14 +1,29 @@
-import type { AgentTaskCancellationState } from '@n8n/api-types';
 import type {
+	AgentCallerWorkflowsResponse,
+	AgentTaskCancellationState,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
+} from '@n8n/api-types';
+import type {
+	AgentHitlChannelDescriptor,
+	AgentHitlOptionsPage,
+	AgentHitlOptionsQuery,
 	AgentPlanSnapshotDto,
+	AgentKnowledgeCollectionDto,
 	AgentApproval,
 	AgentBudgetSpend,
 	AgentBackgroundJobsResponse,
+	CloudBrowserLiveView,
+	CloudBrowserLoginToSave,
+	CloudBrowserReturnControlResponse,
 	AgentCapabilitySummary,
 	AgentChatListItem,
+	AgentChatModelNode,
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
 	AgentSessionFilesResponse,
+	GenerateAgentTestScenariosDto,
+	GenerateAgentTestScenariosResponse,
 	SystemAgentThreadSummary,
 	SystemAgentThreadsResponse,
 	AgentChatQueueResponse,
@@ -33,10 +48,14 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSkill,
 	AgentSkillAvailability,
+	SkillTelemetryContext,
 	AgentsSettingsDto,
 	AgentSkillMutationResponse,
+	AgentSkillWorkflowAccessResponse,
 	AgentTaskConfig,
 	AgentTaskDto,
+	AgentTestRunResetResponse,
+	AgentTestRunToolsResponse,
 	AgentIntegrationSettings,
 	AgentCatalogModel,
 	AgentProviderModelsResponse,
@@ -378,6 +397,21 @@ export const moveAgent = async (
 	});
 };
 
+/** Turns the collection of one agent's traces on or off. */
+export const setAgentTraceCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectTraces: boolean,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'PATCH',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/trace-collection`,
+		{ collectTraces },
+	);
+};
+
 export const deleteAgent = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -550,6 +584,18 @@ export const getAgentTasks = async (
 	);
 };
 
+export const getAgentWorkflowCallers = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentCallerWorkflowsResponse> => {
+	return await makeRestApiRequest<AgentCallerWorkflowsResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/workflows`,
+	);
+};
+
 export const createAgentTask = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -605,6 +651,45 @@ export const runAgentTask = async (
 	);
 };
 
+/** The collections that the agent's project can use, each marked as added to this agent or not. */
+export const listAgentKnowledgeCollections = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentKnowledgeCollectionDto[]> => {
+	return await makeRestApiRequest<AgentKnowledgeCollectionDto[]>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections`,
+	);
+};
+
+export const addAgentKnowledgeCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectionId: string,
+): Promise<{ success: true }> => {
+	return await makeRestApiRequest<{ success: true }>(
+		context,
+		'PUT',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections/${collectionId}`,
+	);
+};
+
+export const removeAgentKnowledgeCollection = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	collectionId: string,
+): Promise<{ success: true }> => {
+	return await makeRestApiRequest<{ success: true }>(
+		context,
+		'DELETE',
+		`/projects/${projectId}/agents/v2/${agentId}/knowledge-collections/${collectionId}`,
+	);
+};
+
 export type ModelInfo = AgentCatalogModel;
 
 export interface ProviderInfo {
@@ -637,6 +722,17 @@ export const getProviderModels = async (
 		'GET',
 		`/projects/${projectId}/agents/v2/catalog/models/${provider}`,
 		credentialId ? { credentialId } : undefined,
+	);
+};
+
+export const getChatModelNodes = async (
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentChatModelNode[]> => {
+	return await makeRestApiRequest<AgentChatModelNode[]>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/catalog/chat-model-nodes`,
 	);
 };
 
@@ -848,12 +944,31 @@ export const createAgentSkill = async (
 	skill: AgentSkill,
 	availableTo?: AgentSkillAvailability,
 	method?: SkillCreateMethod,
+	telemetry?: SkillTelemetryContext,
 ): Promise<AgentSkillMutationResponse> => {
 	return await makeRestApiRequest<AgentSkillMutationResponse>(
 		context,
 		'POST',
 		`/projects/${projectId}/agents/v2/${agentId}/skills`,
-		{ ...skill, ...(availableTo ? { availableTo } : {}), ...(method ? { method } : {}) },
+		{
+			...skill,
+			...(availableTo ? { availableTo } : {}),
+			...(method ? { method } : {}),
+			...(telemetry ? { telemetry } : {}),
+		},
+	);
+};
+
+export const getAgentSkillWorkflowAccess = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	skillId: string,
+): Promise<AgentSkillWorkflowAccessResponse> => {
+	return await makeRestApiRequest<AgentSkillWorkflowAccessResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/skill-workflow-access/${skillId}`,
 	);
 };
 
@@ -974,6 +1089,85 @@ export const stopAgentBackgroundJobs = async (
 		context,
 		'POST',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/background-tasks/stop`,
+	);
+};
+
+/** The live view of the cloud browser of a system agent's background job. */
+export const getSystemAgentBackgroundJobLiveView = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<CloudBrowserLiveView> => {
+	return await makeRestApiRequest<CloudBrowserLiveView>(
+		context,
+		'GET',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser-live-view`,
+	);
+};
+
+/** Give the user control of the cloud browser of a system agent's background job. */
+export const takeSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<void> => {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/take-control`,
+	);
+};
+
+/**
+ * Give control of the cloud browser of a system agent's background job back to the agent, with
+ * the user's note. With `shouldSaveLogin`, the login that the user made is saved when the session
+ * ends, if the session can save it. `false` says that the user skipped the offer to save it.
+ */
+export const returnSystemAgentBackgroundJobBrowserControl = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+	{ note, shouldSaveLogin }: { note?: string; shouldSaveLogin?: boolean } = {},
+): Promise<CloudBrowserReturnControlResponse> => {
+	return await makeRestApiRequest<CloudBrowserReturnControlResponse>(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
+		{
+			...(note && { note }),
+			...(shouldSaveLogin !== undefined && { shouldSaveLogin }),
+		},
+	);
+};
+
+/** The login that the user can save in the cloud browser of a system agent's background job. */
+export const getSystemAgentBackgroundJobLoginToSave = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<CloudBrowserLoginToSave> => {
+	return await makeRestApiRequest<CloudBrowserLoginToSave>(
+		context,
+		'GET',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/login-to-save`,
+	);
+};
+
+/** Cancel one background job of a system agent's thread, for example a browser task. */
+export const cancelSystemAgentBackgroundJob = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<AgentBackgroundJobsResponse> => {
+	return await makeRestApiRequest<AgentBackgroundJobsResponse>(
+		context,
+		'POST',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cancel`,
 	);
 };
 
@@ -1186,6 +1380,46 @@ export const clearTestChatMessages = async (
 	);
 };
 
+export const getAgentTestRunTools = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentTestRunToolsResponse> => {
+	return await makeRestApiRequest<AgentTestRunToolsResponse>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/tools`,
+	);
+};
+
+export const resetAgentTestRun = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	sessionId: string,
+): Promise<AgentTestRunResetResponse> => {
+	return await makeRestApiRequest<AgentTestRunResetResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
+		{ sessionId },
+	);
+};
+
+export const generateAgentTestScenarios = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	payload: Partial<GenerateAgentTestScenariosDto> = {},
+): Promise<GenerateAgentTestScenariosResponse> => {
+	return await makeRestApiRequest<GenerateAgentTestScenariosResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/chat/test-scenarios`,
+		payload,
+	);
+};
+
 export const cancelAgentChatRun = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1197,7 +1431,7 @@ export const cancelAgentChatRun = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/runs/${encodeURIComponent(runId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 
@@ -1213,7 +1447,7 @@ export const cancelAgentChatExecution = async (
 		context,
 		'DELETE',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/executions/${encodeURIComponent(executionId)}`,
-		...(channel !== 'system' ? [{ scope: 'foreground' }] : []),
+		{ scope: 'foreground' },
 	);
 };
 
@@ -1266,6 +1500,45 @@ export const getAgentWriteLock = async (
 	);
 };
 
+export async function getAgentHitlChannels(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentHitlChannelDescriptor[]> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channels`,
+	);
+}
+export async function getAgentHitlChannelOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: AgentHitlOptionsQuery,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/hitl/channel-options`,
+		query,
+	);
+}
+
+export async function getAgentSlackAccessOptions(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	query: Pick<AgentHitlOptionsQuery, 'credentialId' | 'query' | 'cursor'>,
+): Promise<AgentHitlOptionsPage> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/integrations/slack/access-options`,
+		query,
+	);
+}
+
 export const getAgentTaskCancellation = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1290,4 +1563,21 @@ export const getAgentPlan = async (
 		context,
 		'GET',
 		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/plan`,
+	);
+
+/** One held action after its run in the real apps. */
+export type AgentTestRunCommitResult = AgentTestRunCommitActionResult;
+export type { AgentTestRunCommitResponse };
+
+export const commitAgentTestRunActions = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	payload: { testChatId: string; actionIds: string[] },
+): Promise<AgentTestRunCommitResponse> =>
+	await makeRestApiRequest<AgentTestRunCommitResponse>(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/commit`,
+		payload,
 	);

@@ -643,8 +643,11 @@ describe('auto-close on source-control pull', () => {
 			mock(), // workflowPublishGuard
 			Container.get(WorkflowMutationHooksProxy),
 			Container.get(WorkflowFinderService),
-			mock(),
-			mock(),
+			mock(), // deprecatedNodesValidationService
+			mock(), // workflowIndexService
+			mock(), // projectMutationHooks
+			mock(), // projectService
+			mock(), // ownershipService
 		);
 	});
 

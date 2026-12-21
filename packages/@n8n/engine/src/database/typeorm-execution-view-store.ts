@@ -1,6 +1,7 @@
 import type { Repository, SelectQueryBuilder } from '@n8n/typeorm';
 
 import type { WorkflowExecution, WorkflowStepExecution } from './entities';
+import { errorSourceSql } from './error-source-columns';
 import { parentLinkSql } from './parent-link-columns';
 import { UnexpectedError } from '../common';
 import { ExecutionNotFoundError } from '../execution/execution-store';
@@ -11,9 +12,70 @@ import type {
 	ExecutionListFilter,
 	ExecutionListQuery,
 	ExecutionListItemView,
+	ExecutionProgressView,
 } from '../execution/execution-view-store';
+import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
 const hostMode = (alias: string) => `${alias}.caller_context->>'hostMode'`;
+
+/**
+ * The progress read reports graph steps only. A spawned step has no node in
+ * the graph, and the progress read has no workflow to name it from.
+ */
+const GRAPH_STEPS_OF_EXECUTION = "step.execution_id = execution.id AND step.kind = 'graph'";
+
+const STEPS_OF_EXECUTION = 'step.execution_id = execution.id';
+
+/**
+ * The context of the action that a spawned step runs, from the round row of its
+ * declaring step. A lookup by primary key. `NULL` for a graph step.
+ */
+const ACTION_CONTEXT_OF_STEP = `(
+	SELECT step_round.actions -> step.position -> 'context'
+	FROM workflow_step_round step_round
+	WHERE step_round.step_id = step.declaring_step_id AND step_round.round = step.round
+)`;
+
+/**
+ * The journal entries of `execution`, in the order of `id`. The ids are
+ * uuidv7, so this is the order of the writes. Served by the index on
+ * `(execution_id, id)`.
+ */
+const JOURNAL_OF_EXECUTION = `COALESCE(
+	(
+		SELECT json_agg(
+			json_build_object(
+				'id', entry.id,
+				'stepId', entry.step_id,
+				'attempt', entry.attempt,
+				'round', entry.round,
+				'payload', entry.payload,
+				'createdAt', entry.created_at
+			)
+			ORDER BY entry.id ASC
+		)
+		FROM workflow_step_journal entry
+		WHERE entry.execution_id = execution.id
+	),
+	'[]'
+)`;
+
+/** The executions that the steps of `execution` started, oldest first. */
+const subExecutionsSql = (executions: string) => `COALESCE(
+	(
+		SELECT json_agg(
+			json_build_object(
+				'executionId', sub.id,
+				'workflowId', sub.workflow_id,
+				'stepId', sub.parent_step_id
+			)
+			ORDER BY sub.created_at ASC, sub.id ASC
+		)
+		FROM ${executions} sub
+		WHERE sub.parent_execution_id = execution.id
+	),
+	'[]'
+)`;
 
 /**
  * The cursor compares `(created_at, id)`, so it only walks that order. A
@@ -52,6 +114,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.addSelect('execution.mode', 'mode')
 			.addSelect(hostMode('execution'), 'hostMode')
 			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
 			.addSelect('execution.finished_at', 'finishedAt');
@@ -110,6 +173,20 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return qb;
 	}
 
+	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
+		// Served by the index on `status`.
+		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.status', 'status')
+			.addSelect('COUNT(*)', 'count')
+			.where('execution.status IN (:...statuses)', { statuses: [...LIVE_EXECUTION_STATUSES] })
+			.groupBy('execution.status')
+			.getRawMany();
+		const counts: Record<LiveExecutionStatus, number> = { running: 0, waiting: 0 };
+		for (const { status, count } of rows) counts[status] = Number(count);
+		return counts;
+	}
+
 	async loadExecutionView(id: string): Promise<ExecutionView> {
 		const row: ExecutionView | undefined = await this.selectExecution(id).getRawOne();
 		if (!row) throw new ExecutionNotFoundError(id);
@@ -147,6 +224,50 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
+	/**
+	 * The status of the execution, and the status and the timing of each graph
+	 * step, oldest first, with the sub-executions that the steps started. The
+	 * query names its columns, so it reads no step payload, `graph` or
+	 * `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
+	async loadExecutionProgressView(id: string): Promise<ExecutionProgressView> {
+		const executions = this.executions.metadata.tableName;
+
+		const row: ExecutionProgressView | undefined = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.id', 'id')
+			.addSelect('execution.workflow_id', 'workflowId')
+			.addSelect('execution.status', 'status')
+			.addSelect('execution.created_at', 'createdAt')
+			.addSelect('execution.finished_at', 'finishedAt')
+			.addSelect(subExecutionsSql(executions), 'subExecutions')
+			.addSelect(
+				`COALESCE(
+					json_agg(
+						json_build_object(
+							'id', step.id,
+							'nodeId', step.node_id,
+							'iteration', step.iteration,
+							'status', step.status,
+							'createdAt', step.created_at,
+							'updatedAt', step.updated_at
+						)
+						ORDER BY step.created_at ASC, step.node_id ASC, step.iteration ASC
+					) FILTER (WHERE step.id IS NOT NULL),
+					'[]'
+				)`,
+				'steps',
+			)
+			.leftJoin(this.steps.metadata.tableName, 'step', GRAPH_STEPS_OF_EXECUTION)
+			.where('execution.id = :id', { id })
+			.groupBy('execution.id')
+			.getRawOne();
+		if (!row) throw new ExecutionNotFoundError(id);
+		return row;
+	}
+
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {
 		return this.selectExecutionColumns(this.executions.createQueryBuilder('execution')).where(
 			'execution.id = :id',
@@ -166,9 +287,11 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.addSelect('execution.graph', 'graph')
 			.addSelect('execution.workflow', 'workflow')
 			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
-			.addSelect('execution.finished_at', 'finishedAt');
+			.addSelect('execution.finished_at', 'finishedAt')
+			.addSelect('execution.deadline', 'deadline');
 	}
 
 	/**
@@ -180,7 +303,8 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 	 * survive the aggregate.
 	 *
 	 * The parent's workflow and the sub-executions come along, so a reader can
-	 * link to them without a second read.
+	 * link to them without a second read. The journal comes along in the same
+	 * query, so it cannot hold entries of a step that the read does not report.
 	 */
 	private withSteps(
 		qb: SelectQueryBuilder<WorkflowExecution>,
@@ -190,24 +314,8 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return (
 			qb
 				.addSelect('parent_execution.workflow_id', 'parentWorkflowId')
-				.addSelect(
-					`COALESCE(
-					(
-						SELECT json_agg(
-							json_build_object(
-								'executionId', sub.id,
-								'workflowId', sub.workflow_id,
-								'stepId', sub.parent_step_id
-							)
-							ORDER BY sub.created_at ASC, sub.id ASC
-						)
-						FROM ${executions} sub
-						WHERE sub.parent_execution_id = execution.id
-					),
-					'[]'
-				)`,
-					'subExecutions',
-				)
+				.addSelect(subExecutionsSql(executions), 'subExecutions')
+				.addSelect(JOURNAL_OF_EXECUTION, 'journal')
 				.addSelect(
 					`COALESCE(
 					json_agg(
@@ -215,6 +323,11 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'id', step.id,
 							'nodeId', step.node_id,
 							'iteration', step.iteration,
+							'kind', step.kind,
+							'declaringStepId', step.declaring_step_id,
+							'round', step.round,
+							'position', step.position,
+							'actionContext', ${ACTION_CONTEXT_OF_STEP},
 							'status', step.status,
 							'outputs', step.outputs,
 							'outputSources', step.output_sources,
@@ -222,13 +335,13 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at
 						)
-						ORDER BY step.created_at ASC, step.node_id ASC, step.iteration ASC
+						ORDER BY step.created_at ASC, step.round ASC, step.position ASC, step.node_id ASC, step.iteration ASC
 					) FILTER (WHERE step.id IS NOT NULL),
 					'[]'
 				)`,
 					'steps',
 				)
-				.leftJoin(this.steps.metadata.tableName, 'step', 'step.execution_id = execution.id')
+				.leftJoin(this.steps.metadata.tableName, 'step', STEPS_OF_EXECUTION)
 				.leftJoin(
 					executions,
 					'parent_execution',

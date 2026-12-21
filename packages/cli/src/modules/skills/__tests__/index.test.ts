@@ -11,7 +11,6 @@ describe('public API', () => {
 
 		expect(moduleMetadata.get('skills')).toBeUndefined();
 		expect(Object.keys(publicApi).sort()).toEqual([
-			'AssistantSkillsFlagGate',
 			'SkillAccessService',
 			'SkillAgentNameTakenError',
 			'SkillNameTakenError',
@@ -20,10 +19,11 @@ describe('public API', () => {
 			'SkillSourceCredentials',
 			'SkillSourceCredentialsProxy',
 			'SkillSourceService',
-			'SkillSyncFlagGate',
+			'SkillSyncGate',
 			'SkillUsage',
 			'SkillUsageProxy',
 			'SkillsGate',
+			'WorkflowsInSkillsFlagGate',
 			'findIntroducedNameClashes',
 			'findNameClashGroups',
 			'getSkillHash',
@@ -34,6 +34,7 @@ describe('public API', () => {
 			'skillScopeOf',
 			'skillSourceReasonOf',
 			'toSkillToolRefusal',
+			'withSkillWorkflowMentionHint',
 			'withTrimmedName',
 			'withUnsentSkillFiles',
 		]);

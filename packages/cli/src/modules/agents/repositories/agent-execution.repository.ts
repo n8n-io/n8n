@@ -3,12 +3,14 @@ import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/d
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
+import { jsonParse } from 'n8n-workflow';
 
 import { AgentAttentionFlagRepository } from './agent-attention-flag.repository';
 import { AgentExecution } from '../entities/agent-execution.entity';
 import { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { AgentExecutionMessageLink } from '../entities/agent-execution-message-link.entity';
 import { AgentMessageEntity } from '../entities/agent-message.entity';
+import { toolCallTimeMs } from '../utils/tool-call-time';
 import type {
 	AgentExecutionFailureSummary,
 	ThreadFailureSummary,
@@ -85,6 +87,52 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 	}
 
 	/**
+	 * The top-level runs of one agent that the user can see, newest first,
+	 * with the total row count. A project session is visible to every project
+	 * member, a user session only to its owner. Runs of a sub-agent are not
+	 * listed. The `timeline` column is skipped.
+	 */
+	async findListForAgent(
+		agentId: string,
+		userId: string,
+		filter: { sessionId?: string; status?: AgentExecutionStatus },
+		{ offset, limit }: { offset: number; limit: number },
+	): Promise<[AgentExecution[], number]> {
+		const query = this.createQueryBuilder('execution')
+			.select([
+				'execution.id',
+				'execution.threadId',
+				'execution.status',
+				'execution.source',
+				'execution.createdAt',
+				'execution.startedAt',
+				'execution.stoppedAt',
+				'execution.promptTokens',
+				'execution.completionTokens',
+				'execution.totalTokens',
+				'execution.cost',
+			])
+			.innerJoin(AgentExecutionThread, 'thread', 'execution.threadId = thread.id')
+			.where('thread.agentId = :agentId', { agentId })
+			.andWhere(
+				"(thread.accessScope = 'project' OR (thread.accessScope = 'user' AND thread.ownerId = :userId))",
+				{ userId },
+			)
+			.andWhere('execution.parentExecutionId IS NULL AND thread.parentThreadId IS NULL')
+			.orderBy('execution.createdAt', 'DESC')
+			.addOrderBy('execution.id', 'DESC')
+			.skip(offset)
+			.take(limit);
+		if (filter.sessionId) {
+			query.andWhere('execution.threadId = :sessionId', { sessionId: filter.sessionId });
+		}
+		if (filter.status) {
+			query.andWhere('execution.status = :status', { status: filter.status });
+		}
+		return await query.getManyAndCount();
+	}
+
+	/**
 	 * Up to `limit` executions of a thread, newest first. With `before`, only
 	 * the executions older than that one. The `id` breaks ties in `createdAt`.
 	 */
@@ -136,6 +184,22 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 	}
 
 	/**
+	 * The time that each given execution spent inside tool calls, in milliseconds. The result maps an
+	 * execution id to its time. It loads the timelines, so ask only for the executions that need it.
+	 */
+	async findToolCallTimeByIds(ids: string[]): Promise<Map<string, number>> {
+		const times = new Map<string, number>();
+		for (let i = 0; i < ids.length; i += PARENT_ID_BATCH_SIZE) {
+			const rows = await this.find({
+				select: ['id', 'timeline'],
+				where: { id: In(ids.slice(i, i + PARENT_ID_BATCH_SIZE)) },
+			});
+			for (const row of rows) times.set(row.id, toolCallTimeMs(row.timeline));
+		}
+		return times;
+	}
+
+	/**
 	 * Link for a run that the given execution delegates. Returns null when the
 	 * parent execution does not exist, so the caller stores no dangling link.
 	 */
@@ -170,6 +234,11 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 
 	async existsRunningByThread(threadId: string, ctx: OperationContext = {}): Promise<boolean> {
 		return await this.managerFor(ctx).existsBy(AgentExecution, { threadId, status: 'running' });
+	}
+
+	/** An earlier turn of the thread ran. The turn that is running now does not count. */
+	async hasFinishedByThread(threadId: string): Promise<boolean> {
+		return await this.exists({ where: { threadId, status: Not('running') } });
 	}
 
 	async findRunningByThread(threadId: string, ctx: OperationContext): Promise<AgentExecution[]> {
@@ -238,9 +307,9 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		await this.managerFor(ctx).update(
 			AgentExecution,
 			{ id: executionId, threadId, acceptsSteering: true },
-			{
-				acceptsSteering: false,
-			},
+			// The sweep reads `updatedAt` as the liveness time of the run. A Stop
+			// on a dead run must not make the run look alive.
+			{ acceptsSteering: false, updatedAt: () => '"updatedAt"' },
 		);
 	}
 
@@ -395,23 +464,49 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 		return sources;
 	}
 
+	/**
+	 * Include the latest timeline only while its execution is running.
+	 * Set `includeTimeline` to false to load the status only.
+	 */
 	async findLatestStatusesByThreadIds(
 		threadIds: string[],
-	): Promise<Map<string, AgentExecutionStatus>> {
+		{ includeTimeline = true }: { includeTimeline?: boolean } = {},
+	): Promise<Map<string, Pick<AgentExecution, 'status' | 'timeline'>>> {
 		if (threadIds.length === 0) return new Map();
 
 		const tableName = this.metadata.tablePath;
-		const rows = await this.createQueryBuilder('e')
-			.select(['e."threadId" AS "threadId"', 'e."status" AS "status"'])
+		const query = this.createQueryBuilder('e').select([
+			'e."threadId" AS "threadId"',
+			'e."status" AS "status"',
+		]);
+		if (includeTimeline) {
+			query
+				.addSelect('CASE WHEN e."status" = :running THEN e."timeline" ELSE NULL END', 'timeline')
+				.setParameter('running', 'running');
+		}
+		const rows = await query
 			.where('e."threadId" IN (:...threadIds)', { threadIds })
 			.andWhere(
 				`e.id = (SELECT e2.id FROM ${tableName} e2 ` +
 					'WHERE e2."threadId" = e."threadId" ' +
 					'ORDER BY e2."createdAt" DESC, e2.id DESC LIMIT 1)',
 			)
-			.getRawMany<{ threadId: string; status: AgentExecutionStatus }>();
+			.getRawMany<{
+				threadId: string;
+				status: AgentExecutionStatus;
+				timeline?: AgentExecution['timeline'] | string;
+			}>();
 
-		return new Map(rows.map((row) => [row.threadId, row.status]));
+		return new Map(
+			rows.map((row) => {
+				/** SQLite returns stored JSON as text. Postgres returns parsed JSON. */
+				const timeline: AgentExecution['timeline'] =
+					typeof row.timeline === 'string'
+						? jsonParse<AgentExecution['timeline']>(row.timeline)
+						: (row.timeline ?? null);
+				return [row.threadId, { status: row.status, timeline }];
+			}),
+		);
 	}
 
 	async findFailureSummariesByThreadIds(

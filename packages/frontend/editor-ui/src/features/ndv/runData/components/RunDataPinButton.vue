@@ -13,6 +13,7 @@ type Props = {
 	dataPinningDocsUrl: string;
 	pinnedData: ReturnType<typeof usePinnedData>;
 	disabled: boolean;
+	disabledTooltip: string;
 };
 
 const props = defineProps<Props>();
@@ -22,19 +23,23 @@ const emit = defineEmits<{
 }>();
 
 const visible = computed(() =>
-	props.tooltipContentsVisibility.pinDataDiscoveryTooltipContent ? true : undefined,
+	!props.disabled && props.tooltipContentsVisibility.pinDataDiscoveryTooltipContent
+		? true
+		: undefined,
+);
+const icon = computed<'pin' | 'pin-off'>(() =>
+	props.pinnedData.hasData.value ? 'pin-off' : 'pin',
 );
 </script>
 
 <template>
-	<N8nTooltip
-		:as-child="!props.disabled || props.tooltipContentsVisibility.binaryDataTooltipContent"
-		placement="bottom-end"
-		:visible="visible"
-	>
+	<N8nTooltip as-child placement="bottom-end" :visible="visible">
 		<template #content>
 			<div v-if="props.tooltipContentsVisibility.binaryDataTooltipContent">
 				{{ locale.baseText('ndv.pinData.pin.binary') }}
+			</div>
+			<div v-else-if="props.disabled">
+				{{ props.disabledTooltip }}
 			</div>
 			<div v-else-if="props.tooltipContentsVisibility.pinDataDiscoveryTooltipContent">
 				{{ locale.baseText('node.discovery.pinData.ndv') }}
@@ -58,16 +63,17 @@ const visible = computed(() =>
 		<N8nIconButton
 			variant="outline"
 			size="small"
+			icon-only
 			:class="$style.pinDataButton"
 			:active="props.pinnedData.hasData.value"
-			icon="pin"
+			:icon="icon"
 			:aria-label="
 				locale.baseText(
 					pinnedData.hasData.value ? 'ndv.pinData.unpin.title' : 'ndv.pinData.pin.title',
 				)
 			"
 			:disabled="props.disabled"
-			:focusable-when-disabled="props.tooltipContentsVisibility.binaryDataTooltipContent"
+			focusable-when-disabled
 			data-test-id="ndv-pin-data"
 			@click="emit('togglePinData')"
 		/>
@@ -75,9 +81,12 @@ const visible = computed(() =>
 </template>
 
 <style lang="scss" module>
-.pinDataButton {
-	svg {
-		transition: transform 0.3s ease;
-	}
+/**
+	* PinOff is a Lucide icon, not a branded icon. Optically match the stroke width by bumping it up.
+	* TODO: Replace Lucide PinOff with branded version.
+*/
+
+.pinDataButton svg path {
+	stroke-width: 2.35px;
 }
 </style>

@@ -7,6 +7,9 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import type { Project } from '@/features/collaboration/projects/projects.types';
+
 import CollectionsTable from './CollectionsTable.vue';
 
 function collection(overrides: Partial<KnowledgeCollectionDto> = {}): KnowledgeCollectionDto {
@@ -35,7 +38,7 @@ async function openActions(row: HTMLElement) {
 	await userEvent.click(within(row).getByTestId('collection-row-actions').querySelector('button')!);
 }
 
-function menuItem(action: 'edit' | 'delete') {
+function menuItem(action: 'edit' | 'move' | 'delete') {
 	return document.querySelector(`[data-test-id="action-${action}"]`);
 }
 
@@ -205,13 +208,13 @@ describe('CollectionsTable', () => {
 			homeProject: { id: 'team-viewer', name: 'Viewers only', type: 'team' },
 		});
 
-		it('offers Edit and Delete on a row the user can change', async () => {
+		it('offers Edit, Move and Delete on a row the user can change', async () => {
 			const { getByTestId } = render([editable]);
 
 			await openActions(getByTestId('collections-table'));
 
 			await waitFor(() => expect(menuItem('edit')).toBeInTheDocument());
-			expect(menuLabels()).toEqual(['Edit', 'Delete']);
+			expect(menuLabels()).toEqual(['Edit', 'Move', 'Delete']);
 		});
 
 		it('shows no menu on a row of a project where the user is a viewer', () => {
@@ -247,7 +250,31 @@ describe('CollectionsTable', () => {
 			expect(getAllByTestId('collection-row-actions')).toHaveLength(3);
 		});
 
-		it('emits edit and delete with the collection of the row', async () => {
+		it('shows the menu on a collection of the personal project when the user can edit agents there', () => {
+			mockedStore(useProjectsStore).personalProject = {
+				id: 'personal-1',
+				name: 'Me <me@n8n.io>',
+				type: 'personal',
+				scopes: ['agent:read', 'agent:update'],
+			} as Project;
+			const { getByTestId } = render([
+				collection({
+					homeProject: { id: 'personal-1', name: 'Me <me@n8n.io>', type: 'personal' },
+				}),
+			]);
+
+			expect(getByTestId('collection-row-actions')).toBeVisible();
+		});
+
+		it('shows no menu on a collection of a project that is not in the list of the user', () => {
+			const { queryByTestId } = render([
+				collection({ homeProject: { id: 'team-2', name: 'Sales', type: 'team' } }),
+			]);
+
+			expect(queryByTestId('collection-row-actions')).toBeNull();
+		});
+
+		it('emits edit, move and delete with the collection of the row', async () => {
 			const { getByTestId, emitted } = render([editable]);
 
 			await openActions(getByTestId('collections-table'));
@@ -255,10 +282,15 @@ describe('CollectionsTable', () => {
 			await userEvent.click(menuItem('edit')!);
 
 			await openActions(getByTestId('collections-table'));
+			await waitFor(() => expect(menuItem('move')).toBeInTheDocument());
+			await userEvent.click(menuItem('move')!);
+
+			await openActions(getByTestId('collections-table'));
 			await waitFor(() => expect(menuItem('delete')).toBeInTheDocument());
 			await userEvent.click(menuItem('delete')!);
 
 			expect(emitted('edit')).toEqual([[editable]]);
+			expect(emitted('move')).toEqual([[editable]]);
 			expect(emitted('delete')).toEqual([[editable]]);
 		});
 

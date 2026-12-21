@@ -86,11 +86,13 @@ import { TestCaseExecution } from './test-case-execution.ee';
 import { TestRun } from './test-run.ee';
 import { Person } from './person';
 import { ServiceAccount } from './service-account';
+import { ServiceAccountClientCredential } from './service-account-client-credential';
 import { ServiceAccountDetails } from './service-account-details';
 import { User, type UserKind } from './user';
 import { Variables } from './variables';
 import { WebhookEntity } from './webhook-entity';
 import {
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from './workflow-dependency-entity';
@@ -103,6 +105,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -130,6 +133,7 @@ export {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	type UserKind,
 	ActivityEvent,
 	activityEventCategories,
@@ -199,6 +203,7 @@ export {
 	SharedWorkflow,
 	TagEntity,
 	User,
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	WorkflowEntity,
@@ -212,6 +217,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -283,6 +289,7 @@ export const entities = {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	WorkflowDependency,
 	WorkflowEntity,
 	WorkflowStatistics,
@@ -292,6 +299,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,

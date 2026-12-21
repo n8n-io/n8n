@@ -3,7 +3,7 @@ import DependencyPill from '@/app/components/DependencyPill.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { useI18n } from '@n8n/i18n';

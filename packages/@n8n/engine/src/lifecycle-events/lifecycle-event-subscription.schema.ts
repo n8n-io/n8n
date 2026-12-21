@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /** The lifecycle event subscriptions a caller can ask for. */
 export const LIFECYCLE_EVENT_SUBSCRIPTION_KINDS = ['none', 'all'] as const;

@@ -10,11 +10,7 @@ export const promotionProjectAccessSchema = z.enum([
 ]);
 export type PromotionProjectAccess = z.infer<typeof promotionProjectAccessSchema>;
 
-export const PROMOTION_PROJECT_ACCESS_SETTINGS = [
-	'whoCanPromote',
-	'whoCanApprove',
-	'whoCanApply',
-] as const;
+export const PROMOTION_PROJECT_ACCESS_SETTINGS = ['whoCanApprove'] as const;
 export type PromotionProjectAccessSetting = (typeof PROMOTION_PROJECT_ACCESS_SETTINGS)[number];
 export type PromotionProjectAccessSettings = Record<
 	PromotionProjectAccessSetting,
@@ -23,20 +19,20 @@ export type PromotionProjectAccessSettings = Record<
 
 /** Keys of the rows in the `settings` table. */
 export const PROMOTION_PROJECT_ACCESS_SETTING_KEYS = {
-	whoCanPromote: 'promotions.whoCanPromote',
 	whoCanApprove: 'promotions.whoCanApprove',
-	whoCanApply: 'promotions.whoCanApply',
 } as const satisfies Record<PromotionProjectAccessSetting, string>;
 
 type PromotionProjectRole = typeof PROJECT_ADMIN_ROLE_SLUG | typeof PROJECT_EDITOR_ROLE_SLUG;
 
+/**
+ * Project admins and editors hold `promote`, `apply` and `readReviews` through their static role
+ * scopes. Only `approveReviews` depends on a setting.
+ */
 const SCOPES_OF_SETTING = {
-	whoCanPromote: ['promotions:promote', 'promotions:readReviews'],
-	whoCanApprove: ['promotions:readReviews', 'promotions:approveReviews'],
-	whoCanApply: ['promotions:apply'],
+	whoCanApprove: ['promotions:approveReviews'],
 } satisfies Record<PromotionProjectAccessSetting, Scope[]>;
 
-/** Every scope that these settings can give to a system project role. */
+/** Every scope that the settings can give to a system project role. */
 export const PROMOTION_PROJECT_SCOPES: readonly Scope[] = [
 	...new Set(Object.values(SCOPES_OF_SETTING).flat()),
 ];
@@ -47,10 +43,7 @@ const ROLES_OF_ACCESS = {
 	projectAdminsAndEditors: [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG],
 } satisfies Record<PromotionProjectAccess, PromotionProjectRole[]>;
 
-/**
- * Computes the promotion scopes of the system project roles from all three settings together.
- * Promote and Approve both give `readReviews`, so one setting alone cannot decide it.
- */
+/** Computes the promotion scopes that the settings add to the system project roles. */
 export function getPromotionScopesOfProjectRoles(
 	access: PromotionProjectAccessSettings,
 ): Record<PromotionProjectRole, Scope[]> {
@@ -82,8 +75,6 @@ export function readPromotionProjectAccess(
 	};
 
 	return {
-		whoCanPromote: valueOf('whoCanPromote'),
 		whoCanApprove: valueOf('whoCanApprove'),
-		whoCanApply: valueOf('whoCanApply'),
 	};
 }

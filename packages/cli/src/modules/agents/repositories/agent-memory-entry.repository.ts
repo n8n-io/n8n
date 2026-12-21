@@ -254,6 +254,8 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		resourceId: string,
 		reflection: EpisodicMemoryReflectionApply,
 		ctx: OperationContext,
+		/** Dates the sources that a merge copies. */
+		now: Date = new Date(),
 	): Promise<AppliedMemoryReflection> {
 		return await this.runInTransaction(ctx, async (manager, transactionCtx) => {
 			if (!(await this.memoryScopeRepository.lockActiveScope(resourceId, transactionCtx))) {
@@ -277,7 +279,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 			});
 			const applied: AppliedMemoryReflection = { droppedIds: [], supersededIds: [], inserted: [] };
 			for (const merge of normalized.merge) {
-				await this.applyMerge(agentId, resourceId, merge, applied, transactionCtx);
+				await this.applyMerge(agentId, resourceId, merge, applied, transactionCtx, now);
 			}
 			const replacementIds = new Set(applied.inserted.map((entry) => entry.id));
 			applied.droppedIds = normalized.drop.filter((id) => !replacementIds.has(id));
@@ -369,6 +371,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		merge: EpisodicMemoryReflectionApplyMerge,
 		applied: AppliedMemoryReflection,
 		ctx: OperationContext,
+		now: Date,
 	): Promise<void> {
 		const sources = merge.sources ?? [];
 		if (!(await this.claimCandidates(agentId, sources, ctx))) return;
@@ -377,7 +380,7 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		});
 		await this.saveSources(
 			replacement,
-			[...(await this.findSourcesToCopy(agentId, merge.supersedes, ctx)), ...sources],
+			[...(await this.findSourcesToCopy(agentId, merge.supersedes, ctx, now)), ...sources],
 			ctx,
 		);
 		const supersededIds = merge.supersedes.filter((id) => id !== replacement.id);
@@ -397,12 +400,12 @@ export class AgentMemoryEntryRepository extends BaseRepository<AgentMemoryEntryE
 		agentId: string,
 		entryIds: string[],
 		ctx: OperationContext,
+		createdAt: Date,
 	): Promise<NewEpisodicMemoryEntrySourceForEntry[]> {
 		const rows = await this.managerFor(ctx).find(AgentMemoryEntrySourceEntity, {
 			where: { agentId, memoryEntryId: In(entryIds) },
 			order: { createdAt: 'ASC', id: 'ASC' },
 		});
-		const createdAt = new Date();
 		return rows.flatMap((row): NewEpisodicMemoryEntrySourceForEntry[] => {
 			const base = { threadId: row.threadId, evidenceText: row.evidenceText, createdAt };
 			if (row.observationId) return [{ ...base, observationId: row.observationId }];

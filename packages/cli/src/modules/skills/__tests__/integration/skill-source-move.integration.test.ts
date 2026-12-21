@@ -1,8 +1,4 @@
-import {
-	SKILL_SYNC_FLAG,
-	type MoveSkillSourceDto,
-	type SkillSourceMovePreview,
-} from '@n8n/api-types';
+import type { MoveSkillSourceDto, SkillSourceMovePreview } from '@n8n/api-types';
 import { PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -29,9 +25,11 @@ import { SkillRepository } from '../../database/repositories/skill.repository';
 import { SkillRuntimeService } from '../../services/skill-runtime.service';
 import { SkillService } from '../../services/skill.service';
 import { SkillUsageProxy } from '../../services/skill-usage-proxy.service';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import { SkillSyncService } from '../../services/skill-sync.service';
 import { SkillsTelemetry } from '../../services/skills-telemetry.service';
 import { GitHubSkillSourceClient } from '../../sources/github/github-skill-source-client';
+import { skillSourceIdentityKey } from '../../sources/skill-source-client';
 import { createSkill, deleteAllSkills, findLatestSkillVersion, findSkill } from '../../testing';
 import { linkSkill } from '../test-utils/skill-source-fixtures';
 
@@ -50,7 +48,7 @@ beforeAll(async () => {
 
 describe('Skill source scope moves', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	let ownerUser: User;
 	let owner: SuperAgentTest;
 	let editor: SuperAgentTest;
@@ -81,7 +79,6 @@ describe('Skill source scope moves', () => {
 		await Container.get(AgentRepository).delete({});
 		await deleteAllSkills();
 		await db().delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 	});
 
 	async function sourceIn(projectId: string | null, names = ['First skill', 'Second skill']) {
@@ -245,6 +242,69 @@ describe('Skill source scope moves', () => {
 		await move(sourceId, request(null, to.id), 409);
 	});
 
+	it('moves a legacy folder source beside a sibling without rewriting the sibling', async () => {
+		const first = await sourceIn(from.id, ['First']);
+		const second = await sourceIn(to.id, ['Second']);
+		for (const [sourceId, path] of [
+			[first.sourceId, 'skills/first'],
+			[second.sourceId, 'skills/second'],
+		]) {
+			await db().update(
+				SkillSourceConnection,
+				{ id: sourceId },
+				{
+					identityKey: 'github:github.com/acme/skills',
+					locator: { owner: 'acme', repository: 'skills', branch: 'main', path },
+				},
+			);
+		}
+		const sibling = await sources().findById(second.sourceId);
+		expect((await preview(first.sourceId, request(from.id, to.id))).canMove).toBe(true);
+		await move(first.sourceId, request(from.id, to.id));
+		const moved = await sources().findById(first.sourceId);
+		expect(moved?.projectId).toBe(to.id);
+		expect(moved?.identityKey).not.toBe('github:github.com/acme/skills');
+		expect(await sources().findById(second.sourceId)).toEqual(sibling);
+		expect((await findSkill(first.skills[0].id))?.projectId).toBe(to.id);
+	});
+
+	it('blocks moving a legacy folder onto an overlapping source with a folder identity', async () => {
+		const first = await sourceIn(from.id, ['First']);
+		const second = await sourceIn(to.id, ['Second']);
+		const locator = { owner: 'acme', repository: 'skills', branch: 'main', path: 'skills/first' };
+		await db().update(
+			SkillSourceConnection,
+			{ id: first.sourceId },
+			{
+				identityKey: 'github:github.com/acme/skills',
+				locator,
+			},
+		);
+		const parent = { ...locator, path: 'skills' };
+		await db().update(
+			SkillSourceConnection,
+			{ id: second.sourceId },
+			{
+				identityKey: await skillSourceIdentityKey(
+					Container.get(GitHubSkillSourceClient).identity(parent),
+				),
+				locator: parent,
+			},
+		);
+		expect((await preview(first.sourceId, request(from.id, to.id))).duplicate).toEqual({
+			kind: 'blocked',
+			where: 'scope',
+			sourceId: second.sourceId,
+			overlap: true,
+			existingSource: {
+				label: 'acme/skills / skills',
+				ref: 'main',
+				path: 'skills',
+			},
+		});
+		await move(first.sourceId, request(from.id, to.id), 409);
+	});
+
 	it('checks local credential eligibility without resolving credentials or contacting GitHub', async () => {
 		const { sourceId } = await sourceIn(from.id);
 		const original = await saveCredential(
@@ -350,7 +410,7 @@ describe('Skill source scope moves', () => {
 	});
 
 	it('gates both routes before body validation', async () => {
-		postHog.getFeatureFlags.mockResolvedValue({});
+		vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 		await owner.post(`/skill-sources/${randomUUID()}/move`).send({}).expect(404);
 		await owner.post(`/skill-sources/${randomUUID()}/move/preview`).send({}).expect(404);
 	});

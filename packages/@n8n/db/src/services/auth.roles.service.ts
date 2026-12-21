@@ -9,7 +9,8 @@ import {
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PROJECT_OWNER_ROLE_SLUG,
 	PERSONAL_SPACE_SHARING_SETTING,
-	EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING,
+	GLOBAL_OWNER_ROLE_SLUG,
+	GLOBAL_ADMIN_ROLE_SLUG,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
 	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
@@ -164,31 +165,6 @@ export class AuthRolesService {
 		return scopes.filter((slug) => !denied.includes(slug));
 	}
 
-	private async getExternalSecretsSystemRolesScopes(
-		roleSlug: string,
-		tx: EntityManager,
-	): Promise<string[]> {
-		const settingRow = await tx.findOneBy(Settings, {
-			key: EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.key,
-		});
-
-		if (settingRow?.value !== 'true') {
-			return [];
-		}
-
-		const roleScopeMap = EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.roleScopeMap;
-		const scopesForRole = roleScopeMap[roleSlug];
-
-		if (scopesForRole) {
-			this.logger.debug(
-				`${EXTERNAL_SECRETS_SYSTEM_ROLES_ENABLED_SETTING.key} is enabled - allowing ${scopesForRole.join(', ')} scopes to ${roleSlug} role`,
-			);
-			return scopesForRole;
-		}
-
-		return [];
-	}
-
 	private async getPromotionProjectRoleScopes(
 		roleSlug: typeof PROJECT_ADMIN_ROLE_SLUG | typeof PROJECT_EDITOR_ROLE_SLUG,
 		tx: EntityManager,
@@ -203,7 +179,9 @@ export class AuthRolesService {
 	 * Modifies the expected scopes for a role based on settings.
 	 * Uses a "closed first" approach: certain scopes are not in the base definition
 	 * and are added when the corresponding setting is enabled. Canvas-only mode
-	 * can also remove scopes from the personal owner role through config.
+	 * adds `user:changeLocale` to the owner and admin roles, and can remove scopes
+	 * from the personal owner role through config.
+	 * Of the promotion scopes, only `promotions:approveReviews` depends on a setting.
 	 */
 	private async updateScopesBasedOnSettings(
 		roleSlug: string,
@@ -217,10 +195,15 @@ export class AuthRolesService {
 			return this.removeCanvasOnlyPersonalOwnerScopes(scopes);
 		}
 
-		// Scopes that instance settings give to the system project roles
 		if (roleSlug === PROJECT_ADMIN_ROLE_SLUG || roleSlug === PROJECT_EDITOR_ROLE_SLUG) {
-			scopes.push(...(await this.getExternalSecretsSystemRolesScopes(roleSlug, tx)));
 			scopes.push(...(await this.getPromotionProjectRoleScopes(roleSlug, tx)));
+		}
+
+		// User languages exist only in canvas-only mode, so other instances do not show the scope.
+		const isInstanceAdmin =
+			roleSlug === GLOBAL_OWNER_ROLE_SLUG || roleSlug === GLOBAL_ADMIN_ROLE_SLUG;
+		if (isInstanceAdmin && this.globalConfig.canvasOnly.enabled) {
+			scopes.push('user:changeLocale');
 		}
 
 		return scopes;

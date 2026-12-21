@@ -25,14 +25,17 @@ vi.mock('../../composables/useInstanceAiInputMenuItems', async () => {
 			menuItems: ref([{ id: 'action', label: 'Action', data: { action } }]),
 			disconnectedConnectionCount: ref(0),
 			refreshSkills,
+			handleSubMenuToggle: vi.fn(),
+			handleSearch: vi.fn(),
 		}),
 	};
 });
 
-vi.mock('../../composables/useLocalBrowserCoachmark', async () => {
+vi.mock('../../composables/useLocalBrowserCoachmark', async (importOriginal) => {
 	const { ref } = await import('vue');
 
 	return {
+		...(await importOriginal<typeof import('../../composables/useLocalBrowserCoachmark')>()),
 		useLocalBrowserCoachmark: () => ({
 			shouldShowCoachmark: ref(false),
 			onDismissCoachmark: vi.fn(),

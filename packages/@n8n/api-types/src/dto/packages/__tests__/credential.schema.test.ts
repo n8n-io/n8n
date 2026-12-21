@@ -63,13 +63,20 @@ describe('serializedCredentialSchema', () => {
 		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
 	});
 
-	it('rejects a number value in data', () => {
+	it('accepts a number value and the omitted field names', () => {
 		const credential = {
 			id: 'cred-1',
 			name: 'Postgres',
 			type: 'postgres',
 			data: { port: 5432 },
+			omittedFields: ['host', 'password'],
 		};
+
+		expect(serializedCredentialSchema.parse(credential)).toEqual(credential);
+	});
+
+	it.each([Number.NaN, Number.POSITIVE_INFINITY])('rejects the number %s in data', (port) => {
+		const credential = { id: 'cred-1', name: 'Postgres', type: 'postgres', data: { port } };
 
 		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});

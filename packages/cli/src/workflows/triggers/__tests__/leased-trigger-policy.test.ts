@@ -1,0 +1,118 @@
+import type { WorkflowsConfig } from '@n8n/config';
+import type { INode } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
+
+import type { NodeTypes } from '@/node-types';
+import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
+
+import { node } from './trigger-test-utils';
+
+describe('LeasedTriggerPolicy', () => {
+	const triggerType = { description: { properties: [] }, trigger: vi.fn() };
+	const pollType = { description: { properties: [] }, poll: vi.fn() };
+	const webhookType = { description: { properties: [] }, webhook: vi.fn() };
+	const triggerAndPollType = { description: { properties: [] }, trigger: vi.fn(), poll: vi.fn() };
+	const actionType = { description: { properties: [] } };
+
+	let nodeTypes: ReturnType<typeof mock<NodeTypes>>;
+
+	const create = (list: Array<{ nodeType: string; minVersion: number }>) =>
+		new LeasedTriggerPolicy(mock<WorkflowsConfig>({ leasedTriggerNodeTypes: list }), nodeTypes);
+
+	const listed = (type: string, minVersion = 1) => [{ nodeType: type, minVersion }];
+
+	beforeEach(() => {
+		nodeTypes = mock<NodeTypes>();
+		nodeTypes.getByNameAndVersion.mockReturnValue(triggerType as never);
+	});
+
+	it('should not lease when the list is empty', () => {
+		const policy = create([]);
+
+		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(false);
+	});
+
+	it('should lease a listed type at and above the minimum version', () => {
+		const policy = create(listed('custom.trigger', 2));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 2 }))).toBe(true);
+		expect(policy.isLeased(node('n2', 'custom.trigger', { typeVersion: 3 }))).toBe(true);
+	});
+
+	it('should not lease a listed type below the minimum version', () => {
+		const policy = create(listed('custom.trigger', 2));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: 1 }))).toBe(false);
+	});
+
+	it('should not lease a listed type without a type version', () => {
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger', { typeVersion: undefined }))).toBe(false);
+	});
+
+	it('should not lease an unlisted type', () => {
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'other.trigger'))).toBe(false);
+	});
+
+	it.each([
+		'n8n-nodes-base.n8nTrigger',
+		'n8n-nodes-base.workflowTrigger',
+		'n8n-nodes-base.scheduleTrigger',
+		'n8n-nodes-base.cron',
+		'n8n-nodes-base.manualTrigger',
+	])('should refuse %s even when listed', (type) => {
+		const policy = create(listed(type));
+
+		expect(policy.isLeased(node('n1', type))).toBe(false);
+	});
+
+	it.each([
+		['poll', pollType],
+		['webhook', webhookType],
+		['trigger and poll', triggerAndPollType],
+		['action', actionType],
+	])('should refuse a listed %s node type', (_, nodeType) => {
+		nodeTypes.getByNameAndVersion.mockReturnValue(nodeType as never);
+		const policy = create(listed('custom.node'));
+
+		expect(policy.isLeased(node('n1', 'custom.node'))).toBe(false);
+	});
+
+	it('should keep a listed type that cannot be loaded leased', () => {
+		nodeTypes.getByNameAndVersion.mockImplementation(() => {
+			throw new Error('Unrecognized node type');
+		});
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'custom.trigger'))).toBe(true);
+	});
+
+	it('should not lease an unlisted type whose load would throw', () => {
+		nodeTypes.getByNameAndVersion.mockImplementation(() => {
+			throw new Error('Unrecognized node type');
+		});
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased(node('n1', 'other.trigger'))).toBe(false);
+	});
+
+	it('should partition nodes into leased and leader-owned in order', () => {
+		const policy = create(listed('custom.trigger'));
+		const a = node('a', 'custom.trigger');
+		const b = node('b', 'other.trigger');
+		const c = node('c', 'custom.trigger');
+		const d = node('d', 'n8n-nodes-base.cron');
+		const nodes: INode[] = [a, b, c, d];
+
+		expect(policy.partition(nodes)).toEqual({ leased: [a, c], leaderOwned: [b, d] });
+	});
+
+	it('should lease a listed node passed as a bare type and version', () => {
+		const policy = create(listed('custom.trigger'));
+
+		expect(policy.isLeased({ type: 'custom.trigger', typeVersion: 1 })).toBe(true);
+	});
+});

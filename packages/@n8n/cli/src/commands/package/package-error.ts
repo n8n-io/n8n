@@ -35,6 +35,9 @@ function formatConsumers(consumers: RequirementConsumer[] | undefined): string {
 function formatIssue(issue: unknown): string {
 	if (typeof issue !== 'object' || issue === null) return JSON.stringify(issue);
 	const it = issue as Partial<ImportBlockingIssue> & Record<string, unknown>;
+	if (it.type === 'skill-conflict') {
+		return `Skill ${it.skillId}: ${it.message}`;
+	}
 	if (it.type === 'agent-conflict') {
 		const task = it.sourceTaskId ? `, task ${it.sourceTaskId}` : '';
 		const targets = Array.isArray(it.targetIds) ? it.targetIds.join(', ') : '';
@@ -77,6 +80,13 @@ function formatIssue(issue: unknown): string {
 	}
 	if (it.type === 'folder-removal-forbidden') {
 		return `folder "${it.name}" (${it.folderId}) in project ${it.projectId} is not in the package and would be removed, but you lack permission to remove it`;
+	}
+	if (it.type === 'workflow-write-forbidden') {
+		return `workflow "${it.name}" (source ${it.sourceWorkflowId}) in project ${it.projectId} needs workflow:${it.action}, which your project role does not have`;
+	}
+	if (it.type === 'folder-write-forbidden') {
+		const usedBy = formatConsumers(it.usedBy);
+		return `folder "${it.name}" (source ${it.sourceFolderId}) in project ${it.projectId} needs folder:${it.action}, which your project role does not have${usedBy ? `, used by ${usedBy}` : ''}`;
 	}
 	if (it.type === 'credential-unresolved') {
 		const usedBy = formatConsumers(it.usedBy);
@@ -166,11 +176,72 @@ function issuesHint(details: unknown): string | undefined {
 	return ['Blocking issues:', ...issues.map((issue) => `  - ${formatIssue(issue)}`)].join('\n');
 }
 
+function preferenceResultsHint(details: unknown): string | undefined {
+	if (typeof details !== 'object' || details === null || !('preferences' in details))
+		return undefined;
+	if (!Array.isArray(details.preferences)) return undefined;
+	const results = details.preferences.flatMap((item: unknown) => {
+		if (
+			typeof item !== 'object' ||
+			item === null ||
+			!('id' in item) ||
+			typeof item.id !== 'string' ||
+			!('status' in item) ||
+			typeof item.status !== 'string' ||
+			!('scope' in item) ||
+			typeof item.scope !== 'string'
+		)
+			return [];
+		const project =
+			item.scope === 'project' && 'projectId' in item && typeof item.projectId === 'string'
+				? ` ${item.projectId}`
+				: '';
+		return [`  - ${item.status}: ${item.id} (${item.scope}${project})`];
+	});
+	if (results.length === 0) return undefined;
+	const counts =
+		'counts' in details &&
+		typeof details.counts === 'object' &&
+		details.counts !== null &&
+		'preferences' in details.counts
+			? [`Counts: ${JSON.stringify(details.counts.preferences)}`]
+			: [];
+	return ['Completed Preference results (changes remain saved):', ...results, ...counts].join('\n');
+}
+
 export function toPackagesError(error: unknown): unknown {
 	if (!(error instanceof ApiError)) return error;
-	const hint = issuesHint(error.details);
+	const saved = savedSkillResults(error);
+	const hint = [
+		error.hint,
+		issuesHint(error.details),
+		preferenceResultsHint(error.details),
+		saved ? `Saved Skill results:\n${JSON.stringify(saved, null, 2)}` : undefined,
+	]
+		.filter(Boolean)
+		.join('\n');
 	if (hint) {
 		return new ApiError(error.statusCode, error.message, hint, error.details);
 	}
 	return error;
+}
+
+/** Preserve committed changes when an import fails after the Skill transaction. */
+export function savedSkillResults(error: unknown) {
+	if (!(error instanceof ApiError)) return undefined;
+	const details = error.details;
+	if (
+		typeof details !== 'object' ||
+		details === null ||
+		!('skills' in details) ||
+		!Array.isArray(details.skills) ||
+		details.skills.length === 0
+	)
+		return undefined;
+	return {
+		message: error.message,
+		statusCode: error.statusCode,
+		skills: details.skills,
+		counts: 'counts' in details ? details.counts : undefined,
+	};
 }

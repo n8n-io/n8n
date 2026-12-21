@@ -4,7 +4,6 @@ import type {
 	FrontendSettings,
 	InstanceAiCredentialSetupHint,
 	IUserManagementSettings,
-	IVersionNotificationSettings,
 	Role,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
@@ -32,8 +31,6 @@ import type {
 	INodeListSearchItems,
 	NodeParameterValueType,
 	IDisplayOptions,
-	FeatureFlags,
-	FeatureFlagPayloads,
 	ITelemetryTrackProperties,
 	WorkflowSettings,
 	WorkflowSettingsBinaryMode,
@@ -47,7 +44,6 @@ import type {
 	AgentRequestQuery,
 	IWorkflowGroup,
 } from 'n8n-workflow';
-import type { Version } from '@n8n/rest-api-client/api/versions';
 import type { Cloud, InstanceUsage } from '@n8n/rest-api-client/api/cloudPlans';
 import type {
 	WorkflowMetadata,
@@ -104,81 +100,13 @@ export type {
 
 declare global {
 	interface Window {
-		posthog?: {
-			init(
-				key: string,
-				options?: {
-					api_host?: string;
-					tracing_headers?: string[];
-					autocapture?: boolean | { element_attribute_ignorelist?: string[] };
-					mask_all_text?: boolean;
-					disable_session_recording?: boolean;
-					advanced_disable_feature_flags?: boolean;
-					debug?: boolean;
-					bootstrap?: {
-						distinctID?: string;
-						isIdentifiedID?: boolean;
-						featureFlags: FeatureFlags;
-						featureFlagPayloads?: FeatureFlagPayloads;
-					};
-					session_recording?: {
-						maskAllInputs?: boolean;
-						maskInputFn?: ((text: string, element?: HTMLElement) => string) | null;
-					};
-					loaded?: () => void;
-				},
-			): void;
-			isFeatureEnabled?(flagName: string): boolean;
-			getFeatureFlag?(flagName: string): boolean | string;
-			getFeatureFlagPayload?(flagName: string): FeatureFlagPayloads[string] | undefined;
-			identify?(
-				id: string,
-				userProperties?: Record<string, string | number>,
-				userPropertiesOnce?: Record<string, string>,
-			): void;
-			reset?(resetDeviceId?: boolean): void;
-			group?(groupType: string, groupKey: string, groupPropertiesToSet?: IDataObject): void;
-			onFeatureFlags?(callback: (keys: string[], map: FeatureFlags) => void): void;
-			reloadFeatureFlags?(): void;
-			capture?(event: string, properties: IDataObject): void;
-			register?(metadata: IDataObject): void;
-			people?: {
-				set?(metadata: IDataObject): void;
-			};
-			debug?(): void;
-			get_session_id?(): string | null;
-			/** Set by posthog-js once init() has run; further init() calls are no-ops. */
-			__loaded?: boolean;
-		};
 		analytics?: {
 			identify(userId: string): void;
 			track(event: string, properties?: ITelemetryTrackProperties): void;
 			page(category: string, name: string, properties?: ITelemetryTrackProperties): void;
 		};
-		featureFlags?: {
-			getAll: () => FeatureFlags;
-			getVariant: (name: string) => string | boolean | undefined;
-			override: (
-				name: string,
-				value: string | boolean,
-				payload?: FeatureFlagPayloads[string],
-			) => void;
-		};
 	}
 }
-
-export type EndpointStyle = {
-	width?: number;
-	height?: number;
-	fill?: string;
-	stroke?: string;
-	outlineStroke?: string;
-	lineWidth?: number;
-	hover?: boolean;
-	showOutputLabel?: boolean;
-	size?: string;
-	hoverMessage?: string;
-};
 
 export interface IUpdateInformation<T extends NodeParameterValueType = NodeParameterValueType> {
 	name: string;
@@ -431,13 +359,6 @@ export interface IWorkflowsShareResponse {
 
 // Identical or almost identical to cli.Interfaces.ts
 
-export interface IActivationError {
-	time: number;
-	error: {
-		message: string;
-	};
-}
-
 export interface IShareWorkflowsPayload {
 	shareWithIds: string[];
 }
@@ -459,14 +380,6 @@ export interface IPermissions {
 	allow?: IPermissionAllowGroup;
 	deny?: IPermissionDenyGroup;
 }
-
-export interface IUserPermissions {
-	[category: string]: {
-		[permission: string]: IPermissions;
-	};
-}
-
-export type WorkflowCallerPolicyDefaultOption = 'any' | 'none' | 'workflowsFromAList';
 
 export interface IWorkflowSettings extends IWorkflowSettingsWorkflow {
 	errorWorkflow?: string;
@@ -801,13 +714,6 @@ export type NodeCreatorOpenSource =
 	| 'add_evaluation_node_button'
 	| 'templates_callout';
 
-export interface INodeCreatorState {
-	itemsFilter: string;
-	rootViewHistory: NodeFilterType[];
-	selectedView: NodeFilterType;
-	openSource: NodeCreatorOpenSource;
-}
-
 export interface ISettingsState {
 	initialized: boolean;
 	settings: FrontendSettings;
@@ -844,36 +750,8 @@ export type NodeTypesByTypeNameAndVersion = {
 	};
 };
 
-export interface INodeTypesState {
-	nodeTypes: NodeTypesByTypeNameAndVersion;
-}
-
-export interface IVersionsState {
-	versionNotificationSettings: IVersionNotificationSettings;
-	nextVersions: Version[];
-	currentVersion: Version | undefined;
-}
-
 export interface IWorkflowsMap {
 	[name: string]: IWorkflowDb;
-}
-
-export interface CommunityNodesState {
-	availablePackageCount: number;
-	installedPackages: CommunityPackageMap;
-}
-
-export interface IZoomConfig {
-	scale: number;
-	offset: XYPosition;
-	origin?: XYPosition;
-}
-
-export interface IBounds {
-	minX: number;
-	minY: number;
-	maxX: number;
-	maxY: number;
 }
 
 export interface ITab<Value extends string | number = string | number> {

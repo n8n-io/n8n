@@ -46,7 +46,7 @@ import type {
 	TimelineStatusFilterKey,
 } from '@/features/agents/session-timeline.types';
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
-import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nInput, type BadgeVariant } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -264,6 +264,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.declined');
 		case 'error':
 			return i18n.baseText('agentSessions.timeline.error');
+		case 'guardrail':
+			return i18n.baseText('agentSessions.timeline.guardrail');
 		default:
 			return key;
 	}
@@ -273,9 +275,10 @@ const STATUS_FILTER_OPTIONS = [
 	{ key: 'approved', badgeTheme: 'success' },
 	{ key: 'declined', badgeTheme: 'outline' },
 	{ key: 'error', badgeTheme: 'danger' },
+	{ key: 'guardrail', badgeTheme: 'info' },
 ] satisfies Array<{
 	key: TimelineStatusFilterKey;
-	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 }>;
 
 const filterOptions = computed<FilterOption[]>(() => {
@@ -353,7 +356,7 @@ function releasePendingApproval(identity: string) {
 	if (pendingApprovalIdentity.value === identity) pendingApprovalIdentity.value = null;
 }
 
-async function submitSessionApproval(resumeData: ApprovalResume) {
+async function submitSessionApproval(resumeData: ApprovalCardResume) {
 	const toolCallId = openApprovalItem.value?.toolCallId;
 	const identity = threadIdentity();
 	const { projectId, agentId, threadId } = props;

@@ -4,7 +4,7 @@
  * read-only live view that opens the browser tab, and a stop button. A finished task stays, with
  * no browser, until its result reaches the assistant.
  */
-import { N8nHeading, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import { N8nText, N8nIcon, N8nIconButton, N8nSpinner, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
@@ -12,13 +12,21 @@ import {
 	CloudBrowserLiveViewsKey,
 	embeddedLiveViewUrl,
 } from '../composables/useCloudBrowserLiveViews';
-import { CloudBrowserTasksKey, type CloudBrowserTask } from '../composables/useCloudBrowserTasks';
+import {
+	CloudBrowserTasksKey,
+	userHasControl,
+	type CloudBrowserTask,
+} from '../composables/useCloudBrowserTasks';
 import { useThread } from '../instanceAi.store';
 
 const i18n = useI18n();
-// The new assistant-agent view has no cloud browser tasks or thread yet, so skip the thread there.
 const tasks = inject(CloudBrowserTasksKey, undefined);
-const thread = tasks ? useThread() : undefined;
+// The Assistant agent view stops a task through its own API. The v1 view uses the thread store.
+const stopCloudBrowserTask = inject<((taskId: string) => void) | undefined>(
+	'stopCloudBrowserTask',
+	undefined,
+);
+const thread = tasks && !stopCloudBrowserTask ? useThread() : undefined;
 const liveViews = inject(CloudBrowserLiveViewsKey, undefined);
 const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 	'openCloudBrowserTab',
@@ -26,14 +34,12 @@ const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 );
 
 // The same icons as the Tasks section of the panel.
-const stateIcons: Record<
-	CloudBrowserTask['state'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	running: { icon: 'spinner', spin: true, className: 'runningIcon' },
-	done: { icon: 'circle-check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
+const stateIcons: Record<CloudBrowserTask['state'], { icon: IconName; className: string }> = {
+	running: { icon: 'spinner', className: 'runningIcon' },
+	done: { icon: 'circle-check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
 };
+const waitingIcon = { icon: 'circle-pause' as IconName, className: 'runningIcon' };
 
 // A running task the instance no longer runs (for example after a restart) is not shown.
 const rows = computed(() =>
@@ -45,7 +51,10 @@ const rows = computed(() =>
 			const view = liveViews?.get(task.taskId);
 			return {
 				task,
-				stateIcon: stateIcons[task.state],
+				stateIcon:
+					task.state === 'running' && (task.userAction || task.waitsForApproval)
+						? waitingIcon
+						: stateIcons[task.state],
 				subtitle: subtitleOf(task),
 				liveViewUrl:
 					task.state === 'running' && view?.status === 'live'
@@ -56,15 +65,26 @@ const rows = computed(() =>
 		}),
 );
 
+function stopTask(taskId: string) {
+	if (stopCloudBrowserTask) stopCloudBrowserTask(taskId);
+	else void thread?.cancelBackgroundTask(taskId);
+}
+
+function hasControl(task: CloudBrowserTask): boolean {
+	return userHasControl(task, liveViews?.get(task.taskId));
+}
+
 function subtitleOf(task: CloudBrowserTask): string {
 	if (task.state === 'done') return i18n.baseText('instanceAi.cloudBrowser.doneWaitingToSend');
 	if (task.state === 'failed') return i18n.baseText('instanceAi.cloudBrowser.failedWaitingToSend');
 	const view = liveViews?.get(task.taskId);
-	// After the user takes over, also when the agent asked for them.
+	// The agent waits for the user, also when they have control of the browser already.
+	if (task.userAction || task.waitsForApproval) {
+		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
 	if (view?.status === 'live' && view.userHasTakenOver) {
 		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
-	if (task.userAction) return i18n.baseText('instanceAi.cloudBrowser.needsYou');
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
 	return i18n.baseText('instanceAi.cloudBrowser.opening');
@@ -75,9 +95,9 @@ function subtitleOf(task: CloudBrowserTask): string {
 	<div v-if="rows.length > 0" :class="$style.group" data-test-id="instance-ai-cloud-browsers">
 		<div :class="$style.section">
 			<div :class="$style.sectionHeader">
-				<N8nHeading tag="h3" size="small" :class="$style.sectionTitle">
+				<N8nText tag="h3" step="sm" :class="$style.sectionTitle">
 					{{ i18n.baseText('instanceAi.cloudBrowser.cardTitle') }}
-				</N8nHeading>
+				</N8nText>
 			</div>
 
 			<div
@@ -88,9 +108,16 @@ function subtitleOf(task: CloudBrowserTask): string {
 			>
 				<div :class="$style.header">
 					<span :class="$style.titleLine" aria-hidden="true">
+						<N8nSpinner
+							v-if="task.state === 'running' && !task.userAction && !task.waitsForApproval"
+							type="dots"
+							:class="$style[stateIcon.className]"
+							size="small"
+							data-test-id="instance-ai-cloud-browser-spinner"
+						/>
 						<N8nIcon
+							v-else
 							:icon="stateIcon.icon"
-							:spin="stateIcon.spin"
 							:class="$style[stateIcon.className]"
 							size="small"
 						/>
@@ -109,7 +136,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 							:aria-label="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							:title="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							data-test-id="instance-ai-cloud-browser-stop"
-							@click="thread?.cancelBackgroundTask(task.taskId)"
+							@click="stopTask(task.taskId)"
 						/>
 					</span>
 				</div>
@@ -121,6 +148,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 					<iframe
 						v-if="liveViewUrl"
 						:src="liveViewUrl"
+						class="ph-no-capture"
 						:class="$style.thumbnailFrame"
 						:data-cloud-browser-task-id="task.taskId"
 						:data-cloud-browser-window-id="windowId"
@@ -136,7 +164,13 @@ function subtitleOf(task: CloudBrowserTask): string {
 						@click="openCloudBrowserTab?.(task.taskId)"
 					>
 						<span :class="$style.openButton">
-							{{ i18n.baseText('instanceAi.cloudBrowser.openBrowser') }}
+							{{
+								i18n.baseText(
+									task.userAction?.reason && !hasControl(task)
+										? 'instanceAi.cloudBrowser.takeOver'
+										: 'instanceAi.cloudBrowser.openBrowser',
+								)
+							}}
 						</span>
 					</button>
 				</div>

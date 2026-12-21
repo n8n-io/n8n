@@ -1,6 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, vi, beforeEach, expect } from 'vitest';
 import type { INode } from 'n8n-workflow';
+import type { FrontendSettings } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore, usesFreeCreditsLabel } from './aiGateway.store';
 
 const mockGetGatewayConfig = vi.fn();
@@ -124,11 +126,13 @@ describe('aiGateway.store', () => {
 	});
 
 	describe('fetchWallet()', () => {
-		it('should update balance, budget, and hasEverToppedUp', async () => {
+		it('should update balance, budget, hasEverToppedUp, state and auto top-up flag', async () => {
 			mockGetGatewayWallet.mockResolvedValue({
 				balance: 7,
 				budget: 10,
 				hasEverToppedUp: true,
+				state: 'running_low',
+				autoTopUpEnabled: true,
 			});
 			const store = useAiGatewayStore();
 
@@ -137,6 +141,8 @@ describe('aiGateway.store', () => {
 			expect(store.balance).toBe(7);
 			expect(store.budget).toBe(10);
 			expect(store.hasEverToppedUp).toBe(true);
+			expect(store.walletState).toBe('running_low');
+			expect(store.autoTopUpEnabled).toBe(true);
 			expect(store.fetchError).toBeNull();
 		});
 
@@ -957,6 +963,46 @@ describe('aiGateway.store', () => {
 			// "SomeNodeTool" has no entry, but the base "SomeNode" requires >= 1.1.
 			expect(store.isNodeTypeVersionSupported('some-package.SomeNodeTool', 1.1)).toBe(true);
 			expect(store.isNodeTypeVersionSupported('some-package.SomeNodeTool', 1.0)).toBe(false);
+		});
+	});
+
+	describe('hasHiddenPremiumModels()', () => {
+		const gatewayCredentials = { openAiApi: { id: null, name: '', __aiGatewayManaged: true } };
+		const ownCredentials = { openAiApi: { id: 'cred-1', name: 'My key' } };
+
+		function setPlanGroup(planGroup: string | undefined) {
+			useSettingsStore().settings.license = { planGroup } as FrontendSettings['license'];
+		}
+
+		it.each([
+			// gateway credential × plan group × node type
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', true],
+			[true, 'free', '@n8n/n8n-nodes-langchain.anthropic', true],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.openAiTool', true],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatGoogleGemini', true],
+			[false, 'trial', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, 'paid', '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, undefined, '@n8n/n8n-nodes-langchain.lmChatOpenAi', false],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.embeddingsOpenAi', false],
+			[true, 'trial', '@n8n/n8n-nodes-langchain.lmChatMoonshot', false],
+		])(
+			'gateway credential: %s, plan group: %s, node: %s → %s',
+			(isGateway, planGroup, type, expected) => {
+				setPlanGroup(planGroup);
+				const store = useAiGatewayStore();
+				const node = {
+					type,
+					credentials: isGateway ? gatewayCredentials : ownCredentials,
+				} as unknown as INode;
+
+				expect(store.hasHiddenPremiumModels(node)).toBe(expected);
+			},
+		);
+
+		it('returns false without a node', () => {
+			setPlanGroup('trial');
+
+			expect(useAiGatewayStore().hasHiddenPremiumModels(null)).toBe(false);
 		});
 	});
 });

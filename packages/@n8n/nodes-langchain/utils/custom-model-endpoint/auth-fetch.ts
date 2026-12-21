@@ -1,4 +1,5 @@
 import { createRefreshingAuthFetch, proxyFetch } from '@n8n/ai-utilities';
+import { UnexpectedError } from '@n8n/errors';
 import {
 	assertUrlAllowed,
 	getCredentialAllowedDomains,
@@ -11,6 +12,7 @@ import {
 
 import { wrapCustomModelEndpointErrorFetch } from './error-handling';
 import { asSent, buildRequestHeaders, credentialSecrets } from './headers';
+import type { AccessTokenSource } from './oauth2';
 import { createClientCredentialsTokenSource } from './oauth2';
 import type { EndpointCredential } from './types';
 
@@ -54,25 +56,12 @@ function withoutInheritedAuthorization(
 	return { input, init: { ...init, headers } };
 }
 
-export function createCustomModelEndpointAuthFetch(
+function allowedUrlAssertion(
 	ctx: CustomModelEndpointFetchContext,
 	credential: ICredentialDataDecryptedObject,
-	options: {
-		endpoint: EndpointCredential;
-		egressFilter: NodeEgressFilter;
-		baseFetch: typeof fetch;
-		/**
-		 * n8n's own context headers carry the workflow name and the execution id. They are
-		 * not secrets, and filtering them would cut the names out of any error that uses them.
-		 */
-		contextHeaders?: Record<string, string>;
-		/** The headers the user typed on the node, any of which can hold a key. */
-		userHeaders?: Record<string, string>;
-	},
-): typeof fetch {
-	const { endpoint, egressFilter, baseFetch, contextHeaders = {}, userHeaders = {} } = options;
-	// Built here from the one list, so a header cannot be sent without also being filtered
-	const requestHeaders = { ...contextHeaders, ...userHeaders };
+	endpoint: EndpointCredential,
+	egressFilter: NodeEgressFilter,
+) {
 	const node = ctx.getNode();
 	const allowedDomains = getCredentialAllowedDomains({
 		node,
@@ -81,20 +70,69 @@ export function createCustomModelEndpointAuthFetch(
 		nodeEndpointUrl: endpoint.baseUrl,
 	});
 
-	const assertAllowedUrl = async (hopUrl: string) => {
+	return async (hopUrl: string) => {
 		assertUrlAllowed({ url: hopUrl, allowedDomains, node });
 		const result = await egressFilter.validateUrl(hopUrl);
 		if (!result.ok) throw result.error;
 	};
+}
 
-	// The login server is a host of its own, so the user has to allow it too
-	const tokenSource =
-		endpoint.login.type === 'oauth2'
-			? createClientCredentialsTokenSource(
-					endpoint.login,
-					createRefreshingAuthFetch({ baseFetch, assertAllowedUrl }),
-				)
-			: undefined;
+/**
+ * The token lives in the source, so a caller that builds a transport for each item has to
+ * hold one of these across them or it signs in again for every item. The login server is a
+ * host of its own, so the user has to allow it too.
+ */
+export function createCustomModelEndpointTokenSource(
+	ctx: CustomModelEndpointFetchContext,
+	credential: ICredentialDataDecryptedObject,
+	options: {
+		endpoint: EndpointCredential;
+		egressFilter: NodeEgressFilter;
+		/**
+		 * Defaults to a transport of its own, for a source shared by several of them. The
+		 * token request carries its own deadline, so that one takes no timeout.
+		 */
+		baseFetch?: typeof fetch;
+	},
+): AccessTokenSource | undefined {
+	const { endpoint, egressFilter } = options;
+	if (endpoint.login.type !== 'oauth2') return undefined;
+
+	return createClientCredentialsTokenSource(
+		endpoint.login,
+		createRefreshingAuthFetch({
+			baseFetch: options.baseFetch ?? createEndpointBaseFetch(egressFilter),
+			assertAllowedUrl: allowedUrlAssertion(ctx, credential, endpoint, egressFilter),
+		}),
+	);
+}
+
+/**
+ * The half that needs no node: it signs each request from the credential, and filters the
+ * credential out of what the gateway answers. A host other than a node calls it directly.
+ */
+export function createEndpointAuthFetch(options: {
+	endpoint: EndpointCredential;
+	baseFetch: typeof fetch;
+	/** Sent on every request, under the credential's own headers. */
+	requestHeaders?: Record<string, string>;
+	/** Values to filter out of the answer, besides those of the credential. */
+	secrets?: string[];
+	/** Required for an OAuth2 login. The caller owns the token and the checks of the token request. */
+	tokenSource?: AccessTokenSource;
+	assertAllowedUrl?: (url: string) => void | Promise<void>;
+}): typeof fetch {
+	const {
+		endpoint,
+		baseFetch,
+		requestHeaders = {},
+		secrets = [],
+		tokenSource,
+		assertAllowedUrl,
+	} = options;
+	if (endpoint.login.type === 'oauth2' && !tokenSource) {
+		throw new UnexpectedError('An OAuth2 login needs a token source');
+	}
 
 	const resolveHeaders = async () =>
 		buildRequestHeaders({
@@ -106,9 +144,7 @@ export function createCustomModelEndpointAuthFetch(
 	const authFetch = createRefreshingAuthFetch({
 		baseFetch: wrapCustomModelEndpointErrorFetch(baseFetch, [
 			...credentialSecrets(endpoint),
-			...Object.values(userHeaders)
-				.map(asSent)
-				.filter((value) => value.length > 0),
+			...secrets,
 		]),
 		resolveHeaders,
 		...(tokenSource && {
@@ -125,4 +161,38 @@ export function createCustomModelEndpointAuthFetch(
 		const stripped = withoutInheritedAuthorization(input, init);
 		return await authFetch(stripped.input, stripped.init);
 	};
+}
+
+export function createCustomModelEndpointAuthFetch(
+	ctx: CustomModelEndpointFetchContext,
+	credential: ICredentialDataDecryptedObject,
+	options: {
+		endpoint: EndpointCredential;
+		egressFilter: NodeEgressFilter;
+		baseFetch: typeof fetch;
+		/**
+		 * n8n's own context headers carry the workflow name and the execution id. They are
+		 * not secrets, and filtering them would cut the names out of any error that uses them.
+		 */
+		contextHeaders?: Record<string, string>;
+		/** The headers the user typed on the node, any of which can hold a key. */
+		userHeaders?: Record<string, string>;
+		/** Pass one in to sign in once across transports. See the factory above. */
+		tokenSource?: AccessTokenSource;
+	},
+): typeof fetch {
+	const { endpoint, egressFilter, baseFetch, contextHeaders = {}, userHeaders = {} } = options;
+
+	return createEndpointAuthFetch({
+		endpoint,
+		baseFetch,
+		// Built here from the one list, so a header cannot be sent without also being filtered
+		requestHeaders: { ...contextHeaders, ...userHeaders },
+		secrets: Object.values(userHeaders)
+			.map(asSent)
+			.filter((value) => value.length > 0),
+		tokenSource:
+			options.tokenSource ?? createCustomModelEndpointTokenSource(ctx, credential, options),
+		assertAllowedUrl: allowedUrlAssertion(ctx, credential, endpoint, egressFilter),
+	});
 }

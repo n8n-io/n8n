@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -11,6 +11,11 @@ import N8nChatAgentGrid from './N8nChatAgentGrid.vue';
 // Only the top agents by usage, enough for one two-column row of 6 — "View all"
 // below links to the full, searchable library for the rest.
 const PAGE_SIZE = 6;
+
+const emit = defineEmits<{
+	// Loading ended with nothing to show, so the host can show something else instead.
+	empty: [];
+}>();
 
 const i18n = useI18n();
 
@@ -26,6 +31,10 @@ const showViewAll = computed(() => count.value > PAGE_SIZE);
 const showSection = computed(
 	() => !loadFailed.value && (isLoading.value || agents.value.length > 0),
 );
+
+watch(showSection, (show) => {
+	if (!show) emit('empty');
+});
 </script>
 
 <template>

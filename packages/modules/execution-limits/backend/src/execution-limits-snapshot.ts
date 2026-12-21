@@ -1,16 +1,69 @@
-import type { ExecutionLimitSettings } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import type { ProjectType, ResolvedProjectLimit } from '@n8n/api-types';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import { Publisher } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { latestWins } from '@n8n/utils/promise/latest-wins';
 
-import { ExecutionLimitSettingsStore } from './execution-limit-settings.store';
-import type { ApplicableLimits } from './execution-limits.types';
-import { ProjectExecutionLimitRepository } from './project-execution-limit.repository';
+import { ExecutionLimitAssignmentRepository } from './execution-limit-assignment.repository';
+import { resolveProjectPolicies, toProjectLimits } from './execution-limit-rules';
+import type { ApplicableLimits, ExecutionLimits } from './execution-limits.types';
+import type { CachedUsageScope, UsageScope } from './execution-usage';
 
 export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
+
+const MAX_LOGGED_PROJECT_IDS = 20;
+
+/** A scope that has a maximum. `personalProjects` stands for every personal project. */
+export type LimitedScope = UsageScope | { type: 'personalProjects' };
+
+/**
+ * The limits of one load. A load makes a new object and never changes it, so a reader can
+ * keep the object it used and compare it by identity.
+ */
+export class LoadedLimits {
+	/** Each scope that has a maximum, with its limit. */
+	readonly limitedScopes: ReadonlyArray<{ scope: LimitedScope; limit: ExecutionLimits }>;
+
+	constructor(
+		/** `null` when there is no instance policy. */
+		private readonly instance: ExecutionLimits | null,
+		private readonly projects: ReadonlyMap<string, ResolvedProjectLimit>,
+		private readonly personalProjects: ResolvedProjectLimit | null,
+	) {
+		const scopes: Array<{ scope: LimitedScope; limit: ExecutionLimits }> = [];
+		if (instance && instance.maxExecutions !== null) {
+			scopes.push({ scope: { type: 'instance' }, limit: instance });
+		}
+		for (const [projectId, limit] of projects) {
+			if (limit.maxExecutions !== null) {
+				scopes.push({ scope: { type: 'project', projectId }, limit });
+			}
+		}
+		if (personalProjects && personalProjects.maxExecutions !== null) {
+			scopes.push({ scope: { type: 'personalProjects' }, limit: personalProjects });
+		}
+		this.limitedScopes = scopes;
+	}
+
+	/** `null` when the scope has no maximum. */
+	limitOf(scope: CachedUsageScope): ExecutionLimits | null {
+		if (scope.type === 'project') {
+			return this.projectLimitOf(scope.projectId, scope.projectType);
+		}
+		return this.instance?.maxExecutions === null ? null : (this.instance ?? null);
+	}
+
+	/**
+	 * `null` when the project has no maximum. A personal project takes the `personalProjects`
+	 * policy, even with an assignment of its own. An unknown type reads the assignments.
+	 */
+	projectLimitOf(projectId: string, projectType: ProjectType | null): ResolvedProjectLimit | null {
+		const limit = projectType === 'personal' ? this.personalProjects : this.projects.get(projectId);
+		return limit?.maxExecutions === null ? null : (limit ?? null);
+	}
+}
 
 /**
  * Every execution limit, held in memory so a read at an execution start does no I/O.
@@ -22,17 +75,16 @@ export const REFRESH_INTERVAL_MS = 60 * Time.seconds.toMilliseconds;
  */
 @Service()
 export class ExecutionLimitsSnapshot {
-	private loaded: {
-		settings: ExecutionLimitSettings;
-		projectMaxExecutions: ReadonlyMap<string, number>;
-	} | null = null;
+	private loaded: LoadedLimits | null = null;
 
 	private refreshTimer: NodeJS.Timeout | undefined;
 
+	private lastWarnedProjectIdsKey = '';
+
 	constructor(
-		private readonly settingsStore: ExecutionLimitSettingsStore,
-		private readonly projectLimitRepository: ProjectExecutionLimitRepository,
+		private readonly assignmentRepository: ExecutionLimitAssignmentRepository,
 		private readonly publisher: Publisher,
+		private readonly licenseState: LicenseState,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('policy');
@@ -52,15 +104,19 @@ export class ExecutionLimitsSnapshot {
 		this.refreshTimer = undefined;
 	}
 
-	/** `null` until the first load succeeds. */
-	read(projectId: string): ApplicableLimits | null {
+	/** `null` until the first load succeeds. A `null` project has no project limit. */
+	read(projectId: string | null, projectType: ProjectType | null): ApplicableLimits | null {
 		if (!this.loaded) return null;
 
 		return {
-			periodUnit: this.loaded.settings.periodUnit,
-			instanceMaxExecutions: this.loaded.settings.instanceMaxExecutions,
-			projectMaxExecutions: this.loaded.projectMaxExecutions.get(projectId) ?? null,
+			instance: this.loaded.limitOf({ type: 'instance' }),
+			project: projectId === null ? null : this.loaded.projectLimitOf(projectId, projectType),
 		};
+	}
+
+	/** `null` until the first load succeeds. Each load makes a new object. */
+	readLoaded(): LoadedLimits | null {
+		return this.loaded;
 	}
 
 	/** A failed reload keeps the limits that are loaded, and the next reload tries again. */
@@ -87,16 +143,38 @@ export class ExecutionLimitsSnapshot {
 	}
 
 	private readonly loadLatest = latestWins(async () => {
-		const [settings, projectLimits] = await Promise.all([
-			this.settingsStore.read({}),
-			this.projectLimitRepository.findAll({}),
-		]);
+		if (!this.licenseState.isExecutionLimitsLicensed()) {
+			this.loaded = null;
+			return;
+		}
 
-		this.loaded = {
-			settings,
-			projectMaxExecutions: new Map(
-				projectLimits.map(({ projectId, maxExecutions }) => [projectId, maxExecutions]),
-			),
-		};
+		const [instance, assignments, personalProjectsPolicy] = await Promise.all([
+			this.assignmentRepository.findInstanceLimits({}),
+			this.assignmentRepository.findAllAssignments({}),
+			this.assignmentRepository.findScopePolicy('personalProjects', {}),
+		]);
+		const { byProject: projectPolicies, projectsWithMultiplePolicies } =
+			resolveProjectPolicies(assignments);
+		this.warnOfMultiplePolicies(projectsWithMultiplePolicies);
+
+		this.loaded = new LoadedLimits(
+			instance,
+			new Map([...projectPolicies.values()].map((row) => [row.projectId, toProjectLimits(row)])),
+			personalProjectsPolicy && toProjectLimits(personalProjectsPolicy),
+		);
 	});
+
+	// Logs when the list changes, not at each reload.
+	private warnOfMultiplePolicies(projectIds: string[]): void {
+		const sorted = [...projectIds].sort();
+		const key = sorted.join(',');
+		if (key === this.lastWarnedProjectIdsKey) return;
+		this.lastWarnedProjectIdsKey = key;
+		if (sorted.length === 0) return;
+
+		this.logger.warn('Projects have several execution limit policies, so the lowest applies', {
+			projectCount: sorted.length,
+			projectIds: sorted.slice(0, MAX_LOGGED_PROJECT_IDS),
+		});
+	}
 }

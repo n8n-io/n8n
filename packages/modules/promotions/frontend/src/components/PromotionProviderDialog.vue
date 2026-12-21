@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { promotionProviderTypeCapabilities, type PromotionProviderType } from '@n8n/api-types';
+import {
+	PROMOTION_DISPLAY_NAME_MAX_LENGTH,
+	promotionProviderTypeCapabilities,
+	type PromotionProviderType,
+} from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
@@ -13,8 +17,7 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nNotice,
-	N8nOption,
-	N8nSelect,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -33,6 +36,7 @@ import {
 	buildProviderCreatePayload,
 	buildProviderUpdatePayload,
 	emptyProviderForm,
+	isLikelyRepositoryUrl,
 	isSamePromotionHostUrl,
 	providerFormFrom,
 	type PromotionProviderChange,
@@ -52,6 +56,8 @@ const emit = defineEmits<{
 	saved: [change: PromotionProviderChange];
 }>();
 
+const NAME_ERROR_ID = 'promotion-provider-name-error';
+
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
@@ -70,6 +76,22 @@ const doneButton = useTemplateRef<{ $el?: HTMLElement }>('doneButton');
 
 const isEdit = computed(() => props.providerId !== undefined);
 const capabilities = computed(() => promotionProviderTypeCapabilities[form.type]);
+
+const authTypeItems = computed(() => [
+	{
+		value: 'ssh-key',
+		label: i18n.baseText('settings.promotions.providers.authType.sshKey'),
+	},
+	{
+		value: 'token',
+		label: i18n.baseText('settings.promotions.providers.authType.token'),
+	},
+]);
+
+const keyTypeItems = [
+	{ value: 'ed25519', label: 'ED25519' },
+	{ value: 'rsa', label: 'RSA' },
+];
 
 watch(
 	() => [form.baseUrl, form.password],
@@ -131,10 +153,24 @@ const hasChanges = computed(() => {
 	return Object.keys(buildProviderUpdatePayload(form, current.value)).length > 0;
 });
 
+const nameError = computed(() =>
+	form.name.trim().length > PROMOTION_DISPLAY_NAME_MAX_LENGTH
+		? i18n.baseText('settings.promotions.provider.form.name.tooLong', {
+				interpolate: { max: String(PROMOTION_DISPLAY_NAME_MAX_LENGTH) },
+			})
+		: undefined,
+);
+
+const isBaseUrlRepositoryUrl = computed(
+	() => capabilities.value.hasHostApi && isLikelyRepositoryUrl(form.baseUrl),
+);
+
 const saveDisabledReason = computed(() => {
 	if (!form.name.trim()) return i18n.baseText('settings.promotions.provider.form.incomplete');
 	if (capabilities.value.hasHostApi && !form.baseUrl.trim())
 		return i18n.baseText('settings.promotions.provider.form.incomplete');
+	if (isBaseUrlRepositoryUrl.value)
+		return i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl');
 	if (areCredentialsIncomplete.value)
 		return i18n.baseText('settings.promotions.provider.form.credentials.required');
 	if (!hasChanges.value) return i18n.baseText('settings.promotions.provider.form.noChanges');
@@ -193,6 +229,10 @@ onMounted(async () => {
 
 async function submit() {
 	if (isSaveDisabled.value) return;
+	if (nameError.value) {
+		nameInput.value?.focus();
+		return;
+	}
 
 	const existing = current.value;
 	isSubmitting.value = true;
@@ -216,6 +256,7 @@ async function submit() {
 			});
 			emit('saved', {
 				id: updated.id,
+				name: updated.name,
 				hostChanged: payload.config !== undefined,
 				credentialsChanged: payload.auth !== undefined,
 			});
@@ -236,7 +277,12 @@ async function submit() {
 				title: i18n.baseText('settings.promotions.provider.toast.created'),
 				type: 'success',
 			});
-			emit('saved', { id: created.provider.id, hostChanged: false, credentialsChanged: false });
+			emit('saved', {
+				id: created.provider.id,
+				name: created.provider.name,
+				hostChanged: false,
+				credentialsChanged: false,
+			});
 
 			if (created.publicKey) {
 				generatedPublicKey.value = created.publicKey;
@@ -325,15 +371,29 @@ async function submit() {
 							ref="nameInput"
 							v-model="form.name"
 							aria-required="true"
+							:aria-invalid="nameError ? 'true' : undefined"
+							:aria-describedby="nameError ? NAME_ERROR_ID : undefined"
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-name-input"
 						/>
+						<N8nText
+							v-if="nameError"
+							:id="NAME_ERROR_ID"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-name-error"
+						>
+							{{ nameError }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel
 						v-if="capabilities.hasHostApi"
 						input-name="promotion-provider-base-url"
 						:label="i18n.baseText('settings.promotions.provider.form.baseUrl')"
+						:tooltip-text="i18n.baseText('settings.promotions.provider.form.baseUrl.tooltip')"
+						show-tooltip
 					>
 						<N8nInput
 							id="promotion-provider-base-url"
@@ -343,6 +403,15 @@ async function submit() {
 							:disabled="isLoading || isSubmitting"
 							data-test-id="promotion-provider-base-url-input"
 						/>
+						<N8nText
+							v-if="isBaseUrlRepositoryUrl"
+							size="small"
+							:class="$style.hint"
+							color="danger"
+							data-test-id="promotion-provider-base-url-error"
+						>
+							{{ i18n.baseText('settings.promotions.provider.form.baseUrl.repositoryUrl') }}
+						</N8nText>
 					</N8nInputLabel>
 
 					<N8nInputLabel
@@ -355,22 +424,15 @@ async function submit() {
 								: undefined
 						"
 					>
-						<N8nSelect
+						<N8nSelect2
 							id="promotion-provider-auth-type"
 							v-model="form.authType"
-							:teleported="false"
+							:items="authTypeItems"
+							size="medium"
 							:disabled="isLoading || isSubmitting || isEdit"
+							:aria-label="i18n.baseText('settings.promotions.provider.form.authType')"
 							data-test-id="promotion-provider-auth-type-select"
-						>
-							<N8nOption
-								value="ssh-key"
-								:label="i18n.baseText('settings.promotions.providers.authType.sshKey')"
-							/>
-							<N8nOption
-								value="token"
-								:label="i18n.baseText('settings.promotions.providers.authType.token')"
-							/>
-						</N8nSelect>
+						/>
 					</N8nInputLabel>
 
 					<template v-if="form.authType === 'ssh-key'">
@@ -379,16 +441,15 @@ async function submit() {
 							input-name="promotion-provider-key-type"
 							:label="i18n.baseText('settings.promotions.provider.form.keyType')"
 						>
-							<N8nSelect
+							<N8nSelect2
 								id="promotion-provider-key-type"
 								v-model="form.keyType"
-								:teleported="false"
+								:items="keyTypeItems"
+								size="medium"
 								:disabled="isLoading || isSubmitting"
+								:aria-label="i18n.baseText('settings.promotions.provider.form.keyType')"
 								data-test-id="promotion-provider-key-type-select"
-							>
-								<N8nOption value="ed25519" label="ED25519" />
-								<N8nOption value="rsa" label="RSA" />
-							</N8nSelect>
+							/>
 						</N8nInputLabel>
 
 						<N8nInputLabel

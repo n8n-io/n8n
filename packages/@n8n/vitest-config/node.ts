@@ -6,8 +6,10 @@ import type { InlineConfig } from 'vitest/node';
 
 import { changedFileCoverage } from './changed-file-coverage.js';
 import { coverageExcludes } from './coverage-excludes.js';
-import { profilingConfig, profilingReporters } from './profiling.js';
+import { profilingConfig } from './profiling.js';
+import { testReporters } from './reporters.js';
 import { retryConfig } from './retry.js';
+import { shardConfig } from './shard.js';
 
 export { profilingReporters } from './profiling.js';
 
@@ -71,6 +73,7 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 	server: { deps: { inline: ['vitest-mock-extended'] } },
 	...forkPoolOptions(),
 	...retryConfig(),
+	...shardConfig(),
 	outputFile: { junit: './junit.xml' },
 	...(process.env.COVERAGE_ENABLED === 'true'
 		? {
@@ -86,9 +89,7 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 			}
 		: {}),
 	...options,
-	reporters: profilingReporters(
-		options.reporters ?? (process.env.CI === 'true' ? ['default', 'junit'] : ['default']),
-	),
+	reporters: testReporters(options.reporters),
 });
 
 export const createVitestConfig = (

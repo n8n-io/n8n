@@ -14,12 +14,6 @@ on:
         required: true
         type: string
 
-      prerelease:
-        description: 'Publish without promoting release channels or running stable release maintenance.'
-        required: false
-        type: boolean
-        default: false
-
     outputs:
       pull-request-number:
         description: 'Number of the created pull request'
@@ -44,11 +38,6 @@ on:
           - experimental
           - premajor
 
-      prerelease:
-        description: 'Publish without promoting release channels or running stable release maintenance.'
-        type: boolean
-        default: false
-
 permissions: {}
 
 jobs:
@@ -60,16 +49,18 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - name: Checkout release base
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.base-branch }}
-          persist-credentials: false
-
       - name: Resolve base commit
         id: resolve
+        env:
+          BASE_REF: ${{ inputs.base-branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          BASE_SHA="$(git rev-parse HEAD)"
+          ENCODED_REF="$(jq -nr --arg ref "$BASE_REF" '$ref | @uri')"
+          BASE_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$ENCODED_REF" --jq .sha)"
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Release base did not resolve to a commit SHA.'
+            exit 1
+          fi
           echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
   create-release-pr:
@@ -86,24 +77,6 @@ jobs:
       pull-request-number: ${{ steps.create-pr.outputs.pull-request-number }}
 
     steps:
-      - name: Validate release inputs
-        env:
-          BASE_BRANCH: ${{ inputs.base-branch }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          RELEASE_TYPE: ${{ inputs.release-type }}
-        run: |
-          if [ "$PRERELEASE" != "true" ]; then
-            exit 0
-          fi
-          if [ "$BASE_BRANCH" != "3.x" ]; then
-            echo "::error::Standalone prereleases must use the 3.x base branch."
-            exit 1
-          fi
-          if [[ ! "$RELEASE_TYPE" =~ ^(major|minor|patch)$ ]]; then
-            echo "::error::Standalone prereleases only support major, minor, or patch release types."
-            exit 1
-          fi
-
       - name: Generate GitHub App Token
         id: generate_token
         uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
@@ -115,6 +88,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           token: ${{ steps.generate_token.outputs.token }}
 
       # Switch to the verified commit in a separate step to keep checkout ref handling safe.
@@ -156,8 +130,6 @@ jobs:
 
       - name: Generate PR body
         id: generate-body
-        env:
-          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -e
           CHANGELOG_FILE="CHANGELOG-${{ env.NEXT_RELEASE }}.md"
@@ -165,9 +137,6 @@ jobs:
 
           {
             echo "content<<${DELIMITER}"
-            if [ "$PRERELEASE" = "true" ]; then
-              echo '<!-- release-prerelease -->'
-            fi
             if [ -f "${CHANGELOG_FILE}" ]; then
               cat "${CHANGELOG_FILE}"
             else
@@ -186,7 +155,7 @@ jobs:
           commit-message: ':rocket: Release ${{ env.NEXT_RELEASE }}'
           delete-branch: true
           labels: release,release:${{ inputs.release-type }},automation:release
-          title: "${{ inputs.prerelease && ':rocket: Pre-release' || ':rocket: Release' }} ${{ env.NEXT_RELEASE }}"
+          title: ':rocket: Release ${{ env.NEXT_RELEASE }}'
           body: ${{ steps.generate-body.outputs.content }}
 
   approve-and-automerge:

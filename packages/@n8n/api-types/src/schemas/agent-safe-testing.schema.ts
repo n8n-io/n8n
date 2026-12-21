@@ -3,6 +3,23 @@ import { z } from 'zod';
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
 
+/** The flag is multivariate. Only this variant turns safe testing on; `control` keeps it off. */
+export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
+
+/**
+ * Per-user PostHog flag: which simulator a new test chat uses. Variants are the values of
+ * `testChatSimulatorSchema`. The optional payload `{ "providers": ["slack"] }` limits the AI Gym
+ * to these providers. Without a payload, the AI Gym serves all its built-in providers.
+ */
+export const AGENT_TEST_CHAT_SIMULATOR_FLAG = 'agent_test_chat_simulator';
+
+/**
+ * The simulator of a test chat. `llm-mock` invents each tool reply with an LLM. `gym` serves it
+ * from the AI Gym, so a later read sees an earlier write. A test chat keeps its simulator.
+ */
+export const testChatSimulatorSchema = z.enum(['llm-mock', 'gym']);
+export type TestChatSimulator = z.infer<typeof testChatSimulatorSchema>;
+
 /**
  * How a preview chat runs, chosen when it starts. `test` sends every tool call to a
  * simulation; `live` runs the draft against real services, as before safe testing.
@@ -42,6 +59,38 @@ export const blockedReasonSchema = z.enum([
 	'not_simulatable',
 ]);
 
+/**
+ * What a served tool call did, as the simulation backend reports it. A closed list: it never
+ * carries request or reply data. The names hold for any backend.
+ */
+export const toolCallEvidenceSchema = z.enum([
+	// Read from the real service. Nothing was written to it.
+	'real_read',
+	// Read from the simulated world.
+	'world_read',
+	// Wrote to the simulated world only.
+	'world_write',
+]);
+export type ToolCallEvidence = z.infer<typeof toolCallEvidenceSchema>;
+
+/**
+ * Why the LLM mock made up the reply of a call in place of the AI Gym. Set only on the route
+ * `simulated_made_up`. A call never falls back to the real service. The telemetry event of a
+ * simulated test chat request uses the same list.
+ */
+export const TOOL_CALL_FALLBACK_REASONS = [
+	// The Gym does not have the tool, its kind (MCP, web search) or the route of the request.
+	'gym_unsupported_tool',
+	// The Gym does not have the host of the request.
+	'gym_unknown_host',
+	// The Gym has the service but does not accept the auth that n8n sent.
+	'gym_auth_unsupported',
+	// The Gym did not load on this instance, so the LLM mock answers each call.
+	'gym_not_loaded',
+] as const;
+export const toolCallFallbackReasonSchema = z.enum(TOOL_CALL_FALLBACK_REASONS);
+export type ToolCallFallbackReason = z.infer<typeof toolCallFallbackReasonSchema>;
+
 /** The reasons that fit each route, so a payload cannot claim a blocked call was served. */
 const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	simulated: ['served_from_world'],
@@ -55,11 +104,36 @@ export const toolCallSimulationSchema = z
 		reason: toolCallReasonSchema,
 		/** Short detail that is safe to show to the user. */
 		detail: z.string().optional(),
+		/** Each value at most once, in the order of the enum. Absent when the backend reports none. */
+		evidence: z
+			.array(toolCallEvidenceSchema)
+			.min(1)
+			.refine(
+				(items) =>
+					items.every(
+						(item, index) =>
+							index === 0 ||
+							toolCallEvidenceSchema.options.indexOf(items[index - 1]) <
+								toolCallEvidenceSchema.options.indexOf(item),
+					),
+				{ message: 'Evidence holds each value at most once, in the order of the enum' },
+			)
+			.optional(),
+		/** Set when the LLM mock answered in place of the AI Gym. */
+		fallbackReason: toolCallFallbackReasonSchema.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
 		message: 'The reason does not fit the route',
 		path: ['reason'],
-	});
+	})
+	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
+		message: 'A blocked call has no evidence',
+		path: ['evidence'],
+	})
+	.refine(
+		({ route, fallbackReason }) => fallbackReason === undefined || route === 'simulated_made_up',
+		{ message: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
+	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
 export const toolTestKindSchema = z.enum([
@@ -96,3 +170,37 @@ export type ToolTestability = ToolTestCapability['testability'];
 export interface AgentTestRunToolsResponse {
 	tools: ToolTestCapability[];
 }
+
+export interface AgentTestRunResetResponse {
+	reset: boolean;
+}
+
+/** The most held write actions a test chat keeps, and so the most one commit can replay. */
+export const AGENT_TEST_RUN_MAX_HELD_ACTIONS = 500;
+
+/** Request body to replay held write actions from a test run against real services. */
+export const agentTestRunCommitRequestSchema = z.object({
+	testChatId: z.string().min(1),
+	executionId: z.string().min(1).optional(),
+	/** Non-empty list of held tool call IDs to replay in order. */
+	actionIds: z.array(z.string().min(1)).min(1).max(AGENT_TEST_RUN_MAX_HELD_ACTIONS),
+});
+export type AgentTestRunCommitRequest = z.infer<typeof agentTestRunCommitRequestSchema>;
+
+/** Outcome of one held action replay. */
+export const agentTestRunCommitActionStatusSchema = z.enum(['done', 'failed', 'already_committed']);
+export type AgentTestRunCommitActionStatus = z.infer<typeof agentTestRunCommitActionStatusSchema>;
+
+export const agentTestRunCommitActionResultSchema = z.object({
+	actionId: z.string(),
+	toolName: z.string(),
+	status: agentTestRunCommitActionStatusSchema,
+	error: z.string().optional(),
+});
+export type AgentTestRunCommitActionResult = z.infer<typeof agentTestRunCommitActionResultSchema>;
+
+export const agentTestRunCommitResponseSchema = z.object({
+	committedAt: z.string(),
+	results: z.array(agentTestRunCommitActionResultSchema),
+});
+export type AgentTestRunCommitResponse = z.infer<typeof agentTestRunCommitResponseSchema>;

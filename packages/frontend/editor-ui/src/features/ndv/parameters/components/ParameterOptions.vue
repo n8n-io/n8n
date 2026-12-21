@@ -9,17 +9,17 @@ import { isValueExpression } from '@/app/utils/nodeTypesUtils';
 import { computed, inject } from 'vue';
 import { ChatHubToolContextKey } from '@/app/constants';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
-import { AI_TRANSFORM_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { getParameterTypeOption } from '@/features/ndv/shared/ndv.utils';
 import { useIsInExperimentalNdv } from '@/features/workflows/canvas/experimental/composables/useIsInExperimentalNdv';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nIcon,
 	N8nIconButton,
 	N8nSegmentControl,
 	N8nText,
+	type ActionDropdownItem,
 } from '@n8n/design-system';
 interface Props {
 	parameter: INodeProperties;
@@ -119,31 +119,27 @@ const hasRemoteMethod = computed(
 	() =>
 		!!props.parameter.typeOptions?.loadOptionsMethod || !!props.parameter.typeOptions?.loadOptions,
 );
-const resetValueLabel = computed(() => {
-	if (activeNode.value && [AI_TRANSFORM_NODE_TYPE].includes(activeNode.value.type)) {
-		return i18n.baseText('parameterInput.clearContents');
-	}
-
-	return i18n.baseText('parameterInput.resetValue');
-});
-
-const actions = computed(() => {
+const actions = computed<Array<ActionDropdownItem<string>>>(() => {
 	if (Array.isArray(props.customActions) && props.customActions.length > 0) {
-		return props.customActions;
+		return props.customActions.map((action) => ({
+			id: action.value,
+			label: action.label,
+			disabled: action.disabled,
+		}));
 	}
 
 	if (editor.value === 'htmlEditor' && !isValueAnExpression.value) {
 		return [
 			{
 				label: i18n.baseText('parameterInput.formatHtml'),
-				value: 'formatHtml',
+				id: 'formatHtml',
 			},
 		];
 	}
 
-	const resetAction = {
-		label: resetValueLabel.value,
-		value: 'resetValue',
+	const resetAction: ActionDropdownItem<string> = {
+		label: i18n.baseText('parameterInput.resetValue'),
+		id: 'resetValue',
 		disabled: isDefault.value,
 	};
 
@@ -163,7 +159,7 @@ const actions = computed(() => {
 		return [
 			{
 				label: i18n.baseText('parameterInput.refreshList'),
-				value: 'refreshOptions',
+				id: 'refreshOptions',
 			},
 			...parameterActions,
 		];
@@ -188,7 +184,7 @@ const onViewSelected = (selected: string) => {
 	<div :class="$style.container" data-test-id="parameter-options-container">
 		<div v-if="loading" :class="$style.loader" data-test-id="parameter-options-loader">
 			<N8nText v-if="loading" size="small">
-				<N8nIcon icon="refresh-cw" size="xsmall" :spin="true" />
+				<N8nIcon icon="refresh-cw" size="xsmall" :class="$style.spinning" />
 				{{ loadingMessage }}
 			</N8nText>
 		</div>
@@ -206,14 +202,15 @@ const onViewSelected = (selected: string) => {
 			/>
 
 			<div>
-				<N8nActionToggle
+				<N8nActionDropdown
 					v-if="shouldShowOptions"
 					placement="bottom-end"
-					size="xsmall"
-					icon-size="small"
-					theme="dark"
-					:actions="actions"
-					@action="(action: string) => $emit('update:modelValue', action)"
+					activator-icon="ellipsis-12"
+					activator-size="xsmall"
+					activator-icon-size="small"
+					:items="actions"
+					@click.stop
+					@select="(action: string) => $emit('update:modelValue', action)"
 					@visible-change="onMenuToggle"
 				/>
 			</div>
@@ -247,6 +244,8 @@ const onViewSelected = (selected: string) => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/motion';
+
 .container {
 	display: flex;
 	min-height: var(--parameter-input-options--height, 24px);
@@ -287,5 +286,9 @@ const onViewSelected = (selected: string) => {
 	&:hover {
 		color: var(--color--danger);
 	}
+}
+
+.spinning {
+	@include motion.spin;
 }
 </style>

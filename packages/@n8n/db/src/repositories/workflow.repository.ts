@@ -4,7 +4,7 @@ import { GlobalConfig } from '@n8n/config';
 import { assertClearedFor, workflowContentSubject, workflowSubject } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
+import { Brackets, DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
 import type {
 	SelectQueryBuilder,
 	UpdateResult,
@@ -15,7 +15,7 @@ import type {
 	EntityManager,
 } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
-import { PROJECT_ROOT } from 'n8n-workflow';
+import { PROJECT_ROOT, type IWorkflowSettings, type WorkflowEngineType } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
 import type { ActivityProjectScope } from './activity-event.repository';
@@ -27,10 +27,12 @@ import {
 	WebhookEntity,
 	TagEntity,
 	WorkflowEntity,
+	WorkflowHistory,
 	WorkflowTagMapping,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	User,
+	Project,
 } from '../entities';
 import { SharedWorkflow } from '../entities/shared-workflow';
 import type {
@@ -53,6 +55,21 @@ import {
 } from '../utils/workflow-collections';
 
 export type WorkflowIdsQuery = { query: string; parameters: Record<string, unknown> };
+
+/** How the workflow list limits the workflows to the ones that the user can see. */
+export type WorkflowSharingOptions = {
+	scopes?: Scope[];
+	projectRoles?: string[];
+	workflowRoles?: string[];
+	isPersonalProject?: boolean;
+	personalProjectOwnerId?: string;
+	onlySharedWithMe?: boolean;
+};
+
+export type WorkflowCountByEngine = Record<'total' | 'active', Record<WorkflowEngineType, number>>;
+
+/** Postgres returns `COUNT` and `SUM` as strings. */
+type WorkflowCountRow = Record<'total' | 'totalV2' | 'active' | 'activeV2', number | string>;
 
 // oxlint-disable-next-line typescript/no-deprecated - Waiting for debt to be payed
 type WorkflowListQueryOptions = ListQuery.Options & {
@@ -334,6 +351,11 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 	}
 
+	async findSettings(workflowId: string): Promise<IWorkflowSettings | undefined> {
+		const workflow = await this.findOne({ select: ['settings'], where: { id: workflowId } });
+		return workflow?.settings;
+	}
+
 	async getAllActiveIds() {
 		const result = await this.find({
 			select: { id: true },
@@ -357,6 +379,41 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await this.count({
 			where: { activeVersionId: Not(IsNull()) },
 		});
+	}
+
+	/**
+	 * `total` counts every workflow by the engine in its settings. `active` counts
+	 * active workflows by the engine stored on the active version, which is the
+	 * engine that production runs use. A missing engine counts as `v1`.
+	 * With `excludeArchived`, archived workflows are not counted.
+	 */
+	async getCountByEngine({
+		excludeArchived = false,
+	}: { excludeArchived?: boolean } = {}): Promise<WorkflowCountByEngine> {
+		// `SUM` is NULL on an empty table.
+		const v2Count = (field: string) =>
+			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
+
+		const query = this.createQueryBuilder('workflow')
+			.leftJoin('workflow.activeVersion', 'activeVersion')
+			.select('COUNT(*)', 'total')
+			.addSelect(v2Count('workflow.settings'), 'totalV2')
+			.addSelect('COUNT(activeVersion.versionId)', 'active')
+			.addSelect(v2Count('activeVersion.settings'), 'activeV2');
+		if (excludeArchived) query.where('workflow.isArchived = :archived', { archived: false });
+
+		const row = await query.getRawOne<WorkflowCountRow>();
+		if (!row) throw new UnexpectedError('Workflow count query returned no row');
+
+		const total = Number(row.total);
+		const totalV2 = Number(row.totalV2);
+		const active = Number(row.active);
+		const activeV2 = Number(row.activeV2);
+
+		return {
+			total: { v1: total - totalV2, v2: totalV2 },
+			active: { v1: active - activeV2, v2: activeV2 },
+		};
 	}
 
 	async getWorkflowInfo({
@@ -722,7 +779,10 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 	}
 
-	async findByIds(workflowIds: string[], { fields }: { fields?: string[] } = {}) {
+	async findByIds(
+		workflowIds: string[],
+		{ fields, ctx = {} }: { fields?: string[]; ctx?: OperationContext } = {},
+	) {
 		if (workflowIds.length === 0) {
 			return [];
 		}
@@ -737,7 +797,8 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				options.select = [...new Set(['id', ...fields])] as FindOptionsSelect<WorkflowEntity>;
 			}
 
-			for (const workflow of await this.find(options)) workflows.set(workflow.id, workflow);
+			for (const workflow of await this.managerFor(ctx).find(WorkflowEntity, options))
+				workflows.set(workflow.id, workflow);
 		}
 
 		return [...workflows.values()];
@@ -758,7 +819,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			// it the backend falls back to scanning every enabled node and
 			// disagrees with the frontend picker, which fetches connections.
 			// `activeVersionId` tells the publish check whether the workflow is published.
-			select: ['id', 'name', 'nodes', 'connections', 'activeVersionId'],
+			select: ['id', 'name', 'nodes', 'connections', 'activeVersionId', 'isArchived'],
 		});
 	}
 
@@ -796,14 +857,14 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	async findOneByAgentToolReference(
 		projectId: string,
 		reference: { workflowId?: string; workflowName: string },
-		options: { withActiveVersion?: boolean } = {},
+		options: { withActiveVersion?: boolean; ctx?: OperationContext } = {},
 	) {
 		const workflowWhere: FindOptionsWhere<WorkflowEntity> =
 			reference.workflowId !== undefined
 				? { id: reference.workflowId }
 				: { name: reference.workflowName };
 
-		return await this.findOne({
+		return await this.managerFor(options.ctx ?? {}).findOne(WorkflowEntity, {
 			where: { ...workflowWhere, shared: { projectId } },
 			relations: options.withActiveVersion ? ['shared', 'activeVersion'] : ['shared'],
 		});
@@ -822,6 +883,56 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 
 		return workflows.map(({ id }) => id);
+	}
+
+	/** The stored draft nodes of a workflow and the id of its live version, for a policy check. */
+	async findDraftNodesAndLiveVersionId(
+		workflowId: string,
+	): Promise<Pick<WorkflowEntity, 'id' | 'nodes' | 'activeVersionId'> | null> {
+		return await this.findOne({
+			select: { id: true, nodes: true, activeVersionId: true },
+			where: { id: workflowId },
+		});
+	}
+
+	/**
+	 * One page of workflows for the hardening rule scan, keyset-paged by id, archived ones
+	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
+	 * text, and the workflows whose published version differs from the draft. It is a text match,
+	 * so the caller checks the parsed nodes.
+	 */
+	async findHardeningScanPage(
+		afterId: string | undefined,
+		take: number,
+		nodeTypes?: string[],
+	): Promise<WorkflowEntity[]> {
+		const qb = this.createQueryBuilder('workflow')
+			.select(['workflow.id', 'workflow.activeVersionId', 'workflow.versionId', 'workflow.nodes'])
+			.orderBy('workflow.id', 'ASC')
+			.limit(take);
+
+		if (afterId !== undefined) qb.andWhere('workflow.id > :afterId', { afterId });
+
+		if (nodeTypes && nodeTypes.length > 0) {
+			const nodesText =
+				this.globalConfig.database.type === 'postgresdb'
+					? 'CAST(workflow.nodes AS TEXT)'
+					: 'workflow.nodes';
+			qb.andWhere(
+				new Brackets((sub) => {
+					nodeTypes.forEach((nodeType, index) => {
+						sub.orWhere(`${nodesText} LIKE :nodeType${index}`, {
+							[`nodeType${index}`]: `%${nodeType}%`,
+						});
+					});
+					sub.orWhere(
+						'workflow.activeVersionId IS NOT NULL AND workflow.activeVersionId <> workflow.versionId',
+					);
+				}),
+			);
+		}
+
+		return await qb.getMany();
 	}
 
 	/**
@@ -1197,14 +1308,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	async getWorkflowsAndFoldersWithCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1240,14 +1344,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private async getWorkflowsAndFoldersUnionWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1274,14 +1371,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private async getWorkflowsAndFoldersCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1304,14 +1394,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private buildBaseUnionQueryWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		accessibleProjectIds?: string[],
 	) {
@@ -1469,14 +1552,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	async getManyAndCountWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 		/**
 		 * Tags and shares to return as JSON arrays in the same statement, instead of selecting
@@ -1497,18 +1573,31 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	}
 
 	/**
+	 * Counts the workflows that `getManyAndCountWithSharingSubquery` returns for the same
+	 * arguments, but does not load them.
+	 */
+	async countWithSharingSubquery(
+		user: User,
+		sharingOptions: WorkflowSharingOptions,
+		options: WorkflowListQueryOptions = {},
+	): Promise<number> {
+		// The folder expansion changes the filter in place. A copy keeps the caller's filter as it is,
+		// because the caller can run the list query with that filter at the same time.
+		const countOptions = { ...options, filter: { ...options.filter } };
+		await this.expandParentFolderToSubtree(countOptions, { onSearch: false });
+		// Only the id is selected, so the query joins no folder, tag or owner that the count does not use.
+		return await this.getManyQueryWithSharingSubquery(user, sharingOptions, {
+			...countOptions,
+			select: { id: true },
+		}).getCount();
+	}
+
+	/**
 	 * Build a query that filters workflows based on sharing permissions using a subquery.
 	 */
 	private getManyQueryWithSharingSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-		},
+		sharingOptions: WorkflowSharingOptions,
 		options: WorkflowListQueryOptions = {},
 	): SelectQueryBuilder<WorkflowEntity> {
 		const qb = this.createQueryBuilder('workflow');
@@ -1543,6 +1632,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 		this.applyFilters(qb, filtersToApply);
 		this.applyTriggerNodeTypesFilter(qb, options.filter?.triggerNodeTypes as string[] | undefined);
+		this.applyPersonalProjectsOfOthersFilter(qb, user, options.filter);
 		this.applyWorkflowIdsInFilter(qb, options.workflowIdsIn);
 		this.applySelect(qb, options.select);
 		this.applyRelations(qb, options.select);
@@ -1550,6 +1640,28 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		this.applyPagination(qb, options);
 
 		return qb;
+	}
+
+	private applyPersonalProjectsOfOthersFilter(
+		qb: SelectQueryBuilder<WorkflowEntity>,
+		user: User,
+		filter: WorkflowListQueryOptions['filter'],
+	): void {
+		if (filter?.excludePersonalProjectsOfOthers !== true) return;
+
+		const homeSubquery = this.manager
+			.createQueryBuilder()
+			.select('homeShare.workflowId')
+			.from(SharedWorkflow, 'homeShare')
+			.innerJoin(Project, 'homeProject', 'homeProject.id = homeShare.projectId')
+			.where('homeShare.role = :homeShareRole')
+			.andWhere('(homeProject.type = :homeTeamType OR homeProject.creatorId = :homeUserId)');
+
+		qb.andWhere(`workflow.id IN (${homeSubquery.getQuery()})`, {
+			homeShareRole: 'workflow:owner',
+			homeTeamType: 'team',
+			homeUserId: user.id,
+		});
 	}
 
 	/**
@@ -1659,15 +1771,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 */
 	private buildSharedWorkflowIdsSubquery(
 		user: User,
-		sharingOptions: {
-			scopes?: Scope[];
-			projectRoles?: string[];
-			workflowRoles?: string[];
-			isPersonalProject?: boolean;
-			personalProjectOwnerId?: string;
-			onlySharedWithMe?: boolean;
-			projectId?: string;
-		},
+		sharingOptions: WorkflowSharingOptions & { projectId?: string },
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	): SelectQueryBuilder<any> {
 		return this.sharedWorkflowRepository.buildSharedWorkflowIdsSubquery(user, sharingOptions);
@@ -2035,7 +2139,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		qb: SelectQueryBuilder<WorkflowEntity>,
 		select?: Record<string, boolean>,
 	): void {
-		const areTagsEnabled = !this.globalConfig.tags.disabled;
 		const isDefaultSelect = select === undefined;
 		const areTagsRequested = isDefaultSelect || select?.tags;
 		const isOwnedByIncluded = isDefaultSelect || select?.ownedBy;
@@ -2051,7 +2154,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			]);
 		}
 
-		if (areTagsEnabled && areTagsRequested) {
+		if (areTagsRequested) {
 			this.applyTagsRelation(qb);
 		}
 
@@ -2108,10 +2211,22 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				'workflow_name_lower',
 				direction,
 			);
-			return;
+		} else if (this.isNullableColumn(column)) {
+			qb.addSelect(`CASE WHEN workflow.${column} IS NULL THEN 1 ELSE 0 END`, 'workflow_null_sort')
+				.orderBy('workflow_null_sort', 'ASC')
+				.addOrderBy(`workflow.${column}`, direction);
+		} else {
+			qb.orderBy(`workflow.${column}`, direction);
 		}
 
-		qb.orderBy(`workflow.${column}`, direction);
+		// Equal values need a unique key so offset pages do not skip or repeat a row.
+		if (column !== 'id') {
+			qb.addOrderBy('workflow.id', 'ASC');
+		}
+	}
+
+	private isNullableColumn(column: string): boolean {
+		return this.metadata.findColumnWithPropertyPath(column)?.isNullable ?? false;
 	}
 
 	private applyPagination(
@@ -2392,6 +2507,32 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			for (const workflow of workflows) versions.set(workflow.id, workflow.activeVersionId);
 		}
 		return versions;
+	}
+
+	/** The published version and its node ids, with the workflow row locked against publication until the transaction ends. */
+	async lockPublishedNodeIds(
+		workflowId: string,
+		ctx: OperationContext,
+	): Promise<{ versionId: string; nodeIds: Set<string> } | undefined> {
+		const manager = this.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(WorkflowEntity, 'workflow')
+			.select(['workflow.id', 'workflow.activeVersionId'])
+			.where('workflow.id = :workflowId', { workflowId });
+		// SQLite serialises writes, so no lock is needed there.
+		if (this.globalConfig.database.type === 'postgresdb') query.setLock('pessimistic_write');
+		const workflow = await query.getOne();
+
+		let version: Pick<WorkflowHistory, 'versionId' | 'nodes'> | null = null;
+		if (workflow?.activeVersionId) {
+			version = await manager.findOne(WorkflowHistory, {
+				select: ['versionId', 'nodes'],
+				where: { versionId: workflow.activeVersionId },
+			});
+		}
+		return version
+			? { versionId: version.versionId, nodeIds: new Set(version.nodes.map((node) => node.id)) }
+			: undefined;
 	}
 
 	/**

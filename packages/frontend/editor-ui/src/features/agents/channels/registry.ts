@@ -2,6 +2,8 @@ import { N8N_CHAT_INTEGRATION_TYPE, type AgentIntegrationDisconnectWarning } fro
 import { N8nButton } from '@n8n/design-system';
 import { h, readonly, ref } from 'vue';
 
+import { n8nChatDescriptionKey } from '../composables/useAgentsN8nChatVariantC';
+
 import AgentChannelDiscordSetup from '../components/AgentChannelDiscordSetup.vue';
 import AgentChannelDiscordEditView from './discord/AgentChannelDiscordEditView.vue';
 import AgentChannelFallbackView from './fallback/AgentChannelFallbackView.vue';
@@ -89,7 +91,10 @@ const platforms = {
 		shouldConfirmDisconnect: (runtime, credentialId, { isPublished }) =>
 			isPublished && isSlackChannelRuntime(runtime) && runtime.isManagedCredential(credentialId),
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.slack.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.slack.description'),
+			requirement: text('agents.channels.slack.requirement'),
+		}),
 		presentDisconnectWarning: (warning, { text }) => {
 			if (!isSlackNotDeletedWarning(warning)) {
 				return null;
@@ -117,7 +122,10 @@ const platforms = {
 		setupComponent: AgentChannelLinearSetup,
 		editComponent: AgentChannelLinearEditView,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.linear.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.linear.description'),
+			requirement: text('agents.channels.linear.requirement'),
+		}),
 		getConnectedDescription: ({ text }) => text('agents.builder.addTrigger.connectedText.linear'),
 	},
 	telegram: {
@@ -125,7 +133,10 @@ const platforms = {
 		setupComponent: AgentChannelTelegramSetup,
 		editComponent: AgentChannelTelegramEditView,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.telegram.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.telegram.description'),
+			requirement: text('agents.channels.telegram.requirement'),
+		}),
 		getConnectedDescription: ({ text }) => text('agents.builder.addTrigger.connectedText.telegram'),
 	},
 	discord: {
@@ -133,14 +144,20 @@ const platforms = {
 		setupComponent: AgentChannelDiscordSetup,
 		editComponent: AgentChannelDiscordEditView,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.discord.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.discord.description'),
+			requirement: text('agents.channels.discord.requirement'),
+		}),
 	},
 	whatsapp: {
 		type: 'whatsapp',
 		setupComponent: AgentChannelWhatsAppSetup,
 		editComponent: AgentChannelWhatsAppEditView,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.whatsapp.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.whatsapp.description'),
+			requirement: text('agents.channels.whatsapp.requirement'),
+		}),
 		getConnectedDescription: ({ text }) => text('agents.builder.addTrigger.connectedText.whatsapp'),
 		disconnectConfirmationComponent: AgentChannelWhatsAppRemoveConfirmation,
 		shouldConfirmDisconnect: () => true,
@@ -193,7 +210,10 @@ const platforms = {
 		shouldConfirmDisconnect: () => true,
 		createRuntime: useTeamsChannelRuntime,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.teams.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.teams.description'),
+			requirement: text('agents.channels.teams.requirement'),
+		}),
 		presentDisconnectWarning: (warning, { text }) => {
 			if (!isTeamsResourcesNotDeletedWarning(warning)) {
 				return null;
@@ -233,7 +253,10 @@ const platforms = {
 		setupComponent: AgentChannelWebhookSetup,
 		editComponent: AgentChannelWebhookSetup,
 		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
-		getListDescription: ({ text }) => text('agents.channels.webhook.listDescription'),
+		getListDescription: ({ text }) => ({
+			description: text('agents.channels.webhook.description'),
+			requirement: text('agents.channels.webhook.requirement'),
+		}),
 		disconnectConfirmationComponent: AgentChannelWebhookRemoveConfirmation,
 		shouldConfirmDisconnect: () => true,
 	},
@@ -241,8 +264,10 @@ const platforms = {
 		type: N8N_CHAT_INTEGRATION_TYPE,
 		setupComponent: AgentChannelN8nChatView,
 		editComponent: AgentChannelN8nChatView,
-		getConnectAction: ({ text }) => ({ label: text('agents.channels.n8nChat.makeAvailable') }),
-		getListDescription: ({ text }) => text('agents.channels.n8nChat.listDescription'),
+		getConnectAction: ({ text }) => ({ label: text('generic.connect') }),
+		getListDescription: ({ text }) => ({
+			description: text(n8nChatDescriptionKey()),
+		}),
 	},
 } satisfies Record<string, AgentChannelPlatform>;
 

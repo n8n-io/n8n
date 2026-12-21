@@ -1,25 +1,69 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { sendMessageStreaming } from '@n8n/chat/api';
+import { sendMessage, sendMessageStreaming } from '@n8n/chat/api';
 import type { ChatOptions } from '@n8n/chat/types';
 
-describe('sendMessageStreaming', () => {
-	const mockOptions: ChatOptions = {
-		webhookUrl: 'https://test.example.com/webhook',
-		chatSessionKey: 'sessionId',
-		chatInputKey: 'chatInput',
-		i18n: {
-			en: {
-				title: 'Test',
-				subtitle: 'Test',
-				footer: 'Test',
-				getStarted: 'Test',
-				inputPlaceholder: 'Test',
-				closeButtonTooltip: 'Test',
-			},
+const mockOptions: ChatOptions = {
+	webhookUrl: 'https://test.example.com/webhook',
+	chatSessionKey: 'sessionId',
+	chatInputKey: 'chatInput',
+	i18n: {
+		en: {
+			title: 'Test',
+			subtitle: 'Test',
+			footer: 'Test',
+			getStarted: 'Test',
+			inputPlaceholder: 'Test',
+			closeButtonTooltip: 'Test',
 		},
-	};
+	},
+};
 
+describe('sendMessage', () => {
+	const refusal = { message: 'Limit reached', meta: { code: 'policy_refusal' } };
+
+	it.each([
+		{ status: 403, method: 'GET', files: [] },
+		{ status: 429, method: 'POST', files: [] },
+		{ status: 503, method: 'POST', files: [new File(['hello'], 'hello.txt')] },
+	] as const)(
+		'marks a policy refusal on HTTP $status as an error',
+		async ({ status, method, files }) => {
+			vi.spyOn(global, 'fetch').mockResolvedValueOnce(Response.json(refusal, { status }));
+
+			const reply = await sendMessage('Hello', [...files], 'session', {
+				...mockOptions,
+				webhookConfig: { method },
+			});
+
+			expect(reply.message).toBe('Error: Limit reached');
+		},
+	);
+
+	it.each([
+		{ status: 200, body: refusal },
+		{ status: 500, body: refusal },
+		{ status: 429, body: { message: 'Too many requests' } },
+		{ status: 429, body: { ...refusal, message: '' } },
+		{ status: 429, body: { ...refusal, message: { type: 'text', text: 'Custom reply' } } },
+	])('preserves custom HTTP $status replies: $body', async ({ status, body }) => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(Response.json(body, { status }));
+
+		await expect(sendMessage('Hello', [], 'session', mockOptions)).resolves.toEqual(body);
+	});
+
+	it('preserves a plain-text rate limit reply', async () => {
+		vi.spyOn(global, 'fetch').mockResolvedValueOnce(
+			new Response('Too many requests', { status: 429 }),
+		);
+
+		await expect(sendMessage('Hello', [], 'session', mockOptions)).resolves.toBe(
+			'Too many requests',
+		);
+	});
+});
+
+describe('sendMessageStreaming', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 	});

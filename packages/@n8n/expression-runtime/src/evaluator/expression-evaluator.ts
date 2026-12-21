@@ -1,4 +1,5 @@
-import { Tournament } from '@n8n/tournament';
+import { DATA_NODE_NAME, getExpressionCode } from '@n8n/tournament/transform';
+import type { TournamentHooks } from '@n8n/tournament/transform';
 import type {
 	IExpressionEvaluator,
 	EvaluatorConfig,
@@ -36,8 +37,7 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
 
 	private disposed = false;
 
-	// Lazy-initialized tournament instance (expensive to create, reused across evaluations)
-	private tournament?: Tournament;
+	private readonly hooks: TournamentHooks;
 
 	// Cache: template expression → tournament-transformed JavaScript code
 	// Cache hit rate in production: ~99.9% (same expressions repeat within a workflow)
@@ -73,6 +73,10 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
 
 	constructor(config: EvaluatorConfig) {
 		this.config = config;
+		this.hooks = {
+			before: config.hooks?.before ?? [],
+			after: config.hooks?.after ?? [],
+		};
 		this.codeCache = new LruCache<string, string>(config.maxCodeCacheSize, () => {
 			this.config.observability?.metrics.counter(EXPRESSION_METRICS.codeCacheEviction.name, 1);
 		});
@@ -272,19 +276,7 @@ export class ExpressionEvaluator implements IExpressionEvaluator {
 
 		this.config.observability?.metrics.counter(EXPRESSION_METRICS.codeCacheMiss.name, 1);
 
-		if (!this.tournament) {
-			// Tournament requires an errorHandler but we only use getExpressionCode()
-			// for AST transformation — we never call tournament.execute(), so this
-			// handler is never invoked. Runtime errors are handled by the bridge's
-			// own E() injection in injectErrorHandler().
-			const errorHandler = () => {};
-			this.tournament = new Tournament(errorHandler, undefined, undefined, {
-				before: this.config.hooks?.before ?? [],
-				after: this.config.hooks?.after ?? [],
-			});
-		}
-
-		const [transformedCode] = this.tournament.getExpressionCode(expression);
+		const [transformedCode] = getExpressionCode(expression, DATA_NODE_NAME, this.hooks);
 		this.codeCache.set(expression, transformedCode);
 		this.config.observability?.metrics.gauge(
 			EXPRESSION_METRICS.codeCacheSize.name,

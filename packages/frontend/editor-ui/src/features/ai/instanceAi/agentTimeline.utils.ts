@@ -11,6 +11,11 @@ import type {
 import { isRecord } from '@n8n/utils/is-record';
 import { firstNonBlank, isActiveBuilderAgent, isBuilderAgent } from './builderAgents';
 import { isCloudBrowserAgent } from './cloudBrowserAgents';
+import {
+	isSimulatedTestRunOutcome,
+	resolveAssistantTestRunCard,
+	type AssistantTestRunCardView,
+} from './assistantTestRunCard.utils';
 import { isPreferenceWriteOutcome, SAVE_USER_PREFERENCE_TOOL_NAME } from './preferenceCard.utils';
 
 /** Tool calls that are internal bookkeeping and should not be shown to the user.
@@ -35,15 +40,14 @@ const INVISIBLE_RENDER_HINTS = new Set(['data-table', 'eval-setup']);
 const TAIL_NARRATION_MAX_LENGTH = 200;
 
 /**
- * How long the transcript must stay quiet before the activity indicator shows.
+ * How long the transcript must stay quiet before the typing indicator shows.
  *
- * Short silences are normal — the tail of a streamed answer, a run wrapping up
- * after its last token — and calling those "Thinking" is noise on every reply.
- * A real stall is an order of magnitude longer: a provider that buffers tool
- * calls goes quiet for 10s on a 4.5KB write and ~53s on a 20KB one (INS-1224).
+ * Short silences are normal: the tail of a streamed answer, or a run that ends
+ * after its last token. A real stall is much longer. A provider that buffers
+ * tool calls can go quiet for 10s to 53s (INS-1224).
  *
- * A threshold rather than a signal, because the client cannot tell the two
- * apart on its own; the server knowing it is mid-generation would replace this.
+ * The client cannot tell the two apart, so a threshold is used. A server
+ * signal for "mid-generation" would replace it.
  */
 export const ACTIVITY_INDICATOR_DELAY_MS = 5_000;
 
@@ -67,6 +71,12 @@ export type TimelineBlock =
 	| { type: 'app-blueprint'; key: string; toolCall: InstanceAiToolCallState }
 	| { type: 'questions'; key: string; toolCall: InstanceAiToolCallState }
 	| { type: 'preference'; key: string; toolCall: InstanceAiToolCallState }
+	| {
+			type: 'assistant-test-run';
+			key: string;
+			toolCall: InstanceAiToolCallState;
+			card: AssistantTestRunCardView;
+	  }
 	| { type: 'child'; key: string; child: InstanceAiAgentNode }
 	| { type: 'activity'; key: string };
 
@@ -78,6 +88,7 @@ type ToolCallKind =
 	| 'questions'
 	| 'questions-pending'
 	| 'preference'
+	| 'assistant-test-run'
 	| 'trace';
 
 /**
@@ -104,6 +115,7 @@ function classifyToolCall(tc: InstanceAiToolCallState, preferencesEnabled: boole
 	if (tc.confirmation?.inputType === 'questions') {
 		return tc.isLoading ? 'questions-pending' : 'questions';
 	}
+	if (isSimulatedTestRunOutcome(tc)) return 'assistant-test-run';
 	return 'trace';
 }
 
@@ -264,6 +276,19 @@ export function buildTimelineBlocks(
 			case 'preference':
 				pushStandalone({ type: 'preference', key: `preference-${idx}`, toolCall: tc });
 				return;
+			case 'assistant-test-run': {
+				// Resolve the card once here, so the template does not parse the result on each render.
+				const card = resolveAssistantTestRunCard(tc);
+				if (card) {
+					pushStandalone({
+						type: 'assistant-test-run',
+						key: `assistant-test-run-${idx}`,
+						toolCall: tc,
+						card,
+					});
+				}
+				return;
+			}
 			case 'trace':
 				pushTrace(entry, idx);
 				return;

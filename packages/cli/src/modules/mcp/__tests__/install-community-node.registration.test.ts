@@ -72,7 +72,6 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 const hasGlobalScope = vi.mocked(permissions.hasGlobalScope);
 
 const mcpFeatureFlags = (overrides: Partial<McpFeatureFlags> = {}): McpFeatureFlags => ({
-	mcpApps: { enabled: false, variant: 'unassigned' },
 	instanceContextEnabled: false,
 	...overrides,
 });
@@ -122,7 +121,6 @@ describe('install_community_node registration', () => {
 					rest: 'rest',
 					mcpBuilderEnabled: builderEnabled,
 				},
-				tags: { disabled: false },
 				diagnostics: { enabled: false, frontendConfig: '' },
 				instanceSettingsLoader: { communityPackagesManagedByEnv: managedByEnv },
 			}),

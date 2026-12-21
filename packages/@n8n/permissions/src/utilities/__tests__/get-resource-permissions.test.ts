@@ -26,6 +26,7 @@ describe('permissions', () => {
 			execution: {},
 			executionLimit: {},
 			projectExecutionLimit: {},
+			modelUsage: {},
 			testRun: {},
 			ldap: {},
 			license: {},
@@ -52,6 +53,7 @@ describe('permissions', () => {
 			dataTable: {},
 			mcp: {},
 			mcpApiKey: {},
+			mcpServer: {},
 			role: {},
 			chatHub: {},
 			chatHubAgent: {},
@@ -65,6 +67,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		});
 	});
 	it('getResourcePermissions', () => {
@@ -148,6 +151,7 @@ describe('permissions', () => {
 			provisioning: {},
 			mcp: {},
 			mcpApiKey: {},
+			mcpServer: {},
 			securityAudit: {},
 			securitySettings: {},
 			sourceControl: {},
@@ -190,6 +194,7 @@ describe('permissions', () => {
 			execution: {},
 			executionLimit: {},
 			projectExecutionLimit: {},
+			modelUsage: {},
 			testRun: {},
 			workflowTags: {},
 			role: {},
@@ -209,6 +214,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		};
 
 		expect(getResourcePermissions(scopes)).toEqual(permissionRecord);

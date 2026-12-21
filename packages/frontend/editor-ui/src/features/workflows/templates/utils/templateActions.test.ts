@@ -4,7 +4,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ITemplatesWorkflowFull } from '@n8n/rest-api-client/api/templates';
 import { TelemetryService } from '@/app/plugins/telemetry';
 import type { NodeTypesStore } from '@/app/stores/nodeTypes.store';

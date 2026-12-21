@@ -34,7 +34,6 @@ export function isNodeCreatorOpenFromConnection(source: NodeCreatorOpenSource) {
 
 export const CORE_NODES_CATEGORY = 'Core Nodes';
 export const HUMAN_IN_THE_LOOP_CATEGORY = 'HITL';
-export const CUSTOM_NODES_CATEGORY = 'Custom Nodes';
 export const DEFAULT_SUBCATEGORY = '*';
 export const AI_OTHERS_NODE_CREATOR_VIEW = 'AI Other';
 export const AI_NODE_CREATOR_VIEW = 'AI';
@@ -43,7 +42,6 @@ export const TRIGGER_NODE_CREATOR_VIEW = 'Trigger';
 export const ADD_EMPTY_GROUP_NODE_CREATOR_ITEM = 'add-empty-group';
 export const OTHER_TRIGGER_NODES_SUBCATEGORY = 'Other Trigger Nodes';
 export const TRANSFORM_DATA_SUBCATEGORY = 'Data Transformation';
-export const FILES_SUBCATEGORY = 'Files';
 export const FLOWS_CONTROL_SUBCATEGORY = 'Flow';
 export const AI_SUBCATEGORY = CODEX_AI_CATEGORY;
 export const HELPERS_SUBCATEGORY = 'Helpers';
@@ -72,6 +70,5 @@ export const REQUEST_NODE_FORM_URL = 'https://n8n-community.typeform.com/to/K1fB
 export const SUGGEST_SERVICE_FORM_URL_REMOTE_CONFIG_KEY = 'config_suggest_service_form_url';
 
 export const RECOMMENDED_NODES: string[] = [DATA_TABLE_NODE_TYPE, DATA_TABLE_TOOL_NODE_TYPE];
-export const BETA_NODES: string[] = ['@n8n/n8n-nodes-langchain.microsoftAgent365Trigger'];
 
-export const NEW_TOOL_CATEGORIES: string[] = [AI_CATEGORY_MCP_NODES];
+export const NEW_TOOL_CATEGORIES: string[] = [];

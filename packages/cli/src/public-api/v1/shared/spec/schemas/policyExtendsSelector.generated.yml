@@ -1,0 +1,13 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - extends
+  value:
+    type: string
+    minLength: 1
+required:
+  - kind
+  - value
+description: Matches the named credential type and every type that extends it

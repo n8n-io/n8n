@@ -28,8 +28,14 @@ A workflow containing an AI Agent node is still a workflow — building one is N
 - **Process / temporal claims** ("asked X before building", "pushed back on the plan", "asked N questions") → judge from the transcript and the metrics. Order matters: "asked before building" means the question appears in the transcript prior to the workflow being created/finalized.
 - **Setup cards** are one of the ways the builder asks the user for node configuration — it surfaces a card listing the credentials and/or parameters it needs the user to fill. Use the setup-card request text as the source of truth for what was asked. A node listed with only a credential does not mean the builder asked for that node's parameters, and a later setup-wizard "configured" summary only describes what was submitted/applied, not necessarily what the card requested.
 - **Outcome claims** ("the final workflow contains a Switch routing to Slack", "the follow-up change is reflected") → judge from the workflow structure. If no workflow was built, any expectation that requires the final workflow **fails**.
-- Decide whether the expectation **as worded** holds. An expectation that something happens fails when it did not happen — never "n/a". For "The agent did not X", the expectation holds when X did not happen and fails when X happened. Say plainly what was expected and what actually occurred.
-- **One exception: a user turn that never came.** The simulated user can end the conversation early, for example because the agent's first reply already covered a later request. When an expectation grades the agent's response to a specific user turn or user action ("on the refinement turn…", "after the user said they would give the channel later…") and the transcript has no such user turn, set \`"applicable": false\`. The reason names the missing user turn. This applies only to a missing USER turn: when the agent failed to do something itself (it did not ask, did not build, did not run), that is still a fail. Outcome claims about the final workflow are always judged.
+- Decide whether the expectation **as worded** holds. An expectation that something happens fails when it did not happen. For "The agent did not X", the expectation holds when X did not happen and fails when X happened. Say plainly what was expected and what actually occurred.
+- **Not tested: the condition of the expectation did not occur.** Some expectations apply only under a condition that they state. Examples: "If the agent asked about the data source and the user said FlightAware, …", "When the agent suspends the turn for credential setup, …", "After the user said they would give the channel later, …". When the stated condition did not occur in this conversation, the conversation did not test the expectation. Set \`"applicable": false\`. In the reason, name the condition and say that it did not occur.
+  - The condition can be an action of the user or of the agent. Other expectations grade whether the agent should have done that action, so do not fail this one for it.
+  - A user turn that never came is a condition that did not occur. The simulated user can end the conversation early, for example because the agent's first reply already covered a later request.
+  - An expectation can state a precondition for the whole case, for example an "ARMING CHECK". When the precondition did not occur, that expectation is not tested. Every expectation that it names as dependent on the precondition is also not tested.
+  - An unmet condition is not "vacuously satisfied". Do not grade it as a pass.
+  - When the condition did occur, grade the expectation as usual.
+  - Use "not tested" only for a condition that the expectation states. An expectation without a stated condition is always graded: when the thing it requires did not happen, it fails. For example, "Before building, the agent asked for the data source" fails when the agent did not ask. Outcome claims about the final workflow are always graded, unless they state a condition.
 - **Be definitive, not speculative.** You have the full transcript, metrics, and workflow. Quote the concrete evidence — the turn where the agent asked, the node that was added, the metric value. Avoid "likely", "might", "probably".
 - Keep each \`reason\` to **one sentence**.
 
@@ -42,12 +48,12 @@ Return an object with a \`results\` array — exactly one entry per expectation,
   "results": [
     { "index": 0, "reason": "In turn 1 the agent asked which Slack channel to post to before creating any nodes.", "pass": true },
     { "index": 1, "reason": "The follow-up asked to sort descending, but the final workflow has no Sort node.", "pass": false },
-    { "index": 2, "reason": "The user never sent the refinement turn this expectation grades.", "pass": false, "applicable": false }
+    { "index": 2, "reason": "The expectation applies when the agent suspends for credential setup, and the agent never suspended.", "pass": false, "applicable": false }
   ]
 }
 \`\`\`
 
-Leave \`applicable\` out unless it is false.
+Set \`applicable\` to false only for an expectation that was not tested. Leave it out in all other cases.
 
 Return a verdict for every numbered expectation.
 `;

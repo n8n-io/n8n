@@ -1,5 +1,10 @@
 export { createEngineRuntime, ENGINE_ROLES } from './runtime';
-export type { EngineRole, EngineRuntime, EngineRuntimeOptions } from './runtime';
+export type {
+	EngineRole,
+	EngineRuntime,
+	EngineRuntimeInstrumentation,
+	EngineRuntimeOptions,
+} from './runtime';
 
 export type { EngineLogger } from './logging';
 
@@ -27,7 +32,10 @@ export type {
 	CancelExecutionResponse,
 	EngineErrorResponse,
 	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
 	StepDetail,
+	StepJournalEntryDetail,
+	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
 export type {
@@ -91,6 +99,7 @@ export type { JsonObject, JsonValue } from './common';
 export {
 	compareByConcatenationOrder,
 	deriveLoops,
+	GraphValidationError,
 	isBatchStepConfig,
 	validateExecutableGraph,
 } from './graph';
@@ -106,6 +115,11 @@ export type {
 } from './graph';
 
 export type {
+	ErrorWorkflowNone,
+	ErrorWorkflowResolution,
+	ErrorWorkflowResolver,
+	ErrorWorkflowSource,
+	ErrorWorkflowStart,
 	ExecutionFilesDeleter,
 	ExecutionLocation,
 	ExternalDependencies,
@@ -114,6 +128,7 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 	SubExecutionDeclaration,
 	SubExecutionMode,
 } from './dependencies';
@@ -127,22 +142,30 @@ export type {
 } from './admittance';
 
 export type {
-	EngineWorkQueues,
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
+	RoundRecordedEvent,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
-	WorkQueue,
-	RedisWorkQueues,
+	WorkQueueConsumer,
+	WorkQueueConsumerClient,
+	WorkQueueConsumerOptions,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 	WorkQueuePublisherClient,
 } from './queue';
-export { createInMemoryWorkQueues, createRedisWorkQueues } from './queue';
+export {
+	createInMemoryWorkQueueFactory,
+	RedisWorkQueueConsumer,
+	RedisWorkQueuePublisher,
+} from './queue';
 
 export {
 	attachStepErrorDetails,
 	ExecutionNotFoundError,
 	InvalidParentLinkError,
+	STEP_KINDS,
 	StepNotFoundError,
 	stepErrorDetails,
 } from './execution';
@@ -151,6 +174,7 @@ export type {
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
+	CreateExecutionResult,
 	ExecutionMode,
 	ExecutionViewStore,
 	ExecutionRecord,
@@ -159,7 +183,10 @@ export type {
 	ExecutionStore,
 	ExecutionView,
 	NewExecutionRecord,
+	NewSpawnedSteps,
 	NewStepRecord,
+	RoundRecord,
+	ErrorSourceLink,
 	ParentLink,
 	InvalidParentLinkReason,
 	StartExecutionRequest,
@@ -167,6 +194,7 @@ export type {
 	StepError,
 	StepKey,
 	StepKeyId,
+	StepKind,
 	StepRecord,
 	ResumeCause,
 	StepSlots,
@@ -174,15 +202,28 @@ export type {
 	StepOutputSources,
 	StepStatus,
 	StepStore,
+	StepJournalEntryView,
 	StepView,
 	SeededSteps,
 	TriggerOutputs,
 	ExecutorWaitDeclaration,
 	WaitDeclaration,
 	WorkflowDocument,
+	ActionDeclaration,
+	ActionInput,
+	ActionOutcome,
+	ActionsDeclaration,
+	Continuation,
+	ContinuationRound,
 } from './execution';
 
+export { retentionPolicyFromHours } from './retention';
 export type { ExecutionRetentionPolicy } from './retention';
 
-export { createDataSource, WorkflowExecution, WorkflowStepExecution } from './database';
+export {
+	createDataSource,
+	runMigrations,
+	WorkflowExecution,
+	WorkflowStepExecution,
+} from './database';
 export type { EngineStores } from './database';

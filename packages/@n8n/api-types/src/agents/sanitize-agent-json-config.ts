@@ -1,36 +1,36 @@
-import { z, type ZodDiscriminatedUnionOption } from 'zod';
+import { z } from 'zod';
 
 import { AgentJsonConfigBaseSchema } from './agent-json-config.schema';
 import { agentSkillSchema } from './agent-skill.schema';
 
 const TYPED_ARRAY_CONFIG_KEYS = ['integrations', 'tools', 'skills', 'tasks'] as const;
 
-type DiscriminatedUnionSchema = z.ZodDiscriminatedUnion<
-	string,
-	ReadonlyArray<ZodDiscriminatedUnionOption<string>>
->;
+type DiscriminatedUnionSchema = z.ZodDiscriminatedUnion<readonly z.ZodType[]>;
 
-function isZodOptionalSchema(schema: z.ZodTypeAny): schema is z.ZodOptional<z.ZodTypeAny> {
+function isZodOptionalSchema(schema: z.core.$ZodType): schema is z.ZodOptional<z.ZodType> {
 	return schema instanceof z.ZodOptional;
 }
 
-function isZodNullableSchema(schema: z.ZodTypeAny): schema is z.ZodNullable<z.ZodTypeAny> {
+function isZodNullableSchema(schema: z.core.$ZodType): schema is z.ZodNullable<z.ZodType> {
 	return schema instanceof z.ZodNullable;
 }
 
-function isZodDefaultSchema(schema: z.ZodTypeAny): schema is z.ZodDefault<z.ZodTypeAny> {
-	return schema instanceof z.ZodDefault;
+function isZodDefaultSchema(
+	schema: z.core.$ZodType,
+): schema is z.ZodDefault<z.ZodType> | z.ZodPrefault<z.ZodType> {
+	return schema instanceof z.ZodDefault || schema instanceof z.ZodPrefault;
 }
 
-function isZodEffectsSchema(schema: z.ZodTypeAny): schema is z.ZodEffects<z.ZodTypeAny> {
-	return schema instanceof z.ZodEffects;
+/** `.transform()` and `.preprocess()` wrap a schema in a pipe. `.refine()` adds no wrapper. */
+function isZodPipeSchema(schema: z.core.$ZodType): schema is z.ZodPipe<z.ZodType, z.ZodType> {
+	return schema instanceof z.ZodPipe;
 }
 
-function isZodArraySchema(schema: z.ZodTypeAny): schema is z.ZodArray<z.ZodTypeAny> {
+function isZodArraySchema(schema: z.core.$ZodType): schema is z.ZodArray<z.ZodType> {
 	return schema instanceof z.ZodArray;
 }
 
-function isZodRecordSchema(schema: z.ZodTypeAny): schema is z.ZodRecord<z.ZodString, z.ZodTypeAny> {
+function isZodRecordSchema(schema: z.core.$ZodType): schema is z.ZodRecord<z.ZodString, z.ZodType> {
 	return schema instanceof z.ZodRecord;
 }
 
@@ -38,17 +38,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isZodObjectSchema(schema: z.ZodTypeAny): schema is z.ZodObject<z.ZodRawShape> {
+function isZodObjectSchema(schema: z.core.$ZodType): schema is z.ZodObject<z.ZodRawShape> {
 	return schema instanceof z.ZodObject;
 }
 
-function isDiscriminatedUnionSchema(schema: z.ZodTypeAny): schema is DiscriminatedUnionSchema {
+function isDiscriminatedUnionSchema(schema: z.core.$ZodType): schema is DiscriminatedUnionSchema {
 	return schema instanceof z.ZodDiscriminatedUnion;
 }
 
-function isZodUnionSchema(
-	schema: z.ZodTypeAny,
-): schema is z.ZodUnion<[z.ZodTypeAny, ...z.ZodTypeAny[]]> {
+function isZodUnionSchema(schema: z.core.$ZodType): schema is z.ZodUnion<readonly z.ZodType[]> {
 	return schema instanceof z.ZodUnion;
 }
 
@@ -77,21 +75,20 @@ function getObjectProperty(value: Record<string, unknown>, property: string): un
 }
 
 function getObjectDiscriminatorLiteralValue(
-	schema: z.ZodObject<z.ZodRawShape>,
+	schema: z.core.$ZodType,
 	discriminator: string,
 ): string | undefined {
+	if (!isZodObjectSchema(schema)) return undefined;
 	const discriminatorSchema = schema.shape[discriminator];
-	if (
-		discriminatorSchema instanceof z.ZodLiteral &&
-		typeof discriminatorSchema.value === 'string'
-	) {
-		return discriminatorSchema.value;
+	if (discriminatorSchema instanceof z.ZodLiteral && discriminatorSchema.values.size === 1) {
+		const [value] = discriminatorSchema.values;
+		if (typeof value === 'string') return value;
 	}
 
 	return undefined;
 }
 
-function getDiscriminatorLiteralValues(schema: z.ZodTypeAny, discriminator: string): string[] {
+function getDiscriminatorLiteralValues(schema: z.core.$ZodType, discriminator: string): string[] {
 	if (isZodObjectSchema(schema)) {
 		const value = getObjectDiscriminatorLiteralValue(schema, discriminator);
 		return value === undefined ? [] : [value];
@@ -99,7 +96,7 @@ function getDiscriminatorLiteralValues(schema: z.ZodTypeAny, discriminator: stri
 
 	if (isDiscriminatedUnionSchema(schema)) {
 		return schema.options
-			.map((option) => getObjectDiscriminatorLiteralValue(option, schema.discriminator))
+			.map((option) => getObjectDiscriminatorLiteralValue(option, schema.def.discriminator))
 			.filter((value): value is string => value !== undefined);
 	}
 
@@ -109,19 +106,19 @@ function getDiscriminatorLiteralValues(schema: z.ZodTypeAny, discriminator: stri
 function getDiscriminatedUnionOption(
 	schema: DiscriminatedUnionSchema,
 	value: unknown,
-): z.ZodObject<z.ZodRawShape> | undefined {
+): z.core.$ZodType | undefined {
 	if (!isRecord(value)) return undefined;
 
-	const discriminatorValue = getObjectProperty(value, schema.discriminator);
+	const discriminatorValue = getObjectProperty(value, schema.def.discriminator);
 	if (typeof discriminatorValue !== 'string') return undefined;
 
 	return schema.options.find(
 		(option) =>
-			getObjectDiscriminatorLiteralValue(option, schema.discriminator) === discriminatorValue,
+			getObjectDiscriminatorLiteralValue(option, schema.def.discriminator) === discriminatorValue,
 	);
 }
 
-function getWrappedSchema(schema: z.ZodTypeAny): z.ZodTypeAny | undefined {
+function getWrappedSchema(schema: z.core.$ZodType): z.core.$ZodType | undefined {
 	if (isZodOptionalSchema(schema)) {
 		return schema.unwrap();
 	}
@@ -131,17 +128,17 @@ function getWrappedSchema(schema: z.ZodTypeAny): z.ZodTypeAny | undefined {
 	}
 
 	if (isZodDefaultSchema(schema)) {
-		return schema.removeDefault();
+		return schema.unwrap();
 	}
 
-	if (isZodEffectsSchema(schema)) {
-		return schema.innerType();
+	if (isZodPipeSchema(schema)) {
+		return schema.in instanceof z.ZodTransform ? schema.out : schema.in;
 	}
 
 	return undefined;
 }
 
-function getArrayElementSchema(schema: z.ZodTypeAny): z.ZodTypeAny | undefined {
+function getArrayElementSchema(schema: z.core.$ZodType): z.core.$ZodType | undefined {
 	const wrappedSchema = getWrappedSchema(schema);
 	if (wrappedSchema !== undefined) {
 		return getArrayElementSchema(wrappedSchema);
@@ -150,7 +147,7 @@ function getArrayElementSchema(schema: z.ZodTypeAny): z.ZodTypeAny | undefined {
 	return isZodArraySchema(schema) ? schema.element : undefined;
 }
 
-function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown {
+function stripUnknownSchemaFields(value: unknown, schema: z.core.$ZodType): unknown {
 	const wrappedSchema = getWrappedSchema(schema);
 	if (wrappedSchema !== undefined) {
 		return stripUnknownSchemaFields(value, wrappedSchema);
@@ -168,7 +165,7 @@ function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown
 		return Object.fromEntries(
 			Object.entries(value).map(([key, entryValue]) => [
 				key,
-				stripUnknownSchemaFields(entryValue, schema.valueSchema),
+				stripUnknownSchemaFields(entryValue, schema.valueType),
 			]),
 		);
 	}
@@ -178,10 +175,8 @@ function stripUnknownSchemaFields(value: unknown, schema: z.ZodTypeAny): unknown
 
 		const sanitized: Record<string, unknown> = {};
 		for (const [key, entryValue] of Object.entries(value)) {
-			const childSchema: z.ZodTypeAny | undefined = schema.shape[key];
-			if (childSchema !== undefined) {
-				sanitized[key] = stripUnknownSchemaFields(entryValue, childSchema);
-			}
+			if (!Object.hasOwn(schema.shape, key)) continue;
+			sanitized[key] = stripUnknownSchemaFields(entryValue, schema.shape[key]);
 		}
 		return sanitized;
 	}
@@ -230,7 +225,52 @@ export function sanitizeAgentJsonConfig(raw: unknown): unknown {
 		}
 	}
 
+	healApprovalGuardrailReferences(sanitized);
+
 	return sanitized;
+}
+
+/**
+ * Heal approval guardrails whose human-review configuration is gone: deleting a
+ * configuration must not wedge every later save. A guardrail whose
+ * `approval` response can no longer route falls back to the blocking response
+ * and drops the unusable reference, so it keeps firing without a dead link.
+ * The runtime already treats an unroutable approval as a warn-and-skip, so
+ * `block` is the honest fallback: the guardrail still stops the call.
+ */
+function healApprovalGuardrailReferences(sanitized: Record<string, unknown>): void {
+	const config = sanitized.config;
+	if (!isRecord(config)) return;
+	const guardrails = config.guardrails;
+	if (!isRecord(guardrails) || !Array.isArray(guardrails.tools)) return;
+
+	const configurations = new Map(
+		(Array.isArray(sanitized.hitlConfigurations) ? sanitized.hitlConfigurations : [])
+			.filter((entry) => isRecord(entry) && typeof entry.id === 'string')
+			.map((entry) => [
+				(entry as Record<string, unknown>).id as string,
+				(entry as Record<string, unknown>).method,
+			]),
+	);
+
+	let healed = false;
+	const healedTools = guardrails.tools.map((tool) => {
+		if (!isRecord(tool)) return tool;
+		const approvalId = tool.approvalConfigurationId;
+		// An `approval` response with no configuration, any response with a
+		// configuration that no longer exists, and a configuration that cannot
+		// receive guardrail flags, are the reject paths; all heal to the
+		// blocking response.
+		const approvalWithoutTarget = tool.response === 'approval' && typeof approvalId !== 'string';
+		const danglingTarget = typeof approvalId === 'string' && !configurations.has(approvalId);
+		const channelTarget =
+			typeof approvalId === 'string' && configurations.get(approvalId) === 'channel';
+		if (!approvalWithoutTarget && !danglingTarget && !channelTarget) return tool;
+		healed = true;
+		const { approvalConfigurationId, ...rest } = tool;
+		return { ...rest, response: 'block' };
+	});
+	if (healed) guardrails.tools = healedTools;
 }
 
 /**

@@ -1,17 +1,23 @@
 import { UnexpectedError } from '../common';
 import {
 	deriveLoops,
-	findTriggerNode,
-	getDescendantNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
 	type GraphNode,
 } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
+import type { EngineLogger } from '../logging';
 import type { ExecutionResponseSender } from '../response-channel';
-import type { OrchestrationMessage, StepMessage, StepSettledEvent, WorkQueue } from '../queue';
+import type {
+	OrchestrationMessage,
+	StepMessage,
+	StepSettledEvent,
+	WorkQueuePublisher,
+} from '../queue';
 import type { CancelExecutionService } from './cancel-execution.service';
 import { countExpectedSettledSteps } from './completion';
-import { isMissingExecution, type ExecutionRecord, type ExecutionStore } from './execution-store';
+import type { ErrorWorkflowStarter } from './error-workflow-starter';
+import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import {
 	isLiveExecutionStatus,
 	isSettledStatus,
@@ -21,9 +27,12 @@ import {
 	type StepKeyId,
 	type StepSlots,
 } from './execution.types';
+import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
+import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
-import { StepNotFoundError, type StepRecord, type StepStore } from './step-store';
+import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
+import type { StepRecord, StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
 	resumeAwaitingParent,
@@ -36,9 +45,11 @@ import { validateStepContext } from './validate-step-context';
  * settled step's direct successors — queued when a live edge feeds them,
  * skipped when every input is settled dead (see the rules in `settlement.ts`)
  * — and records the execution's outcome once every step the execution owes has
- * settled. Skips are settlements too: each one is announced back onto the
- * orchestration queue, and handling it here decides the next hop, so a dead
- * region cascades through the event loop one settlement at a time.
+ * settled. A settled spawned step instead wakes its declaring step when every
+ * action of its round has settled, see `resumeAfterSettledRound`. Skips are
+ * settlements too: each one is announced back onto the orchestration queue, and
+ * handling it here decides the next hop, so a dead region cascades through the
+ * event loop one settlement at a time.
  *
  * An event whose step and execution disagree is rejected before anything is
  * planned, leaving both executions untouched.
@@ -47,40 +58,74 @@ export class StepSettledHandler {
 	constructor(
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly stepQueue: WorkQueue<StepMessage>,
-		private readonly orchestrationQueue: WorkQueue<OrchestrationMessage>,
+		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
+		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
 		private readonly cancelExecution: CancelExecutionService,
+		private readonly logger: EngineLogger,
+		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
-		const [stepLoad, executionLoad] = await Promise.allSettled([
-			this.stepStore.loadStep(event.stepId),
-			this.executionStore.loadExecution(event.executionId),
-		]);
-		// Test the execution first: its deletion also deletes the step row.
-		if (executionLoad.status === 'rejected') {
-			if (isMissingExecution(executionLoad.reason, event.executionId)) {
-				if (stepLoad.status === 'rejected') {
-					if (stepLoad.reason instanceof StepNotFoundError) return;
-					throw stepLoad.reason;
-				}
-				// A step of another execution means a wrong message, which must still fail.
-				if (stepLoad.value.executionId === event.executionId) return;
-			}
-			throw executionLoad.reason;
-		}
-		if (stepLoad.status === 'rejected') throw stepLoad.reason;
-		const step = stepLoad.value;
-		const execution = executionLoad.value;
+		const loaded = await loadStepAndExecution(this.executionStore, this.stepStore, event);
+		if (!loaded) return;
+		const { step, execution } = loaded;
 		const node = validateStepContext(step, execution);
 
-		// v1 parity: an error that escapes a node ends the whole execution, not
-		// just its branch.
-		if (step.status === 'failed') {
-			await this.failExecution(execution, step, node);
+		await this.advanceExecution(execution, step, node);
+
+		// We acknowledge the settled step once its successors have been planned.
+		// Not awaited, so the next message does not wait for this write.
+		void this.stepStore.acknowledgeSettledStep(step.id).catch((error: unknown) => {
+			this.logger.warn('Acknowledgement of a settled step failed', {
+				executionId: execution.id,
+				stepId: step.id,
+				error,
+			});
+		});
+	}
+
+	/**
+	 * Applies the failure of a step, and returns whether the orchestration goes
+	 * on to plan the next steps. A failed spawned step goes to its declaring
+	 * step. A failed graph step ends the whole execution, not just its branch
+	 * (v1 parity).
+	 */
+	private async handleFailedStep(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<boolean> {
+		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
+		if (step.kind === 'spawned') return true;
+		await this.failExecution(execution, step, node);
+		return false;
+	}
+
+	/** Applies the consequences of the settled step to its execution. */
+	private async advanceExecution(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<void> {
+		if (step.status === 'failed') this.announceFailure(execution, step, node);
+
+		// The timeout sweep cancels the execution at its deadline, but a sweep can
+		// be late. So a step that settles after the deadline cancels the execution
+		// here, and no next step is planned. A failed step cancels it too: when the
+		// sweep is on time, its cancel also wins over a failure that comes later,
+		// so the end state does not depend on when the sweep runs. This also covers
+		// a parent step that fails because its sub-execution was cancelled at the
+		// same deadline.
+		if (isLiveExecutionStatus(execution.status) && isPastDeadline(execution)) {
+			await this.cancelExecution.cancel(execution.id);
 			return;
+		}
+
+		if (step.status === 'failed') {
+			const shouldPlanNextSteps = await this.handleFailedStep(execution, step, node);
+			if (!shouldPlanNextSteps) return;
 		}
 
 		// A `waiting` execution is live, and this settlement may be what lets it
@@ -88,24 +133,41 @@ export class StepSettledHandler {
 		if (!isLiveExecutionStatus(execution.status)) return;
 
 		let queued = 0;
-		if (step.status === 'completed' || step.status === 'skipped') {
-			// a failure elsewhere may still have its settled event queued behind
-			// this one, so it must end the execution here, before planning
-			if (await this.stepStore.hasFailedSteps(execution.id)) {
-				await this.failExecution(execution, step, node);
-				return;
-			}
-
+		if (step.kind === 'spawned') {
+			const declaringStep = await this.stepStore.loadStep(step.declaringStepId);
+			const { stepStore, stepQueue } = this;
+			await resumeAfterSettledRound({ stepStore, stepQueue }, execution, declaringStep, step.round);
+		} else if (step.status === 'completed' || step.status === 'skipped') {
 			queued = await this.planSuccessors(execution, step);
 		}
 
 		// If we've queued steps, we know the execution isn't done yet, so we
 		// definitely don't need to mark it finished.
-		if (queued === 0) await this.finishExecutionIfDone(execution, step, node);
+		if (queued === 0 && step.kind === 'graph')
+			await this.finishExecutionIfDone(execution, step, node);
 
 		// If this call just finished the execution, it is no longer live, and the
 		// refresh leaves it alone.
-		await this.executionStore.refreshLiveStatus(execution.id);
+		await refreshLiveStatusAndAnnounceWait(
+			this.executionStore,
+			this.lifecycleEventPublisherFactory,
+			execution,
+		);
+	}
+
+	/**
+	 * Announces a step failure.
+	 *
+	 * NOTE: in certain cases when two terminal branches finish concurrently, we
+	 * may get a race in event publishing that results in events being dropped.
+	 * We tolerate that for now, and plan to fix it in the event relay.
+	 */
+	private announceFailure(execution: ExecutionRecord, step: StepRecord, node: GraphNode): void {
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:failed',
+			...stepEventFields(step, node),
+			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+		});
 	}
 
 	private async failExecution(
@@ -128,19 +190,22 @@ export class StepSettledHandler {
 				const { executionStore, stepStore, stepQueue } = this;
 				await resumeAwaitingParent({ executionStore, stepStore, stepQueue }, execution, {
 					status: 'failed',
-					error: await this.failureOf(execution, step),
+					error: await this.failureOf(execution),
 				});
 			}
 			await this.cancelExecution.cancelSubExecutions(execution.id);
+			// Last, and it never throws, so it cannot hold up the work above.
+			await this.errorWorkflowStarter.startAfterFailure(execution.id);
 		}
 	}
 
-	/** The error to report for a failed execution. */
-	private async failureOf(execution: ExecutionRecord, step: StepRecord): Promise<StepError> {
-		if (step.status === 'failed' && step.error) return step.error;
-		// If a different step failed, find it. Note: it's possible multiple steps
-		// may have failed - we choose any for now.
-		const failed = (await this.stepStore.loadFailedSteps(execution.id)).find((row) => row.error);
+	/**
+	 * The error to report for a failed execution: the failed step that settled
+	 * first, as the read path and the error workflow report it. Not the step
+	 * that ended the run, because parallel branches can fail in any order.
+	 */
+	private async failureOf(execution: ExecutionRecord): Promise<StepError> {
+		const [failed] = await this.stepStore.loadFailedGraphSteps(execution.id);
 		return failed?.error ?? { name: 'Error', message: `Execution ${execution.id} failed` };
 	}
 
@@ -155,7 +220,7 @@ export class StepSettledHandler {
 			execution.id,
 			exitSourcesInto(execution.graph, loops, candidates),
 		);
-		const steps = await this.stepStore.loadStepSummariesByKeys(
+		const steps = await this.stepStore.loadGraphStepSummariesByKeys(
 			execution.id,
 			decisionKeys(execution.graph, loops, step, terminalIterations),
 		);
@@ -176,10 +241,9 @@ export class StepSettledHandler {
 		// One batch, so a settlement's consequence lands atomically and a fan-out
 		// costs one round trip. A row another planner got to first isn't
 		// returned, so it isn't announced twice either.
-		// TODO(CAT-2938): a crash between the insert and the publishes strands
-		// the rows forever; the reconciler re-announces stale queued steps and
-		// settled steps whose decidable successors have no rows.
-		const created = await this.stepStore.createSteps(execution.id, [
+		// If we crash after creating the steps but before announcing them, the
+		// reconciler re-announces them.
+		const created = await this.stepStore.createGraphSteps(execution.id, [
 			...toQueue.map((key) => ({ ...key, status: 'queued' as const })),
 			...toSeed.map((key) => ({
 				...key,
@@ -216,11 +280,13 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Records the execution's outcome once every step it owes has settled: `failed`
-	 * if any step failed, `completed` otherwise. Steps are unique per
-	 * `(node, iteration)`, only exist for reachable nodes, and never unsettle, so
-	 * the count comparison cannot pass early — in-flight events and unplanned
-	 * successors both leave steps outstanding.
+	 * Completes the execution once every step it owes is completed or skipped.
+	 * Steps are unique per `(node, iteration)`, only exist for reachable nodes,
+	 * and never leave those statuses, so the count comparison cannot pass early:
+	 * in-flight events and unplanned successors both leave steps outstanding.
+	 *
+	 * This method does not end failed executions. That is handled by
+	 * `failExecution`.
 	 */
 	private async finishExecutionIfDone(
 		execution: ExecutionRecord,
@@ -243,42 +309,31 @@ export class StepSettledHandler {
 		// to compare against yet.
 		if (expected === undefined) return;
 
-		const settled = await this.stepStore.countSettledSteps(execution.id);
-		if (settled < expected) return;
+		const finishedSteps = await this.stepStore.countFinishedGraphSteps(execution.id);
+		if (finishedSteps < expected) return;
 
-		const failed = await this.stepStore.hasFailedSteps(execution.id);
-		const finished = await this.executionStore.finishExecution(
-			execution.id,
-			failed ? 'failed' : 'completed',
-		);
+		const finished = await this.executionStore.finishExecution(execution.id, 'completed');
 		if (finished) {
 			this.lifecycleEventPublisherFactory.create(execution).publish({
-				type: failed ? 'execution:failed' : 'execution:completed',
+				type: 'execution:completed',
 				executionId: execution.id,
 				workflowId: execution.workflowId,
 				at: finished.finishedAt.toISOString(),
 			});
-			this.announceEnd(execution, step, node, failed ? 'failed' : 'completed');
+			this.announceEnd(execution, step, node, 'completed');
 			if (execution.parent?.awaited) {
 				const { executionStore, stepStore, stepQueue } = this;
-				await resumeAwaitingParent(
-					{ executionStore, stepStore, stepQueue },
-					execution,
-					failed
-						? { status: 'failed', error: await this.failureOf(execution, step) }
-						: {
-								status: 'completed',
-								result: collectSubExecutionResult(
-									execution.graph,
-									await this.stepStore.loadStepsByNodeIds(
-										execution.id,
-										terminalNodeIds(execution.graph),
-									),
-								),
-							},
-				);
+				await resumeAwaitingParent({ executionStore, stepStore, stepQueue }, execution, {
+					status: 'completed',
+					result: collectSubExecutionResult(
+						execution.graph,
+						await this.stepStore.loadGraphStepsByNodeIds(
+							execution.id,
+							terminalNodeIds(execution.graph),
+						),
+					),
+				});
 			}
-			if (failed) await this.cancelExecution.cancelSubExecutions(execution.id);
 		}
 	}
 
@@ -328,14 +383,23 @@ export class StepSettledHandler {
 	}
 
 	private reachableNodeIds(execution: ExecutionRecord): Set<string> {
-		const trigger = findTriggerNode(execution.graph);
-		if (!trigger) {
+		const reachable = getTriggerReachableNodeIds(execution.graph);
+		if (reachable.size === 0) {
 			// The start boundary rejects triggerless graphs, so this execution
 			// should never have been created.
 			throw new UnexpectedError(`Execution ${execution.id} has no trigger node in its graph`);
 		}
-		return new Set([trigger.id, ...getDescendantNodeIds(execution.graph, trigger.id)]);
+		return reachable;
 	}
+}
+
+/**
+ * Whether the deadline of the execution is now or earlier, as the timeout sweep
+ * tests it. The cancel records a finish time at or after the deadline, which is
+ * what the read tests to report a timeout.
+ */
+function isPastDeadline(execution: ExecutionRecord): boolean {
+	return execution.deadline !== null && execution.deadline.getTime() <= Date.now();
 }
 
 /**

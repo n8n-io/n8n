@@ -1,11 +1,37 @@
-import type { TelemetryProxy } from '@n8n/backend-services';
+import { RECOMMENDED_SKILLS_FLAG, RECOMMENDED_SKILLS_VARIANTS } from '@n8n/api-types';
+import type { User } from '@n8n/db';
+import type { PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import type { Skill } from '../database/entities/skill.entity';
+import type { SkillFile } from '../database/entities/skill-file.entity';
+import type { SkillVersion } from '../database/entities/skill-version.entity';
 import type { SkillRepository } from '../database/repositories/skill.repository';
+import { RecommendedSkillsFlagGate } from '../services/recommended-skills-flag-gate';
 import { flaggedCodes, SkillsTelemetry } from '../services/skills-telemetry.service';
+import type { WorkflowsInSkillsFlagGate } from '../services/workflows-in-skills-flag-gate';
+import type { ResolvedSkillRow } from '../utils/skill-content';
+
+function savedRow(instructions: string, references: string[] = []): ResolvedSkillRow {
+	return {
+		skill: mock<Skill>(),
+		version: mock<SkillVersion>({
+			name: 'Skill',
+			description: 'A skill',
+			instructions,
+			frontmatter: null,
+		}),
+		files: references.map((content, index) =>
+			mock<SkillFile>({ path: `references/${index}.md`, content }),
+		),
+	};
+}
+
+function mention(workflowId: string): string {
+	return `[Workflow ${workflowId}](n8n://workflow/${workflowId})`;
+}
 
 function skill(id: string, target: Partial<Pick<Skill, 'projectId'>> = {}): Skill {
 	return mock<Skill>({ id, projectId: target.projectId ?? null });
@@ -14,7 +40,15 @@ function skill(id: string, target: Partial<Pick<Skill, 'projectId'>> = {}): Skil
 describe('SkillsTelemetry', () => {
 	const telemetry = mock<TelemetryProxy>();
 	const repository = mock<SkillRepository>();
-	const service = new SkillsTelemetry(telemetry, repository, mockLogger());
+	const postHog = mock<PostHogClient>();
+	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
+	const service = new SkillsTelemetry(
+		telemetry,
+		repository,
+		mockLogger(),
+		workflowsInSkillsFlagGate,
+		new RecommendedSkillsFlagGate(postHog),
+	);
 	const skills = [skill('skill_instance'), skill('skill_project', { projectId: 'project-1' })];
 
 	beforeEach(() => {
@@ -23,6 +57,42 @@ describe('SkillsTelemetry', () => {
 			skills.filter((s) => ids.includes(s.id)),
 		);
 	});
+
+	const combined = RECOMMENDED_SKILLS_VARIANTS.discovery;
+	it.each([combined, 'variant', 'control', true, false, undefined, new Error('unavailable')])(
+		'keeps existing events and gates experiment attribution for %s',
+		async (flag) => {
+			if (flag instanceof Error) postHog.getFeatureFlags.mockRejectedValue(flag);
+			else
+				postHog.getFeatureFlags.mockResolvedValue(
+					flag === undefined ? {} : { [RECOMMENDED_SKILLS_FLAG]: flag },
+				);
+			const attribution = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+			};
+			const context = await service.experimentContext(mock<User>(), attribution);
+			if (flag === 'variant' || flag === combined) {
+				expect(context).toEqual({
+					...attribution,
+					variant: flag,
+					'$feature/143_recommended_skills': flag,
+				});
+			} else expect(context).toBeUndefined();
+			await service.created('user-1', [skills[0]], 'ui', 'manual', context);
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CONTEXT.USER_CREATED_SKILL,
+				{
+					user_id: 'user-1',
+					skill_id: skills[0].id,
+					scope: 'instance',
+					source: 'ui',
+					method: 'manual',
+					...context,
+				},
+			);
+		},
+	);
 
 	it('reports each created skill with its scope', async () => {
 		await service.created('user-1', ['skill_instance', 'skill_project'], 'ui', 'upload');
@@ -41,7 +111,14 @@ describe('SkillsTelemetry', () => {
 	});
 
 	it('reports the provider and access of the source of a synced skill', async () => {
+		const attribution = {
+			navigation_source: 'agent_picker_discover' as const,
+			flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+			add_entry_point: 'discover_detail' as const,
+			catalog_skill_id: 'n8n-workflow-lifecycle-official',
+		};
 		await service.created('user-1', ['skill_instance'], 'github', 'sync', {
+			...attribution,
 			source_provider: 'github',
 			source_access: 'credential',
 		});
@@ -52,6 +129,7 @@ describe('SkillsTelemetry', () => {
 			scope: 'instance',
 			source: 'github',
 			method: 'sync',
+			...attribution,
 			source_provider: 'github',
 			source_access: 'credential',
 		});
@@ -79,6 +157,113 @@ describe('SkillsTelemetry', () => {
 			TELEMETRY_EVENT.CONTEXT.USER_UPDATED_SKILL,
 			expect.objectContaining({ scope: 'project', project_id: 'project-9' }),
 		);
+	});
+
+	describe('workflow mentions', () => {
+		beforeEach(() => {
+			workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		});
+
+		it('counts each mentioned workflow once on create, in SKILL.md and in references', async () => {
+			repository.findLatestSaved.mockResolvedValue(
+				new Map([
+					[
+						'skill_instance',
+						savedRow(`${mention('wf1')} and ${mention('wf2')}`, [mention('wf1'), mention('wf3')]),
+					],
+				]),
+			);
+
+			await service.created('user-1', ['skill_instance'], 'mcp', 'ai');
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CONTEXT.USER_CREATED_SKILL,
+				expect.objectContaining({ skill_id: 'skill_instance', workflow_mention_count: 3 }),
+			);
+		});
+
+		it('counts the mentions that an update added and removed', async () => {
+			repository.findVersionByNumber.mockImplementation(async (_skillId, version) =>
+				version === 3
+					? savedRow(`${mention('wf1')} ${mention('wf3')}`, [mention('wf4')])
+					: savedRow(`${mention('wf1')} ${mention('wf2')}`),
+			);
+
+			await service.updated('user-1', 'skill_project', 'assistant', 3, false);
+
+			expect(repository.findVersionByNumber).toHaveBeenCalledWith('skill_project', 3);
+			expect(repository.findVersionByNumber).toHaveBeenCalledWith('skill_project', 2);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.CONTEXT.USER_UPDATED_SKILL,
+				expect.objectContaining({
+					workflow_mention_count: 3,
+					workflow_mentions_added: 2,
+					workflow_mentions_removed: 1,
+				}),
+			);
+		});
+
+		it('sends only the count when the previous version is missing', async () => {
+			repository.findVersionByNumber.mockImplementation(async (_skillId, version) =>
+				version === 1 ? savedRow(mention('wf1')) : undefined,
+			);
+
+			await service.updated('user-1', 'skill_project', 'ui', 1, false);
+
+			const [, props] = telemetry.track.mock.calls[0];
+			expect(props).toMatchObject({ workflow_mention_count: 1 });
+			expect(props).not.toHaveProperty('workflow_mentions_added');
+		});
+
+		it('sends no mention properties when the flag is off', async () => {
+			workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(false);
+
+			await service.created('user-1', ['skill_instance'], 'ui', 'manual');
+			await service.updated('user-1', 'skill_project', 'ui', 2, false);
+
+			expect(repository.findLatestSaved).not.toHaveBeenCalled();
+			expect(repository.findVersionByNumber).not.toHaveBeenCalled();
+			expect(telemetry.track.mock.calls).toEqual([
+				[
+					TELEMETRY_EVENT.CONTEXT.USER_CREATED_SKILL,
+					{
+						user_id: 'user-1',
+						skill_id: 'skill_instance',
+						scope: 'instance',
+						source: 'ui',
+						method: 'manual',
+					},
+				],
+				[
+					TELEMETRY_EVENT.CONTEXT.USER_UPDATED_SKILL,
+					{
+						user_id: 'user-1',
+						skill_id: 'skill_project',
+						scope: 'project',
+						project_id: 'project-1',
+						source: 'ui',
+						version: 2,
+						scope_changed: false,
+					},
+				],
+			]);
+		});
+
+		it('sends the events without mention properties when the count fails', async () => {
+			repository.findLatestSaved.mockRejectedValue(new Error('read failed'));
+			repository.findVersionByNumber.mockRejectedValue(new Error('read failed'));
+
+			await service.created('user-1', ['skill_instance'], 'ui', 'manual');
+			await service.updated('user-1', 'skill_project', 'ui', 2, false);
+
+			expect(telemetry.track.mock.calls.map(([event]) => event)).toEqual([
+				TELEMETRY_EVENT.CONTEXT.USER_CREATED_SKILL,
+				TELEMETRY_EVENT.CONTEXT.USER_UPDATED_SKILL,
+			]);
+			for (const [, props] of telemetry.track.mock.calls) {
+				expect(props).not.toHaveProperty('workflow_mention_count');
+			}
+		});
 	});
 
 	it('reports a delete from the skill read before the delete', async () => {

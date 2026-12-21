@@ -39,10 +39,7 @@ export const AI_ASSISTANT_SDK_VERSION = aiAssistantPackageJson.version;
 export const WORKFLOW_SDK_VERSION = workflowSdkPackageJson.version;
 export const N8N_RELEASE_DATE = statSync(packageJsonPath).mtime;
 
-export const STARTING_NODES = [
-	'@n8n/n8n-nodes-langchain.manualChatTrigger',
-	'n8n-nodes-base.manualTrigger',
-];
+export const STARTING_NODES = ['n8n-nodes-base.manualTrigger'];
 
 export const TRIGGER_COUNT_EXCLUDED_NODES = [
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
@@ -127,6 +124,7 @@ export const TRIGGER_TEARDOWN_MAX_ATTEMPTS = 3;
 export const TRIGGER_TEARDOWN_RETRY_INITIAL_DELAY_MS = 1000;
 
 export const SETTINGS_LICENSE_CERT_KEY = 'license.cert';
+export const SETTINGS_LICENSE_RENEWAL_HEALTH_KEY = 'license.renewalHealth';
 
 export const UM_FIX_INSTRUCTION =
 	'Please fix the database by running ./packages/cli/bin/n8n user-management:reset';
@@ -160,6 +158,7 @@ export const GENERIC_OAUTH2_CREDENTIALS_WITH_EDITABLE_SCOPE = [
 	'googleSheetsOAuth2Api',
 	'googleBigQueryOAuth2Api',
 	'zendeskOAuth2Api',
+	'freshdeskOAuth2Api',
 	'gmailOAuth2',
 	'gSuiteAdminOAuth2Api',
 	'googleAdsOAuth2Api',

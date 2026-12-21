@@ -5,6 +5,7 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { ModuleRegistry } from '@n8n/backend-common';
+import { InstanceAiConfig } from '@n8n/config';
 import type { Project, User } from '@n8n/db';
 import { AiPreferenceRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -32,6 +33,9 @@ let readOnlyProject: Project;
 const THREAD_ID = '8f2f0d1c-6c8a-4a25-9f6b-1b8d1f0a1111';
 const RUN_ID = 'run_card_1';
 const TOOL_CALL_ID = 'tc-1';
+
+// Only the instance-ai module loads here, so the agents tables the Assistant agent needs are missing.
+Container.get(InstanceAiConfig).assistantAgentEnabled = false;
 
 const testServer = utils.setupTestServer({
 	// `ai-preferences` is the settings page. A card edit must not undo a move made there.
