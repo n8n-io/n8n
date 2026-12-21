@@ -319,6 +319,17 @@ copied exactly from the scenario (the recipient's address, the record's id). A m
 
 ${WORLD_FORMAT}`;
 
+/** Added to the scenario instructions when the services come from the built workflow, not from the case text. */
+export const CALLED_SERVICES_INSTRUCTIONS = `The services listed here are a special set. The built workflow calls them, and the case gives them no account
+data: the user's request names no provider for that part (a flight search, a weather forecast, a job list), and the
+build picked one. You do not see the workflow. When it calls such a service with a plain HTTP request, you get the
+method and the URL of that request, and nothing else. For each service, write the records that the scenario says such
+a provider returns or holds, with the exact values of the scenario's dataSetup, in the form of the service's example:
+the data as the vendor holds it. A resource that a URL names (an actor, a dataset, a board) is the one that holds
+those records: give it the id or the name that the URL uses. Leave a service out when the scenario gives nothing that
+it would return or hold, for example a service that only sends: its account stays empty. Write no arrivals for these
+services.`;
+
 interface ScenarioWriterInput {
 	services: SimService[];
 	caseWorlds: Record<string, unknown>;
