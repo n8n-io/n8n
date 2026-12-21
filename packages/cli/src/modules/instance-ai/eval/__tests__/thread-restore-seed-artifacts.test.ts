@@ -18,6 +18,7 @@ import type { FolderService } from '@/services/folder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { KnowledgeCollectionsSettingsService } from '@/modules/knowledge/collections/knowledge-collections-settings.service';
 import { EvalThreadRestoreService, type SeedArtifactsRequest } from '../thread-restore.service';
 
 vi.mock('@n8n/instance-ai', () => ({
@@ -75,8 +76,14 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 		publishSeedWorkflows: vi.spyOn(service, 'publishSeedWorkflows').mockResolvedValue(['wf-1']),
 		restoreAgents: vi.spyOn(service, 'restoreAgents').mockResolvedValue(['agent-1']),
 		attachKnowledgeFiles: vi.spyOn(service, 'attachKnowledgeFiles').mockResolvedValue(0),
+		restoreKnowledgeCollections: vi
+			.spyOn(service, 'restoreKnowledgeCollections')
+			.mockResolvedValue([]),
 	});
 	const spyUndo = () => ({
+		deleteKnowledgeCollections: vi
+			.spyOn(service, 'deleteKnowledgeCollections')
+			.mockResolvedValue(undefined),
 		deleteAgents: vi.spyOn(service, 'deleteAgents').mockResolvedValue(undefined),
 		unpublishWorkflows: vi.spyOn(service, 'unpublishWorkflows').mockResolvedValue(undefined),
 		deleteWorkflows: vi.spyOn(service, 'deleteWorkflows').mockResolvedValue(undefined),
@@ -204,8 +211,92 @@ describe('EvalThreadRestoreService.restoreSeedArtifacts', () => {
 			expectNothingUndone();
 		});
 
+		const knowledgeAvailability = mockInstance(KnowledgeAvailabilityService);
+
+		describe('knowledge collections', () => {
+			const collectionsSettings = mockInstance(KnowledgeCollectionsSettingsService);
+			const withCollection = {
+				...seed,
+				knowledgeCollections: [
+					{
+						name: 'Rooms',
+						description: 'Room types of the hotel',
+						files: [{ name: 'room-types.md', content: '# Room types' }],
+						agentIds: ['agent-1'],
+					},
+				],
+			} as SeedArtifactsRequest;
+
+			it('refuses a collection that links an agent the seed does not declare', async () => {
+				const invalid = {
+					...withCollection,
+					knowledgeCollections: [
+						{ ...withCollection.knowledgeCollections![0], agentIds: ['nope'] },
+					],
+				} as SeedArtifactsRequest;
+
+				await expect(service.restoreSeedArtifacts(invalid, PROJECT_ID, user)).rejects.toThrow();
+
+				expectNothingCreated();
+			});
+
+			it('refuses as a harness limitation when collections are off, before creating anything', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				collectionsSettings.isEnabled.mockResolvedValue(true);
+				knowledgeAvailability.isCollectionsEnabled.mockResolvedValue(false);
+
+				await expect(
+					service.restoreSeedArtifacts(withCollection, PROJECT_ID, user),
+				).rejects.toThrow(/harness limitation/);
+
+				expectNothingCreated();
+			});
+
+			it('refuses collection files when file knowledge is off, even with no agent files', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(false);
+				collectionsSettings.isEnabled.mockResolvedValue(true);
+				knowledgeAvailability.isCollectionsEnabled.mockResolvedValue(true);
+
+				await expect(
+					service.restoreSeedArtifacts(withCollection, PROJECT_ID, user),
+				).rejects.toThrow(/harness limitation/);
+
+				expect(knowledgeAvailability.isCollectionsEnabled).not.toHaveBeenCalled();
+				expectNothingCreated();
+			});
+
+			it('turns the admin switch on when it is off, then creates the collections', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				collectionsSettings.isEnabled.mockResolvedValue(false);
+				Object.assign(collectionsSettings, { isManagedByEnv: false });
+				knowledgeAvailability.isCollectionsEnabled.mockResolvedValue(true);
+
+				await service.restoreSeedArtifacts(withCollection, PROJECT_ID, user);
+
+				expect(collectionsSettings.setEnabled).toHaveBeenCalledWith(true);
+				expect(steps.restoreKnowledgeCollections).toHaveBeenCalledWith(
+					withCollection.knowledgeCollections,
+					PROJECT_ID,
+					user,
+				);
+			});
+
+			it('rolls back the collections and the agents when creating one fails', async () => {
+				knowledgeAvailability.isFileKnowledgeEnabled.mockReturnValue(true);
+				collectionsSettings.isEnabled.mockResolvedValue(true);
+				knowledgeAvailability.isCollectionsEnabled.mockResolvedValue(true);
+				steps.restoreKnowledgeCollections.mockRejectedValueOnce(new Error('boom'));
+
+				await expect(
+					service.restoreSeedArtifacts(withCollection, PROJECT_ID, user),
+				).rejects.toThrow('boom');
+
+				expect(undo.deleteKnowledgeCollections).toHaveBeenCalled();
+				expect(undo.deleteAgents).toHaveBeenCalledWith(['agent-1'], PROJECT_ID, user);
+			});
+		});
+
 		describe('knowledge files', () => {
-			const knowledgeAvailability = mockInstance(KnowledgeAvailabilityService);
 			const withFiles = {
 				...seed,
 				agents: [

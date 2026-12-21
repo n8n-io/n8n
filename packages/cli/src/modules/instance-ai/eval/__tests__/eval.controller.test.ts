@@ -388,6 +388,7 @@ describe('InstanceAiEvalController', () => {
 				agentIds: [],
 				folderIds: [],
 				knowledgeFileCount: 0,
+				knowledgeCollectionIds: [],
 			});
 		});
 

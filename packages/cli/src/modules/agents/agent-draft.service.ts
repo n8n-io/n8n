@@ -138,4 +138,22 @@ export class AgentDraftService {
 		this.runtimeCache.clearRuntimes(agentId);
 		return stored.length;
 	}
+
+	/** Link a shared knowledge collection to the agent, with the checks of the
+	 *  route that does it. */
+	async addKnowledgeCollection(
+		user: User,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+	): Promise<void> {
+		if (!(await userHasScopes(user, ['agent:update'], false, { projectId }))) {
+			throw new ForbiddenError('You do not have permission to update agents in this project.');
+		}
+
+		await this.knowledge.addCollection(user, agentId, projectId, collectionId);
+
+		// The runtime decides on the collection tools when it is built.
+		this.runtimeCache.clearRuntimes(agentId);
+	}
 }

@@ -52,7 +52,7 @@ export interface KnowledgeTextFile {
 type KnowledgeUploadMetadata = Pick<Express.Multer.File, 'originalname' | 'mimetype'>;
 
 /** A file to store, whether multer wrote it to disk or a caller passed its text. */
-interface KnowledgeUpload extends KnowledgeUploadMetadata {
+export interface KnowledgeUpload extends KnowledgeUploadMetadata {
 	size: number;
 	/** The original bytes, read once for the telemetry hash. */
 	readOriginal: () => AsyncIterable<Buffer> | Iterable<Buffer>;
@@ -66,7 +66,7 @@ const TEXT_MIME_TYPES: Record<string, string> = {
 	'.csv': 'text/csv',
 };
 
-function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload {
+export function toTextUpload({ fileName, content }: KnowledgeTextFile): KnowledgeUpload {
 	const bytes = Buffer.from(content, 'utf-8');
 	return {
 		originalname: fileName,
@@ -182,8 +182,9 @@ export class KnowledgeFileService {
 	}
 
 	/** Checks the size of text uploads here. Multer checks the size of file
-	 *  uploads, but text uploads do not go through multer. */
-	private validateTextUploads(uploads: KnowledgeUpload[]) {
+	 *  uploads, but text uploads do not go through multer. Public because the
+	 *  collection file service stores text uploads too. */
+	validateTextUploads(uploads: KnowledgeUpload[]) {
 		for (const upload of uploads) {
 			if (path.extname(upload.originalname).toLowerCase() === '.pdf') {
 				throw knowledgeFileTypeError();

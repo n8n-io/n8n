@@ -422,6 +422,7 @@ describe('AssistantAgentEvalController', () => {
 		function seedArtifacts(overrides: Partial<RestoredSeedArtifacts> = {}) {
 			const seed: RestoredSeedArtifacts = {
 				knowledgeFileCount: 0,
+				knowledgeCollectionIds: [],
 				folderIds: ['folder-1'],
 				dataTableIds: ['table-1'],
 				workflowIds: ['wf-1'],

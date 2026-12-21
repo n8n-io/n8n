@@ -635,6 +635,9 @@ export {
 	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
 	instanceAiEvalSeedKnowledgeFileSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
+	findSeedKnowledgeCollectionIssues,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
@@ -877,6 +880,7 @@ export type {
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
 	InstanceAiEvalSeedKnowledgeFile,
+	InstanceAiEvalSeedKnowledgeCollection,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 
