@@ -136,9 +136,7 @@ export class PromotionReviewChangesService {
 			user,
 			[...new Set([...baseIndex.keys(), ...headIndex.keys()])],
 			// Every key comes from an index, so no key needs the named credentials.
-			new Set(),
-			headIndex,
-			baseIndex,
+			{ primaryIndex: headIndex, fallbackIndex: baseIndex, branchCredentialIds: new Set() },
 		);
 		for (const { side } of [base, head]) {
 			if (side.manifest?.credentials) {
@@ -239,13 +237,14 @@ export class PromotionReviewChangesService {
 			{ manifest: headManifest, blobByPath: new Map(), ownedCredentials: true },
 			projectIds,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(
-			user,
-			keys,
-			new Set([...namedCredentialIds(baseManifest), ...namedCredentialIds(headManifest)]),
-			headIndex,
-			baseIndex,
-		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, {
+			primaryIndex: headIndex,
+			fallbackIndex: baseIndex,
+			branchCredentialIds: new Set([
+				...namedCredentialIds(baseManifest),
+				...namedCredentialIds(headManifest),
+			]),
+		});
 		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
 		const [baseContents, headContents] = await Promise.all([
 			commits.baseline.readFiles(readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? [])),

@@ -218,8 +218,15 @@ export class PromotionChangeService {
 		const hiddenKeys = await unreadableCredentialKeys(
 			user,
 			keys.filter((key) => !visibleKeys.has(key)),
-			namedCredentialIds(branchPackage?.manifest),
-			branchIndex,
+			{
+				primaryIndex: branchIndex,
+				branchCredentialIds: namedCredentialIds(branchPackage?.manifest),
+				projectCredentialIds: new Set(
+					branchPackage
+						? branchOwnedCredentialIds(branchPackage.inventory, projectId, new Set())
+						: [],
+				),
+			},
 		);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
@@ -281,13 +288,11 @@ export class PromotionChangeService {
 			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
 			projectIds,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(
-			user,
-			keys,
-			namedCredentialIds(branchManifest),
-			branchIndex,
-			instanceIndex,
-		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, {
+			primaryIndex: branchIndex,
+			fallbackIndex: instanceIndex,
+			branchCredentialIds: namedCredentialIds(branchManifest),
+		});
 		const unindexed = keys.filter((key) => !branchIndex.has(key) && !instanceIndex.has(key));
 		// A deleted project also deletes its data tables that no workflow uses. The preview shows
 		// their schema, so the detail holds their current content.
@@ -431,9 +436,22 @@ export class PromotionChangeService {
 export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
-	branchCredentialIds: ReadonlySet<string>,
-	primaryIndex: SideIndex,
-	fallbackIndex?: SideIndex,
+	{
+		primaryIndex,
+		fallbackIndex,
+		branchCredentialIds,
+		projectCredentialIds = new Set(),
+	}: {
+		primaryIndex: SideIndex;
+		fallbackIndex?: SideIndex;
+		/** The credentials that the branch names. A key that names another credential is missing. */
+		branchCredentialIds: ReadonlySet<string>;
+		/**
+		 * The credentials that the branch holds in the folder of the project. The user can read
+		 * them, so one that is gone from this instance changed after the preview and is missing.
+		 */
+		projectCredentialIds?: ReadonlySet<string>;
+	},
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
 	const credentialPrefix = resourceKey('credential', '');
@@ -452,9 +470,10 @@ export async function unreadableCredentialKeys(
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
 			credentialId,
 		}).catch((error: unknown) => {
-			// A credential that is gone from this instance has nobody who can read it.
-			if (error instanceof NotFoundError) return false;
-			throw error;
+			if (!(error instanceof NotFoundError)) throw error;
+			// Nobody can read a credential that is gone from this instance, unless it is the
+			// project's own credential that only its key names.
+			return !resource && projectCredentialIds.has(credentialId);
 		});
 		if (!canRead) hidden.add(key);
 	}

@@ -1628,34 +1628,49 @@ describe('resources in the preview', () => {
 	it('lists a credential that was deleted after the Promote preview as missing, not hidden', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Billing', owner);
-		const environments = await createInstanceEnvironments(['promote']);
-		await exportPreviewBaseline(environments.promote, owner);
-		const credential = await saveCredential(
-			{
-				name: 'Billing API',
-				type: 'httpHeaderAuth',
-				data: { name: 'Authorization', value: '={{ $json.token }}' },
-			},
-			{ project, role: 'credential:owner' },
-		);
+		const saveBillingCredential = async (name: string) =>
+			await saveCredential(
+				{
+					name,
+					type: 'httpHeaderAuth',
+					data: { name: 'Authorization', value: '={{ $json.token }}' },
+				},
+				{ project, role: 'credential:owner' },
+			);
+		await createInstanceEnvironments(['promote']);
+		// The branch holds this one in the project's folder, and no workflow uses it.
+		const promoted = await saveBillingCredential('Billing API');
+		await Container.get(PromotionsService).promoteProjectSelection(project.id, owner, {
+			commitMessage: 'Add the credential',
+			workflowIds: [],
+			folderIds: [],
+			credentialIds: [promoted.id],
+		});
+		await Container.get(CredentialsRepository).update(promoted.id, { name: 'Billing API v2' });
+		const added = await saveBillingCredential('Billing Webhook');
 		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
 			whoCanPromote: 'projectAdmins',
 		});
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const endpoint = `/promotions/projects/${project.id}/changes/promote`;
-		const key = `credential:${credential.id}`;
+		const modifiedKey = `credential:${promoted.id}`;
+		const addedKey = `credential:${added.id}`;
 		const summary = (await agent.get(endpoint).expect(200)).body;
 		expect(summary.resources).toEqual(
-			expect.arrayContaining([expect.objectContaining({ key, change: 'added' })]),
+			expect.arrayContaining([
+				expect.objectContaining({ key: modifiedKey, change: 'modified' }),
+				expect.objectContaining({ key: addedKey, change: 'added' }),
+			]),
 		);
 
-		await Container.get(CredentialsRepository).delete(credential.id);
+		await Container.get(CredentialsRepository).delete([promoted.id, added.id]);
+		const keys = [modifiedKey, addedKey, 'credential:'];
 		const { body } = await agent
 			.post(`${endpoint}/details`)
-			.send({ commitSha: summary.commitSha, keys: [key, 'credential:'] })
+			.send({ commitSha: summary.commitSha, keys })
 			.expect(200);
 
-		expect(body).toEqual({ details: [], missingKeys: [key, 'credential:'], hiddenKeys: [] });
+		expect(body).toEqual({ details: [], missingKeys: keys, hiddenKeys: [] });
 	}, 30_000);
 
 	it('shows on Apply a credential that was promoted without a workflow and that this instance lacks', async () => {
