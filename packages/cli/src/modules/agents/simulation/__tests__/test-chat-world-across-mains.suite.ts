@@ -58,10 +58,11 @@ import type { SimulationSession } from '../simulation-session';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
+	LOST_WORLD_DETAILS,
 	SimulationSessionService,
 	type WorldStoreLimits,
 } from '../simulation-session.service';
-import type { SimulationWorldStore } from '../simulation-world-store';
+import { InMemorySimulationWorldStore, type SimulationWorldStore } from '../simulation-world-store';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import type { SimulationBackend } from '../tool-simulation.contracts';
 
@@ -173,7 +174,7 @@ interface Main {
 	/** The real tool that a commit on this main runs. */
 	replay: ReturnType<typeof vi.fn>;
 	/** The telemetry of the Gym backend of this main. */
-	telemetry: TelemetryProxy;
+	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
 	registry: SimulationBackendRegistry;
 }
 
@@ -1067,6 +1068,196 @@ export function describeTestChatAcrossMains(
 
 			expect(read.session.worldId).not.toBe(post.session.worldId);
 			expect(messageTexts(read.output)).not.toContain(MESSAGE);
+		});
+
+		describe('when a test chat loses its world', () => {
+			const detailOf = (session: SimulationSession, toolCallId: string) =>
+				session.takeDecision(toolCallId)?.detail;
+			const lostReasons = (main: Main) =>
+				main.telemetry.track.mock.calls
+					.map(([, properties]) => properties?.world_lost_reason)
+					.filter((reason) => reason !== undefined);
+			/** A store that does not answer, as Redis when it is down. */
+			const storeDown = (): SimulationWorldStore => {
+				const down = async () => await Promise.reject(new Error('Connection is closed.'));
+				return {
+					revision: down,
+					load: down,
+					generation: down,
+					save: down,
+					delete: down,
+					reset: down,
+					claimAction: down,
+					releaseAction: down,
+				};
+			};
+
+			it('tells the user once when the store of saved worlds does not answer', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				mainB.sessions.useWorldStore(storeDown());
+
+				const first = await turn(mainB, testChatId, 'Read_Slack');
+				const second = await callTool(first.session, 'Read_Slack');
+				const nextTurn = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(post.session, post.toolCallId)).toBeUndefined();
+				expect(messageTexts(first.output)).not.toContain(MESSAGE);
+				expect(detailOf(first.session, first.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_store_unavailable,
+				);
+				expect(detailOf(first.session, second.toolCallId)).toBeUndefined();
+				expect(nextTurn.session).toBe(first.session);
+				expect(detailOf(nextTurn.session, nextTurn.toolCallId)).toBeUndefined();
+				expect(lostReasons(mainB)).toEqual(['world_store_unavailable']);
+				expect(lostReasons(mainA)).toEqual([]);
+			});
+
+			it('tells the user when the saved world expired', async () => {
+				let now = Date.now();
+				const clocked = new InMemorySimulationWorldStore(() => now);
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				for (const main of [mainA, mainB]) main.sessions.useWorldStore(clocked);
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+				// A world with a held action lives up to the cap of a session.
+				now += HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 1;
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(messageTexts(read.output)).not.toContain(MESSAGE);
+				expect(detailOf(read.session, read.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+				expect(lostReasons(mainB)).toEqual(['world_missing']);
+			});
+
+			it('tells the user when the store evicted the saved world', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+				await store.delete(keyOf(testChatId));
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+				expect(lostReasons(mainB)).toEqual(['world_missing']);
+			});
+
+			it('tells the user when the main restarted without a shared store', async () => {
+				const testChatId = newTestChat();
+				await turn(startMain('main-a', {}, null), testChatId, 'Send_Slack');
+				const restarted = startMain('main-a-restarted', {}, null);
+
+				const read = await turn(restarted, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+				expect(lostReasons(restarted)).toEqual(['world_missing']);
+			});
+
+			it('tells the user when the saved world cannot be opened', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const key = keyOf(testChatId);
+				await turn(mainA, testChatId, 'Send_Slack');
+				await store.save(
+					key,
+					'{"format":"other","version":9}',
+					await store.revision(key),
+					60_000,
+					await store.generation(key),
+				);
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user when this main cannot restore the saved world because its Gym did not load', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+				// Without a loaded Gym, the worlds of main B keep no state and the restore fails.
+				vi.spyOn(mainB.backend, 'worldsKeepState').mockResolvedValue(false);
+				vi.spyOn(mainB.backend, 'restoreWorld').mockRejectedValue(new Error('Gym not loaded'));
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user when this main cannot restore the world that another main saved after this main had no world', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The first turn opens no world on main A, so main A keeps a session without a world.
+				vi.spyOn(mainA.backend, 'openWorld').mockRejectedValueOnce(new Error('Gym not loaded'));
+				const first = await startTurn(mainA, testChatId);
+				expect(first.worldId).toBeUndefined();
+				await turn(mainB, testChatId, 'Send_Slack');
+				vi.spyOn(mainA.backend, 'restoreWorld').mockRejectedValue(new Error('Gym not loaded'));
+
+				const read = await turn(mainA, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).toBeDefined();
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainA)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user that the store does not answer when it fails on a later restore attempt', async () => {
+				let loads = 0;
+				/** A newer world seems to be saved during each restore, so main B loads again. */
+				const failLaterLoads = (connection: SimulationWorldStore): SimulationWorldStore =>
+					delegateTo(connection, {
+						revision: async () => -1,
+						load: async (key) => {
+							if (++loads > 1) throw new Error('Connection is closed.');
+							return await connection.load(key);
+						},
+					});
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', {}, store, failLaterLoads);
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_store_unavailable,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_store_unavailable']);
+			});
+
+			it('says nothing after a reset that the user asked for', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				await reset(testChatId, [mainA, mainB]);
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(messageTexts(read.output)).not.toContain(MESSAGE);
+				expect(detailOf(read.session, read.toolCallId)).toBeUndefined();
+				expect(lostReasons(mainB)).toEqual([]);
+			});
+
+			it('says nothing on the first turn of a new chat or after a restore', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(post.session, post.toolCallId)).toBeUndefined();
+				expect(detailOf(read.session, read.toolCallId)).toBeUndefined();
+				expect([...lostReasons(mainA), ...lostReasons(mainB)]).toEqual([]);
+			});
 		});
 
 		const { expiresInMs } = worldStore;
