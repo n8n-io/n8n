@@ -30,6 +30,15 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 | `slack` | `slack` | Web API calls of the Slack node: messages, channels, users. |
 | `linear` | `linear` | The Linear MCP server (7 tools) and the GraphQL queries of the Linear node. |
 | `google-sheets` | `google-sheets`, `google` | Sheets v4 and the Drive file calls of the Google Sheets node. |
+| `google-calendar` | `google-calendar` | Calendar v3 of the Google Calendar node: the calendar list, calendars and events. Repeating events, free/busy and the token refresh answer 501 (part 2). |
+
+Differences of `google-calendar` from Google that an agent can see:
+
+- A `dateTime` is saved in UTC. The reply keeps the `timeZone` name, but gives the time in UTC
+  (`Z`), not in that zone. An all-day event starts and ends at midnight UTC for `timeMin` and
+  `timeMax`.
+- `nextSyncToken` holds the time of the last page only, not the query. A change to an earlier
+  page while the client reads the next pages is not in the next list with that token.
 
 ## The contract (`src/core/provider.ts`)
 
