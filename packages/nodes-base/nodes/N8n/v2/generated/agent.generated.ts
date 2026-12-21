@@ -1045,7 +1045,7 @@ export const properties: INodeProperties[] = [
 				name: "baseConfigHash",
 				type: "string",
 				default: "",
-				description: "The concurrency token from the retrieve operation. Required when `configHash` is empty. A stale token returns a conflict.",
+				description: "The concurrency token. Send the `configHash` value from the retrieve operation without changes, also when it is `null`. If the request contains this field, the server uses it and ignores `configHash`, also when this field is empty. A stale token returns a conflict.",
 				routing: {
 					send: {
 						type: "body",
@@ -1058,7 +1058,7 @@ export const properties: INodeProperties[] = [
 				name: "configHash",
 				type: "string",
 				default: "",
-				description: "The concurrency token that the retrieve operation returns. Required when `baseConfigHash` is empty. The server uses `baseConfigHash` when both are set.",
+				description: "The concurrency token that the retrieve operation returns. Send it without changes, also when it is `null`. The server uses this field only when the request does not contain `baseConfigHash`.",
 				routing: {
 					send: {
 						type: "body",
