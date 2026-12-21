@@ -21,12 +21,12 @@
 /** @deprecated Use a semantic variant instead of success color */
 .n8n-button--success {
 	--button--color--background: var(--color--success--shade-1);
-	--button--color--background-hover: var(--color--success--shade-1);
-	--button--color--background-active: var(--color--success--shade-1);
+	--button--color--background-hover: var(--color--green-800);
+	--button--color--background-active: var(--color--green-800);
 	--button--color: var(--color--neutral-white);
 	--button--shadow: 0 0 0 1px var(--color--success--shade-1);
-	--button--shadow--hover: 0 0 0 1px var(--color--success--shade-1);
-	--button--shadow--active: 0 0 0 1px var(--color--success--shade-1);
+	--button--shadow--hover: 0 0 0 1px var(--color--green-800);
+	--button--shadow--active: 0 0 0 1px var(--color--green-800);
 
 	&:disabled,
 	&[aria-disabled='true'] {
