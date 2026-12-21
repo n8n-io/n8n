@@ -70,7 +70,13 @@ let chosenLocationId: string | undefined;
 const locationItems = computed(() => {
 	const locations = [...availableLocations.value];
 	const selected = props.selectedLocation;
-	if (selected && !locations.some((location) => location.id === selected.id)) {
+	// Keep the selected label available when the menu is closed. During a search,
+	// show only the matches so an empty result can show the no-data text.
+	if (
+		selected &&
+		activeQuery.value === '' &&
+		!locations.some((location) => location.id === selected.id)
+	) {
 		locations.unshift(selected);
 	}
 	return locations.map((location) => ({
@@ -197,7 +203,7 @@ const isTopLevelFolder = (location: ChangeLocationSearchResult, index: number) =
 			:model-value="selectedLocation?.id"
 			:items="locationItems"
 			:ignore-filter="true"
-			icon="search"
+			:icon="{ type: 'icon', value: 'search' }"
 			:loading="loading"
 			:auto-focus="autofocus"
 			:teleported="teleported"
