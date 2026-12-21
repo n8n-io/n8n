@@ -207,12 +207,21 @@ paths:
   /execution-limits/instance/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionUsage.generated.yml
+  /execution-limits/instance/status:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/getInstanceExecutionLimitStatus.generated.yml
   /execution-limits/projects/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/listProjectExecutionUsage.generated.yml
+  /execution-limits/projects/status:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/listProjectExecutionLimitStatus.generated.yml
   /execution-limits/projects/{projectId}/usage:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionUsage.generated.yml
+  /execution-limits/projects/{projectId}/status:
+    get:
+      $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionLimitStatus.generated.yml
   /execution-limits/projects/{projectId}:
     get:
       $ref: ./handlers/execution-limits/spec/paths/getProjectExecutionLimit.generated.yml

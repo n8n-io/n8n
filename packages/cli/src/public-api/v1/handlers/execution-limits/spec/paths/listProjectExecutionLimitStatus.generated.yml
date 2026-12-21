@@ -1,0 +1,102 @@
+operationId: listProjectExecutionLimitStatus
+tags:
+  - ExecutionLimits
+summary: 'Preview: List the execution limit status of projects'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns a cursor-paginated list of the team projects that have a policy, sorted by project ID. Each item has the shape of `GET /execution-limits/projects/{projectId}/status`, and `policy` is never `null`. A project with a policy that has no maximum is in the list. Projects with no policy and personal projects are not in the list. When no project has a policy, the response is `{ "data": [], "nextCursor": null }`.
+
+  - Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.
+  - A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. `resetsAt` is the start of the next period.
+  - `remaining` is the number of executions left in the current period. It is never below 0, for example after the limit was lowered. It is `null` when there is no maximum.
+  - The count can be a few seconds behind the latest executions.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+parameters:
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    description: The ID of the team project.
+                    example: a1B2c3D4e5F6g7H8
+                  policy:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        nullable: true
+                        format: uuid
+                        description: The ID of the named policy, or null when the project has limits of its own.
+                      name:
+                        type: string
+                        nullable: true
+                        description: The name of the named policy, or null when the project has limits of its own.
+                        example: Standard team
+                      periodUnit:
+                        type: string
+                        enum:
+                          - day
+                          - week
+                          - month
+                        description: The period over which the project counts its executions.
+                        example: month
+                      maxExecutions:
+                        type: integer
+                        nullable: true
+                        minimum: 1
+                        maximum: 2147483647
+                        description: Maximum executions of the project per period, or null for no limit.
+                        example: 10000
+                      remaining:
+                        type: integer
+                        nullable: true
+                        minimum: 0
+                        description: Executions left in the current period, never below 0. Null when the policy has no maximum.
+                        example: 57500
+                      resetsAt:
+                        type: string
+                        format: date-time
+                        description: Start of the next period of the policy, at 00:00 UTC.
+                        example: 2027-01-01T00:00:00.000Z
+                    required:
+                      - id
+                      - name
+                      - periodUnit
+                      - maxExecutions
+                      - remaining
+                      - resetsAt
+                    description: The limit of the project and its status in the current period.
+                required:
+                  - projectId
+                  - policy
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

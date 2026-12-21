@@ -1,0 +1,99 @@
+operationId: getProjectExecutionLimitStatus
+tags:
+  - ExecutionLimits
+summary: 'Preview: Retrieve the execution limit status of a project'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns the limit of one project and its status in the current period of its policy. `policy` has the fields of `GET /execution-limits/projects/{projectId}`, and adds `remaining` and `resetsAt`. A personal project uses the policy of the `personalProjects` scope. The status does not show the instance limit. To get it, use `GET /execution-limits/instance/status`.
+
+  - Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.
+  - A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. `resetsAt` is the start of the next period.
+  - `remaining` is the number of executions left in the current period. It is never below 0, for example after the limit was lowered. It is `null` when there is no maximum.
+  - The count can be a few seconds behind the latest executions.
+  - When the project has limits of its own, `policy.id` and `policy.name` are `null`.
+  - With no policy, returns 200 with `policy: null`.
+  - Returns 404 for an unknown project.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            projectId:
+              type: string
+              description: The ID of the project.
+              example: a1B2c3D4e5F6g7H8
+            policy:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                  nullable: true
+                  format: uuid
+                  description: The ID of the named policy, or null when the project has limits of its own.
+                name:
+                  type: string
+                  nullable: true
+                  description: The name of the named policy, or null when the project has limits of its own.
+                  example: Standard team
+                periodUnit:
+                  type: string
+                  enum:
+                    - day
+                    - week
+                    - month
+                  description: The period over which the project counts its executions.
+                  example: month
+                maxExecutions:
+                  type: integer
+                  nullable: true
+                  minimum: 1
+                  maximum: 2147483647
+                  description: Maximum executions of the project per period, or null for no limit.
+                  example: 10000
+                remaining:
+                  type: integer
+                  nullable: true
+                  minimum: 0
+                  description: Executions left in the current period, never below 0. Null when the policy has no maximum.
+                  example: 57500
+                resetsAt:
+                  type: string
+                  format: date-time
+                  description: Start of the next period of the policy, at 00:00 UTC.
+                  example: 2027-01-01T00:00:00.000Z
+              required:
+                - id
+                - name
+                - periodUnit
+                - maxExecutions
+                - remaining
+                - resetsAt
+              description: The limit of the project and its status in the current period. Null when no policy applies.
+          required:
+            - projectId
+            - policy
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
