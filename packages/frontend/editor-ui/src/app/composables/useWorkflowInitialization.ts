@@ -34,6 +34,7 @@ import {
 	createWorkflowDocumentId,
 	disposeWorkflowDocumentStore,
 	deriveHomeProject,
+	type WorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useNDVStore, disposeNDVStore } from '@/features/ndv/shared/ndv.store';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
@@ -88,12 +89,16 @@ export function useWorkflowInitialization(
 
 	const { fetchParentFolder } = useParentFolder();
 
+	function disposeWorkflowDocument(workflowDocumentStore: WorkflowDocumentStore) {
+		disposeNDVStore(useNDVStore(workflowDocumentStore.documentId));
+		disposeWorkflowDocumentStore(workflowDocumentStore);
+	}
+
 	function disposeCurrentWorkflowDocumentStore() {
 		const workflowDocumentStore = currentWorkflowDocumentStore.value;
 
 		if (workflowDocumentStore) {
-			disposeNDVStore(useNDVStore(workflowDocumentStore.documentId));
-			disposeWorkflowDocumentStore(workflowDocumentStore);
+			disposeWorkflowDocument(workflowDocumentStore);
 		}
 
 		currentWorkflowDocumentStore.value = null;
@@ -270,7 +275,11 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function openWorkflow(data: IWorkflowDb, isSaved?: boolean) {
+	async function openWorkflow(
+		data: IWorkflowDb,
+		isSaved?: boolean,
+		isSuperseded: () => boolean = () => false,
+	) {
 		const validationResult = safeParseWorkflowStructure({
 			nodes: data.nodes,
 			connections: data.connections,
@@ -298,8 +307,15 @@ export function useWorkflowInitialization(
 
 		try {
 			const { workflowDocumentStore } = await initializeWorkspace(data, isSaved);
+			if (isSuperseded()) {
+				if (workflowDocumentStore.workflowId !== workflowId.value) {
+					disposeWorkflowDocument(workflowDocumentStore);
+				}
+				return;
+			}
 			currentWorkflowDocumentStore.value = workflowDocumentStore;
 		} catch (error) {
+			if (isSuperseded()) return;
 			// Using error instead of warn so that unexpected errors are captured by Sentry
 			console.error('Failed to initialize workspace for workflow', {
 				workflowId: data.id,
@@ -392,7 +408,7 @@ export function useWorkflowInitialization(
 			const workflowData = await workflowsListStore.fetchWorkflow(id);
 			if (isSuperseded()) return;
 
-			await openWorkflow(workflowData);
+			await openWorkflow(workflowData, undefined, isSuperseded);
 			if (isSuperseded()) return;
 
 			// Track telemetry for onboarding and experiment workflows

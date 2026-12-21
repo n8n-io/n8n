@@ -19,7 +19,10 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
 import * as workflowsApi from '@/app/api/workflows';
 import { useWorkflowId } from '@/app/composables/useWorkflowId';
-import { useWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import {
+	disposeWorkflowDocumentStore,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
 
 const mockSetDocumentTitle = vi.hoisted(() => vi.fn());
 const mockResetDocumentTitle = vi.hoisted(() => vi.fn());
@@ -585,6 +588,41 @@ describe('useWorkflowInitialization', () => {
 			expect(run.init.isLoading.value).toBe(false);
 			expect(run.init.initializedWorkflowId.value).toBe('existing-wf');
 			expect(run.init.currentWorkflowDocumentStore.value).toBe(run.existingWorkflowStore);
+		});
+
+		it('keeps the newer document store when a superseded run finishes opening its workflow', async () => {
+			const workflowIdRef = ref('wf-x');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			mockRoute.name = VIEWS.WORKFLOW;
+
+			const storeX = createDocumentStore('wf-x');
+			const storeY = createDocumentStore('wf-y');
+			const workspaceX = Promise.withResolvers<{ workflowDocumentStore: typeof storeX }>();
+			mockInitializeWorkspace
+				.mockReturnValueOnce(workspaceX.promise)
+				.mockResolvedValueOnce({ workflowDocumentStore: storeY });
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockImplementation(
+				async (id: string) => ({ id, name: id }) as IWorkflowDb,
+			);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			const runX = init.initializeWorkflow(true);
+			await flushPromises();
+			workflowIdRef.value = 'wf-y';
+			await init.initializeWorkflow(true);
+
+			workspaceX.resolve({ workflowDocumentStore: storeX });
+			await runX;
+
+			expect(storeRef.value).toBe(storeY);
+			expect(vi.mocked(disposeWorkflowDocumentStore)).toHaveBeenCalledWith(storeX);
+			expect(vi.mocked(disposeWorkflowDocumentStore)).not.toHaveBeenCalledWith(storeY);
+			expect(init.initializedWorkflowId.value).toBe('wf-y');
 		});
 	});
 
