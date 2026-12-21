@@ -266,6 +266,21 @@ describe('AgentApprovalSelector', () => {
 		},
 	);
 
+	it('keeps a global approval when a typed tag is moved to the end', async () => {
+		const wrapper = renderComponent({
+			modelValue: { mode: 'global' },
+			selectionOnly: true,
+		});
+
+		wrapper
+			.findComponent({ name: 'N8nCombobox' })
+			.vm.$emit('update:modelValue', ['send_channel_message', 'send_dm']);
+		await nextTick();
+
+		expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+		expect(wrapper.emitted('update:valid')).toEqual([[true]]);
+	});
+
 	it('lets the entry picker narrow a saved global approval', async () => {
 		const wrapper = renderComponent({
 			modelValue: { mode: 'global' },

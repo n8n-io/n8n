@@ -111,7 +111,9 @@ function toApprovalMode(value: unknown): ApprovalMode {
 }
 
 function hasSameEntries(left: readonly string[], right: readonly string[]): boolean {
-	return left.length === right.length && left.every((entry, index) => entry === right[index]);
+	const leftSet = new Set(left);
+	const rightSet = new Set(right);
+	return leftSet.size === rightSet.size && left.every((entry) => rightSet.has(entry));
 }
 
 function emitApproval() {
@@ -137,8 +139,9 @@ function handleModeUpdate(value: string | number | undefined) {
 function handleSelectedUpdate(value: string | string[] | undefined) {
 	// A typed tag is not a tool. Keep a name the caller offers, or one that is
 	// already selected while the option list is still empty. A typed comma can
-	// repeat the displayed list plus that tag. When the list does not change,
-	// keep the mode and do not emit.
+	// repeat the displayed list plus that tag, or move a duplicate tag to the
+	// end. When the filtered list has the same entries, keep the mode and do
+	// not emit.
 	const offered = new Set(props.options.map((option) => option.value));
 	const kept = new Set(selectedEntries.value);
 	const nextEntries = toStringArray(value).filter((entry) => offered.has(entry) || kept.has(entry));
