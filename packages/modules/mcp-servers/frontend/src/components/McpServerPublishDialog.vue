@@ -301,6 +301,12 @@ function onOpenAutoFocus(event: Event) {
 								})
 							}}
 						</N8nText>
+						<N8nText v-if="app.sourceChanged" tag="p" size="small">
+							{{ i18n.baseText('mcpServers.apps.sourceChanged') }}
+						</N8nText>
+						<N8nText v-if="app.samplesChanged" tag="p" size="small">
+							{{ i18n.baseText('mcpServers.apps.samplesChanged') }}
+						</N8nText>
 						<N8nText v-for="tool in app.tools" :key="tool.name" tag="p" size="small">
 							{{ describeAccess(tool) }}
 						</N8nText>

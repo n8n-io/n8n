@@ -168,6 +168,9 @@ export class AuthService {
 				`^/${escapeRegExp(restEndpoint)}/projects/[^/]+/agents/v2/:agentId/(?:n8n-)?chat/attachments/:attachmentId$`,
 			),
 
+			// A frame navigation cannot set browser-id. Only the static preview document uses GET.
+			new RegExp(`^/${escapeRegExp(restEndpoint)}/projects/[^/]+/mcp-servers/[^/]+/apps/sandbox$`),
+
 			// System agent chat attachments (the Assistant agent) render via <img> tags too.
 			`/${restEndpoint}/agents/system/:agentId/chat/attachments/:attachmentId`,
 		];

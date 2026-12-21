@@ -152,6 +152,21 @@ describe('McpServerPublishDialog', () => {
 		expect(descriptionInput()).toHaveValue('Added: post_to_slack, brand_voice');
 	});
 
+	it.each([
+		['sourceChanged', 'Source changed', 'Sample data changed'],
+		['samplesChanged', 'Sample data changed', 'Source changed'],
+	])('identifies %s in the app review', async (flag, expected, absent) => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				capabilities: [],
+				appChanges: [{ id: 'leads', name: 'Lead board', change: 'changed', [flag]: true }],
+			}),
+		);
+		await render();
+		expect(await screen.findByText(expected)).toBeVisible();
+		expect(screen.queryByText(absent)).not.toBeInTheDocument();
+	});
+
 	it('summarizes and publishes a draft with only app changes', async () => {
 		api.getMcpServerChangeset.mockResolvedValue(
 			changeset({
@@ -201,7 +216,22 @@ describe('McpServerPublishDialog', () => {
 	it('shows who can still call each tool when another app keeps a link', async () => {
 		api.getMcpServerChangeset.mockResolvedValue(
 			changeset({
-				capabilities: [],
+				capabilities: [
+					{
+						key: 'edit',
+						kind: 'workflow',
+						name: 'edit_lead',
+						previousName: 'edit_lead',
+						change: 'changed',
+					},
+					{
+						key: 'sales',
+						kind: 'workflow',
+						name: 'report',
+						previousName: 'show_sales',
+						change: 'changed',
+					},
+				],
 				appChanges: [
 					{
 						id: 'sales',
@@ -214,12 +244,17 @@ describe('McpServerPublishDialog', () => {
 		);
 		api.getMcpServer.mockResolvedValueOnce({
 			draftVersionId: DRAFT_VERSION_ID,
-			tools: [{ id: 'lookup-id', toolName: 'lookup' }],
+			tools: [
+				{ id: 'lookup-id', toolName: 'lookup' },
+				{ id: 'edit', toolName: 'edit_lead' },
+				{ id: 'sales', toolName: 'report' },
+			],
 			apps: [{ id: 'leads', entryToolIds: [], sharedToolIds: ['lookup-id'], appOnlyToolIds: [] }],
 		});
 		await render();
-		await waitForFields('Remove Sales (app)');
+		await waitForFields('Change edit_lead and report');
 		const dialog = screen.getByRole('dialog');
+		expect(dialog).toHaveTextContent('show_sales: Opens app (model and apps) → Not linked');
 		expect(dialog).toHaveTextContent('edit_lead: Apps only → Model only');
 		expect(dialog).toHaveTextContent('lookup: Model and apps → Not linked (model and apps)');
 	});

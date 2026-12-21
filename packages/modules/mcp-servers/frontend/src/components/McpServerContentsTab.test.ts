@@ -530,6 +530,42 @@ describe('McpServerContentsTab', () => {
 			expect(await screen.findByRole('button', { name: 'Campaign dashboard v2' })).toBeVisible();
 		});
 
+		it('refreshes clean source in place and saves against the new draft', async () => {
+			const { rerender } = await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			await userEvent.click(screen.getByRole('tab', { name: 'Source' }));
+			api.getMcpServer.mockResolvedValueOnce({
+				...detail,
+				draftVersionId: 'next',
+				apps: [{ ...app, html: 'Other edits' }],
+			});
+			await rerender({ refreshKey: 1 });
+			await userEvent.type(await screen.findByDisplayValue('Other edits'), '!');
+			await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: 'next',
+				apps: [{ ...app, html: 'Other edits!' }],
+			});
+		});
+
+		it.each([true, false])('keeps edits for copying on refresh (app kept: %s)', async (kept) => {
+			const { rerender } = await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			await userEvent.click(screen.getByRole('tab', { name: 'Source' }));
+			await userEvent.type(screen.getByDisplayValue(app.name), ' v2');
+			await userEvent.type(screen.getByDisplayValue(app.html), 'new');
+			api.getMcpServer.mockResolvedValueOnce({
+				...detail,
+				draftVersionId: 'next',
+				apps: kept ? [{ ...app, html: 'Other edits' }] : [],
+			});
+			await rerender({ refreshKey: 1 });
+			expect(await screen.findByRole('alert')).toHaveTextContent('Copy your edits');
+			expect(screen.getByDisplayValue('Campaign dashboard v2')).toBeVisible();
+			expect(screen.getByDisplayValue('<p>Campaign</p>new')).toBeVisible();
+			expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+		});
+
 		it('keeps unsaved source available after a draft conflict without retrying', async () => {
 			api.updateMcpServer.mockRejectedValueOnce(
 				new ResponseError('Conflict', { httpStatusCode: 409 }),

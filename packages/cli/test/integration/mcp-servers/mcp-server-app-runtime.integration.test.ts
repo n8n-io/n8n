@@ -79,12 +79,12 @@ beforeAll(async () => {
 	).refresh('n8n-internal');
 	await Container.get(CacheService).reset();
 	project = await createTeamProject('Sales');
-	editor = await createMember();
-	await linkUserToProject(editor, project, 'project:editor');
 });
 
 beforeEach(async () => {
 	await clearMcpServerTables();
+	editor = await createMember();
+	await linkUserToProject(editor, project, 'project:editor');
 	vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockImplementation(
 		async (flag) =>
 			flag === CUSTOM_MCP_SERVERS_FLAG ? CUSTOM_MCP_SERVERS_FLAG_VARIANT : undefined,

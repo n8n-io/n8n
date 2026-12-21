@@ -372,6 +372,8 @@ const mcpServerAppChangeSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	change: z.enum(['added', 'changed', 'removed']),
+	sourceChanged: z.boolean().optional(),
+	samplesChanged: z.boolean().optional(),
 	before: appAccess.optional(),
 	after: appAccess.optional(),
 });

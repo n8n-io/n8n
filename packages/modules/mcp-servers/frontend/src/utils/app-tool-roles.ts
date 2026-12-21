@@ -45,7 +45,13 @@ export function reviewAppChanges(changeset: McpServerChangeset, draft?: McpServe
 	const previousNames = new Map(
 		changeset.capabilities.map(({ key, previousName }) => [key, previousName]),
 	);
+	const draftNames = new Set<string>();
+	const publishedNames = new Set(
+		changeset.capabilities.flatMap(({ previousName }) => (previousName ? [previousName] : [])),
+	);
 	for (const { id, toolName } of draft?.tools ?? []) {
+		draftNames.add(toolName);
+		if (!previousNames.has(id)) publishedNames.add(toolName);
 		const role = unchanged.get(id);
 		if (!role) continue;
 		const previous = previousNames.get(id) ?? toolName;
@@ -53,19 +59,12 @@ export function reviewAppChanges(changeset: McpServerChangeset, draft?: McpServe
 		if (!after.has(toolName) || role === 'shared') after.set(toolName, role);
 	}
 
-	function access(name: string, link: Role | undefined, roles: typeof before) {
+	function access(name: string, link: Role | undefined, roles: typeof before, names: Set<string>) {
 		if (link === 'entry') return link;
 		const role = roles.get(name);
 		if (link) return role ?? link;
 		if (role) return role === 'shared' ? 'otherShared' : 'otherAppOnly';
-		// A new, removed, or renamed tool may not exist under this name on both sides.
-		if (
-			!draft ||
-			changeset.capabilities.some((tool) => tool.name === name || tool.previousName === name)
-		) {
-			return 'unlinked';
-		}
-		return 'modelOnly';
+		return draft && names.has(name) ? 'modelOnly' : 'unlinked';
 	}
 
 	return changes.map((app) => {
@@ -73,8 +72,8 @@ export function reviewAppChanges(changeset: McpServerChangeset, draft?: McpServe
 		const to = rolesByTool(app.after);
 		const tools = Array.from(new Set([...from.keys(), ...to.keys()]), (name) => ({
 			name,
-			before: access(name, from.get(name), before),
-			after: access(name, to.get(name), after),
+			before: access(name, from.get(name), before, publishedNames),
+			after: access(name, to.get(name), after, draftNames),
 		}));
 		return { ...app, tools };
 	});

@@ -20,6 +20,7 @@ import {
 	type McpServerToolResponse,
 } from '@n8n/api-types';
 import { nanoid } from 'nanoid';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
@@ -543,6 +544,12 @@ interface ServerToolContext extends ConfirmationToolContext {
 const APP_VISIBILITY_NOTE =
 	'Visibility applies to the whole server. It does not change permissions. Entry and shared tools are visible to the model and all apps. Entry tools open the app. App-only tools are hidden from the model. Tools outside all apps are visible only to the model.';
 
+function appContentChanges(sourceChanged = false, samplesChanged = false) {
+	if (sourceChanged && samplesChanged) return ' — HTML and samples changed';
+	if (sourceChanged) return ' — HTML changed';
+	return samplesChanged ? ' — Samples changed' : '';
+}
+
 function appToolNames({
 	entry,
 	appOnly,
@@ -578,8 +585,14 @@ function changesetLines({ name, slug, description, capabilities, appChanges }: M
 		if (names.length) lines.push(`${labels[change]}: ${names.join(', ')}`);
 	}
 	if (appChanges?.length) lines.push(APP_VISIBILITY_NOTE);
-	for (const { change, name: appName, before, after } of appChanges ?? []) {
-		lines.push(`${labels[change]} app "${appName}"`);
+	for (const app of appChanges ?? []) {
+		const { before, after } = app;
+		const edits = appContentChanges(app.sourceChanged, app.samplesChanged);
+		lines.push(`${labels[app.change]} app "${app.name}"${edits}`);
+		if (before && isDeepStrictEqual(before, after)) {
+			lines.push(appToolNames(before));
+			continue;
+		}
 		if (before) lines.push(`Before: ${appToolNames(before)}`);
 		if (after) lines.push(`After: ${appToolNames(after)}`);
 	}
@@ -663,7 +676,11 @@ async function handleLifecycle(
 	};
 }
 
-function describeApps(apps: McpServerApp[], tools: McpServerToolResponse[]) {
+function describeApps(
+	apps: McpServerApp[],
+	tools: McpServerToolResponse[],
+	previous?: McpServerApp[],
+) {
 	const names = new Map(tools.map(({ id, toolName }) => [id, toolName]));
 	const resolve = (id: string) => names.get(id) ?? id;
 	if (apps.length === 0) return 'none';
@@ -673,7 +690,11 @@ function describeApps(apps: McpServerApp[], tools: McpServerToolResponse[]) {
 			appOnly: app.appOnlyToolIds.map(resolve),
 			shared: app.sharedToolIds.map(resolve),
 		});
-		return `"${app.name}" (${app.id}): ${visibility}`;
+		const before = previous?.find(({ id }) => id === app.id);
+		const edits = before
+			? appContentChanges(before.html !== app.html, !isDeepStrictEqual(before.samples, app.samples))
+			: '';
+		return `"${app.name}" (${app.id})${edits}: ${visibility}`;
 	});
 	return lines.join('\n');
 }
@@ -731,7 +752,7 @@ async function handleUpdate(
 					'Replace all draft MCP Apps. The server keeps its tools.',
 					APP_VISIBILITY_NOTE,
 					`Before: ${describeApps(server.apps ?? [], server.tools)}`,
-					`After: ${describeApps(changes.apps, server.tools)}`,
+					`After: ${describeApps(changes.apps, server.tools, server.apps)}`,
 				]
 					.filter(Boolean)
 					.join('\n'),

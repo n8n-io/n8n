@@ -38,7 +38,15 @@ export function diffApps(
 		}
 		const before = appAccess(old, previousTools);
 		if (!isDeepStrictEqual(old, app) || !isDeepStrictEqual(before, after)) {
-			changes.push({ id, name, change: 'changed', before, after });
+			changes.push({
+				id,
+				name,
+				change: 'changed',
+				before,
+				after,
+				...(old.html !== app.html && { sourceChanged: true }),
+				...(!isDeepStrictEqual(old.samples, app.samples) && { samplesChanged: true }),
+			});
 		}
 	}
 	for (const app of previous.values()) {

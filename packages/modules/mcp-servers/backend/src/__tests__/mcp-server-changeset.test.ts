@@ -16,7 +16,24 @@ it('shows the tool names of both versions and detects source-only changes withou
 	];
 	const access = { entry: ['list'], shared: [], appOnly: ['close_task'] };
 	expect(diffApps([app], tools, [{ ...app, html: 'old' }], tools)).toEqual([
-		{ id: 'tasks', name: 'Tasks', change: 'changed', before: access, after: access },
+		{
+			id: 'tasks',
+			name: 'Tasks',
+			change: 'changed',
+			before: access,
+			after: access,
+			sourceChanged: true,
+		},
+	]);
+	expect(diffApps([app], tools, [{ ...app, samples: { list: { data: [] } } }], tools)).toEqual([
+		{
+			id: 'tasks',
+			name: 'Tasks',
+			change: 'changed',
+			before: access,
+			after: access,
+			samplesChanged: true,
+		},
 	]);
 	expect(diffApps([app], tools, [app], tools)).toEqual([]);
 	expect(diffApps([], [], [app], tools)).toEqual([

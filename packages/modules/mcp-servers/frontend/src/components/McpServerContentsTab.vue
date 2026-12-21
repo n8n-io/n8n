@@ -119,10 +119,7 @@ const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
 const agentCandidatesLoading = ref(false);
 const latestAgentCandidatesFetch = useLatestFetch();
 const savingApps = ref(false);
-const selectedAppId = ref<string | null>(null);
-const selectedApp = computed(() =>
-	server.value?.apps?.find(({ id }) => id === selectedAppId.value),
-);
+const selectedApp = ref<McpServerApp | null>(null);
 const selectedToolId = ref<string | null>(null);
 const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
@@ -544,7 +541,6 @@ async function reload() {
 				: tool;
 		});
 		server.value = next;
-		if (selectedAppId.value && !selectedApp.value) selectedAppId.value = null;
 		if (selectedSkillId.value && !selectedSkill.value) selectedSkillId.value = null;
 		if (selectedToolId.value) {
 			if (selectedTool.value) {
@@ -771,23 +767,24 @@ async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
 	}
 }
 
-async function saveApp(app: McpServerApp | null) {
+async function saveApp(app: McpServerApp | null, draftVersionId: string) {
 	const current = server.value;
 	if (!canUpdate.value || savingApps.value || !current?.apps || !selectedApp.value) return;
+	if (draftVersionId !== current.draftVersionId) return;
 	const apps = app
 		? current.apps.map((item) => (item.id === app.id ? app : item))
-		: current.apps.filter(({ id }) => id !== selectedAppId.value);
+		: current.apps.filter(({ id }) => id !== selectedApp.value?.id);
 	savingApps.value = true;
 	try {
 		const updated = await updateMcpServer(
 			rootStore.restApiContext,
 			props.projectId,
 			props.serverId,
-			{ apps, draftVersionId: current.draftVersionId },
+			{ apps, draftVersionId },
 		);
 		latestChangesFetch.invalidate();
 		server.value = { ...current, ...updated, apps };
-		selectedAppId.value = null;
+		selectedApp.value = null;
 		emit('server-updated', updated);
 	} catch (error) {
 		if (error instanceof ResponseError && error.httpStatusCode === 409) {
@@ -923,20 +920,19 @@ onBeforeUnmount(() => {
 						variant="outline"
 						:label="app.name"
 						:title="app.name"
-						@click="selectedAppId = app.id"
+						@click="selectedApp = app"
 					/>
 				</div>
 			</McpServerPanel>
 
 			<McpServerAppDialog
 				v-if="selectedApp"
-				:key="server.draftVersionId"
-				:app="selectedApp"
+				:initial-app="selectedApp"
 				:server="server"
 				:can-update="canUpdate"
 				:saving="savingApps"
 				@save="saveApp"
-				@close="selectedAppId = null"
+				@close="selectedApp = null"
 				@inspect="selectedToolId = $event"
 			/>
 

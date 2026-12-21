@@ -173,6 +173,28 @@ it('saves apps against the reviewed draft and only accepts its callable tools', 
 	await expect(service.update(PROJECT_ID, SERVER_ID, update, ACTOR)).rejects.toThrow('tool');
 });
 
+it('does not create a pending version when only the app order changes', async () => {
+	const { service, servers, drafts, tools } = setup();
+	tools.listByVersion.mockResolvedValue(['a', 'b'].map((key) => mock({ key, kind: 'workflow' })));
+	const apps = ['a', 'b'].map((id) => ({
+		id,
+		name: id,
+		entryToolIds: [id],
+		appOnlyToolIds: [],
+		sharedToolIds: [],
+		html: '<p>Hello</p>',
+		samples: {},
+	}));
+	servers.findInProject.mockResolvedValue({ ...serverRow(), apps });
+	await service.update(
+		PROJECT_ID,
+		SERVER_ID,
+		{ apps: [...apps].reverse(), draftVersionId: VERSION_ID },
+		ACTOR,
+	);
+	expect(drafts.save).not.toHaveBeenCalled();
+});
+
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ now: NOW });

@@ -13,7 +13,7 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue';
 
 import { appToolRoles, serverToolRoles } from '../utils/app-tool-roles';
 import { brokenReasonText } from '../utils/tool-broken-reason';
@@ -24,7 +24,7 @@ const McpServerAppPreview = defineAsyncComponent(
 );
 
 const props = defineProps<{
-	app: McpServerApp;
+	initialApp: McpServerApp;
 	server: McpServerDetailResponse;
 	canUpdate: boolean;
 	saving: boolean;
@@ -33,16 +33,36 @@ const props = defineProps<{
 const emit = defineEmits<{
 	close: [];
 	inspect: [toolId: string];
-	save: [app: McpServerApp | null];
+	save: [app: McpServerApp | null, draftVersionId: string];
 }>();
 
 const i18n = useI18n();
-const name = ref(props.app.name);
-const html = ref(props.app.html);
-const dirty = computed(() => name.value.trim() !== props.app.name || html.value !== props.app.html);
-const canSave = computed(() => dirty.value && name.value.trim() !== '' && html.value.trim() !== '');
+const app = shallowRef(props.initialApp);
+const draftVersionId = ref(props.server.draftVersionId);
+const conflict = computed(() => draftVersionId.value !== props.server.draftVersionId);
+const name = ref(app.value.name);
+const html = ref(app.value.html);
+const dirty = computed(() => name.value.trim() !== app.value.name || html.value !== app.value.html);
+const canSave = computed(
+	() => !conflict.value && dirty.value && name.value.trim() !== '' && html.value.trim() !== '',
+);
 const confirmRemove = ref(false);
 const tab = ref('tools');
+// Keep the original source and draft together until the user can copy their edits.
+watch(
+	() => props.server.draftVersionId,
+	(version) => {
+		confirmRemove.value = false;
+		if (dirty.value) return;
+		const next = props.server.apps?.find(({ id }) => id === app.value.id);
+		if (!next) return emit('close');
+		app.value = next;
+		name.value = next.name;
+		html.value = next.html;
+		draftVersionId.value = version;
+	},
+);
+
 const tabs = computed(() => [
 	{ value: 'tools', label: i18n.baseText('mcpServers.tools.section.tools'), disabled: dirty.value },
 	{ value: 'preview', label: i18n.baseText('mcpServers.apps.previewTab'), disabled: dirty.value },
@@ -51,18 +71,18 @@ const tabs = computed(() => [
 
 const otherAppRoles = computed(() =>
 	serverToolRoles(
-		props.server.apps?.filter(({ id }) => id !== props.app.id).map(appToolRoles) ?? [],
+		props.server.apps?.filter(({ id }) => id !== app.value.id).map(appToolRoles) ?? [],
 	),
 );
 
 const newModelTools = computed(() =>
 	props.server.tools
-		.filter(({ id }) => props.app.appOnlyToolIds.includes(id) && !otherAppRoles.value.has(id))
+		.filter(({ id }) => app.value.appOnlyToolIds.includes(id) && !otherAppRoles.value.has(id))
 		.map(({ toolName }) => toolName),
 );
 
 const sections = computed(() => {
-	const linked = appToolRoles(props.app);
+	const linked = appToolRoles(app.value);
 	const tools = props.server.tools
 		.filter(({ kind }) => kind !== 'skill')
 		.map((tool) => {
@@ -133,10 +153,18 @@ function inspect(toolId: string) {
 					</ul>
 				</section>
 			</template>
-			<McpServerAppPreview v-else-if="tab === 'preview'" :app="app" :server="server" />
+			<McpServerAppPreview
+				v-else-if="tab === 'preview'"
+				:key="draftVersionId"
+				:app="app"
+				:server="server"
+			/>
 			<template v-else>
+				<N8nText v-if="conflict" role="alert" color="warning">
+					{{ i18n.baseText('mcpServers.apps.draftChanged') }}
+				</N8nText>
 				<N8nInputLabel :label="i18n.baseText('generic.name')" input-name="mcp-app-name">
-					<N8nInput id="mcp-app-name" v-model="name" :readonly="!canUpdate || saving" />
+					<N8nInput id="mcp-app-name" v-model="name" :readonly="!canUpdate || saving || conflict" />
 				</N8nInputLabel>
 				<N8nInputLabel :label="i18n.baseText('mcpServers.apps.html')" input-name="mcp-app-html">
 					<N8nInput
@@ -144,7 +172,7 @@ function inspect(toolId: string) {
 						v-model="html"
 						type="textarea"
 						:rows="14"
-						:readonly="!canUpdate || saving"
+						:readonly="!canUpdate || saving || conflict"
 						:spellcheck="false"
 						:class="$style.code"
 					/>
@@ -189,7 +217,7 @@ function inspect(toolId: string) {
 				:label="i18n.baseText('generic.save')"
 				:disabled="!canSave || saving"
 				:loading="saving"
-				@click="emit('save', { ...app, name: name.trim(), html })"
+				@click="emit('save', { ...app, name: name.trim(), html }, draftVersionId)"
 			/>
 		</N8nDialogFooter>
 		<N8nAlertDialog
@@ -202,7 +230,7 @@ function inspect(toolId: string) {
 			action-variant="destructive"
 			:loading="saving"
 			@update:open="!saving && (confirmRemove = $event)"
-			@action="emit('save', null)"
+			@action="emit('save', null, draftVersionId)"
 		>
 			<N8nText v-if="newModelTools.length" size="small" color="warning">
 				{{

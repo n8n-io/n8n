@@ -325,6 +325,31 @@ describe('custom-mcp-servers tool', () => {
 		);
 	});
 
+	it('summarizes HTML and sample changes without repeating unchanged tools at publish', async () => {
+		const access = { entry: ['get_campaign_stats'], appOnly: [], shared: [] };
+		const appChanges: McpServerChangeset['appChanges'] = [
+			{
+				id: 'stats',
+				name: 'Stats',
+				change: 'changed',
+				before: access,
+				after: { ...access },
+				sourceChanged: true,
+				samplesChanged: true,
+			},
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, appChanges } });
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'New layout' },
+			suspendCtx(suspend),
+		);
+		const [{ message }] = suspend.mock.calls[0];
+		expect(message).toContain('Changed app "Stats" — HTML and samples changed');
+		expect(message.match(/Entry: get_campaign_stats/g)).toHaveLength(1);
+	});
+
 	it('returns the names of blocking dependencies instead of asking to publish', async () => {
 		const blockers = [
 			{ kind: 'workflow', targetName: 'Campaign stats', reason: 'not_published' },
@@ -642,6 +667,31 @@ describe('custom-mcp-servers tool', () => {
 			expect(service.update).not.toHaveBeenCalled();
 		},
 	);
+
+	it('identifies HTML and sample edits per app without showing their contents', async () => {
+		const support = {
+			...app,
+			id: 'support',
+			name: 'Support',
+			entryToolIds: [agentTool.id],
+			samples: {},
+		};
+		service.get.mockResolvedValue({ ...detail, tools: [tool, agentTool], apps: [app, support] });
+		const apps = [
+			{ ...support, samples: { support_agent: { data: 'Example reply' } } },
+			{ ...app, html: '<p>New view</p>' },
+		];
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'update', serverId: SERVER_ID, apps, draftVersionId: DRAFT_VERSION_ID },
+			suspendCtx(suspend),
+		);
+		const [{ message }] = suspend.mock.calls[0];
+		expect(message).toContain('"Support" (support) — Samples changed:');
+		expect(message).toContain('"Stats" (stats) — HTML changed:');
+		expect(message).not.toMatch(/New view|Campaign|Example reply/);
+	});
 
 	it('requires separate approval to replace draft apps and shows tool visibility by name', async () => {
 		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });

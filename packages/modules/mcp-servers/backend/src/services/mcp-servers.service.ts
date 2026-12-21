@@ -260,7 +260,9 @@ export class McpServersService {
 			}
 			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-			const { slug, expectedSlug, draftVersionId, name, description, apps } = dto;
+			const { slug, expectedSlug, draftVersionId, name, description } = dto;
+			// Publish compares apps by ID. A different order alone must not create a pending draft.
+			const apps = dto.apps?.toSorted((a, b) => a.id.localeCompare(b.id, 'en'));
 			if (apps && !draftVersionId)
 				throw new BadRequestError('Send draftVersionId when changing apps.');
 			const current = await this.find(projectId, serverId);

@@ -237,10 +237,7 @@ export class McpServerRuntimeController {
 
 	private async trackInitialize(served: McpServerServed, caller: McpServerCaller, body: unknown) {
 		try {
-			await Promise.all([
-				this.runtime.rememberAppSupport(served, caller, body),
-				this.runtime.trackInitialize(served.server, caller, body),
-			]);
+			await this.runtime.trackInitialize(served.server, caller, body);
 		} catch (error) {
 			this.logger.warn('Could not record initialize for a custom MCP server', {
 				error: ensureError(error).message,

@@ -335,7 +335,7 @@ function successResult(
 	tool: McpServerTool,
 	output: unknown,
 ): CallToolResult {
-	const text = JSON.stringify(output);
+	const text = JSON.stringify(output ?? null);
 	const result: CallToolResult = { content: [{ type: 'text', text }] };
 	if (server.apps?.some((app) => appDeclaresTool(app, tool.key))) {
 		// Use the same JSON values for the app and for the text fallback.
@@ -371,15 +371,6 @@ export class McpServerRuntimeService {
 		private readonly projectScope: ProjectScopeService,
 		private readonly cache: CacheService,
 	) {}
-
-	/** Keep only the MIME type check, for one access-token lifetime. */
-	async rememberAppSupport(served: McpServerServed, caller: McpServerCaller, body: unknown) {
-		const key = appSupportKey(served, caller);
-		if (!key) return;
-		const init = Array.isArray(body) ? body[0] : body;
-		if (!isRecord(init) || !isRecord(init.params)) return;
-		await this.cache.set(key, supportsApps(init.params.capabilities), 60 * 60_000);
-	}
 
 	/** The editor calls a tool of one saved app, with the same checks and run limits as the Test URL. */
 	async previewAppCall(
@@ -513,12 +504,30 @@ export class McpServerRuntimeService {
 		// The SDK connects this object to the transport of the request. Every error response, also
 		// the ones that the SDK makes itself (unknown method, invalid params), goes through `send`.
 		const { onRpcErrorCode } = signals;
-		if (onRpcErrorCode) {
+		const supportKey = appSupportKey({ server, target }, caller);
+		if (onRpcErrorCode || supportKey) {
 			const connect = mcp.connect.bind(mcp);
 			mcp.connect = async (transport) => {
 				const send = transport.send.bind(transport);
 				transport.send = async (message, options) => {
-					if (isJSONRPCErrorResponse(message)) onRpcErrorCode(message.error.code);
+					if (isJSONRPCErrorResponse(message)) onRpcErrorCode?.(message.error.code);
+					// A legacy host can request tools as soon as it receives the initialize result.
+					if (
+						supportKey &&
+						sdk.isJSONRPCResultResponse(message) &&
+						'protocolVersion' in message.result
+					) {
+						// Only the legacy handshake sets this value. Modern requests have an envelope.
+						// oxlint-disable-next-line typescript/no-deprecated
+						const supported = supportsApps(mcp.getClientCapabilities());
+						try {
+							await this.cache.set(supportKey, supported, 60 * 60_000);
+						} catch (error) {
+							this.logger.warn('Could not cache MCP app support', {
+								error: ensureError(error).message,
+							});
+						}
+					}
 					await send(message, options);
 				};
 				await connect(transport);
@@ -530,14 +539,19 @@ export class McpServerRuntimeService {
 		const skillToolsFor = (envelope: unknown) =>
 			skillIds.length > 0 && !declaresSkillsExtension(envelope);
 
+		const declaredAppSupport = (envelope: unknown) => {
+			const key = sdk.CLIENT_CAPABILITIES_META_KEY;
+			if (!isRecord(envelope) || !Object.hasOwn(envelope, key)) return undefined;
+			return supportsApps(envelope[key]);
+		};
+
+		// The cached hint is for discovery only. Open views can outlive the hint.
 		const appToolsFor = async (envelope: unknown) => {
 			if (apps.length === 0) return false;
-			if (isRecord(envelope)) {
-				return supportsApps(envelope['io.modelcontextprotocol/clientCapabilities']);
-			}
-			const key = appSupportKey({ server, target }, caller);
-			if (!key) return false;
-			return (await this.cache.get<boolean>(key).catch(() => false)) === true;
+			const declared = declaredAppSupport(envelope);
+			if (declared !== undefined) return declared;
+			if (!supportKey) return false;
+			return (await this.cache.get<boolean>(supportKey).catch(() => false)) === true;
 		};
 
 		mcp.setRequestHandler('tools/list', async (_request, ctx) => {
@@ -561,8 +575,8 @@ export class McpServerRuntimeService {
 			if (
 				!tool ||
 				tool.kind === 'skill' ||
-				(appToolMeta(apps, server.versionId, tool.key)?.ui.visibility.includes('model') === false &&
-					!(await appToolsFor(ctx.mcpReq.envelope)))
+				(declaredAppSupport(ctx.mcpReq.envelope) === false &&
+					appToolMeta(apps, server.versionId, tool.key)?.ui.visibility.includes('model') === false)
 			) {
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				signals.onUnknownTool?.();
