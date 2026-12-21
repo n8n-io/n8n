@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  h_8a472ace01776f 116
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 109,216-220,225,250-259,633-650,676-680,693,711-715,725-729
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 47-50,243,289-296,1241-1283
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 155,196-197,199-203
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 403-405,423-424,432,443-444,575-578,582,1232-1233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8454181dd0788d306ac082566ee42a6353ebd682",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
