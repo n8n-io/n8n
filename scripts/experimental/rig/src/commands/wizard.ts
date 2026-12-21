@@ -25,7 +25,18 @@ import {
 	slotPortOffset,
 } from '../topology/components';
 import { validateTopology } from '../topology/validate';
-import { ask, type Choice, confirm, intro, multiselect, note, outro, select } from '../ui/prompt';
+import {
+	ask,
+	type Choice,
+	confirm,
+	editSettings,
+	intro,
+	multiselect,
+	note,
+	outro,
+	select,
+	setting,
+} from '../ui/prompt';
 import { slotsInUse } from '../topology/slots';
 import { DEFAULT_OWNER } from '../runtime/owner';
 
@@ -192,33 +203,102 @@ function summary(input: TopologyInput): string {
 const NO_LICENSE = ':none';
 const NEW_LICENSE = ':new';
 
-/** Asks for a stored license, or adds a new one. Returns undefined for no license. */
-async function licenseStep(mains: number): Promise<string | undefined> {
+function licenseSetting(mains: number) {
+	const names = listLicenses();
+	const fallback = defaultLicense();
+	return setting<string>(
+		'License',
+		[
+			{
+				value: NO_LICENSE,
+				label: 'None',
+				hint: mains > 1 ? 'multi-main needs a license' : undefined,
+			},
+			...names.map((name) => ({
+				value: name,
+				label: describeLicense(name),
+				hint: name === fallback ? 'default' : undefined,
+			})),
+			{ value: NEW_LICENSE, label: '+ Add a new license…' },
+		],
+		fallback ?? (mains > 1 && names.length > 0 ? names[0] : NO_LICENSE),
+	);
+}
+
+async function configureAddOns(
+	topology: Omit<TopologyInput, 'name'>,
+	givenLicense?: string | false,
+) {
+	const tunnel = setting('Public HTTPS URL', [
+		{ value: false, label: 'Off', hint: 'localhost only' },
+		{
+			value: true,
+			label: 'Cloudflare quick tunnel',
+			hint: 'random trycloudflare.com URL for webhooks and OAuth, no account needed',
+		},
+	]);
+	const mail = setting('Email', [
+		{ value: false, label: 'Off', hint: 'n8n sends no emails' },
+		{
+			value: true,
+			label: 'Mailpit',
+			hint: 'catches invites and password resets, shows them in a web UI',
+		},
+	]);
+	const services = setting<'shared' | 'dedicated'>(
+		'Postgres and Redis',
+		[
+			{
+				value: 'shared',
+				label: 'Shared',
+				hint: 'one container each for all shared environments, a database per instance',
+			},
+			{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
+		],
+		'shared',
+	);
+	const owner = setting(
+		'Owner account',
+		[
+			{
+				value: true,
+				label: 'Yes',
+				hint: `log in as ${DEFAULT_OWNER.email} with ${DEFAULT_OWNER.password}, no setup screen`,
+			},
+			{ value: false, label: 'No', hint: 'n8n shows its setup screen' },
+		],
+		true,
+	);
+
+	const used = slotsInUse();
+	const ports = setting('Ports', slotChoices(used), preferredSlot(used));
+	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
+
+	const needsServices = containers.includes('postgres') || containers.includes('redis');
+	const license = givenLicense === undefined ? licenseSetting(topology.mains ?? 1) : undefined;
+	const settings = [
+		tunnel,
+		mail,
+		...(needsServices ? [services] : []),
+		owner,
+		...(license ? [license] : []),
+		ports,
+	];
+	let selected = givenLicense;
 	while (true) {
-		const names = listLicenses();
-		const fallback = defaultLicense();
-		const choice = await select<string>(
-			'License',
-			[
-				{
-					value: NO_LICENSE,
-					label: 'None',
-					hint: mains > 1 ? 'multi-main needs a license' : undefined,
-				},
-				...names.map((name) => ({
-					value: name,
-					label: describeLicense(name),
-					hint: name === fallback ? 'default' : undefined,
-				})),
-				{ value: NEW_LICENSE, label: '+ Add a new license…' },
-			],
-			fallback ?? (mains > 1 && names.length > 0 ? names[0] : NO_LICENSE),
-		);
-		if (choice === NO_LICENSE) return undefined;
-		if (choice !== NEW_LICENSE) return choice;
-		const added = await addLicenseInteractively();
-		if (added) return added;
+		await editSettings(settings);
+		if (!license) break;
+		selected = license.value;
+		if (selected !== NEW_LICENSE) break;
+		selected = await addLicenseInteractively();
+		if (selected) break;
 	}
+	if (selected && selected !== NO_LICENSE) topology.license = selected;
+	if (tunnel.value) topology.tunnel = { provider: 'cloudflare' };
+	if (mail.value) topology.mail = { provider: 'mailpit' };
+	topology.services = services.value;
+	topology.owner = owner.value;
+	topology.slot = ports.value;
 }
 
 /**
@@ -240,57 +320,7 @@ export async function wizard(
 	const topology: Omit<TopologyInput, 'name'> = {
 		...(start === 'custom' ? await customTopology() : PRESETS[start].topology),
 	};
-	const tunnel = await select('Public HTTPS URL', [
-		{ value: false, label: 'No', hint: 'localhost only' },
-		{
-			value: true,
-			label: 'Cloudflare quick tunnel',
-			hint: 'random trycloudflare.com URL for webhooks and OAuth, no account needed',
-		},
-	]);
-	if (tunnel) topology.tunnel = { provider: 'cloudflare' };
-	const mail = await select('Email', [
-		{ value: false, label: 'Off', hint: 'n8n sends no emails' },
-		{
-			value: true,
-			label: 'Mailpit',
-			hint: 'catches invites and password resets, shows them in a web UI',
-		},
-	]);
-	if (mail) topology.mail = { provider: 'mailpit' };
-	topology.services = 'shared';
-	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
-	if (containers.includes('postgres') || containers.includes('redis')) {
-		topology.services = await select(
-			'Postgres and Redis',
-			[
-				{
-					value: 'shared',
-					label: 'Shared',
-					hint: 'one container each for all shared environments, a database per instance',
-				},
-				{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
-			],
-			'shared',
-		);
-	}
-	topology.owner = await select(
-		'Owner account',
-		[
-			{
-				value: true,
-				label: 'Yes',
-				hint: `log in as ${DEFAULT_OWNER.email} with ${DEFAULT_OWNER.password}, no setup screen`,
-			},
-			{ value: false, label: 'No', hint: 'n8n shows its setup screen' },
-		],
-		true,
-	);
-	const license =
-		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
-	if (license) topology.license = license;
-	const used = slotsInUse();
-	topology.slot = await select('Ports', slotChoices(used), preferredSlot(used));
+	await configureAddOns(topology, options.license);
 	const name =
 		givenName ??
 		(await ask('Environment name', {

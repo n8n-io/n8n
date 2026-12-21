@@ -134,6 +134,8 @@ pnpm rig stop                          # stop the components and services, keep 
 pnpm rig stop --all                    # the same for every environment and instance (also -a)
 ```
 
+In interactive `rig create`, use ↑ and ↓ to move between add-ons. Press Space or ← and → to change a value. Press Enter to accept all settings.
+
 | Preset | Topology |
 |---|---|
 | `sqlite` | SQLite, regular mode, 1 main |

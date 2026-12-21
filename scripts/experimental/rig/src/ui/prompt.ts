@@ -1,3 +1,6 @@
+import type { Readable, Writable } from 'node:stream';
+import { Prompt } from '@clack/core';
+import pc from 'picocolors';
 import * as clack from '@clack/prompts';
 
 import { CancelledError } from '../errors';
@@ -18,6 +21,59 @@ export interface Choice<Value> {
 	value: Value;
 	label: string;
 	hint?: string;
+}
+
+export function setting<T>(label: string, choices: Array<Choice<T>>, initial?: T) {
+	let index = Math.max(
+		0,
+		choices.findIndex((choice) => choice.value === initial),
+	);
+	return {
+		label,
+		get value() {
+			return choices[index].value;
+		},
+		get choice() {
+			return choices[index];
+		},
+		cycle(step: number) {
+			index = (index + step + choices.length) % choices.length;
+		},
+	};
+}
+
+export async function editSettings(
+	rows: Array<ReturnType<typeof setting>>,
+	streams: { input?: Readable; output?: Writable } = {},
+): Promise<void> {
+	let cursor = 0;
+	const width = Math.max(...rows.map((row) => row.label.length));
+	const prompt = new Prompt<void>(
+		{
+			...streams,
+			render() {
+				const title = clack.symbol(this.state) + '  Add-ons';
+				if (this.state === 'submit' || this.state === 'cancel') return title;
+				const lines = rows.map(({ label, choice }, i) => {
+					const line = label.padEnd(width) + '  ' + choice.label;
+					return i === cursor ? pc.cyan('› ' + line) : '  ' + line;
+				});
+				const hint = rows[cursor].choice.hint;
+				if (hint) lines.push(pc.dim('  ' + hint));
+				lines.push(pc.dim('  ↑/↓ move · ←/→ or space change · enter continue'));
+				return [title, ...lines].join('\n');
+			},
+		},
+		false,
+	);
+	prompt.on('cursor', (key) => {
+		if (key === 'up' || key === 'down') {
+			cursor = (cursor + (key === 'up' ? -1 : 1) + rows.length) % rows.length;
+		} else if (key === 'left' || key === 'right' || key === 'space') {
+			rows[cursor].cycle(key === 'left' ? -1 : 1);
+		}
+	});
+	orCancel(await prompt.prompt());
 }
 
 /** clack types option values strictly, so pass indexes and map them back. */

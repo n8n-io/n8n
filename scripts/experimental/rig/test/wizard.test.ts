@@ -1,14 +1,18 @@
 import { mkdirSync, rmSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MAX_SLOT, parseTopology, saveTopology } from '../src/config/env-yaml';
-import { envsDir } from '../src/config/paths';
+import { envsDir, globalConfigFile, licensesDir } from '../src/config/paths';
+import { writeLicense } from '../src/licenses';
 import { envPaths } from '../src/environment';
 import { preferredSlot, slotChoices, wizard } from '../src/commands/wizard';
-import { ask, type Choice, select } from '../src/ui/prompt';
+import { ask, type Choice, editSettings, select } from '../src/ui/prompt';
 
 // Each prompt answers with its default, or with its first choice.
-vi.mock('../src/ui/prompt', () => ({
+vi.mock('../src/ui/prompt', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../src/ui/prompt')>()),
+	editSettings: vi.fn(),
 	select: vi.fn(
 		async (_message: string, choices: Array<Choice<unknown>>, initialValue?: unknown) =>
 			initialValue ?? choices[0].value,
@@ -22,6 +26,8 @@ vi.mock('../src/ui/prompt', () => ({
 }));
 
 afterEach(() => {
+	rmSync(licensesDir(), { recursive: true, force: true });
+	rmSync(globalConfigFile(), { force: true });
 	rmSync(envsDir(), { recursive: true, force: true });
 	vi.clearAllMocks();
 });
@@ -32,9 +38,19 @@ function saveEnv(name: string, slot: number) {
 	saveTopology(paths.envYaml, parseTopology({ name, slot }));
 }
 
-function portsPrompt() {
-	return vi.mocked(select).mock.calls.find(([message]) => message === 'Ports');
+function keys(sequence = '\r') {
+	vi.mocked(editSettings).mockImplementation(async (rows) => {
+		const { editSettings: edit } =
+			await vi.importActual<typeof import('../src/ui/prompt')>('../src/ui/prompt');
+		const input = new PassThrough();
+		const output = new PassThrough();
+		const result = edit(rows, { input, output });
+		input.write(sequence);
+		await result;
+	});
 }
+
+beforeEach(() => keys());
 
 describe('wizard ports', () => {
 	it('should prefer the lowest free slot that is not slot 0', () => {
@@ -90,7 +106,6 @@ describe('wizard ports', () => {
 	it('should ask for the ports when no environment exists, and select own ports', async () => {
 		const input = await wizard('new');
 
-		expect(portsPrompt()).toEqual(['Ports', slotChoices(new Map()), 1]);
 		expect(input).toMatchObject({ name: 'new', slot: 1, services: 'shared' });
 	});
 
@@ -100,33 +115,59 @@ describe('wizard ports', () => {
 
 		const input = await wizard('new');
 
-		expect(portsPrompt()?.[1].map((choice) => choice.value)).toEqual([0, 2]);
 		expect(input?.slot).toBe(2);
 	});
 });
 
-describe('wizard owner', () => {
-	it('should ask once for the owner and set it up by default', async () => {
+describe('wizard add-ons', () => {
+	it('applies all edits from one add-ons step', async () => {
+		const cert = {
+			kind: 'cert',
+			value: Buffer.from('{}').toString('base64'),
+			tenantId: '1',
+		} as const;
+		writeLicense('first', cert);
+		writeLicense('second', cert);
+		vi.mocked(select).mockResolvedValueOnce('postgres');
+		const down = '\x1b[B';
+		const right = '\x1b[C';
+		const left = '\x1b[D';
+		keys([' ', ' ', right, ' ', right, left].join(down) + '\r');
 		const input = await wizard('new');
-
-		const prompts = vi.mocked(select).mock.calls.filter(([message]) => message === 'Owner account');
-		expect(prompts).toHaveLength(1);
-		expect(prompts[0][2]).toBe(true);
-		expect(input?.owner).toBe(true);
+		expect(input).toMatchObject({
+			tunnel: { provider: 'cloudflare' },
+			mail: { provider: 'mailpit' },
+			services: 'dedicated',
+			license: 'second',
+			owner: false,
+			slot: 0,
+		});
 	});
 
-	it('should turn the owner setup off when the user declines', async () => {
-		vi.mocked(select).mockImplementation(
-			async (message: string, choices: Array<Choice<unknown>>, initialValue?: unknown) =>
-				message === 'Owner account' ? false : (initialValue ?? choices[0].value),
-		);
-
-		try {
-			expect((await wizard('new'))?.owner).toBe(false);
-		} finally {
-			vi.mocked(select).mockReset();
-		}
+	it('keeps the defaults and hides service sharing for SQLite', async () => {
+		const input = await wizard('new');
+		expect(input).toMatchObject({ owner: true, services: 'shared' });
+		expect(input?.mail).toBeUndefined();
+		expect(input?.tunnel).toBeUndefined();
+		expect(vi.mocked(editSettings).mock.calls[0][0].map((row) => row.label)).toEqual([
+			'Public HTTPS URL',
+			'Email',
+			'Owner account',
+			'License',
+			'Ports',
+		]);
 	});
+
+	it.each(['work', false] as const)(
+		'skips license selection for an explicit override of %s',
+		async (license) => {
+			const input = await wizard('new', { license });
+			expect(input?.license).toBe(license || undefined);
+			expect(vi.mocked(editSettings).mock.calls[0][0].map((row) => row.label)).not.toContain(
+				'License',
+			);
+		},
+	);
 });
 
 describe('wizard name', () => {
@@ -136,32 +177,6 @@ describe('wizard name', () => {
 		const validate = vi.mocked(ask).mock.calls[0][1]?.validate;
 		expect(validate?.('shared')).toBe('The shared services use this name. Choose another name.');
 		expect(validate?.('web')).toBeUndefined();
-	});
-});
-
-describe('wizard services', () => {
-	it('should ask about Postgres and Redis for a Postgres topology and save dedicated', async () => {
-		vi.mocked(select)
-			.mockResolvedValueOnce('postgres')
-			.mockResolvedValueOnce(false)
-			.mockResolvedValueOnce(false)
-			.mockResolvedValueOnce('dedicated');
-
-		const input = await wizard('new');
-
-		const prompt = vi
-			.mocked(select)
-			.mock.calls.find(([message]) => message === 'Postgres and Redis');
-		expect(prompt?.[1].map((choice) => choice.value)).toEqual(['shared', 'dedicated']);
-		expect(input).toMatchObject({ db: 'postgres', services: 'dedicated' });
-	});
-
-	it('should not ask about Postgres and Redis for a SQLite topology', async () => {
-		await wizard('new');
-
-		expect(vi.mocked(select).mock.calls.map(([message]) => message)).not.toContain(
-			'Postgres and Redis',
-		);
 	});
 });
 
