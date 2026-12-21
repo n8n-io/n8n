@@ -57,9 +57,9 @@ sequenceDiagram
    refers to one input item of the declaring step. The engine reads that item when the spawned
    step runs. The context is opaque. The spawned step gets it as `actionContext`, and the
    declaring node gets it back in the continuation. For a v1 agent, the context holds the v1 action
-   with the tool arguments, and the shim merges them with the agent's item, as engine v1 does. The position of
-   an action in the list identifies it. The engine checks only that the target is a node of the
-   graph (ADR-20261207-add-spawnable-sub-nodes-to-the-graph-without-edges).
+   with the tool arguments, and the shim merges them with the agent's item, as engine v1 does.
+   The position of an action in the list identifies it. The engine checks only that the target is
+   a node of the graph (ADR-20261207-add-spawnable-sub-nodes-to-the-graph-without-edges).
 3. **The step worker only records the round.** It writes the round, sets its step to `waiting` and
    publishes `round:recorded` to the orchestrator. It does not read the actions and it creates no
    spawned step. It runs a spawned step as it runs any step. Only the input differs

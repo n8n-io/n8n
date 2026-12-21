@@ -28,7 +28,9 @@ outputs and derives inputs.
    round exists only in the worker's memory until then. A duplicate write does nothing.
 3. **Spawned steps live in `workflow_step_execution`.** A `kind` column tells a graph step from a
    spawned step. A spawned step also has its declaring step, its round and its position in the
-   list of actions of the round. These three are its key, with a unique index.
+   list of actions of the round. These three are its key, with a unique index. The existing unique
+   index on execution, node and iteration applies to graph steps only. A tool that runs two times
+   in one iteration gives two spawned steps with the same node and iteration.
 4. **The orchestrator creates the spawned steps of a round.** It creates them as it creates graph
    steps, so the engine adds no step to an execution that has ended. The unique index makes a
    repeat harmless.
