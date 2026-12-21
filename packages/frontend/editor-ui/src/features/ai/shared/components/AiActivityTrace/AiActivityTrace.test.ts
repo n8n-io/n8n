@@ -57,7 +57,6 @@ describe('AiActivityTrace', () => {
 						id: 't',
 						segments: [{ content: 'Find the **nodes**.' }, { content: '  ' }],
 						active: false,
-						durationSec: 3,
 					},
 					{ kind: 'thinking', id: 'empty', segments: [], active: false },
 					tool('a'),
@@ -70,32 +69,6 @@ describe('AiActivityTrace', () => {
 		expect(texts).toHaveLength(1);
 		expect(texts[0].querySelector('strong')).toHaveTextContent('nodes');
 		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
-	});
-
-	it('keeps the thinking slot before settled reasoning, including reasoning without text', () => {
-		const { getByText } = renderComponent({
-			props: {
-				items: [
-					{ kind: 'thinking', id: 'empty', segments: [], active: false },
-					{
-						kind: 'thinking',
-						id: 'settled',
-						segments: [{ content: 'Reasoning details.' }],
-						active: false,
-					},
-				],
-			},
-			slots: {
-				'thinking-prepend':
-					'<template #thinking-prepend="{ item }"><span>{{ item.id }} event</span></template>',
-			},
-		});
-
-		const emptyEvent = getByText('empty event');
-		const settledEvent = getByText('settled event');
-		const reasoning = getByText('Reasoning details.');
-		expect(emptyEvent.compareDocumentPosition(settledEvent)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		expect(settledEvent.compareDocumentPosition(reasoning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('groups adjacent tool calls under a count', async () => {

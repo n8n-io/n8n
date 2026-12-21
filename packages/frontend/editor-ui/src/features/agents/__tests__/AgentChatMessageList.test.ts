@@ -123,7 +123,6 @@ vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
 					v-if="thinking?.segments.length"
 					data-test-id="shared-thinking-block"
 					:data-active="thinking.active ? 'true' : 'false'"
-					:data-duration="thinking.durationSec"
 					:data-idle-label="thinking.idleLabel"
 				>
 					<div v-for="segment in thinking.segments" :key="segment.id" data-test-id="shared-reasoning-block">{{ segment.content }}</div>
@@ -1342,34 +1341,6 @@ describe('AgentChatMessageList', () => {
 		expect(renderOrder).toEqual(['shared-thinking-block']);
 		const blocks = wrapper.findAll('[data-test-id="shared-thinking-block"]');
 		expect(blocks.map((block) => block.attributes('data-active'))).toEqual(['true']);
-	});
-
-	it('passes persisted reasoning duration to the shared thinking block', () => {
-		const wrapper = mount(AgentChatMessageList, {
-			props: {
-				messages: [
-					{
-						id: 'assistant-reasoning',
-						role: 'assistant',
-						content: 'Done',
-						thinkingSegments: [
-							{
-								id: 'reasoning-1',
-								content: 'Inspect the request.',
-								startTime: 1_000,
-								endTime: 6_000,
-							},
-						],
-						status: 'success',
-					} satisfies ChatMessage,
-				],
-				messagingState: 'idle',
-			},
-		});
-
-		expect(wrapper.find('[data-test-id="shared-thinking-block"]').attributes('data-duration')).toBe(
-			'5',
-		);
 	});
 
 	it('shows copy and read-aloud actions for assistant text messages', () => {

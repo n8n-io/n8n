@@ -10,7 +10,6 @@ import {
 	findToolOutputRenderer,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { parseToolPolicyRefusal } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
-import { getThinkingDurationSec } from '@/features/ai/shared/agentsChat/thinking';
 import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
 import type { ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import type {
@@ -51,7 +50,6 @@ export interface AgentActivityThinking {
 	segments: AiThinkingSegment[];
 	active: boolean;
 	awaitingInput?: boolean;
-	durationSec?: number;
 	idleLabel?: string;
 }
 
@@ -335,7 +333,6 @@ export function useAgentActivityItems(options: {
 		segments: AiThinkingSegment[],
 		thinking: AgentActivityThinking,
 		live: boolean,
-		durationSec: number | undefined,
 	): AiActivityThinkingItem {
 		return {
 			kind: 'thinking',
@@ -343,7 +340,6 @@ export function useAgentActivityItems(options: {
 			segments,
 			active: live && thinking.active,
 			awaitingInput: live ? thinking.awaitingInput : undefined,
-			durationSec,
 			idleLabel: thinking.idleLabel,
 			testId: 'agent-chat-thinking-block',
 		};
@@ -370,13 +366,7 @@ export function useAgentActivityItems(options: {
 			/** Reasoning that the stream closed is done, even while the run goes on. */
 			const open = run.some((segment) => segment.endTime === undefined);
 			items.push(
-				thinkingItem(
-					`thinking-${thinkingIndex++}-${run[0].id}`,
-					run,
-					thinking,
-					live && open,
-					getThinkingDurationSec(run),
-				),
+				thinkingItem(`thinking-${thinkingIndex++}-${run[0].id}`, run, thinking, live && open),
 			);
 		};
 
@@ -410,7 +400,7 @@ export function useAgentActivityItems(options: {
 		const { thinking, toolCalls, showFix = false } = block;
 		const thinkingItems: AiActivityThinkingItem[] =
 			thinking && thinking.segments.length > 0
-				? [thinkingItem('thinking', thinking.segments, thinking, true, thinking.durationSec)]
+				? [thinkingItem('thinking', thinking.segments, thinking, true)]
 				: [];
 		return [...thinkingItems, ...toolCalls.map((tc) => toolItem(tc, showFix))];
 	}

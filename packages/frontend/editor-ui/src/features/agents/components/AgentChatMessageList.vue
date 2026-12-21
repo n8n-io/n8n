@@ -38,10 +38,7 @@ import {
 	type AgentsChatHostEventItems,
 	type AgentsChatToolResultRenderer,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
-import {
-	getMessageThinkingSegments,
-	getThinkingDurationSec,
-} from '@/features/ai/shared/agentsChat/thinking';
+import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thinking';
 import {
 	getTurnLayout,
 	getTurnTimes,
@@ -1027,7 +1024,6 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:thinking="{
 							segments: group.thinkingSegments,
 							...getThinkingLiveState(group),
-							durationSec: getThinkingDurationSec(group.thinkingSegments),
 							idleLabel: props.thinkingLabel,
 							hostEvents: getGroupHostEventItems(group.id).thinking,
 						}"
@@ -1227,7 +1223,6 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:thinking="{
 							segments: group.thinkingSegments,
 							...getThinkingLiveState(group),
-							durationSec: getThinkingDurationSec(group.thinkingSegments),
 							idleLabel: props.thinkingLabel,
 							hostEvents: getGroupHostEventItems(group.id).thinking,
 						}"

@@ -14,14 +14,10 @@ export interface AiActivityThinkingItem {
 	segments: AiThinkingSegment[];
 	active: boolean;
 	awaitingInput?: boolean;
-	/** Persisted duration. The label uses the longer of this and the observed time. */
-	durationSec?: number;
 	/** Replaces the rotating thinking words while active. */
 	activityLabel?: string;
 	/** Replaces the generic "Thinking" while active. */
 	idleLabel?: string;
-	/** Replaces "Thought for Ns" when done. */
-	settledLabel?: string;
 	testId?: string;
 }
 

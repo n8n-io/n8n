@@ -69,23 +69,11 @@ describe('AiActivityThinkingStep', () => {
 
 	it('reads "Thought" when done', () => {
 		const { getByTestId, queryByTestId } = renderComponent({
-			props: { active: false, segments: [{ content: 'Done.' }], durationSec: 5 },
+			props: { active: false, segments: [{ content: 'Done.' }] },
 		});
 
 		expect(getByTestId('ai-thinking-step-label')).toHaveTextContent(/^Thought$/);
 		expect(queryByTestId('ai-activity-step-meta')).toBeNull();
-	});
-
-	it('shows the settled label when done', () => {
-		const { getByTestId } = renderComponent({
-			props: {
-				active: false,
-				segments: [{ content: 'Done.' }],
-				settledLabel: 'Checked the schema.',
-			},
-		});
-
-		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Checked the schema.');
 	});
 
 	it('reads "Thinking…" and then "Thought" for the draft workflow preview control group', async () => {
@@ -100,6 +88,15 @@ describe('AiActivityThinkingStep', () => {
 		await rerender({ active: false });
 
 		expect(getByTestId('ai-thinking-step-label')).toHaveTextContent(/^Thought$/);
+	});
+
+	it('does not run a timer for the simple label', () => {
+		draftPreviewEnabled.value = false;
+		const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+		renderComponent({ props: { active: true, segments: [{ content: 'Reading.' }] } });
+
+		expect(setIntervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 1000);
+		setIntervalSpy.mockRestore();
 	});
 
 	it('keeps a caller activity label for the draft workflow preview control group', () => {
@@ -124,7 +121,6 @@ describe('AiActivityThinkingStep', () => {
 		const { getByRole, getAllByTestId } = renderComponent({
 			props: {
 				active: false,
-				durationSec: 2,
 				segments: [{ content: 'First thought.' }, { content: '  ' }, { content: 'Second.' }],
 			},
 		});

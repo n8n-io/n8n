@@ -299,7 +299,7 @@ export function convertDbMessages(
 			.map((message) => [message.executionId, message]),
 	);
 
-	for (const msg of dbMessages) {
+	for (const [index, msg] of dbMessages.entries()) {
 		if (!msg.role || !Array.isArray(msg.content)) continue;
 
 		const role: ChatMessage['role'] | null =
@@ -310,7 +310,8 @@ export function convertDbMessages(
 					: null;
 		if (role === null) continue;
 
-		const messageId = msg.id ?? crypto.randomUUID();
+		// Built from data, like the ID of a stopped notice, so it stays the same on the next load.
+		const messageId = msg.id ?? `${msg.executionId ?? 'message'}:${index}`;
 		let text = '';
 		let thinking = '';
 		const thinkingSegments: ThinkingSegment[] = [];

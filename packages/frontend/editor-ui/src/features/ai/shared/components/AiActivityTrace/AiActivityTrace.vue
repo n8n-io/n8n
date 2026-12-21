@@ -31,11 +31,9 @@ const props = defineProps<{
  * Hooks for content that only one feature has. The trace renders all
  * shared presentation itself.
  */
-const slots = defineSlots<{
+defineSlots<{
 	/** Shows as the first rows of the trace, with the same spacing as the steps. */
 	prepend?: () => unknown;
-	/** Shows before the segments of a thinking step. */
-	'thinking-prepend'?: (props: { item: AiActivityThinkingItem }) => unknown;
 	/** Shows before the row of a tool call. */
 	'before-tool'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
 	/** Shows after the row of a tool call. */
@@ -57,7 +55,7 @@ const renderItems = computed(() => {
 			.filter(Boolean)
 			.join('\n\n');
 		settledText.set(item, content);
-		return Boolean(content || slots['thinking-prepend']);
+		return Boolean(content);
 	});
 	return groupActivityItems(items, { minGroupSize: props.groupSingleTool ? 1 : 2 }).map((item) => {
 		if (item.kind !== 'thinking') return item;
@@ -101,8 +99,7 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 		<slot name="prepend" />
 		<template v-for="item in renderItems" :key="item.id">
 			<template v-if="item.kind === 'settled-thinking'">
-				<slot name="thinking-prepend" :item="item.thinking" />
-				<div v-if="item.content" :class="$style.text" data-test-id="ai-activity-text">
+				<div :class="$style.text" data-test-id="ai-activity-text">
 					<slot name="text" :item="{ kind: 'text', id: item.id, content: item.content }">
 						<ChatMarkdown :content="item.content" />
 					</slot>
@@ -113,16 +110,10 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 				:segments="item.segments"
 				:active="item.active"
 				:awaiting-input="item.awaitingInput"
-				:duration-sec="item.durationSec"
 				:activity-label="item.activityLabel"
 				:idle-label="item.idleLabel"
-				:settled-label="item.settledLabel"
 				:test-id="item.testId"
-			>
-				<template v-if="$slots['thinking-prepend']" #prepend>
-					<slot name="thinking-prepend" :item="item" />
-				</template>
-			</AiActivityThinkingStep>
+			/>
 
 			<component
 				:is="wrapperFor(item)"

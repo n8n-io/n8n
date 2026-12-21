@@ -10,11 +10,8 @@ export interface ThinkingLabelSource {
 	segments: AiThinkingSegment[];
 	active: boolean;
 	awaitingInput?: boolean;
-	durationSec?: number;
 	activityLabel?: string;
 	idleLabel?: string;
-	/** Replaces "Thought" when done. */
-	settledLabel?: string;
 }
 
 /** Formats seconds as `45s` or `1m 12s`. */
@@ -41,6 +38,8 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	let ticker: ReturnType<typeof setInterval> | null = null;
 
 	const isCounting = computed(() => source().active && source().awaitingInput !== true);
+	/** Only the progress label shows the elapsed time, so the simple label does not tick. */
+	const isTiming = computed(() => !simple.value && isCounting.value);
 
 	/** Rotates only while no caller label replaces it. */
 	const thinkingWord = useThinkingWordRotation({
@@ -64,9 +63,9 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	}
 
 	watch(
-		isCounting,
-		(counting) => {
-			if (counting) {
+		isTiming,
+		(timing) => {
+			if (timing) {
 				nowMs.value = Date.now();
 				activeSinceMs.value = Date.now();
 				ticker ??= setInterval(() => {
@@ -86,12 +85,9 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	onUnmounted(stopTicker);
 
 	const label = computed(() => {
-		const { active, awaitingInput, activityLabel, idleLabel, settledLabel } = source();
+		const { active, awaitingInput, activityLabel, idleLabel } = source();
 
-		if (!active) {
-			if (settledLabel) return settledLabel;
-			return i18n.baseText('ai.thinking.simple.done');
-		}
+		if (!active) return i18n.baseText('ai.thinking.simple.done');
 
 		if (awaitingInput === true) return i18n.baseText('ai.thinking.waitingForInput');
 		if (simple.value) return activityLabel ?? i18n.baseText('ai.thinking.simple.active');
@@ -110,9 +106,7 @@ export function useThinkingLabel(source: () => ThinkingLabelSource) {
 	});
 
 	const meta = computed(() =>
-		!simple.value && isCounting.value && elapsedSec.value >= 1
-			? formatThinkingDuration(elapsedSec.value)
-			: undefined,
+		isTiming.value && elapsedSec.value >= 1 ? formatThinkingDuration(elapsedSec.value) : undefined,
 	);
 
 	return { label, labelKey, meta };
