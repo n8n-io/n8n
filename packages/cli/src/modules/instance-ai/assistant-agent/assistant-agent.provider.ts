@@ -394,6 +394,34 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		}
 	}
 
+	/** An answer to a card of a background job is recorded as an answer in the chat is. */
+	onBackgroundJobCardAnswered({
+		user,
+		thread,
+		card,
+		resumeData,
+	}: {
+		user: User;
+		thread: SystemAgentThread;
+		card: { toolName: string; suspendPayload: unknown };
+		resumeData: unknown;
+	}): void {
+		const approval = approvalDecisionOf(resumeData, card);
+		if (!approval) return;
+		this.eventService.emit('assistant-approval-decided', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+			toolName: card.toolName,
+			...approval,
+			decidedBy: 'user',
+		});
+		void this.usageService.recordAction(toThreadUsageScope(user, thread), {
+			type: 'card-answered',
+			data: { toolName: card.toolName, approved: approval.approved },
+		});
+	}
+
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
 	async resolveSubAgentModel({
 		user,
@@ -800,6 +828,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		let usage: { model: string; usage: TokenUsage } | undefined;
 		let inputAccepted: Promise<void> | undefined;
 		let replyText = '';
+		const webSources = new Map<string, { url: string; title?: string }>();
 		// A resume sends the still-open cards again, so only the cards that are new count as asks.
 		const askedRequestIds = openRequestIdsOf(turn);
 		// The model stream reports these errors. Other errors of the turn were thrown.
@@ -834,6 +863,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				maxIterations: MAX_STEPS.ORCHESTRATOR,
 				// Recover token usage from raw provider events, so a stopped run is still billed.
 				recoverUsageOnAbort: true,
+				onWebSources: environment.context.nativeWebSearch
+					? (sources) => {
+							// Bound the event across all model calls in this turn.
+							for (const { url, title } of sources) {
+								if (webSources.size >= 16 && !webSources.has(url)) continue;
+								if (title || !webSources.has(url)) {
+									webSources.set(url, { url, ...(title && { title }) });
+								}
+							}
+						}
+					: undefined,
 				...modelStreamStallOptions(this.aiConfig),
 				...runDebugHooks,
 				providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
@@ -894,6 +934,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				try {
 					// Finish before the host events close and the next queued turn reads the cursor.
 					await inputAccepted;
+					if (webSources.size) {
+						turn.emitHostEvent('web-sources', { sources: Array.from(webSources.values()) });
+					}
 					this.trackSettledTurn(turn, runId, outcome, {
 						modelId: environment.modelId,
 						promptVersion: environment.orchestrationContext.promptConfiguration?.version,

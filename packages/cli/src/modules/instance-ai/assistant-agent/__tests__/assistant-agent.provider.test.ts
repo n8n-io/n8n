@@ -463,6 +463,58 @@ describe('AssistantAgentProvider', () => {
 		);
 	});
 
+	describe('onBackgroundJobCardAnswered', () => {
+		const hostnameCard = {
+			toolName: 'browser_start_session',
+			suspendPayload: { type: 'approval', kind: 'host', hostname: 'github.com' },
+		};
+
+		it('records an answer to an approval card of a background job as an answer in the chat', () => {
+			const { provider, eventService, usageService } = setup();
+
+			provider.onBackgroundJobCardAnswered({
+				user,
+				thread,
+				card: hostnameCard,
+				resumeData: { approved: true, scope: 'session' },
+			});
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				projectId: 'project-1',
+				toolName: 'browser_start_session',
+				approved: true,
+				scope: 'session',
+				decidedBy: 'user',
+			});
+			expect(usageService.recordAction).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				{ type: 'card-answered', data: { toolName: 'browser_start_session', approved: true } },
+			);
+		});
+
+		it('records nothing for an answer that approves nothing, such as giving the browser back', () => {
+			const { provider, eventService, usageService } = setup();
+
+			provider.onBackgroundJobCardAnswered({
+				user,
+				thread,
+				card: {
+					toolName: 'browser_request_user_action',
+					suspendPayload: { type: 'userAction', reason: 'Sign in' },
+				},
+				resumeData: { returned: true },
+			});
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-approval-decided',
+				expect.anything(),
+			);
+			expect(usageService.recordAction).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('cloud browser logins of a job', () => {
 		const browserJob = (id: string, childThreadId: string) =>
 			({
@@ -2141,6 +2193,31 @@ describe('AssistantAgentProvider', () => {
 				expect.any(Array),
 				'completed',
 			);
+		});
+
+		it('leaves source handling off for the existing research tool', async () => {
+			const { provider } = setup();
+			const handle = await provider.prepareTurn(startTurn());
+			expect(handle.runOptions?.onWebSources).toBeUndefined();
+		});
+
+		it('stores one list of web sources for the reply across model calls', async () => {
+			const { provider, environment } = setup();
+			environment.context.nativeWebSearch = true;
+			const turn = startTurn();
+			const handle = await provider.prepareTurn(turn);
+			handle.runOptions?.onWebSources?.([{ url: 'https://example.org/docs' }]);
+			handle.runOptions?.onWebSources?.([
+				{ url: 'https://example.org/docs', title: 'Guide' },
+				{ url: 'http://example.net/help' },
+			]);
+			await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+			expect(turn.emitHostEvent).toHaveBeenCalledWith('web-sources', {
+				sources: [
+					{ url: 'https://example.org/docs', title: 'Guide' },
+					{ url: 'http://example.net/help' },
+				],
+			});
 		});
 
 		describe('settled turn telemetry', () => {

@@ -81,10 +81,7 @@ import {
 	NotFoundError,
 	ServiceUnavailableError,
 } from '@n8n/errors';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 const tags = ['Promotions'];

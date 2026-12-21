@@ -92,7 +92,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_ledger_parked](execution_ledger_parked.md) | 20 |  | table |
 | [execution_limit_audit](execution_limit_audit.md) | 10 |  | table |
 | [execution_limit_instance_usage](execution_limit_instance_usage.md) | 5 |  | table |
-| [execution_limit_policy](execution_limit_policy.md) | 6 |  | table |
+| [execution_limit_policy](execution_limit_policy.md) | 7 |  | table |
 | [execution_limit_policy_assignment](execution_limit_policy_assignment.md) | 3 |  | table |
 | [execution_limit_policy_scope_assignment](execution_limit_policy_scope_assignment.md) | 3 |  | table |
 | [execution_limit_usage](execution_limit_usage.md) | 6 |  | table |
@@ -197,7 +197,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [type_availability_policy](type_availability_policy.md) | 7 |  | table |
 | [type_availability_policy_attachment](type_availability_policy_attachment.md) | 6 |  | table |
 | [type_availability_policy_scope](type_availability_policy_scope.md) | 8 |  | table |
-| [user](user.md) | 17 |  | table |
+| [user](user.md) | 18 |  | table |
 | [user_api_keys](user_api_keys.md) | 9 |  | table |
 | [user_favorites](user_favorites.md) | 4 |  | table |
 | [variables](variables.md) | 5 |  | table |
@@ -1525,6 +1525,7 @@ erDiagram
 }
 "execution_limit_policy" {
   datetime_3_ createdAt
+  VARCHAR_255_ description
   varchar id PK
   INTEGER maxExecutions
   varchar_128_ name
@@ -2600,6 +2601,7 @@ erDiagram
   INTEGER version
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email

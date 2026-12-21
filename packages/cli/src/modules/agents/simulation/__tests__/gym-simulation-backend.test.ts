@@ -11,7 +11,11 @@ import {
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
-import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import {
+	GYM_CALL_TIMEOUT_MS,
+	GymSimulationBackend,
+	LLM_MOCK_CALL_TIMEOUT_MS,
+} from '../gym/gym-simulation-backend';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
 	type OutboundRequest,
@@ -163,6 +167,33 @@ const get = (path: string, host = 'slack.com'): OutboundRequest => ({
 	method: 'GET',
 	url: `https://${host}${path}`,
 });
+
+/** A request to the MCP server `linear`, with its JSON-RPC message as the test chat sends it. */
+const mcp = (method: string, message?: Record<string, unknown>): OutboundRequest => ({
+	protocol: 'mcp',
+	server: 'linear',
+	method,
+	headers: { 'content-type': 'application/json' },
+	...(message ? { body: { jsonrpc: '2.0', ...message } } : {}),
+});
+
+/** What the MCP client sends to list the tools of a server, before the agent calls a tool. */
+const mcpToolListing = [
+	mcp('POST', { id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
+	mcp('POST', { method: 'notifications/initialized' }),
+	mcp('GET'),
+	mcp('POST', { id: 1, method: 'tools/list', params: {} }),
+];
+
+const mcpToolCall = mcp('POST', {
+	id: 2,
+	method: 'tools/call',
+	params: { name: 'create_issue', arguments: { title: 'Bug' } },
+});
+
+/** The session sends the tool listing outside of a tool call. */
+const noToolCall = { toolName: 'unknown' };
+const mcpCall = { toolCallId: 'tc-1', toolName: 'linear_create_issue' };
 
 describe('GymSimulationBackend', () => {
 	it('marks a tool simulated only when the Gym serves it', async () => {
@@ -634,6 +665,31 @@ describe('GymSimulationBackend', () => {
 			await expect(opening).rejects.toThrow('The test world did not load on this instance.');
 			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
+
+		it('says that its worlds keep no state without an LLM mock that saves', async () => {
+			await expect(setup({ loads: false }).backend.worldsKeepState()).resolves.toBe(false);
+			await expect(setup({ bound: false }).backend.worldsKeepState()).resolves.toBe(false);
+			await expect(setup().backend.worldsKeepState()).resolves.toBe(true);
+		});
+
+		it('says that its worlds keep the scenario of an LLM mock that can save its worlds', async () => {
+			const { backend: saves } = llmMock();
+			const cannotSave: SimulationBackend = {
+				id: 'llm-mock',
+				describeTools: vi.fn(async () => []),
+				openWorld: vi.fn(),
+			};
+
+			await expect(
+				setup({ loads: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ bound: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ loads: false, fallback: cannotSave }).backend.worldsKeepState(),
+			).resolves.toBe(false);
+		});
 	});
 
 	describe('credential values of a world', () => {
@@ -907,7 +963,10 @@ describe('GymSimulationBackend', () => {
 
 			expect(reply).toEqual(madeUp(reason));
 			expect(fallback.backend.openWorld).toHaveBeenCalledWith(openInput);
-			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, toolCall);
+			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, {
+				...toolCall,
+				signal: expect.any(AbortSignal),
+			});
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
 				user_id: 'user-1',
@@ -919,21 +978,45 @@ describe('GymSimulationBackend', () => {
 			});
 		});
 
-		it.each([
-			{ protocol: 'mcp', server: 'linear', method: 'tools/call' },
-			{ protocol: 'web_search', args: { query: 'n8n' } },
-		] as const)('lets the LLM mock answer a $protocol request', async (request) => {
+		it.each([mcpToolCall, { protocol: 'web_search', args: { query: 'n8n' } }] as const)(
+			'lets the LLM mock answer a $protocol request',
+			async (request) => {
+				const fallback = llmMock();
+				const { backend, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+				expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					protocol: request.protocol,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+				});
+			},
+		);
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
 			const fallback = llmMock();
 			const { backend, telemetry } = setup({ fallback: fallback.backend });
 			const world = await backend.openWorld(openInput);
 
-			await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
-				madeUp('gym_unsupported_tool'),
-			);
+			for (const request of mcpToolListing) {
+				await expect(world.handleRequest(request, noToolCall)).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+			}
+			expect(telemetry.track).not.toHaveBeenCalled();
+
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
 				user_id: 'user-1',
-				protocol: request.protocol,
+				protocol: 'mcp',
 				served_by: 'llm-mock',
 				fallback_reason: 'gym_unsupported_tool',
 			});
@@ -995,6 +1078,25 @@ describe('GymSimulationBackend', () => {
 			expect(tenants[0].closed).toBe(true);
 		});
 
+		it('logs a failed close of the LLM mock world and still closes the Gym world', async () => {
+			const fallback = llmMock();
+			fallback.backend.closeWorld = vi.fn().mockRejectedValue(new Error('close failed'));
+			const { backend, logger, tenants } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			await world.handleRequest(get('/v1/items', 'api.example.com'), call);
+
+			await expect(backend.closeWorld(world.worldId)).resolves.toBeUndefined();
+			await new Promise(setImmediate);
+
+			expect(tenants[0].closed).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to close the LLM mock world of a test chat',
+				{
+					error: 'close failed',
+				},
+			);
+		});
+
 		it('reports the call as unavailable when the LLM mock cannot open a world, and tries again', async () => {
 			const fallback = llmMock();
 			fallback.backend.openWorld.mockRejectedValueOnce(new Error('no model'));
@@ -1007,6 +1109,67 @@ describe('GymSimulationBackend', () => {
 				detail: 'The LLM mock could not start.',
 			});
 			await expect(world.handleRequest(request, call)).resolves.toEqual(madeUp('gym_unknown_host'));
+		});
+
+		describe('when the LLM mock does not answer in time', () => {
+			const timedOut = {
+				outcome: 'unavailable',
+				detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
+			};
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('reports the call as unavailable when the LLM mock world never opens', async () => {
+				const fallback = llmMock();
+				fallback.backend.openWorld.mockReturnValue(new Promise(() => {}));
+				const { backend, logger, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+
+				await expect(reply).resolves.toEqual(timedOut);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'The LLM mock did not answer a test chat call in time',
+					expect.objectContaining({ reason: 'gym_unknown_host' }),
+				);
+				expect(telemetry.track).not.toHaveBeenCalled();
+				expect(vi.getTimerCount()).toBe(0);
+			});
+
+			it('reports the call as unavailable and stops the LLM mock when its reply never comes', async () => {
+				const fallback = llmMock();
+				vi.mocked(fallback.world.handleRequest).mockReturnValue(new Promise(() => {}));
+				const { backend, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+
+				await expect(reply).resolves.toEqual(timedOut);
+				// The LLM mock gets an aborted signal, so it can stop its model call.
+				const mockCall = vi.mocked(fallback.world.handleRequest).mock.calls[0][1];
+				expect(mockCall.signal?.aborted).toBe(true);
+				expect(telemetry.track).not.toHaveBeenCalled();
+			});
+
+			it('serves a reply of the LLM mock that comes before the deadline', async () => {
+				const fallback = llmMock();
+				const { backend } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS - 1);
+
+				await expect(reply).resolves.toEqual(madeUp('gym_unknown_host'));
+				expect(vi.getTimerCount()).toBe(0);
+			});
 		});
 
 		it('adds no listener that stays while many calls wait for the LLM mock world', async () => {
@@ -1130,6 +1293,21 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				SIMULATED,
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
+			);
+		});
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
+			const fallback = llmMock();
+			const { backend, telemetry } = setup({ ...options, fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			for (const request of mcpToolListing) await world.handleRequest(request, noToolCall);
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				SIMULATED,
+				expect.objectContaining({ protocol: 'mcp', fallback_reason: 'gym_not_loaded' }),
 			);
 		});
 

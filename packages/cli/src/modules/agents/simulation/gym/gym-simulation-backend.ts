@@ -6,6 +6,7 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { isRecord } from '@n8n/utils/is-record';
 
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
@@ -19,6 +20,7 @@ import {
 	SimulatorUnavailableError,
 	type SimulatorScope,
 	type ToolCallContext,
+	type WorldLostReason,
 	validReply,
 } from '../tool-simulation.contracts';
 import {
@@ -42,11 +44,20 @@ const HTTP_SCHEMES = new Set(['http:', 'https:']);
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
+/**
+ * A call that the LLM mock answers in place of the Gym, and that does not settle in this time, is
+ * reported as unavailable. It is the time limit of the first model call of the LLM mock, so its
+ * retries cannot hold the tool call. The LLM mock world continues to open for a later call.
+ */
+export const LLM_MOCK_CALL_TIMEOUT_MS = 120_000;
+
 /** The test chat world that a fallback reply belongs to. */
 interface FallbackScope {
 	input: OpenWorldInput;
 	/** The fallback reasons that this world logged. A chat logs each reason one time. */
 	loggedReasons: Set<ToolCallFallbackReason>;
+	/** Why the chat lost its earlier world. The first answered request reports it, then it clears. */
+	lostWorld?: WorldLostReason;
 }
 
 interface GymWorld {
@@ -197,6 +208,16 @@ export class GymSimulationBackend implements SimulationBackend {
 		return this.worldOf(gym, tenant, input.providers, input);
 	}
 
+	/**
+	 * Without the Gym, the LLM mock answers each call. Such a world keeps only the scenario of the
+	 * LLM mock, and only when the LLM mock can save its worlds.
+	 */
+	async worldsKeepState(): Promise<boolean> {
+		const gym = this.gymProvider.get();
+		if (gym !== undefined && (await this.loadFailure(gym)) === undefined) return true;
+		return this.fallback()?.saveWorld !== undefined;
+	}
+
 	async saveWorld(worldId: string): Promise<string | undefined> {
 		const mockWorldId = this.fallbackOnlyWorlds.get(worldId);
 		if (mockWorldId !== undefined) {
@@ -288,7 +309,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const world: GymWorld = {
 			tenant,
 			providers,
-			scope: { input, loggedReasons: new Set() },
+			scope: { input, loggedReasons: new Set(), lostWorld: input.lostWorld },
 			...(savedFallback === undefined ? {} : { savedFallback }),
 		};
 		this.worlds.set(tenant.id, world);
@@ -297,7 +318,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, world, request, call),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, input.providers, call?.signal),
 		};
 	}
 
@@ -319,7 +340,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const id = worldId ?? mock.worldId;
 		this.fallbackOnlyWorlds.set(id, mock.worldId);
 		const isOpen = () => this.fallbackOnlyWorlds.get(id) === mock.worldId;
-		const scope: FallbackScope = { input, loggedReasons: new Set() };
+		const scope: FallbackScope = { input, loggedReasons: new Set(), lostWorld: input.lostWorld };
 		return {
 			worldId: id,
 			// This backend closes the world, so the session asks this backend.
@@ -570,7 +591,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
-		this.track(world.scope.input, request, call, { servedBy: 'gym', vendor });
+		this.track(world.scope, request, call, { servedBy: 'gym', vendor });
 		// The tool call's action mode decides, not the HTTP method: a search can use POST. So
 		// `world_write` shows only on a call that n8n holds as a send or change.
 		const evidence: ToolCallEvidence = actionMode === 'write_hold' ? 'world_write' : 'world_read';
@@ -599,23 +620,58 @@ export class GymSimulationBackend implements SimulationBackend {
 		const fallback = this.fallback();
 		const { scope } = world;
 		if (!fallback) return unserved;
-		let mock: SimulationWorld;
-		try {
-			// No deadline here, as for a test chat on the LLM mock: each model call of the LLM mock has
-			// its own time limit. A stopped run ends this wait at once.
-			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal);
-		} catch (error) {
-			if (call.signal?.aborted) throw stoppedError();
-			this.logger.warn('The LLM mock did not open a world for a test chat', {
+		// One deadline for the whole fallback, so an LLM mock that does not answer cannot hold the
+		// tool call. A stopped run ends the wait at once.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
+		const timedOut = () => {
+			this.logger.warn('The LLM mock did not answer a test chat call in time', {
 				agentId: scope.input.agent.agentId,
-				error: error instanceof Error ? error.message : String(error),
+				testChatId: scope.input.testChatId,
+				reason,
+				timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS,
 			});
-			return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+			return LLM_MOCK_TIMED_OUT;
+		};
+		try {
+			let mock: SimulationWorld;
+			try {
+				mock = await untilSettled(
+					this.fallbackWorldOf(world, scope, fallback),
+					call.signal,
+					deadline.signal,
+				);
+			} catch (error) {
+				if (call.signal?.aborted) throw stoppedError();
+				if (deadline.signal.aborted) return timedOut();
+				this.logger.warn('The LLM mock did not open a world for a test chat', {
+					agentId: scope.input.agent.agentId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+			}
+			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			// The LLM mock gets the deadline too, so it can stop a model call that nobody waits for.
+			const mockSignal = call.signal
+				? AbortSignal.any([call.signal, deadline.signal])
+				: deadline.signal;
+			let reply: SimulatedReply;
+			try {
+				reply = await untilSettled(
+					mock.handleRequest(request, { ...call, signal: mockSignal }),
+					call.signal,
+					deadline.signal,
+				);
+			} catch (error) {
+				if (call.signal?.aborted) throw stoppedError();
+				if (deadline.signal.aborted) return timedOut();
+				throw error;
+			}
+			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			return this.asFallback(reply, scope, request, call, reason, vendor);
+		} finally {
+			clearTimeout(timer);
 		}
-		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
-		const reply = await mock.handleRequest(request, call);
-		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
-		return this.asFallback(reply, scope, request, call, reason, vendor);
 	}
 
 	/**
@@ -667,25 +723,30 @@ export class GymSimulationBackend implements SimulationBackend {
 				nodeType: call.nodeType,
 			});
 		}
-		this.track(input, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
+		this.track(scope, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
 		return labeled;
 	}
 
-	/** Names, service and reason only: never the request, the reply or the host. */
+	/** Names, service and reasons only: never the request, the reply or the host. */
 	private track(
-		input: OpenWorldInput,
+		scope: FallbackScope,
 		request: OutboundRequest,
 		call: ToolCallContext,
 		outcome:
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		// The MCP client lists the tools of a server at the start of each turn. That is not a tool call.
+		if (request.protocol === 'mcp' && !isMcpToolCall(request.body)) return;
+		const { input, lostWorld } = scope;
+		scope.lostWorld = undefined;
 		const common = {
 			agent_id: input.agent.agentId,
 			user_id: input.ownerId,
 			...(outcome.vendor ? { vendor: outcome.vendor } : {}),
 			...(call.nodeType ? { node_type: call.nodeType } : {}),
 			protocol: request.protocol,
+			...(lostWorld ? { world_lost_reason: lostWorld } : {}),
 		};
 		this.telemetry.track(
 			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
@@ -694,6 +755,11 @@ export class GymSimulationBackend implements SimulationBackend {
 				: { ...common, served_by: 'llm-mock', fallback_reason: outcome.fallbackReason },
 		);
 	}
+}
+
+/** True for the JSON-RPC body that calls an MCP tool. False for the requests that list the tools. */
+function isMcpToolCall(body: unknown): boolean {
+	return isRecord(body) && body.method === 'tools/call';
 }
 
 /** A tool that the Gym does not have. The LLM mock can answer it in place of the Gym. */
@@ -752,6 +818,11 @@ const WORLD_CLOSED: SimulatedReply = {
 const TIMED_OUT: SimulatedReply = {
 	outcome: 'unavailable',
 	detail: `The test world did not answer within ${GYM_CALL_TIMEOUT_MS / 1000} seconds.`,
+};
+
+const LLM_MOCK_TIMED_OUT: SimulatedReply = {
+	outcome: 'unavailable',
+	detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
 };
 
 const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {

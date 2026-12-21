@@ -767,6 +767,18 @@ describe('SettingsInstanceAiView', () => {
 			expect(await findByTestId('n8n-agent-search-provider-select')).toBeVisible();
 		});
 
+		it('shows when the saved model no longer supports web search', async () => {
+			store.$patch({ settings: { searchNative: true, searchNativeAvailable: false } });
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByText, getByTestId, findByTestId, queryByTestId } = renderComponent();
+
+			await flushPromises();
+			expect(getByText('instanceAi.onboarding.search.unavailable')).toBeVisible();
+			await userEvent.click(getByTestId('n8n-agent-search-row'));
+			expect(await findByTestId('assistant-search-brave')).toBeVisible();
+			expect(queryByTestId('assistant-search-native')).not.toBeInTheDocument();
+		});
+
 		it('shows an explicit disabled search decision as configured', () => {
 			store.$patch({ settings: { ...store.settings!, searchDisabled: true } });
 
@@ -2172,6 +2184,28 @@ describe('SettingsInstanceAiView', () => {
 
 			expect(setPermission).toHaveBeenCalledWith('mcpWrite', 'blocked');
 			expect(save).toHaveBeenCalled();
+		});
+
+		it('offers only allow and block for model provider search', async () => {
+			store.$patch({
+				settings: {
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'always_allow' },
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByLabelText, findByTestId, findByRole, queryByRole } = renderComponent();
+			await flushPromises();
+			await userEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await userEvent.click(await findByTestId('n8n-agent-permission-webSearch'));
+
+			expect(
+				await findByRole('option', { name: 'settings.n8nAgent.permissions.blocked' }),
+			).toBeVisible();
+			expect(
+				queryByRole('option', { name: 'settings.n8nAgent.permissions.needsApproval' }),
+			).not.toBeInTheDocument();
 		});
 
 		it('offers only always_allow and blocked for createPreference', async () => {

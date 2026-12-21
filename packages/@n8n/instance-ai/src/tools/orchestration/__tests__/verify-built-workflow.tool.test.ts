@@ -503,6 +503,7 @@ interface VerifyToolContext {
 		workflowService?: InstanceAiWorkflowService;
 		dataTableService?: InstanceAiDataTableService;
 		credentialService?: { list: Mock };
+		catalogFetch: typeof fetch;
 	};
 	logger: { debug: Mock; info: Mock; warn: Mock; error: Mock };
 }
@@ -664,6 +665,7 @@ function makeContext(
 			workflowService,
 			dataTableService,
 			credentialService,
+			catalogFetch: async () => await Promise.resolve(Response.json({})),
 		},
 		logger,
 	};

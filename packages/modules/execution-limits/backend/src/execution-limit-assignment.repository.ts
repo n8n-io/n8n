@@ -29,6 +29,9 @@ export type PolicyLimitsRow = ExecutionLimits & {
 	name: string | null;
 };
 
+/** The named policy of a scope: its values and its description. */
+export type ScopePolicyRow = PolicyLimitsRow & { description: string | null };
+
 /** One assignment of a policy to a project, with the values of the policy. */
 export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
 
@@ -222,18 +225,19 @@ export class ExecutionLimitAssignmentRepository {
 	async findScopePolicy(
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
-	): Promise<PolicyLimitsRow | null> {
+	): Promise<ScopePolicyRow | null> {
 		const row = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
 			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
 			.select('policy.id', 'policyId')
 			.addSelect('policy.name', 'name')
+			.addSelect('policy.description', 'description')
 			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.where('assignment.scope = :scope', { scope })
 			.andWhere('policy.name IS NOT NULL')
-			.getRawOne<PolicyLimitsRow>();
+			.getRawOne<ScopePolicyRow>();
 
 		return row ?? null;
 	}
@@ -268,16 +272,17 @@ export class ExecutionLimitAssignmentRepository {
 	async findPolicyRef(
 		policyId: string,
 		ctx: OperationContext,
-	): Promise<(ExecutionLimitPolicyValues & { id: string }) | null> {
+	): Promise<(ExecutionLimitPolicyValues & { id: string; description: string | null }) | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
-			select: { id: true, name: true, periodUnit: true, maxExecutions: true },
+			select: { id: true, name: true, description: true, periodUnit: true, maxExecutions: true },
 		});
 
 		return (
 			row && {
 				id: row.id,
 				name: row.name,
+				description: row.description,
 				periodUnit: row.periodUnit,
 				maxExecutions: row.maxExecutions,
 			}
