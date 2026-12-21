@@ -75,7 +75,11 @@ describe('useAgentApi system agent background jobs', () => {
 			{ note: 'Use the work account.', shouldSaveLogin: true },
 			{ note: 'Use the work account.', shouldSaveLogin: true },
 		],
-		['without a note, and does not ask to save the login', { shouldSaveLogin: false }, {}],
+		[
+			'without a note, and says that the user skipped the offer to save the login',
+			{ shouldSaveLogin: false },
+			{ shouldSaveLogin: false },
+		],
 		['without options', undefined, {}],
 	])('gives control of the browser of a job back %s', async (_, options, body) => {
 		makeRestApiRequest.mockResolvedValue({ userInControl: false, loginWillBeSaved: true });

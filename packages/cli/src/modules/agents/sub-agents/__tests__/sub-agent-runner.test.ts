@@ -1582,6 +1582,31 @@ describe('SubAgentRunner', () => {
 				});
 			});
 
+			it('reports the background job of a background child with its usage', async () => {
+				executionRepository.findLinksForChildOf.mockResolvedValue({ parentExecutionId: 'turn-1' });
+				streamFinishing({ type: 'finish', finishReason: 'stop', usage: finishUsage });
+				const sideCall = {
+					task: 'title' as const,
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200 },
+					reportId: 'report-1',
+				};
+
+				await runner.run(
+					{ ...spawnRequest, parentExecutionId: 'turn-1' },
+					{ ...runContext(), backgroundJobId: 'job-1' },
+				);
+				const options = childAgent.stream.mock.calls[0][1];
+				await options?.onSideCallUsage?.(sideCall);
+
+				expect(usageRelay.reportDelegatedRun).toHaveBeenCalledWith(
+					expect.objectContaining({ backgroundJobId: 'job-1' }),
+				);
+				expect(usageRelay.reportDelegatedSideCall).toHaveBeenCalledWith(
+					expect.objectContaining({ backgroundJobId: 'job-1' }),
+				);
+			});
+
 			it('reports the run usage of the child to the instrumentation', async () => {
 				const onSubAgentUsage = vi.fn();
 				streamFinishing({

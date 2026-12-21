@@ -21,7 +21,6 @@ jobs:
         github.event.pull_request.draft == true &&
         !contains(github.event.pull_request.labels.*.name, 'run-ci') &&
         github.event.pull_request.base.ref != 'master' &&
-        github.event.pull_request.base.ref != '3.x' &&
         github.event.pull_request.base.ref != '1.x' &&
         github.event.pull_request.base.ref != '2.x' &&
         !startsWith(github.event.pull_request.base.ref, 'release/') &&
@@ -218,6 +217,8 @@ jobs:
   unit-test:
     name: Unit tests
     if: needs.install-and-build.outputs.unit == 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/test-unit-reusable.yml
     needs: [install-and-build, format-check]
     with:
