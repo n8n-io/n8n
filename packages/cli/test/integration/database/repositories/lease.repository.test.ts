@@ -1797,7 +1797,7 @@ describe('LeaseRepository', () => {
 
 	describe('fetchStatusRows', () => {
 		const DB_PAST = () => new Date(Date.now() - 1000);
-		const LIVE_HOLDER = 'host-1';
+		const SESSION_HOST = 'host-1';
 		const statusRow = (key: string, overrides: Record<string, unknown> = {}) => ({
 			key: { workflowId: key },
 			fencingToken: 0,
@@ -1805,33 +1805,34 @@ describe('LeaseRepository', () => {
 			lastError: null,
 			ready: false,
 			revoked: false,
-			liveHolderHostId: null,
+			holderHostId: null,
+			holderLive: false,
 			...overrides,
 		});
 
-		it('returns the session host of a row whose session is live', async () => {
+		it('returns the session host and a live holder for a row whose session is live', async () => {
 			await insertLease('a', { leaseSessionId: ownSessionId });
 
 			const rows = await repository.fetchStatusRows(kind, k('a'), {});
 
-			expect(rows).toEqual([statusRow('a', { liveHolderHostId: LIVE_HOLDER })]);
+			expect(rows).toEqual([statusRow('a', { holderHostId: SESSION_HOST, holderLive: true })]);
 		});
 
-		it('returns no host for a row whose session expired', async () => {
+		it('returns the session host and no live holder for a row whose session expired', async () => {
 			await insertLease('a', { leaseSessionId: ownSessionId });
 			await expireSession(ownSessionId);
 
 			const rows = await repository.fetchStatusRows(kind, k('a'), {});
 
-			expect(rows).toEqual([statusRow('a', { liveHolderHostId: null })]);
+			expect(rows).toEqual([statusRow('a', { holderHostId: SESSION_HOST, holderLive: false })]);
 		});
 
-		it('returns no host for a row without a session', async () => {
+		it('returns no host and no live holder for a row without a session', async () => {
 			await insertLease('a');
 
 			const rows = await repository.fetchStatusRows(kind, k('a'), {});
 
-			expect(rows).toEqual([statusRow('a', { liveHolderHostId: null })]);
+			expect(rows).toEqual([statusRow('a', { holderHostId: null, holderLive: false })]);
 		});
 
 		it('reports ready and revoked rows', async () => {

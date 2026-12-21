@@ -5,7 +5,7 @@ function stateAndDetailOf(
 	row: LeaseStatusRow,
 	maxFailedStarts: number | null,
 ): Pick<LeaseStatus, 'state' | 'detail'> {
-	if (row.liveHolderHostId !== null) {
+	if (row.holderLive) {
 		if (row.revoked) return { state: 'held', detail: 'handing-over' };
 		if (row.ready) return { state: 'held', detail: 'ready' };
 		return { state: 'pending', detail: 'starting' };
@@ -29,7 +29,7 @@ export function leaseStatusOf<K extends LeaseKindName>(
 		...stateAndDetailOf(row, maxFailedStarts),
 		attempts: row.failedStartAttempts,
 		lastError: row.lastError,
-		holder: row.liveHolderHostId,
+		holder: row.holderLive ? row.holderHostId : null,
 		fencingToken: row.fencingToken,
 	};
 }

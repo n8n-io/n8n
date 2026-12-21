@@ -5,8 +5,7 @@ import { leaseStatusOf } from '../lease-status';
 
 describe('leaseStatusOf', () => {
 	const KEY = { workflowId: 'a' };
-	const NOT_LIVE_HOLDER = null;
-	const LIVE_HOLDER = 'host-1';
+	const HOST = 'host-1';
 	const NO_MAX = null;
 	const MAX = 5;
 
@@ -17,12 +16,16 @@ describe('leaseStatusOf', () => {
 		lastError: null,
 		ready: false,
 		revoked: false,
-		liveHolderHostId: NOT_LIVE_HOLDER,
+		holderHostId: null,
+		holderLive: false,
 		...overrides,
 	});
 
 	const live = (overrides: Partial<LeaseStatusRow> = {}): LeaseStatusRow =>
-		row({ liveHolderHostId: LIVE_HOLDER, ...overrides });
+		row({ holderHostId: HOST, holderLive: true, ...overrides });
+
+	const expired = (overrides: Partial<LeaseStatusRow> = {}): LeaseStatusRow =>
+		row({ holderHostId: HOST, holderLive: false, ...overrides });
 
 	const stateOf = (status: LeaseStatus): [string, string] => [status.state, status.detail];
 
@@ -46,6 +49,13 @@ describe('leaseStatusOf', () => {
 		['not live, no attempts, no error', row(), MAX, UNCLAIMED],
 		['not live, revoked, no attempts', row({ revoked: true }), MAX, UNCLAIMED],
 		['not live, ready, no attempts', row({ ready: true }), MAX, UNCLAIMED],
+		['on an expired session, ready, no attempts', expired({ ready: true }), MAX, UNCLAIMED],
+		[
+			'on an expired session, not ready, attempts',
+			expired({ failedStartAttempts: 2 }),
+			MAX,
+			BACKOFF,
+		],
 	];
 
 	it.each(cases)('maps a row that is %s to the state and detail', (_name, input, max, expected) => {
@@ -65,11 +75,11 @@ describe('leaseStatusOf', () => {
 			attempts: 3,
 			lastError: 'boom',
 			fencingToken: 7,
-			holder: LIVE_HOLDER,
+			holder: HOST,
 		});
 	});
 
-	it('returns a null holder for a row without a live holder', () => {
-		expect(leaseStatusOf(row(), MAX).holder).toBeNull();
+	it('returns a null holder for a row whose session expired', () => {
+		expect(leaseStatusOf(expired(), MAX).holder).toBeNull();
 	});
 });

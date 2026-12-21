@@ -66,7 +66,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 
 	private readonly startupSyncs = new Set<Promise<void>>();
 
-	private readonly registeredKinds = new Map<string, number | null>();
+	private readonly maxFailedStartsByKind = new Map<string, number | null>();
 
 	private readonly periodicKinds = new Set<string>();
 
@@ -195,7 +195,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			track(this.stoppingManagers, manager.stop());
 			throw error;
 		}
-		this.registeredKinds.set(kind, options.maxFailedStarts);
+		this.maxFailedStartsByKind.set(kind, options.maxFailedStarts);
 		if (this.periodicTimer === undefined && !this.stopped) this.armPeriodicTimer();
 	}
 
@@ -256,7 +256,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		kind: K,
 		keys: ReadonlyArray<LeaseKey<K>>,
 	): Promise<Array<LeaseStatus<K>>> {
-		const maxFailedStarts = this.registeredKinds.get(kind);
+		const maxFailedStarts = this.maxFailedStartsByKind.get(kind);
 		if (maxFailedStarts === undefined) {
 			throw new OperationalError(`Lease kind "${kind}" is not registered`);
 		}
@@ -309,7 +309,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		if (this.stopped) return;
 		this.armPeriodicTimer();
 		// A kind joins the pass only after its registration resolved.
-		for (const kind of this.registeredKinds.keys()) {
+		for (const kind of this.maxFailedStartsByKind.keys()) {
 			const sync = this.syncs.get(kind);
 			if (!sync || this.periodicKinds.has(kind)) continue;
 			this.periodicKinds.add(kind);

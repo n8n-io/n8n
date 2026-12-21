@@ -109,8 +109,10 @@ export interface LeaseStatusRow {
 	lastError: string | null;
 	ready: boolean;
 	revoked: boolean;
-	/** The `hostId` of the row's session while it is live, otherwise null. */
-	liveHolderHostId: string | null;
+	/** The `hostId` of the row's session, or null when the row has no session row. */
+	holderHostId: string | null;
+	/** True when the row's session has not expired by the database clock. */
+	holderLive: boolean;
 }
 
 export interface LeaseRemovalResult {
@@ -585,16 +587,16 @@ export class LeaseRepository {
 					'l.readyAt',
 					'l.revokedAt',
 				])
-				.addSelect('s.hostId', 'liveHolderHostId')
-				.leftJoin(
-					LeaseSession,
-					's',
-					`s.id = l.leaseSessionId AND s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`,
+				.addSelect('s.hostId', 'holderHostId')
+				.addSelect(
+					`CASE WHEN s.expiresAt > ${dbClockNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+					'holderLive',
 				)
+				.leftJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.removedAt IS NULL')
 				.andWhere(condition, parameters)
-				.getRawAndEntities<Pick<LeaseStatusRow, 'liveHolderHostId'>>();
+				.getRawAndEntities<{ holderHostId: string | null; holderLive: number | string }>();
 			// The join adds no rows, so `raw` and `entities` have the same order.
 			entities.forEach((row, index) => {
 				statusRows.push({
@@ -604,7 +606,8 @@ export class LeaseRepository {
 					lastError: row.lastError,
 					ready: row.readyAt !== null,
 					revoked: row.revokedAt !== null,
-					liveHolderHostId: raw[index].liveHolderHostId,
+					holderHostId: raw[index].holderHostId,
+					holderLive: Number(raw[index].holderLive) === 1,
 				});
 			});
 		}

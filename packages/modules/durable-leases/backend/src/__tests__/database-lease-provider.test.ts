@@ -297,7 +297,8 @@ describe('DatabaseLeaseProvider', () => {
 				lastError: null,
 				ready: false,
 				revoked: false,
-				liveHolderHostId: null,
+				holderHostId: null,
+				holderLive: false,
 			},
 		]);
 		await provider.registerHolder('test-kind', { ...options, maxFailedStarts: 5 }, hold);
