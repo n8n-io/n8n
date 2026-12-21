@@ -63,12 +63,14 @@ export const MAX_PENDING_WAKEUPS_PER_THREAD = 10;
 export const MAX_PENDING_WAKEUPS_PER_AGENT = 100;
 export const WAKEUP_REASON_MAX_CHARS = 1000;
 export const WAKEUP_METADATA_MAX_BYTES = 4096;
+
 const WAKEUP_TIMER_GROUP_TYPE = 'agent-wakeup-timer';
 const FALLBACK_BUSY_RETRY_MS = 15_000;
 const FALLBACK_ERROR_RETRY_BASE_MS = 15_000;
 const FALLBACK_ERROR_MAX_RETRIES = 5;
 const WAKE_LOCK_WAIT_MS = 250;
 const WAKE_LOCK_TTL_MS = 30_000;
+
 export { wakeupTargetThreadId };
 
 export interface ScheduleWakeupParams {
@@ -85,6 +87,7 @@ export interface ScheduleWakeupParams {
 }
 
 export type WakeupFireOutcome = 'dispatched' | 'stale' | 'duplicate';
+
 export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimerDto {
 	return {
 		id: timer.id,
@@ -101,24 +104,32 @@ export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimer
 		createdAt: timer.createdAt.toISOString(),
 	};
 }
+
 const groupIdForTimer = (timer: Pick<AgentWakeupTimer, 'threadId' | 'agentId'>) =>
 	timer.threadId ? `thread:${timer.threadId}` : `agent:${timer.agentId}`;
+
 const wakeupTaskGroup = (groupId: string): ScheduledTaskGroup => ({
 	type: WAKEUP_TIMER_GROUP_TYPE,
 	id: groupId,
 });
+
 const isBusyWakeError = (error: unknown) =>
 	error instanceof LockAcquisitionTimeoutError ||
 	(error instanceof OperationalError && error.message.includes('deferring wakeup timer'));
+
 function validateWakeAt(wakeAt: Date): void {
 	const wakeMs = wakeAt.getTime();
-	if (!Number.isFinite(wakeMs)) throw new UserError('Wake time must be a valid timestamp.');
+	if (!Number.isFinite(wakeMs)) {
+		throw new UserError('Wake time must be a valid timestamp.');
+	}
+
 	const delayMs = wakeMs - Date.now();
 	if (delayMs < WAKEUP_MIN_DELAY_MS) {
 		throw new UserError(
 			`Wake time must be at least ${Math.ceil(WAKEUP_MIN_DELAY_MS / 1000)} seconds in the future.`,
 		);
 	}
+
 	if (delayMs > WAKEUP_MAX_DELAY_MS) {
 		throw new UserError('Wake time cannot be more than 30 days in the future.');
 	}
@@ -126,10 +137,14 @@ function validateWakeAt(wakeAt: Date): void {
 
 function validateReason(rawReason: string): string {
 	const reason = rawReason.trim();
-	if (!reason) throw new UserError('Wakeup reason must not be empty.');
+	if (!reason) {
+		throw new UserError('Wakeup reason must not be empty.');
+	}
+
 	if (reason.length > WAKEUP_REASON_MAX_CHARS) {
 		throw new UserError(`Wakeup reason must not exceed ${WAKEUP_REASON_MAX_CHARS} characters.`);
 	}
+
 	return reason;
 }
 
@@ -137,18 +152,22 @@ function validateMetadata(
 	metadata: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> | null {
 	if (metadata === undefined || metadata === null) return null;
+
 	if (typeof metadata !== 'object' || Array.isArray(metadata)) {
 		throw new UserError('Wakeup metadata must be a JSON object.');
 	}
+
 	let serialized: string;
 	try {
 		serialized = JSON.stringify(metadata);
 	} catch {
 		throw new UserError('Wakeup metadata must be JSON-serializable.');
 	}
+
 	if (Buffer.byteLength(serialized, 'utf8') > WAKEUP_METADATA_MAX_BYTES) {
 		throw new UserError(`Wakeup metadata must not exceed ${WAKEUP_METADATA_MAX_BYTES} bytes.`);
 	}
+
 	return metadata;
 }
 
@@ -156,6 +175,7 @@ export function formatWakeupTimerMessage(
 	timer: Pick<AgentWakeupTimer, 'id' | 'wakeAt' | 'reason' | 'mode'>,
 ): string {
 	const isNew = timer.mode === 'new_session';
+
 	return [
 		'<wakeup-timer>',
 		isNew
@@ -193,9 +213,11 @@ export class AgentWakeupTimerService {
 	async scheduleWakeup(params: ScheduleWakeupParams): Promise<AgentWakeupTimer> {
 		const mode: AgentWakeupTimerMode =
 			params.mode ?? (params.threadId ? 'same_session' : 'new_session');
+
 		if (mode === 'same_session' && !params.threadId) {
 			throw new UserError('A threadId is required for same_session wakeups.');
 		}
+
 		if (params.threadId && (await this.threadRepository.isScheduleTest(params.threadId))) {
 			throw new UserError('Wakeup timers are not available inside schedule test sessions.');
 		}
@@ -213,6 +235,7 @@ export class AgentWakeupTimerService {
 				`This session already has ${MAX_PENDING_WAKEUPS_PER_THREAD} pending wakeup timers. Cancel one before scheduling another.`,
 			);
 		}
+
 		if (
 			(await this.timerRepository.countPendingByAgent(params.agentId)) >=
 			MAX_PENDING_WAKEUPS_PER_AGENT
@@ -264,6 +287,7 @@ export class AgentWakeupTimerService {
 		patch: UpdateAgentWakeupTimerInput,
 	): Promise<AgentWakeupTimer | null> {
 		const validated: UpdateAgentWakeupTimerInput = {};
+
 		if (patch.wakeAt !== undefined) {
 			validateWakeAt(patch.wakeAt);
 			validated.wakeAt = patch.wakeAt;
@@ -276,6 +300,7 @@ export class AgentWakeupTimerService {
 				validated.wakeAt !== undefined
 					? await this.timerRepository.findByIdForAgent(timerId, projectId, agentId)
 					: null;
+
 			const updated = await this.timerRepository.updatePending(
 				timerId,
 				projectId,
@@ -296,6 +321,7 @@ export class AgentWakeupTimerService {
 					throw error;
 				}
 			}
+
 			this.notifyIfThreaded(updated);
 			return updated;
 		});
@@ -305,6 +331,7 @@ export class AgentWakeupTimerService {
 		return await this.withTimerLockOrConflict(timerId, 'cancelled', async () => {
 			const existing = await this.timerRepository.findById(timerId);
 			if (!(await this.timerRepository.cancelById(timerId, threadId, new Date()))) return false;
+
 			await this.cleanupCancelledTimer(
 				existing ?? { id: timerId, threadId, agentId: '', projectId: '', executionId: null },
 			);
@@ -325,6 +352,7 @@ export class AgentWakeupTimerService {
 			) {
 				return false;
 			}
+
 			await this.cleanupCancelledTimer(existing);
 			return true;
 		});
@@ -336,31 +364,41 @@ export class AgentWakeupTimerService {
 	): Promise<number> {
 		const pending = await this.timerRepository.findPendingByThread(threadId);
 		const { cancelledCount, hadConflict } = await this.cancelPendingWithLock(pending);
-		if (!hadConflict) await this.clearOwnerGroup(`thread:${threadId}`, this.owner.ref(threadId));
+
+		if (!hadConflict) {
+			await this.clearOwnerGroup(`thread:${threadId}`, this.owner.ref(threadId));
+		}
+
 		if (cancelledCount > 0 && scope) {
 			this.notifyIfThreaded({ ...scope, threadId, executionId: null });
 		}
+
 		if (hadConflict) {
 			throw new ConflictError('Wakeup timer is currently firing and cannot be cancelled.');
 		}
+
 		return cancelledCount;
 	}
 
 	async cancelAllForAgent(agentId: string, options?: { publishedOnly?: boolean }): Promise<number> {
 		const pending = await this.timerRepository.findPendingByAgent(agentId, options);
 		const notifiedThreads = new Set<string>();
+
 		const { cancelledCount, hadConflict } = await this.cancelPendingWithLock(pending, (timer) => {
 			if (timer.threadId && !notifiedThreads.has(timer.threadId)) {
 				notifiedThreads.add(timer.threadId);
 				this.notifyIfThreaded(timer);
 			}
 		});
+
 		if (!hadConflict && !options?.publishedOnly) {
 			await this.clearOwnerGroup(`agent:${agentId}`, this.owner.standaloneRef(agentId));
 		}
+
 		if (hadConflict) {
 			throw new ConflictError('Wakeup timer is currently firing and cannot be cancelled.');
 		}
+
 		return cancelledCount;
 	}
 
@@ -369,6 +407,7 @@ export class AgentWakeupTimerService {
 		ownerRef: ReturnType<AgentSessionScheduledJobOwner['ref']>,
 	): Promise<void> {
 		this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(groupId));
+
 		await this.runDurableOp(
 			'deprovision wakeup timer owner jobs',
 			{ ownerId: ownerRef.ownerId, ownerType: ownerRef.ownerType },
@@ -386,15 +425,18 @@ export class AgentWakeupTimerService {
 	): Promise<{ cancelledCount: number; hadConflict: boolean }> {
 		let cancelledCount = 0;
 		let hadConflict = false;
+
 		for (const timer of timers) {
 			try {
 				const ok = await this.withTimerLock(timer.id, async () => {
 					if (!(await this.timerRepository.cancelById(timer.id, timer.threadId, new Date()))) {
 						return false;
 					}
+
 					await this.cleanupCancelledTimer(timer, { skipNotify: true });
 					return true;
 				});
+
 				if (ok) {
 					cancelledCount += 1;
 					onCancelled?.(timer);
@@ -407,6 +449,7 @@ export class AgentWakeupTimerService {
 				throw error;
 			}
 		}
+
 		return { cancelledCount, hadConflict };
 	}
 
@@ -417,13 +460,18 @@ export class AgentWakeupTimerService {
 	@OnPubSubEvent('agent-wakeup-changed', { instanceType: 'main' })
 	async handleWakeupChanged(payload: PubSubCommandMap['agent-wakeup-changed']): Promise<void> {
 		if (this.isDurableSchedulerEnabled() || !this.instanceSettings.isLeader) return;
+
 		const timer = await this.timerRepository.findById(payload.timerId);
 		if (timer?.status !== 'pending') {
 			this.scheduledTaskManager.deregisterTarget(wakeupTaskGroup(payload.groupId), payload.timerId);
 			return;
 		}
-		if (timer.wakeAt.getTime() <= Date.now()) this.triggerLocalFire(timer);
-		else this.scheduleLocalTimer(timer);
+
+		if (timer.wakeAt.getTime() <= Date.now()) {
+			this.triggerLocalFire(timer);
+		} else {
+			this.scheduleLocalTimer(timer);
+		}
 	}
 
 	@OnLeaderTakeover()
@@ -439,10 +487,14 @@ export class AgentWakeupTimerService {
 
 	async rearmPendingLocalTimers(): Promise<void> {
 		if (this.isDurableSchedulerEnabled() || !this.instanceSettings.isLeader) return;
+
 		try {
 			for (const timer of await this.timerRepository.findAllPending()) {
-				if (timer.wakeAt.getTime() <= Date.now()) this.triggerLocalFire(timer);
-				else this.scheduleLocalTimer(timer);
+				if (timer.wakeAt.getTime() <= Date.now()) {
+					this.triggerLocalFire(timer);
+				} else {
+					this.scheduleLocalTimer(timer);
+				}
 			}
 		} catch (error) {
 			this.logger.warn('Failed to re-arm pending fallback wakeup timers at startup', {
@@ -463,6 +515,7 @@ export class AgentWakeupTimerService {
 				const nextFireAt = this.isDurableSchedulerEnabled()
 					? new Date(Math.max(timer.wakeAt.getTime() + 1_000, now.getTime() + 1_000))
 					: timer.wakeAt;
+
 				await this.scheduleExecution(timer, nextFireAt);
 				return 'duplicate';
 			}
@@ -485,14 +538,19 @@ export class AgentWakeupTimerService {
 				}
 				throw error;
 			}
-			const result: WakeupFireOutcome =
-				outcome === 'stale'
-					? (await this.timerRepository.cancelById(timer.id, timer.threadId, new Date()), 'stale')
-					: outcome === 'claimed'
-						? 'dispatched'
-						: (await this.timerRepository.claimForFire(timer.id, now))
-							? 'dispatched'
-							: 'duplicate';
+
+			let result: WakeupFireOutcome;
+			if (outcome === 'stale') {
+				await this.timerRepository.cancelById(timer.id, timer.threadId, new Date());
+				result = 'stale';
+			} else if (outcome === 'claimed') {
+				result = 'dispatched';
+			} else {
+				result = (await this.timerRepository.claimForFire(timer.id, now))
+					? 'dispatched'
+					: 'duplicate';
+			}
+
 			this.notifyIfThreaded(timer);
 			return result;
 		});
@@ -517,11 +575,13 @@ export class AgentWakeupTimerService {
 			this.scheduleLocalTimer(timer, fireAt);
 			return;
 		}
+
 		const payload: AgentWakeupTimerJobPayload = {
 			timerId: timer.id,
 			threadId: timer.threadId,
 			agentId: timer.agentId,
 		};
+
 		await this.provisioner.provision({
 			owner: this.ownerMemberFor(timer),
 			taskType: AGENT_WAKEUP_TIMER_TASK_TYPE,
@@ -544,10 +604,13 @@ export class AgentWakeupTimerService {
 	): void {
 		const groupId = groupIdForTimer(timer);
 		const group = wakeupTaskGroup(groupId);
+
 		this.scheduledTaskManager.deregisterTarget(group, timer.id);
+
 		const registered = this.scheduledTaskManager.registerOnce(group, timer.id, fireAt, () => {
 			this.triggerLocalFire(timer, attempt);
 		});
+
 		if (!registered && !this.instanceSettings.isLeader) {
 			this.broadcastWakeupChanged(timer.agentId, timer.id, groupId);
 		}
@@ -566,10 +629,12 @@ export class AgentWakeupTimerService {
 				this.scheduleLocalTimer(timer, new Date(Date.now() + FALLBACK_BUSY_RETRY_MS), attempt);
 				return;
 			}
+
 			const message = error instanceof Error ? error.message : String(error);
 			if (attempt < FALLBACK_ERROR_MAX_RETRIES) {
 				const nextAttempt = attempt + 1;
 				const retryDelayMs = FALLBACK_ERROR_RETRY_BASE_MS * 2 ** attempt;
+
 				this.logger.warn('Fallback wakeup timer fire failed; scheduling retry', {
 					timerId: timer.id,
 					threadId: timer.threadId,
@@ -578,9 +643,11 @@ export class AgentWakeupTimerService {
 					retryDelayMs,
 					error: message,
 				});
+
 				this.scheduleLocalTimer(timer, new Date(Date.now() + retryDelayMs), nextAttempt);
 				return;
 			}
+
 			this.logger.warn('Fallback wakeup timer fire failed; retry limit reached', {
 				timerId: timer.id,
 				threadId: timer.threadId,
@@ -596,12 +663,15 @@ export class AgentWakeupTimerService {
 	): Promise<void> {
 		const groupId = groupIdForTimer(timer);
 		this.scheduledTaskManager.deregisterTarget(wakeupTaskGroup(groupId), timer.id);
+
 		await this.runDurableOp('deprovision wakeup timer job', { timerId: timer.id }, async () => {
 			await this.provisioner.deprovisionOwnerMember(this.ownerMemberFor(timer));
 		});
+
 		if (!this.isDurableSchedulerEnabled() && !this.instanceSettings.isLeader && timer.agentId) {
 			this.broadcastWakeupChanged(timer.agentId, timer.id, groupId);
 		}
+
 		if (!options?.skipNotify) this.notifyIfThreaded(timer);
 	}
 
@@ -635,6 +705,7 @@ export class AgentWakeupTimerService {
 		fn: () => Promise<void>,
 	): Promise<void> {
 		if (!this.isDurableSchedulerEnabled()) return;
+
 		try {
 			await fn();
 		} catch (error) {
@@ -649,6 +720,7 @@ export class AgentWakeupTimerService {
 		timer: Pick<AgentWakeupTimer, 'projectId' | 'agentId' | 'threadId' | 'executionId'>,
 	): void {
 		if (!timer.threadId || !timer.projectId || !timer.agentId) return;
+
 		this.updates.notify({
 			projectId: timer.projectId,
 			agentId: timer.agentId,
@@ -673,11 +745,13 @@ export class AgentWakeupTimerService {
 			const userId = userIdFromSystemChatMemoryResourceId(timer.resourceId);
 			const user = userId ? await this.userRepository.findByIdWithRole(userId) : null;
 			if (!user || user.disabled) return 'stale';
+
 			const thread =
 				timer.threadId !== null
 					? await this.threadRepository.findOwnedById(systemAgent.agentId, user.id, timer.threadId)
 					: null;
 			if (timer.threadId !== null && !thread) return 'stale';
+
 			const projectId = thread?.projectId ?? timer.projectId;
 			if (!(await canUseSystemAgent(systemAgent, user, projectId))) return 'stale';
 
@@ -689,6 +763,7 @@ export class AgentWakeupTimerService {
 					threadId: targetThreadId,
 				});
 			}
+
 			await this.systemAgentExecution.sendMessage({
 				agentId: systemAgent.agentId,
 				user,
@@ -697,6 +772,7 @@ export class AgentWakeupTimerService {
 				hidden: !isNewSession,
 				messageId,
 			});
+
 			return 'dispatched';
 		}
 
@@ -705,6 +781,7 @@ export class AgentWakeupTimerService {
 			? null
 			: userIdFromProductionChatMemoryResourceId(timer.resourceId);
 		const chatUserId = draftUserId ?? prodUserId;
+
 		if (chatUserId) {
 			const user = await this.assertUserCanExecute(
 				chatUserId,
@@ -712,18 +789,22 @@ export class AgentWakeupTimerService {
 				timer.principalHash,
 			);
 			if (!user) return 'stale';
+
 			if (draftUserId && !isNewSession) {
 				if (!timer.threadId) return 'stale';
+
 				const { AgentExecutionService } = await import('../agent-execution.service.js');
 				const { usable, previewChat } = await Container.get(
 					AgentExecutionService,
 				).classifyExistingDraftThread(timer.threadId, timer.projectId, timer.agentId, draftUserId);
 				if (!usable) return 'stale';
+
 				if (!previewChat) {
 					const principalHash =
 						timer.principalHash && isAgentSandboxPrincipalHash(timer.principalHash)
 							? timer.principalHash
 							: hashAgentSandboxPrincipal({ type: 'n8n-user', userId: draftUserId });
+
 					return await this.dispatchLockedOrchestratorWake(
 						timer,
 						targetThreadId,
@@ -750,6 +831,7 @@ export class AgentWakeupTimerService {
 					messageId,
 				},
 			});
+
 			return 'dispatched';
 		}
 
@@ -796,8 +878,10 @@ export class AgentWakeupTimerService {
 		const { AgentExecutionOrchestratorService } = await import(
 			'../agent-execution-orchestrator.service.js'
 		);
+
 		let claimedInAdmitted = false;
 		let started = false;
+
 		await Container.get(LockService).withLease(
 			LockNamespace.KNOWN_LOCKS,
 			`agent-background-wake:${targetThreadId}`,
@@ -811,9 +895,11 @@ export class AgentWakeupTimerService {
 					),
 					Container.get(AgentMessageQueueRepository).hasItems(targetThreadId),
 				]);
+
 				if (state.running || state.suspendedCheckpoint !== null || hasQueued) {
 					throw new OperationalError('Agent session is busy; deferring wakeup timer');
 				}
+
 				try {
 					await Container.get(AgentExecutionOrchestratorService).executeForWake({
 						agentId: agent.id,
@@ -843,10 +929,12 @@ export class AgentWakeupTimerService {
 						});
 						return;
 					}
+
 					if (claimedInAdmitted) {
 						await this.timerRepository.releaseFireClaim(timer.id);
 						claimedInAdmitted = false;
 					}
+
 					throw error;
 				}
 			},
@@ -871,8 +959,10 @@ export class AgentWakeupTimerService {
 			});
 			return null;
 		}
+
 		const user = await this.userRepository.findByIdWithRole(userId);
 		if (!user || user.disabled) return null;
+
 		return (await userHasScopes(user, ['agent:execute'], false, { projectId })) ? user : null;
 	}
 }
