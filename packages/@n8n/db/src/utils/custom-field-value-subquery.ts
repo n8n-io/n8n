@@ -44,6 +44,11 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	const valueParam = `customFieldFilterValue${index}`;
 	const labelParam = `customFieldFilterLabel${index}`;
 	const userParam = `customFieldFilterUser${index}`;
+	const appliesToParam = `customFieldFilterAppliesTo${index}`;
+	// Values stay when a definition stops applying to a resource type, but reads hide them.
+	const appliesToColumn = `cfd.${qb.connection.driver.escape('appliesTo')}`;
+	const appliesTo =
+		qb.connection.options.type === 'postgres' ? `${appliesToColumn}::text` : appliesToColumn;
 
 	const matches = [`cfo.labelKey = :${labelParam}`];
 	// Only compare IDs with values that the database can store in the ID column.
@@ -59,12 +64,14 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 		.innerJoin(CustomFieldDefinition, 'cfd', 'cfd.id = cfv.definitionId')
 		.leftJoin(CustomFieldOption, 'cfo', 'cfo.id = cfv.optionId')
 		.where(`cfd.key = :${keyParam}`)
+		.andWhere(`${appliesTo} LIKE :${appliesToParam}`)
 		.andWhere(`(${matches.join(' OR ')})`)
 		.setParameters({
 			[keyParam]: key.toLowerCase(),
 			[valueParam]: Number(value),
 			[labelParam]: value.toLowerCase(),
 			[userParam]: value,
+			[appliesToParam]: `%"${resource}"%`,
 		});
 }
 
