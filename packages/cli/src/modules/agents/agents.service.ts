@@ -24,7 +24,6 @@ import {
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import { AgentsConfig } from '@n8n/config';
 import {
 	In,
 	isUniqueConstraintError,
@@ -203,7 +202,6 @@ export class AgentsService {
 		private readonly folderService: FolderService,
 		private readonly licenseState: LicenseState,
 		private readonly agentServiceAccount: AgentServiceAccountService,
-		private readonly agentsConfig: AgentsConfig,
 		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
 	) {}
 
@@ -294,7 +292,8 @@ export class AgentsService {
 				...(options.tools ? { tools: options.tools as Agent['tools'] } : {}),
 				versionId: uuid(),
 				availableInMCP: options.availableInMCP ?? false,
-				collectTraces: this.agentsConfig.allowReportingTraces,
+				// Trace collection is opt-in, even on instances that allow reporting.
+				collectTraces: false,
 			}),
 			{ projectId },
 		);
@@ -608,8 +607,8 @@ export class AgentsService {
 		return { schemaConfig, integrations: draftIntegrations };
 	}
 
-	async findByProjectId(projectId: string): Promise<Agent[]> {
-		return await this.agentRepository.findByProjectId(projectId);
+	async findByProjectId(projectId: string, ctx?: OperationContext): Promise<Agent[]> {
+		return await this.agentRepository.findByProjectId(projectId, ctx);
 	}
 
 	async findByProjectIdPaginated(
@@ -674,15 +673,36 @@ export class AgentsService {
 		}
 	}
 
+	async existsByIdAndProjectId(agentId: string, projectId: string): Promise<boolean> {
+		return await this.agentRepository.existsByIdAndProjectId(agentId, projectId);
+	}
+
 	/**
 	 * With `projectId`: scoped lookup (internal REST). Without it the agent is
 	 * resolved by ID alone in Public API, where `@ProjectScope` has already
 	 * authorized the user against the agent's project. Returns no instance agent
 	 */
-	async findById(agentId: string, projectId?: string): Promise<ProjectAgent | null> {
+	async findById(
+		agentId: string,
+		projectId?: string,
+		ctx?: OperationContext,
+	): Promise<ProjectAgent | null> {
 		return projectId
-			? await this.agentRepository.findByIdAndProjectId(agentId, projectId)
-			: await this.agentRepository.findById(agentId);
+			? await this.agentRepository.findByIdAndProjectId(agentId, projectId, ctx)
+			: await this.agentRepository.findById(agentId, ctx);
+	}
+
+	/** Keep an import's Agent state stable while its Skill dependencies are committed. */
+	async assertImportRevision(
+		id: string,
+		projectId: string,
+		revision: number,
+		ctx: OperationContext,
+	): Promise<void> {
+		const agent = await this.agentRepository.lockForEdit(id, ctx);
+		if (!agent || agent.projectId !== projectId || agent.revision !== revision) {
+			throw new ConflictError('The Agent changed after import planning. Review the import again.');
+		}
 	}
 
 	/**
@@ -990,7 +1010,9 @@ export class AgentsService {
 	): Promise<AgentListResult> {
 		const projectIds = await this.projectScopeService.getProjectIds(user, ['agent:list']);
 		return await this.addListSkillVersions(
-			await this.agentRepository.findByProjectIdsPaginated(projectIds, options),
+			await this.agentRepository.findByProjectIdsPaginated(projectIds, options, {
+				withProject: true,
+			}),
 		);
 	}
 
@@ -1088,6 +1110,8 @@ export class AgentsService {
 			for (const integration of agent.integrations ?? []) {
 				await chatIntegrationService.disconnectChannel(agentId, integration);
 			}
+
+			await this.cancelDeletedAgentWakeups(agentId);
 
 			await this.agentExecutionService.deleteExecutionLogsForAgent(agentId);
 
@@ -1261,6 +1285,20 @@ export class AgentsService {
 			await Container.get(AgentTaskService).requestReconcile(agentId);
 		} catch (error) {
 			this.logger.warn('Failed to stop tasks on agent delete', {
+				agentId,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
+	}
+
+	private async cancelDeletedAgentWakeups(agentId: string): Promise<void> {
+		try {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cancelAllForAgent(agentId);
+		} catch (error) {
+			this.logger.warn('Failed to cancel wakeup timers on agent delete', {
 				agentId,
 				error: error instanceof Error ? error.message : error,
 			});

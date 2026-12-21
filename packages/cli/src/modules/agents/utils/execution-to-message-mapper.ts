@@ -17,13 +17,26 @@ type ExecutionTranscript = Pick<
 	| 'createdAt'
 	| 'inputMessages'
 	| 'stopReport'
->;
+> &
+	Partial<Pick<AgentExecution, 'startedAt' | 'stoppedAt'>>;
 
 type ToolCallTimelineEvent = Extract<TimelineEvent, { type: 'tool-call' }>;
 type ToolCallContentPart = AgentPersistedMessageContentPart & {
 	type: 'tool-call';
 	toolCallId: string;
 };
+
+/** A model-call stop code. Budget codes (`budget.*`) do not match. */
+const MODEL_GUARDRAIL_STOP_CODE = /^guardrail\.[a-zA-Z]+\.[A-Za-z0-9_-]+$/;
+
+/** The model-guardrail stop code on this turn, when the timeline recorded one. */
+function modelGuardrailStopCode(timeline: TimelineEvent[] | null | undefined): string | undefined {
+	for (const event of timeline ?? []) {
+		if (event.type !== 'guardrail') continue;
+		if (MODEL_GUARDRAIL_STOP_CODE.test(event.code)) return event.code;
+	}
+	return undefined;
+}
 
 function textPart(text: string): AgentPersistedMessageContentPart | null {
 	if (!text.trim()) return null;
@@ -184,7 +197,12 @@ export function executionToMessagesDto(execution: ExecutionTranscript): AgentPer
 			segment.timeline?.push(event);
 			continue;
 		}
-		appendSegment({ ...segment, status: 'success', error: null });
+		appendSegment({
+			...segment,
+			status: 'success',
+			error: null,
+			stoppedAt: new Date(event.timestamp),
+		});
 		const input = execution.inputMessages?.find(({ id }) => id === event.messageId);
 		if (input) messages.push({ ...input, executionId: execution.id });
 		suffix = `:${event.messageId}`;
@@ -196,6 +214,7 @@ export function executionToMessagesDto(execution: ExecutionTranscript): AgentPer
 			inputMessages: [],
 			timeline: [],
 			createdAt: new Date(event.timestamp),
+			startedAt: new Date(event.timestamp),
 		};
 	}
 	appendSegment(segment);
@@ -250,13 +269,17 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 		!isFatalSessionOutcomeError(execution.error, execution.timeline)
 			? execution.error
 			: undefined;
+	// A model guardrail stop persists as success with no assistant text.
+	// Keep an assistant message so history can show the callout.
+	const guardrailStopCode = modelGuardrailStopCode(execution.timeline);
 
 	if (
 		execution.stopReport ||
 		backgroundJobSignal ||
 		assistantContent.length > 0 ||
 		executionError !== undefined ||
-		execution.status === 'cancelled'
+		execution.status === 'cancelled' ||
+		guardrailStopCode !== undefined
 	) {
 		messages.push({
 			id: `${execution.id}:assistant`,
@@ -267,7 +290,10 @@ function executionSegmentToMessagesDto(execution: ExecutionTranscript): AgentPer
 			executionId: execution.id,
 			...(execution.status ? { executionStatus: execution.status } : {}),
 			...(executionError !== undefined ? { executionError } : {}),
+			...(guardrailStopCode !== undefined ? { guardrailStopCode } : {}),
 			createdAt,
+			...(execution.startedAt ? { turnStartedAt: execution.startedAt.toISOString() } : {}),
+			...(execution.stoppedAt ? { turnStoppedAt: execution.stoppedAt.toISOString() } : {}),
 		});
 	}
 
@@ -319,6 +345,7 @@ export function executionsToMessagesDto(
 			message.backgroundTaskSignal ||
 			message.content.length > 0 ||
 			message.executionError !== undefined ||
-			message.executionStatus === 'cancelled',
+			message.executionStatus === 'cancelled' ||
+			message.guardrailStopCode !== undefined,
 	);
 }

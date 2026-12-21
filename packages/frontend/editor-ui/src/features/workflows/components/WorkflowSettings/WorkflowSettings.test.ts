@@ -866,7 +866,11 @@ describe('WorkflowSettingsVue', () => {
 				message: 'Redaction.',
 			};
 			// Two reasons on one node and one on the workflow: two issues.
-			const reasons = [nodeReason('RETRY_ON_FAIL'), nodeReason('EXECUTE_ONCE'), workflowReason];
+			const reasons = [
+				nodeReason('RETRY_ON_FAIL'),
+				nodeReason('CONTINUE_ERROR_OUTPUT'),
+				workflowReason,
+			];
 
 			async function selectEngine(getByTestId: (id: string) => HTMLElement, engine: 'v1' | 'v2') {
 				const dropdownItems = await getDropdownItems(
@@ -1575,14 +1579,14 @@ describe('WorkflowSettingsVue', () => {
 			await userEvent.keyboard('{Enter}');
 			await flushPromises();
 
-			await waitFor(() => {
-				const combobox = within(getByTestId('workflow-settings-credential-resolver')).getByRole(
-					'combobox',
-				);
-				expect(combobox).toHaveValue('N8n Resolver');
-				expect(combobox).toHaveFocus();
-				expect(combobox).toHaveAttribute('aria-expanded', 'false');
+			const combobox = await waitFor(() => {
+				const resolver = within(getByTestId('workflow-settings-credential-resolver'));
+				const input = resolver.getByRole('combobox', { expanded: false });
+				expect(input).toHaveFocus();
+				return input;
 			});
+			expect(combobox).toHaveValue('N8n Resolver');
+			expect(combobox).toHaveAttribute('aria-expanded', 'false');
 		});
 
 		it('should save with empty credentialResolverId when switching back to the system resolver', async () => {

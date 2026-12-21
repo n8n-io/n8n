@@ -1,14 +1,15 @@
 {
   "name": "@n8n/frontend-module-instance-registry",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./instance-registry.module": "./src/instance-registry.module.ts"
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.vite.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -19,7 +20,6 @@
   },
   "dependencies": {
     "@n8n/api-types": "workspace:*",
-    "@n8n/design-system": "workspace:*",
     "@n8n/frontend-module-sdk": "workspace:*",
     "@n8n/rest-api-client": "workspace:*",
     "@n8n/stores": "workspace:*",
@@ -27,6 +27,7 @@
     "vue": "catalog:frontend"
   },
   "devDependencies": {
+    "@n8n/design-system": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/frontend-vite-config": "workspace:*",
     "@n8n/playwright-janitor": "workspace:*",
@@ -36,12 +37,13 @@
     "@testing-library/vue": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

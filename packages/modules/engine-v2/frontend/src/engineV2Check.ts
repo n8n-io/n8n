@@ -28,7 +28,8 @@ export const engineV2Check = {
 		return checkEngineV2Eligibility(workflow);
 	},
 
-	isNodeTypeSupported(nodeTypeName: string): boolean {
-		return isNodeTypeSupported(nodeTypeName);
+	/** `connectionType` is the output a sub-node connects with, such as `ai_tool`. */
+	isNodeTypeSupported(nodeTypeName: string, connectionType?: string): boolean {
+		return isNodeTypeSupported(nodeTypeName, connectionType);
 	},
 };

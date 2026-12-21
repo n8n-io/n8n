@@ -241,7 +241,7 @@ describe('AssistantAtMentionPicker', () => {
 		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
-	it('shows a retry footer when one search provider fails with partial results', async () => {
+	it('shows a retry menu item when one search provider fails with partial results', async () => {
 		getWorkflow.mockResolvedValue({
 			id: 'w1',
 			name: 'Orders',
@@ -254,7 +254,7 @@ describe('AssistantAtMentionPicker', () => {
 			new Error('Workflow search unavailable'),
 		);
 
-		const { findByText } = renderComponent({
+		const { findByText, findByRole } = renderComponent({
 			props: {
 				modelValue: true,
 				query: 'ord',
@@ -265,7 +265,7 @@ describe('AssistantAtMentionPicker', () => {
 
 		expect(await findByText('Orders')).toBeVisible();
 		expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
-		expect(await findByText('Retry')).toBeVisible();
+		expect(await findByRole('menuitem', { name: 'Retry' })).toBeVisible();
 	});
 
 	it('shows node counts next to expandable workflow and group chevrons', async () => {

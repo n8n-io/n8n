@@ -160,6 +160,8 @@ it('updates expiry through N8nSelect2', async () => {
 	const wrapper = render();
 	const trigger = wrapper.get('[data-testid="agent-hitl-expiry"]');
 	expect(trigger.text()).toBe('Never expires');
+	// A fixed-width control keeps the value from truncating.
+	expect(wrapper.get('.expiryControl').element.contains(trigger.element)).toBe(true);
 	await trigger.trigger('keydown', { key: 'Enter' });
 	await flushPromises();
 
@@ -242,6 +244,39 @@ it('offers workflow destinations only when a guardrail sends its flags to this r
 	await wrapper.get('[data-testid="agent-hitl-destination"]').trigger('click');
 	await flushPromises();
 	expect(mocks.channels).not.toHaveBeenCalled();
+	wrapper.unmount();
+});
+
+it('offers workflow destinations only when a model guardrail sends its flags to this review', () => {
+	const wrapper = render(
+		{},
+		{
+			...context,
+			getConfig: () => ({
+				name: 'Agent',
+				model: 'anthropic/test',
+				instructions: 'Help',
+				config: {
+					guardrails: {
+						main: [
+							{
+								kind: 'keywords',
+								id: 'g1',
+								keywords: ['secret'],
+								response: 'approval',
+								approvalConfigurationId: 'approval',
+							},
+						],
+					},
+				},
+			}),
+		},
+	);
+
+	expect(wrapper.getComponent(AgentApprovalDestinationMenu).props('workflowOnly')).toBe(true);
+	expect(wrapper.get('[data-testid="agent-hitl-guardrail-destination-hint"]').text()).toContain(
+		'stay a workflow',
+	);
 	wrapper.unmount();
 });
 
@@ -720,11 +755,14 @@ it('shows Retry when a search fails and Load more when search has more than 20 r
 		await flushPromises();
 		const rootMenu = getMenus()[0];
 		const input = wrapper.get('[role="menu"] input');
+		const itemsContainer = rootMenu.querySelector('[data-menu-items]')?.parentElement;
+		expect(itemsContainer?.nextElementSibling).toHaveTextContent('Create new workflow');
 
 		await input.setValue('Approval');
 		await vi.waitFor(() => {
 			expect(rootMenu.textContent).toContain('Could not load destinations');
 		});
+		expect(itemsContainer?.nextElementSibling).toBeNull();
 		const retry = getMenuItems(rootMenu).find((item) => item.textContent?.trim() === 'Try again');
 		expect(retry).toBeTruthy();
 		retry!.click();

@@ -19,8 +19,9 @@ import { sleep } from '@n8n/utils/sleep';
 import type { EvalMockHttpResponse, FixtureSizeHint } from 'n8n-core';
 import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 import { buildPdfWithText, synthesizeBinaryFixture } from 'n8n-core';
+import { parseAwsUrl } from 'n8n-nodes-base/aws-credentials';
 import { HTTP_REQUEST_AS_TOOL_NODE_TYPE, HTTP_REQUEST_NODE_TYPE } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
@@ -396,11 +397,13 @@ function buildCancelledResponse(): EvalMockHttpResponse {
 /**
  * One generation that identical requests share. Each caller that waits for it counts. It stops only
  * when the last waiting caller has given up, so one caller that times out does not fail the others.
+ * A settled generation never stops, so a caller that gives up during a cache hit keeps the cached reply.
  */
 interface Generation {
 	promise: Promise<EvalMockHttpResponse>;
 	controller: AbortController;
 	waiters: number;
+	settled: boolean;
 }
 
 // A node that gets the same answer this many times in a row is caught in a loop (most often a list
@@ -417,7 +420,7 @@ async function awaitGeneration(
 		if (released) return;
 		released = true;
 		generation.waiters--;
-		if (generation.waiters === 0) generation.controller.abort();
+		if (generation.waiters === 0 && !generation.settled) generation.controller.abort();
 	};
 	if (signal?.aborted) release();
 	signal?.addEventListener('abort', release, { once: true });
@@ -554,7 +557,11 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				now: options?.now,
 				timeZone: options?.timeZone,
 			});
-			const generation: Generation = { promise: pending, controller, waiters: 0 };
+			const generation: Generation = { promise: pending, controller, waiters: 0, settled: false };
+			const markSettled = () => {
+				generation.settled = true;
+			};
+			void pending.then(markSettled, markSettled);
 
 			if (cacheKey) {
 				responseCache.set(cacheKey, generation);
@@ -1287,6 +1294,41 @@ function applyEndpointNormalizers(
 	normalizeGmailRawMessage(request, spec);
 	normalizeDriveResumableInit(request, spec);
 	normalizeGoogleLastPage(request, spec);
+	normalizeS3BucketLocation(request, spec);
+}
+
+// Virtual-hosted (`<bucket>.s3.<region>`) and path-style (`s3.<region>`, for bucket names with a dot).
+const S3_HOST = /(?:^|\.)s3[.-]/;
+
+/**
+ * The S3 node looks up the bucket region with `GET /?location=` before it lists the
+ * bucket, and reads `LocationConstraint._`. The two requests differ only in that query,
+ * so the model often answers the lookup with the listing and the node crashes.
+ */
+function normalizeS3BucketLocation(
+	request: { url: string; qs?: Record<string, unknown>; method?: string },
+	spec: MockResponseSpec,
+): void {
+	// Keep errors the scenario asks for, such as NoSuchBucket or AccessDenied.
+	if (spec.type === 'error') return;
+	if ((request.method ?? 'GET').toUpperCase() !== 'GET') return;
+	let url: URL;
+	try {
+		url = new URL(request.url);
+	} catch {
+		return;
+	}
+	if (!url.hostname.endsWith('.amazonaws.com') || !S3_HOST.test(url.hostname)) return;
+	const hasLocation =
+		(request.qs !== undefined && Object.hasOwn(request.qs, 'location')) ||
+		url.searchParams.has('location');
+	if (!hasLocation) return;
+
+	// Also reads dual-stack, FIPS and dash-region hosts that a custom S3 endpoint can use.
+	const region = parseAwsUrl(url).region ?? 'us-east-1';
+	spec.type = 'text';
+	spec.contentType = 'application/xml';
+	spec.textBody = `<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region}</LocationConstraint>`;
 }
 
 /**

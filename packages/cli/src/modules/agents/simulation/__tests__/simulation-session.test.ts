@@ -16,7 +16,7 @@ import type {
 } from 'n8n-workflow';
 
 import { InstrumentedRunUnsupportedError } from '../../tools/instrumented-run-guard';
-import { SimulationBlockedError, SimulationSession } from '../simulation-session';
+import { FALLBACK_DETAIL, SimulationBlockedError, SimulationSession } from '../simulation-session';
 import type { SimulatedReply, SimulationWorld } from '../tool-simulation.contracts';
 
 function makeWorld(
@@ -70,6 +70,16 @@ function slackTool(session: SimulationSession, swallowErrors = false) {
 }
 
 describe('SimulationSession', () => {
+	it('counts a turn as admitted only when the test chat marker is stored', async () => {
+		const markTestChat = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error('x'));
+		const session = new SimulationSession({ testChatId: 't', capabilities: [], markTestChat });
+
+		await session.markTestChat();
+		await expect(session.markTestChat()).rejects.toThrow('x');
+
+		expect(session.admittedTurns()).toBe(1);
+	});
+
 	it('runs local built-in tools normally and gives them no route', async () => {
 		const session = new SimulationSession({
 			testChatId: 't',
@@ -135,6 +145,57 @@ describe('SimulationSession', () => {
 			route: 'simulated_made_up',
 			reason: 'invented_by_llm',
 		});
+	});
+
+	it('records the fallback reason of a call that the LLM mock answered in place of the Gym', async () => {
+		const world = makeWorld({
+			outcome: 'served',
+			source: 'made_up',
+			fallbackReason: 'gym_unknown_host',
+			status: 200,
+			body: { ok: true },
+		});
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+
+		await runTool(session, slackTool(session).tool);
+
+		const decision = session.takeDecision('tc-1');
+		expect(decision).toEqual({
+			route: 'simulated_made_up',
+			reason: 'invented_by_llm',
+			fallbackReason: 'gym_unknown_host',
+			detail: FALLBACK_DETAIL,
+		});
+		expect(toolCallSimulationSchema.safeParse(decision).success).toBe(true);
+	});
+
+	it.each([
+		{ name: 'a world state reply', source: 'world_state', fallbackReason: 'gym_unknown_host' },
+		{ name: 'an unknown reason', source: 'made_up', fallbackReason: 'real_call' },
+	] as const)('records no fallback reason for $name', async ({ source, fallbackReason }) => {
+		// A broken backend can send what the contract does not allow.
+		const world = makeWorld({
+			outcome: 'served',
+			source,
+			fallbackReason,
+			status: 200,
+			body: {},
+		} as unknown as SimulatedReply);
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+
+		await runTool(session, slackTool(session).tool);
+
+		const decision = session.takeDecision('tc-1');
+		expect(decision).not.toHaveProperty('fallbackReason');
+		expect(decision).not.toHaveProperty('detail');
 	});
 
 	it('marks a call served from world state as simulated', async () => {
@@ -209,6 +270,24 @@ describe('SimulationSession', () => {
 			reason: 'simulator_unavailable',
 			detail: 'No simulator is set up on this instance.',
 		});
+	});
+
+	it('puts the lost world first in the detail of the first call only', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			unavailableDetail: 'No simulator is set up on this instance.',
+			lostWorldDetail: 'The world is gone.',
+			capabilities: [slackCapability],
+		});
+		const { tool } = slackTool(session);
+
+		await expect(runTool(session, tool, 'tc-1')).rejects.toThrow(SimulationBlockedError);
+		await expect(runTool(session, tool, 'tc-2')).rejects.toThrow(SimulationBlockedError);
+
+		expect(session.takeDecision('tc-1')?.detail).toBe(
+			'The world is gone. No simulator is set up on this instance.',
+		);
+		expect(session.takeDecision('tc-2')?.detail).toBe('No simulator is set up on this instance.');
 	});
 
 	it.each([
@@ -338,6 +417,41 @@ describe('SimulationSession', () => {
 			expect.objectContaining({ toolCallId: 'tc-1' }),
 		);
 		expect(session.takeDecision('tc-1')).toMatchObject({ route: 'simulated_made_up' });
+	});
+
+	it.each([
+		[
+			'an error result',
+			{ isError: true, content: [{ type: 'text', text: 'team is required' }] },
+			0,
+		],
+		['a result', { content: [{ type: 'text', text: 'created' }] }, 1],
+	])('holds an MCP write that returns %s only when it succeeds', async (_label, output, held) => {
+		const world = makeWorld({ outcome: 'served', source: 'world_state', status: 200, body: {} });
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [{ toolName: 'linear', kind: 'mcp', testability: 'simulated' }],
+		});
+		const mcpFetch = session.instrumentation().mcpFetch!('linear');
+		const tool: BuiltTool = {
+			name: 'linear_save_issue',
+			description: '',
+			mcpTool: true,
+			mcpServerName: 'linear',
+			mcpToolName: 'save_issue',
+			handler: async () => {
+				await mcpFetch('https://mcp.linear.app/mcp', { method: 'POST', body: '{}' });
+				return output;
+			},
+		};
+
+		await expect(runTool(session, tool)).resolves.toEqual(output);
+		expect(session.listHeldActions()).toHaveLength(held);
+		expect(session.takeDecision('tc-1')).toEqual({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
 	});
 
 	it('never sends an MCP server URL, so a key in it stays out, also for two servers on one endpoint', async () => {
@@ -507,6 +621,42 @@ describe('SimulationSession', () => {
 		const [request] = vi.mocked(world.handleRequest).mock.calls[0];
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		expect(JSON.stringify(request)).not.toContain(realToken);
+	});
+
+	it('gives the world the signal of the tool call when it looks up credential values', async () => {
+		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
+		world.credentialValues = vi.fn(async () => undefined);
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+		const credentialsHelper = mock<ICredentialsHelper>();
+		credentialsHelper.getCredentialsProperties.mockReturnValue([]);
+		const additionalData = Object.assign(mock<IWorkflowExecuteAdditionalData>(), {
+			credentialsHelper,
+		});
+		session.instrumentation().configureToolAdditionalData?.(additionalData, {
+			toolName: 'send_slack',
+			toolKind: 'node',
+		});
+		const tool = nodeTool('send_slack', 'n8n-nodes-base.slack', async () => {
+			await additionalData.credentialsHelper.getDecrypted(
+				additionalData,
+				{ id: '1', name: 'Slack' },
+				'slackApi',
+				'manual',
+			);
+			return { ok: true };
+		});
+		const run = new AbortController();
+
+		await session.interceptor(
+			{ tool, toolCallId: 'tc-1', input: {}, abortSignal: run.signal },
+			async () => await tool.handler!({}, {}),
+		);
+
+		expect(world.credentialValues).toHaveBeenCalledWith('slackApi', { signal: run.signal });
 	});
 
 	it('sends query parameters from `qs` to the world, without secret values', async () => {

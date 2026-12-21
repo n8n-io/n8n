@@ -1,4 +1,4 @@
-import type { UpdatePromotionEnvironmentDto, UpdatePromotionSettingsDto } from '@n8n/api-types';
+import type { UpdatePromotionEnvironmentDto } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { GLOBAL_ADMIN_ROLE, type Project, type User } from '@n8n/db';
@@ -6,9 +6,10 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import nock from 'nock';
-import { onTestFinished, type MockInstance } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
+import { PromotionEnvironment } from '@/modules/promotions.ee/database/entities/promotion-environment.entity';
 import { PromotionProvider } from '@/modules/promotions.ee/database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '@/modules/promotions.ee/database/repositories/promotion-environment.repository';
 import { PromotionReviewRepository } from '@/modules/promotions.ee/database/repositories/promotion-review.repository';
@@ -18,7 +19,6 @@ import { storePromotionRemote } from '@/modules/promotions.ee/git-hosts/git-host
 import { PromotionEnvironmentResolver } from '@/modules/promotions.ee/promotion-environment.resolver';
 import { PromotionEnvironmentsService } from '@/modules/promotions.ee/promotion-environments.service';
 import { PromotionReviewsService } from '@/modules/promotions.ee/promotion-reviews.service';
-import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import {
@@ -58,13 +58,12 @@ const mergeRequest = (iid: number, answer: MergeRequestAnswer) => ({
 });
 
 /** Answers like GitLab and returns the iids it was asked for, in call order. */
-function gitlab(answers: Record<number, GitLabAnswer>, { delayMs = 0 } = {}) {
+function gitlab(answers: Record<number, GitLabAnswer>) {
 	const calls: number[] = [];
 	nock(baseUrl)
 		.persist()
 		.matchHeader('PRIVATE-TOKEN', token)
 		.get(new RegExp(`^/api/v4/projects/${projectId}/merge_requests/\\d+$`))
-		.delay(delayMs)
 		.reply((uri) => {
 			const iid = Number(uri.split('/').pop());
 			calls.push(iid);
@@ -180,29 +179,23 @@ describe('Promotion reviews in the Inbox', () => {
 	) {
 		// Provider validation has separate API tests. Inbox tests need stored fixtures.
 		const created = await insertTokenProvider(provider);
-		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-			name: target.name,
-			scope: target.scope,
-			providerId: created.id,
-			// Stored like the API stores it: a repository path for a Git host.
-			remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-		});
+		const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+			{
+				name: target.name,
+				scope: target.scope,
+				providerId: created.id,
+				// Stored like the API stores it: a repository path for a Git host.
+				remote: storePromotionRemote(created, { schemaVersion: 1, remoteUrl: target.remoteUrl }),
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			},
+			{},
+		);
 		return environment.id;
 	}
 
-	/** Lets project admins promote or approve, and adds `member` as an admin of `project`. */
-	async function makeProjectAdmin<T extends User>(
-		member: T,
-		project: Project,
-		setting: 'whoCanPromote' | 'whoCanApprove',
-	) {
-		const settings = Container.get(PromotionSettingsService);
-		onTestFinished(async () => {
-			await settings.update(owner, { [setting]: 'instanceAdmins' } as UpdatePromotionSettingsDto);
-		});
-		await settings.update(owner, { [setting]: 'projectAdmins' } as UpdatePromotionSettingsDto);
+	/** Adds `member` as an admin of `project`. */
+	async function makeProjectAdmin<T extends User>(member: T, project: Project) {
 		await linkUserToProject(member, project, 'project:admin');
 		return member;
 	}
@@ -265,7 +258,7 @@ describe('Promotion reviews in the Inbox', () => {
 		emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 		await Container.get(PromotionRunRepository).delete({});
 		await reviewRepository.delete({});
-		await Container.get(PromotionEnvironmentRepository).delete({});
+		await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 		await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 		await testDb.truncate(['ProjectRelation', 'Project', 'User']);
 		owner = await createOwnerWithApiKey({ scopes: ['promotions:readReviews'] });
@@ -411,7 +404,9 @@ describe('Promotion reviews in the Inbox', () => {
 		const plainGit = await insertReview(9, { environmentId: await createGitEnvironment('Plain') });
 		const deletedEnvironmentId = await createGitEnvironment('Deleted');
 		const deleted = await insertReview(10, { environmentId: deletedEnvironmentId });
-		await Container.get(PromotionEnvironmentRepository).delete({ id: deletedEnvironmentId });
+		await Container.get(DataSource)
+			.getRepository(PromotionEnvironment)
+			.delete({ id: deletedEnvironmentId });
 		gitlab({
 			1: { state: 'opened' },
 			2: { state: 'opened', detailed_merge_status: 'requested_changes' },
@@ -493,15 +488,17 @@ describe('Promotion reviews in the Inbox', () => {
 		expect(JSON.stringify([open.body, closedList.body])).not.toContain(token);
 	});
 
-	it('answers the first page and the counters from one shared sync', async () => {
+	it('counts local reviews without contacting GitLab and reflects the next list sync', async () => {
 		await insertReview(1);
 		const stillOpen = await insertReview(2);
-		const calls = gitlab({ 1: { state: 'merged' }, 2: { state: 'opened' } }, { delayMs: 300 });
+		const calls = gitlab({ 1: { state: 'merged' }, 2: { state: 'opened' } });
 
-		const [open, summary] = await Promise.all([
-			inbox(owner, { state: 'open', category: 'waiting' }),
-			testServer.authAgentFor(owner).get('/inbox/summary'),
-		]);
+		const before = await testServer.authAgentFor(owner).get('/inbox/summary');
+		expect(calls).toEqual([]);
+		expect(before.body.data.counts).toEqual({ open: 2, closed: 0 });
+
+		const open = await inbox(owner, { state: 'open', category: 'waiting' });
+		const summary = await testServer.authAgentFor(owner).get('/inbox/summary');
 
 		expect(open.body.data.data.map(({ id }: { id: string }) => id)).toEqual([stillOpen]);
 		expect(summary.body.data.counts).toEqual({ open: 1, closed: 1 });
@@ -558,7 +555,7 @@ describe('Promotion reviews in the Inbox', () => {
 		const ofInstance = await insertReview(3);
 		gitlab({ 1: { state: 'opened' }, 2: { state: 'opened' }, 3: { state: 'opened' } });
 		const writes = gitlabWrites(3);
-		const member = await makeProjectAdmin(await createMember(), projectA, 'whoCanApprove');
+		const member = await makeProjectAdmin(await createMember(), projectA);
 
 		const asMember = await inbox(member, { state: 'open', category: 'waiting' });
 		expect(asMember.body.data.data).toEqual([
@@ -588,7 +585,7 @@ describe('Promotion reviews in the Inbox', () => {
 			(await testServer.authAgentFor(member).get(`/promotions/reviews/${ofB}/changes`)).status,
 		).toBe(404);
 
-		// A custom project role reads and approves the reviews of its project, whatever the settings say.
+		// A custom project role reads and approves the reviews of its project.
 		const reviewerRole = await createCustomRoleWithScopeSlugs(
 			['promotions:readReviews', 'promotions:approveReviews'],
 			{ roleType: 'project' },
@@ -629,11 +626,10 @@ describe('Promotion reviews in the Inbox', () => {
 			const reviewId = await insertReview(1, { projectId: project.id });
 			gitlab({ 1: { state: 'opened' } });
 			const writes = gitlabWrites(1);
-			// The approver needs no promote permission.
+			// The approver needs only the readReviews scope on the key.
 			const approver = await makeProjectAdmin(
 				await createMemberWithApiKey({ scopes: ['promotions:readReviews'] }),
 				project,
-				'whoCanApprove',
 			);
 			const readReview = async () => {
 				const response = await testServer
@@ -706,7 +702,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		it('refuses a project admin who made a run in the review, and lets an instance owner approve their own promotion', async () => {
 			const project = await createTeamProject('A', owner);
-			const projectAdmin = await makeProjectAdmin(await createMember(), project, 'whoCanApprove');
+			const projectAdmin = await makeProjectAdmin(await createMember(), project);
 			const ownReview = await insertReview(1, { projectId: project.id, createdBy: projectAdmin });
 			const ownerReview = await insertReview(2);
 			gitlab({ 1: { state: 'opened' }, 2: { state: 'opened' } });
@@ -876,8 +872,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		it('lets the requester close their review in n8n only, and a later Inbox sync does not open it again', async () => {
 			const project = await createTeamProject('A', owner);
-			// "Who can promote" lets the requester read the reviews of the project, not approve them.
-			const requester = await makeProjectAdmin(await createMember(), project, 'whoCanPromote');
+			const requester = await makeProjectAdmin(await createMember(), project);
 			const reviewId = await insertReview(1, { projectId: project.id, createdBy: requester });
 			// GitLab keeps answering that the merge request is open.
 			gitlab({ 1: { state: 'opened' } });
@@ -893,7 +888,7 @@ describe('Promotion reviews in the Inbox', () => {
 			});
 			expect(writes).toEqual([]);
 
-			// The list and the counters sync every open review with the host. A closed one is not open.
+			// The list syncs only open reviews with the host.
 			const closed = (await inbox(requester, { state: 'closed' })).body.data;
 			expect(closed.data).toEqual([
 				expect.objectContaining({ id: reviewId, reviewState: 'closed' }),
@@ -925,7 +920,12 @@ describe('Promotion reviews in the Inbox', () => {
 			const reviewId = await insertReview(1, { projectId: project.id });
 			gitlab({ 1: { state: 'opened' } });
 			const writes = gitlabWrites(1);
-			const reader = await makeProjectAdmin(await createMember(), project, 'whoCanPromote');
+			// A custom project role that reads the reviews, but cannot approve them.
+			const readerRole = await createCustomRoleWithScopeSlugs(['promotions:readReviews'], {
+				roleType: 'project',
+			});
+			const reader = await createMember();
+			await linkUserToProject(reader, project, readerRole.slug);
 
 			expect((await close(reader, reviewId)).status).toBe(403);
 			expect((await approve(reader, reviewId)).status).toBe(403);
@@ -933,6 +933,26 @@ describe('Promotion reviews in the Inbox', () => {
 			expect((await close(await createMember(), reviewId)).status).toBe(404);
 			expect(await stateOf(reviewId)).toBe('open');
 			expect((await close(await createAdmin(), uuidv7())).status).toBe(404);
+		});
+
+		it('lets a project editor close the review of another member, and hides the review from a project viewer', async () => {
+			const project = await createTeamProject('A', owner);
+			const reviewId = await insertReview(1, { projectId: project.id });
+			gitlab({ 1: { state: 'opened' } });
+			const editor = await createMember();
+			await linkUserToProject(editor, project, 'project:editor');
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+
+			expect((await approve(viewer, reviewId)).status).toBe(404);
+			expect((await close(viewer, reviewId)).status).toBe(404);
+			expect((await inbox(editor, { state: 'open' })).body.data.data).toEqual([
+				expect.objectContaining({ id: reviewId, viewerApproval: 'allowed', viewerCanClose: true }),
+			]);
+
+			const closed = await close(editor, reviewId);
+			expect(closed.status, closed.text).toBe(200);
+			expect(await stateOf(reviewId)).toBe('closed');
 		});
 
 		it.each(['merged', 'closed'] as const)(

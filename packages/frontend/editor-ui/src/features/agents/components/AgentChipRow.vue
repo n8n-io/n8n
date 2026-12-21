@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useId } from 'vue';
 import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 
 const props = withDefaults(
@@ -8,18 +9,15 @@ const props = withDefaults(
 		addLabel: string;
 		addButtonTestId?: string;
 		disabled?: boolean;
-		showLabel?: boolean;
-		/** Hides the add button, for when the parent supplies its own. */
-		hideAdd?: boolean;
-		/** Disables only the add button and shows this reason in its tooltip. The chips stay usable. */
+		/** Disables the add button and shows this reason in its tooltip. */
 		addDisabledReason?: string;
+		showLabel?: boolean;
 	}>(),
 	{
 		addButtonTestId: undefined,
-		addDisabledReason: undefined,
 		disabled: false,
+		addDisabledReason: undefined,
 		showLabel: true,
-		hideAdd: false,
 	},
 );
 
@@ -34,6 +32,8 @@ defineSlots<{
 const emit = defineEmits<{
 	add: [];
 }>();
+
+const reasonId = useId();
 </script>
 
 <template>
@@ -49,7 +49,6 @@ const emit = defineEmits<{
 				</div>
 
 				<slot v-if="$slots.add" name="add" />
-				<template v-else-if="props.hideAdd" />
 				<N8nTooltip
 					v-else-if="props.itemCount > 0"
 					as-child
@@ -62,6 +61,7 @@ const emit = defineEmits<{
 						icon-only
 						:aria-label="props.addLabel"
 						:disabled="props.disabled || !!props.addDisabledReason"
+						:aria-describedby="props.addDisabledReason ? reasonId : undefined"
 						focusable-when-disabled
 						:data-testid="props.addButtonTestId"
 						@click="emit('add')"
@@ -85,6 +85,7 @@ const emit = defineEmits<{
 						size="medium"
 						:disabled="props.disabled || !!props.addDisabledReason"
 						:focusable-when-disabled="!!props.addDisabledReason"
+						:aria-describedby="props.addDisabledReason ? reasonId : undefined"
 						:data-testid="props.addButtonTestId"
 						@click="emit('add')"
 					>
@@ -94,6 +95,10 @@ const emit = defineEmits<{
 						{{ props.addLabel }}
 					</N8nButton>
 				</N8nTooltip>
+
+				<span v-if="props.addDisabledReason" :id="reasonId" :class="$style.srOnly">
+					{{ props.addDisabledReason }}
+				</span>
 
 				<slot v-if="$slots.suggestions" name="suggestions" />
 			</div>
@@ -106,6 +111,8 @@ const emit = defineEmits<{
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
 .row {
 	display: flex;
 	align-items: flex-start;
@@ -165,5 +172,21 @@ const emit = defineEmits<{
 		flex-basis: auto;
 		line-height: var(--line-height--sm);
 	}
+}
+
+@container agent-editor (max-width: 25rem) {
+	.row {
+		flex-direction: column;
+		gap: var(--spacing--xs);
+	}
+
+	.label {
+		flex-basis: auto;
+		line-height: var(--line-height--sm);
+	}
+}
+
+.srOnly {
+	@include utils.utils-sr-only;
 }
 </style>

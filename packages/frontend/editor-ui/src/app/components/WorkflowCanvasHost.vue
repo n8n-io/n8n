@@ -13,10 +13,24 @@ const props = withDefaults(
 		refreshKey?: number;
 		/** Workflow data to open without a fetch (e.g. an editor hand-off snapshot). Falls back to fetching by id. */
 		initialWorkflow?: IWorkflowDb;
+		/** Whether the server has `initialWorkflow`. A new editor workflow has an id before it is saved. */
+		initialWorkflowSaved?: boolean;
 		/** Execution to display once on open, seeded directly (e.g. an editor hand-off snapshot). */
 		initialExecution?: IExecutionResponse;
+		/**
+		 * Strip the editor chrome down to a `header` slot. It replaces the editor header, drops the
+		 * logs panel, and the host then starts the push connection that the header normally starts.
+		 * Experiment cleanup (151_force_first_workflow): remove with it, unless another host needs it.
+		 */
+		minimalChrome?: boolean;
 	}>(),
-	{ refreshKey: 0, initialWorkflow: undefined, initialExecution: undefined },
+	{
+		refreshKey: 0,
+		initialWorkflow: undefined,
+		initialWorkflowSaved: false,
+		initialExecution: undefined,
+		minimalChrome: false,
+	},
 );
 
 const emit = defineEmits<{
@@ -55,8 +69,12 @@ defineExpose({ requestFitView });
 		:workflow-id="workflowId"
 		:refresh-key="refreshKey"
 		:initial-workflow="initialWorkflow"
+		:initial-workflow-saved="initialWorkflowSaved"
 		:initial-execution="initialExecution"
+		:minimal-chrome="minimalChrome"
 		@ready="emit('ready')"
 		@workflow-loaded="(id) => emit('workflow-loaded', id)"
-	/>
+	>
+		<template v-if="minimalChrome" #header><slot name="header" /></template>
+	</WorkflowCanvasHostBody>
 </template>

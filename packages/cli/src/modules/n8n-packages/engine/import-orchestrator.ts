@@ -14,6 +14,7 @@ import {
 import {
 	requiredAgentScopes,
 	type AgentImportOutcome,
+	type ResolvedAgentSkillRefs,
 	type AgentImportPlan,
 	type AgentPlanItem,
 	type PreparedAgent,
@@ -101,7 +102,7 @@ import type {
 	ResolvedImportFolderProperties,
 } from '../n8n-packages.types';
 import { mergeRequirementConsumers } from '../spec/requirement-consumers';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
+import type { PackageSkill } from '../spec/serialized/skill.schema';
 import type {
 	PackageRequirementConsumer,
 	PackageAgentRequirement,
@@ -125,13 +126,14 @@ import {
 import { identifyRequirements } from './import-result';
 
 export interface ImportOrchestrationInput {
+	packageFormatVersion?: string;
 	skipEmptyWorkflowPublishing?: boolean;
 	context: ImportContext;
 	folders: PreparedFolder[];
 	workflows: PreparedWorkflow[];
 	agents?: PreparedAgent[];
 	/** Every skill of the package. A scope imports the ones its Agents reference. */
-	skills?: SerializedSkill[];
+	skills?: PackageSkill[];
 	agentRequirements?: PackageAgentRequirement[];
 	credentialRequest: CredentialBindingRequest;
 	dataTableRequest: DataTableImportRequest;
@@ -419,6 +421,7 @@ export class ImportOrchestrator {
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
 		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
 
@@ -430,6 +433,30 @@ export class ImportOrchestrator {
 			scope.blockingIssues.push(...scope.agentPlan.issues);
 		}
 		return plans;
+	}
+
+	/**
+	 * Under `id-only`, a created credential gets the source id, and an id exists once on the
+	 * instance. A missing credential that several project scopes use would need one owner and a
+	 * share, which the package does not describe. The import blocks before the first write.
+	 */
+	private reconcileCredentialStubs(plans: ImportPlan[]): void {
+		const taken = new Set<string>();
+		for (const { credentialPlan, input, blockingIssues } of plans) {
+			if (input.credentialRequest.matchingMode !== 'id-only') continue;
+			for (const [sourceId] of credentialPlan.stubIds) {
+				if (!taken.has(sourceId)) {
+					taken.add(sourceId);
+					continue;
+				}
+				blockingIssues.push(
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'used-in-several-projects', sourceId },
+						input.credentialRequest,
+					),
+				);
+			}
+		}
 	}
 
 	/** Applies the skill checks that span the project scopes of one package. */
@@ -458,7 +485,11 @@ export class ImportOrchestrator {
 				{ ...input.context, projectPendingCreation: input.projectPendingCreation },
 				input.agents,
 				input.skills ?? [],
-				{ ...input.options, checkRootPlacement: input.checkRootPlacement },
+				{
+					...input.options,
+					checkRootPlacement: input.checkRootPlacement,
+					packageFormatVersion: input.packageFormatVersion,
+				},
 			);
 			input = scopeAgentRequirements(input, agentPlan);
 		}
@@ -550,6 +581,7 @@ export class ImportOrchestrator {
 			actor,
 			mode,
 		);
+
 		const refusedStubs = await this.credentialSavePolicyGate.refusedStubs(
 			credentialRequest,
 			credentialPlan,
@@ -582,6 +614,7 @@ export class ImportOrchestrator {
 	async apply(
 		plan: ImportPlan,
 		seedWorkflowBindings?: ImportBindingMap,
+		agentSkillRefs?: ResolvedAgentSkillRefs,
 	): Promise<ImportContentResult> {
 		const {
 			input,
@@ -629,7 +662,7 @@ export class ImportOrchestrator {
 		let agentOutcomes: PersistedAgentOutcome[] = [];
 		if (plan.agentPlan) {
 			const agentImporter = await this.getAgentImporter();
-			agentOutcomes = await agentImporter.apply(context, plan.agentPlan);
+			agentOutcomes = await agentImporter.apply(context, plan.agentPlan, agentSkillRefs);
 		}
 		for (const { sourceAgentId, agent } of agentOutcomes) {
 			bindings.agents.set(sourceAgentId, agent.id);

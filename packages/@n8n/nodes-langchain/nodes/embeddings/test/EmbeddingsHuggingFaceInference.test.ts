@@ -28,7 +28,7 @@ describe('EmbeddingsHuggingFaceInference', () => {
 
 	const mockNode: INode = {
 		id: '1',
-		name: 'Embeddings HuggingFace Inference',
+		name: 'Embeddings Hugging Face Inference',
 		typeVersion: 1,
 		type: 'n8n-nodes-langchain.embeddingsHuggingFaceInference',
 		position: [0, 0],

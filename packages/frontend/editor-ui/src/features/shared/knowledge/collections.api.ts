@@ -1,11 +1,13 @@
 import type {
 	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
-	KnowledgeCollectionAgentDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
 	KnowledgeCollectionListResponse,
+	KnowledgeCollectionsSettingsDto,
+	KnowledgeCollectionTransferPreviewDto,
 	KnowledgeFileContentDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
@@ -32,6 +34,18 @@ export async function fetchProjectCollections(
 		context,
 		'GET',
 		`/projects/${projectId}/knowledge/collections`,
+	);
+}
+
+export async function updateCollectionsSettings(
+	context: IRestApiContext,
+	payload: KnowledgeCollectionsSettingsDto,
+): Promise<KnowledgeCollectionsSettingsDto> {
+	return await makeRestApiRequest<KnowledgeCollectionsSettingsDto>(
+		context,
+		'PUT',
+		'/knowledge/collections/settings',
+		payload,
 	);
 }
 
@@ -72,6 +86,34 @@ export async function deleteCollection(
 		context,
 		'DELETE',
 		`/projects/${projectId}/knowledge/collections/${collectionId}`,
+	);
+}
+
+export async function getCollectionTransferPreview(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionTransferPreviewDto> {
+	return await makeRestApiRequest<KnowledgeCollectionTransferPreviewDto>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer-preview`,
+		{ destinationProjectId },
+	);
+}
+
+export async function transferCollection(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	destinationProjectId: string,
+): Promise<KnowledgeCollectionDto> {
+	return await makeRestApiRequest<KnowledgeCollectionDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/transfer`,
+		{ destinationProjectId },
 	);
 }
 
@@ -118,6 +160,25 @@ export async function uploadCollectionFiles(
 	);
 }
 
+/** The new file gets a new id. */
+export async function replaceCollectionFile(
+	context: IRestApiContext,
+	projectId: string,
+	collectionId: string,
+	fileId: string,
+	file: File,
+): Promise<KnowledgeCollectionFileDto> {
+	const formData = new FormData();
+	formData.append('files', file);
+
+	return await makeRestApiRequest<KnowledgeCollectionFileDto>(
+		context,
+		'PUT',
+		`/projects/${projectId}/knowledge/collections/${collectionId}/files/${fileId}`,
+		formData,
+	);
+}
+
 export async function getCollectionFileContent(
 	context: IRestApiContext,
 	projectId: string,
@@ -148,8 +209,8 @@ export async function listCollectionAgents(
 	context: IRestApiContext,
 	projectId: string,
 	collectionId: string,
-): Promise<KnowledgeCollectionAgentDto[]> {
-	return await makeRestApiRequest<KnowledgeCollectionAgentDto[]>(
+): Promise<KnowledgeCollectionAgentUsageDto[]> {
+	return await makeRestApiRequest<KnowledgeCollectionAgentUsageDto[]>(
 		context,
 		'GET',
 		`/projects/${projectId}/knowledge/collections/${collectionId}/agents`,

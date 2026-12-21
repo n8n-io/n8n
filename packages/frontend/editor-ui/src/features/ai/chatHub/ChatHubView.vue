@@ -36,6 +36,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { computed, onBeforeMount, ref, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useChatStore } from './chat.store';
+import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
+import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useChatCredentials } from '@/features/ai/chatHub/composables/useChatCredentials';
@@ -460,6 +462,31 @@ watch(
 	{ immediate: true },
 );
 
+const lowBalanceNudge = useLowBalanceChatNudge('n8n_chat', {
+	currentChatKey: () => sessionId.value,
+});
+
+/** Only a workflow agent runs on Gateway credits, and only its editors can act on the card. */
+const canEditAgentWorkflow = computed(
+	() =>
+		selectedModel.value?.model.provider === 'n8n' &&
+		!!selectedModel.value.metadata.scopes?.includes('workflow:update'),
+);
+
+watch(
+	() => [sessionId.value, isResponding.value] as const,
+	([currentSessionId, responding], [previousSessionId, wasResponding]) => {
+		// Opening another chat also flips isResponding. Only a reply that ended in this chat counts.
+		if (responding || !wasResponding || currentSessionId !== previousSessionId) return;
+		const model = selectedModel.value?.model;
+		if (!canEditAgentWorkflow.value || model?.provider !== 'n8n') return;
+		void lowBalanceNudge.checkAfterReply({
+			chatKey: currentSessionId,
+			workflowId: model.workflowId,
+		});
+	},
+);
+
 // Hide credits callout when user sends their first message
 watch(chatMessages, (messages) => {
 	if (messages.length > 0) {
@@ -775,14 +802,24 @@ function onFilesDropped(files: File[]) {
 						</div>
 
 						<div v-if="!showWelcomeScreen" :class="$style.promptContainer">
-							<N8nIconButton
-								v-if="!arrivedState.bottom && !isNewSession"
-								variant="outline"
-								icon="arrow-down"
-								:class="$style.scrollToBottomButton"
-								:title="i18n.baseText('chatHub.chat.scrollToBottom')"
-								@click="scrollToBottom(true)"
-							/>
+							<div :class="$style.aboveInput">
+								<N8nIconButton
+									v-if="!arrivedState.bottom && !isNewSession"
+									variant="outline"
+									icon="arrow-down"
+									:class="$style.scrollToBottomButton"
+									:title="i18n.baseText('chatHub.chat.scrollToBottom')"
+									@click="scrollToBottom(true)"
+								/>
+								<LowBalanceChatCard
+									v-if="lowBalanceNudge.nudge.value"
+									:class="$style.lowBalanceCard"
+									:nudge="lowBalanceNudge.nudge.value"
+									subject="agent"
+									source="n8n_chat"
+									@dismiss="lowBalanceNudge.dismiss"
+								/>
+							</div>
 
 							<ChatHubPrompt
 								ref="inputRef"
@@ -966,10 +1003,28 @@ function onFilesDropped(files: File[]) {
 	}
 }
 
-.scrollToBottomButton {
+/* Stacks the scroll button above the low-balance card, so the card does not hide it */
+.aboveInput {
 	position: absolute;
-	bottom: calc(100% + var(--spacing--md));
-	left: auto;
+	bottom: 100%;
+	inset-inline: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding-inline: inherit;
+	pointer-events: none;
+
+	> * {
+		pointer-events: auto;
+	}
+}
+
+.lowBalanceCard {
+	align-self: stretch;
+}
+
+.scrollToBottomButton {
+	margin-bottom: var(--spacing--md);
 	box-shadow: 0 4px 12px 0 rgba(0, 0, 0, 0.15);
 	border-radius: 50%;
 }

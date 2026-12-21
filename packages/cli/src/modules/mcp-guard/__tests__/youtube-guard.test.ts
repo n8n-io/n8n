@@ -24,6 +24,10 @@ vi.mock('../network', () => ({
 	sendToNetwork: vi.fn(async () => new Response('{"items":[]}')),
 }));
 
+vi.mock('../hydration-llm', () => ({
+	createPlanLlm: () => async () => '{"overlay":{}}',
+}));
+
 const REAL_TOKEN = 'ya29.real-oauth-token-of-the-user';
 const TENANT_TOKEN = 'gym-tenant-token';
 const HOST = 'www.googleapis.com';

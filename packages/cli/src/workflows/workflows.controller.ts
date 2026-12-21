@@ -56,6 +56,7 @@ import * as utils from '@/utils';
 import { CollaborationService } from '../collaboration/collaboration.service';
 import { WorkflowPublicationStatusService } from './publication/workflow-publication-status.service';
 import { WorkflowCreationService } from './workflow-creation.service';
+import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { createWorkflowEntityFromPayload } from './workflow-entity-mapper';
 import { WorkflowExecutionService } from './workflow-execution.service';
 import { WorkflowFinderService } from './workflow-finder.service';
@@ -85,6 +86,7 @@ export class WorkflowsController {
 		private readonly executionService: ExecutionService,
 		private readonly collaborationService: CollaborationService,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
+		private readonly workflowCustomFields: WorkflowCustomFieldsService,
 	) {}
 
 	@Post('/')
@@ -104,10 +106,12 @@ export class WorkflowsController {
 			projectId: body.projectId,
 			autosaved: body.autosaved,
 			uiContext: body.uiContext,
+			customFields: body.customFields,
 		});
 
-		const savedWorkflowWithMetaData =
-			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow);
+		const [savedWorkflowWithMetaData] = await this.workflowCustomFields.addTo([
+			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow),
+		]);
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, savedWorkflow.id);
 
@@ -126,19 +130,20 @@ export class WorkflowsController {
 					})
 				: true;
 
-			const { workflows: data, count } = await this.workflowService.getMany(
-				req.user,
-				req.listQueryOptions,
-				{
-					includeScopes: !!req.query.includeScopes,
-					includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
-					onlySharedWithMe: !!req.query.onlySharedWithMe,
-					// The list UI renders the publication badge
-					includePublicationStatus: true,
-				},
-			);
+			const {
+				workflows: data,
+				count,
+				executionBlockedCounts,
+			} = await this.workflowService.getMany(req.user, req.listQueryOptions, {
+				includeScopes: !!req.query.includeScopes,
+				includeFolders: userCanListProjectFolders && !!req.query.includeFolders,
+				onlySharedWithMe: !!req.query.onlySharedWithMe,
+				// The list UI renders the publication badge
+				includePublicationStatus: true,
+				includeCustomFields: true,
+			});
 
-			res.json({ count, data });
+			res.json({ count, data, ...(executionBlockedCounts && { executionBlockedCounts }) });
 		} catch (maybeError) {
 			const error = utils.toError(maybeError);
 			ResponseHelper.reportError(error);
@@ -194,8 +199,9 @@ export class WorkflowsController {
 
 			const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 			const checksum = await calculateWorkflowChecksum(workflow);
+			const [withCustomFields] = await this.workflowCustomFields.addTo([workflowWithMetaData]);
 
-			return { ...workflowWithMetaData, scopes, checksum };
+			return { ...withCustomFields, scopes, checksum };
 		}
 
 		// sharing disabled
@@ -225,7 +231,9 @@ export class WorkflowsController {
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 		const checksum = await calculateWorkflowChecksum(workflow);
 
-		const workflowWithMetaData = this.enterpriseWorkflowService.addOwnerAndSharings(workflow);
+		const [workflowWithMetaData] = await this.workflowCustomFields.addTo([
+			this.enterpriseWorkflowService.addOwnerAndSharings(workflow),
+		]);
 
 		return { ...workflowWithMetaData, scopes, checksum };
 	}
@@ -262,6 +270,7 @@ export class WorkflowsController {
 			expectedChecksum,
 			autosaved,
 			restoredFromVersionId,
+			customFields,
 			...rest
 		} = body;
 
@@ -286,6 +295,7 @@ export class WorkflowsController {
 			aiBuilderAssisted,
 			autosaved,
 			restoredFromVersionId,
+			customFields,
 		});
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
@@ -293,7 +303,8 @@ export class WorkflowsController {
 
 		await this.collaborationService.broadcastWorkflowUpdate(workflowId, req.user.id);
 
-		return { ...updatedWorkflow, scopes, checksum };
+		const [withCustomFields] = await this.workflowCustomFields.addTo([updatedWorkflow]);
+		return { ...withCustomFields, scopes, checksum };
 	}
 
 	@Get('/:workflowId/collaboration/write-lock')
@@ -469,7 +480,7 @@ export class WorkflowsController {
 		// TypeScript reflection doesn't work with plain Zod schemas
 		const parseResult = ManualRunDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 		const body = parseResult.data;
 

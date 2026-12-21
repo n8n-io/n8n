@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { historyToolCallRef } from './compacted-tool-calls';
 import { messageToText, toolResultToText } from './message-text';

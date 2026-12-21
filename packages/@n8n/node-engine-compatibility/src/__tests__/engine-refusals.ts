@@ -1,5 +1,11 @@
 import type { EngineV2ReasonCode } from '@n8n/workflow-engine-check';
-import type { IDataObject, IWorkflowBase } from 'n8n-workflow';
+import type {
+	IConnections,
+	IDataObject,
+	INodeConnections,
+	IWorkflowBase,
+	NodeConnectionType,
+} from 'n8n-workflow';
 
 import { mainTo, TRIGGER } from './acceptance-fixtures';
 import { v1Workflow } from './fixtures';
@@ -43,6 +49,28 @@ const fromTrigger = (
 	connections: Record<string, ReturnType<typeof outputs>> = {},
 ) => v1Workflow([TRIGGER, ...nodes], { [TRIGGER.name]: mainTo(first), ...connections });
 
+const AI_TYPE = (name: string) => `@n8n/n8n-nodes-langchain.${name}`;
+const chatModel = node('Model', AI_TYPE('lmChatOpenAi'), 1.2);
+const aiTo = (target: string, type: NodeConnectionType): INodeConnections => ({
+	[type]: [[{ node: target, type, index: 0 }]],
+});
+
+/**
+ * Trigger -> AI Agent v3.1, with a chat model and one more sub-node `extra` that connects
+ * to the agent over `type`.
+ */
+const agentWith = (
+	extra: Parameters<typeof v1Workflow>[0][number],
+	type: NodeConnectionType,
+	connections: IConnections = {},
+) =>
+	v1Workflow([TRIGGER, node('Agent', AI_TYPE('agent'), 3.1), chatModel, extra], {
+		[TRIGGER.name]: mainTo('Agent'),
+		Model: aiTo('Agent', 'ai_languageModel'),
+		[extra.name]: aiTo('Agent', type),
+		...connections,
+	});
+
 /** The Split In Batches node "Loop" with these parameters, right after the trigger. */
 const batchNode = (parameters: IDataObject, typeVersion = 3) =>
 	fromTrigger('Loop', [splitInBatches('Loop', parameters, typeVersion)]);
@@ -63,10 +91,10 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'RETRY_ON_FAIL' },
 	},
 	{
-		name: 'a node has Execute Once on',
-		workflow: fromTrigger('Node', [{ ...noOp('Node'), executeOnce: true }]),
-		engineError: 'Execute Once',
-		check: { code: 'EXECUTE_ONCE' },
+		name: 'a Split In Batches node has Execute Once on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
+		engineError: 'Split In Batches node with Execute Once',
+		check: { code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE' },
 	},
 	{
 		name: 'a Merge node uses mode chooseBranch',
@@ -258,6 +286,68 @@ export const engineRefusals: EngineRefusal[] = [
 		engineError: 'feeds a node the trigger reaches from one it cannot reach',
 		check: { code: 'NODE_REACHED_ONLY_THROUGH_DISABLED_NODE' },
 	},
+	{
+		name: 'a sub-node has Retry On Fail on',
+		workflow: agentWith(
+			{ ...node('Calculator', AI_TYPE('toolCalculator')), retryOnFail: true },
+			'ai_tool',
+		),
+		engineError: 'Retry On Fail',
+		check: { code: 'SUB_NODE_RETRY_ON_FAIL' },
+	},
+	{
+		name: 'a sub-node has Execute Once on',
+		workflow: agentWith(
+			{ ...node('Calculator', AI_TYPE('toolCalculator')), executeOnce: true },
+			'ai_tool',
+		),
+		engineError: 'Execute Once',
+		check: { code: 'SUB_NODE_EXECUTE_ONCE' },
+	},
+	{
+		name: 'a tool has an onError setting',
+		workflow: agentWith(
+			{ ...node('Calculator', AI_TYPE('toolCalculator')), onError: 'continueRegularOutput' },
+			'ai_tool',
+		),
+		engineError: 'explicit continueOnFail or onError setting',
+		check: { code: 'AI_TOOL_ERROR_SETTING' },
+	},
+	{
+		name: 'a sub-node is a Call n8n Workflow tool',
+		workflow: agentWith(node('Workflow Tool', AI_TYPE('toolWorkflow'), 2.2), 'ai_tool'),
+		engineError: 'Call n8n Workflow tool',
+		check: { code: 'AI_WORKFLOW_TOOL' },
+	},
+	{
+		name: 'a sub-node is a trigger',
+		workflow: agentWith(node('Webhook', 'n8n-nodes-base.webhook', 2), 'ai_tool'),
+		engineError: 'is a trigger, so it cannot be a sub-node',
+		check: { code: 'SUB_NODE_INVALID' },
+	},
+	{
+		name: 'a sub-node is a Split In Batches node',
+		workflow: agentWith(splitInBatches('Loop'), 'ai_tool'),
+		engineError: 'is a Split In Batches node, so it cannot be a sub-node',
+		check: { code: 'SUB_NODE_INVALID' },
+	},
+	{
+		name: 'sub-nodes connect to each other in a cycle',
+		workflow: agentWith(node('Embeddings', AI_TYPE('embeddingsOpenAi')), 'ai_embedding', {
+			Model: { ...aiTo('Agent', 'ai_languageModel'), ...aiTo('Embeddings', 'ai_embedding') },
+			Embeddings: aiTo('Model', 'ai_embedding'),
+		}),
+		engineError: 'connect to each other in a cycle',
+		check: { code: 'SUB_NODE_INVALID' },
+	},
+	{
+		name: 'a sub-node connection is stored under a key other than its type',
+		workflow: agentWith(node('Calculator', AI_TYPE('toolCalculator')), 'ai_tool', {
+			Calculator: { ai_tool: [[{ node: 'Agent', type: 'ai_languageModel', index: 0 }]] },
+		}),
+		engineError: 'Engine v2 cannot tell which type to use',
+		check: { code: 'SUB_NODE_INVALID' },
+	},
 ];
 
 /*
@@ -270,10 +360,9 @@ export const engineRefusals: EngineRefusal[] = [
  * - A run that starts at a pinned node, and a workflow that runs as an AI tool:
  *   `EngineV2Dispatcher.assertSupported` in cli. These depend on the run, so the
  *   check has no rule for them.
- * - A node type without an execute method, and a node that sends engine requests,
- *   such as an AI agent with sub-nodes: `v1-step-executor.ts`. Other node types run
- *   but miss a feature they need. Check rules: the entries of `node-type-denylist.ts`
- *   and COMMUNITY_NODE.
+ * - A node type without an execute method, and a node without sub-nodes that sends
+ *   engine requests: `v1-step-executor.ts`. Other node types run but miss a feature
+ *   they need. Check rules: the entries of `node-type-denylist.ts` and COMMUNITY_NODE.
  * - A trigger that waits for its run to finish: `EngineV2ActiveTriggers` in cli.
  *   Check rule: the TRIGGER_WAITS_FOR_RUN entries of `node-type-denylist.ts`. They
  *   block these triggers in every mode.
@@ -294,4 +383,15 @@ export const engineRefusals: EngineRefusal[] = [
  *   but engine v2 is not fully tested with redaction.
  * - END_USER_CREDENTIALS: engine v2 runs the workflow without the credential
  *   resolver, so it does not use the end user's credentials.
+ *
+ * Not refused: engine v2 runs these AI nodes, but no test covers them yet. The check
+ * refuses the sub-nodes of `ai-sub-node-denylist.ts` in `@n8n/workflow-engine-check`.
+ * An entry stays until a test covers the sub-node.
+ *
+ * - AI_AGENT_VERSION: an AI Agent before version 3.
+ * - AI_MEMORY_NODE, AI_OUTPUT_PARSER: a memory or output parser sub-node.
+ * - AI_TOOL_NOT_SUPPORTED: a tool on the denylist, or a tool of a node that engine v2
+ *   does not run.
+ * - AI_NODE: the AI nodes of the main flow in `node-type-denylist.ts`, and the other
+ *   sub-nodes on the denylist.
  */

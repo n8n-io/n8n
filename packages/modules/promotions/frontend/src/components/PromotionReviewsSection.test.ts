@@ -23,8 +23,7 @@ vi.mock('../promotionsSettings.api', () => settingsApi);
 const promoteEnvironment = (type: 'gitlab' | 'git'): PromotionEnvironmentSummary =>
 	({ direction: 'promote', provider: { type } }) as unknown as PromotionEnvironmentSummary;
 
-const GENERIC_GIT_NOTE =
-	"Generic Git doesn't support reviews. Environments that use a Generic Git repository can promote without a review, even when approval is always required.";
+const GENERIC_GIT_NOTE = 'Generic Git only pushes the branch.';
 
 const { showError, showToast } = vi.hoisted(() => ({
 	showError: vi.fn(),
@@ -35,9 +34,6 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 
 const stored: PromotionSettings = {
-	whoCanPromote: 'instanceAdmins',
-	whoCanApprove: 'instanceAdmins',
-	whoCanApply: 'instanceAdmins',
 	reviewsEnabled: true,
 	requireApproval: 'whenConfigured',
 	projectEnvironments: false,
@@ -76,7 +72,7 @@ it('shows the approval rows only while reviews are on', async () => {
 		reviewsEnabled: true,
 	});
 	expect(await screen.findByRole('combobox', { name: 'Require approval' })).toBeVisible();
-	// Who can approve is left out on purpose until roles decide it.
+	// Who can approve has no UI row. It is set through the API or CLI.
 	expect(screen.getAllByRole('combobox')).toHaveLength(1);
 });
 

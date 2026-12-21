@@ -14,6 +14,7 @@ import {
 	gmailDirectExtendMockServer,
 	githubUsesCredentialsMockServer,
 	notionMockServer,
+	readWebPageAiGatewayActionMockServer,
 	slackExtendingMockServer,
 } from '../registry/mock-servers';
 
@@ -865,6 +866,43 @@ describe('Gateway credits MCP server', () => {
 			hidden: true,
 			properties: [],
 		});
+	});
+});
+
+describe('Gateway credits action', () => {
+	// An action is for Agents only. A hidden node still loads, so saved Agents keep working.
+	it.each(['active', 'deprecated'] as const)('keeps %s actions out of node search', (status) => {
+		const node = serverToNodeDescription(
+			{ ...readWebPageAiGatewayActionMockServer, status },
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.hidden).toBe(true);
+		expect(node?.gatewayAction).toBe(status);
+		expect(node?.codex?.alias).toEqual(baseDescription.codex?.alias);
+		expect(node?.builderHint?.searchHint).toBeUndefined();
+	});
+
+	it('is named after its task, without the MCP suffix', () => {
+		const node = serverToNodeDescription(
+			readWebPageAiGatewayActionMockServer,
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.displayName).toBe('Read web page');
+		expect(node?.defaults).toEqual({ name: 'Read web page' });
+	});
+
+	it('leaves the alias of a vendor AI Gateway server unchanged', () => {
+		const node = serverToNodeDescription(
+			{ ...firecrawlAiGatewayMockServer, tags: ['web-scraping'] },
+			deepCopy(baseDescription),
+			isKnownCredentialType,
+		);
+
+		expect(node?.codex?.alias).not.toContain('web scraping');
 	});
 });
 

@@ -3,8 +3,13 @@ export { createIdempotencyResolver } from './node-idempotency';
 export { V1StepExecutor } from './v1-step-executor';
 export { createEngineStepDataLoader } from './engine-step-data-loader';
 export { fromStepInputs, toStepOutputs } from './io';
-export { toV1RunExecutionData } from './v1-execution-read';
-export type { ExecutionLinks, LinkedExecution } from './v1-execution-read';
+export { toV1RunExecutionData, toV1RunsByNodeId } from './v1-execution-read';
+export type {
+	ExecutionLinks,
+	V1RunExecutionDataOptions,
+	ExecutionProgressRead,
+	LinkedExecution,
+} from './v1-execution-read';
 export { fromV1ErrorDetails } from './v1-error-details';
 export {
 	AmbiguousTriggerError,
@@ -17,6 +22,7 @@ export type {
 	StepData,
 	StepDataLoader,
 	SubNode,
+	SubNodeRunJournalEntry,
 	SubWorkflowResolveRequest,
 	SubWorkflowResolveResult,
 	SubWorkflowResolver,

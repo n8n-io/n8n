@@ -58,6 +58,12 @@ const rule = (id: string, action: PolicyAction, selector: PolicyRule['selector']
 	selector,
 });
 
+/** An instance policy document; the default action decides a type that no rule matches. */
+const instanceOf = (rules: readonly PolicyRule[], defaultAction: PolicyAction = 'allow') => ({
+	rules,
+	defaultAction,
+});
+
 const accessOf = (
 	rules: readonly PolicyRule[],
 	typeName: string,
@@ -111,7 +117,7 @@ describe('applyAccessChanges', () => {
 			{ type: NOTION, access: 'deny' },
 		];
 
-		const after = applyAccessChanges([], changes, nodeResolvers());
+		const after = applyAccessChanges(instanceOf([]), changes, nodeResolvers());
 
 		expect(accessOf(after, SLACK)).toBe('deny');
 		expect(accessOf(after, NOTION)).toBe('deny');
@@ -123,7 +129,7 @@ describe('applyAccessChanges', () => {
 		const before = [rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' })];
 		const changes: TypeAccessChange[] = [{ type: SLACK, access: 'allow' }];
 
-		const after = applyAccessChanges(before, changes, nodeResolvers());
+		const after = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
 
 		expect(accessOf(after, SLACK)).toBe('allow');
 		expect(accessOf(after, CODE)).toBe('deny');
@@ -135,7 +141,7 @@ describe('applyAccessChanges', () => {
 		const before = [rule('deny-oauth2', 'deny', { kind: 'extends', value: 'oAuth2Api' })];
 		const changes: TypeAccessChange[] = [{ type: 'googleSheetsOAuth2Api', access: 'allow' }];
 
-		const after = applyAccessChanges(before, changes, credentialResolvers());
+		const after = applyAccessChanges(instanceOf(before), changes, credentialResolvers());
 
 		const credentialAccess = (name: string) =>
 			accessOf(after, name, 'allow', credentialPolicedType, credentialPackageResolver);
@@ -154,7 +160,11 @@ describe('applyAccessChanges', () => {
 			rule('deny-slack-again', 'deny', { kind: 'name', value: SLACK }),
 		];
 
-		const after = applyAccessChanges(before, [{ type: SLACK, access: 'inherit' }], nodeResolvers());
+		const after = applyAccessChanges(
+			instanceOf(before),
+			[{ type: SLACK, access: 'inherit' }],
+			nodeResolvers(),
+		);
 
 		expect(after.map((r) => r.id)).toEqual(['deny-base']);
 		expect(accessOf(after, SLACK)).toBe('deny');
@@ -164,7 +174,7 @@ describe('applyAccessChanges', () => {
 		const before = [rule('deny-oauth2', 'deny', { kind: 'extends', value: 'oAuth2Api' })];
 
 		const after = applyAccessChanges(
-			before,
+			instanceOf(before),
 			[{ type: 'oAuth2Api', access: 'inherit' }],
 			credentialResolvers(),
 		);
@@ -179,7 +189,7 @@ describe('applyAccessChanges', () => {
 		];
 		const changes: TypeAccessChange[] = [{ type: SLACK, access: 'deny' }];
 
-		const after = applyAccessChanges(before, changes, nodeResolvers());
+		const after = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
 
 		expect(after.map((r) => r.id)).toEqual(['new-1', 'allow-base']);
 		expect(accessOf(after, SLACK)).toBe('deny');
@@ -189,19 +199,72 @@ describe('applyAccessChanges', () => {
 	it('keeps the rule id when the deciding rule already gives the requested access', () => {
 		const before = [rule('deny-slack', 'deny', { kind: 'name', value: SLACK })];
 
-		const after = applyAccessChanges(before, [{ type: SLACK, access: 'deny' }], nodeResolvers());
+		const after = applyAccessChanges(
+			instanceOf(before),
+			[{ type: SLACK, access: 'deny' }],
+			nodeResolvers(),
+		);
 
 		expect(after).toEqual(before);
 	});
 
-	it('adds a rule when the type has the requested access only by default', () => {
-		const after = applyAccessChanges([], [{ type: SLACK, access: 'allow' }], nodeResolvers());
+	it('adds no rule when the default action already gives the requested access', () => {
+		const after = applyAccessChanges(
+			instanceOf([]),
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
 
-		expect(after).toEqual([rule('new-1', 'allow', { kind: 'name', value: SLACK })]);
+		expect(after).toEqual([]);
+	});
+
+	it('removes a name rule when a package rule gives the same access', () => {
+		const before = [
+			rule('allow-slack', 'allow', { kind: 'name', value: SLACK }),
+			rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+		];
+
+		const after = applyAccessChanges(
+			instanceOf(before, 'deny'),
+			[{ type: SLACK, access: 'allow' }],
+			nodeResolvers(),
+		);
+
+		expect(after.map((r) => r.id)).toEqual(['allow-base']);
+		expect(accessOf(after, SLACK, 'deny')).toBe('allow');
+	});
+
+	it('adds no delegate rule when the default action delegates', () => {
+		const after = applyAccessChanges(
+			instanceOf([], 'delegate'),
+			[{ type: SLACK, access: 'delegate' }],
+			nodeResolvers(),
+		);
+
+		expect(after).toEqual([]);
+	});
+
+	it('leaves the rules as they are when the same change runs again', () => {
+		const before = instanceOf([
+			rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+		]);
+		const changes: TypeAccessChange[] = [
+			{ type: SLACK, access: 'deny' },
+			{ type: CODE, access: 'allow' },
+		];
+
+		const once = applyAccessChanges(before, changes, nodeResolvers());
+		const twice = applyAccessChanges(instanceOf(once), changes, nodeResolvers());
+
+		expect(twice).toEqual(once);
 	});
 
 	it('writes delegate as a name rule', () => {
-		const after = applyAccessChanges([], [{ type: SLACK, access: 'delegate' }], nodeResolvers());
+		const after = applyAccessChanges(
+			instanceOf([]),
+			[{ type: SLACK, access: 'delegate' }],
+			nodeResolvers(),
+		);
 
 		expect(accessOf(after, SLACK)).toBe('delegate');
 	});
@@ -219,7 +282,7 @@ describe('applyAccessChanges', () => {
 			(access) => {
 				const changes: TypeAccessChange[] = [{ type: GMAIL, access }];
 
-				const after = applyAccessChanges(withDeadVariantRule, changes, nodeResolvers());
+				const after = applyAccessChanges(instanceOf(withDeadVariantRule), changes, nodeResolvers());
 
 				if (access !== 'inherit') expect(accessOf(after, GMAIL)).toBe(access);
 				expect(accessOf(after, GMAIL_TOOL)).toBe(accessOf(after, GMAIL));
@@ -227,8 +290,38 @@ describe('applyAccessChanges', () => {
 			},
 		);
 
+		it('adds no rule for a variant that its base rule already decides', () => {
+			const before = [rule('deny-gmail', 'deny', { kind: 'name', value: GMAIL })];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: GMAIL_HITL_TOOL, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual(before);
+		});
+
+		it('places a variant rule before the base rule when the variant needs another access', () => {
+			const before = [rule('deny-gmail', 'deny', { kind: 'name', value: GMAIL })];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: GMAIL_TOOL, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after.map((r) => r.id)).toEqual(['new-1', 'deny-gmail']);
+			expect(accessOf(after, GMAIL_TOOL)).toBe('allow');
+			expect(accessOf(after, GMAIL)).toBe('deny');
+		});
+
 		it('a variant that follows its base follows the new base rule', () => {
-			const after = applyAccessChanges([], [{ type: GMAIL, access: 'deny' }], nodeResolvers());
+			const after = applyAccessChanges(
+				instanceOf([]),
+				[{ type: GMAIL, access: 'deny' }],
+				nodeResolvers(),
+			);
 
 			expect(accessOf(after, GMAIL_TOOL)).toBe('deny');
 		});
@@ -240,7 +333,7 @@ describe('applyAccessChanges', () => {
 			];
 			const changes: TypeAccessChange[] = [{ type: GMAIL, access: 'deny' }];
 
-			const after = applyAccessChanges(before, changes, nodeResolvers());
+			const after = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
 
 			expect(accessOf(after, GMAIL_TOOL)).toBe('allow');
 			expect(accessOf(after, GMAIL)).toBe('deny');
@@ -262,7 +355,7 @@ describe('applyAccessChanges', () => {
 		] satisfies Array<[TypeAccessChange[]]>)(
 			'base and variant in one call work in either order (%j)',
 			(changes) => {
-				const after = applyAccessChanges(withDeadVariantRule, changes, nodeResolvers());
+				const after = applyAccessChanges(instanceOf(withDeadVariantRule), changes, nodeResolvers());
 
 				expect(accessOf(after, GMAIL)).toBe('deny');
 				expect(accessOf(after, GMAIL_TOOL)).toBe('allow');
@@ -286,7 +379,7 @@ describe('applyAccessChanges', () => {
 			{ type: NOTION, access: 'deny' },
 		];
 
-		const after = applyAccessChanges(before, changes, nodeResolvers());
+		const after = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
 
 		expect(accessOf(after, COMMUNITY)).toBe('allow');
 		expect(accessOf(after, CODE)).toBe('allow');

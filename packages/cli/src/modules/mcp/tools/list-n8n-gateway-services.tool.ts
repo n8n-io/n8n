@@ -24,17 +24,17 @@ const outputSchema = {
 		.optional()
 		.describe('Node types Gateway credits cover (e.g. "@n8n/n8n-nodes-langchain.openAi").'),
 	supportedActions: z
-		.record(z.record(z.array(z.string())))
+		.record(z.string(), z.record(z.string(), z.array(z.string())))
 		.optional()
 		.describe(
 			'Per-node allowlist keyed by node type, then resource (or `__operation_only__` for nodes without a resource dimension). Values are supported operation names.',
 		),
 	minNodeTypeVersion: z
-		.record(z.number())
+		.record(z.string(), z.number())
 		.optional()
 		.describe('Minimum `typeVersion` per node type for Gateway credits coverage.'),
 	hiddenNodeProperties: z
-		.record(z.array(z.string()))
+		.record(z.string(), z.array(z.string()))
 		.optional()
 		.describe(
 			'Per-node property names hidden from the user when Gateway credits provide the credential.',

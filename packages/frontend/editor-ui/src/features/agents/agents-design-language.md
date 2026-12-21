@@ -11,6 +11,19 @@ patterns as the interface develops.
 - Put all user-facing text in i18n.
 - Test responsive layouts at 375 by 667 pixels and in light and dark themes.
 
+## Settings copy
+
+- Start labels for behavior and permission settings with a verb. Describe what
+  the agent does or allows: `Reply only when @mentioned`, `Require approval`,
+  or `Allow messages from`.
+- For a switch, describe what happens when it is on. For a selector, read the
+  label with its default and its options: `Allow messages from` works with
+  `Anyone`, a Slack user, or a Slack channel.
+- Use a short name for a plain field, such as `Credential`. Use a question only
+  when it makes a choice clearer, as in `Where can this skill be added?`.
+- Keep helper text short. Explain scope, a consequence, or an exception. Do not
+  repeat the label. Use the same term for the same concept across Agent surfaces.
+
 ## Breadcrumbs
 
 Show the project icon before the project name in Agent builder and session
@@ -256,13 +269,25 @@ Use `AgentItemContextMenu` for removable configuration chips. It wraps the
 Design System context menu and shows one destructive `Remove` action.
 Keep normal-click editing and existing modal removal controls.
 
+Collection and skill chips on the agent page, and file chips on the collection
+page, use `AgentRemovableChip` instead of a context menu. It shows a round,
+solid `x` button on the top-right corner of the chip on hover and keyboard
+focus, and always on touch screens. The `x` removes a collection or a skill at once. On a file chip, the
+`x` deletes the file and opens the file deletion confirmation first. The `x` is
+not shown under edit locks and read-only access. A reader can still open the
+item.
+
 In the standalone Agent Builder, put `Activate` or `Deactivate` before `Remove`
-for tools, workflow references, skills, sub-agents, and schedules. Use `play` for
+for tools, workflow references, sub-agents, and schedules. Use `play` for
 `Activate`, `timer` for `Deactivate`, and `trash-2` for `Remove`.
 Put `Remove` in a separate group below a divider.
 Keep these actions out of inline Agent editors and channel,
 MCP, vector store, and memory menus. Schedules use this menu instead of a modal
 switch. Activation edits the draft and takes effect in production after publish.
+
+Schedules also show `Test now` with the `flask-conical` icon before
+`Activate` or `Deactivate`. When `Test now` is disabled, show an `info` icon on
+the item with the same tooltip as the Test button beside the Agent title.
 
 Keep deactivated items editable and removable. Use the same reduced opacity as
 a disabled Design System button. Apply it to the whole chip in both themes.
@@ -307,10 +332,37 @@ found, no supported trigger, not published) show behind a warning icon instead.
 
 Only project skills can use workflows. In an instance skill, the add workflow
 button stays visible but is disabled, with the note `Workflows can be added
-only to project scoped skills.` Typing `@` does not open the workflow list. When a saved
+only to skills in a project.` Typing `@` does not open the workflow list. When a saved
 project skill mentions workflows, the scope menu disables the other scopes,
 with a note that tells the user to remove the workflows first. The saved scope
 stays enabled.
+
+## Schedule tests
+
+Put an icon-only ghost `flask-conical` button after each schedule chip. Use
+`flask-conical` for every test action, so `play` only means `Activate`. The
+button's tooltip is `Test in Preview`. The button, `Test now` in the chip menu,
+and `Preview` in the schedule modal start a new Preview session. The first
+message is the objective, in the format of a scheduled run. A test always uses
+the saved schedule: `Preview` in the schedule modal ignores unsaved edits. A new
+schedule that is not saved yet has no task to test, so its `Preview` is disabled
+with the tooltip `Save the schedule to test it`. Disable these actions when the Test button
+beside the Agent title is disabled, and show the same tooltip. Deactivated
+schedules stay testable.
+
+A schedule test runs once, like the scheduled run. Lock the composer of its
+session, and show the notice `Schedule test: runs once, like the real schedule.`
+above it until the user dismisses it. `Dismiss` hides the notice for all agents
+and schedule tests for that user in this browser. It does not unlock the composer.
+`Run again` starts a new test of the same schedule with its saved
+objective. Disable `Run again` when the Test button beside the Agent title is
+disabled, and show the same tooltip with its validation problems. Keep the
+disabled button focusable, so keyboard users reach the tooltip. `Chat with the agent` starts a
+new, normal Preview session. Do not offer Retry after a failed test, because a
+retry is a follow-up message. `Run again` repeats the test. Keep Stop
+available while the test runs. Keep inline approval cards. The server marks the
+session as a schedule test and refuses new messages, so the lock stays after a
+reload and when the user opens the session from Preview history.
 
 ## Modal patterns
 
@@ -351,6 +403,17 @@ Put reply controls in Conversations and approval controls in Agent permissions. 
 the credential selector outside these groups. Use inset dividers between rows.
 Keep each control on the right and its full description on the left. Keep the
 approval action selector inside its setting row.
+For Slack chat access, use one full-width field below the label and description.
+Use the same medium, filterable `N8nSelect` as the approval action selector.
+Show `Anyone` only as the placeholder. Load the first page when the picker opens.
+For chat access and approvals, list only channels the connected Slack bot has joined.
+Keep loaded channels and users in memory until the user leaves Agents or reloads.
+Filter loaded results as the user types. Offer Load more when unread pages remain,
+even when the loaded pages have no matches. Show selections as removable pills.
+Keep it open when users select a result. Return to `Anyone` when the user removes
+the last pill. Show Slack rate limits separately from access errors.
+Keep Retry visible below the results. Use full-width dividers between permission
+rows, but not between the picker and its pills.
 When channel approval is on, show a full-width action picker directly below
 Actions that need approval. Do not show a mode picker or helper text for this
 field. Show saved approval for all actions as a selection of every action.
@@ -575,9 +638,15 @@ and returns to the upload screen.
 Existing skills open in the editor. Keep the body field order: When to use this
 skill, What the skill does, and Allowed tools. Use `Save skill` to confirm.
 
-Show the selected scope in the skill header. The Change scope menu lists only
-other scopes. After a new selection, keep the previous scope available so the
+Show the selected location in the skill header. A new skill picks its location
+in the `Change location` menu of the header. The menu lists only the other
+locations. After a new selection, keep the previous location available so the
 user can undo the selection before they save.
+
+A saved skill does not use that menu. It shows `Move`, which opens the move
+dialog, the same dialog that moves a workflow. The move applies at once and
+sends only the new location, so empty or invalid fields do not block it. The
+editor stays open, and the user's unsaved edits stay unsaved.
 
 ### Review checklist
 
@@ -665,6 +734,25 @@ The acknowledgement uses the normal message queue. Disable tools and steering
 for this reply. Composer Stop controls only the current response, including
 the acknowledgement. Discard older queued input when Stop starts. Process later
 messages after the acknowledgement. Restart completion is best effort.
+
+## Safe testing empty state
+
+Use `AgentTestRunEmptyState` in the Preview dock and the standalone Preview
+page when safe testing is on. Keep the free space above and put the content by
+the composer. Do not show a centred hero: users read centred text as a
+description of the Agent.
+
+Show a small `Test your agent safely` box first. Its text depends on the
+simulation backend that the test-run tools route reports: the Gym uses a test
+copy of the apps, the LLM mock makes up the replies, and with no simulator the
+app calls are blocked. When the server does not report a backend, do not name
+one. Below the box, show `Try a scenario or write your own` and up to
+four scenario cards. Generate the scenarios when the empty state opens. Cache
+them for each saved Agent version. A click on a card sends its prompt through
+the host send, so the composer draft stays. Focus moves to the composer. Show
+a channel scenario's source, for example `#support`, as a small tag above the
+prompt. Show the generic starter chips only when the Agent cannot generate
+scenarios or generation fails.
 
 ## Extend this document
 

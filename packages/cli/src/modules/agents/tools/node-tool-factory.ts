@@ -14,7 +14,7 @@ import type {
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { NodeHelpers, nodeNameToToolName } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { resolveToolNodeType, type EphemeralNodeExecutor } from '@/node-execution';
 import { NodeTypesProviderMissingError, NodeTypesProxy } from '@n8n/backend-services';
@@ -41,6 +41,11 @@ export interface NodeToolFactoryContext {
 	guardModel?: HydrationModel;
 	/** Eval-only additionalData decoration — absent on every production path. */
 	instrumentToolAdditionalData?: InstrumentToolAdditionalData;
+	/**
+	 * User the personal route is checked against. Absent closes that route.
+	 * Project credentials still run.
+	 */
+	actingUserId?: string;
 }
 
 /**
@@ -135,6 +140,7 @@ async function resolveInputSchema(
 			nodeTypeVersion: toolSchema.node.nodeTypeVersion,
 			nodeParameters: toolSchema.node.nodeParameters as INodeParameters,
 			credentials: toExecutorCredentials(toolSchema.node.credentials) ?? null,
+			...(ctx.actingUserId !== undefined ? { actingUserId: ctx.actingUserId } : {}),
 		});
 
 		if (introspected) {
@@ -272,6 +278,7 @@ export async function resolveNodeTool(
 				inputData,
 				projectId: ctx.projectId,
 				ctx: getRunOperationContext(toolCtx.hostContext),
+				...(ctx.actingUserId !== undefined ? { actingUserId: ctx.actingUserId } : {}),
 				...instrumentedExecution,
 			});
 			// A refusal is returned, not thrown: thrown errors reach the chat as plain text.

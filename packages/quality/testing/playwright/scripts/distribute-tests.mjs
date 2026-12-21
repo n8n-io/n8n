@@ -45,7 +45,7 @@ const JANITOR_CLI = path.resolve(__dirname, '..', '..', 'janitor', 'dist', 'cli.
 const DISTRIBUTION_REPORTER = path.resolve(__dirname, 'distribution-counter-reporter.ts');
 const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const PLAYWRIGHT_PREFIX = path.relative(REPO_ROOT, PLAYWRIGHT_DIR) + path.sep;
-const CONTAINER_STARTUP_TIME = 22_500; // 22.5s average per fixture
+const CONTAINER_STARTUP_TIME = 19_000; // Mean multi-main stack startup in PR CI, December 2026 (ms)
 
 // Specs excluded from orchestrated distribution. Under coverage instrumentation
 // (no container reuse + slower execution), high-flake specs balloon into
@@ -313,7 +313,10 @@ async function orchestrate() {
 		)
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
-	const metrics = loadMetrics(orchestration.metricsPath, rootDir);
+	const metrics = {
+		...loadMetrics(orchestration.metricsPath, rootDir),
+		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
+	};
 	return distributeShards(specs, shards, metrics, orchestration);
 }
 

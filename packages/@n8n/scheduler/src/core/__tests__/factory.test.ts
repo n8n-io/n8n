@@ -11,7 +11,7 @@ import {
 	InvalidSchedulerDepsError,
 } from '../errors';
 import { DEFAULT_EXECUTOR_OPTIONS } from '../executor';
-import { createScheduler, DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS } from '../factory';
+import { createScheduler } from '../factory';
 import type { SchedulerDeps, SchedulerEvent, SchedulerTaskStore } from '../factory';
 import { DEFAULT_LIFECYCLE_OPTIONS, PASS_TIMED_OUT, pollLookaheadSeconds } from '../lifecycle';
 import { DEFAULT_MATERIALIZER_OPTIONS } from '../materializer';
@@ -538,6 +538,57 @@ describe('createScheduler lifecycle', () => {
 		await scheduler.stop();
 	});
 
+	it('drains the backlog of a job limited to one run within one executor tick', async () => {
+		// The store hands out one task at a time, as a concurrency limit of 1 does.
+		// If the executor waits for its next tick to claim again, the job runs once a
+		// tick, and a backlog of a job that is due every tick never drains.
+		const { scheduler, taskStore } = makeScheduler();
+		const backlog = ['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => claimedTask({ id }));
+		let running = false;
+		taskStore.claimDueTasks.mockImplementation(async () => {
+			if (running) return [];
+			running = backlog.length > 0;
+			return backlog.splice(0, 1);
+		});
+		taskStore.beginDispatch.mockResolvedValue(1);
+		taskStore.completeTask.mockImplementation(async () => {
+			running = false;
+			return 1;
+		});
+		const execute = vi.fn().mockResolvedValue(undefined);
+		scheduler.registerTaskHandler('test-task', { execute });
+
+		scheduler.start();
+		// The first executor tick is at half of its 5s interval, the next one at 7.5s.
+		await vi.advanceTimersByTimeAsync(3000);
+
+		expect(execute).toHaveBeenCalledTimes(8);
+
+		await scheduler.stop();
+	});
+
+	it('claims again after a run only when the run started late', async () => {
+		// An on-time run means the job has no backlog: the next tick claims soon enough,
+		// and an extra claim after every run would only add database load.
+		const { scheduler, taskStore } = makeScheduler();
+		taskStore.claimDueTasks
+			.mockImplementationOnce(async () => [claimedTask({ runAt: new Date(Date.now()) })])
+			.mockResolvedValue([]);
+		taskStore.beginDispatch.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+		const execute = vi.fn().mockResolvedValue(undefined);
+		scheduler.registerTaskHandler('test-task', { execute });
+
+		scheduler.start();
+		// The first executor tick is at 2.5s, the next one at 7.5s.
+		await vi.advanceTimersByTimeAsync(3000);
+
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(taskStore.claimDueTasks).toHaveBeenCalledTimes(1);
+
+		await scheduler.stop();
+	});
+
 	it('start drives owner reconciliation on its cadence when reconciliation is composed', async () => {
 		const jobStore = mock<ReconciliationJobStore>();
 		jobStore.findOwnerTypes.mockResolvedValue([]);
@@ -738,57 +789,175 @@ describe('createScheduler clock skew', () => {
 });
 
 describe('createScheduler late dispatch', () => {
-	it('warns when a task fires well past its scheduled time', async () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it('reports task details and includes a slow claim query as a possible cause of claim lag', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:35.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler();
-		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
-		// A long-past runAt makes the dispatch lag far exceed the default threshold.
-		taskStore.claimDueTasks.mockResolvedValue([
-			claimedTask({ runAt: new Date('2020-01-01T00:00:00.000Z') }),
-		]);
+		scheduler.registerTaskHandler('system: execution-ledger-fold', {
+			execute: vi.fn().mockResolvedValue(undefined),
+		});
+		const task = claimedTask({
+			id: '9352',
+			jobId: 31,
+			taskType: 'system: execution-ledger-fold',
+			scheduledFor: new Date('2026-12-16T08:07:00.000Z'),
+			runAt: new Date('2026-12-16T08:07:36.000Z'),
+			attempts: 1,
+		});
+		taskStore.claimDueTasks.mockImplementation(async () => {
+			await vi.advanceTimersByTimeAsync(60_000);
+			return [task];
+		});
+		taskStore.beginDispatch.mockResolvedValue(1);
 		taskStore.markDispatched.mockResolvedValue(1);
 		taskStore.completeTask.mockResolvedValue(1);
 
 		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
 
-		// The fire is detached from the claim: wait for the timer to deliver it.
-		await vi.waitFor(() => {
-			expect(onEvent).toHaveBeenCalledWith(
-				expect.objectContaining({
-					level: 'warn',
-					message: 'Scheduler fired a task later than its scheduled time',
-				}),
-			);
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message: 'Scheduler fired a task later than its scheduled time',
+			context: {
+				taskId: '9352',
+				jobId: 31,
+				taskType: 'system: execution-ledger-fold',
+				lagSeconds: 59,
+				claimLagSeconds: 59,
+				postClaimDelaySeconds: 0,
+				possibleCauses: expect.arrayContaining(['a slow claim query', 'a blocked event loop']),
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:00.000Z',
+				attempts: 1,
+			},
 		});
-		const warned = onEvent.mock.calls
-			.map(([event]) => event)
-			.find((event) => event.message === 'Scheduler fired a task later than its scheduled time');
-		expect(warned?.context?.taskType).toBe('test-task');
-		expect(warned?.context?.lagSeconds).toBeGreaterThan(
-			DEFAULT_DISPATCH_LAG_WARN_THRESHOLD_SECONDS,
+	});
+
+	it('warns with post-claim delay when a task was claimed on time and delayed before dispatch', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:33.000Z'));
+		const { scheduler, taskStore, onEvent } = makeScheduler();
+		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
+		taskStore.claimDueTasks.mockResolvedValue([
+			claimedTask({
+				id: '42',
+				jobId: 7,
+				scheduledFor: new Date('2026-12-16T08:07:36.000Z'),
+				runAt: new Date('2026-12-16T08:07:36.000Z'),
+				attempts: 0,
+			}),
+		]);
+		let resolveBeginDispatch!: (rows: number) => void;
+		taskStore.beginDispatch.mockImplementation(
+			async () =>
+				await new Promise<number>((resolve) => {
+					resolveBeginDispatch = resolve;
+				}),
 		);
-		expect(Number.isInteger(warned?.context?.lagSeconds)).toBe(true);
+		taskStore.markDispatched.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+
+		await scheduler.execute();
+		// Advance to runAt so the timer fires and starts beginDispatch, then stall 45s before it resolves.
+		await vi.advanceTimersByTimeAsync(3_000);
+		await vi.advanceTimersByTimeAsync(45_000);
+		resolveBeginDispatch(1);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message: 'Scheduler fired a task later than its scheduled time',
+			context: {
+				taskId: '42',
+				jobId: 7,
+				taskType: 'test-task',
+				lagSeconds: 45,
+				claimLagSeconds: 0,
+				postClaimDelaySeconds: 45,
+				possibleCauses: ['a blocked event loop', 'slow database writes'],
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:36.000Z',
+				attempts: 0,
+			},
+		});
+	});
+
+	it('warns with both claim lag and post-claim delay when both contributed', async () => {
+		vi.setSystemTime(new Date('2026-12-16T08:07:56.000Z'));
+		const { scheduler, taskStore, onEvent } = makeScheduler();
+		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
+		taskStore.claimDueTasks.mockResolvedValue([
+			claimedTask({
+				id: '43',
+				jobId: 8,
+				scheduledFor: new Date('2026-12-16T08:07:36.000Z'),
+				runAt: new Date('2026-12-16T08:07:36.000Z'),
+				attempts: 0,
+			}),
+		]);
+		let resolveBeginDispatch!: (rows: number) => void;
+		taskStore.beginDispatch.mockImplementation(
+			async () =>
+				await new Promise<number>((resolve) => {
+					resolveBeginDispatch = resolve;
+				}),
+		);
+		taskStore.markDispatched.mockResolvedValue(1);
+		taskStore.completeTask.mockResolvedValue(1);
+
+		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(25_000);
+		resolveBeginDispatch(1);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(onEvent).toHaveBeenCalledWith({
+			level: 'warn',
+			message: 'Scheduler fired a task later than its scheduled time',
+			context: {
+				taskId: '43',
+				jobId: 8,
+				taskType: 'test-task',
+				lagSeconds: 45,
+				claimLagSeconds: 20,
+				postClaimDelaySeconds: 25,
+				possibleCauses: expect.arrayContaining([
+					'a backlog after a restart or downtime',
+					'a job concurrency limit',
+					'a clock difference',
+					'slow database writes',
+				]),
+				runAt: '2026-12-16T08:07:36.000Z',
+				scheduledFor: '2026-12-16T08:07:36.000Z',
+				attempts: 0,
+			},
+		});
 	});
 
 	it('stays silent within the configured lag threshold', async () => {
-		// A threshold no real lag can reach: even a long-past runAt is not reported.
+		vi.setSystemTime(new Date('2026-12-16T08:08:21.000Z'));
 		const { scheduler, taskStore, onEvent } = makeScheduler({
-			dispatchLagWarnThresholdSeconds: Number.MAX_SAFE_INTEGER,
+			dispatchLagWarnThresholdSeconds: 60,
 		});
 		scheduler.registerTaskHandler('test-task', { execute: vi.fn().mockResolvedValue(undefined) });
 		taskStore.claimDueTasks.mockResolvedValue([
-			claimedTask({ runAt: new Date('2020-01-01T00:00:00.000Z') }),
+			claimedTask({ runAt: new Date('2026-12-16T08:07:36.000Z') }),
 		]);
+		taskStore.beginDispatch.mockResolvedValue(1);
 		taskStore.markDispatched.mockResolvedValue(1);
 		taskStore.completeTask.mockResolvedValue(1);
 
 		await scheduler.execute();
+		await vi.advanceTimersByTimeAsync(0);
 
-		await vi.waitFor(() => expect(taskStore.completeTask).toHaveBeenCalledTimes(1));
-		expect(onEvent).not.toHaveBeenCalledWith(
-			expect.objectContaining({
-				message: 'Scheduler fired a task later than its scheduled time',
-			}),
-		);
+		expect(taskStore.completeTask).toHaveBeenCalledTimes(1);
+		expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'warn' }));
 	});
 });
 

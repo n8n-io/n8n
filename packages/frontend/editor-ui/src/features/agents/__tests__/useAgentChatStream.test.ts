@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import type * as AgentApiModule from '../composables/useAgentApi';
 import { ref, reactive, nextTick, effectScope, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
@@ -279,6 +279,30 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('tracks model input and output check lifecycle events', async () => {
+		let stream: ReturnType<typeof makeControllableSseResponse>;
+		globalThis.fetch = vi.fn(async (_url, init) => {
+			stream = makeControllableSseResponse(
+				[{ type: 'execution-started', executionId: 'execution-1', sessionId: 'thread-1' }],
+				init?.signal ?? null,
+			);
+			return stream.response;
+		}) as typeof fetch;
+		const hook = buildHook();
+
+		const sending = hook.sendMessage('hello');
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+
+		stream!.emit([{ type: 'model-input-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingInput'));
+		stream!.emit([{ type: 'model-input-check-end' }, { type: 'model-output-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingOutput'));
+		stream!.emit([{ type: 'model-output-check-end' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+		stream!.close([{ type: 'done', executionId: 'execution-1' }]);
+		await sending;
+	});
+
 	it.each(['chat', 'n8n-chat'] as const)(
 		'shows a stop notice in %s when another surface stops the execution',
 		async (channel) => {
@@ -511,72 +535,76 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistantMessages[0].toolCalls?.[0].state).toBe('suspended');
 	});
 
-	it('posts approval resumes to the chat resume endpoint in preview chat mode', async () => {
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-call',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						input: { input: '2 + 2' },
-					},
-					{
-						type: 'tool-call-suspended',
-						payload: {
+	it.each([
+		['an approval', { approved: true }, { approved: true }],
+		['a saved-login card opened with the login', { decision: 'useSavedLogin' }, { approved: true }],
+		[
+			'a saved-login card opened without the login',
+			{ decision: 'withoutSavedLogin' },
+			{ approved: true },
+		],
+		['a denied saved-login card', { decision: 'deny' }, { approved: false }],
+	])(
+		'posts %s to the chat resume endpoint in preview chat mode',
+		async (_, resumeData, resolved) => {
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-call',
 							toolCallId: 'tc-approval',
-							runId: 'run-approval',
 							toolName: 'calculator',
-							input: {
-								type: 'approval',
+							input: { input: '2 + 2' },
+						},
+						{
+							type: 'tool-call-suspended',
+							payload: {
+								toolCallId: 'tc-approval',
+								runId: 'run-approval',
 								toolName: 'calculator',
-								args: { input: '2 + 2' },
+								input: {
+									type: 'approval',
+									toolName: 'calculator',
+									args: { input: '2 + 2' },
+								},
 							},
 						},
-					},
-					{ type: 'done' },
-				]),
-			)
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-result',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						output: { result: 4 },
-					},
-					{ type: 'done' },
-				]),
-			);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
+						{ type: 'done' },
+					]),
+				)
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-result',
+							toolCallId: 'tc-approval',
+							toolName: 'calculator',
+							output: { result: 4 },
+						},
+						{ type: 'done' },
+					]),
+				);
+			globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-		const hook = buildHook();
-		await hook.sendMessage('calculate 2 + 2');
-		await flushPromises();
-		await nextTick();
+			const hook = buildHook();
+			await hook.sendMessage('calculate 2 + 2');
+			await flushPromises();
+			await nextTick();
 
-		await hook.resume({
-			runId: 'run-approval',
-			toolCallId: 'tc-approval',
-			resumeData: { approved: true },
-		});
+			await hook.resume({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData });
 
-		expect(fetchMock).toHaveBeenNthCalledWith(
-			2,
-			'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
-			expect.objectContaining({
-				body: JSON.stringify({
-					runId: 'run-approval',
-					toolCallId: 'tc-approval',
-					resumeData: { approved: true },
+			expect(fetchMock).toHaveBeenNthCalledWith(
+				2,
+				'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
+				expect.objectContaining({
+					body: JSON.stringify({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData }),
 				}),
-			}),
-		);
-		const assistant = hook.messages.value[1];
-		expect(assistant.interactive?.resolvedValue).toEqual({ approved: true });
-		expect(assistant.status).toBe('success');
-	});
+			);
+			const assistant = hook.messages.value[1];
+			expect(assistant.interactive?.resolvedValue).toEqual(resolved);
+			expect(assistant.status).toBe('success');
+		},
+	);
 
 	it('cancels an open chat interaction before steering with a new message', async () => {
 		const fetchMock = vi
@@ -1610,6 +1638,155 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 
 		const assistant = hook.messages.value.find((message) => message.role === 'assistant');
 		expect(assistant?.budgetNotices?.[0]?.code).toBe('budget.monthly');
+	});
+
+	it('shows a model guardrail stop and does not add a budget card', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(assistant?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistant?.budgetNotices).toBeUndefined();
+	});
+
+	it('keeps a model guardrail stop that history already recorded', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					content: [],
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					guardrailStopCode: 'guardrail.pii.pii_1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(1);
+		expect(assistants[0]?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistants[0]?.budgetNotices).toBeUndefined();
+	});
+
+	it('does not append an older model guardrail stop when a refresh drops that turn', async () => {
+		const stoppedTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e1:user',
+				role: 'user',
+				executionId: 'e1',
+				content: [{ type: 'text', text: 'email' }],
+			},
+			{
+				id: 'e1:assistant',
+				role: 'assistant',
+				executionId: 'e1',
+				content: [],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+		const secondTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e2:user',
+				role: 'user',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'later' }],
+			},
+			{
+				id: 'e2:assistant',
+				role: 'assistant',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'ok' }],
+			},
+		];
+		const thirdTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e3:user',
+				role: 'user',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'newest' }],
+			},
+			{
+				id: 'e3:assistant',
+				role: 'assistant',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'done' }],
+			},
+		];
+		const page = (
+			pageMessages: AgentPersistedMessageDto[],
+			nextCursor: string | null,
+		): AgentChatMessagesResponse => ({
+			messages: pageMessages,
+			openSuspensions: [],
+			nextCursor,
+		});
+		getTestChatMessagesMock
+			.mockResolvedValueOnce(page(secondTurn, 'cursor-1'))
+			.mockResolvedValueOnce(page(stoppedTurn, null))
+			.mockResolvedValueOnce(page([...secondTurn, ...thirdTurn], 'cursor-1'));
+
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+		await hook.loadOlderMessages();
+
+		hook.refresh();
+		await vi.waitFor(() => expect(getChatMessagesMock).toHaveBeenCalledTimes(3));
+		await flushPromises();
+
+		expect(hook.messages.value.map((message) => message.id)).toEqual([
+			'e1:user',
+			'e1:assistant',
+			'e2:user',
+			'e2:assistant',
+			'e3:user',
+			'e3:assistant',
+		]);
+		expect(
+			hook.messages.value.filter((message) => message.guardrailStopCode === 'guardrail.pii.pii_1'),
+		).toHaveLength(1);
 	});
 
 	it('does not reinsert a budget stop card on a later history refresh', async () => {
@@ -4317,6 +4494,77 @@ describe('useAgentChatStream — done executionId', () => {
 			}
 		},
 	);
+
+	it('sends a task id only with the first message of a new session', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const fetchMock = vi.fn(
+			async (_input: RequestInfo | URL, _init?: RequestInit) =>
+				new Response(JSON.stringify({ message: 'Unavailable' }), { status: 503 }),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+		const newSession = ref(true);
+		const hook = buildHook('thread-new', { newSession });
+
+		await hook.loadHistory();
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// The server refused the test, so the session stays open.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		newSession.value = false;
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+
+		expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+			newSession: true,
+			testTaskId: 'task-1',
+		});
+		expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('testTaskId');
+	});
+
+	it('marks a schedule test session once the server accepts the test', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const response = Promise.withResolvers<Response>();
+		globalThis.fetch = vi.fn(async () => await response.promise) as typeof fetch;
+		const hook = buildHook('thread-new', { newSession: ref(true) });
+		const onAccepted = vi.fn(() => {
+			// The host consumes the pending prompt here, so the mark must be set too.
+			expect(hook.sessionTestTaskId.value).toBe('task-1');
+		});
+
+		await hook.loadHistory();
+		const sending = hook.sendMessage('Summarize', undefined, onAccepted, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// No notice yet: the user cannot start another session before the test is accepted.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+
+		response.resolve(makeSseResponse([{ type: 'finish', finishReason: 'stop' } as AgentSseEvent]));
+		await sending;
+		await flushPromises();
+
+		expect(onAccepted).toHaveBeenCalledOnce();
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
+
+	it('marks a reopened schedule test session from its history', async () => {
+		getChatMessagesMock.mockResolvedValue({
+			messages: [],
+			openSuspensions: [],
+			activeExecutionId: null,
+			testTaskId: 'task-1',
+		});
+		const hook = buildHook('thread-test');
+
+		await hook.loadHistory();
+
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
 });
 
 describe('useAgentChatStream — subagent-chunk', () => {
@@ -5390,6 +5638,48 @@ describe('useAgentChatStream — queued submissions', () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it('stops timing a turn when another execution starts before its terminal event', async () => {
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
+		const fetchMock = vi.fn(async (_url, init: RequestInit) => {
+			const id = String(streams.length + 1);
+			const events: AgentSseEvent[] = [
+				{ type: 'message-queued', queueId: id, sessionId: 'thread-1' },
+			];
+			if (id === '1') {
+				events.push(
+					{ type: 'execution-started', executionId: 'A', sessionId: 'thread-1' },
+					{ type: 'text-delta', id: 'reply', delta: 'First reply' },
+				);
+			}
+			const stream = makeControllableSseResponse(events, init?.signal ?? null);
+			streams.push(stream);
+			return stream.response;
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const hook = buildHook('thread-1');
+		onTestFinished(() => {
+			hook.detachStream();
+			clock.mockRestore();
+		});
+		await hook.sendMessage('First');
+		await hook.sendMessage('Next');
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'streaming',
+			turnStartedAt: 1_000,
+		});
+
+		clock.mockReturnValue(5_000);
+		streams[1].emit([{ type: 'execution-started', executionId: 'B', sessionId: 'thread-1' }]);
+		await flushPromises();
+
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'success',
+			turnStartedAt: 1_000,
+			turnStoppedAt: 5_000,
+		});
+	});
+
 	it('clears discarded backend messages without sending them again', async () => {
 		const queued = { id: '2', message: 'Later', createdAt: new Date().toISOString() };
 		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
@@ -5648,6 +5938,8 @@ describe('useAgentChatStream — queued submissions', () => {
 					return stream.response;
 				}),
 			);
+			const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+			onTestFinished(() => clock.mockRestore());
 			const hook = buildHook('thread-1');
 			// The card is stale after a remote resume and has not refreshed in this tab.
 			hook.messages.value = [
@@ -5700,8 +5992,10 @@ describe('useAgentChatStream — queued submissions', () => {
 				},
 			};
 			getAgentChatQueueMock.mockResolvedValue({ items: [pending[0]], steerableExecutionId: 'A' });
+			streams[0].emit([{ type: 'text-delta', id: 'before', delta: 'before' }]);
+			await flushPromises();
+			clock.mockReturnValue(61_000);
 			streams[0].emit([
-				{ type: 'text-delta', id: 'before', delta: 'before' },
 				steered,
 				{ type: 'text-delta', id: 'after', delta: 'after' },
 				steered,
@@ -5721,6 +6015,9 @@ describe('useAgentChatStream — queued submissions', () => {
 				'after again',
 			]);
 			expect(hook.messages.value[3].id).toBe('stable-c');
+			expect(hook.messages.value[2]).toMatchObject({ turnStartedAt: 1_000, turnStoppedAt: 61_000 });
+			expect(hook.messages.value[4].turnStartedAt).toBe(61_000);
+			expect(hook.messages.value[4].turnStoppedAt).toBeUndefined();
 			expect(hook.queuedMessages.value.map(({ id }) => id)).toEqual(['2']);
 			expect(signals[2]?.aborted).toBe(true);
 			expect(signals[0]?.aborted).toBe(false);

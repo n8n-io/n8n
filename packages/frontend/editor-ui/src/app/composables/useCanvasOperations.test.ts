@@ -107,7 +107,8 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { Connection } from '@vue-flow/core';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
+import type { Connection } from '@xyflow/vue';
 import { useClipboard } from '@vueuse/core';
 import { createCanvasConnectionHandleString } from '@/features/workflows/canvas/canvas.utils';
 import { isVNode, nextTick, reactive, ref, shallowRef } from 'vue';
@@ -461,7 +462,7 @@ describe('useCanvasOperations', () => {
 			);
 
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				result.id,
 				result.position[1] + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -812,8 +813,10 @@ describe('useCanvasOperations', () => {
 			);
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(nodeA as INodeUi);
 			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
-			geometryStore.getNodeHeight.mockImplementation((_canvasId, nodeId) =>
-				nodeId === agent.id ? 224 : undefined,
+			geometryStore.getNodeHeight.mockImplementation((canvasId, nodeId) =>
+				canvasId === workflowDocumentStoreInstance.documentId && nodeId === agent.id
+					? 224
+					: undefined,
 			);
 
 			const { resolveNodePosition } = useCanvasOperations();
@@ -2205,7 +2208,7 @@ describe('useCanvasOperations', () => {
 			const card = addNodeSpy.mock.calls[1][0];
 			expect(card.position).toEqual([224, -16]);
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				-16 + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -3178,7 +3181,7 @@ describe('useCanvasOperations', () => {
 			hasDataRef.value = false;
 		});
 
-		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3204,7 +3207,7 @@ describe('useCanvasOperations', () => {
 			getInputDataWithPinnedMock.mockReturnValue([{ json: { test: 'data' } }]);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3213,7 +3216,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3236,7 +3239,7 @@ describe('useCanvasOperations', () => {
 			});
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3245,7 +3248,7 @@ describe('useCanvasOperations', () => {
 			expect(setDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should handle case where all nodes are non-pinnable', () => {
+		it('should handle case where all nodes are non-pinnable', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const nonPinnableNode1 = createTestNode({ id: '1', name: 'NonPinnableNode1' });
@@ -3257,7 +3260,7 @@ describe('useCanvasOperations', () => {
 			canPinNodeMock.mockReturnValue(false);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3267,7 +3270,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should not pin a selection that contains a restricted node type', () => {
+		it('should not pin a selection that contains a restricted node type', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 			const toast = useToast();
 
@@ -3288,7 +3291,7 @@ describe('useCanvasOperations', () => {
 				(name) => ({ name, available: name !== 'n8n-nodes-base.slack' }),
 			);
 
-			useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(setDataMock).not.toHaveBeenCalled();
 			expect(unsetDataMock).not.toHaveBeenCalled();
@@ -3582,7 +3585,7 @@ describe('useCanvasOperations', () => {
 	describe('createConnection', () => {
 		it('should not create a connection if source node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockReturnValueOnce(undefined);
 
@@ -3595,7 +3598,7 @@ describe('useCanvasOperations', () => {
 
 		it('should not create a connection if target node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -3631,7 +3634,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -3776,7 +3779,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4844,7 +4847,7 @@ describe('useCanvasOperations', () => {
 
 	describe('deleteConnection', () => {
 		it('should not delete a connection if source node does not exist', () => {
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			const targetTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4858,7 +4861,7 @@ describe('useCanvasOperations', () => {
 		});
 
 		it('should not delete a connection if target node does not exist', () => {
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4884,7 +4887,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4979,7 +4982,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -9395,7 +9398,7 @@ describe('useCanvasOperations', () => {
 
 			// The handle of the 96 px node sits 48 px below its top
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				96 + DEFAULT_NODE_SIZE[1] / 2,
 			);

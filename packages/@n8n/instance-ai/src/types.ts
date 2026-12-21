@@ -29,7 +29,9 @@ import type {
 	AppBuildResponse,
 	AppResponse,
 	McpServerAgentToolCandidate,
+	McpServerChangeset,
 	McpServerDetailResponse,
+	PublishMcpServerDto,
 	McpServerNodeTool,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -79,7 +81,7 @@ import type {
 	NodeConnectionType,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 // Service interfaces — dependency inversion so the package stays decoupled from n8n internals.
 // The backend module provides concrete implementations via InstanceAiAdapterService.
@@ -976,6 +978,8 @@ export interface CredentialFieldInfo {
 	type: string;
 	required: boolean;
 	description?: string;
+	password?: boolean;
+	redactJsonLeaves?: boolean;
 }
 
 export interface McpRegistryServerSummary {
@@ -1137,6 +1141,12 @@ export interface UnavailableLocatorValue {
 	currentValue: string;
 }
 
+export interface RestrictedNodeMatch {
+	name: string;
+	displayName: string;
+	reason: string;
+}
+
 export interface InstanceAiNodeService {
 	listAvailable(options?: { query?: string; gatewayCreditsOnly?: boolean }): Promise<NodeSummary[]>;
 	getDescription(
@@ -1144,6 +1154,8 @@ export interface InstanceAiNodeService {
 		version?: number,
 		options?: { includeGatewayMetadata?: boolean },
 	): Promise<NodeDescription>;
+	/** Only for explaining policy restrictions in explicit name searches. */
+	listRestrictedNodes?(): Promise<RestrictedNodeMatch[]>;
 	/** Return all node types with the richer fields needed by NodeSearchEngine. */
 	listSearchable(): Promise<SearchableNodeDescription[]>;
 	/** Return the TypeScript type definition for a node, resolved by the host n8n instance. */
@@ -1162,7 +1174,7 @@ export interface InstanceAiNodeService {
 		builderHint?: string;
 		/** The node type is retired. It still works, but it shouldn't be used anymore at anything new. */
 		deprecated?: boolean;
-		/** Set when the node cannot run on this instance, because the feature it needs is off. */
+		/** Set when a disabled module or a policy makes this node unavailable. */
 		unavailable?: string;
 		aiGateway?: AiGatewayNodeMeta;
 		webhooks?: unknown[];
@@ -1503,8 +1515,14 @@ export interface CustomMcpServerCandidatePage {
 export interface InstanceAiCustomMcpServerService {
 	/** The servers of one project, or of every project that the user can list. */
 	list(projectId?: string): Promise<McpServerResponse[]>;
-	/** One server with its tools. It checks every tool, so a card reads `getServer` or `getTool`. */
-	get(ref: CustomMcpServerRef): Promise<McpServerDetailResponse>;
+	/** The server draft, its tools, and the changes since the last publish. */
+	get(ref: CustomMcpServerRef): Promise<
+		McpServerDetailResponse & {
+			serverUrl: string;
+			previewUrl: string;
+			changeset: McpServerChangeset;
+		}
+	>;
 	/** One server, without its tools. */
 	getServer(ref: CustomMcpServerRef): Promise<McpServerResponse>;
 	/** One tool with its server. It checks only this tool. */
@@ -1527,8 +1545,11 @@ export interface InstanceAiCustomMcpServerService {
 	 */
 	assertCanWrite(
 		projectId: string | undefined,
-		change: 'create' | 'update' | 'delete',
+		change: 'create' | 'update' | 'delete' | 'publish',
 	): Promise<void>;
+	publish(ref: CustomMcpServerRef, version: PublishMcpServerDto): Promise<McpServerResponse>;
+	unpublish(ref: CustomMcpServerRef): Promise<McpServerResponse>;
+	revert(ref: CustomMcpServerRef, draftVersionId: string): Promise<McpServerResponse>;
 	create(input: {
 		projectId?: string;
 		name: string;
@@ -1845,7 +1866,7 @@ export interface InstanceAiBuilderDelegate {
 	getCredentialDefaults?(agentId: string): Promise<AgentCredentialDefaults>;
 	/** The credentials that the agent can use, of `credentialType` when it is set.
 	 *  Agents do not accept every credential that a workflow in the same project
-	 *  accepts, for example the user's personal credentials. Optional for the same
+	 *  accepts. Resolvable credentials stay out. Optional for the same
 	 *  reason as `readAgentArtifact`: without it, setup uses `credentialService.list`. */
 	listAgentCredentials?(
 		agentId: string,
@@ -2112,6 +2133,17 @@ export interface InstanceAiContext {
 	 * and rows carry `folder`. Absent or false keeps the pre-feature shape.
 	 */
 	folderExplorationEnabled?: boolean;
+	/**
+	 * Per-run gate of the node version change list, resolved by the host from the node version
+	 * picker flag. When true, a save that changes a node version returns the list. Absent or
+	 * false keeps the save result without it.
+	 */
+	nodeVersionChangesEnabled?: boolean;
+	/**
+	 * True when the chat of the run shows the node version change list under the save step.
+	 * Only then does the save result tell the model not to repeat the list.
+	 */
+	nodeVersionChangesShownInChat?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**
@@ -2183,6 +2215,8 @@ export interface InstanceAiContext {
 		executionId?: string;
 	}) => Promise<{ title: string; sessionNumber: number; transcript: string } | null>;
 	webResearchService?: InstanceAiWebResearchService;
+	/** The administrator selected native search for this turn's model. */
+	nativeWebSearch?: boolean;
 	workspaceService?: InstanceAiWorkspaceService;
 	workflowTemplateService: InstanceAiWorkflowTemplateService;
 	/**
@@ -2198,7 +2232,7 @@ export interface InstanceAiContext {
 	 * when the review approves it. Absent means Manual mode.
 	 */
 	approvalReviewer?: InstanceAiApprovalReviewer;
-	/** The approval mode of this run. Absent while approval modes are off. */
+	/** The approval mode of this run. Absent for a run that is not a chat turn. */
 	approvalMode?: InstanceAiApprovalMode;
 	/**
 	 * When true, a user's MCP tool permissions can only make the admin's
@@ -2753,6 +2787,8 @@ export interface OrchestrationContext {
 	workspace?: Workspace;
 	/** Absolute or host-relative sandbox workspace root for `<workspace_root>` paths in prompts. */
 	workspaceRoot?: string;
+	/** The sandbox workspace has no outbound network access. */
+	sandboxNetworkAccessDisabled?: boolean;
 	/** Directories containing node type definition files (.ts) for materializing into sandbox */
 	nodeDefinitionDirs?: string[];
 	/** The current user message being processed — needed because memory history only

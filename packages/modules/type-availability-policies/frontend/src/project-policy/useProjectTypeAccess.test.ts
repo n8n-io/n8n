@@ -226,7 +226,7 @@ describe('useProjectTypeAccess', () => {
 			);
 		});
 
-		it('allows a type again with an inherit change, and not with an allow rule', async () => {
+		it('allows a type again that the project restricts with an allow change', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(access(1, [type(SLACK, 'deny', 'project')]));
 			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [type(SLACK, 'allow', 'instance')]));
 			const { changeAccess } = await setup();
@@ -238,7 +238,7 @@ describe('useProjectTypeAccess', () => {
 				'node',
 				'project-1',
 				{
-					changes: [{ type: SLACK, access: 'inherit' }],
+					changes: [{ type: SLACK, access: 'allow' }],
 					version: 1,
 				},
 			);
@@ -267,43 +267,38 @@ describe('useProjectTypeAccess', () => {
 			await change;
 		});
 
-		it.each([
-			['the allow rule that names the type', 'allow-notion', 'name', NOTION, 'inherit'],
-			[
-				'nothing, but restricts by name, when a package rule allows the type',
-				'allow-base',
-				'package',
-				'n8n-nodes-base',
-				'deny',
-			],
-		] as const)(
-			'restricts a delegated type by default again by removing %s',
-			async (_, ruleId, kind, value, change) => {
-				mocks.fetchProjectPolicy.mockResolvedValue({
-					...policy(1),
-					rules: [{ id: ruleId, action: 'allow', selector: { kind, value } }],
-				});
-				mocks.fetchProjectAccess.mockResolvedValue(
-					access(1, [
-						type(NOTION, 'allow', 'project', { instanceAccess: 'delegate', matchedRuleId: ruleId }),
-					]),
-				);
-				mocks.fetchProjectTypeUsage.mockResolvedValue({ [NOTION]: { ...IN_USE, uses: 0 } });
-				mocks.setProjectTypeAccess.mockResolvedValue({ ...policy(2), warnings: [] });
-				const { changeAccess } = await setup();
+		it('restricts a delegated type that the project allows with a deny change, shown as set by the instance', async () => {
+			mocks.fetchProjectAccess.mockResolvedValue(
+				access(1, [
+					type(NOTION, 'allow', 'project', {
+						instanceAccess: 'delegate',
+						matchedRuleId: 'allow-notion',
+					}),
+				]),
+			);
+			mocks.fetchProjectTypeUsage.mockResolvedValue({ [NOTION]: { ...IN_USE, uses: 0 } });
+			const save = createDeferredPromise<InstancePolicy<'node'>>();
+			mocks.setProjectTypeAccess.mockReturnValue(save.promise);
+			const { changeAccess, types } = await setup();
 
-				await changeAccess(NOTION, 'deny', 'Notion');
+			const change = changeAccess(NOTION, 'deny', 'Notion');
 
-				expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
-					expect.anything(),
-					'node',
-					'project-1',
-					{ changes: [{ type: NOTION, access: change }], version: 1 },
-				);
-			},
-		);
+			await waitFor(() =>
+				expect(types.value[0]).toEqual(
+					expect.objectContaining({ access: 'deny', setBy: 'instance' }),
+				),
+			);
+			expect(mocks.setProjectTypeAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{ changes: [{ type: NOTION, access: 'deny' }], version: 1 },
+			);
+			save.resolve({ ...policy(2), warnings: [] } as InstancePolicy<'node'>);
+			await change;
+		});
 
-		it('saves a bulk Allowed of mixed types in one write, with the change of each type', async () => {
+		it('saves a bulk Allowed of mixed types in one write', async () => {
 			mocks.fetchProjectAccess.mockResolvedValue(
 				access(1, [type(SLACK, 'deny', 'project'), restrictedByDefault(NOTION)]),
 			);
@@ -325,7 +320,7 @@ describe('useProjectTypeAccess', () => {
 				'project-1',
 				{
 					changes: [
-						{ type: SLACK, access: 'inherit' },
+						{ type: SLACK, access: 'allow' },
 						{ type: NOTION, access: 'allow' },
 					],
 					version: 1,

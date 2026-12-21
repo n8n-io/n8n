@@ -1,9 +1,14 @@
+import { TOOL_CALL_FALLBACK_REASONS } from '@n8n/api-types';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { collectDuplicateNames, validateEntrySchemas } from '../registry-checks';
+import {
+	collectDuplicateNames,
+	collectSnakeCaseCollisions,
+	validateEntrySchemas,
+} from '../registry-checks';
 import { TELEMETRY_EVENT } from '../telemetry-events';
 
 const WORKFLOWS_FIXTURE = defineTelemetryEvents({
@@ -165,6 +170,10 @@ describe('TELEMETRY_EVENT', () => {
 		expect(collectDuplicateNames(TELEMETRY_EVENT)).toEqual([]);
 	});
 
+	it('has no BigQuery snake_case table name collisions', () => {
+		expect(collectSnakeCaseCollisions(TELEMETRY_EVENT)).toEqual([]);
+	});
+
 	it('has a documented, JSON-Schema-representable schema on every entry', () => {
 		expect(validateEntrySchemas(TELEMETRY_EVENT)).toEqual([]);
 	});
@@ -214,7 +223,7 @@ describe('TELEMETRY_EVENT', () => {
 			model: null,
 			tool_types: [],
 			has_published_version: false,
-			event_version: '2',
+			event_version: '3',
 		};
 		const changedSettings = [
 			'monthly_budget',
@@ -266,6 +275,84 @@ describe('TELEMETRY_EVENT', () => {
 		expect(event.properties.safeParse({ ...payload, previous_version: 1 }).success).toBe(true);
 		expect(event.properties.safeParse({ ...payload, user_id: undefined }).success).toBe(false);
 		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
+	});
+
+	describe('Agent test request simulated', () => {
+		const event = TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED;
+		const request = {
+			agent_id: 'agent-1',
+			user_id: 'user-1',
+			vendor: 'slack',
+			node_type: 'n8n-nodes-base.slackTool',
+			protocol: 'http',
+		};
+
+		it.each([
+			{ name: 'a Gym reply', payload: { ...request, served_by: 'gym' } },
+			{
+				name: 'a fallback with its reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'a fallback without a vendor or node type',
+				payload: {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+					protocol: 'mcp',
+				},
+			},
+			{
+				name: 'a fallback because the Gym did not load',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' },
+			},
+			...(['world_store_unavailable', 'world_missing', 'world_restore_failed'] as const).map(
+				(reason) => ({
+					name: `the first request after a lost world (${reason})`,
+					payload: { ...request, served_by: 'gym', world_lost_reason: reason },
+				}),
+			),
+			{
+				name: 'a fallback after a lost world',
+				payload: {
+					...request,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unknown_host',
+					world_lost_reason: 'world_missing',
+				},
+			},
+		])('accepts $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).toBeNull();
+		});
+
+		it.each(TOOL_CALL_FALLBACK_REASONS)(
+			'accepts the fallback reason %s of @n8n/api-types',
+			(fallbackReason) => {
+				const payload = { ...request, served_by: 'llm-mock', fallback_reason: fallbackReason };
+
+				expect(event.getValidationError(payload)).toBeNull();
+			},
+		);
+
+		it.each([
+			{ name: 'a fallback without a reason', payload: { ...request, served_by: 'llm-mock' } },
+			{
+				name: 'a Gym reply with a fallback reason',
+				payload: { ...request, served_by: 'gym', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'an unknown fallback reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'real_call' },
+			},
+			{ name: 'an unknown served_by', payload: { ...request, served_by: 'real_service' } },
+			{
+				name: 'an unknown lost world reason',
+				payload: { ...request, served_by: 'gym', world_lost_reason: 'user_reset' },
+			},
+		])('rejects $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).not.toBeNull();
+		});
 	});
 
 	it('composes every domain file under src/events/', () => {

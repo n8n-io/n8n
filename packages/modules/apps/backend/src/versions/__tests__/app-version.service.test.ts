@@ -267,9 +267,21 @@ describe('AppVersionService', () => {
 
 		await service.saveSource('project', appId, versionId, files);
 
-		expect(versions.findVersionById).toHaveBeenCalledWith(versionId);
+		expect(versions.findVersionById).toHaveBeenCalledWith(versionId, {});
 		expect(sourceVersions.createVersion).toHaveBeenCalledWith(
 			expect.objectContaining({ bindings: [binding] }),
+			files,
+		);
+	});
+
+	it('falls back to empty bindings when the replaced draft version is missing', async () => {
+		const { service, versions, sourceVersions } = createService();
+		versions.findVersionById.mockResolvedValueOnce(null);
+
+		await service.saveSource('project', appId, versionId, files);
+
+		expect(sourceVersions.createVersion).toHaveBeenCalledWith(
+			expect.objectContaining({ bindings: [] }),
 			files,
 		);
 	});
@@ -320,7 +332,7 @@ describe('AppVersionService', () => {
 			...version,
 			label,
 		});
-		expect(versions.setLabel).toHaveBeenCalledWith(versionId, label);
+		expect(versions.setLabel).toHaveBeenCalledWith(versionId, label, {});
 	});
 
 	it('rejects an oversized label before changing the version', async () => {

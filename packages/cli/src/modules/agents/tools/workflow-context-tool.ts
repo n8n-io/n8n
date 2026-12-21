@@ -1,7 +1,7 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import type { ExecuteAgentWorkflowContext, INodeExecutionData, ITaskData } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	trimItems,
@@ -9,6 +9,7 @@ import {
 	ITEM_SHAPE_HINT,
 	QUERY_WHEN_TRUNCATED_HINT,
 } from './agent-data-utils';
+import { FETCH_WORKFLOW_CONTEXT_TOOL_NAME } from './built-in-tool-names';
 
 const DESCRIPTION =
 	'Inspect data produced by OTHER earlier nodes in this workflow. ' +
@@ -39,7 +40,7 @@ export function createWorkflowContextTool(context: ExecuteAgentWorkflowContext):
 	const nodeTypesByName = new Map((context.nodes ?? []).map((node) => [node.name, node.type]));
 
 	return (
-		new Tool('fetch_workflow_context')
+		new Tool(FETCH_WORKFLOW_CONTEXT_TOOL_NAME)
 			.description(DESCRIPTION)
 			.input(
 				z.object({
@@ -59,7 +60,7 @@ export function createWorkflowContextTool(context: ExecuteAgentWorkflowContext):
 			)
 			.systemInstruction(
 				'To inspect data produced by OTHER earlier nodes in this workflow, call ' +
-					'fetch_workflow_context with no arguments to list executed nodes, then with a nodeName ' +
+					`${FETCH_WORKFLOW_CONTEXT_TOOL_NAME} with no arguments to list executed nodes, then with a nodeName ` +
 					`to read that node output. ${ITEM_SHAPE_HINT} For a query, also pass a nodeName. ${QUERY_WHEN_TRUNCATED_HINT}`,
 			)
 			// eslint-disable-next-line @typescript-eslint/require-await -- Tool.handler() expects an async callback

@@ -49,14 +49,8 @@ const environmentsSettings = {
 	useVersionSwitch: () => ({ busy: ref(false), canSwitchBack: computed(() => true), switchTo }),
 };
 
-const mockConfirm = vi.fn();
 const showMessage = vi.fn();
 const showError = vi.fn();
-
-vi.mock('@n8n/design-system/legacy', async () => ({
-	...(await vi.importActual<object>('@n8n/design-system/legacy')),
-	useMessage: () => ({ confirm: mockConfirm }),
-}));
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
@@ -137,27 +131,22 @@ describe('PromotionsSettingsView', () => {
 		},
 	);
 
-	it('shows the Promotion reviews and Project access settings to a user who manages environments', async () => {
+	it('shows the Promotion reviews settings to a user who manages environments', async () => {
 		useRBACStore().setGlobalScopes([
 			...PROMOTIONS_SETTINGS_SCOPES,
 			'promotions:manageEnvironments',
 		]);
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'projectAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
 		});
 		renderView();
 
-		const section = await screen.findByTestId('promotion-project-access-section');
-		expect(within(section).getByRole('combobox', { name: 'Who can promote' })).toBeVisible();
-		expect(within(section).getByRole('combobox', { name: 'Who can apply' })).toBeVisible();
-
-		const reviews = screen.getByTestId('promotion-reviews-section');
+		const reviews = await screen.findByTestId('promotion-reviews-section');
+		expect(screen.queryByText('Project access')).not.toBeInTheDocument();
+		expect(screen.queryByRole('combobox', { name: /Who can (promote|apply)/ })).toBeNull();
 		expect(
 			await within(reviews).findByRole('switch', { name: 'Enable promotion reviews' }),
 		).toBeVisible();
@@ -207,34 +196,30 @@ describe('PromotionsSettingsView', () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
-		const removal = Promise.withResolvers<undefined>();
-		api.deletePromotionEnvironment.mockReturnValueOnce(removal.promise);
-		mockConfirm.mockResolvedValue('confirm');
 		renderView();
 
 		const card = await screen.findByTestId('promotion-environment-card-apply');
 		const addProjects = await within(card).findByRole('button', { name: 'Add 1 missing project' });
 		expect(addProjects).toBeEnabled();
-		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		const reload = Promise.withResolvers<PromotionEnvironment[]>();
+		api.fetchPromotionEnvironments.mockReturnValue(reload.promise);
 		await userEvent.click(
 			within(within(card).getByTestId('promotion-environment-menu')).getByRole('button'),
 		);
 		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		expect(dialog).not.toHaveTextContent('promotion reviews');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 		await waitFor(() => expect(addProjects).toBeDisabled());
-		removal.resolve(undefined);
+		reload.resolve([]);
 
 		expect(await screen.findByTestId('promotion-environment-add-apply')).toBeInTheDocument();
-		// A plain Git environment has no promotion reviews to close.
-		expect(mockConfirm).toHaveBeenCalledWith(
-			expect.not.stringContaining('promotion reviews'),
-			expect.anything(),
-			expect.anything(),
-		);
 		expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
 			expect.anything(),
 			'environment-apply',
 		);
 		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-ssh');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
 		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
 			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
 		);
@@ -263,7 +248,6 @@ describe('PromotionsSettingsView', () => {
 			} as PromotionEnvironment;
 			api.fetchPromotionEnvironments.mockResolvedValue([gitlabEnvironment]);
 			api.fetchPromotionEnvironment.mockResolvedValue(gitlabEnvironment);
-			mockConfirm.mockResolvedValue('cancel');
 			renderView();
 
 			const card = await screen.findByTestId(`promotion-environment-card-${direction}`);
@@ -272,13 +256,60 @@ describe('PromotionsSettingsView', () => {
 			);
 			await userEvent.click(await screen.findByTestId('action-remove'));
 
-			await waitFor(() => expect(mockConfirm).toHaveBeenCalled());
-			const [shown] = mockConfirm.mock.calls[0];
-			expect(shown).toContain(message);
-			if (direction === 'apply') expect(shown).not.toContain('promotion reviews');
+			const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+			expect(dialog).toHaveTextContent(message);
+			if (direction === 'apply') expect(dialog).not.toHaveTextContent('promotion reviews');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
 		},
 	);
+
+	it.each(['Cancel', 'Escape'])(
+		'returns focus to the menu button of the card when the removal is closed with %s',
+		async (close) => {
+			api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+			api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+			renderView();
+
+			const card = await screen.findByTestId('promotion-environment-card-apply');
+			const menuButton = within(within(card).getByTestId('promotion-environment-menu')).getByRole(
+				'button',
+			);
+			await userEvent.click(menuButton);
+			await userEvent.click(await screen.findByTestId('action-remove'));
+			const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+			if (close === 'Cancel') {
+				await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			} else {
+				await userEvent.keyboard('{Escape}');
+			}
+
+			await waitFor(() => expect(menuButton).toHaveFocus());
+			expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
+		},
+	);
+
+	it('focuses the add button when the failed removal is closed and the environment is gone', async () => {
+		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
+		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
+		api.deletePromotionEnvironment.mockRejectedValue(new Error('Server error'));
+		renderView();
+
+		const card = await screen.findByTestId('promotion-environment-card-apply');
+		await userEvent.click(
+			within(within(card).getByTestId('promotion-environment-menu')).getByRole('button'),
+		);
+		await userEvent.click(await screen.findByTestId('action-remove'));
+		const dialog = await screen.findByTestId('promotion-environment-remove-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+		expect(await within(dialog).findByText('Server error')).toBeInTheDocument();
+		api.fetchPromotionEnvironments.mockResolvedValue([]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+		await waitFor(() =>
+			expect(screen.getByTestId('promotion-environment-add-apply')).toHaveFocus(),
+		);
+	});
 
 	// The shell asks for confirmation and saves the version.
 	it('switches the instance back to Environments v1', async () => {
@@ -466,6 +497,21 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalledWith(false);
 		expect(toggle).not.toBeChecked();
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Instance protection turned off',
+			message: 'Users can edit workflows and agents again.',
+			type: 'success',
+		});
+
+		await userEvent.click(toggle);
+
+		expect(environmentsSettings.setProtected).toHaveBeenLastCalledWith(true);
+		expect(toggle).toBeChecked();
+		expect(showMessage).toHaveBeenLastCalledWith({
+			title: 'Instance protected',
+			message: 'No one can edit workflows or agents on this instance.',
+			type: 'success',
+		});
 	});
 
 	it('keeps the protection state when saving fails', async () => {
@@ -480,18 +526,16 @@ describe('PromotionsSettingsView', () => {
 
 		expect(environmentsSettings.setProtected).toHaveBeenCalled();
 		expect(toggle).toBeChecked();
+		expect(showMessage).not.toHaveBeenCalled();
 	});
 
 	describe('project environments setting', () => {
-		// What the server stored. The Project access rows read the same settings.
+		// What the server stored.
 		let stored: boolean;
 
 		beforeEach(() => {
 			stored = false;
 			getPromotionSettings.mockImplementation(async () => ({
-				whoCanPromote: 'instanceAdmins',
-				whoCanApprove: 'instanceAdmins',
-				whoCanApply: 'instanceAdmins',
 				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,
@@ -500,7 +544,7 @@ describe('PromotionsSettingsView', () => {
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
-		it('turns project environments on for a user who manages environments', async () => {
+		it('toggles project environments from the setting title and description', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -511,18 +555,27 @@ describe('PromotionsSettingsView', () => {
 			});
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(toggle).not.toBeChecked();
-			await userEvent.click(toggle);
+			await userEvent.click(screen.getByText('Enable project environments'));
 
 			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
+			// The switch shows the new state, so success has no toast.
+			expect(showMessage).not.toHaveBeenCalled();
+
+			await userEvent.click(
+				screen.getByText(
+					'Let projects independently configure how their work moves between instances.',
+				),
+			);
+			await waitFor(() => expect(toggle).not.toBeChecked());
 		});
 
-		it('shows the Project environments row only while project environments are on, and opens the page from it', async () => {
+		it('shows the Environments row under the switch only while project environments are on, and opens the page from it', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -533,16 +586,23 @@ describe('PromotionsSettingsView', () => {
 			});
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
 			await userEvent.click(toggle);
-			await userEvent.click(await screen.findByTestId('promotion-project-environments-row'));
+			const row = await screen.findByTestId('promotion-project-environments-row');
+			expect(row).toHaveTextContent('Environments');
+			expect(row).toHaveTextContent('Manage your environments and the projects that can use them.');
+			// The switch and its row have their own box, apart from Protected instance.
+			const box = row.closest('[data-test-id="settings-row-group"]');
+			expect(box).toContainElement(toggle);
+			expect(box).not.toContainElement(screen.getByRole('switch', { name: 'Protected instance' }));
+			await userEvent.click(row);
 
 			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 		});
 
-		it('says to delete the project environments first when the server refuses to turn them off', async () => {
+		it('says that project environments could not be disabled, and to delete them first, when the server refuses', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -553,13 +613,14 @@ describe('PromotionsSettingsView', () => {
 			);
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			await userEvent.click(toggle);
 
 			await waitFor(() => {
 				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Delete the project environments first, then turn off project environments',
+					title: "Couldn't disable project environments",
+					message: 'Delete all project environments first.',
 					type: 'error',
 					duration: 0,
 				});
@@ -567,31 +628,33 @@ describe('PromotionsSettingsView', () => {
 			});
 		});
 
-		it('shows what the server stored and an error when saving fails', async () => {
+		it.each([
+			{ from: false, title: "Couldn't enable project environments" },
+			{ from: true, title: "Couldn't disable project environments" },
+		])('shows what the server stored and "$title" when saving fails', async ({ from, title }) => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
 			]);
+			stored = from;
 			// The server saves the change, but the response fails.
 			updatePromotionSettings.mockImplementation(async () => {
-				stored = true;
+				stored = !from;
 				throw new Error('Request failed');
 			});
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
-			expect(toggle).not.toBeChecked();
+			(from ? expect(toggle) : expect(toggle).not).toBeChecked();
 			await userEvent.click(toggle);
 
 			await waitFor(() =>
-				expect(showError).toHaveBeenCalledWith(
-					expect.anything(),
-					"Couldn't update the project environments setting",
-					expect.anything(),
-				),
+				expect(showError).toHaveBeenCalledWith(expect.anything(), title, {
+					message: 'Try again. If it keeps failing, check the server logs.',
+				}),
 			);
-			expect(toggle).toBeChecked();
+			(from ? expect(toggle).not : expect(toggle)).toBeChecked();
 		});
 
 		it('keeps the switch disabled and shows an error when loading fails', async () => {
@@ -602,7 +665,7 @@ describe('PromotionsSettingsView', () => {
 			getPromotionSettings.mockRejectedValue(new Error('Request failed'));
 			renderView();
 
-			const toggle = await screen.findByRole('switch', { name: 'Project environments' });
+			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() =>
 				expect(showError).toHaveBeenCalledWith(
 					expect.anything(),
@@ -619,7 +682,7 @@ describe('PromotionsSettingsView', () => {
 
 			await screen.findByRole('switch', { name: 'Protected instance' });
 			expect(
-				screen.queryByRole('switch', { name: 'Project environments' }),
+				screen.queryByRole('switch', { name: 'Enable project environments' }),
 			).not.toBeInTheDocument();
 			expect(getPromotionSettings).not.toHaveBeenCalled();
 		});
@@ -634,7 +697,7 @@ describe('PromotionsSettingsView', () => {
 
 			await screen.findByRole('switch', { name: 'Protected instance' });
 			expect(
-				screen.queryByRole('switch', { name: 'Project environments' }),
+				screen.queryByRole('switch', { name: 'Enable project environments' }),
 			).not.toBeInTheDocument();
 		});
 	});

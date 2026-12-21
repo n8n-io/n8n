@@ -1,12 +1,20 @@
 import { mockLogger } from '@n8n/backend-test-utils';
-import { SandboxServiceError, type CodeTaskDoneEvent } from '@n8n/sandbox-client';
+import { CODE_TASK_CONTRACT_VERSION } from '@n8n/code-task-contract';
+import { SandboxServiceError } from '@n8n/sandbox-client';
 import type { InstanceSettings } from 'n8n-core';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
-import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
+import {
+	CodeSandboxesFullError,
+	ScopeClient,
+	type CodeTask,
+	type SandboxOptions,
+} from '../scope-client';
 import type { ScopeKey } from '../scope-key';
+import { TaskMetrics } from '../task-metrics';
+import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn() }));
 
@@ -24,8 +32,16 @@ describe('ScopeClient', () => {
 		maxConcurrency: 2,
 		memoryMb: 512,
 	};
-	const task = { taskId: 't1', taskInput: Buffer.from('{}') };
-	const done: CodeTaskDoneEvent = { type: 'done', taskId: 't1', result: [], outputs: [] };
+	let task: CodeTask;
+	const done: CodeTaskDone = {
+		type: 'done',
+		result: {
+			version: CODE_TASK_CONTRACT_VERSION,
+			status: 'success',
+			result: [],
+			console: { entries: [] },
+		},
+	};
 	const full = new SandboxServiceError('sandbox is full', 429);
 
 	let client: ReturnType<typeof mock<CodeSandboxClient>>;
@@ -33,6 +49,7 @@ describe('ScopeClient', () => {
 	let logger: ReturnType<typeof mockLogger>;
 
 	beforeEach(() => {
+		task = { taskId: 't1', taskInput: Buffer.from('{}'), metrics: new TaskMetrics() };
 		client = mock<CodeSandboxClient>();
 		client.getOrCreateSandbox.mockImplementation(async ({ name }) => ({
 			id: `sbx-${name}`,
@@ -181,7 +198,7 @@ describe('ScopeClient', () => {
 	});
 
 	it('starts a task that arrives during a long run on the shard that took the long run', async () => {
-		const longRun = deferred<CodeTaskDoneEvent>();
+		const longRun = deferred<CodeTaskDone>();
 		client.runTask
 			.mockRejectedValueOnce(full)
 			.mockRejectedValueOnce(full)

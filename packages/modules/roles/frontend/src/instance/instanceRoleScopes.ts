@@ -27,6 +27,7 @@ export const INSTANCE_RESOURCE_ORDER: InstanceResource[] = [
 	'role',
 	'apiKey',
 	'tag',
+	'customField',
 	'variable',
 	'credential',
 	'project',
@@ -42,6 +43,7 @@ export const INSTANCE_RESOURCE_LABEL_KEYS: Record<InstanceResource, BaseTextKey>
 	role: 'instanceRoles.resource.role',
 	apiKey: 'instanceRoles.resource.apiKey',
 	tag: 'instanceRoles.resource.tag',
+	customField: 'instanceRoles.resource.customField',
 	variable: 'instanceRoles.resource.variable',
 	credential: 'instanceRoles.resource.credential',
 	project: 'instanceRoles.resource.project',
@@ -66,6 +68,7 @@ export const INSTANCE_OPTION_LABEL_KEYS: Record<string, BaseTextKey> = {
 	'Mcp manage': 'instanceRoles.option.mcpManage',
 	'AiAssistant use': 'instanceRoles.option.aiAssistantUse',
 	'AiAssistant manage': 'instanceRoles.option.aiAssistantManage',
+	'Limits manage': 'instanceRoles.option.limitsManage',
 };
 
 /**
@@ -94,6 +97,7 @@ export const INSTANCE_OPTION_DESCRIPTION_KEYS: Partial<
 		'Mcp manage': 'instanceRoles.description.settings.mcpManage',
 		'AiAssistant use': 'instanceRoles.description.settings.aiAssistantUse',
 		'AiAssistant manage': 'instanceRoles.description.settings.aiAssistantManage',
+		'Limits manage': 'instanceRoles.description.settings.limitsManage',
 	},
 	user: {
 		View: 'instanceRoles.description.user.view',
@@ -110,6 +114,10 @@ export const INSTANCE_OPTION_DESCRIPTION_KEYS: Partial<
 	tag: {
 		View: 'instanceRoles.description.tag.view',
 		Manage: 'instanceRoles.description.tag.manage',
+	},
+	customField: {
+		View: 'instanceRoles.description.customField.view',
+		Manage: 'instanceRoles.description.customField.manage',
 	},
 	variable: {
 		View: 'instanceRoles.description.variable.view',
@@ -142,6 +150,7 @@ export const INSTANCE_OPTION_ORDER: string[] = [
 	'Mcp manage',
 	'AiAssistant use',
 	'AiAssistant manage',
+	'Limits manage',
 	'Manage',
 	'Manage own',
 	'Manage all',
