@@ -1052,6 +1052,7 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 	beforeEach(() => {
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		mentionGatewayActions.value = [searchTheWeb];
+		telemetryTrack.mockClear();
 	});
 
 	afterEach(() => {
