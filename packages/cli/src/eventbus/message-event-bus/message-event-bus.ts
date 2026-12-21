@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import EventEmitter from 'events';
 import uniqby from 'lodash/uniqBy';
 import { InstanceSettings } from 'n8n-core';
@@ -302,7 +303,7 @@ export class MessageEventBus extends EventEmitter {
 
 		const recoveryAlreadyAttempted = this.logWriter?.isRecoveryProcessRunning();
 		if (recoveryAlreadyAttempted || this.globalConfig.eventBus.crashRecoveryMode === 'simple') {
-			await this.executionCrashService.markAsCrashed(unfinishedExecutionIds, 'startup-recovery');
+			await this.markUnfinishedAsCrashed(unfinishedExecutionIds);
 			// if we end up here, it means that the previous recovery process did not finish
 			// a possible reason would be that recreating the workflow data itself caused e.g an OOM error
 			// in that case, we do not want to retry the recovery process, but rather mark the executions as crashed
@@ -316,15 +317,19 @@ export class MessageEventBus extends EventEmitter {
 
 			for (const executionId of unfinishedExecutionIds) {
 				const logMessages = unsentAndUnfinished.unfinishedExecutions[executionId];
-				const recoveredExecution = await this.recoveryService.recoverFromLogs(
-					executionId,
-					logMessages ?? [],
-				);
-				if (recoveredExecution) {
-					if (recoveredExecution.status === 'crashed') {
-						crashedWorkflowIds.add(recoveredExecution.workflowId);
+				try {
+					const recoveredExecution = await this.recoveryService.recoverFromLogs(
+						executionId,
+						logMessages ?? [],
+					);
+					if (recoveredExecution) {
+						if (recoveredExecution.status === 'crashed') {
+							crashedWorkflowIds.add(recoveredExecution.workflowId);
+						}
+						recoveredIds.push(executionId);
 					}
-					recoveredIds.push(executionId);
+				} catch (error) {
+					this.logFailedRecovery(executionId, error);
 				}
 			}
 
@@ -337,12 +342,54 @@ export class MessageEventBus extends EventEmitter {
 				this.globalConfig.executions.recovery.workflowDeactivationEnabled &&
 				crashedWorkflowIds.size > 0
 			) {
-				await this.recoveryService.autoDeactivateWorkflowsIfNeeded(crashedWorkflowIds);
+				try {
+					await this.recoveryService.autoDeactivateWorkflowsIfNeeded(crashedWorkflowIds);
+				} catch (e) {
+					const error = ensureError(e);
+					this.logger.error(`Failed to deactivate crashed workflows at startup: ${error.message}`, {
+						workflowIds: [...crashedWorkflowIds],
+						error,
+					});
+				}
 			}
 		}
 
 		// remove the recovery process flag file
 		this.logWriter?.endRecoveryProcess();
+	}
+
+	/**
+	 * A failed ledger insert rolls back the status of its whole batch. Retry one execution at
+	 * a time, so that one bad execution does not keep the others `running` or stop the startup.
+	 * The retry skips the executions of the batches that committed.
+	 */
+	private async markUnfinishedAsCrashed(executionIds: string[]) {
+		try {
+			await this.executionCrashService.markAsCrashed(executionIds, 'startup-recovery');
+			return;
+		} catch (e) {
+			this.logger.warn(
+				`Failed to mark unfinished executions as crashed in batches, retrying one by one: ${ensureError(e).message}`,
+			);
+		}
+
+		for (const executionId of executionIds) {
+			try {
+				await this.executionCrashService.markAsCrashed(executionId, 'startup-recovery');
+			} catch (error) {
+				this.logFailedRecovery(executionId, error);
+			}
+		}
+	}
+
+	/** The execution keeps its status, so the next startup tries again. */
+	private logFailedRecovery(executionId: string, e: unknown) {
+		const error = ensureError(e);
+		// The text log format drops metadata, so the message carries the ID and the cause.
+		this.logger.error(`Failed to recover execution ${executionId} at startup: ${error.message}`, {
+			executionId,
+			error,
+		});
 	}
 
 	/**
