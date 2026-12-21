@@ -49,7 +49,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentRepository } from '../../repositories/agent.repository';
 import type { TestChatSimulatorChoice } from '../../types/test-chat-simulator';
 import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
-import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { GymSimulationBackend, LLM_MOCK_CALL_TIMEOUT_MS } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
@@ -569,6 +569,58 @@ export function describeTestChatAcrossMains(
 						node_type: UNKNOWN_NODE_TYPE,
 					}),
 				);
+			});
+
+			it('saves the world of a turn whose LLM mock world does not open in time, without that world', async () => {
+				const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+				llmMock.describeTools.mockImplementation(async (agent) =>
+					agent.tools.map((tool) => ({
+						toolName: tool.toolName,
+						kind: tool.kind,
+						testability: 'simulated' as const,
+					})),
+				);
+				// The scenario seed of the LLM mock never comes.
+				llmMock.openWorld.mockReturnValue(new Promise(() => {}));
+				const [mainA, mainB] = [
+					startMain('main-a', undefined, store, undefined, llmMock),
+					startMain('main-b'),
+				];
+				const testChatId = newTestChat();
+				const session = await startTurn(mainA, testChatId);
+				const post = await callTool(session, 'Send_Slack');
+				vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+				try {
+					const find = callTool(session, 'Find_Contact').catch(() => undefined);
+					await vi.waitFor(() => expect(llmMock.openWorld).toHaveBeenCalled());
+					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+					await find;
+
+					// The end of the turn: the save must not wait for the LLM mock world.
+					let saved = false;
+					void session.saveWorld().then(() => {
+						saved = true;
+					});
+					await vi.waitFor(async () => {
+						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+						expect(saved).toBe(true);
+					});
+				} finally {
+					vi.useRealTimers();
+				}
+				expect(logger.warn).toHaveBeenCalledWith(
+					'The LLM mock world of a test chat did not open in time, so it is not saved',
+					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
+				);
+
+				// The next turn on another main gets the Gym world of the turn, with its held action.
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).toBe(session.worldId);
+				expect(messageTexts(read.output)).toContain(MESSAGE);
+				expect(read.session.listHeldActions().map((action) => action.actionId)).toEqual([
+					post.toolCallId,
+				]);
 			});
 
 			it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {

@@ -221,7 +221,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	async saveWorld(worldId: string): Promise<string | undefined> {
 		const mockWorldId = this.fallbackOnlyWorlds.get(worldId);
 		if (mockWorldId !== undefined) {
-			const mock = await this.saveFallbackWorld(Promise.resolve(mockWorldId));
+			const mock = await this.saveFallbackWorld(worldId, Promise.resolve(mockWorldId));
 			return withMock(JSON.stringify(FALLBACK_ONLY_WORLD).slice(0, -1), mock);
 		}
 		const world = this.worlds.get(worldId);
@@ -230,7 +230,10 @@ export class GymSimulationBackend implements SimulationBackend {
 		const exported = tenant.export ? await beforeDeadline(tenant.export()) : undefined;
 		if (exported === undefined) return undefined;
 		const mock = world.fallbackWorld
-			? await this.saveFallbackWorld(world.fallbackWorld.then(({ worldId: id }) => id))
+			? await this.saveFallbackWorld(
+					worldId,
+					world.fallbackWorld.then(({ worldId: id }) => id),
+				)
 			: world.savedFallback === undefined
 				? undefined
 				: JSON.stringify(world.savedFallback);
@@ -238,15 +241,37 @@ export class GymSimulationBackend implements SimulationBackend {
 		return withMock(`{"format":"${GYM_WORLD_WITH_MOCK}","tenant":${exported}`, mock);
 	}
 
-	/** Best effort: without the saved LLM mock world, a restore makes a new scenario. */
-	private async saveFallbackWorld(mockWorldId: Promise<string>): Promise<string | undefined> {
+	/**
+	 * Best effort: without the saved LLM mock world, a restore makes a new scenario. The save
+	 * waits for the LLM mock world for the time of one LLM mock call at most, so an LLM mock that
+	 * does not open its world cannot hold the end of a turn.
+	 */
+	private async saveFallbackWorld(
+		worldId: string,
+		mockWorldId: Promise<string>,
+	): Promise<string | undefined> {
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
 		try {
-			return await this.fallback()?.saveWorld?.(await mockWorldId);
+			const saving = (async () => await this.fallback()?.saveWorld?.(await mockWorldId))();
+			return await untilSettled(saving, undefined, deadline.signal);
 		} catch (error) {
+			if (deadline.signal.aborted) {
+				this.logger.warn(
+					'The LLM mock world of a test chat did not open in time, so it is not saved',
+					{
+						worldId,
+						timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS,
+					},
+				);
+				return undefined;
+			}
 			this.logger.warn('Failed to save the LLM mock world of a test chat', {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return undefined;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
