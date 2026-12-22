@@ -245,6 +245,22 @@ describe('AgentChannelStatusReporter', () => {
 		});
 	});
 
+	it('gives up on a withdrawal the database never answers', async () => {
+		vi.useFakeTimers();
+		try {
+			const { reporter, repository } = build();
+			repository.clearOwnHost.mockReturnValue(new Promise(() => {}));
+			const settled = vi.fn();
+
+			void reporter.withdrawAll().then(settled);
+			await vi.advanceTimersByTimeAsync(10_000);
+
+			expect(settled).toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	describe('never failing the operation it reports on', () => {
 		it.each([
 			['recordConnected', async (r: AgentChannelStatusReporter) => await r.recordConnected(ref)],

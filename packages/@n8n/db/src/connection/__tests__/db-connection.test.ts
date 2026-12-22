@@ -565,6 +565,18 @@ describe('DbConnection', () => {
 			expect(monitor.stop).toHaveBeenCalled();
 		});
 
+		it('should tear down the pool through the monitor, which bounds it', async () => {
+			dataSource.initialize.mockResolvedValue(dataSource);
+			await dbConnection.init();
+			// @ts-expect-error readonly property
+			dataSource.isInitialized = true;
+
+			await dbConnection.close();
+
+			expect(monitor.destroyDataSource).toHaveBeenCalled();
+			expect(dataSource.destroy).not.toHaveBeenCalled();
+		});
+
 		it('should destroy the data source if initialized', async () => {
 			// @ts-expect-error readonly property
 			dataSource.isInitialized = true;
