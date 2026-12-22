@@ -423,7 +423,7 @@ describe('MicrosoftSql Node', () => {
 	])(
 		'throws a query error from $operation on v$typeVersion as a node error',
 		async ({ operation, typeVersion }) => {
-			const driverError = Object.assign(new Error("Invalid object name 'users'."), {
+			const driverError = Object.assign(new Error("Invalid object name 'TableExists'."), {
 				name: 'RequestError',
 				code: 'EREQUEST',
 			});
@@ -452,7 +452,7 @@ describe('MicrosoftSql Node', () => {
 			const error: unknown = await node.execute.call(context).catch((e: unknown) => e);
 
 			expect(error).toBeInstanceOf(NodeOperationError);
-			expect(error).toMatchObject({ message: "Invalid object name 'users'." });
+			expect(error).toMatchObject({ message: "Invalid object name 'TableExists'." });
 			expect(close).toHaveBeenCalled();
 		},
 	);
