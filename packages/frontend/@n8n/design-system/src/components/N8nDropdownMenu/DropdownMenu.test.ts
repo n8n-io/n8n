@@ -1433,21 +1433,17 @@ describe('N8nDropdownMenu', () => {
 			const textarea = wrapper.container.querySelector('textarea')!;
 			const { dropdown } = await getDropdownContent();
 
-			await waitFor(() => {
-				expect(textarea).toHaveAttribute('role', 'combobox');
-				expect(textarea).toHaveAttribute('aria-expanded', 'true');
-				expect(textarea).toHaveAttribute('aria-haspopup', 'menu');
-				expect(textarea).toHaveAttribute('aria-controls', dropdown.id);
-			});
+			await waitFor(() => expect(textarea).toHaveAttribute('aria-controls', dropdown.id));
+			expect(textarea).toHaveAttribute('role', 'combobox');
+			expect(textarea).toHaveAttribute('aria-expanded', 'true');
+			expect(textarea).toHaveAttribute('aria-haspopup', 'menu');
 
 			wrapper.isOpen.value = false;
 
-			await waitFor(() => {
-				expect(textarea).not.toHaveAttribute('role');
-				expect(textarea).not.toHaveAttribute('aria-expanded');
-				expect(textarea).not.toHaveAttribute('aria-haspopup');
-				expect(textarea).not.toHaveAttribute('aria-controls');
-			});
+			await waitFor(() => expect(textarea).not.toHaveAttribute('role'));
+			expect(textarea).not.toHaveAttribute('aria-expanded');
+			expect(textarea).not.toHaveAttribute('aria-haspopup');
+			expect(textarea).not.toHaveAttribute('aria-controls');
 		});
 
 		it('should focus the real control inside a custom trigger wrapper', async () => {

@@ -24,6 +24,11 @@ test.describe(
 			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(name);
 			await n8n.ndv.clickCreateNewCredential();
 			await expect(n8n.canvas.credentialModal.getText(label, { exact: true })).toBeVisible();
+			// The type label shows before the form defaults load. The "not connected" confirm needs
+			// the OAuth grant type from those defaults, and the redirect URL shows only after they load.
+			await expect(
+				n8n.canvas.credentialModal.getText('OAuth Redirect URL', { exact: true }),
+			).toBeVisible();
 			await n8n.canvas.credentialModal.close();
 			await new MessageBox(n8n.page).buttonByText('Close').click();
 			await expect(n8n.canvas.credentialModal.getModal()).toBeHidden();
@@ -38,6 +43,9 @@ test.describe(
 			await expect(n8n.credentials.getCredentialTypeOptions()).toHaveText([label]);
 			await n8n.credentials.selectCredentialType(label);
 			await expect(n8n.credentials.credentialModal.getText(label, { exact: true })).toBeVisible();
+			await expect(
+				n8n.credentials.credentialModal.getText('OAuth Redirect URL', { exact: true }),
+			).toBeVisible();
 			await n8n.credentials.credentialModal.close();
 			await new MessageBox(n8n.page).buttonByText('Close').click();
 			await expect(n8n.credentials.credentialModal.getModal()).toBeHidden();

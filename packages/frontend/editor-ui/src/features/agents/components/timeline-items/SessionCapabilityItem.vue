@@ -17,9 +17,10 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { truncate } from '@n8n/utils/string/truncate';
+import { useNow } from '@vueuse/core';
 import { jsonParse } from 'n8n-workflow';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import ToolDataBlock from '@/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue';
 import { formatToolData } from '@/features/ai/shared/components/ToolDataBlock/toolData.utils';
@@ -31,7 +32,11 @@ import {
 	timelineItemGuardrailStop,
 } from '../../session-timeline.utils';
 import { getToolOutputAttachments } from '../../utils/tool-output-files';
-import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
+import {
+	extractScheduledWakeup,
+	formatToolNameForDisplay,
+	resolveToolNameForDisplay,
+} from '../../utils/toolDisplayName';
 import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
@@ -45,6 +50,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	pendingWakeupIds?: ReadonlySet<string>;
 }>();
 
 const i18n = useI18n();
@@ -68,11 +74,35 @@ const nodeType = computed(() => {
 	return nodeTypesStore.getNodeType(props.item.nodeType, props.item.nodeTypeVersion) ?? null;
 });
 
+const hasWakeupTool = computed(() => props.item.toolName === 'wakeup_timers');
+const {
+	now,
+	pause: pauseNow,
+	resume: resumeNow,
+} = useNow({
+	interval: 15_000,
+	controls: true,
+});
+watch(
+	hasWakeupTool,
+	(active) => {
+		if (active) resumeNow();
+		else pauseNow();
+	},
+	{ immediate: true },
+);
+
 const label = computed((): string => {
 	if (props.item.kind === 'skill') {
 		return (
 			props.item.skillName ??
-			resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput)
+			resolveToolNameForDisplay(
+				props.item.toolName,
+				i18n,
+				props.item.toolOutput,
+				now.value,
+				props.pendingWakeupIds,
+			)
 		);
 	}
 	if (props.item.kind === 'workflow') {
@@ -81,10 +111,22 @@ const label = computed((): string => {
 	if (props.item.kind === 'node') {
 		return props.item.nodeDisplayName ?? formatToolNameForDisplay(props.item.toolName);
 	}
-	return resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput);
+	return resolveToolNameForDisplay(
+		props.item.toolName,
+		i18n,
+		props.item.toolOutput,
+		now.value,
+		props.pendingWakeupIds,
+	);
 });
 
 const isRunning = computed(() => props.item.activityStatus === 'running');
+
+const isPendingWakeupTool = computed(() => {
+	if (props.item.kind !== 'tool' || props.item.toolName !== 'wakeup_timers') return false;
+	const scheduled = extractScheduledWakeup(props.item.toolOutput);
+	return Boolean(scheduled?.timerId && props.pendingWakeupIds?.has(scheduled.timerId));
+});
 
 const isInterrupted = computed(() => props.item.activityStatus === 'interrupted');
 
@@ -157,7 +199,7 @@ const { isOpen } = useTimelineItemExpansion({
 						<template #prefix>
 							<span :class="$style.iconContainer">
 								<span role="status"></span>
-								<N8nSpinner v-if="isRunning" type="grid" size="medium" />
+								<N8nSpinner v-if="isRunning || isPendingWakeupTool" type="grid" size="medium" />
 								<N8nIcon
 									v-else-if="isInterrupted"
 									icon="circle-x"

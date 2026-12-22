@@ -59,6 +59,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
@@ -271,14 +272,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {
@@ -378,6 +391,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -430,6 +444,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

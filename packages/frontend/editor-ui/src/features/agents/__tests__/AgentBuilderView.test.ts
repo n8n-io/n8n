@@ -746,6 +746,7 @@ const commonStubs = {
 			'configValidationStatus',
 			'saveStatus',
 			'beforePublish',
+			'isOverStorageLimit',
 			'tasks',
 		],
 		emits: [
@@ -811,7 +812,7 @@ const commonStubs = {
 	AgentVersionHistoryPanel: {
 		name: 'AgentVersionHistoryPanel',
 		template: '<aside />',
-		props: ['activeTab', 'beforePublish'],
+		props: ['activeTab', 'beforePublish', 'isOverStorageLimit'],
 		emits: ['update:activeTab', 'close'],
 	},
 	InstanceAiChatPanel: {
@@ -2725,10 +2726,46 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+	});
+
+	describe('knowledge storage when the user returns to the tab', () => {
+		const overLimitFile = {
+			id: 'file-1',
+			agentId: 'a1',
+			fileName: 'existing.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES + 1,
+			createdAt: '2026-06-01T10:00:00.000Z',
+		};
+
+		it('allows publishing and adding again after space was freed in another tab', async () => {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+			listAgentFilesMock.mockResolvedValue([overLimitFile]);
+			const wrapper = await renderView({ knowledgeBaseEnabled: true });
+			const header = () => wrapper.getComponent({ name: 'AgentBuilderHeader' });
+			const column = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			header().vm.$emit('open-publish-timeline');
+			await flushPromises();
+			const panel = () => wrapper.getComponent({ name: 'AgentVersionHistoryPanel' });
+			expect(header().props('isOverStorageLimit')).toBe(true);
+			expect(panel().props('isOverStorageLimit')).toBe(true);
+			expect(column().props('knowledgeStorage')).toMatchObject({
+				state: 'over',
+				availableBytes: 0,
+			});
+
+			listAgentFilesMock.mockResolvedValue([]);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flushPromises();
+
+			expect(header().props('isOverStorageLimit')).toBe(false);
+			expect(panel().props('isOverStorageLimit')).toBe(false);
+			expect(column().props('knowledgeStorage').availableBytes).toBeGreaterThan(0);
+		});
 	});
 
 	describe('knowledge funnel telemetry', () => {
@@ -8655,7 +8692,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		expect(modal.props('open')).toBe(false);
@@ -8668,6 +8705,68 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		expect(modal.props('open')).toBe(true);
 		wrapper.unmount();
 	});
+
+	it.each([
+		{ host: 'dock', standalone: false },
+		{ host: 'standalone test chat page', standalone: true },
+	])(
+		'disables Run on an earlier reply while a later reply streams, in the $host',
+		async ({ standalone }) => {
+			if (standalone) routeState.name = AGENT_PREVIEW_VIEW;
+			const heldToolCalls = [
+				{
+					tool: 'slack__post_message',
+					toolCallId: 'call-1',
+					state: 'done',
+					simulation: {
+						route: 'simulated',
+						reason: 'served_from_world',
+						evidence: ['world_write'],
+					},
+				},
+			];
+			// Shows one complete reply. The streaming flag stands for a later reply of the same chat.
+			const host = {
+				data: () => ({ heldToolCalls, streaming: false }),
+				template:
+					'<aside><button data-testid="toggle-streaming" @click="streaming = !streaming" /><slot name="after-reply" group-id="reply-1" :tool-calls="heldToolCalls" :complete="true" :streaming="streaming" /></aside>',
+			};
+
+			const wrapper = await renderView({
+				seedStores: () => {
+					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
+				},
+				stubs: standalone
+					? {
+							AgentChatPanel: { name: 'AgentChatPanel', ...host, methods: { focusInput: vi.fn() } },
+						}
+					: { AgentTestDock: { ...commonStubs.AgentTestDock, ...host } },
+			});
+
+			await wrapper
+				.getComponent({ name: standalone ? 'AgentTestChatPage' : 'AgentTestDock' })
+				.vm.$emit('new-session');
+			await nextTick();
+			await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
+			await nextTick();
+			const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
+			const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
+			expect(runButton().attributes('disabled')).toBeUndefined();
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBe('');
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(false);
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBeUndefined();
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(true);
+			wrapper.unmount();
+		},
+	);
 
 	it('disables Run until the test chat has a session', async () => {
 		const heldToolCalls = [
@@ -8700,7 +8799,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
 		await nextTick();
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });

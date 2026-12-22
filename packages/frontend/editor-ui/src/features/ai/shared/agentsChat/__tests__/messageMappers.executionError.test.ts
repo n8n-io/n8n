@@ -29,6 +29,24 @@ describe('convertDbMessages — execution errors', () => {
 		});
 	});
 
+	it('gives a message without an id the same id on every load', () => {
+		const dbMessages = [
+			{ role: 'user', content: [{ type: 'text', text: 'Hi' }], executionId: 'exec-1' },
+			{
+				role: 'assistant',
+				content: [{ type: 'text', text: 'Hello' }],
+				executionId: 'exec-1',
+				executionStatus: 'error',
+				executionError: 'Failed.',
+			},
+		] as AgentPersistedMessageDto[];
+
+		const ids = convertDbMessages(dbMessages).map(({ id }) => id);
+
+		expect(ids).toEqual(['exec-1:0', 'exec-1:1', 'exec-1:1:error']);
+		expect(convertDbMessages(dbMessages).map(({ id }) => id)).toEqual(ids);
+	});
+
 	it('keeps a model guardrail stop code on the assistant message', () => {
 		const dbMessages: AgentPersistedMessageDto[] = [
 			{

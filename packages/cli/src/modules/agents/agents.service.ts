@@ -1111,6 +1111,8 @@ export class AgentsService {
 				await chatIntegrationService.disconnectChannel(agentId, integration);
 			}
 
+			await this.cancelDeletedAgentWakeups(agentId);
+
 			await this.agentExecutionService.deleteExecutionLogsForAgent(agentId);
 
 			await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
@@ -1283,6 +1285,20 @@ export class AgentsService {
 			await Container.get(AgentTaskService).requestReconcile(agentId);
 		} catch (error) {
 			this.logger.warn('Failed to stop tasks on agent delete', {
+				agentId,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
+	}
+
+	private async cancelDeletedAgentWakeups(agentId: string): Promise<void> {
+		try {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cancelAllForAgent(agentId);
+		} catch (error) {
+			this.logger.warn('Failed to cancel wakeup timers on agent delete', {
 				agentId,
 				error: error instanceof Error ? error.message : error,
 			});
