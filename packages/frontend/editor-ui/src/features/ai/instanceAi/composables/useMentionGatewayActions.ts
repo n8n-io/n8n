@@ -43,7 +43,7 @@ export function useMentionGatewayActions(options: {
 		return actions.value.filter((action) => !attached.has(action.slug));
 	});
 
-	// The control group has no action catalog. Apply the same balance check to both groups.
+	// The control group does not load the actions. Apply the same balance check to both groups.
 	watch(
 		() => eligible.value && (aiGatewayStore.balance ?? 0) > 0,
 		(applies) => {

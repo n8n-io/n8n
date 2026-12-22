@@ -249,7 +249,7 @@ const configContent = ref<InstanceType<typeof AgentToolConfigContent> | null>(nu
 const configTitle = ref('');
 const configSession = ref(0);
 const mcpCatalog = ref<McpRegistryServerResponse[]>([]);
-/** The catalog offers Gateway credits actions only in the variant group of the adoption experiment. */
+/** The modal offers Gateway credits actions only in the variant group of the adoption experiment. */
 const showGatewayActions = computed(
 	() => settingsStore.isAiGatewayEnabled && adoptionNudgesStore.shouldShowNudges,
 );
@@ -1225,7 +1225,7 @@ const items = computed<ToolConnectionItem[]>(() => {
 	return out;
 });
 
-// The server omits actions for control users. Count eligible opens in both groups.
+// Count eligible opens in both groups.
 watch(
 	() =>
 		adoptionNudgesStore.isInExperiment &&

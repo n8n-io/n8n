@@ -1437,7 +1437,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				typeof mockedStore<typeof useGatewayCreditsAdoptionNudgesStore>
 			>;
 
-			// The catalog lists actions only in the variant group of the adoption experiment.
+			// The catalog lists actions for all users. The modal offers them only to the variant group.
 			beforeEach(() => {
 				adoptionNudgesStore = mockedStore(useGatewayCreditsAdoptionNudgesStore);
 				adoptionNudgesStore.isInExperiment = true;
@@ -1446,15 +1446,6 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			});
 
 			describe('adoption experiment', () => {
-				it('counts eligible control users even when the server omits actions', async () => {
-					adoptionNudgesStore.shouldShowNudges = false;
-					fetchMcpRegistryCatalogMock.mockResolvedValue([]);
-					render();
-					await flushPromises();
-
-					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
-				});
-
 				it('lists no action for the control group, but tracks the exposure', async () => {
 					adoptionNudgesStore.shouldShowNudges = false;
 					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
