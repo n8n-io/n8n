@@ -1,5 +1,5 @@
 import type { RedactionFloor } from '@n8n/api-types';
-import { EventService, RoleService } from '@n8n/backend-services';
+import { EventService, RoleService, loginOf } from '@n8n/backend-services';
 import {
 	type OperationContext,
 	SettingsRepository,
@@ -14,14 +14,13 @@ import {
 } from '@n8n/permissions';
 import type { DistributiveOmit } from '@n8n/utils/types';
 
-import { loginIdOf } from '@/events/login-id';
 import type { RelayEventMap, UserLike } from '@/events/maps/relay.event-map';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 
 /**
  * The writable subset of the security policy shared by the internal controller
- * and the public API. Workflow reviews are handled separately by the caller as
- * they are gated behind a dedicated license + dev flag.
+ * and the public API. The caller handles workflow reviews separately, because
+ * they have their own license.
  */
 export interface SecurityPolicyUpdate {
 	personalSpacePublishing?: boolean;
@@ -43,12 +42,12 @@ export interface SecurityPolicyReadResult {
 }
 
 /**
- * The `instance-policies-updated` payload without the `user` and `loginId` envelope. Kept as a
- * distributed union so each `settingName` stays bound to its own `value` type.
+ * The `instance-policies-updated` payload without the `user`, `loginId` and `loginSourceId`
+ * envelope. Kept as a distributed union so each `settingName` stays bound to its own `value` type.
  */
 type InstancePolicyUpdate = DistributiveOmit<
 	RelayEventMap['instance-policies-updated'],
-	'user' | 'loginId'
+	'user' | 'loginId' | 'loginSourceId'
 >;
 
 @Service()
@@ -149,7 +148,7 @@ export class SecuritySettingsService {
 					user,
 					before,
 					after,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				});
 				// Report the redaction enforcement floor alongside the other instance
 				// policies. `'off' | 'production' | 'all'` captures both adoption
@@ -177,7 +176,7 @@ export class SecuritySettingsService {
 		this.eventService.emit('instance-policies-updated', {
 			user,
 			...update,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

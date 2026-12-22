@@ -6,6 +6,7 @@ import { GlobalConfig } from '@n8n/config';
 import {
 	Project,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_AGENT_ROLE,
 	GLOBAL_MEMBER_ROLE,
 	GLOBAL_OWNER_ROLE,
 	Person,
@@ -37,9 +38,12 @@ import * as ssoHelpers from '@/sso.ee/sso-helpers';
 import type { UserManagementMailer } from '@/user-management/email';
 
 import type { OwnershipTransferService } from '../ownership-transfer/ownership-transfer.service';
+import type { LocalesService } from '../locales/locales.service';
 import type { OwnershipService } from '../ownership.service';
 import type { ProjectService } from '../project.service.ee';
 import type { PublicApiKeyService } from '../public-api-key.service';
+import type { ServiceAccountUsage } from '../service-account-usage.contracts';
+import { ServiceAccountUsageProxy } from '../service-account-usage-proxy.service';
 
 describe('UserService', () => {
 	const globalConfig = mockInstance(GlobalConfig, {
@@ -76,6 +80,10 @@ describe('UserService', () => {
 	const scimSwitchReader = mock<ScimSwitchReader>();
 	const transactions = mock<TransactionRunner>();
 	transactions.run.mockImplementation(async (ctx, fn) => await fn(ctx));
+	const serviceAccountUsage = mock<ServiceAccountUsage>();
+	const serviceAccountUsageProxy = new ServiceAccountUsageProxy();
+	const localesService = mock<LocalesService>();
+	serviceAccountUsageProxy.register(serviceAccountUsage);
 	const userService = new UserService(
 		mock(),
 		userRepository,
@@ -96,6 +104,8 @@ describe('UserService', () => {
 		personRepository,
 		scimSwitchReader,
 		transactions,
+		serviceAccountUsageProxy,
+		localesService,
 	);
 
 	const commonMockPerson = Object.assign(new Person(), {
@@ -121,13 +131,22 @@ describe('UserService', () => {
 				mfaEnabled: false,
 				mfaSecret: 'test',
 				mfaRecoveryCodes: ['test'],
+				sessionGeneration: 2,
 				updatedAt: new Date(),
 				authIdentities: [],
 				role: GLOBAL_MEMBER_ROLE,
 			});
 
 			type MaybeSensitiveProperties = Partial<
-				Pick<Person, 'password' | 'updatedAt' | 'authIdentities' | 'mfaSecret' | 'mfaRecoveryCodes'>
+				Pick<
+					Person,
+					| 'password'
+					| 'updatedAt'
+					| 'authIdentities'
+					| 'mfaSecret'
+					| 'mfaRecoveryCodes'
+					| 'sessionGeneration'
+				>
 			>;
 
 			// to prevent typechecking from blocking assertions
@@ -138,6 +157,7 @@ describe('UserService', () => {
 			expect(publicUser.authIdentities).toBeUndefined();
 			expect(publicUser.mfaSecret).toBeUndefined();
 			expect(publicUser.mfaRecoveryCodes).toBeUndefined();
+			expect(publicUser.sessionGeneration).toBeUndefined();
 		});
 
 		it('returns only the public fields of a service account', async () => {
@@ -1135,8 +1155,11 @@ describe('UserService', () => {
 		const personalProject = Object.assign(new Project(), { id: 'personal-1', type: 'personal' });
 		const transfereeProject = Object.assign(new Project(), { id: 'team-1', type: 'team' });
 		const ownershipTransferService = mock<OwnershipTransferService>();
+		const afterUserDeleted = vi.fn<() => Promise<void>>();
 
 		beforeEach(() => {
+			afterUserDeleted.mockResolvedValue(undefined);
+			ownershipTransferService.finalizeUserDeletion.mockResolvedValue(afterUserDeleted);
 			userRepository.findByIdWithRole.mockResolvedValue(userToDelete);
 			projectRepository.getPersonalProjectForUserOrFail.mockResolvedValue(personalProject);
 			projectService.findProject.mockResolvedValue(transfereeProject);
@@ -1147,6 +1170,7 @@ describe('UserService', () => {
 			sharedCredentialsRepository.find.mockResolvedValue([]);
 			ownershipTransferService.enforceTransferPolicy.mockResolvedValue(undefined);
 			ownershipTransferService.transferAllResources.mockResolvedValue(undefined);
+			serviceAccountUsage.findAgent.mockResolvedValue(null);
 			vi.spyOn(
 				userService as unknown as { getOwnershipTransferService: () => unknown },
 				'getOwnershipTransferService',
@@ -1201,6 +1225,22 @@ describe('UserService', () => {
 			expect(externalHooks.run).not.toHaveBeenCalled();
 		});
 
+		it('runs the module work that waits for the commit only after the commit', async () => {
+			const events: string[] = [];
+			transactions.run.mockImplementationOnce(async (ctx, run) => {
+				const result = await run(ctx);
+				events.push('commit');
+				return result;
+			});
+			afterUserDeleted.mockImplementationOnce(async () => {
+				events.push('module work');
+			});
+
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(events).toEqual(['commit', 'module work']);
+		});
+
 		it.each([
 			['without a transferee', undefined],
 			['with a transferee', transfereeProject.id],
@@ -1211,7 +1251,7 @@ describe('UserService', () => {
 
 				expect(
 					ownershipTransferService.deleteUserOwnedModuleResources,
-				).toHaveBeenCalledExactlyOnceWith([userToDelete.id]);
+				).toHaveBeenCalledExactlyOnceWith([userToDelete.id], { actor, transferId, ctx: {} });
 				expect(
 					ownershipTransferService.deleteUserOwnedModuleResources.mock.invocationCallOrder[0],
 				).toBeLessThan(transactions.run.mock.invocationCallOrder[0]);
@@ -1257,11 +1297,139 @@ describe('UserService', () => {
 			);
 		});
 
+		it('passes the operation context to the module cleanup of the user', async () => {
+			const ctx = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
+
+			await userService.deleteUser(actor, userToDelete.id, undefined, false, ctx);
+
+			expect(ownershipTransferService.deleteUserOwnedModuleResources).toHaveBeenCalledWith(
+				[userToDelete.id],
+				expect.objectContaining({ ctx }),
+			);
+		});
+
+		it('runs the user.deleted hook for a person', async () => {
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(externalHooks.run).toHaveBeenCalledWith('user.deleted', [expect.anything()]);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'user-deleted',
+				expect.objectContaining({ targetUserKind: 'person' }),
+			);
+		});
+
 		it('emits no login id on user-deleted without an operation context', async () => {
 			await userService.deleteUser(actor, userToDelete.id);
 
 			const call = eventService.emit.mock.calls.find(([name]) => name === 'user-deleted');
 			expect(call?.[1]).toMatchObject({ loginId: undefined });
+		});
+
+		describe('of a service account', () => {
+			const serviceAccount = Object.assign(new ServiceAccount(), {
+				id: 'service-1',
+				role: GLOBAL_AGENT_ROLE,
+			});
+
+			beforeEach(() => {
+				userRepository.findByIdWithRole.mockResolvedValue(serviceAccount);
+			});
+
+			// A service account is deleted only as a service account, with its own scope and event.
+			it('refuses a service account that no agent acts as, and changes nothing', async () => {
+				const result = userService.deleteUser(actor, serviceAccount.id);
+
+				await expect(result).rejects.toThrow(BadRequestError);
+				await expect(result).rejects.toThrow('This account is a service account');
+				expect(serviceAccountUsage.findAgent).toHaveBeenCalledWith(serviceAccount.id);
+				expect(ownershipTransferService.transferAllResources).not.toHaveBeenCalled();
+				expect(transactions.run).not.toHaveBeenCalled();
+			});
+
+			it('marks the internal event as a service account and runs no hook for people', async () => {
+				await userService.deleteServiceAccount(
+					actor,
+					serviceAccount.id,
+					undefined,
+					{},
+					{
+						cleanUp: async () => {},
+						deleteInTransaction: async () => {},
+					},
+				);
+
+				// Modules still clean up after the account; audit and telemetry skip it.
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'user-deleted',
+					expect.objectContaining({ targetUserId: serviceAccount.id, targetUserKind: 'service' }),
+				);
+				expect(externalHooks.run).not.toHaveBeenCalledWith('user.deleted', expect.anything());
+			});
+
+			it('rejects the service account of an agent and changes nothing', async () => {
+				serviceAccountUsage.findAgent.mockResolvedValue({ id: 'agent-1', name: 'Support' });
+
+				const result = userService.deleteUser(actor, serviceAccount.id, transfereeProject.id);
+
+				await expect(result).rejects.toThrow(BadRequestError);
+				await expect(result).rejects.toThrow('belongs to the agent "Support"');
+				expect(ownershipTransferService.transferAllResources).not.toHaveBeenCalled();
+				expect(transactions.run).not.toHaveBeenCalled();
+			});
+
+			it('deletes the service account of an agent that is being deleted', async () => {
+				serviceAccountUsage.findAgent.mockResolvedValue({ id: 'agent-1', name: 'Support' });
+
+				const owner = {
+					cleanUp: vi.fn(async () => {}),
+					deleteInTransaction: vi.fn(async () => {}),
+				};
+
+				await userService.deleteServiceAccount(
+					actor,
+					serviceAccount.id,
+					transfereeProject.id,
+					{ security: mock<SecurityContext>({ subIdentityId: 'login-1' }) },
+					owner,
+				);
+
+				// The agent data goes after the work moved. The agent row goes in the
+				// transaction that deletes the account, before the account row.
+				expect(owner.cleanUp.mock.invocationCallOrder[0]).toBeGreaterThan(
+					ownershipTransferService.transferAllResources.mock.invocationCallOrder[0],
+				);
+				expect(owner.deleteInTransaction.mock.invocationCallOrder[0]).toBeGreaterThan(
+					owner.cleanUp.mock.invocationCallOrder[0],
+				);
+				expect(owner.deleteInTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+					userRepository.deleteAccount.mock.invocationCallOrder[0],
+				);
+
+				expect(serviceAccountUsage.findAgent).not.toHaveBeenCalled();
+				expect(ownershipTransferService.transferAllResources).toHaveBeenCalledWith(
+					[personalProject.id],
+					transfereeProject.id,
+				);
+				expect(userRepository.deleteAccount).toHaveBeenCalledWith(
+					serviceAccount.id,
+					personalProject.id,
+					expect.anything(),
+				);
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'user-deleted',
+					expect.objectContaining({
+						user: actor,
+						targetUserId: serviceAccount.id,
+						loginId: 'login-1',
+					}),
+				);
+			});
+		});
+
+		it('does not ask about agents for a person', async () => {
+			await userService.deleteUser(actor, userToDelete.id);
+
+			expect(serviceAccountUsage.findAgent).not.toHaveBeenCalled();
 		});
 
 		describe('with a system actor', () => {
@@ -1287,6 +1455,7 @@ describe('UserService', () => {
 					publicApi: false,
 					targetUserOldStatus: 'active',
 					targetUserId: userToDelete.id,
+					targetUserKind: 'person',
 					migrationStrategy: 'delete_data',
 					migrationUserId: undefined,
 				});

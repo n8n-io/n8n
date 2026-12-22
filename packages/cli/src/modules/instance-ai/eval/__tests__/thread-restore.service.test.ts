@@ -704,7 +704,7 @@ describe('EvalThreadRestoreService', () => {
 			id: over.id ?? 'agent-original',
 			config: {
 				name: over.name ?? 'Support Triage',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Triage inbound tickets.',
 				skills: [{ type: 'skill' as const, id: 'skill_1' }],
 			},
@@ -943,6 +943,72 @@ describe('EvalThreadRestoreService', () => {
 				});
 			});
 
+			const memoryAgent = (episodicCredential: string) => {
+				const agent = seedAgent();
+				return {
+					...agent,
+					config: {
+						...agent.config,
+						model: 'anthropic/claude-sonnet-5-5',
+						credential: '[redacted]',
+						memory: {
+							enabled: true,
+							storage: 'n8n' as const,
+							observationalMemory: {
+								observerModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+								reflectorModel: { model: 'openrouter/x-ai/grok-4', credential: '[redacted]' },
+							},
+							episodicMemory: {
+								enabled: true as const,
+								credential: episodicCredential,
+								reflectorModel: { model: 'anthropic/claude-haiku-5-5', credential: '[redacted]' },
+							},
+						},
+					},
+				};
+			};
+			const bindByType = async (types: string[]) => {
+				if (types.includes('anthropicApi')) return [credential('cred-anthropic')];
+				if (types.includes('openRouterApi')) return [credential('cred-openrouter')];
+				if (types.includes('openAiApi')) return [credential('cred-openai')];
+				return [];
+			};
+
+			it.each(['managed', '[redacted]'])(
+				'binds every memory model, and the %s embedding credential, to the project credentials',
+				async (episodicCredential) => {
+					credentialsRepo.findByTypesInProject.mockImplementation(bindByType);
+
+					await service.restoreAgents([memoryAgent(episodicCredential)], 'project-1', evalUser);
+
+					const [, , , options] = agentsService.createDraft.mock.calls[0];
+					expect(options?.schema).toMatchObject({
+						credential: 'cred-anthropic',
+						memory: {
+							observationalMemory: {
+								observerModel: { credential: 'cred-anthropic' },
+								reflectorModel: { credential: 'cred-openrouter' },
+							},
+							episodicMemory: {
+								credential: 'cred-openai',
+								reflectorModel: { credential: 'cred-anthropic' },
+							},
+						},
+					});
+				},
+			);
+
+			it('keeps the embedding credential blank when the project has no OpenAI credential', async () => {
+				credentialsRepo.findByTypesInProject.mockImplementation(async (types) =>
+					types.includes('openAiApi') ? [] : await bindByType(types),
+				);
+
+				await service.restoreAgents([memoryAgent('managed')], 'project-1', evalUser);
+
+				const [, , , options] = agentsService.createDraft.mock.calls[0];
+				expect(options?.schema).toMatchObject({ memory: { episodicMemory: { credential: '' } } });
+			});
+
 			it('keeps the blank when the allowlist admits none of the candidates', async () => {
 				credentialsRepo.findByTypesInProject.mockResolvedValue([credential('cred-openai')]);
 
@@ -1032,6 +1098,80 @@ describe('EvalThreadRestoreService', () => {
 			await expect(service.restoreAgents([], 'project-1', evalUser)).resolves.toEqual([]);
 		});
 	});
+	describe('attachKnowledgeFiles', () => {
+		const config = { name: 'Front Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		let agentDrafts: ReturnType<typeof mockInstance<AgentDraftService>>;
+
+		beforeEach(() => {
+			// Created per test: a describe-level mock would replace the one restoreAgents uses.
+			agentDrafts = mockInstance(AgentDraftService);
+			mockInstance(ModuleRegistry).isActive.calledWith('agents').mockReturnValue(true);
+		});
+
+		it('attaches each agent its files as the eval user and counts what was stored', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(2);
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{
+						id: 'agent-1',
+						config,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+					{ id: 'agent-2', config },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledExactlyOnceWith(
+				evalUser,
+				'project-1',
+				'agent-1',
+				[
+					{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+					{ fileName: 'rates.csv', content: 'room,price' },
+				],
+			);
+		});
+
+		it('sums the stored counts across agents', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+			const files = [{ name: 'a.md', content: 'a' }];
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{ id: 'agent-1', config, knowledgeFiles: files },
+					{ id: 'agent-2', config, knowledgeFiles: files },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(3);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledTimes(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenNthCalledWith(
+				2,
+				evalUser,
+				'project-1',
+				'agent-2',
+				[{ fileName: 'a.md', content: 'a' }],
+			);
+		});
+
+		it('attaches nothing for agents without files', async () => {
+			await expect(
+				service.attachKnowledgeFiles([{ id: 'agent-1', config }], 'project-1', evalUser),
+			).resolves.toBe(0);
+
+			expect(agentDrafts.attachKnowledgeFiles).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('folders', () => {
 		const folderRow = (id: string) => mock<Folder>({ id });
 

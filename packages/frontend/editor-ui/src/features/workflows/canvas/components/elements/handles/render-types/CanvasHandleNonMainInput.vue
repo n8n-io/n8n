@@ -5,6 +5,7 @@ import { computed, ref, useCssModule } from 'vue';
 import CanvasHandleDiamond from './parts/CanvasHandleDiamond.vue';
 import { useCanvas } from '../../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../../composables/useZoomAdjustedValues';
+import { CANVAS_HANDLE_PART_CLASS } from '@/features/workflows/canvas/canvas.types';
 
 const emit = defineEmits<{
 	add: [];
@@ -16,7 +17,7 @@ const { label, isConnected, isConnecting, isRequired, maxConnections } = useCanv
 const { viewport } = useCanvas();
 const { calculateHandleLightness } = useZoomAdjustedValues(viewport);
 
-const handleClasses = 'target';
+const handleClasses = CANVAS_HANDLE_PART_CLASS.target;
 
 const classes = computed(() => ({
 	'canvas-node-handle-non-main-input': true,

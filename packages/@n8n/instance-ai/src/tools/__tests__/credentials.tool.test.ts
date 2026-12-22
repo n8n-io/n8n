@@ -34,7 +34,6 @@ function createMockContext(
 ): InstanceAiContext {
 	return {
 		userId: 'user-1',
-		credentialDescriptionsEnabled: true,
 		workflowService: {} as InstanceAiContext['workflowService'],
 		executionService: {} as InstanceAiContext['executionService'],
 		nodeService: {} as InstanceAiContext['nodeService'],
@@ -112,32 +111,30 @@ function arrayItems(schema: JsonSchema): JsonSchema {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('credential tools', () => {
-	it.each([false, undefined])(
-		'omits descriptions and selection guidance when the flag is %s',
-		async (credentialDescriptionsEnabled) => {
-			const context = createMockContext({ credentialDescriptionsEnabled });
-			const credential = {
-				id: '1',
-				name: 'Reporting account',
-				type: 'postgres',
-				description: 'Read-only reporting account',
-			};
-			vi.mocked(context.credentialService.list).mockResolvedValue([credential]);
-			vi.mocked(context.credentialService.get).mockResolvedValue(credential);
-			const tool = createListCredentialsTool(context);
+	it('returns descriptions and selection guidance', async () => {
+		const context = createMockContext();
+		const credential = {
+			id: '1',
+			name: 'Reporting account',
+			type: 'postgres',
+			description: 'Read-only reporting account',
+		};
+		vi.mocked(context.credentialService.list).mockResolvedValue([credential]);
+		vi.mocked(context.credentialService.get).mockResolvedValue(credential);
+		const tool = createListCredentialsTool(context);
 
-			const listed = await executeTool(tool, {}, noSuspendCtx());
-			const fetched = await executeTool(tool, { ids: ['1'] }, noSuspendCtx());
+		const listed = await executeTool(tool, {}, noSuspendCtx());
+		const fetched = await executeTool(tool, { ids: ['1'] }, noSuspendCtx());
 
-			expect(listed).toMatchObject({ credentials: [{ id: '1', name: 'Reporting account' }] });
-			expect(JSON.stringify(listed)).not.toContain('description');
-			expect(fetched).toMatchObject({ credentials: [{ id: '1', name: 'Reporting account' }] });
-			expect(JSON.stringify(fetched)).not.toContain('description');
-			expect(context.credentialService.get).toHaveBeenCalledWith('1');
-			expect(getDescription(tool)).not.toContain('read their descriptions');
-			expect(credential.description).toBe('Read-only reporting account');
-		},
-	);
+		expect(listed).toMatchObject({
+			credentials: [{ id: '1', description: 'Read-only reporting account' }],
+		});
+		expect(fetched).toMatchObject({
+			credentials: [{ id: '1', description: 'Read-only reporting account' }],
+		});
+		expect(context.credentialService.get).toHaveBeenCalledWith('1');
+		expect(getDescription(tool)).toContain('read their descriptions');
+	});
 
 	describe('setup schema', () => {
 		it('should describe credentialType with existing "gmailOAuth2" credential type and not "gmailOAuth2Api"', () => {
@@ -738,6 +735,111 @@ describe('credential tools', () => {
 			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
 
 			expect(context.credentialService.searchCredentialTypes).toHaveBeenCalledWith('slack');
+			expect(result).toEqual({ results: searchResults });
+		});
+
+		it('should include existingCredentials on matching types when credentials already exist', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext({ projectId: 'project-1' });
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Other Cred', type: 'githubApi' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(context.credentialService.list).toHaveBeenCalledWith({ projectId: 'project-1' });
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [{ id: 'c1', name: 'Team Slack' }],
+					},
+					{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+				],
+				guidance:
+					'Existing credentials already exist for slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer slackApi and omit requireUserSelection so setup can reuse it.',
+			});
+		});
+
+		it('should group multiple existing credentials of the same type and emit reuse guidance', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Ops Slack', type: 'slackApi' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [
+							{ id: 'c1', name: 'Team Slack' },
+							{ id: 'c2', name: 'Ops Slack' },
+						],
+					},
+					{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+				],
+				guidance:
+					'Existing credentials already exist for slackApi. Unless the user explicitly asked for a new credential or named another auth type, prefer slackApi and omit requireUserSelection so setup can reuse it.',
+			});
+		});
+
+		it('should omit reuse guidance when multiple matching auth types already have existing credentials', async () => {
+			const searchResults = [
+				{ type: 'slackApi', displayName: 'Slack API' },
+				{ type: 'slackOAuth2Api', displayName: 'Slack OAuth2 API' },
+			];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'c1', name: 'Team Slack', type: 'slackApi' },
+				{ id: 'c2', name: 'Slack OAuth', type: 'slackOAuth2Api' },
+			]);
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
+			expect(result).toEqual({
+				results: [
+					{
+						type: 'slackApi',
+						displayName: 'Slack API',
+						existingCredentials: [{ id: 'c1', name: 'Team Slack' }],
+					},
+					{
+						type: 'slackOAuth2Api',
+						displayName: 'Slack OAuth2 API',
+						existingCredentials: [{ id: 'c2', name: 'Slack OAuth' }],
+					},
+				],
+			});
+		});
+
+		it('should still return search results if listing existing credentials fails', async () => {
+			const searchResults = [{ type: 'slackApi', displayName: 'Slack API' }];
+			const context = createMockContext();
+			(context.credentialService.searchCredentialTypes as Mock).mockResolvedValue(searchResults);
+			(context.credentialService.list as Mock).mockRejectedValue(new Error('list failed'));
+
+			const tool = createSearchCredentialTypesTool(context);
+			const result = await executeTool(tool, { query: 'slack' }, noSuspendCtx());
+
 			expect(result).toEqual({ results: searchResults });
 		});
 

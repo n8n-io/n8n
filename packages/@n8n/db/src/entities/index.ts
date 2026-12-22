@@ -6,9 +6,11 @@ import {
 	type ActivityResourceType,
 } from './activity-event';
 import { AgentEvalDataset, type AgentEvalColumnMapping } from './agent-eval-dataset.ee';
+import { AgentExecutionStatistics } from './agent-execution-statistics';
 import { AgentEvalRating, type AgentEvalVote } from './agent-eval-rating.ee';
 import { AgentEvalResult, type AgentEvalResultStatus } from './agent-eval-result.ee';
 import { AgentEvalRun, type AgentEvalRunStatus } from './agent-eval-run.ee';
+import { AgentCustomFieldValue } from './agent-custom-field-value';
 import { AgentTagMapping } from './agent-tag-mapping';
 import { AiBuilderTemporaryWorkflow } from './ai-builder-temporary-workflow';
 import { AiPreference } from './ai-preference';
@@ -24,6 +26,14 @@ import {
 	type CredentialDependencyType,
 } from './credential-dependency-entity';
 import { CredentialsEntity, type CredentialUsageScope } from './credentials-entity';
+import {
+	CustomFieldDefinition,
+	customFieldResourceTypes,
+	customFieldTypes,
+	type CustomFieldResourceType,
+	type CustomFieldType,
+} from './custom-field-definition';
+import { CustomFieldOption } from './custom-field-option';
 import {
 	DeploymentKey,
 	OAUTH_JWE_PRIVATE_KEY_TYPE,
@@ -46,10 +56,14 @@ import {
 } from './idempotency-key';
 import { InstanceCredentialAssignment } from './instance-credential-assignment';
 import { InvalidAuthToken } from './invalid-auth-token';
+import { Lease } from './lease';
+import { LeaseKind } from './lease-kind';
+import { LeaseSession } from './lease-session';
 import { PollerState } from './poller-state';
 import { ProcessedData } from './processed-data';
 import { Project } from './project';
 import { ProjectPoolSettings } from './project-pool-settings.ee';
+import { ProjectWorkflowReviewSettings } from './project-workflow-review-settings.ee';
 import { ProjectRelation } from './project-relation';
 import { ProjectSecretsProviderAccess } from './project-secrets-provider-access';
 import type { SecretsProviderAccessRole } from './project-secrets-provider-access';
@@ -81,11 +95,13 @@ import { TestCaseExecution } from './test-case-execution.ee';
 import { TestRun } from './test-run.ee';
 import { Person } from './person';
 import { ServiceAccount } from './service-account';
+import { ServiceAccountClientCredential } from './service-account-client-credential';
 import { ServiceAccountDetails } from './service-account-details';
 import { User, type UserKind } from './user';
 import { Variables } from './variables';
 import { WebhookEntity } from './webhook-entity';
 import {
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from './workflow-dependency-entity';
@@ -98,6 +114,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -117,13 +134,16 @@ import {
 	WorkflowReviewRequestState,
 	WorkflowReviewRequestStateList,
 } from './workflow-review-request.ee';
+import { WorkflowCustomFieldValue } from './workflow-custom-field-value';
 import { WorkflowStatistics } from './workflow-statistics';
 import { WorkflowTagMapping } from './workflow-tag-mapping';
 
 export {
+	AgentExecutionStatistics,
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	type UserKind,
 	ActivityEvent,
 	activityEventCategories,
@@ -139,12 +159,23 @@ export {
 	AgentEvalRating,
 	type AgentEvalVote,
 	AgentTagMapping,
+	AgentCustomFieldValue,
+	CustomFieldDefinition,
+	customFieldResourceTypes,
+	customFieldTypes,
+	type CustomFieldResourceType,
+	type CustomFieldType,
+	CustomFieldOption,
+	WorkflowCustomFieldValue,
 	IdempotencyKey,
 	idempotencyKeyStatuses,
 	IDEMPOTENCY_KEY_TTL_MS,
 	type IdempotencyKeyStatus,
 	InvalidAuthToken,
 	InstanceCredentialAssignment,
+	Lease,
+	LeaseKind,
+	LeaseSession,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
@@ -190,6 +221,7 @@ export {
 	SharedWorkflow,
 	TagEntity,
 	User,
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	WorkflowEntity,
@@ -203,6 +235,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -227,21 +260,30 @@ export {
 	TestCaseExecution,
 	ExecutionEntity,
 	ProjectPoolSettings,
+	ProjectWorkflowReviewSettings,
 	ProjectSecretsProviderAccess,
 	type SecretsProviderAccessRole,
 	SecretsProviderConnection,
 };
 
 export const entities = {
+	AgentExecutionStatistics,
 	ActivityEvent,
 	AgentEvalDataset,
 	AgentEvalRun,
 	AgentEvalResult,
 	AgentEvalRating,
 	AgentTagMapping,
+	AgentCustomFieldValue,
+	CustomFieldDefinition,
+	CustomFieldOption,
+	WorkflowCustomFieldValue,
 	IdempotencyKey,
 	InvalidAuthToken,
 	InstanceCredentialAssignment,
+	Lease,
+	LeaseKind,
+	LeaseSession,
 	AiBuilderTemporaryWorkflow,
 	PollerState,
 	ProcessedData,
@@ -269,6 +311,7 @@ export const entities = {
 	Person,
 	ServiceAccount,
 	ServiceAccountDetails,
+	ServiceAccountClientCredential,
 	WorkflowDependency,
 	WorkflowEntity,
 	WorkflowStatistics,
@@ -278,6 +321,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,
@@ -299,6 +343,7 @@ export const entities = {
 	ScheduledJob,
 	ScheduledTask,
 	ProjectPoolSettings,
+	ProjectWorkflowReviewSettings,
 	ProjectSecretsProviderAccess,
 	SecretsProviderConnection,
 };

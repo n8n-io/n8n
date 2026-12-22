@@ -1,6 +1,6 @@
 {
   "name": "@n8n/vitest-config",
-  "version": "1.25.0",
+  "version": "2.7.0",
   "type": "module",
   "peerDependencies": {
     "@testing-library/jest-dom": "catalog:frontend",
@@ -17,7 +17,8 @@
     }
   },
   "dependencies": {
-    "typescript": "catalog:typescript-tooling"
+    "typescript": "catalog:typescript-tooling",
+    "undici": "catalog:undici-v7"
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
@@ -36,6 +37,7 @@
       "require": "./dist/frontend.js",
       "types": "./dist/frontend.d.ts"
     },
+    "./setup/frontend-unit": "./dist/setup/frontend-unit.js",
     "./setup/frontend": {
       "import": "./dist/setup/frontend.js",
       "require": "./dist/setup/frontend.js",
@@ -66,8 +68,7 @@
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "build:test-tooling": "tsc -p tsconfig.build.json",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "watch": "tsc -p tsconfig.build.json --watch",

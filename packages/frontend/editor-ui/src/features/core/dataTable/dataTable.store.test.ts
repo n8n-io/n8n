@@ -770,6 +770,47 @@ describe('dataTable.store', () => {
 		});
 	});
 
+	describe('downloadDataTableCsv', () => {
+		it('downloads the server Blob with its filename', async () => {
+			const blob = new Blob(['\uFEFFid,name'], { type: 'text/csv;charset=utf-8' });
+			vi.spyOn(dataTableApi, 'downloadDataTableCsvApi').mockResolvedValue({
+				blob,
+				filename: 'Täble.csv',
+			});
+			const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:csv');
+			const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+			const anchor = document.createElement('a');
+			vi.spyOn(document, 'createElement').mockReturnValue(anchor);
+			const click = vi.spyOn(anchor, 'click').mockImplementation(() => {});
+
+			await dataTableStore.downloadDataTableCsv('table-1', 'project-1', false);
+
+			expect(dataTableApi.downloadDataTableCsvApi).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				'table-1',
+				'project-1',
+				false,
+			);
+			expect(createObjectURL).toHaveBeenCalledWith(blob);
+			expect(click).toHaveBeenCalledOnce();
+			expect(anchor.href).toBe('blob:csv');
+			expect(anchor.download).toBe('Täble.csv');
+			expect(revokeObjectURL).toHaveBeenCalledWith('blob:csv');
+		});
+
+		it('does not start a download when the request fails', async () => {
+			vi.spyOn(dataTableApi, 'downloadDataTableCsvApi').mockRejectedValue(
+				new Error('download failed'),
+			);
+			const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+
+			await expect(dataTableStore.downloadDataTableCsv('table-1', 'project-1')).rejects.toThrow(
+				'download failed',
+			);
+			expect(createObjectURL).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('fetchDataTableSize', () => {
 		it('should fetch and format size data', async () => {
 			const mockResult = {

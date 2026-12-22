@@ -1,0 +1,29 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-archive-forbidden
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Project that owns the matched workflow.
+  transition:
+    type: string
+    enum:
+      - archive
+      - unarchive
+    description: The step the import needs to bring the workflow to the package's state.
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - name
+  - projectId
+  - transition
+description: A matched workflow whose archived state differs from the package, so the import must archive or unarchive it, but the caller lacks `workflow:delete` on it. Reported at plan time so nothing is written.

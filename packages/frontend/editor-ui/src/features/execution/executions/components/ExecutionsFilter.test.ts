@@ -47,6 +47,7 @@ const defaultFilterState: ExecutionFilterType = {
 	metadata: [{ key: '', value: '', exactMatch: false }],
 	vote: 'all',
 	workflowVersionId: 'all',
+	engine: 'all',
 };
 
 const workflowDataFactory = (): IWorkflowShortResponse => ({
@@ -195,6 +196,43 @@ describe('ExecutionsFilter', () => {
 		]);
 	});
 
+	describe('engine', () => {
+		test('filters by engine with the engine-v2 module active', async () => {
+			settingsStore.isEngineV2Enabled = true;
+			const { getByTestId, emitted } = renderComponent();
+
+			await userEvent.click(getByTestId('executions-filter-button'));
+			const select = getByTestId('executions-filter-engine-select');
+			await userEvent.click(select);
+			const options = Array.from(select.querySelectorAll('li'));
+
+			expect(options.map((option) => option.textContent?.trim())).toEqual([
+				'Any engine',
+				'Engine v1',
+				'Engine v2',
+			]);
+
+			await userEvent.click(options[2]);
+
+			expect(emitted().filterChanged).toEqual([[{ ...defaultFilterState, engine: 'v2' }]]);
+			expect(getByTestId('execution-filter-badge')).toHaveTextContent('1');
+
+			await userEvent.click(getByTestId('executions-filter-reset-button'));
+
+			expect(emitted().filterChanged[1]).toEqual([defaultFilterState]);
+		});
+
+		test('hides the engine filter with the engine-v2 module inactive', async () => {
+			settingsStore.isEngineV2Enabled = false;
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			await userEvent.click(getByTestId('executions-filter-button'));
+
+			expect(getByTestId('execution-filter-form')).toBeInTheDocument();
+			expect(queryByTestId('executions-filter-engine-select')).not.toBeInTheDocument();
+		});
+	});
+
 	test('shows annotation filters when advanced filters are enabled', async () => {
 		const { getByTestId, queryByTestId } = renderComponent();
 
@@ -280,10 +318,9 @@ describe('ExecutionsFilter', () => {
 		// Hover and verify tooltip shows upgrade message
 		await hoverTooltipTrigger(keyInput);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('Upgrade plan to filter executions by custom data');
-			expect(tooltip).toHaveTextContent('View plans');
+			expect(getTooltip()).toHaveTextContent('Upgrade plan to filter executions by custom data');
 		});
+		expect(getTooltip()).toHaveTextContent('View plans');
 	});
 
 	describe('version filter', () => {

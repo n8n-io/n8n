@@ -2,7 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
 import type { ProtectedResource, ProtectedResourceResolver } from '../protected-resource.registry';
-import { ProtectedResourceRegistry } from '../protected-resource.registry';
+import { ProtectedResourceRegistry, advertisedScopesOf } from '../protected-resource.registry';
 
 const resourceA: ProtectedResource = {
 	id: 'instance-mcp',
@@ -142,10 +142,25 @@ describe('ProtectedResourceRegistry', () => {
 			);
 		});
 
-		it('should union scopes across all registered resources, deduplicated', () => {
-			expect(registry.getAllScopes()).toEqual([
+		it('should union scopes across all registered resources, deduplicated', async () => {
+			await expect(registry.getAllAdvertisedScopes()).resolves.toEqual([
 				'tool:listWorkflows',
 				'tool:getWorkflowDetails',
+				'workflow:execute',
+			]);
+		});
+
+		it('should prefer getAdvertisedScopes when resolving async advertised scopes', async () => {
+			const asyncRegistry = new ProtectedResourceRegistry(mock<Logger>());
+			asyncRegistry.register({
+				...resourceA,
+				scopes: ['tool:listWorkflows', 'flag:hidden'],
+				getAdvertisedScopes: async () => ['tool:listWorkflows'],
+			});
+			asyncRegistry.register(resourceB);
+
+			await expect(asyncRegistry.getAllAdvertisedScopes()).resolves.toEqual([
+				'tool:listWorkflows',
 				'workflow:execute',
 			]);
 		});
@@ -192,5 +207,24 @@ describe('ProtectedResourceRegistry', () => {
 				{ error: 'backing store unavailable' },
 			);
 		});
+	});
+});
+
+describe('advertisedScopesOf', () => {
+	const scopes = ['tool:listWorkflows', 'flag:hidden'];
+
+	it('returns the static scopes when the resource has no getAdvertisedScopes', async () => {
+		const resource = { scopes } as ProtectedResource;
+
+		await expect(advertisedScopesOf(resource)).resolves.toEqual(scopes);
+	});
+
+	it('prefers getAdvertisedScopes when the resource implements it', async () => {
+		const resource = {
+			scopes,
+			getAdvertisedScopes: async () => ['tool:listWorkflows'],
+		} as ProtectedResource;
+
+		await expect(advertisedScopesOf(resource)).resolves.toEqual(['tool:listWorkflows']);
 	});
 });

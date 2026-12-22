@@ -1,3 +1,8 @@
+import {
+	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
+	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+	TOOL_CALL_FALLBACK_REASONS,
+} from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -69,6 +74,10 @@ const agentConfigurationTelemetry = {
 		'n8n_episodic',
 		'n8n_observational_episodic',
 	]),
+	collection_count: z
+		.number()
+		.optional()
+		.describe('Knowledge collections that the agent uses. Absent when collections are off.'),
 };
 
 // Captured before the write, so a change to a live agent reports 'production'.
@@ -193,6 +202,171 @@ const agentKnowledgeModification = {
 };
 
 /**
+ * Aggregate Skill version-pin state of the Agent draft at event time. Counts
+ * draft references in `agent_skill_dependency` only — never automatic pins in
+ * saved Agent versions (`agent_version_skill_dependency`). Always reports zero
+ * counts after CONTEXT-645; absent on rows before CONTEXT-645 or when metadata
+ * lookup failed.
+ */
+const agentDraftSkillPinState = {
+	draft_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Total Skills attached to the Agent draft, including 0. Absent on rows before CONTEXT-645.',
+		),
+	draft_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a specific saved Skill version, including 0. Excludes automatic pins in saved Agent versions. Absent on rows before CONTEXT-645.',
+		),
+	draft_outdated_pinned_skill_count: z
+		.number()
+		.optional()
+		.describe(
+			'Attached draft Skills pinned to a version older than the Skill latest saved version at event time, including 0. Absent on rows before CONTEXT-645.',
+		),
+};
+
+const agentGraphGuardrail = z.object({
+	kind: z.enum([
+		'keywords',
+		'pii',
+		'secretKeys',
+		'urls',
+		'jailbreak',
+		'nsfw',
+		'topicalAlignment',
+		'workflow',
+	]),
+	response: z.enum(['block', 'redact', 'approval']),
+	type: z.enum(['all', 'selected']).optional(),
+	permissiveness: z.enum(['strict', 'balanced', 'permissive']).optional(),
+	stage: z.enum(['before', 'after', 'both']).optional(),
+	block_userinfo: z.boolean().optional(),
+	allow_subdomains: z.boolean().optional(),
+});
+
+const agentGraphTool = z.object({
+	type: z.enum(['node', 'workflow', 'custom']),
+	enabled: z.boolean(),
+	require_approval: z.boolean(),
+	node_type: z.string().optional(),
+	node_type_version: z.number().optional(),
+	resource: z.string().optional(),
+	operation: z.string().optional(),
+	credential_type: z.string().optional(),
+	ai_gateway_managed: z.boolean().optional(),
+	workflow_id: z.string().optional(),
+	all_outputs: z.boolean().optional(),
+});
+
+/**
+ * Committed agent configuration. One JSON object, never a string. Omitted when
+ * adding it would push the event over the 32 KB telemetry limit.
+ */
+const agentGraph = z.object({
+	graph_version: z.literal('1'),
+	model: z.string().nullable(),
+	model_credential: z.object({
+		type: z.string().optional(),
+		is_set: z.boolean(),
+		ai_gateway_managed: z.boolean(),
+	}),
+	settings: z.object({
+		reasoning: z.enum(['low', 'medium', 'high']).optional(),
+		prompt_caching: z
+			.object({
+				enabled: z.boolean(),
+				ttl: z.enum(['5m', '1h']).optional(),
+			})
+			.optional(),
+		web_search: z
+			.object({
+				enabled: z.boolean(),
+				provider: z.enum(['auto', 'native', 'brave', 'searxng']).optional(),
+			})
+			.optional(),
+		max_iterations: z.number().optional(),
+		tool_call_concurrency: z.number().optional(),
+		responses_api_enabled: z.boolean().optional(),
+		sandbox_egress: z.boolean().optional(),
+		budget: z
+			.object({
+				enabled: z.boolean(),
+				session_cap_set: z.boolean(),
+				monthly_budget_set: z.boolean(),
+			})
+			.optional(),
+		tool_guardrails: z.array(agentGraphGuardrail),
+		model_guardrails: z.array(agentGraphGuardrail),
+	}),
+	memory: z.object({
+		enabled: z.boolean(),
+		storage: z.enum(['n8n']).nullable(),
+		observational: z.boolean(),
+		episodic: z.boolean(),
+		observer_model: z.string().nullable(),
+		reflector_model: z.string().nullable(),
+	}),
+	tools: z.array(agentGraphTool),
+	provider_tools: z.array(z.string()),
+	mcp_servers: z.array(
+		z.object({
+			fingerprint: z.string(),
+			transport: z.enum(['sse', 'streamableHttp']),
+			authentication: z.string(),
+			node_type_name: z.string().optional(),
+			domain_base: z.string().optional(),
+			is_configured: z.boolean(),
+		}),
+	),
+	integrations: z.array(z.object({ type: z.string() })),
+	skills: z.array(
+		z.object({
+			id: z.string(),
+			version_id: z.string().optional(),
+		}),
+	),
+	tasks: z.array(
+		z.object({
+			id: z.string(),
+			enabled: z.boolean(),
+		}),
+	),
+	sub_agents: z.object({
+		max_children: z.number(),
+		agents: z.array(
+			z.object({
+				agent_id: z.string(),
+				enabled: z.boolean(),
+			}),
+		),
+		models_by_difficulty: z.object({
+			low: z.string().nullable(),
+			medium: z.string().nullable(),
+			high: z.string().nullable(),
+		}),
+	}),
+	vector_stores: z.array(
+		z.object({
+			fingerprint: z.string(),
+			provider: z.enum(['pinecone', 'supabase', 'qdrant', 'postgres']),
+			embedding_model: z.string(),
+		}),
+	),
+});
+
+const agentGraphProperty = {
+	agent_graph: agentGraph
+		.optional()
+		.describe(
+			'Committed agent configuration as one JSON object. Types, ids, counts and flags. No instructions, names, descriptions, credential ids or budget amounts. Omitted when the event would exceed the 32 KB telemetry limit.',
+		),
+};
+
+/**
  * Shared by the six creation and modification events, which differ only in
  * which surface wrote and whether the write was the agent's first — so they
  * union into one picture of every agent write. `event_version` is per-event.
@@ -200,6 +374,7 @@ const agentKnowledgeModification = {
 const agentWrite = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	changed_parts: z
 		.array(agentConfigPart)
 		.describe(
@@ -210,6 +385,7 @@ const agentWrite = {
 		.describe(
 			'Whether a live published version exists; stable across an editing session. Always false on the creation events, which is what makes the six safe to union.',
 		),
+	...agentGraphProperty,
 };
 
 /**
@@ -233,9 +409,36 @@ const n8nChatHint = z
 	.enum(['channel_chip', 'new_chat_sidebar'])
 	.describe('Which n8n Chat hint popover the event is about');
 
+const goalBasedFlagProperties = {
+	goal_based_enabled: z
+		.boolean()
+		.describe(
+			'Whether goal-based runs (plan tools) were enabled for this instance when the event fired',
+		),
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/161_agents_goal_based_runs': z
+		.boolean()
+		.describe('PostHog feature flag state for 161_agents_goal_based_runs'),
+};
+
+const safeTestingBackend = z
+	.enum(['llm-mock', 'shared-simulation-layer', 'none'])
+	.describe('The simulation backend of the test chat; none when no simulated world opened');
+
+const blockedReasonCounts = z.object({
+	unsupported_by_simulator: z.number().int(),
+	simulator_unavailable: z.number().int(),
+	not_simulatable: z.number().int(),
+});
+
+const agentChatMode = z
+	.enum(['test', 'live'])
+	.describe('test runs tools against a simulated world (safe testing); live runs them for real');
+
 const agentPublish = {
 	...agentActorIdentity,
 	...agentCapabilityProfile,
+	...agentDraftSkillPinState,
 	trigger: agentPublishTrigger,
 	version_id: z.string().describe('AgentHistory versionId that became active'),
 	knowledge_file_count: z
@@ -250,10 +453,23 @@ const agentPublish = {
 		.describe(
 			'Sum of the original sizes of the knowledge files at publish time. Absent when the server could not read the files.',
 		),
+	...agentGraphProperty,
 };
 
 /** Upload checks that the editor makes before it sends the files. */
-const knowledgeUploadClientFailureReason = z.enum(['file_size', 'too_many_files', 'total_limit']);
+const knowledgeUploadClientFailureReason = z.enum([
+	'file_type',
+	'file_size',
+	'too_many_files',
+	'total_limit',
+]);
+
+/** A collection also checks names, and the storage left of the agents that use it, before it sends the files. */
+const knowledgeCollectionUploadClientFailureReason = z.enum([
+	...knowledgeUploadClientFailureReason.options,
+	'duplicate_name',
+	'agent_total_limit',
+]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
 const knowledgeUploadServerFailureReason = z.enum([
@@ -261,11 +477,63 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'file_size',
 	'too_many_files',
 	'total_limit',
+	'agent_total_limit',
 	'duplicate_name',
 	'pdf_no_text',
 	'invalid_file_name',
 	'unknown',
 ]);
+
+const knowledgeCollectionSource = z
+	.enum(['settings', 'agent'])
+	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
+
+const knowledgeCollectionLinkProperties = z.object({
+	agent_id: z.string(),
+	collection_id: z.string(),
+	project_id: z.string(),
+	user_id: z.string(),
+	agent_published: z.boolean().describe('The agent has a published version'),
+	collection_agent_count: z
+		.number()
+		.describe('Agents that use the collection after the change, without archived agents'),
+	agent_collection_count: z.number().describe('Collections that the agent uses after the change'),
+	collection_file_count: z.number().describe('Files in the collection'),
+});
+
+const knowledgeUploadedFile = z.object({
+	mime_type: z.string().describe('MIME type that the browser sent with the file'),
+	content_hash: z
+		.string()
+		.optional()
+		.describe(
+			'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
+		),
+	size_bytes: z
+		.number()
+		.describe('Size of the original file, not of the stored text extracted from a PDF'),
+});
+
+/** The properties of each simulated test chat request, whoever answered it. */
+const simulatedTestRequest = {
+	agent_id: z.string(),
+	user_id: z.string().describe('The user who runs the test chat'),
+	vendor: z
+		.string()
+		.optional()
+		.describe('The Gym service of the request, for example slack. Absent when none matched'),
+	node_type: z
+		.string()
+		.optional()
+		.describe('The node that sent the request. Absent for MCP and web search requests'),
+	protocol: z.enum(['http', 'mcp', 'web_search']),
+	world_lost_reason: z
+		.enum(['world_store_unavailable', 'world_missing', 'world_restore_failed'])
+		.optional()
+		.describe(
+			'Set only on the first answered request after the test chat lost the world of its earlier turns and started a new, empty one. Absent after a reset that the user asked for. world_store_unavailable: the store of saved worlds (Redis) did not answer. world_missing: the world expired, the store evicted it, or the instance restarted. world_restore_failed: the saved world was found but could not be opened again',
+		),
+};
 
 export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEAMS_SETUP_STEP: {
@@ -358,6 +626,114 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			status: agentStatus,
 		}),
 	},
+	AGENT_SENT_FEEDBACK: {
+		name: 'Agent sent feedback',
+		description:
+			'An agent with trace collection on called send_feedback because it was not sure how to do something, a tool or n8n behaved wrong, or n8n could not do what the user needed. Not sent when the instance does not share data.',
+		properties: z.object({
+			agent_id: z.string(),
+			project_id: z.string(),
+			thread_id: z
+				.string()
+				.optional()
+				.describe('The agent session. Joins the feedback with the collected trace'),
+			run_id: z.string().optional(),
+			category: z.enum(INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES),
+			severity: z
+				.enum(INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES)
+				.describe(
+					'blocked: the task could not finish. workaround: the agent continued another way',
+				),
+			summary: z
+				.string()
+				.describe('Written by the agent. Secrets and personal data are removed before sending'),
+			tool_name: z.string().optional().describe('The tool that the feedback is about'),
+		}),
+	},
+	AGENT_SKILL_VERSION_CHANGED: {
+		name: 'Agent skill version changed',
+		description:
+			"An Agent draft changed how one attached Skill selects its version: pinned a version, changed a pin to another version, or returned to following the latest version. Fires once per affected Skill after the database transaction commits. Failed and unchanged requests emit nothing. Automatic pins in saved Agent versions emit nothing. Filter `origin = 'explicit'` to count deliberate version selection separately from `agent_restore` (restoring an Agent version) and `skill_edit_unpin` (automatic unpin when editing a Skill pinned to latest). Payloads contain IDs, enums, booleans, and version numbers only — never Skill names, instructions, or file contents.",
+		properties: z.object({
+			...agentActorIdentity,
+			skill_id: z.string().describe('Attached Skill ID. Never a Skill name or content.'),
+			action: z
+				.enum(['pin', 'change_pin', 'use_latest'])
+				.describe(
+					'`pin`: set a version pin on a Skill that followed latest or was attached with a pin. `change_pin`: switched from one pinned version to another. `use_latest`: removed a pin to follow the latest version.',
+				),
+			origin: z
+				.enum(['explicit', 'agent_restore', 'skill_edit_unpin'])
+				.describe(
+					'`explicit`: deliberate draft config update. `agent_restore`: pin created or changed by restoring an Agent version. `skill_edit_unpin`: automatic unpin when editing a Skill that was pinned to its latest version.',
+				),
+			surface: z
+				.enum(['user', 'builder', 'mcp'])
+				.describe(
+					'Actor surface that persisted the change: editor/API user, Instance AI builder, or MCP client.',
+				),
+			previous_selection: z
+				.enum(['latest', 'pinned', 'unattached'])
+				.describe(
+					'Selection state before the change. `unattached` means the Skill was attached directly with a pin.',
+				),
+			selection: z.enum(['latest', 'pinned']).describe('Selection state after the change.'),
+			previous_version: z
+				.number()
+				.optional()
+				.describe(
+					'Skill version number the draft ran before the change. Absent when `previous_selection` is `unattached`.',
+				),
+			selected_version: z
+				.number()
+				.describe('Skill version number the draft runs after the change.'),
+			latest_version: z
+				.number()
+				.describe('Latest saved version number of the Skill when the change committed.'),
+			is_older_than_latest: z
+				.boolean()
+				.describe(
+					'True when the draft is now pinned to a version older than `latest_version`. Always false for `use_latest`.',
+				),
+		}),
+	},
+	AGENT_RAN_SKILL_WORKFLOW: {
+		name: 'Agent ran skill workflow',
+		description:
+			'An agent called the tool of a workflow that one of its skills mentions, and n8n started the workflow or failed to start it. Fires once for each call, when the tool returns. A workflow that the user attached to the agent as a tool sends no event, also when a skill mentions it. Fires only when the workflows in skills flag is on.',
+		properties: z.object({
+			agent_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Absent for runs without an n8n user, such as some chat integrations, and for agents that a workflow starts. PostHog drops events without a user, so count these runs in BigQuery',
+				),
+			workflow_id: z.string(),
+			skill_ids: z
+				.array(z.string())
+				.describe('The attached skills of the agent that mention the workflow'),
+			run_type: agentRunType,
+			status: z
+				.enum(['success', 'failure', 'pending'])
+				.describe(
+					'`success` is a finished execution. `failure` is an execution that failed or was canceled, or a workflow that n8n could not run. `pending` is an execution that waits, for example at a Wait node, or that runs in the background. The event does not report how a pending execution ends',
+				),
+			failure_reason: z
+				.enum([
+					'workflow_error',
+					'canceled',
+					'not_found',
+					'not_published',
+					'incompatible',
+					'unexpected',
+				])
+				.optional()
+				.describe(
+					'Only for `failure`. `workflow_error` is an execution that ended with an error. `canceled` is an execution or an agent run that was stopped. `not_found`, `not_published` and `incompatible` are workflows that n8n could not run. `unexpected` is any other error',
+				),
+		}),
+	},
 	AGENT_RUN_USED_KNOWLEDGE: {
 		name: 'Agent run used knowledge',
 		description:
@@ -391,6 +767,20 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.number()
 				.describe(
 					'Vector store searches that failed. Each one also counts in vector_store_search_count',
+				),
+			collection_file_find_count: z
+				.number()
+				.describe('find_file calls that returned at least one collection file'),
+			collection_file_search_count: z
+				.number()
+				.describe('search_text calls that returned at least one match in a collection file'),
+			collection_file_read_count: z
+				.number()
+				.describe('Successful read_file calls that read a collection file'),
+			collection_file_failed_count: z
+				.number()
+				.describe(
+					'Failed knowledge file tool calls that targeted only collection files. A search limited to a collection by its bare name does not count. Each one also counts in file_failed_count',
 				),
 			file_age_days_min: z
 				.number()
@@ -445,6 +835,18 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.describe(
 					'Error names of the failed search_text calls, each name once. Absent when no call finished.',
+				),
+			file_sandbox_wait_ms_first_25: z
+				.array(z.number())
+				.optional()
+				.describe(
+					'Time in ms that each search_text or read_file call waited for a running sandbox. The first 25 calls, in the order they started. A call that ended before the sandbox step is not in the list. Absent when no call reached the sandbox.',
+				),
+			file_mirror_wait_ms_first_25: z
+				.array(z.number())
+				.optional()
+				.describe(
+					'Time in ms that each call in file_sandbox_wait_ms_first_25 waited for the copy of the knowledge files in the sandbox, in the same order. 0 when the call did not wait for another sync of the copy and did not change the copy. Absent when no call reached the sandbox.',
 				),
 			vector_store_search_duration_ms_avg: z
 				.number()
@@ -524,7 +926,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Agent knowledge snapshot',
 		description:
 			'Daily count of the published agents of the instance and the knowledge they use. One event per instance, sent by one main instance only. An instance without published agents sends no event. A vector store counts only when it is in the published version of the agent. Knowledge files have no versions, so the file counts are the current files of each published agent. Includes agents published before this event existed. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		userIdOptional: true,
 		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
 			published_agent_count: z.number(),
 			published_with_files_count: z
 				.number()
@@ -545,38 +949,142 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe('Vector stores for each provider, for example { pinecone: 3, qdrant: 1 }'),
 		}),
 	},
+	KNOWLEDGE_COLLECTIONS_SNAPSHOT: {
+		name: 'Knowledge collections snapshot',
+		description:
+			'Daily counts of the knowledge collections of the instance and of the knowledge of its agents. One event per instance. Sent when collections are on or the instance has a collection, also without published agents. Archived agents do not count. A statistic over an empty set is 0. Each event carries totals, not increments: take the latest one for each instance in a window.',
+		userIdOptional: true,
+		properties: z.object({
+			collections_enabled: z.boolean().describe('The collections feature is on for this instance'),
+			agent_count: z.number().describe('Agents that are not archived, published or not'),
+			published_agent_count: z.number().describe('Published agents'),
+			collection_count: z.number().describe('Shared collections on the instance'),
+			files_in_collections_count: z.number().describe('Files across all collections'),
+			files_per_collection_count_max: z.number().describe('The most files in one collection'),
+			files_per_collection_count_median: z
+				.number()
+				.describe('Median number of files in a collection'),
+			empty_collection_count: z.number().describe('Collections with no files'),
+			collections_with_1_file_count: z.number().describe('Collections with exactly 1 file'),
+			collections_with_2_to_5_files_count: z.number().describe('Collections with 2 to 5 files'),
+			collections_with_6_to_20_files_count: z.number().describe('Collections with 6 to 20 files'),
+			collections_with_21_to_100_files_count: z
+				.number()
+				.describe('Collections with 21 to 100 files'),
+			collections_with_101_to_500_files_count: z
+				.number()
+				.describe('Collections with 101 to 500 files'),
+			collections_with_over_500_files_count: z
+				.number()
+				.describe('Collections with more than 500 files'),
+			total_bytes_in_collections: z.number().describe('Original file sizes across all collections'),
+			bytes_per_collection_max: z.number().describe('The largest collection, in bytes'),
+			bytes_per_collection_median: z.number().describe('Median size of a collection, in bytes'),
+			agents_per_collection_count_sum: z
+				.number()
+				.describe(
+					'Agents per collection, summed over all collections. For example, collection A on 2 agents and collection B on 3 agents give 5. An agent that uses both collections counts once for each.',
+				),
+			agents_per_collection_count_max: z
+				.number()
+				.describe('The most agents that use one collection'),
+			agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of agents that use a collection'),
+			collections_on_no_agent_count: z.number().describe('Collections that no agent uses'),
+			collections_on_multiple_agents_count: z
+				.number()
+				.describe('Collections that two or more agents use'),
+			collections_on_published_agent_count: z
+				.number()
+				.describe('Collections that at least one published agent uses'),
+			collections_on_multiple_published_agents_count: z
+				.number()
+				.describe('Collections that two or more published agents use'),
+			published_agents_per_collection_count_max: z
+				.number()
+				.describe('The most published agents that use one collection'),
+			published_agents_per_collection_count_median: z
+				.number()
+				.describe('Median number of published agents that use a collection'),
+			agents_with_collections_count: z
+				.number()
+				.describe('Agents that use at least one collection, published or not'),
+			agents_with_multiple_collections_count: z
+				.number()
+				.describe('Agents that use two or more collections, published or not'),
+			published_agents_with_collections_count: z
+				.number()
+				.describe('Published agents that use at least one collection'),
+			collections_per_agent_count_max: z
+				.number()
+				.describe('The most collections that one agent uses'),
+			collections_per_agent_count_median: z
+				.number()
+				.describe('Median number of collections that an agent uses, only agents with at least one'),
+			published_agents_with_knowledge_count: z
+				.number()
+				.describe(
+					'Published agents with own files, a vector store in the published version, or a collection',
+				),
+			published_agents_with_over_50_knowledge_items_count: z
+				.number()
+				.describe(
+					'Published agents with more than 50 files, own files and files in their collections together. A file in two collections counts twice',
+				),
+			agents_with_own_files_count: z
+				.number()
+				.describe('Agents with knowledge files of their own, outside collections'),
+			own_files_in_agents_count: z
+				.number()
+				.describe('Knowledge files of all agents, outside collections'),
+			total_bytes_in_own_files: z
+				.number()
+				.describe('Original sizes of the knowledge files of all agents, outside collections'),
+			own_files_per_agent_count_max: z.number().describe('The most own files of one agent'),
+			own_files_per_agent_count_median: z
+				.number()
+				.describe('Median number of own files of an agent, only agents with own files'),
+			agents_with_own_vector_stores_count: z
+				.number()
+				.describe('Agents with at least one vector store'),
+			own_vector_stores_per_agent_count_max: z
+				.number()
+				.describe('The most vector stores of one agent'),
+		}),
+	},
 	BUILDER_CREATED_AGENT: {
 		name: 'Builder created agent',
 		description:
-			'The Instance AI builder persisted a new Agent. Emitted after the Agent and its initial configuration commit, including incomplete drafts. A later build failure does not undo creation. Union the user, builder, and MCP creation events to count all new Agents. Adoption of an existing Agent emits no creation event. Version 3 reports the committed insert instead of the first configuring update.',
+			'The Instance AI builder persisted a new Agent. Emitted after the Agent and its initial configuration commit, including incomplete drafts. A later build failure does not undo creation. Union the user, builder, and MCP creation events to count all new Agents. Adoption of an existing Agent emits no creation event. Version 3 reports the committed insert instead of the first configuring update. Version 4 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...builderWriteSession,
-			event_version: z.literal('3'),
+			event_version: z.literal('4'),
 		}),
 	},
 	USER_CREATED_AGENT: {
 		name: 'User created agent',
 		description:
-			'A user persisted a new Agent from the editor, a template, duplication, or a package import. Emitted after the Agent and its initial configuration commit, regardless of its default model or setup readiness. Package imports have no matching click event. Union the user, builder, and MCP creation events to count all new Agents. User clicked new agent joins through agent_id. User duplicated agent retains the source Agent context. Version 3 reports the committed insert instead of the first configuring update.',
+			'A user persisted a new Agent from the editor, a template, duplication, or a package import. Emitted after the Agent and its initial configuration commit, regardless of its default model or setup readiness. Package imports have no matching click event. Union the user, builder, and MCP creation events to count all new Agents. User clicked new agent joins through agent_id. User duplicated agent retains the source Agent context. Version 3 reports the committed insert instead of the first configuring update. Version 4 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
-			event_version: z.literal('3'),
+			event_version: z.literal('4'),
 		}),
 	},
 	MCP_CREATED_AGENT: {
 		name: 'MCP created agent',
 		description:
-			'An MCP client persisted a new Agent through create_agent, with or without initial configuration. Emitted after the Agent and its configuration commit. Union the user, builder, and MCP creation events to count all new Agents. User called mcp tool also reports the tool call. Version 2 reports the committed insert instead of the first configuring update.',
+			'An MCP client persisted a new Agent through create_agent, with or without initial configuration. Emitted after the Agent and its configuration commit. Union the user, builder, and MCP creation events to count all new Agents. User called mcp tool also reports the tool call. Version 2 reports the committed insert instead of the first configuring update. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	USER_MODIFIED_AGENT: {
 		name: 'User modified agent',
 		description:
-			'A user saved a tracked configuration or resource change to an existing Agent through the editor or a package import. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits User created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference.',
+			'A user saved a tracked configuration or resource change to an existing Agent through the editor or a package import. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits User created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...agentKnowledgeModification,
@@ -597,56 +1105,56 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'Names of tracked settings changed by the committed user write, in the listed order. New emissions include an empty array when none changed. Compares stored fields, including added or removed overrides. Model settings compare model IDs, not credentials. Budget settings compare amounts and the alert threshold, not the shared enabled flag. Never includes setting values.',
 				),
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	BUILDER_MODIFIED_AGENT: {
 		name: 'Builder modified agent',
 		description:
-			'The Instance AI builder saved a tracked configuration or resource change to an existing Agent. Emitted after the change commits, including the first generated configuration of a saved draft. No-op and cosmetic-only saves emit nothing. Creation emits Builder created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference.',
+			'The Instance AI builder saved a tracked configuration or resource change to an existing Agent. Emitted after the change commits, including the first generated configuration of a saved draft. No-op and cosmetic-only saves emit nothing. Creation emits Builder created agent instead. The profile describes the saved configuration. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...builderWriteSession,
 			...agentKnowledgeModification,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	MCP_MODIFIED_AGENT: {
 		name: 'MCP modified agent',
 		description:
-			'An MCP client saved a tracked configuration or resource change to an existing Agent through mutate_agent. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits MCP created agent instead. User called mcp tool also reports the tool call. Version 2 removes the configured-state gate and creation inference.',
+			'An MCP client saved a tracked configuration or resource change to an existing Agent through mutate_agent. Emitted after the change commits. Incomplete Agents also count. No-op and cosmetic-only saves emit nothing. Creation emits MCP created agent instead. User called mcp tool also reports the tool call. Version 2 removes the configured-state gate and creation inference. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentWrite,
 			...agentKnowledgeModification,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	USER_PUBLISHED_AGENT: {
 		name: 'User published agent',
 		description:
-			'A user explicitly published an agent version, making it the active one. One of three same-shaped publish events ("Builder published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. `republish` identifies a rollback to an older snapshot; `channel_connect` and `slack_setup` are retained only as historical trigger values. event_version 2 moved the emit from the frontend to the backend, which replaced the editor-only scope (version-history publishes were missing) with every user surface, dropped config_version, status and session_id, and added project_id, user_id, trigger, version_id and the capability profile.',
+			'A user explicitly published an agent version, making it the active one. One of three same-shaped publish events ("Builder published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. `republish` identifies a rollback to an older snapshot; `channel_connect` and `slack_setup` are retained only as historical trigger values. event_version 2 moved the emit from the frontend to the backend, which replaced the editor-only scope (version-history publishes were missing) with every user surface, dropped config_version, status and session_id, and added project_id, user_id, trigger, version_id and the capability profile. Version 3 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
-			event_version: z.literal('2'),
+			event_version: z.literal('3'),
 		}),
 	},
 	BUILDER_PUBLISHED_AGENT: {
 		name: 'Builder published agent',
 		description:
-			'The Instance AI builder published an agent version through its agent_builder_publish_agent tool. One of three same-shaped publish events ("User published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing.',
+			'The Instance AI builder published an agent version through its agent_builder_publish_agent tool. One of three same-shaped publish events ("User published agent", "MCP published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Version 2 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
 			...builderWriteSession,
-			event_version: z.literal('1'),
+			event_version: z.literal('2'),
 		}),
 	},
 	MCP_PUBLISHED_AGENT: {
 		name: 'MCP published agent',
 		description:
-			'An MCP client explicitly published an agent version through the `publish_agent` tool. One of three same-shaped publish events ("User published agent", "Builder published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Before this event existed these publishes were reported as "Agent published" with source "builder", so they were indistinguishable from Instance AI builder publishes.',
+			'An MCP client explicitly published an agent version through the `publish_agent` tool. One of three same-shaped publish events ("User published agent", "Builder published agent") — union them for total agent publishing, or read one for that surface alone. Emitted from `AgentPublishService.publishAgent`; an idempotent no-op publish emits nothing. Before this event existed these publishes were reported as "Agent published" with source "builder", so they were indistinguishable from Instance AI builder publishes. Version 2 adds agent_graph, the committed configuration as one JSON object.',
 		properties: z.object({
 			...agentPublish,
-			event_version: z.literal('1'),
+			event_version: z.literal('2'),
 		}),
 	},
 	USER_UNPUBLISHED_AGENT: {
@@ -865,6 +1373,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			agent_id: z.string(),
 			mode: z.literal('test').describe('Constant dimension kept for warehouse-schema stability'),
+			chat_mode: agentChatMode
+				.optional()
+				.describe('The chat mode of the test panel; absent when safe testing is off'),
 			status: agentStatus,
 			agent_config: agentConfigFingerprint,
 			push_ref: pushRef,
@@ -970,6 +1481,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: optionalAgentId,
 		}),
 	},
+	USER_CREATED_GUARDRAIL_CHECK_WORKFLOW: {
+		name: 'User created guardrail check workflow',
+		description:
+			'The user created a new workflow from the Check workflow dropdown of a workflow guardrail. Fires after the workflow is created and selected. Failed creations send nothing.',
+		properties: z.object({
+			agent_id: optionalAgentId,
+			workflow_id: z.string().describe('The new workflow'),
+		}),
+	},
 	USER_CLICKED_AGENTS_TAB: {
 		name: 'User clicked agents tab',
 		description:
@@ -1009,6 +1529,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'hitl-response',
 					'background-task-signal',
 					'background-task',
+					'wakeup',
 				])
 				.describe('Selected timeline item kind. Does not include item content.'),
 			push_ref: pushRef,
@@ -1072,9 +1593,11 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			agent_id: z.string(),
 			source: z
-				.enum(['icon', 'primary'])
+				.enum(['icon', 'primary', 'schedule', 'schedule_modal', 'schedule_rerun'])
 				.optional()
-				.describe('The button that opened the preview. Omit this for non-button openings.'),
+				.describe(
+					'The button that opened the preview. schedule: the Test action of a schedule in the agent config. schedule_modal: Preview in the schedule modal. schedule_rerun: Run again in a schedule test session. Omit this for non-button openings.',
+				),
 		}),
 	},
 	USER_REVERTED_CHANGES_ON_AGENT: {
@@ -1092,6 +1615,62 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'The user activated the enabled Trace details control in the agent preview. Fires before navigation, not after trace loading.',
 		properties: z.object({
 			agent_id: z.string(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_GENERATED_TEST_SCENARIOS: {
+		name: 'User generated test scenarios',
+		description:
+			'The user clicked Write test scenarios or Write different scenarios in the Agent test chat empty state. Fires on click before the request completes, including when generation fails. Ignores clicks while generation is already in progress.',
+		properties: z.object({
+			agent_id: z.string(),
+			is_regenerate: z
+				.boolean()
+				.describe(
+					'False when the user clicked Write test scenarios; true when the user clicked Write different scenarios',
+				),
+			push_ref: pushRef,
+		}),
+	},
+	USER_SELECTED_TEST_SCENARIO: {
+		name: 'User selected test scenario',
+		description:
+			'The user clicked a generated test scenario in the Agent test chat empty state to send its prompt as a test message. Distinguishes scenario-triggered messages from typed messages in "User submitted message to agent".',
+		properties: z.object({
+			agent_id: z.string(),
+			scenario_index: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Zero-based index of the selected scenario in the displayed list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_FINISH_SETUP: {
+		name: 'User clicked finish setup',
+		description:
+			'The user opened the Finish setup checklist in the agent builder. Excludes popover closure.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_SETUP_LIST_ITEM: {
+		name: 'User clicked setup list item',
+		description:
+			'The user selected an incomplete setup item from the Finish setup checklist in the agent builder by click or keyboard.',
+		properties: z.object({
+			agent_id: z.string().optional(),
+			item_name: z
+				.enum([
+					'choose-model',
+					'add-tool',
+					'add-instructions',
+					'test-agent',
+					'add-trigger',
+					'publish-agent',
+				])
+				.describe('Identifier of the selected setup checklist item'),
 			push_ref: pushRef,
 		}),
 	},
@@ -1113,20 +1692,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 			file_count: z.number(),
 			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
-			files: z.array(
-				z.object({
-					mime_type: z.string().describe('MIME type that the browser sent with the file'),
-					content_hash: z
-						.string()
-						.optional()
-						.describe(
-							'Keyed hash of the original uploaded bytes, independent of the file name. The key is different for each instance, so the same file produces the same code only in one instance. Omitted if the telemetry hash could not be computed.',
-						),
-					size_bytes: z
-						.number()
-						.describe('Size of the original file, not of the stored text extracted from a PDF'),
-				}),
-			),
+			files: z.array(knowledgeUploadedFile),
 		}),
 	},
 	USER_OPENED_AGENT_KNOWLEDGE_TAB: {
@@ -1152,7 +1718,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_FAILED_AGENT_KNOWLEDGE_UPLOAD: {
 		name: 'User failed agent knowledge upload',
 		description:
-			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files are too large, the editor reports a client file_size failure and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
+			'A file upload to the knowledge of an agent was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and sent no files. When only some chosen files have a type that is not allowed or are too large, the editor reports a client file_type or file_size failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded agent knowledge files".',
 		properties: z.discriminatedUnion('stage', [
 			z.object({
 				stage: z.literal('client'),
@@ -1183,6 +1749,125 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string(),
 			project_id: z.string(),
 			user_id: z.string(),
+		}),
+	},
+	USER_VIEWED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User viewed knowledge collections',
+		description: 'The user opened the list of knowledge collections and it loaded.',
+		properties: z.object({
+			collection_count: z.number().describe('Collections in the loaded list'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_TOGGLED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User toggled knowledge collections',
+		description:
+			'An admin turned the collections switch on or off in Settings > Context > Collections. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
+		name: 'User started creating knowledge collection',
+		description: 'The user opened the form to create a knowledge collection.',
+		properties: z.object({
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CREATED_KNOWLEDGE_COLLECTION: {
+		name: 'User created knowledge collection',
+		description:
+			'The user created a knowledge collection. Sent after the server saves it. Adding it to an agent is a separate event.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			source: knowledgeCollectionSource,
+			agent_id: z.string().optional().describe('Only for source agent'),
+			push_ref: pushRef,
+		}),
+	},
+	USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User added knowledge collection to agent',
+		description: 'The user added a knowledge collection to an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
+		name: 'User removed knowledge collection from agent',
+		description: 'The user removed a knowledge collection from an agent.',
+		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_UPLOADED_KNOWLEDGE_COLLECTION_FILES: {
+		name: 'User uploaded knowledge collection files',
+		description:
+			'The user stored one or more files in a knowledge collection. Fires once for each upload request that stored all of its files. The editor sends one request for each file. A failed upload sends "User failed knowledge collection upload" instead.',
+		properties: z.object({
+			collection_id: z.string(),
+			project_id: z.string(),
+			user_id: z.string(),
+			replaced: z
+				.boolean()
+				.optional()
+				.describe('The file replaced a file of the collection with the same name'),
+			file_count: z.number(),
+			total_bytes: z.number().describe('Sum of size_bytes for all files in the upload'),
+			files: z.array(knowledgeUploadedFile),
+		}),
+	},
+	USER_FAILED_KNOWLEDGE_COLLECTION_UPLOAD: {
+		name: 'User failed knowledge collection upload',
+		description:
+			'A file upload to a knowledge collection was rejected. stage client: the editor rejected it before sending. stage server: the server rejected it, and stored no files. When only some chosen files have a type that is not allowed, are too large, or have the name of a file in the collection, the editor reports a client file_type, file_size or duplicate_name failure, one event for each reason, and still uploads the other files, so the same upload can also send "User uploaded knowledge collection files". A single chosen file with an existing name sends no failure: the editor asks the user to replace the file.',
+		properties: z.discriminatedUnion('stage', [
+			z.object({
+				stage: z.literal('client'),
+				collection_id: z.string(),
+				file_count: z.number().describe('Files rejected by the check'),
+				reason: knowledgeCollectionUploadClientFailureReason,
+				push_ref: pushRef,
+			}),
+			z.object({
+				stage: z.literal('server'),
+				collection_id: z.string(),
+				project_id: z.string(),
+				user_id: z.string(),
+				file_count: z
+					.number()
+					.describe(
+						'Files that the server received in the rejected request. The server stores none of them. When the server rejects a file while it reads the request, the count does not include that file or any file after it.',
+					),
+				reason: knowledgeUploadServerFailureReason,
+			}),
+		]),
+	},
+	USER_FAILED_SAVING_KNOWLEDGE_COLLECTION: {
+		name: 'User failed saving knowledge collection',
+		description:
+			'The server rejected a create or an update of a knowledge collection. name_exists: another collection in the project has the name. Not sent for a missing collection, a disabled feature or a missing permission.',
+		properties: z.object({
+			action: z.enum(['create', 'update']),
+			reason: z.enum(['name_exists', 'unknown']),
+			project_id: z.string(),
+			user_id: z.string(),
+		}),
+	},
+	USER_OPENED_KNOWLEDGE_FILE: {
+		name: 'User opened knowledge file',
+		description:
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent, from the page of a collection, or from the page of a custom MCP server. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+		properties: z.object({
+			source: z
+				.enum(['agent', 'collection', 'mcp_server'])
+				.describe(
+					'agent: a file of one agent. collection: a file of a collection. mcp_server: a file of a custom MCP server.',
+				),
+			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
+			truncated: z
+				.boolean()
+				.describe('The file has more text than the viewer shows, so it shows only the first part'),
+			push_ref: pushRef,
 		}),
 	},
 	USER_STARTED_AGENT_CHANNEL_SETUP: {
@@ -1305,10 +1990,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_N8N_CHAT_AGENT: {
 		name: 'User selected n8n chat agent',
 		description:
-			'The user picked a published agent to chat with over n8n Chat, from a card, the agents library, or the chat-page agent picker dropdown.',
+			'The user picked a published agent to chat with over n8n Chat, from a card or the agents library.',
 		properties: z.object({
 			agent_id: z.string(),
-			source: z.enum(['card', 'library', 'dropdown']),
+			source: z.enum(['card', 'library']),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
 		}),
@@ -1353,6 +2038,121 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	AGENT_TEST_RUN_STARTED: {
+		name: 'Agent test run started',
+		description:
+			'A test chat stored its test marker before its first turn ran, so the chat runs against a simulated world (safe testing). Fires once per test chat. The tool counts describe the agent tools at that moment.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			world_opened: z.boolean().describe('False when the simulator was missing or failed to start'),
+			simulated_tool_count: z.number().int(),
+			blocked_tool_count: z.number().int(),
+			blocked_tools_by_reason: blockedReasonCounts,
+		}),
+	},
+	AGENT_TEST_RUN_TURN_FINISHED: {
+		name: 'Agent test run turn finished',
+		description:
+			'One turn of a test chat (safe testing) ended. Counts the simulated tool calls of the turn by route, reason and evidence. Live turns do not fire it.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			status: z
+				.enum(['completed', 'suspended', 'failed', 'cancelled'])
+				.describe(
+					'suspended means the turn waits for a tool approval. failed means the turn threw or streamed an error. cancelled means the user stopped the turn',
+				),
+			tool_call_count: z.number().int(),
+			tool_calls_by_route: z.object({
+				simulated: z.number().int(),
+				simulated_made_up: z.number().int(),
+				blocked: z.number().int(),
+			}),
+			tool_calls_by_reason: blockedReasonCounts.extend({
+				served_from_world: z.number().int(),
+				invented_by_llm: z.number().int(),
+			}),
+			tool_calls_by_evidence: z
+				.object({
+					real_read: z.number().int(),
+					world_read: z.number().int(),
+					world_write: z.number().int(),
+				})
+				.describe('A call can report more than one kind of evidence'),
+			held_action_count: z.number().int().describe('Write calls held for the user to run later'),
+		}),
+	},
+	USER_RAN_HELD_AGENT_ACTIONS: {
+		name: 'User ran held agent actions',
+		description:
+			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". It also fires when the replay could not start, with `error_stage` set. A request that replays no action, for example one in which every action ran or failed before, does not fire it.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			requested_count: z
+				.number()
+				.int()
+				.describe('All action ids of the request, also ids that the test chat does not have'),
+			done_count: z.number().int().describe('Actions of this request that ran'),
+			failed_count: z
+				.number()
+				.int()
+				.describe('Actions of this request that failed. Earlier failures are not included'),
+			already_committed_count: z
+				.number()
+				.int()
+				.describe('Actions that ran in an earlier request and did not run again'),
+			already_failed_count: z
+				.number()
+				.int()
+				.describe('Actions that failed in an earlier request and did not run again'),
+			error_stage: z
+				.enum(['runtime', 'tools'])
+				.optional()
+				.describe(
+					'Set when the replay did not start because the agent runtime or its tools did not load. Then failed_count counts the actions of this request, which did not run and are held again',
+				),
+		}),
+	},
+	AGENT_HELD_ACTIONS_SHOWN: {
+		name: 'Agent held actions shown',
+		description:
+			'A finished test chat reply showed the "N actions on hold" tray for the first time. Fires once per reply that ran in this browser session, while its actions have not run. A reply loaded from history, for example after a reload, does not fire it.',
+		properties: z.object({
+			agent_id: z.string(),
+			action_count: z.number().int(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_OPENED_HELD_ACTION_PREVIEW: {
+		name: 'User opened held action preview',
+		description: 'The user expanded one held action in the tray of a test chat reply.',
+		properties: z.object({
+			agent_id: z.string(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_RUN_HELD_AGENT_ACTIONS: {
+		name: 'User clicked run held agent actions',
+		description:
+			'The user clicked "Run N actions" in the held actions tray. A confirmation modal opens next. "User ran held agent actions" fires after the user confirms.',
+		properties: z.object({
+			agent_id: z.string(),
+			action_count: z.number().int(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_NEW_AGENT_TEST_RUN: {
+		name: 'User started new agent test run',
+		description:
+			'The user reset the test chat to a new test run, which clears the chat and its simulated world. Fires after the reset succeeds.',
+		properties: z.object({
+			agent_id: z.string(),
+			had_messages: z.boolean().describe('The chat had messages before the reset'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_DISMISSED_N8N_CHAT_HINT: {
 		name: 'User dismissed n8n chat hint',
 		description:
@@ -1362,6 +2162,108 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			agent_id: z.string().optional().describe('The agent on screen; absent for new_chat_sidebar'),
 			variant: n8nChatVariant,
 			push_ref: pushRef,
+		}),
+	},
+	AGENT_TEST_REQUEST_SIMULATED: {
+		name: 'Agent test request simulated',
+		description:
+			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. An MCP tool sends an event only for its tools/call request, not for the requests that list the tools of the server. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. When the Gym did not load, each request of the chat sends an event with served_by llm-mock and fallback_reason gym_not_loaded. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat whose simulator is the LLM mock. Never carries the request, the reply, the URL or the host.',
+		properties: z.discriminatedUnion('served_by', [
+			z
+				.object({
+					served_by: z.literal('gym').describe('The reply comes from the Gym'),
+					...simulatedTestRequest,
+				})
+				.strict(),
+			z
+				.object({
+					served_by: z.literal('llm-mock').describe('The LLM mock made up the reply'),
+					fallback_reason: z
+						.enum(TOOL_CALL_FALLBACK_REASONS)
+						.describe(
+							'gym_unsupported_tool: the Gym does not have the node, the tool kind or the route. gym_unknown_host: the Gym does not have the host. gym_auth_unsupported: the Gym did not accept the auth that n8n sent. gym_not_loaded: the Gym did not load on this instance',
+						),
+					...simulatedTestRequest,
+				})
+				.strict(),
+		]),
+	},
+	AGENT_SESSION_STARTED: {
+		name: 'Agent session started',
+		description:
+			'A new agent session started. Fires once per session across all channels. Excludes sub-agent sessions and the built-in n8n Assistant.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Present for sessions started by an n8n user; absent for chat integrations, workflows, and scheduled tasks without a user',
+				),
+			run_type: agentRunType,
+			source: agentRunSource,
+			...goalBasedFlagProperties,
+		}),
+	},
+	AGENT_CREATED_PLAN: {
+		name: 'Agent created plan',
+		description:
+			'An agent created a plan through create_plan. Fires once per plan. Filter is_first_plan = true (or count distinct thread_id) to count sessions that used a plan.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			plan_id: z.string(),
+			user_id: z
+				.string()
+				.optional()
+				.describe(
+					'Session owner when the thread belongs to an n8n user; absent for project-scoped integration threads',
+				),
+			source: agentRunSource,
+			is_first_plan: z
+				.boolean()
+				.describe(
+					'True when this is the first plan created in this session. Filter is_first_plan = true to count each goal-based session once',
+				),
+			task_count: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Number of leaf tasks in the created plan'),
+			...goalBasedFlagProperties,
+		}),
+	},
+	USER_STOPPED_AGENT_RUN: {
+		name: 'User stopped agent run',
+		description:
+			'A user stopped a running or paused agent session, turn, or task group. Covers Stop all tasks, background task stop, foreground Stop, and Stop session.',
+		properties: z.object({
+			agent_id: z.string(),
+			thread_id: z.string(),
+			user_id: z.string(),
+			surface: z
+				.enum(['preview', 'n8n_chat', 'sessions'])
+				.describe('UI surface where the user triggered the stop'),
+			source: agentRunSource,
+			stop_kind: z
+				.enum(['stop_all_tasks', 'stop_background_tasks', 'foreground', 'session'])
+				.describe('Which stop action the user invoked'),
+			has_plan: z
+				.boolean()
+				.describe(
+					'True when this session has ever had a plan, matching the session-level goal-based run definition',
+				),
+			has_active_plan: z
+				.boolean()
+				.describe(
+					'True when this session had an open, unfinished plan when the user triggered the stop',
+				),
+			plan_id: z
+				.string()
+				.optional()
+				.describe('ID of the latest plan in this session, when has_plan is true'),
+			...goalBasedFlagProperties,
 		}),
 	},
 });

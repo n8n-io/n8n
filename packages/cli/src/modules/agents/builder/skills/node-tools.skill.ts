@@ -69,9 +69,12 @@ conventions. Never add an incomplete tool or use a placeholder URL.
 - Use the tool node id from discovery, usually ending in \`Tool\`.
 - Put fixed values in \`nodeParameters\`; use complete n8n expressions for values the agent should decide at runtime:
   \`={{ $fromAI('message', 'The message to send', 'string') }}\`.
-- \`n8n-nodes-base.httpRequestTool\` requires a fixed \`nodeParameters.url\`; it
-  does not work with a dynamic or model-selected URL. Never use \`$fromAI\` in
-  the URL; use it only in other request fields.
+- \`n8n-nodes-base.httpRequestTool\` (v4.6+) separates \`nodeParameters.baseUrl\`
+  (required fixed base URL explicitly supplied by the user — never use \`$fromAI\`
+  or expressions in \`baseUrl\`) and \`nodeParameters.path\` (optional path appended
+  to \`baseUrl\`, which supports expressions including \`$fromAI\` for dynamic REST
+  path parameters, e.g. \`=/api/v1/workflows/{{ $fromAI('workflow_id', 'Workflow ID', 'string') }}\`).
+  Older versions (< 4.6) require a fixed \`nodeParameters.url\` with no \`$fromAI\`.
 - For stable dynamic selectors, load \`agent-builder-resource-locators\` and
   follow it.
 - Never write literal \`"$fromAI"\` or bare \`$fromAI\`; the node will treat it as the actual value.
@@ -90,7 +93,7 @@ conventions. Never add an incomplete tool or use a placeholder URL.
 Node tool parameters inside \`nodeParameters\` can use n8n expressions.
 Prefer \`$fromAI\` whenever the target agent should decide a value at runtime,
 except where this skill requires a fixed value, especially the HTTP Request
-Tool URL.
+Tool Base URL (or legacy URL).
 Do not use \`$fromAI\` for stable resource IDs that the target agent cannot know
 at runtime, such as Linear \`teamId\`, project IDs, channel IDs, calendar IDs,
 database IDs, table IDs, or other dynamic "Name or ID" selectors. Resolve those
@@ -117,6 +120,8 @@ through \`$json\`; use \`$fromAI\` for those fields instead.
 - Node tools execute inline, so never use waiting operations such as \`sendAndWait\`
   or \`dispatchAndWait\`. When the user requests human approval, configure the
   intended non-waiting operation and set \`requireApproval: true\` on the tool.
+  Load \`agent-builder-human-review\` to choose and configure its reviewers.
+  Put waiting review steps in a review workflow, not in the tool itself.
 
 ## Verify
 

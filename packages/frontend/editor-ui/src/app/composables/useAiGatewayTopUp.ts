@@ -7,9 +7,25 @@ import { AI_GATEWAY_TOP_UP_MODAL_KEY, CLOUD_N8N_CONNECT_TOP_UP_PATH } from '@/ap
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useUIStore } from '@/app/stores/ui.store';
 
-export type AiGatewayTopUpSource = 'settings_page' | 'credential_selector' | 'agent_budget_card';
+export type AiGatewayTopUpSource =
+	| 'settings_page'
+	| 'credential_selector'
+	| 'agent_budget_card'
+	| 'canvas_run_toast'
+	| 'editor_header'
+	| 'evaluation_run'
+	| 'production_checklist'
+	| 'canvas_chat'
+	| 'n8n_chat'
+	| 'agent_chat';
 
-export type AiGatewayTopUpVariant = 'member' | 'memberTrial' | 'ownerTrial';
+/** `premiumModels` and `requestLimit` explain a plan limit to all users. */
+export type AiGatewayTopUpVariant =
+	| 'member'
+	| 'memberTrial'
+	| 'ownerTrial'
+	| 'premiumModels'
+	| 'requestLimit';
 
 export function useAiGatewayTopUp() {
 	const uiStore = useUIStore();
@@ -53,5 +69,10 @@ export function useAiGatewayTopUp() {
 		});
 	}
 
-	return { openTopUp };
+	/** Opens the modal that explains a plan limit. */
+	function openUpgrade(variant: 'premiumModels' | 'requestLimit'): void {
+		uiStore.openModalWithData({ name: AI_GATEWAY_TOP_UP_MODAL_KEY, data: { variant } });
+	}
+
+	return { openTopUp, openUpgrade };
 }

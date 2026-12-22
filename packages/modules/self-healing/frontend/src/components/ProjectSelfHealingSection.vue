@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import type { SelfHealingConfigurationDto } from '@n8n/api-types';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nAvatar,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
 	N8nEnterpriseReadinessBadge,
 	N8nIconButton,
-	N8nLoading,
 	N8nPreviewBadge,
 	N8nSwitch,
 	N8nText,
 	N8nTimeAgo,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
+import {
+	N8nDataTableServer,
+	N8nLoading,
 	useMessage,
 	type TableHeader,
-} from '@n8n/design-system';
+} from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import {
@@ -23,7 +26,6 @@ import {
 	SELF_HEALING_CONFIGURATION_VIEW,
 	type SelfHealingLocation,
 } from '@n8n/frontend-constants/self-healing';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -37,7 +39,6 @@ const props = withDefaults(defineProps<{ projectId: string; variant?: SelfHealin
 const isPersonalTab = computed(() => props.variant === 'personalTab');
 const store = useSelfHealingStore();
 const rootStore = useRootStore();
-const settingsStore = useSettingsStore();
 const i18n = useI18n();
 const toast = useToast();
 const message = useMessage();
@@ -82,9 +83,9 @@ const headers = computed<Array<TableHeader<SelfHealingConfigurationDto>>>(() => 
 	},
 	{ title: '', key: 'actions', align: 'end', width: 46, disableSort: true, value: () => undefined },
 ]);
-const configActions = computed(() => [
-	{ label: i18n.baseText('generic.edit'), value: 'edit' },
-	{ label: i18n.baseText('generic.delete'), value: 'delete', destructive: true },
+const configActions = computed<Array<ActionDropdownItem<string>>>(() => [
+	{ label: i18n.baseText('generic.edit'), id: 'edit' },
+	{ label: i18n.baseText('generic.delete'), id: 'delete', variant: 'destructive' },
 ]);
 const reviewersById = computed(
 	() =>
@@ -229,7 +230,6 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 			<label>{{ i18n.baseText('selfHealing.config.heading') }}</label>
 			<N8nPreviewBadge size="xsmall" data-test-id="self-healing-preview-badge" />
 			<N8nEnterpriseReadinessBadge
-				v-if="settingsStore.isEnterprisePlan"
 				size="xsmall"
 				data-test-id="self-healing-enterprise-readiness-badge"
 			/>
@@ -329,22 +329,25 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 					/>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
-						:actions="configActions"
-						placement="bottom"
-						:disabled="isUpdating"
-						data-test-id="self-healing-config-actions"
-						@action="onAction(item, $event)"
-					>
-						<N8nIconButton
-							icon="ellipsis-12"
-							icon-size="small"
-							variant="ghost"
-							size="small"
+					<span data-test-id="self-healing-config-actions">
+						<N8nActionDropdown
+							:items="configActions"
+							placement="bottom"
 							:disabled="isUpdating"
-							:aria-label="i18n.baseText('selfHealing.config.actions')"
-						/>
-					</N8nActionToggle>
+							@select="onAction(item, $event)"
+						>
+							<template #activator>
+								<N8nIconButton
+									icon="ellipsis-12"
+									icon-size="small"
+									variant="ghost"
+									size="small"
+									:disabled="isUpdating"
+									:aria-label="i18n.baseText('selfHealing.config.actions')"
+								/>
+							</template>
+						</N8nActionDropdown>
+					</span>
 				</template>
 			</N8nDataTableServer>
 		</div>

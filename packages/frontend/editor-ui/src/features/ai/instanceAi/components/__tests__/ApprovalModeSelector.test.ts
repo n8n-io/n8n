@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import { createTestingPinia } from '@pinia/testing';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
@@ -18,11 +18,11 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 
 const renderComponent = createComponentRenderer(ApprovalModeSelector);
 
-function setup(state: { approvalMode: 'manual' | 'auto'; approvalModesAvailable: boolean }) {
+function setup(state: { approvalMode: 'manual' | 'auto'; preferencesLoaded: boolean }) {
 	const pinia = createTestingPinia();
 	const store = mockedStore(useInstanceAiSettingsStore);
 	store.approvalMode = state.approvalMode;
-	store.approvalModesAvailable = state.approvalModesAvailable;
+	store.preferencesLoaded = state.preferencesLoaded;
 	store.setApprovalMode.mockResolvedValue(true);
 	return { pinia, store };
 }
@@ -32,37 +32,37 @@ describe('ApprovalModeSelector', () => {
 		vi.clearAllMocks();
 	});
 
-	it('renders nothing while approval modes are not available', () => {
-		const { pinia } = setup({ approvalMode: 'manual', approvalModesAvailable: false });
+	it('renders nothing until the preferences load', () => {
+		const { pinia } = setup({ approvalMode: 'manual', preferencesLoaded: false });
 
 		const { queryByTestId } = renderComponent({ pinia });
 
 		expect(queryByTestId('instance-ai-approval-mode-selector')).not.toBeInTheDocument();
 	});
 
-	it('asks for the preferences again when it mounts after a failed load', () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: false });
+	it('loads the preferences when it mounts', () => {
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: false });
 
 		renderComponent({ pinia });
 
-		expect(store.fetchPreferencesAfterFailure).toHaveBeenCalledTimes(1);
+		expect(store.ensurePreferences).toHaveBeenCalledTimes(1);
 	});
 
-	it('shows the current mode on a button that names the setting', () => {
-		const { pinia } = setup({ approvalMode: 'auto', approvalModesAvailable: true });
+	it('shows the current mode on a button whose name starts with the visible text', () => {
+		const { pinia } = setup({ approvalMode: 'auto', preferencesLoaded: true });
 
 		const { getByRole } = renderComponent({ pinia });
 
-		expect(getByRole('button', { name: 'Approval mode: Approve for me' })).toHaveTextContent(
+		expect(getByRole('button', { name: 'Approve for me, approval mode' })).toHaveTextContent(
 			'Approve for me',
 		);
 	});
 
 	it('marks the current mode in the menu', async () => {
-		const { pinia } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia });
 
-		await userEvent.click(getByRole('button', { name: /Approval mode/ }));
+		await userEvent.click(getByRole('button', { name: /approval mode/ }));
 
 		expect(getByRole('menuitemcheckbox', { name: /Ask for approval/ })).toHaveAttribute(
 			'aria-checked',
@@ -74,11 +74,23 @@ describe('ApprovalModeSelector', () => {
 		);
 	});
 
+	it('shows the check only on the current mode', async () => {
+		const { pinia } = setup({ approvalMode: 'auto', preferencesLoaded: true });
+		const { getByRole } = renderComponent({ pinia });
+
+		await userEvent.click(getByRole('button', { name: /approval mode/ }));
+
+		const current = getByRole('menuitemcheckbox', { name: /Approve for me/ });
+		const other = getByRole('menuitemcheckbox', { name: /Ask for approval/ });
+		expect(within(current).getByTestId('dropdown-menu-item-check')).toBeInTheDocument();
+		expect(within(other).queryByTestId('dropdown-menu-item-check')).not.toBeInTheDocument();
+	});
+
 	it('saves a new mode and tracks the change', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia, props: { threadId: 'thread-1' } });
 
-		await userEvent.click(getByRole('button', { name: /Approval mode/ }));
+		await userEvent.click(getByRole('button', { name: /approval mode/ }));
 		await userEvent.click(getByRole('menuitemcheckbox', { name: /Approve for me/ }));
 
 		await waitFor(() => expect(store.setApprovalMode).toHaveBeenCalledWith('auto'));
@@ -90,10 +102,10 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('picks a mode with the keyboard', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		const { getByRole } = renderComponent({ pinia });
 
-		getByRole('button', { name: /Approval mode/ }).focus();
+		getByRole('button', { name: /approval mode/ }).focus();
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() =>
 			expect(getByRole('menuitemcheckbox', { name: /Ask for approval/ })).toBeVisible(),
@@ -105,11 +117,11 @@ describe('ApprovalModeSelector', () => {
 	});
 
 	it('does not track a change that failed to save', async () => {
-		const { pinia, store } = setup({ approvalMode: 'manual', approvalModesAvailable: true });
+		const { pinia, store } = setup({ approvalMode: 'manual', preferencesLoaded: true });
 		store.setApprovalMode.mockResolvedValue(false);
 		const { getByRole } = renderComponent({ pinia });
 
-		await userEvent.click(getByRole('button', { name: /Approval mode/ }));
+		await userEvent.click(getByRole('button', { name: /approval mode/ }));
 		await userEvent.click(getByRole('menuitemcheckbox', { name: /Approve for me/ }));
 
 		await waitFor(() => expect(store.setApprovalMode).toHaveBeenCalledWith('auto'));

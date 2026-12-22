@@ -38,7 +38,8 @@ export class AiBuilderChatRequestDto extends Z.class({
 		versionId: z.string().optional(),
 		workflowContext: z.object({
 			currentWorkflow: z
-				.custom<Partial<IWorkflowBase>>((val: Partial<IWorkflowBase>) => {
+				.custom<Partial<IWorkflowBase>>((input) => {
+					const val = input as Partial<IWorkflowBase>;
 					if (!val.nodes && !val.connections) {
 						return false;
 					}
@@ -48,7 +49,8 @@ export class AiBuilderChatRequestDto extends Z.class({
 				.optional(),
 
 			executionData: z
-				.custom<IRunExecutionData['resultData']>((val: IRunExecutionData['resultData']) => {
+				.custom<IRunExecutionData['resultData']>((input) => {
+					const val = input as IRunExecutionData['resultData'];
 					if (!val.runData && !val.error) {
 						return false;
 					}
@@ -58,7 +60,8 @@ export class AiBuilderChatRequestDto extends Z.class({
 				.optional(),
 
 			executionSchema: z
-				.custom<NodeExecutionSchema[]>((val: NodeExecutionSchema[]) => {
+				.custom<NodeExecutionSchema[]>((input) => {
+					const val = input as NodeExecutionSchema[];
 					// Check if the array is empty or if all items have nodeName and schema properties
 					if (!Array.isArray(val) || val.every((item) => !item.nodeName || !item.schema)) {
 						return false;
@@ -69,7 +72,8 @@ export class AiBuilderChatRequestDto extends Z.class({
 				.optional(),
 
 			expressionValues: z
-				.custom<Record<string, ExpressionValue[]>>((val: Record<string, ExpressionValue[]>) => {
+				.custom<Record<string, ExpressionValue[]>>((input) => {
+					const val = input as Record<string, ExpressionValue[]>;
 					const keys = Object.keys(val);
 					// Check if the array is empty or if all items have nodeName and schema properties
 					if (keys.length > 0 && keys.every((key) => val[key].every((v) => !v.expression))) {
@@ -83,7 +87,8 @@ export class AiBuilderChatRequestDto extends Z.class({
 			pinnedNodes: z.array(z.string()).optional(),
 
 			selectedNodes: z
-				.custom<SelectedNodeContext[]>((val: SelectedNodeContext[]) => {
+				.custom<SelectedNodeContext[]>((input) => {
+					const val = input as SelectedNodeContext[];
 					if (!Array.isArray(val)) {
 						return false;
 					}
@@ -112,6 +117,6 @@ export class AiBuilderChatRequestDto extends Z.class({
 			.optional(),
 		quickReplyType: z.enum(QUICK_REPLY_TYPES).optional(),
 		mode: z.enum(['build', 'plan']).optional(),
-		resumeData: z.union([z.record(z.unknown()), z.array(z.unknown())]).optional(),
+		resumeData: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional(),
 	}),
 }) {}

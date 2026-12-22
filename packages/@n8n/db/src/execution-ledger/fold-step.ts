@@ -16,11 +16,18 @@ export interface ExecutionLedgerFoldStep {
 	 * starting with a letter, 48 characters at most.
 	 */
 	readonly name: string;
+	/**
+	 * Throw only when the step cannot count the batch: two throws park every row for the step.
+	 * Read the fold step rules in `packages/modules/execution-ledger/backend/README.md`.
+	 */
 	fold(
 		rows: readonly ExecutionLedgerRow[],
 		ctx: OperationContext,
 	): Promise<AfterFoldCommit | undefined>;
 }
+
+/** Step name of the rows that no step could read. The step name pattern rejects it. */
+export const UNREADABLE_ROWS_STEP = '_unreadable';
 
 /** Also used unquoted as a savepoint name, so it stays lowercase ASCII and short. */
 export const FOLD_STEP_NAME_PATTERN = /^[a-z][a-z0-9_]{0,47}$/;

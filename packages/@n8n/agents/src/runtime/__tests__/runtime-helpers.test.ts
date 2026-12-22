@@ -1,5 +1,5 @@
 import type { AgentMessage } from '../../types/sdk/message';
-import { isEmptyModelTurn } from '../loop/runtime-helpers';
+import { classifyModelTurnError, isEmptyModelTurn } from '../loop/runtime-helpers';
 
 function assistant(content: unknown[]): AgentMessage {
 	return { role: 'assistant', content } as AgentMessage;
@@ -81,5 +81,26 @@ describe('isEmptyModelTurn', () => {
 		expect(
 			isEmptyModelTurn({ aiFinishReason: 'stop', newMessages: [], structuredOutput: { a: 1 } }),
 		).toBe(false);
+	});
+});
+
+describe('classifyModelTurnError', () => {
+	it.each([
+		{
+			name: 'keeps the general message when the agent has no limit',
+			outputLimit: undefined,
+			expected:
+				'The model reached its output token limit before it returned an answer. Reduce the request scope or use another model.',
+		},
+		{
+			name: 'names the limit of the agent',
+			outputLimit: 32_000,
+			expected:
+				'The model reached the limit of 32000 output tokens before it returned an answer. Reduce the request scope or use another model.',
+		},
+	])('$name', ({ outputLimit, expected }) => {
+		expect(
+			classifyModelTurnError({ aiFinishReason: 'length', newMessages: [], outputLimit }),
+		).toEqual({ type: 'no_output', message: expected });
 	});
 });

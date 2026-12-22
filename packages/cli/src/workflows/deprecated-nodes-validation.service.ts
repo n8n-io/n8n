@@ -1,13 +1,19 @@
-import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_SUBJECT_TYPE } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { NodesConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import isEqual from 'lodash/isEqual';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import { NodeHelpers, normalizeNodeShape } from 'n8n-workflow';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import { NodeTypes } from '@/node-types';
+
+import { frozenNodeFields } from './node-frozen-fields';
 
 type DeprecatedNodeViolation = {
 	kind: 'added' | 'edited';
@@ -50,6 +56,22 @@ export class DeprecatedNodesValidationService {
 		this.throwIfViolations(violations, workflowId);
 	}
 
+	/** Throws if an agent tool runs a deprecated node. The message is worded for agents. */
+	validateAgentTool(node: INode): void {
+		if (!this.nodesConfig.blockDeprecated) return;
+
+		const description = this.deprecatedDescription(node);
+		if (!description) return;
+
+		const refusal = `The "${description.displayName}" node is deprecated, so agents cannot run it.`;
+		const replacement = this.getReplacementDisplayName(description.replacedByNodeType);
+		throw new UserError(
+			replacement
+				? `${refusal} Use the "${replacement}" node instead.`
+				: `${refusal} Remove this tool from the agent.`,
+		);
+	}
+
 	/**
 	 * Throws if a deprecated node is new, or differs from the stored node with the
 	 * same id other than in position.
@@ -77,45 +99,13 @@ export class DeprecatedNodesValidationService {
 			}
 
 			if (
-				!isEqual(this.frozenFields(before, description), this.frozenFields(incoming, description))
+				!isEqual(frozenNodeFields(before, description), frozenNodeFields(incoming, description))
 			) {
 				violations.push({ kind: 'edited', ...violation });
 			}
 		}
 
 		this.throwIfViolations(violations, workflowId);
-	}
-
-	/** Puts a node in the shape the editor saves, so a re-save of an untouched node compares equal. */
-	private frozenFields(node: INode, description: INodeTypeDescription) {
-		const {
-			position: _position,
-			notes,
-			onError,
-			continueOnFail,
-			disabled,
-			credentials,
-			parameters,
-			...rest
-		} = normalizeNodeShape(node);
-
-		return {
-			...rest,
-			parameters:
-				NodeHelpers.getNodeParameters(
-					description.properties,
-					parameters,
-					false,
-					false,
-					node,
-					description,
-				) ?? {},
-			credentials: credentials ?? {},
-			disabled: disabled === true,
-			continueOnFail: continueOnFail === true,
-			onError: onError ?? 'stopWorkflow',
-			notes: notes ?? '',
-		};
 	}
 
 	private throwIfViolations(violations: DeprecatedNodeViolation[], workflowId?: string) {
@@ -132,6 +122,7 @@ export class DeprecatedNodesValidationService {
 			message: this.formatMessage(v),
 			subject: v.nodeType,
 			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+			managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
 		}));
 
 		throw new DeprecatedNodesError(policyViolations.map(({ message }) => message).join(' '), {

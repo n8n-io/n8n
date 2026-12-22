@@ -3,11 +3,11 @@ import {
 	dataTableFilterTypeSchema,
 	FilterConditionSchema,
 } from '@n8n/api-types';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
 import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
-import type { Telemetry } from '@/telemetry';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -19,7 +19,7 @@ const GET_ROWS_MAX = 100;
 const filterSchema = z
 	.object({
 		type: dataTableFilterTypeSchema
-			.default('and')
+			.prefault('and')
 			.describe('How to combine the filters: all must match (and) or any may match (or)'),
 		filters: z
 			.array(
@@ -27,7 +27,7 @@ const filterSchema = z
 					columnName: dataTableColumnNameSchema.describe(
 						"Column to filter on. System columns 'id', 'createdAt' and 'updatedAt' are also allowed",
 					),
-					condition: FilterConditionSchema.default('eq').describe(
+					condition: FilterConditionSchema.prefault('eq').describe(
 						"Comparison operator. 'like' (case-sensitive) and 'ilike' (case-insensitive) match substrings; include % wildcards for custom patterns. 'neq' also matches rows where the column is null",
 					),
 					value: z
@@ -95,7 +95,7 @@ const serializeRow = (row: Record<string, unknown>) =>
 export const createGetDataTableRowsTool = (
 	user: User,
 	dataTableOps: DataTableUserOperations,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof getRowsInputSchema> => ({
 	name: 'get_data_table_rows',
 	config: {

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
  * time's unspecified cron fields. Seeded on node identity so the cron string (and thus the
  * job's reconcile-in-place identity) stays stable across re-activation.
  */
-function stableInt(seed: string, label: string, min: number, max: number): number {
+export function stableInt(seed: string, label: string, min: number, max: number): number {
 	const hash = createHash('sha256').update(`${seed}:${label}`).digest();
 	return min + (hash.readUInt32BE(0) % (max - min));
 }

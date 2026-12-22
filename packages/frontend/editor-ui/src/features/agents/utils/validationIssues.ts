@@ -34,25 +34,53 @@ export function hasBlockingIssues(issues: AgentConfigValidationIssue[]): boolean
 	return issues.some((issue) => !isWarningIssue(issue));
 }
 
+const SKILL_WORKFLOW_ISSUE_PATH = /^skills\..+\.workflows\.([^.]+)$/;
+
+export function skillWorkflowIdOfIssue(issue: AgentConfigValidationIssue): string | undefined {
+	return SKILL_WORKFLOW_ISSUE_PATH.exec(issue.path)?.[1];
+}
+
 /**
  * The unpublished workflow tools behind a config validation, for the modal the
  * builder shows instead of a failing publish request. The issue's
  * `capability.id` is the workflow's display name; `capability.index` locates
- * the tool config for its stable workflow id.
+ * the tool config for its stable workflow id. A workflow that a skill mentions
+ * has no index, so its id comes from the issue path.
  */
 export function unpublishedWorkflowTools(
 	issues: AgentConfigValidationIssue[],
 	tools: NonNullable<AgentJsonConfig['tools']>,
+	interactions: NonNullable<AgentJsonConfig['hitlConfigurations']> = [],
 ): UnpublishedWorkflowTool[] {
 	return issues
 		.filter((issue) => isWarningIssue(issue))
 		.map((issue) => {
+			if (issue.capability.kind === 'humanReview') {
+				const interaction =
+					issue.capability.index === undefined ? undefined : interactions[issue.capability.index];
+				return interaction?.method === 'workflow'
+					? { name: interaction.name, workflowId: interaction.workflowId }
+					: { name: '' };
+			}
 			const tool = issue.capability.index === undefined ? undefined : tools[issue.capability.index];
 			const workflowTool = tool?.type === 'workflow' ? tool : undefined;
 			return {
 				name: workflowTool?.workflow ?? issue.capability.id ?? '',
-				workflowId: workflowTool?.workflowId,
+				workflowId: workflowTool?.workflowId ?? skillWorkflowIdOfIssue(issue),
 			};
 		})
 		.filter((workflow) => workflow.name !== '');
+}
+
+/** The required fields an agent config lacks, shaped like the server's issues (for a missing result). */
+export function missingRequiredFieldIssues(
+	config: Pick<AgentJsonConfig, 'instructions' | 'model'>,
+): AgentConfigValidationIssue[] {
+	return (['instructions', 'model'] as const)
+		.filter((path) => !config[path]?.trim())
+		.map((path) => ({
+			code: 'missing_required' as const,
+			path,
+			capability: { kind: 'agent' as const },
+		}));
 }

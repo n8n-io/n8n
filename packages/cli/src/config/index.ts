@@ -1,4 +1,4 @@
-import { inTest } from '@n8n/backend-common';
+import { inTest } from '@n8n/backend-common/environment';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import convict from 'convict';

@@ -1,0 +1,53 @@
+import { WorkflowsConfig } from '@n8n/config';
+import { Service } from '@n8n/di';
+import { CRON_NODE_TYPE, SCHEDULE_TRIGGER_NODE_TYPE } from 'n8n-workflow';
+import type { INode } from 'n8n-workflow';
+
+import { NodeTypes } from '@/node-types';
+
+import { PSEUDO_TRIGGER_NODE_TYPES } from './workflow-trigger-activator';
+
+const REFUSED_NODE_TYPES = new Set<string>([
+	'n8n-nodes-base.n8nTrigger',
+	'n8n-nodes-base.workflowTrigger',
+	SCHEDULE_TRIGGER_NODE_TYPE,
+	CRON_NODE_TYPE,
+]);
+
+@Service()
+export class LeasedTriggerPolicy {
+	constructor(
+		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly nodeTypes: NodeTypes,
+	) {}
+
+	/** Whether a lease arms this trigger node instead of the leader. */
+	isLeased(node: Pick<INode, 'type' | 'typeVersion'>): boolean {
+		const list = this.workflowsConfig.leasedTriggerNodeTypes;
+		if (list.length === 0) return false;
+		if (REFUSED_NODE_TYPES.has(node.type) || PSEUDO_TRIGGER_NODE_TYPES.has(node.type)) return false;
+
+		const entry = list.find((candidate) => candidate.nodeType === node.type);
+		// A node without a type version fails this check.
+		if (!entry || !(node.typeVersion >= entry.minVersion)) return false;
+
+		// Poll and webhook nodes are armed by their own paths.
+		try {
+			const { trigger, poll, webhook } = this.nodeTypes.getByNameAndVersion(
+				node.type,
+				node.typeVersion,
+			);
+			return !!trigger && !poll && !webhook;
+		} catch {
+			// A listed type that no longer loads stays leased, so its registration can be removed.
+			return true;
+		}
+	}
+
+	partition(nodes: INode[]): { leased: INode[]; leaderOwned: INode[] } {
+		const leased: INode[] = [];
+		const leaderOwned: INode[] = [];
+		for (const node of nodes) (this.isLeased(node) ? leased : leaderOwned).push(node);
+		return { leased, leaderOwned };
+	}
+}

@@ -3,12 +3,12 @@ import { Flags } from '@oclif/core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { toPackagesError } from './package-error';
+import { savedSkillResults, toPackagesError } from './package-error';
 import { BaseCommand } from '../../base-command';
 
 export default class PackageImportSelection extends BaseCommand {
 	static override description =
-		'Import a chosen subset of workflows from an n8n project package (.n8np)';
+		'Import a chosen subset of workflows and Skills from an n8n project package (.n8np)';
 
 	static override examples = [
 		'<%= config.bin %> package import-selection --file=export.n8np --selected-project-id=<id> --selected-workflow-ids=<id1>,<id2>',
@@ -18,6 +18,38 @@ export default class PackageImportSelection extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
+		selectedPreferenceIds: Flags.string({
+			description: 'Preference UUIDs to import',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['selected-preference-ids'],
+		}),
+		preferenceConflictPolicy: Flags.option({
+			description:
+				'How to handle changed Preferences. Use replace to replace their content explicitly',
+			options: ['fail', 'skip', 'replace'] as const,
+			aliases: ['preference-conflict-policy'],
+		})(),
+		deletedPreferenceIds: Flags.string({
+			description:
+				'Destination Preference UUIDs to remove. Personal Preferences must belong to you',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['deleted-preference-ids'],
+		}),
+
+		selectedSkillIds: Flags.string({
+			description: 'Source Skill IDs to import',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['selected-skill-ids'],
+		}),
+		deletedSkillIds: Flags.string({
+			description: 'Destination Skill IDs to remove',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['deleted-skill-ids'],
+		}),
 		file: Flags.string({ description: 'Path to the .n8np project package file', required: true }),
 		selectedProjectId: Flags.string({
 			description: 'Source project ID the selection is scoped to',
@@ -75,13 +107,20 @@ export default class PackageImportSelection extends BaseCommand {
 					{
 						selectedProjectId: flags.selectedProjectId,
 						selectedWorkflowIds: flags.selectedWorkflowIds ?? [],
+						selectedPreferenceIds: flags.selectedPreferenceIds,
+						selectedSkillIds: flags.selectedSkillIds,
+						deletedSkillIds: flags.deletedSkillIds,
 						deletedWorkflowIds: flags.deletedWorkflowIds,
 						conflictPolicy: flags.conflictPolicy,
+						preferenceConflictPolicy: flags.preferenceConflictPolicy,
+						deletedPreferenceIds: flags.deletedPreferenceIds,
 						idPolicy: flags.idPolicy,
 						overwriteDeletionPolicy: flags.overwriteDeletionPolicy,
 					},
 				);
 			} catch (error) {
+				const saved = savedSkillResults(error);
+				if (saved && this.isJsonMode(flags)) this.output(saved, flags);
 				throw toPackagesError(error);
 			}
 			this.output(result, flags);

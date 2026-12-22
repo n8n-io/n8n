@@ -1,0 +1,30 @@
+{
+	"type": "object",
+	"properties": {
+		"contentLength": {
+			"type": "string"
+		},
+		"contentType": {
+			"type": "string"
+		},
+		"eTag": {
+			"type": "string"
+		},
+		"fileId": {
+			"type": "string"
+		},
+		"lastModified": {
+			"type": "string"
+		},
+		"path": {
+			"type": "string"
+		},
+		"type": {
+			"type": "string"
+		},
+		"uploadTime": {
+			"type": "string"
+		}
+	},
+	"version": 1
+}

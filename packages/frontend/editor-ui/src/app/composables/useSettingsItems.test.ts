@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import type { SettingsSectionId } from '@n8n/frontend-module-sdk';
 
 import { useSettingsItems } from './useSettingsItems';
-import { VIEWS } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { hasPermission } from '../utils/rbac/permissions';
 
 const isAiGatewayCloudUbbEnabled = ref(false);
@@ -20,6 +20,7 @@ const activeModules = ref<string[]>([]);
 const environmentsVersion = ref<'v1' | 'v2'>();
 const canUserAccessRouteByName = vi.hoisted(() => vi.fn<(name: string) => boolean>(() => true));
 const openTopUpMock = vi.hoisted(() => vi.fn());
+const balanceBadgeVariant = ref<'success' | 'warning' | 'danger'>('success');
 
 vi.mock('vue-router', () => ({ useRouter: vi.fn(() => ({})) }));
 vi.mock('./useUserHelpers', () => ({
@@ -27,6 +28,9 @@ vi.mock('./useUserHelpers', () => ({
 }));
 vi.mock('./useAiGateway', () => ({
 	useAiGateway: vi.fn(() => ({ balance: computed(() => balance.value) })),
+}));
+vi.mock('@/experiments/gatewayCreditsTopUpNudges/composables/useBalanceBadgeVariant', () => ({
+	useBalanceBadgeVariant: vi.fn(() => ({ variant: computed(() => balanceBadgeVariant.value) })),
 }));
 vi.mock('./useAiGatewayTopUp', () => ({
 	useAiGatewayTopUp: vi.fn(() => ({ openTopUp: openTopUpMock })),
@@ -80,6 +84,7 @@ describe('useSettingsItems', () => {
 		isPublicApiEnabled.value = false;
 		isQueueModeEnabled.value = false;
 		balance.value = undefined;
+		balanceBadgeVariant.value = 'success';
 		moduleSettings.value = {};
 		settingsSidebarItems.value = [];
 		activeModules.value = [];
@@ -135,7 +140,6 @@ describe('useSettingsItems', () => {
 				'settings-workersview',
 				'settings-log-streaming',
 				'settings-opentelemetry',
-				'settings-migration-report',
 				'settings-n8n-connect',
 				'settings-usage-and-plan',
 			]);
@@ -198,7 +202,6 @@ describe('useSettingsItems', () => {
 						'settings-workersview',
 						'settings-log-streaming',
 						'settings-opentelemetry',
-						'settings-migration-report',
 					],
 				},
 				{
@@ -435,7 +438,8 @@ describe('useSettingsItems', () => {
 
 	it('shows n8n credits with the balance and no internal route for Cloud UBB', () => {
 		isAiGatewayCloudUbbEnabled.value = true;
-		balance.value = 1.23;
+		balance.value = 0.3;
+		balanceBadgeVariant.value = 'warning';
 
 		const item = useSettingsItems().settingsItems.value.find(
 			({ id }) => id === 'settings-n8n-connect',
@@ -444,6 +448,7 @@ describe('useSettingsItems', () => {
 		expect(item).toMatchObject({
 			label: 'settings.n8nCredits',
 			creditsTag: 'aiGateway.wallet.balanceRemaining',
+			creditsTagVariant: 'warning',
 		});
 		expect(item?.route).toBeUndefined();
 	});

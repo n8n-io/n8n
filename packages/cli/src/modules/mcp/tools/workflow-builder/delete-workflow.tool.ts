@@ -1,8 +1,8 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
-import type { Telemetry } from '@/telemetry';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
@@ -28,7 +28,7 @@ export const createArchiveWorkflowTool = (
 	user: User,
 	workflowFinderService: WorkflowFinderService,
 	workflowService: WorkflowService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	collaborationService: CollaborationService,
 	ctx: OperationContext = {},
 ): ToolDefinition<typeof inputSchema> => ({
@@ -90,11 +90,9 @@ export const createArchiveWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			const output = { error: errorMessage };
-
+			// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
 			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
+				content: [{ type: 'text', text: errorMessage }],
 				isError: true,
 			};
 		}

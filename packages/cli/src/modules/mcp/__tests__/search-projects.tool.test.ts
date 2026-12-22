@@ -1,8 +1,9 @@
 import { LicenseState } from '@n8n/backend-common';
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { ProjectRepository, User } from '@n8n/db';
+import { User } from '@n8n/db';
 
-import { Telemetry } from '@/telemetry';
+import { ProjectService } from '@/services/project.service.ee';
 
 import { createSearchProjectsTool } from '../tools/search-projects.tool';
 
@@ -20,8 +21,8 @@ describe('search-projects MCP tool', () => {
 		const exactProjects = overrides?.exactProjects ?? [];
 		const teamProjectsEnabled = overrides?.teamProjectsEnabled ?? true;
 
-		const projectRepository = mockInstance(ProjectRepository, {
-			getAccessibleProjectsAndCount: vi.fn().mockResolvedValue([projects, count]),
+		const projectService = mockInstance(ProjectService, {
+			getAccessibleProjectsAndCount: vi.fn().mockResolvedValue({ projects, count }),
 			getAccessibleProjectsByExactName: vi.fn().mockResolvedValue(exactProjects),
 		});
 
@@ -29,11 +30,11 @@ describe('search-projects MCP tool', () => {
 			isTeamProjectsLicensed: vi.fn().mockReturnValue(teamProjectsEnabled),
 		});
 
-		const telemetry = mockInstance(Telemetry, {
+		const telemetry = mockInstance(TelemetryProxy, {
 			track: vi.fn(),
 		});
 
-		return { projectRepository, licenseState, telemetry };
+		return { projectService, licenseState, telemetry };
 	};
 
 	const callHandler = async (
@@ -50,19 +51,17 @@ describe('search-projects MCP tool', () => {
 		);
 
 	test('creates tool correctly', () => {
-		const { projectRepository, licenseState, telemetry } = createMocks();
+		const { projectService, licenseState, telemetry } = createMocks();
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		expect(tool.name).toBe('search_projects');
-		expect(tool.config).toBeDefined();
-		expect(typeof tool.config.description).toBe('string');
-		expect(tool.config.inputSchema).toBeDefined();
+		expect(tool.config.description).toContain('Search for projects');
+		expect(tool.config.inputSchema).toMatchObject({
+			query: expect.anything(),
+			type: expect.anything(),
+			limit: expect.anything(),
+		});
 		expect(typeof tool.handler).toBe('function');
 	});
 
@@ -71,14 +70,9 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-1', name: 'My Project', type: 'team' },
 			{ id: 'proj-2', name: 'Personal', type: 'personal' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects });
+		const { projectService, licenseState, telemetry } = createMocks({ projects });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, {});
 
@@ -93,18 +87,13 @@ describe('search-projects MCP tool', () => {
 	});
 
 	test('filters by query', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks();
+		const { projectService, licenseState, telemetry } = createMocks();
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		await callHandler(tool, { query: 'test' });
 
-		expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith(user.id, {
+		expect(projectService.getAccessibleProjectsAndCount).toHaveBeenCalledWith(user, {
 			search: 'test',
 			type: undefined,
 			take: 100,
@@ -112,18 +101,13 @@ describe('search-projects MCP tool', () => {
 	});
 
 	test('filters by type', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks();
+		const { projectService, licenseState, telemetry } = createMocks();
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		await callHandler(tool, { type: 'team' });
 
-		expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith(user.id, {
+		expect(projectService.getAccessibleProjectsAndCount).toHaveBeenCalledWith(user, {
 			search: undefined,
 			type: 'team',
 			take: 100,
@@ -136,14 +120,9 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-exact', name: 'Finance', type: 'team' },
 			{ id: 'proj-archive', name: 'Old Finance Archive', type: 'team' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects });
+		const { projectService, licenseState, telemetry } = createMocks({ projects });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'finance' });
 
@@ -158,14 +137,9 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-old', name: 'Finance-Old', type: 'team' },
 			{ id: 'proj-archive', name: 'Old Finance Archive', type: 'team' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects });
+		const { projectService, licenseState, telemetry } = createMocks({ projects });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'finance' });
 
@@ -179,14 +153,9 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-exact', name: 'Finance', type: 'team' },
 			{ id: 'proj-old', name: 'Finance-Old', type: 'team' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects });
+		const { projectService, licenseState, telemetry } = createMocks({ projects });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'finance' });
 
@@ -201,18 +170,13 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-b', name: 'Finance Backups', type: 'team' },
 		];
 		const exactProjects = [{ id: 'proj-exact', name: 'Finance', type: 'team' }];
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects: partialProjects,
 			count: 5,
 			exactProjects,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'Finance', limit: 2 });
 
@@ -236,18 +200,13 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-exact', name: 'Finance', type: 'team' },
 		];
 		const exactProjects = [{ id: 'proj-exact', name: 'Finance', type: 'team' }];
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects: partialProjects,
 			count: 2,
 			exactProjects,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'Finance', limit: 1 });
 
@@ -265,17 +224,12 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-a', name: 'Finance', type: 'team' },
 			{ id: 'proj-b', name: 'Finance', type: 'team' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects: exactProjects,
 			exactProjects,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'Finance' });
 
@@ -284,60 +238,45 @@ describe('search-projects MCP tool', () => {
 		expect(output.hint).toContain('disambiguate');
 	});
 
-	test('trims whitespace from the query before querying the repository', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks({
+	test('trims whitespace from the query before querying the project service', async () => {
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects: [{ id: 'proj-1', name: 'Finance', type: 'team' }],
 			exactProjects: [{ id: 'proj-1', name: 'Finance', type: 'team' }],
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		await callHandler(tool, { query: '  Finance  ' });
 
-		expect(projectRepository.getAccessibleProjectsAndCount).toHaveBeenCalledWith(
-			user.id,
+		expect(projectService.getAccessibleProjectsAndCount).toHaveBeenCalledWith(
+			user,
 			expect.objectContaining({ search: 'Finance' }),
 		);
-		expect(projectRepository.getAccessibleProjectsByExactName).toHaveBeenCalledWith(
-			user.id,
+		expect(projectService.getAccessibleProjectsByExactName).toHaveBeenCalledWith(
+			user,
 			'Finance',
 			undefined,
 		);
 	});
 
 	test('forwards the type filter to the exact-name lookup', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks();
+		const { projectService, licenseState, telemetry } = createMocks();
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		await callHandler(tool, { query: 'Finance', type: 'team' });
 
-		expect(projectRepository.getAccessibleProjectsByExactName).toHaveBeenCalledWith(
-			user.id,
+		expect(projectService.getAccessibleProjectsByExactName).toHaveBeenCalledWith(
+			user,
 			'Finance',
 			'team',
 		);
 	});
 
 	test('returns an empty data array and no hint when the query has no matches', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects: [], count: 0 });
+		const { projectService, licenseState, telemetry } = createMocks({ projects: [], count: 0 });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'nope' });
 
@@ -348,32 +287,22 @@ describe('search-projects MCP tool', () => {
 	});
 
 	test('does not query exact-name endpoint when no query is provided', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects: [{ id: 'proj-1', name: 'Anything', type: 'team' }],
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		await callHandler(tool, {});
 
-		expect(projectRepository.getAccessibleProjectsByExactName).not.toHaveBeenCalled();
+		expect(projectService.getAccessibleProjectsByExactName).not.toHaveBeenCalled();
 	});
 
 	test('does not attach matchType when no query is provided', async () => {
 		const projects = [{ id: 'proj-1', name: 'My Project', type: 'team' }];
-		const { projectRepository, licenseState, telemetry } = createMocks({ projects });
+		const { projectService, licenseState, telemetry } = createMocks({ projects });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, {});
 
@@ -382,20 +311,15 @@ describe('search-projects MCP tool', () => {
 	});
 
 	test('handles errors', async () => {
-		const projectRepository = mockInstance(ProjectRepository, {
+		const projectService = mockInstance(ProjectService, {
 			getAccessibleProjectsAndCount: vi.fn().mockRejectedValue(new Error('DB error')),
 		});
 		const licenseState = mockInstance(LicenseState, {
 			isTeamProjectsLicensed: vi.fn().mockReturnValue(true),
 		});
-		const telemetry = mockInstance(Telemetry, { track: vi.fn() });
+		const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, {});
 
@@ -409,17 +333,12 @@ describe('search-projects MCP tool', () => {
 
 	test('reports teamProjectsEnabled=false and surfaces a guidance hint when team projects are not licensed', async () => {
 		const projects = [{ id: 'proj-personal', name: 'Personal', type: 'personal' }];
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects,
 			teamProjectsEnabled: false,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, {});
 
@@ -433,16 +352,11 @@ describe('search-projects MCP tool', () => {
 	});
 
 	test('reports teamProjectsEnabled=true and omits the disabled hint when team projects are licensed', async () => {
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			teamProjectsEnabled: true,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, {});
 
@@ -459,17 +373,12 @@ describe('search-projects MCP tool', () => {
 			{ id: 'proj-old', name: 'Finance-Old', type: 'team' },
 			{ id: 'proj-archive', name: 'Old Finance Archive', type: 'team' },
 		];
-		const { projectRepository, licenseState, telemetry } = createMocks({
+		const { projectService, licenseState, telemetry } = createMocks({
 			projects,
 			teamProjectsEnabled: false,
 		});
 
-		const tool = createSearchProjectsTool(
-			user,
-			projectRepository as unknown as ProjectRepository,
-			licenseState,
-			telemetry,
-		);
+		const tool = createSearchProjectsTool(user, projectService, licenseState, telemetry);
 
 		const result = await callHandler(tool, { query: 'finance' });
 

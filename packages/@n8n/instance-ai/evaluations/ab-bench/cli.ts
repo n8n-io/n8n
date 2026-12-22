@@ -10,7 +10,7 @@
 //
 // See ./README.md for the instance flags and the caveats.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';

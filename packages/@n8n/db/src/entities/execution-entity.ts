@@ -141,6 +141,19 @@ export class ExecutionEntity {
 	@Column({ default: false })
 	usedPrivateCredentials: boolean;
 
+	/**
+	 * The account that started this execution: the person of a manual, chat, retry
+	 * or evaluation run, the caller that n8n verified (a trigger with n8n user auth
+	 * or an app visitor), or the service account of the agent whose workflow tool
+	 * started it. A sub-execution copies it from its parent. `null` when no account
+	 * started the run, for example a schedule or a public webhook.
+	 * No foreign key: see the migration that adds it.
+	 * Not selected by default, so the single-execution responses do not expose it.
+	 * The list query selects it by name and replaces it with `runBy`.
+	 */
+	@Column({ type: 'uuid', nullable: true, select: false })
+	startedById: string | null;
+
 	@OneToMany('ExecutionMetadata', 'execution')
 	metadata: ExecutionMetadata[];
 

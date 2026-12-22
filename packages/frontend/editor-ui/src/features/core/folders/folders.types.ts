@@ -24,6 +24,7 @@ export type FolderShortInfo = {
 };
 
 export type BaseFolderItem = BaseResource & {
+	agentCount?: number;
 	createdAt: string;
 	updatedAt: string;
 	workflowCount: number;
@@ -98,6 +99,7 @@ export type WorkflowListEventMap = {
 			parentFolder: { id: string | undefined; name: string };
 			canAccess: boolean;
 		};
+		skipToast?: boolean;
 	};
 	'workflow-moved': {
 		workflow: { id: string; name: string; oldParentId?: string };
@@ -115,5 +117,6 @@ export type WorkflowListEventMap = {
 			canAccess: boolean;
 		};
 		toast: TransferToastData;
+		skipToast?: boolean;
 	};
 };

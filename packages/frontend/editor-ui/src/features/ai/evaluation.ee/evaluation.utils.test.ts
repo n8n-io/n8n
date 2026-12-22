@@ -1458,11 +1458,23 @@ describe('utils', () => {
 			expect(formatMetricDelta(6, { category: 'custom' })).toBe('+6');
 			expect(formatMetricDelta(-2.5, { category: 'custom' })).toBe('-2.5');
 			expect(formatMetricDelta(0.004, { category: 'custom' })).toBe('+0.004');
+			expect(formatMetricDelta(0, { category: 'custom' })).toBe('0');
+		});
+
+		it('omits the sign when a tiny custom-metric delta rounds to zero', () => {
+			expect(formatMetricDelta(1e-8, { category: 'custom' })).toBe('0');
+			expect(formatMetricDelta(-1e-8, { category: 'custom' })).toBe('0');
+			expect(formatMetricDelta(4e-7, { category: 'custom' })).toBe('0');
+			expect(formatMetricDelta(-4e-7, { category: 'custom' })).toBe('0');
+			expect(formatMetricDelta(5e-7, { category: 'custom' })).toBe('+0.000001');
+			expect(formatMetricDelta(-5e-7, { category: 'custom' })).toBe('-0.000001');
 		});
 
 		it('preserves percentage-point formatting for score deltas', () => {
 			expect(formatMetricDelta(0.04, { key: 'stringSimilarity' })).toBe('+4%');
 			expect(formatMetricDelta(1, { category: 'aiBased' })).toBe('+20%');
+			expect(formatMetricDelta(0.001, { key: 'stringSimilarity' })).toBe('0%');
+			expect(formatMetricDelta(-0.001, { key: 'stringSimilarity' })).toBe('0%');
 		});
 	});
 

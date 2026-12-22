@@ -152,7 +152,7 @@ const { t } = useI18n();
 	justify-content: flex-end;
 	align-items: center;
 	margin-left: var(--spacing--2xs);
-	color: var(--action--arrow--color, var(--color--text--tint-2));
+	color: var(--action--arrow--color, var(--color--text--tint-1));
 	cursor: pointer;
 	background: transparent;
 	border: none;
@@ -195,6 +195,6 @@ const { t } = useI18n();
 
 <style lang="scss" scoped>
 .el-tooltip svg {
-	color: var(--color--foreground--shade-2);
+	color: var(--color--text--tint-1);
 }
 </style>
