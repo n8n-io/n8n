@@ -194,7 +194,7 @@ function isSelfSerializing(value: unknown): value is SelfSerializing {
 		isContainer(value) &&
 		// A Buffer would hand over an array of one number per byte, which its own
 		// measure derives from its length instead.
-		!Buffer.isBuffer(value) &&
+		!globalThis.Buffer?.isBuffer(value) &&
 		'toJSON' in value &&
 		typeof value.toJSON === 'function'
 	);
@@ -205,7 +205,7 @@ function isSelfSerializing(value: unknown): value is SelfSerializing {
  * a container whose members have to be walked.
  */
 function maxBinaryViewSize(container: JsonContainer): number | undefined {
-	if (Buffer.isBuffer(container)) {
+	if (globalThis.Buffer?.isBuffer(container)) {
 		return BUFFER_ENVELOPE_SIZE + MAX_BUFFER_BYTE_SIZE * container.length;
 	}
 

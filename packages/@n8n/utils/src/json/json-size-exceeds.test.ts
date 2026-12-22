@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { jsonSizeExceeds } from './json-size-exceeds';
 
@@ -97,6 +97,16 @@ const randomValue = (random: () => number, depth: number): unknown => {
 };
 
 describe('jsonSizeExceeds', () => {
+	it('checks the size of allowed values in a browser without Buffer', () => {
+		vi.stubGlobal('Buffer', undefined);
+		try {
+			expect(jsonSizeExceeds(['east', 'west'], 64)).toBe(false);
+			expect(jsonSizeExceeds([10, 20], 4)).toBe(true);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	describe('never reports a size below the real one', () => {
 		it.each<[string, unknown]>([
 			['a string', 'hello'],
