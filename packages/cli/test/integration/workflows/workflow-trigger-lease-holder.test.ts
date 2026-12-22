@@ -95,6 +95,7 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 			workflowId,
 			versionId,
+			null,
 		);
 	};
 

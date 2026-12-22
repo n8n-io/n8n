@@ -4,12 +4,13 @@ import '@/zod-alias-support';
 
 import {
 	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
 	mockInstance,
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
-import { WorkflowPublicationOutboxRepository, WorkflowPublishedVersionRepository } from '@n8n/db';
+import { WorkflowPublicationOutboxRepository } from '@n8n/db';
 import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import {
@@ -130,10 +131,7 @@ describe('Start.run() with workflow publication service', () => {
 		};
 		const workflow = await createWorkflowWithHistory({ active: true, nodes: [trigger] }, owner);
 		await setActiveVersion(workflow.id, workflow.versionId);
-		await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-			workflow.id,
-			workflow.versionId,
-		);
+		await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 		const outboxRepository = Container.get(WorkflowPublicationOutboxRepository);
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');

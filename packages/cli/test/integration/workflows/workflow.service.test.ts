@@ -1,12 +1,13 @@
 import { type Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
-	createWorkflowWithHistory,
-	testDb,
-	mockInstance,
 	createActiveWorkflow,
 	createTeamProject,
-	linkUserToProject,
 	createWorkflow,
+	createWorkflowWithHistory,
+	setPublishedVersionAsOwner,
+	linkUserToProject,
+	mockInstance,
+	testDb,
 } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -921,7 +922,7 @@ describe('workflow publication outbox', () => {
 
 			await workflowService.activateWorkflow(owner, workflow.id);
 			// Simulate the outbox consumer having advanced the published version.
-			await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+			await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 			await workflowService.deactivateWorkflow(owner, workflow.id);
 
@@ -951,7 +952,7 @@ describe('workflow publication outbox', () => {
 
 			await workflowService.activateWorkflow(owner, workflow.id);
 			// Simulate the outbox consumer having advanced the published version.
-			await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+			await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 			await workflowService.archive(owner, workflow.id);
 
@@ -978,7 +979,7 @@ describe('workflow publication outbox', () => {
 
 			await workflowService.activateWorkflow(owner, workflow.id);
 			// Simulate the outbox consumer having advanced the published version.
-			await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+			await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 			await workflowService.deactivateWorkflow(owner, workflow.id);
 			await workflowService.archive(owner, workflow.id);
@@ -998,7 +999,7 @@ describe('workflow publication outbox', () => {
 			const workflow = await createWorkflowWithHistory({}, owner);
 
 			await workflowService.activateWorkflow(owner, workflow.id);
-			await workflowPublishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+			await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 			await workflowService.deactivateWorkflow(owner, workflow.id);
 			await workflowService.archive(owner, workflow.id);
