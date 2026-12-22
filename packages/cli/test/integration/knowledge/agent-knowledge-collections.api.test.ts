@@ -2,12 +2,14 @@ import { createTeamProject, linkUserToProject, testModules } from '@n8n/backend-
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import type { MockInstance } from 'vitest';
 
 import { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import {
+	AgentFile,
 	AgentKnowledgeDependency,
 	KnowledgeCollection,
 	KnowledgeFile,
@@ -56,7 +58,7 @@ describe('agent knowledge collection routes', () => {
 			.findBy({ agentId: agent.id });
 	}
 
-	async function addFile(collectionId: string, name: string) {
+	async function addFile(collectionId: string, name: string, fileSizeBytes = 100) {
 		const files = Container.get(DataSource).getRepository(KnowledgeFile);
 		// `save` runs the hook that generates the id. `insert` does not.
 		await files.save(
@@ -65,10 +67,12 @@ describe('agent knowledge collection routes', () => {
 				name,
 				storageKey: `test/${name}`,
 				mimeType: 'text/markdown',
-				fileSizeBytes: 100,
+				fileSizeBytes,
 			}),
 		);
 	}
+
+	const defaultMaxTotalSizeMb = Container.get(KnowledgeConfig).maxTotalSizeMb;
 
 	beforeEach(async () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = true;
@@ -86,7 +90,10 @@ describe('agent knowledge collection routes', () => {
 		agent = await createAgent({ projectId: project.id });
 	});
 
-	afterEach(() => vi.restoreAllMocks());
+	afterEach(() => {
+		Container.get(KnowledgeConfig).maxTotalSizeMb = defaultMaxTotalSizeMb;
+		vi.restoreAllMocks();
+	});
 
 	it('lists the collections of the project by name, with the file count and whether the agent uses each one', async () => {
 		const returns = await createCollection('Returns');
@@ -106,6 +113,7 @@ describe('agent knowledge collection routes', () => {
 				name: 'Pricing',
 				description: 'About Pricing',
 				fileCount: 0,
+				totalSizeBytes: 0,
 				usedByAgent: false,
 			},
 			{
@@ -113,6 +121,7 @@ describe('agent knowledge collection routes', () => {
 				name: 'Returns',
 				description: 'About Returns',
 				fileCount: 2,
+				totalSizeBytes: 200,
 				usedByAgent: true,
 			},
 		]);
@@ -143,6 +152,37 @@ describe('agent knowledge collection routes', () => {
 		expect((await remove(pricing.id)).status).toBe(200);
 
 		expect(destroyKnowledgeSandbox).not.toHaveBeenCalled();
+	});
+
+	it('refuses to add a collection that does not fit in the storage left of the agent', async () => {
+		// The limit is 1 KB. The agent has 600 bytes of its own files and the collection has 500.
+		Container.get(KnowledgeConfig).maxTotalSizeMb = 1 / 1024;
+		const fileId = generateNanoId();
+		await Container.get(DataSource)
+			.getRepository(AgentFile)
+			.insert({
+				id: fileId,
+				agentId: agent.id,
+				storedAt: 'db',
+				storageKey: `test/${fileId}`,
+				fileName: 'notes.txt',
+				mimeType: 'text/plain',
+				fileSizeBytes: 600,
+			});
+		const returns = await createCollection('Returns');
+		await addFile(returns.id, 'refunds.md', 500);
+
+		const response = await add(returns.id);
+
+		expect(response.status).toBe(400);
+		expect(response.body.meta).toEqual({
+			limit: 'storage',
+			scope: 'agent',
+			limitBytes: 1024,
+			requiredBytes: 500,
+			availableBytes: 424,
+		});
+		expect(await dependencies()).toHaveLength(0);
 	});
 
 	it('answers 404 to an add of a collection of another project', async () => {

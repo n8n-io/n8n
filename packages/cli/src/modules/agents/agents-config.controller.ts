@@ -97,7 +97,7 @@ export class AgentsConfigController {
 		@Body payload: UpdateAgentConfigDto,
 	) {
 		const { projectId } = req.params;
-		const { config, baseConfigHash, tags } = payload;
+		const { config, baseConfigHash, tags, customFields } = payload;
 		const clientId = req.headers?.['push-ref'];
 		await this.agentWriteLockService.validateAgentWriteLock(
 			req.user.id,
@@ -121,6 +121,7 @@ export class AgentsConfigController {
 			{
 				baseConfigHash,
 				modifiedBy: 'user',
+				customFields,
 				pushRef: req.headers?.['push-ref'],
 			},
 		);

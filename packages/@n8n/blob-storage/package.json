@@ -1,6 +1,6 @@
 {
   "name": "@n8n/blob-storage",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Blob storage layer for n8n, with filesystem, S3, and Azure Blob backends",
   "scripts": {
     "clean": "rimraf dist .turbo",
@@ -56,6 +56,7 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
+    "@smithy/types": "catalog:",
     "@types/lodash": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",

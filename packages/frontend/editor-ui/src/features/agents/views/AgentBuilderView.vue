@@ -75,6 +75,7 @@ import {
 	updateAgentSkill,
 } from '../composables/useAgentApi';
 import { useAgentKnowledge } from '../composables/useAgentKnowledge';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
 import type {
@@ -134,6 +135,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -305,6 +307,7 @@ const AGENT_BUILDER_EDITOR_MIN_WIDTH = 480;
 // PROVIDER=daytona) OR AI Assistant proxy availability. The Knowledge tab and
 // vector store management are always available regardless of this flag.
 const isKnowledgeBaseEnabled = computed(() => settingsStore.isAgentsKnowledgeBaseFeatureEnabled);
+const isCollectionsEnabled = useIsCollectionsEnabled();
 const documentTitle = useDocumentTitle();
 const { showError, showMessage } = useToast();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -359,6 +362,21 @@ function clearPendingAssistantHandoff() {
 	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
 	pendingAssistantHandoff.value = null;
 }
+function readPendingBudgetFocusFromHistory(): boolean {
+	const state: unknown = history.state;
+	return isRecord(state) && state[PENDING_BUDGET_FOCUS_STATE] === true;
+}
+/** Focus request nonce: 0 is off, each request mints a new value so repeats re-focus. */
+const pendingBudgetFocus = ref(readPendingBudgetFocusFromHistory() ? Date.now() : 0);
+if (pendingBudgetFocus.value) {
+	// One-shot marker: clear it so a later back/forward does not focus again.
+	const routerHistory = router.options.history;
+	routerHistory.replace(routerHistory.location, { [PENDING_BUDGET_FOCUS_STATE]: null });
+}
+function onBudgetFocusRequested(event: { agentId: string }) {
+	if (event.agentId === agentId.value) pendingBudgetFocus.value = Date.now();
+}
+agentsEventBus.on('budgetFocusRequested', onBudgetFocusRequested);
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
 const pendingStarterMessage = ref<PendingFirstMessage | null>(null);
@@ -1306,7 +1324,12 @@ const {
 	agentFilesLoading,
 	agentFilesUploading,
 	deletingAgentFileId,
+	agentCollections,
+	agentCollectionsLoading,
+	storage: knowledgeStorage,
 	fetchAgentFiles,
+	fetchAgentCollections,
+	setCollectionMembership: onSetCollectionMembership,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
 	loadFileContent: loadAgentFileContent,
@@ -1319,10 +1342,13 @@ const {
 	initialized,
 	isUnsaved,
 	isKnowledgeBaseEnabled,
+	isCollectionsEnabled,
 	isStaleAgentTarget,
 	ensureAgentPersisted,
 	telemetry: builderTelemetry,
 });
+
+const isOverStorageLimit = computed(() => knowledgeStorage.value.state === 'over');
 
 async function refreshAgentAfterIntegrationChange(
 	targetProjectId: string = projectId.value,
@@ -3304,6 +3330,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			connectedTriggers.value = (localConfig.value.integrations ?? []).map(({ type }) => type);
 			agent.value = draftAgentResource(localConfig.value.personalisation);
 			agentName.value = agent.value.name;
+			void fetchAgentCollections(targetProjectId, targetAgentId);
 			if (currentStarter() && isCurrentInitialization()) {
 				await settlePendingStarter();
 			}
@@ -3312,6 +3339,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				fetchAgent(targetProjectId, targetAgentId, probedAgent ?? undefined),
 				fetchConfig(targetProjectId, targetAgentId),
 				fetchAgentFiles(targetProjectId, targetAgentId),
+				fetchAgentCollections(targetProjectId, targetAgentId),
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
@@ -3467,6 +3495,7 @@ onBeforeUnmount(async () => {
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
 	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
+	agentsEventBus.off('budgetFocusRequested', onBudgetFocusRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);
@@ -3739,6 +3768,7 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
+			:is-over-storage-limit="isOverStorageLimit"
 			:tasks="areSetupTasksVisible && !isAiPanelFullWidth ? setupTasks : undefined"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
@@ -3985,6 +4015,9 @@ useKeybindings({
 					:agent-files="agentFiles"
 					:agent-files-loading="agentFilesLoading"
 					:agent-files-uploading="agentFilesUploading"
+					:agent-collections="agentCollections"
+					:agent-collections-loading="agentCollectionsLoading"
+					:knowledge-storage="knowledgeStorage"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
 					:load-agent-file-content="loadAgentFileContent"
@@ -4005,6 +4038,7 @@ useKeybindings({
 					:is-preview-open="isPreviewDockOpen"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:focus-budget="pendingBudgetFocus"
 					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"
@@ -4016,6 +4050,8 @@ useKeybindings({
 					@add-skill="caps.onOpenAddSkillModal"
 					@upload-files="onUploadAgentFiles"
 					@delete-file="onDeleteAgentFile"
+					@set-collection-membership="onSetCollectionMembership"
+					@reload-collections="() => fetchAgentCollections()"
 					@add-vector-store="onOpenAddVectorStoreModal"
 					@edit-vector-store="onOpenEditVectorStoreModal"
 					@remove-vector-store="onRemoveVectorStore"
@@ -4047,6 +4083,7 @@ useKeybindings({
 					:agent-name="agent?.name ?? agentName"
 					:editing-locked="isEditingLocked"
 					:before-publish="flushBeforePublish"
+					:is-over-storage-limit="isOverStorageLimit"
 					@close="onCloseVersionHistory"
 					@reverted="onReverted"
 					@published="onPublished"

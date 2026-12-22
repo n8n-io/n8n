@@ -386,20 +386,20 @@ describe('VirtualSchema.vue', () => {
 
 		const { getAllByTestId } = renderComponent();
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers.length).toBe(3);
-			expect(headers[0]).toHaveTextContent('Manual Trigger');
-			expect(headers[0]).toHaveTextContent('2 items');
-			expect(headers[1]).toHaveTextContent('Set2');
-
-			const items = getAllByTestId('run-data-schema-item');
-
-			expect(items[0]).toHaveTextContent('nameJohn');
-			expect(items[1]).toHaveTextContent('age22');
-			expect(items[2]).toHaveTextContent('hobbies');
-			expect(items[3]).toHaveTextContent('hobbies[0]surfing');
-			expect(items[4]).toHaveTextContent('hobbies[1]traveling');
+			expect(getAllByTestId('run-data-schema-item')[4]).toHaveTextContent('hobbies[1]traveling');
 		});
+
+		const headers = getAllByTestId('run-data-schema-header');
+		expect(headers).toHaveLength(3);
+		expect(headers[0]).toHaveTextContent('Manual Trigger');
+		expect(headers[0]).toHaveTextContent('2 items');
+		expect(headers[1]).toHaveTextContent('Set2');
+
+		const items = getAllByTestId('run-data-schema-item');
+		expect(items[0]).toHaveTextContent('nameJohn');
+		expect(items[1]).toHaveTextContent('age22');
+		expect(items[2]).toHaveTextContent('hobbies');
+		expect(items[3]).toHaveTextContent('hobbies[0]surfing');
 	});
 
 	it('renders schema in output pane', async () => {
@@ -495,10 +495,9 @@ describe('VirtualSchema.vue', () => {
 		});
 
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers[0]).toHaveTextContent('If');
-			expect(headers[0]).toHaveTextContent('2 items');
+			expect(getAllByTestId('run-data-schema-header')[0]).toHaveTextContent('2 items');
 		});
+		expect(getAllByTestId('run-data-schema-header')[0]).toHaveTextContent('If');
 	});
 
 	it('renders schema for specific output branch when outputIndex is specified', async () => {
@@ -528,13 +527,14 @@ describe('VirtualSchema.vue', () => {
 		});
 
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers[0]).toHaveTextContent('If');
-			expect(headers[0]).toHaveTextContent('1 item');
-
-			const items = getAllByTestId('run-data-schema-item');
-			expect(items[0]).toHaveTextContent('doneItemsdone branch data');
+			expect(getAllByTestId('run-data-schema-item')[0]).toHaveTextContent(
+				'doneItemsdone branch data',
+			);
 		});
+
+		const headers = getAllByTestId('run-data-schema-header');
+		expect(headers[0]).toHaveTextContent('If');
+		expect(headers[0]).toHaveTextContent('1 item');
 	});
 
 	it('renders previous nodes schema for AI tools', async () => {
@@ -557,11 +557,11 @@ describe('VirtualSchema.vue', () => {
 		});
 
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers[0]).toHaveTextContent('If');
-			expect(headers[0]).toHaveTextContent('2 items');
-			expect(headers[0]).toMatchSnapshot();
+			expect(getAllByTestId('run-data-schema-header')[0]).toHaveTextContent('2 items');
 		});
+		const headers = getAllByTestId('run-data-schema-header');
+		expect(headers[0]).toHaveTextContent('If');
+		expect(headers[0]).toMatchSnapshot();
 	});
 
 	it('renders its own data for AI tools in debug mode', async () => {
@@ -983,17 +983,15 @@ describe('VirtualSchema.vue', () => {
 			},
 		});
 
+		// The data comes from output 0 even with outputIndex set to 1.
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers[0]).toHaveTextContent('If');
-			// Should show 2 items from output 0, not filtered by outputIndex: 1
-			expect(headers[0]).toHaveTextContent('2 items');
-
-			const items = getAllByTestId('run-data-schema-item');
-			// Should show the data from output 0
-			expect(items[0]).toHaveTextContent('id1');
-			expect(items[1]).toHaveTextContent('nameJohn');
+			expect(getAllByTestId('run-data-schema-item')[1]).toHaveTextContent('nameJohn');
 		});
+
+		const headers = getAllByTestId('run-data-schema-header');
+		expect(headers[0]).toHaveTextContent('If');
+		expect(headers[0]).toHaveTextContent('2 items');
+		expect(getAllByTestId('run-data-schema-item')[0]).toHaveTextContent('id1');
 	});
 
 	it('renders schema for loop node done-branch with correct filtering', async () => {
@@ -1045,20 +1043,15 @@ describe('VirtualSchema.vue', () => {
 			},
 		});
 
+		// The done branch has one item. The loop branch has six.
 		await waitFor(() => {
-			const headers = getAllByTestId('run-data-schema-header');
-			expect(headers).toHaveLength(3); // Customer Datastore, SplitInBatches, and Variables
-
-			// Check Customer Datastore (first header)
-			expect(headers[0]).toHaveTextContent('Customer Datastore');
-
-			// Check SplitInBatches shows only 1 item from the done branch (not 6 from loop branch)
-			expect(headers[1]).toHaveTextContent('SplitInBatches');
-			expect(headers[1]).toHaveTextContent('1 item');
-
-			// This is the key assertion: the SplitInBatches node shows "1 item" instead of "6 items"
-			// which proves that the outputIndex filtering is working correctly for the done branch
+			expect(getAllByTestId('run-data-schema-header')[1]).toHaveTextContent('1 item');
 		});
+
+		const headers = getAllByTestId('run-data-schema-header');
+		expect(headers).toHaveLength(3);
+		expect(headers[0]).toHaveTextContent('Customer Datastore');
+		expect(headers[1]).toHaveTextContent('SplitInBatches');
 	});
 
 	describe('previewExecution prop', () => {
