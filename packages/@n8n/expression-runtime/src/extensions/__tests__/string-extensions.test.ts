@@ -7,6 +7,8 @@ const toFloat = stringExtensions.functions.toFloat as (value: string) => number;
 
 const removeTags = stringExtensions.functions.removeTags as (value: string) => string;
 
+const removeMarkdown = stringExtensions.functions.removeMarkdown as (value: string) => string;
+
 describe('toSentenceCase', () => {
 	it.each([
 		[
@@ -96,6 +98,30 @@ describe('removeTags', () => {
 		const input = '<'.repeat(100_000) + ' ';
 		const start = performance.now();
 		expect(removeTags(input)).toBe(' ');
+		expect(performance.now() - start).toBeLessThan(1000);
+	});
+});
+
+describe('removeMarkdown', () => {
+	it.each([
+		['keeps an underscore inside a word', 'Set my_file_name', 'Set my_file_name'],
+		['keeps a link', 'https://example.com/a_b_c/d_e_f', 'https://example.com/a_b_c/d_e_f'],
+		['keeps # inside a heading', '# C# guide\n## Issue #12', 'C# guide\nIssue #12'],
+		['removes the # after a heading', '## Title ##\ntext', 'Title\ntext'],
+		['removes list numbers with two digits', '9. nine\n10. ten', 'nine\nten'],
+		['keeps a number on its own line', 'The answer is:\n42.\nDone', 'The answer is:\n42.\nDone'],
+		['keeps a year', 'It started in\n2010. Since then', 'It started in\n2010. Since then'],
+		['keeps an underscore in other scripts', 'की_फ़ाइल_का', 'की_फ़ाइल_का'],
+		['removes _italic_ and __bold__', '_one_ and __two__, _my_file_', 'one and two, my_file'],
+		['removes *italic* and **bold**', '*one* and **two**', 'one and two'],
+	])('%s', (_, input, expected) => {
+		expect(removeMarkdown(input)).toBe(expected);
+	});
+
+	it('should handle many underscores on one line in linear time', () => {
+		const input = '{"_id":"5f","a_b":1},'.repeat(20_000);
+		const start = performance.now();
+		expect(removeMarkdown(input)).toBe(input);
 		expect(performance.now() - start).toBeLessThan(1000);
 	});
 });
