@@ -11,13 +11,14 @@ import {
 } from '@n8n/db';
 import type { OperationContext } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { Lease, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
+import type { Lease, LeaseKey, LeaseSpec, LeaseSpecPage } from '@n8n/leases';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { KIND } from './types';
+import '../lease-kinds';
 import { DatabaseLeaseProvider } from '../../src/database-lease-provider';
 import { LeaseMetricsSink } from '../../src/lease-metrics-sink';
 import { systemClock } from '../../src/lease-session-manager';
@@ -30,8 +31,8 @@ class ChaosTable extends BaseRepository<LeaseEntity> {
 	}
 }
 
-function specOf({ key }: { key: string }): LeaseSpec {
-	return { key, data: {} };
+function specOf({ key }: { key: string }): LeaseSpec<typeof KIND> {
+	return { key: { workflowId: key }, data: {} };
 }
 
 async function main(): Promise<void> {
@@ -59,14 +60,19 @@ async function main(): Promise<void> {
 	});
 
 	provider.registerSource(KIND, {
-		async listDesired(keys: readonly string[]): Promise<LeaseSpec[]> {
+		async listDesired(
+			keys: ReadonlyArray<LeaseKey<typeof KIND>>,
+		): Promise<Array<LeaseSpec<typeof KIND>>> {
 			const rows: Array<{ key: string }> = await table.manager.query(
 				'SELECT key FROM chaos_key WHERE key = ANY($1)',
-				[[...keys]],
+				[keys.map((key) => key.workflowId)],
 			);
 			return rows.map(specOf);
 		},
-		async pageDesired(cursor: string | undefined, limit: number): Promise<LeaseSpecPage> {
+		async pageDesired(
+			cursor: string | undefined,
+			limit: number,
+		): Promise<LeaseSpecPage<typeof KIND>> {
 			const rows: Array<{ key: string }> = await table.manager.query(
 				`SELECT key FROM chaos_key WHERE key > $1 ORDER BY key LIMIT ${limit}`,
 				[cursor ?? ''],
@@ -79,7 +85,7 @@ async function main(): Promise<void> {
 	});
 
 	async function writeFenced(
-		lease: Lease<OperationContext>,
+		lease: Lease<OperationContext, typeof KIND>,
 		ctx: OperationContext,
 		write: { stalled: boolean; id: number | null },
 	): Promise<boolean> {
@@ -95,8 +101,8 @@ async function main(): Promise<void> {
 			const [row]: Array<{ id: number }> = await table
 				.managerFor(ctx)
 				.query(
-					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key = $3), $4, $5) RETURNING id`,
-					[lease.key, lease.fencingToken, lease.key, hostId, bootId],
+					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND "workflowId" = $3), $4, $5) RETURNING id`,
+					[lease.key.workflowId, lease.fencingToken, lease.key.workflowId, hostId, bootId],
 				);
 			write.id = row.id;
 		}

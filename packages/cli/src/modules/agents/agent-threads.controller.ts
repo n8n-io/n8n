@@ -10,7 +10,7 @@ import { AgentExecutionService } from './agent-execution.service';
 import { AgentMemoryTraceService } from './agent-memory-trace.service';
 import { AgentSessionLangSmithExportService } from './agent-session-langsmith-export.service';
 import { AgentSessionStopService } from './agent-session-stop.service';
-import { SystemAgentRegistry } from './system-agents/system-agent-registry';
+import { AgentRepository } from './repositories/agent.repository';
 import { parseThreadListLimit } from './utils/parse-thread-list-limit';
 import { toThreadDetailResponse } from './utils/thread-detail-response';
 
@@ -21,9 +21,15 @@ export class AgentThreadsController {
 		private readonly memoryTraceService: AgentMemoryTraceService,
 		private readonly langsmithExportService: AgentSessionLangSmithExportService,
 		private readonly agentExecutionOrchestratorService: AgentExecutionOrchestratorService,
-		private readonly systemAgents: SystemAgentRegistry,
+		private readonly agentRepository: AgentRepository,
 		private readonly sessionStopService: AgentSessionStopService,
 	) {}
+
+	private async assertProjectAgent(agentId: string, projectId: string) {
+		if (!(await this.agentRepository.existsByIdAndProjectId(agentId, projectId))) {
+			throw new NotFoundError('Agent not found');
+		}
+	}
 
 	@Get('/:agentId/threads')
 	@ProjectScope('agent:read')
@@ -32,6 +38,7 @@ export class AgentThreadsController {
 		_res: Response,
 		@Query query: ListAgentSessionsQueryDto,
 	) {
+		await this.assertProjectAgent(req.params.agentId, req.params.projectId);
 		const { cursor, limit: requestedLimit, ...filters } = query;
 		const limit = parseThreadListLimit(requestedLimit);
 
@@ -51,10 +58,7 @@ export class AgentThreadsController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
 		const { projectId, agentId, threadId } = req.params;
-		// A system-agent thread loads through its own route, which runs the checks of the provider.
-		if (this.systemAgents.has(agentId)) {
-			throw new NotFoundError(`Thread "${threadId}" not found`);
-		}
+		await this.assertProjectAgent(agentId, projectId);
 		const result = await this.agentExecutionService.getThreadDetail(
 			threadId,
 			projectId,
@@ -84,6 +88,7 @@ export class AgentThreadsController {
 		@Body payload: AgentTaskApprovalDto,
 	) {
 		const { projectId, agentId, threadId } = req.params;
+		await this.assertProjectAgent(agentId, projectId);
 		await this.agentExecutionOrchestratorService.resumeTaskApproval({
 			projectId,
 			agentId,
@@ -101,6 +106,7 @@ export class AgentThreadsController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
 		const { projectId, agentId, threadId } = req.params;
+		await this.assertProjectAgent(agentId, projectId);
 		return await this.langsmithExportService.exportSession({
 			projectId,
 			agentId,
@@ -115,6 +121,7 @@ export class AgentThreadsController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
 		const { projectId, agentId, threadId } = req.params;
+		await this.assertProjectAgent(agentId, projectId);
 		return await this.sessionStopService.stopSession(projectId, agentId, threadId, req.user.id);
 	}
 
@@ -124,10 +131,7 @@ export class AgentThreadsController {
 		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
 	) {
 		const { projectId, agentId, threadId } = req.params;
-		// A system-agent thread is deleted through its own route, which also deletes its workspace.
-		if (this.systemAgents.has(agentId)) {
-			throw new NotFoundError(`Thread "${threadId}" not found`);
-		}
+		await this.assertProjectAgent(agentId, projectId);
 		const deleted = await this.agentExecutionService.deleteThread(
 			projectId,
 			agentId,

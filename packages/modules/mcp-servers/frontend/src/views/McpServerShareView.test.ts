@@ -193,6 +193,17 @@ describe('McpServerShareView', () => {
 		);
 	});
 
+	it('shows the unpublished message instead of client setup', async () => {
+		api.getMcpServerPublicShare.mockRejectedValue(
+			new ResponseError('Not found', { httpStatusCode: 404, meta: { reason: 'unpublished' } }),
+		);
+
+		renderComponent();
+
+		expect(await screen.findByText('This server is not published yet.')).toBeInTheDocument();
+		expect(screen.queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
+	});
+
 	it('shows "not found" for an unknown server', async () => {
 		api.getMcpServerPublicShare.mockRejectedValue(
 			new ResponseError('Not found', { httpStatusCode: 404 }),
@@ -229,7 +240,7 @@ describe('McpServerShareView', () => {
 				expect.anything(),
 				publicShare.slug,
 				{
-					client: 'claude-ai',
+					client: 'n8n-werk',
 					method: 'copy_url',
 				},
 			);
@@ -252,7 +263,7 @@ describe('McpServerShareView', () => {
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
 				{
 					server_id: detailShare.id,
-					client: 'claude-ai',
+					client: 'n8n-werk',
 					method: 'copy_url',
 					signed_in: true,
 				},

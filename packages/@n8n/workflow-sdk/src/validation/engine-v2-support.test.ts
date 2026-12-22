@@ -159,6 +159,67 @@ describe('engine v2 support validation', () => {
 			]);
 		});
 
+		it.each([
+			[
+				'SUB_NODE_RETRY_ON_FAIL',
+				{ retryOnFail: true },
+				'`Calculator`: engine v2 does not support Retry On Fail on a sub-node yet. Remove `retryOnFail` from this node. ' +
+					`If the workflow must retry, ${V1_FALLBACK}`,
+			],
+			[
+				'SUB_NODE_EXECUTE_ONCE',
+				{ executeOnce: true },
+				'`Calculator`: engine v2 does not support Execute Once on a sub-node yet. Remove `executeOnce` from this node. ' +
+					`If the node must run only once, ${V1_FALLBACK}`,
+			],
+		] as const)(
+			'tells the builder to remove %s, not to set an error setting',
+			(code, options, message) => {
+				const agent = node({
+					id: 'agent-id',
+					name: 'Agent',
+					type: '@n8n/n8n-nodes-langchain.agent',
+					typeVersion: 3.1,
+					parameters: {},
+				});
+				const model = node({
+					id: 'model-id',
+					name: 'Model',
+					type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					typeVersion: 1.2,
+					parameters: {},
+				});
+				const tool = node({
+					id: 'tool-id',
+					name: 'Calculator',
+					type: '@n8n/n8n-nodes-langchain.toolCalculator',
+					typeVersion: 1,
+					parameters: {},
+					...options,
+				});
+				const result = validateWorkflow(
+					workflowJson(
+						agent,
+						{},
+						{
+							nodes: [model, tool],
+							connections: {
+								Model: {
+									ai_languageModel: [[{ node: 'Agent', type: 'ai_languageModel', index: 0 }]],
+								},
+								Calculator: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
+							},
+						},
+					),
+					{ engine: 'v2' },
+				);
+
+				expect(engineErrors(result.errors)).toEqual([
+					expect.objectContaining({ code: `ENGINE_V2_${code}`, nodeName: 'Calculator', message }),
+				]);
+			},
+		);
+
 		it("accepts onError: 'continueRegularOutput'", () => {
 			const result = validateWorkflow(workflowJson(node({ onError: 'continueRegularOutput' })), {
 				engine: 'v2',

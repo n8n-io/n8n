@@ -5,11 +5,12 @@ import type {
 	ServiceAccountResponse,
 	UpdateServiceAccountDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf, RoleService } from '@n8n/backend-services';
+import { EventService, loginOf, RoleService } from '@n8n/backend-services';
 import {
 	GLOBAL_MEMBER_ROLE,
 	type OperationContext,
 	Person,
+	ProjectRelationRepository,
 	type Role,
 	RoleRepository,
 	type ServiceAccount,
@@ -19,15 +20,14 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { isBuiltInRole, SERVICE_ACCOUNT_ALLOWED_SCOPES } from '@n8n/permissions';
+import { checkServiceAccountRole, isBuiltInRole } from '@n8n/permissions';
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
+import { OAuthClientCredentialRepository } from '@/modules/oauth-server/database/repositories/oauth-client-credential.repository';
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
-
-const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
 
 /**
  * Manages the standalone service accounts: create, read, update, disable,
@@ -45,6 +45,8 @@ export class ServiceAccountManagementService {
 		private readonly eventService: EventService,
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly ownershipService: OwnershipService,
+		private readonly credentialRepository: OAuthClientCredentialRepository,
+		private readonly projectRelationRepository: ProjectRelationRepository,
 	) {}
 
 	/**
@@ -78,23 +80,44 @@ export class ServiceAccountManagementService {
 			serviceAccountName: name,
 			role: role.slug,
 			clientId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return await this.get(serviceAccountId);
 	}
 
-	async list({ skip, take }: { skip: number; take: number }): Promise<ServiceAccountListResponse> {
+	async list({
+		skip,
+		take,
+		search,
+	}: {
+		skip: number;
+		take: number;
+		search?: string;
+	}): Promise<ServiceAccountListResponse> {
 		const [accounts, count] = await this.serviceAccountRepository.findStandaloneAccountsAndCount({
 			skip,
 			take,
+			search: search || undefined,
 		});
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds(
 			accounts.map(({ id }) => id),
 			{},
 		);
+		const [lastUsedAt, projects] = await Promise.all([
+			this.credentialRepository.findLastUsedAtByClientIds([...clientIds.values()], {}),
+			this.projectRelationRepository.findTeamProjectsByUserIds(accounts.map(({ id }) => id)),
+		]);
 		return {
-			items: accounts.map((account) => toResponse(account, clientIds.get(account.id) ?? null)),
+			items: accounts.map((account) => {
+				const clientId = clientIds.get(account.id) ?? null;
+				return toResponse(
+					account,
+					clientId,
+					clientId ? lastUsedAt.get(clientId) : undefined,
+					projects.get(account.id) ?? [],
+				);
+			}),
 			count,
 		};
 	}
@@ -103,7 +126,19 @@ export class ServiceAccountManagementService {
 	async get(id: string): Promise<ServiceAccountResponse> {
 		const account = await this.findStandaloneOrFail(id);
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
-		return toResponse(account, clientIds.get(id) ?? null);
+		const clientId = clientIds.get(id) ?? null;
+		const [lastUsedAt, projects] = await Promise.all([
+			clientId
+				? this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
+				: new Map<string, Date>(),
+			this.projectRelationRepository.findTeamProjectsByUserIds([id]),
+		]);
+		return toResponse(
+			account,
+			clientId,
+			clientId ? lastUsedAt.get(clientId) : undefined,
+			projects.get(id) ?? [],
+		);
 	}
 
 	/**
@@ -173,7 +208,7 @@ export class ServiceAccountManagementService {
 				changedFields,
 				...(changes.name !== undefined && { previousName: previous.details.name }),
 				...(changes.role && { previousRole: previous.role.slug, role: changes.role.slug }),
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
@@ -209,7 +244,7 @@ export class ServiceAccountManagementService {
 			user: actor,
 			serviceAccountId: id,
 			serviceAccountName: account.details.name,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 
@@ -234,7 +269,7 @@ export class ServiceAccountManagementService {
 				user: actor,
 				serviceAccountId: id,
 				serviceAccountName: account.details.name,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 
@@ -258,7 +293,7 @@ export class ServiceAccountManagementService {
 	 */
 	private async resolveRole(slug: string): Promise<Role> {
 		if (isBuiltInRole(slug)) {
-			if (slug !== GLOBAL_MEMBER_ROLE.slug) {
+			if (!checkServiceAccountRole({ slug, scopes: [] }).ok) {
 				throw new BadRequestError(`A service account cannot have the role "${slug}"`);
 			}
 			return GLOBAL_MEMBER_ROLE;
@@ -272,19 +307,23 @@ export class ServiceAccountManagementService {
 			throw new ForbiddenError(`The role "${slug}" is not available in your current license.`);
 		}
 
-		const notAllowed = role.scopes
-			.map((scope) => scope.slug)
-			.filter((scope) => !allowedScopes.has(scope));
-		if (notAllowed.length > 0) {
+		const check = checkServiceAccountRole({ slug, scopes: role.scopes.map((scope) => scope.slug) });
+
+		if (!check.ok && check.reason === 'scopes') {
 			throw new BadRequestError(
-				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${notAllowed.join(', ')}. Remove them from the role, or use another role.`,
+				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${check.scopes.join(', ')}. Remove them from the role, or use another role.`,
 			);
 		}
 		return role;
 	}
 }
 
-function toResponse(account: ServiceAccount, clientId: string | null): ServiceAccountResponse {
+function toResponse(
+	account: ServiceAccount,
+	clientId: string | null,
+	lastUsedAt: Date | undefined,
+	projects: { id: string; name: string }[],
+): ServiceAccountResponse {
 	const { createdBy } = account.details;
 	return {
 		id: account.id,
@@ -293,6 +332,8 @@ function toResponse(account: ServiceAccount, clientId: string | null): ServiceAc
 		role: account.role.slug,
 		clientId,
 		disabled: account.disabled,
+		lastUsedAt: lastUsedAt?.toISOString() ?? null,
+		projects,
 		createdAt: account.createdAt.toISOString(),
 		createdBy: createdBy ? toCreator(createdBy) : null,
 	};

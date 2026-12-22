@@ -7,12 +7,32 @@ describe('getMcpClientCatalog', () => {
 	const clients = catalog.flatMap((group) => group.clients);
 
 	it('should group the clients by category in picker order', () => {
-		expect(catalog.map((group) => group.id)).toEqual(['cli', 'web', 'ide']);
+		expect(catalog.map((group) => group.id)).toEqual(['n8n', 'cli', 'web', 'ide']);
 		expect(catalog.map((group) => group.clients.map((client) => client.id))).toEqual([
+			['n8n-werk', 'nod'],
 			['claude-code', 'codex', 'gemini-cli'],
 			['claude-ai', 'chatgpt', 'mistral-vibe'],
 			['antigravity', 'cursor', 'devin', 'vscode'],
 		]);
+	});
+
+	it('should give n8n Werk and Nod one-click deep links and icons', () => {
+		const werk = clients.find((client) => client.id === 'n8n-werk')!;
+		const nod = clients.find((client) => client.id === 'nod')!;
+
+		expect(werk.icon).not.toBeNull();
+		expect(werk.deepLink).toBe(
+			'werk://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(JSON.parse(werk.configSnippet!)).toEqual({
+			mcpServers: { n8n: { url: SERVER_URL } },
+		});
+
+		expect(nod.icon).not.toBeNull();
+		expect(nod.deepLink).toBe(
+			'nod://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(nod.configSnippet).toBeUndefined();
 	});
 
 	it('should give Antigravity an HTTP server entry and keep Gemini CLI available', () => {

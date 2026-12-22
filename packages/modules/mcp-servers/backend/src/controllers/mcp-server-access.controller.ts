@@ -1,6 +1,10 @@
-import { BlockMcpServerUserDto, MCP_SERVER_ACTION_SCOPES } from '@n8n/api-types';
+import {
+	BlockMcpServerUserDto,
+	MCP_SERVER_ACTION_SCOPES,
+	UpdateMcpServerSettingsDto,
+} from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Post, ProjectScope, RestController } from '@n8n/decorators';
+import { Body, Delete, Get, Patch, Post, ProjectScope, RestController } from '@n8n/decorators';
 
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServerAccessService } from '../services/mcp-server-access.service';
@@ -21,6 +25,17 @@ export class McpServerAccessController {
 	async list(req: ServerRequest) {
 		await this.gate.assertEnabled();
 		return await this.access.list(req.params.projectId, req.params.serverId);
+	}
+
+	@Patch('/settings')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.updatePreviewAccess)
+	async updateSettings(req: ServerRequest, _res: unknown, @Body dto: UpdateMcpServerSettingsDto) {
+		await this.gate.assertEnabled();
+		await this.access.updatePreviewAccess(
+			req.params.projectId,
+			req.params.serverId,
+			dto.previewAccess,
+		);
 	}
 
 	@Post('/blocks')

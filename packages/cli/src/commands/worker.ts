@@ -13,6 +13,7 @@ import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-mess
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { ExecutionStopService } from '@/scaling/execution-stop.service';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
 import { resolveQueueName, resolveWorkerPoolName } from '@/scaling/queue-name';
@@ -163,6 +164,9 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 		Container.get(PubSubRegistry).init();
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 

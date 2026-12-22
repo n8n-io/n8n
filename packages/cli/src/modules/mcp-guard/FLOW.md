@@ -43,13 +43,20 @@ Rules of the router:
 - Errors become tool errors. They do not crash the chat.
 - Hydration failure never fails the call. The gym then answers with what it has.
 
-### 2.1 Hydration (`MCP_GUARD_HYDRATION`)
+### 2.1 When the guard is on
 
-`MCP_GUARD_HYDRATION=plan` turns the guard on. Any other value, or no value, leaves it off.
+The safe testing PostHog flag (`140_agent_safe_testing`, variant `test`) turns the guard on for a user. The editor uses the same flag to show safe testing, so the editor and the guard cannot disagree.
 
-| Value | Class | How it works |
-|---|---|---|
-| `plan` | `PlanHydrator` | Plan and execute. See section 3. |
+- `SafeTestingFlagGate` reads the flag for the user of the preview chat. Other runs do not read it.
+- `AgentRuntimeCacheService` puts the flag in the key of the preview runtime. When the flag changes, the next message gets a new runtime.
+- A model comparison starts only when the flag is on for the user who starts it.
+- For local work, set `N8N_FEATURE_FLAG_OVERRIDES='{"140_agent_safe_testing":"test"}'`.
+
+### 2.2 Hydration
+
+| Class | How it works |
+|---|---|
+| `PlanHydrator` | Plan and execute. See section 3. |
 
 `PlanHydrator` implements the `Hydrator` interface (`hydrate`, optional `hydrateWrite`). A hydration stops after 4 minutes.
 

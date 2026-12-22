@@ -4,7 +4,7 @@ import type {
 	RoleService,
 	WorkflowMutationHooksProxy,
 	WorkflowPublishGuardProxy,
-	RestrictedNodeTypesProviderProxy,
+	ExecutionBlockedWorkflowsProviderProxy,
 } from '@n8n/backend-services';
 import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type {
@@ -82,13 +82,14 @@ describe('WorkflowService', () => {
 			getManyAndCountWithSharingSubquery: Mock;
 			getWorkflowsAndFoldersWithCountWithSharingSubquery: Mock;
 			findCallableSubworkflows: Mock;
+			countWithSharingSubquery: Mock;
 		}>;
 		let roleServiceMock: MockProxy<RoleService>;
 		let webhookServiceMock: MockProxy<WebhookService>;
 		let workflowFinderServiceMock: MockProxy<WorkflowFinderService>;
 		let globalConfigMock: MockProxy<GlobalConfig>;
 		let workflowPublicationStatusServiceMock: MockProxy<WorkflowPublicationStatusService>;
-		let restrictedNodeTypesProviderMock: MockProxy<RestrictedNodeTypesProviderProxy>;
+		let executionBlockedWorkflowsProviderMock: MockProxy<ExecutionBlockedWorkflowsProviderProxy>;
 
 		beforeEach(() => {
 			workflowRepositoryMock = mock();
@@ -108,7 +109,7 @@ describe('WorkflowService', () => {
 				workflows: mock<WorkflowsConfig>({ useWorkflowPublicationService: false }),
 			});
 			workflowPublicationStatusServiceMock = mock<WorkflowPublicationStatusService>();
-			restrictedNodeTypesProviderMock = mock<RestrictedNodeTypesProviderProxy>();
+			executionBlockedWorkflowsProviderMock = mock<ExecutionBlockedWorkflowsProviderProxy>();
 
 			workflowService = new WorkflowService(
 				mock(), // logger
@@ -148,11 +149,12 @@ describe('WorkflowService', () => {
 				workflowPublicationStatusServiceMock, // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				restrictedNodeTypesProviderMock, // restrictedNodeTypesProvider
+				executionBlockedWorkflowsProviderMock, // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -421,11 +423,16 @@ describe('WorkflowService', () => {
 			});
 		});
 
-		describe('restricted node filter', () => {
+		describe("won't execute filter", () => {
 			const restrictedNodeFilter = { filter: { executionBlockedBy: ['restrictedNode'] } };
+			const nodeQuery = { query: 'SELECT 1', parameters: {} };
+			const missingQuery = { query: 'SELECT 3', parameters: {} };
 
 			test('keeps the folders when no node type is restricted', async () => {
-				restrictedNodeTypesProviderMock.findRestrictedWorkflowIds.mockResolvedValue(null);
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: null,
+					byCause: { restrictedNode: null },
+				});
 				const folder = { id: 'folder-1', resource: 'folder' };
 				workflowRepositoryMock.getWorkflowsAndFoldersWithCountWithSharingSubquery.mockResolvedValue(
 					[[folder], 1],
@@ -435,7 +442,7 @@ describe('WorkflowService', () => {
 					includeFolders: true,
 				});
 
-				expect(result).toMatchObject({ workflows: [folder], count: 1 });
+				expect(result).toEqual({ workflows: [folder], count: 1 });
 				expect(
 					workflowRepositoryMock.getWorkflowsAndFoldersWithCountWithSharingSubquery,
 				).toHaveBeenCalledWith(
@@ -450,16 +457,95 @@ describe('WorkflowService', () => {
 			});
 
 			test('limits the list query to the restricted workflow ids', async () => {
-				const workflowIdsIn = { query: 'SELECT 1', parameters: {} };
-				restrictedNodeTypesProviderMock.findRestrictedWorkflowIds.mockResolvedValue(workflowIdsIn);
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: nodeQuery,
+					byCause: { restrictedNode: nodeQuery },
+				});
 
 				await workflowService.getMany(mock<User>(), restrictedNodeFilter);
 
+				expect(
+					executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds,
+				).toHaveBeenCalledWith(['restrictedNode']);
 				expect(workflowRepositoryMock.getManyAndCountWithSharingSubquery).toHaveBeenCalledWith(
 					expect.anything(),
 					expect.anything(),
-					{ ...restrictedNodeFilter, workflowIdsIn },
+					{ ...restrictedNodeFilter, workflowIdsIn: nodeQuery },
 				);
+			});
+
+			test('gives the count of the list to the only selected cause that can match', async () => {
+				const filter = {
+					filter: { executionBlockedBy: ['restrictedNode', 'missingCredential'] },
+				};
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: missingQuery,
+					byCause: { restrictedNode: null, missingCredential: missingQuery },
+				});
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: [],
+					count: 2,
+				});
+
+				const result = await workflowService.getMany(mock<User>(), filter);
+
+				expect(result.executionBlockedCounts).toEqual({ restrictedNode: 0, missingCredential: 2 });
+				expect(workflowRepositoryMock.countWithSharingSubquery).not.toHaveBeenCalled();
+			});
+
+			test('counts each selected cause with the other filters of the list', async () => {
+				const filter = {
+					filter: {
+						query: 'report',
+						executionBlockedBy: ['missingCredential', 'restrictedNode', 'restrictedCredential'],
+					},
+				};
+				executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds.mockResolvedValue({
+					anyCause: { query: 'SELECT 1 UNION ALL SELECT 3', parameters: {} },
+					byCause: {
+						restrictedNode: nodeQuery,
+						restrictedCredential: null,
+						missingCredential: missingQuery,
+					},
+				});
+				workflowRepositoryMock.getManyAndCountWithSharingSubquery.mockResolvedValue({
+					workflows: [],
+					count: 3,
+				});
+				workflowRepositoryMock.countWithSharingSubquery.mockImplementation(
+					async (_user: User, _sharing: unknown, options?: { workflowIdsIn?: unknown }) =>
+						options?.workflowIdsIn === nodeQuery ? 1 : 2,
+				);
+
+				const result = await workflowService.getMany(mock<User>(), filter);
+
+				expect(result.executionBlockedCounts).toEqual({
+					restrictedNode: 1,
+					restrictedCredential: 0,
+					missingCredential: 2,
+				});
+				expect(workflowRepositoryMock.countWithSharingSubquery).toHaveBeenCalledTimes(2);
+				expect(workflowRepositoryMock.countWithSharingSubquery).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					{ filter: filter.filter, workflowIdsIn: missingQuery },
+				);
+			});
+
+			test('does not filter the list when no known cause is selected', async () => {
+				const unknownFilter = { filter: { executionBlockedBy: ['unknown'] } };
+
+				const result = await workflowService.getMany(mock<User>(), unknownFilter);
+
+				expect(
+					executionBlockedWorkflowsProviderMock.findExecutionBlockedWorkflowIds,
+				).not.toHaveBeenCalled();
+				expect(workflowRepositoryMock.getManyAndCountWithSharingSubquery).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					unknownFilter,
+				);
+				expect(result).not.toHaveProperty('executionBlockedCounts');
 			});
 		});
 	});
@@ -541,11 +627,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				nodeGroupRulesFlagGateMock, // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			vi.clearAllMocks();
@@ -1809,11 +1896,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			// Bypass validation internals
@@ -2667,11 +2755,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				workflowIndexServiceMock,
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -2859,11 +2948,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3208,11 +3298,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3386,11 +3477,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3581,11 +3673,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3786,11 +3879,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				mock(), // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3896,11 +3990,12 @@ describe('WorkflowService', () => {
 				mock(), // workflowPublicationStatusService
 				mock(), // nodeGroupRulesFlagGate
 				errorWorkflowValidationServiceMock, // errorWorkflowValidationService
-				mock(), // restrictedNodeTypesProvider
+				mock(), // executionBlockedWorkflowsProvider
 				mock(),
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			vi.mocked(WorkflowHelpers.removeDefaultValues).mockImplementation((settings) => settings);

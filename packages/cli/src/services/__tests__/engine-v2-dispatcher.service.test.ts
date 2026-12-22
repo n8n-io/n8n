@@ -213,7 +213,10 @@ describe('EngineV2Dispatcher', () => {
 			payloadFiles,
 			manualRunPlanner,
 			nodeTypes,
-			mock<GlobalConfig>({ nodes: { errorTriggerType: ERROR_TRIGGER_TYPE } }),
+			mock<GlobalConfig>({
+				nodes: { errorTriggerType: ERROR_TRIGGER_TYPE },
+				executions: { timeout: -1, maxTimeout: 3600 },
+			}),
 		);
 	});
 
