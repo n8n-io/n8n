@@ -1,0 +1,57 @@
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/authenticate-context.test.ts
+  s_55ae21fc630a18::t_b3c514d9e944e6 1-134
+packages/cli/src/modules/runtime-credentials/__tests__/runtime-credentials-lifecycle-handler.test.ts
+  s_55ae21fc630a18::t_253c0ea0d212ff 1-119
+packages/@n8n/backend-services/src/services/__tests__/runtime-credential-proxy.service.test.ts
+  s_55ae21fc630a18::t_aa79ee2eff351c 23-40,44,57,61
+packages/@n8n/backend-services/src/services/runtime-credential-proxy.service.ts
+  s_55ae21fc630a18::t_15afe4056a6b83 2,10-14,34-44
+packages/cli/src/__tests__/credentials-helper.test.ts
+  s_55ae21fc630a18::t_d3689db959186e 1362-1369,1371-1383,1385-1386,1389,1391,1393,1397-1404,1406-1407,1410-1411,1413
+packages/cli/src/credentials-helper.ts
+  s_55ae21fc630a18::t_35b5cc57397f79 9,147,159
+packages/cli/src/external-hooks.ts
+  s_55ae21fc630a18::t_d18d3c653984ea 18,78-91,216,347-349
+packages/cli/src/modules/engine-v2/credentials/remote-credentials-helper.ts
+  s_55ae21fc630a18::t_1a43d2afbbfb79 4,195,197-204
+packages/cli/src/modules/engine-v2/engine-additional-data.ts
+  s_55ae21fc630a18::t_c9a86dd92a2917 157
+packages/cli/src/modules/instance-ai/eval/eval-mocked-credentials-helper.ts
+  s_55ae21fc630a18::t_f7537a8398cd09 8,68,73-80
+packages/cli/src/modules/runtime-credentials/__tests__/runtime-credentials-access.service.test.ts
+  s_55ae21fc630a18::t_ebf992d617db9c 6,19-20,81-186
+packages/cli/src/modules/runtime-credentials/runtime-credentials-access.service.ts
+  s_55ae21fc630a18::t_6d14d8209751c7 2,4-5,9-10,13-21,27-29,39-75
+packages/cli/src/modules/runtime-credentials/runtime-credentials-lifecycle-handler.ts
+  s_55ae21fc630a18::t_13aa78155c7da4 1-49
+packages/cli/src/modules/runtime-credentials/runtime-credentials.module.ts
+  s_55ae21fc630a18::t_f8e3d81a67cc1f 17
+packages/cli/src/modules/runtime-credentials/runtime-credentials.service.ts
+  s_55ae21fc630a18::t_e4fc3a3e9ccc62 49-53,86
+packages/cli/src/workflow-execute-additional-data.ts
+  s_55ae21fc630a18::t_adeaac8ede1ba2 1168-1174
+packages/cli/test/integration/modules/runtime-credentials.integration.test.ts
+  s_55ae21fc630a18::t_d06a4a19e13160 20,35,168-169,182,209-212,219,233,309-360
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/pre-authentication-refresh.test.ts
+  s_55ae21fc630a18::t_263bed35a70219 109
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/authentication.ts
+  s_55ae21fc630a18::t_12c4658296d25f 8,13,33,67-112,199,250,307,386
+packages/workflow/src/interfaces.ts
+  s_55ae21fc630a18::t_bbf512abe89f23 305,377-378,384-392,4268-4272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ffa8631b6f1b8703f21e170ff5196ca8440e9fe",
+  "prompts": {},
+  "sessions": {
+    "s_55ae21fc630a18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d679524-0b6a-4261-b536-61d715bef3c6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}

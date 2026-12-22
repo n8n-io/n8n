@@ -1,0 +1,23 @@
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-instance-settings.controller.integration.test.ts
+  s_0b078a09fcd459::t_33aa8ac36dfa56 178-181
+packages/@n8n/telemetry/src/events/workflow-reviews.ts
+  s_0b078a09fcd459::t_33aa8ac36dfa56 95
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-publish-guard.integration.test.ts
+  s_0b078a09fcd459::t_33aa8ac36dfa56 851-854,860-863
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "47e176075d611290c21ba419fc672dd454d5febb",
+  "prompts": {},
+  "sessions": {
+    "s_0b078a09fcd459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fb387de-a085-4f0c-9d83-1b6cf309a7d0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
