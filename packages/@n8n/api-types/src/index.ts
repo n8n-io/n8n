@@ -8,6 +8,7 @@ export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
 export type * from './service-accounts';
+export type * from './custom-fields';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
@@ -274,6 +275,7 @@ export {
 	POLICY_VIOLATION_KIND,
 	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
 
@@ -1138,6 +1140,10 @@ export {
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
+	modelComparisonTriggerSchema,
+	qualityCheckCadenceSchema,
+	QUALITY_CHECK_MAX_SPEND_CAP_USD,
+	SaveQualityCheckScheduleDto,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
@@ -1156,6 +1162,10 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	ModelComparisonTrigger,
+	QualityCheckCadence,
+	QualityCheckOutcome,
+	QualityCheckSchedule,
 } from './schemas/agent-model-comparison.schema';
 
 export {
@@ -1323,6 +1333,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

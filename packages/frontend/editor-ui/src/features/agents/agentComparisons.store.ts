@@ -2,6 +2,8 @@ import type {
 	ModelComparisonEstimate,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	QualityCheckCadence,
+	QualityCheckSchedule,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
@@ -16,9 +18,13 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 
 	const summaries = ref<ModelComparisonSummary[]>([]);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
+	/** When the checks of the agent run. `null` when it has no schedule. */
+	const schedule = ref<QualityCheckSchedule | null>(null);
 
 	/** The newest call of `list`, so that an older response that ends later does not win. */
 	let listToken = 0;
+	/** The newest load of a schedule. A response of an older load (another agent) is dropped. */
+	let scheduleToken = 0;
 
 	async function list(projectId: string, agentId: string): Promise<void> {
 		const token = ++listToken;
@@ -111,5 +117,49 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	return { summaries, reports, list, load, estimate, start, replay, cancel, remove };
+	/**
+	 * Loads the schedule of the agent. The schedule of the agent before is cleared first, so a save
+	 * while the load runs or after it failed cannot send that schedule to this agent.
+	 */
+	async function loadSchedule(projectId: string, agentId: string): Promise<void> {
+		const token = ++scheduleToken;
+		schedule.value = null;
+		const next = await comparisonsApi.getQualityCheckSchedule(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+		);
+		if (token === scheduleToken) schedule.value = next;
+	}
+
+	async function saveSchedule(
+		projectId: string,
+		agentId: string,
+		body: { cadence: QualityCheckCadence; spendCapUsd: number },
+	): Promise<void> {
+		const token = scheduleToken;
+		const saved = await comparisonsApi.saveQualityCheckSchedule(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+			body,
+		);
+		// Another agent opened while the save ran: its schedule stays.
+		if (token === scheduleToken) schedule.value = saved;
+	}
+
+	return {
+		summaries,
+		reports,
+		schedule,
+		list,
+		load,
+		estimate,
+		start,
+		replay,
+		cancel,
+		remove,
+		loadSchedule,
+		saveSchedule,
+	};
 });

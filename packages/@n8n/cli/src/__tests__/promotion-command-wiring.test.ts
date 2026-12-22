@@ -236,19 +236,9 @@ describe('promotion-settings', () => {
 
 	it.each([
 		{
-			name: 'one flag',
+			name: 'require-approval',
 			flags: { 'require-approval': 'alwaysRequired' },
 			body: { requireApproval: 'alwaysRequired' },
-		},
-		{
-			name: 'the other flag',
-			flags: { 'who-can-approve': 'projectAdmins' },
-			body: { whoCanApprove: 'projectAdmins' },
-		},
-		{
-			name: 'both flags',
-			flags: { 'who-can-approve': 'projectAdmins', 'require-approval': 'alwaysRequired' },
-			body: { whoCanApprove: 'projectAdmins', requireApproval: 'alwaysRequired' },
 		},
 	])(
 		'update sends only the settings of the flags that were given: $name',
@@ -292,7 +282,7 @@ describe('promotion-settings', () => {
 			updatePromotionSettings,
 		} as unknown as N8nClient);
 
-		await expect(command.run()).rejects.toThrow('Pass at least one of');
+		await expect(command.run()).rejects.toThrow('Pass --require-approval');
 		expect(updatePromotionSettings).not.toHaveBeenCalled();
 	});
 });

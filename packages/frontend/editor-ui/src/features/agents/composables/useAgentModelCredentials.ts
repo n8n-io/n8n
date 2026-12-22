@@ -4,7 +4,7 @@ import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useLocalStorage } from '@vueuse/core';
-import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import {
 	AGENT_MODEL_PROVIDERS,
 	getProviderCredentialTypes,
@@ -117,21 +117,36 @@ export function useAgentModelCredentials(userId: string, projectId: MaybeRefOrGe
 		selectedCredentials.value = { ...selectedCredentials.value, [provider]: id };
 	}
 
+	/**
+	 * The agent's credential fetch runs. `credentialsByProvider` alone cannot say this: it is
+	 * also `null` after a failed fetch, or after another view fetched credentials for another scope.
+	 */
+	const isLoading = ref(false);
+	let fetchId = 0;
+
 	watch(
 		() => toValue(projectId),
 		async (id) => {
 			if (!id) return;
 
-			await Promise.all([
-				credentialsStore.fetchCredentialTypes(false),
-				credentialsStore.fetchUsableCredentials({ projectId: id, forAgent: true }),
-			]);
+			const current = ++fetchId;
+			isLoading.value = true;
+			try {
+				await Promise.all([
+					credentialsStore.fetchCredentialTypes(false),
+					credentialsStore.fetchUsableCredentials({ projectId: id, forAgent: true }),
+				]);
+			} finally {
+				// A fetch for an earlier project does not end the loading of the current one.
+				if (current === fetchId) isLoading.value = false;
+			}
 		},
 		{ immediate: true },
 	);
 
 	return {
 		credentialsByProvider,
+		isLoading,
 		getCredentialsForProvider,
 		selectCredential,
 		supportsManagedCredits,

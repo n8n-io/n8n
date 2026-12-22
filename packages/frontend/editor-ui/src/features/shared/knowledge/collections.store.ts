@@ -1,6 +1,6 @@
 import type {
 	CreateKnowledgeCollectionDto,
-	KnowledgeCollectionAgentDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
@@ -176,7 +176,7 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 	async function listCollectionAgents(
 		projectId: string,
 		collectionId: string,
-	): Promise<KnowledgeCollectionAgentDto[]> {
+	): Promise<KnowledgeCollectionAgentUsageDto[]> {
 		return await api.listCollectionAgents(rootStore.restApiContext, projectId, collectionId);
 	}
 

@@ -138,7 +138,6 @@ describe('PromotionsSettingsView', () => {
 		]);
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		getPromotionSettings.mockResolvedValue({
-			whoCanApprove: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
@@ -537,7 +536,6 @@ describe('PromotionsSettingsView', () => {
 		beforeEach(() => {
 			stored = false;
 			getPromotionSettings.mockImplementation(async () => ({
-				whoCanApprove: 'instanceAdmins',
 				reviewsEnabled: true,
 				requireApproval: 'whenConfigured',
 				projectEnvironments: stored,

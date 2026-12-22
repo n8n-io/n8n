@@ -106,7 +106,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Get the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns who can approve promotion reviews in their own projects, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can always promote and apply in their own projects.',
+			'Returns whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can promote and apply in their own projects, and approve the reviews of their projects in which they made no promotion run.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
@@ -122,7 +122,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Update the promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Changes who can approve promotion reviews in their own projects, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. The whoCanApprove setting decides which of the project admin and project editor roles hold the approve scope. Custom project roles keep their own scopes. When reviewsEnabled is false, every promote pushes to the base branch, whatever the Promote environment and requireApproval say. When reviewsEnabled is true and requireApproval is alwaysRequired, every promote with a gitlab provider pushes a new branch and opens a merge request. A git provider has no reviews, so each Promote environment keeps its own setting. To turn project environments off, delete the project environments first. Otherwise the request returns 409 and saves nothing.',
+			'Changes whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. When reviewsEnabled is false, every promote pushes to the base branch, whatever the Promote environment and requireApproval say. When reviewsEnabled is true and requireApproval is alwaysRequired, every promote with a gitlab provider pushes a new branch and opens a merge request. A git provider has no reviews, so each Promote environment keeps its own setting. To turn project environments off, delete the project environments first. Otherwise the request returns 409 and saves nothing.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
@@ -781,7 +781,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Read the content of resources in the whole-instance Apply preview')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the content before and after the change for up to 50 resources of the whole-instance Apply preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. A data table that a deleted project owns but no workflow uses has its current content as `before`. `missingKeys` lists requested resources that neither side holds anymore, such credentials and variables, which have no content to show, and credentials that the user cannot read. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the user has the variable:list scope.',
+			'Returns the content before and after the change for up to 50 resources of the whole-instance Apply preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. A data table that a deleted project owns but no workflow uses has its current content as `before`. `missingKeys` lists requested resources that neither side holds anymore, such credentials and variables, which have no content to show, and credentials that the user cannot read. Credential files carry metadata. The response includes credential expressions and settings only when the user can update the credential. Variable values are left out, and `valueHidden` is true, unless the user has the variable:list scope.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionResourceDetailsDto)
@@ -835,7 +835,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Read the content of changed resources')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the content before and after the change for up to 50 resources of a change preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. `missingKeys` lists requested resources that neither side holds anymore, and credentials that the user cannot read. Credential content holds expressions only. On Apply, variable values are shown. The instance side holds only the variables that the role of the user can list. On Promote, variable values are left out, and `valueHidden` is true, unless the role of the user has the variable:list scope. The key and the role of the user need the same access as the preview for that direction.',
+			'Returns the content before and after the change for up to 50 resources of a change preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. `missingKeys` lists requested resources that neither side holds anymore, and credentials that the user cannot read. Credential files carry metadata. The response includes credential expressions and settings only when the user can update the credential. On Apply, variable values are shown. The instance side holds only the variables that the role of the user can list. On Promote, variable values are left out, and `valueHidden` is true, unless the role of the user has the variable:list scope. The key and the role of the user need the same access as the preview for that direction.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionResourceDetailsDto)

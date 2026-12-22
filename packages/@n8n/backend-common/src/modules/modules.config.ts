@@ -58,6 +58,7 @@ export const MODULE_NAMES = [
 	'durable-leases',
 	'model-usage',
 	'model-catalog',
+	'custom-fields',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

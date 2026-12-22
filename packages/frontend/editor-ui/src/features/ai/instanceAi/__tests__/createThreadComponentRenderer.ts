@@ -44,6 +44,7 @@ export function makeThread(): ThreadRuntime {
 		setOpenTabs: vi.fn(),
 		feedbackByResponseId: {},
 		rateableResponseId: null,
+		actionableConfirmations: [],
 		pendingConfirmations: [],
 		resolvedConfirmationIds: new Map(),
 		debugEvents: [],

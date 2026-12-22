@@ -193,14 +193,21 @@ describe('search-executions MCP tool', () => {
 		await createTool().handler({ limit: 500 } as never, {} as never);
 
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range.limit).toBe(200);
+		expect(query.range.limit).toBe(100);
+	});
+
+	test('refuses a limit above the maximum in the input schema', () => {
+		const { inputSchema } = createTool().config;
+
+		expect(inputSchema?.limit.safeParse(100).success).toBe(true);
+		expect(inputSchema?.limit.safeParse(101).success).toBe(false);
 	});
 
 	test('uses default limit when not provided', async () => {
 		await createTool().handler({} as never, {} as never);
 
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range.limit).toBe(200);
+		expect(query.range.limit).toBe(100);
 	});
 
 	// The tool does not bound the page itself. It hands the decoded cursor over,
@@ -219,7 +226,7 @@ describe('search-executions MCP tool', () => {
 			position,
 		);
 		const query = (executionListService.findPageWithCount as Mock).mock.calls[0][0];
-		expect(query.range).toEqual({ limit: 200 });
+		expect(query.range).toEqual({ limit: 100 });
 	});
 
 	test('returns an error for an invalid cursor', async () => {

@@ -28,6 +28,7 @@ import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import { AgentCheckpoint } from '../entities/agent-checkpoint.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
@@ -53,6 +54,13 @@ export interface AgentExecutionThreadMetadata {
 	parentAgentId?: string;
 	/** Marks a new Preview session as a test of this task. See `AgentExecutionThread.testTaskId`. */
 	testTaskId?: string;
+}
+
+export interface TestChatState {
+	testChat: boolean;
+	simulator: TestChatSimulatorChoice | null;
+	/** The chat had a simulated world. See `AgentExecutionThread.testChatHadWorld`. */
+	hadWorld: boolean;
 }
 
 export interface AgentExecutionThreadPage {
@@ -501,11 +509,30 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		status: NonNullable<AgentSessionQueryFilters['status']>,
 	) {
 		const latestStatus = this.latestExecutionStatusSubquery(query);
-		if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success'`);
-		} else {
+		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
+		if (status === 'awaiting') {
+			query.andWhere(
+				`((${latestStatus}) = 'awaiting' OR (EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'error')))`,
+			);
+		} else if (status === 'running' || status === 'error') {
 			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
+		} else if (status === 'succeeded') {
+			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
+		} else {
+			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
+				sessionStatus: status,
+			});
 		}
+	}
+
+	private pendingWakeupExistsSubquery(query: SelectQueryBuilder<AgentExecutionThread>): string {
+		return query
+			.subQuery()
+			.select('1')
+			.from(AgentWakeupTimer, 'pendingWakeup')
+			.where('pendingWakeup.threadId = thread.id')
+			.andWhere("pendingWakeup.status = 'pending'")
+			.getQuery();
 	}
 
 	private applyPreviewFilter(query: SelectQueryBuilder<AgentExecutionThread>) {
@@ -775,32 +802,37 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/** `undefined` when the thread does not exist yet: its first turn creates it. */
-	async findTestChatState(
-		threadId: string,
-	): Promise<{ testChat: boolean; simulator: TestChatSimulatorChoice | null } | undefined> {
+	async findTestChatState(threadId: string): Promise<TestChatState | undefined> {
 		const thread = await this.findOne({
-			select: ['testChat', 'testChatSimulator'],
+			select: ['testChat', 'testChatSimulator', 'testChatHadWorld'],
 			where: { id: threadId },
 		});
 		return thread
-			? { testChat: thread.testChat, simulator: thread.testChatSimulator ?? null }
+			? {
+					testChat: thread.testChat,
+					simulator: thread.testChatSimulator ?? null,
+					hadWorld: thread.testChatHadWorld,
+				}
 			: undefined;
 	}
 
 	/**
 	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
-	 * none. Returns the simulator that the thread holds after the update, which is the earlier
+	 * none. `hadWorld` also marks that the chat had a simulated world. The update never clears
+	 * that mark. Returns the simulator that the thread holds after the update, which is the earlier
 	 * one when another turn saved first. `undefined` when the thread does not exist.
 	 */
 	async markTestChat(
 		threadId: string,
 		simulator: TestChatSimulatorChoice,
+		hadWorld = false,
 	): Promise<TestChatSimulatorChoice | undefined> {
 		const isPostgres = this.manager.connection.options.type === 'postgres';
 		const result = await this.createQueryBuilder()
 			.update()
 			.set({
 				testChat: true,
+				...(hadWorld ? { testChatHadWorld: true } : {}),
 				testChatSimulator: () =>
 					isPostgres
 						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'

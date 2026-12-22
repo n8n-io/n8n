@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, render, waitFor } from '@testing-library/vue';
 import { shallowMount } from '@vue/test-utils';
 import { DropdownMenuContent } from 'reka-ui';
-import { computed, defineComponent, ref, shallowRef, type Ref } from 'vue';
+import { computed, defineComponent, nextTick, ref, shallowRef, type Ref } from 'vue';
 
 import type {
 	DropdownMenuExposed,
@@ -438,6 +438,32 @@ describe('N8nDropdownMenu', () => {
 			expect(document.body.textContent).toContain('Section title');
 			// ...but it is not a selectable menu item (only the real option is).
 			expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(1);
+		});
+
+		it('should focus the trigger of a closed sub-menu that follows a checkbox and a header', async () => {
+			const items: DropdownMenuItemProps[] = [
+				{ id: 'all', label: 'All', checkbox: true, checked: true },
+				{ id: 'section', label: 'Section title', header: true },
+				...['First', 'Second', 'Third'].map((label) => ({
+					id: label,
+					label,
+					children: [{ id: `${label}-child`, label: `${label} child` }],
+				})),
+			];
+
+			const wrapper = render(DropdownMenu, { props: { items } });
+			await userEvent.click(wrapper.container.querySelector('button')!);
+			await getDropdownContent();
+
+			const first = wrapper.getByText('First').closest<HTMLElement>('[role="menuitem"]')!;
+			first.focus();
+			await userEvent.keyboard('{ArrowRight}');
+			await waitFor(() => expect(document.querySelectorAll('[role="menu"]')).toHaveLength(2));
+			await userEvent.keyboard('{ArrowLeft}');
+			await waitFor(() => expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1));
+			await nextTick();
+
+			expect(document.activeElement).toBe(first);
 		});
 
 		it('should not emit select event for disabled items', async () => {
@@ -1407,21 +1433,17 @@ describe('N8nDropdownMenu', () => {
 			const textarea = wrapper.container.querySelector('textarea')!;
 			const { dropdown } = await getDropdownContent();
 
-			await waitFor(() => {
-				expect(textarea).toHaveAttribute('role', 'combobox');
-				expect(textarea).toHaveAttribute('aria-expanded', 'true');
-				expect(textarea).toHaveAttribute('aria-haspopup', 'menu');
-				expect(textarea).toHaveAttribute('aria-controls', dropdown.id);
-			});
+			await waitFor(() => expect(textarea).toHaveAttribute('aria-controls', dropdown.id));
+			expect(textarea).toHaveAttribute('role', 'combobox');
+			expect(textarea).toHaveAttribute('aria-expanded', 'true');
+			expect(textarea).toHaveAttribute('aria-haspopup', 'menu');
 
 			wrapper.isOpen.value = false;
 
-			await waitFor(() => {
-				expect(textarea).not.toHaveAttribute('role');
-				expect(textarea).not.toHaveAttribute('aria-expanded');
-				expect(textarea).not.toHaveAttribute('aria-haspopup');
-				expect(textarea).not.toHaveAttribute('aria-controls');
-			});
+			await waitFor(() => expect(textarea).not.toHaveAttribute('role'));
+			expect(textarea).not.toHaveAttribute('aria-expanded');
+			expect(textarea).not.toHaveAttribute('aria-haspopup');
+			expect(textarea).not.toHaveAttribute('aria-controls');
 		});
 
 		it('should focus the real control inside a custom trigger wrapper', async () => {

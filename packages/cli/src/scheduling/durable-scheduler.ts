@@ -15,6 +15,7 @@ import { InstanceSettings } from 'n8n-core';
 
 import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
 
+import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { PollTriggerTaskHandler } from './poll-trigger-node/poll-trigger-task-handler';
@@ -49,6 +50,7 @@ export class DurableScheduler implements Scheduler {
 		systemTaskOwner: SystemTaskScheduledJobOwner,
 		agentSessionOwner: AgentSessionScheduledJobOwner,
 		eventService: EventService,
+		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
 	) {
 		const config = globalConfig.scheduler;
 		// oxlint-disable-next-line typescript/no-deprecated -- the in-memory scheduler will be removed in a future version
@@ -87,6 +89,7 @@ export class DurableScheduler implements Scheduler {
 									workflowOwner,
 									agentOwner,
 									systemTaskOwner,
+									qualityCheckOwner,
 									agentSessionOwner,
 								),
 								options: {

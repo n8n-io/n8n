@@ -1,4 +1,6 @@
 import { i18nInstance } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { computed, defineComponent, h, isReadonly, ref, nextTick, type Ref } from 'vue';
@@ -42,6 +44,10 @@ import {
 
 // A live panel from an earlier test retries its queued message when the shared mocks change.
 enableAutoUnmount(afterEach);
+
+beforeEach(() => {
+	setActivePinia(createPinia());
+});
 
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
@@ -115,6 +121,9 @@ const canSteerMock = ref(false);
 const steeringQueueIdsMock = ref(new Set<string>());
 const isCancellingMock = ref(false);
 const backgroundJobsMock = ref<AgentBackgroundJobDto[]>([]);
+const pendingWakeupsMock = ref<import('@n8n/api-types').AgentWakeupTimerDto[]>([]);
+const cancelWakeupsMock = vi.fn();
+const isCancellingWakeupsMock = ref(false);
 const respondToApprovalMock = vi.fn();
 const stopAllMock = vi.fn();
 const stopPlanMock = vi.fn(async () => await stopAllMock());
@@ -147,9 +156,12 @@ const showErrorMock = vi.fn();
 vi.mock('../composables/useAgentBackgroundJobs', () => ({
 	useAgentBackgroundJobs: () => ({
 		jobs: backgroundJobsMock,
+		pendingWakeups: pendingWakeupsMock,
 		respondToApproval: respondToApprovalMock,
 		stopAll: stopAllMock,
+		cancelWakeups: cancelWakeupsMock,
 		isStopping: isStoppingMock,
+		isCancellingWakeups: isCancellingWakeupsMock,
 	}),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
@@ -475,6 +487,9 @@ describe('AgentChatPanel', () => {
 		steeringQueueIdsMock.value = new Set();
 		isCancellingMock.value = false;
 		backgroundJobsMock.value = [];
+		pendingWakeupsMock.value = [];
+		cancelWakeupsMock.mockReset();
+		isCancellingWakeupsMock.value = false;
 		stopAllMock.mockReset();
 		stopPlanMock.mockReset().mockImplementation(async () => await stopAllMock());
 		planStopState.value = null;
@@ -489,6 +504,7 @@ describe('AgentChatPanel', () => {
 
 	function mountPanel(
 		overrides: Partial<{
+			agentId: string;
 			visible: boolean;
 			autofocus: boolean;
 			continueSessionId: string;
@@ -1548,6 +1564,93 @@ describe('AgentChatPanel', () => {
 		expect(wrapper.find('[data-testid="chat-message-queue"]').exists()).toBe(false);
 		expect(wrapper.find('[data-testid="agent-background-jobs"]').exists()).toBe(true);
 		wrapper.unmount();
+	});
+
+	it('renders pending wakeup timers above the composer with a live countdown and cancel button', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date('2026-12-15T17:00:00.000Z'));
+		try {
+			pendingWakeupsMock.value = [
+				{
+					id: 'wakeup-1',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 't1',
+					wakeAt: '2026-12-15T17:00:45.000Z',
+					reason: 'Check deployment status',
+					mode: 'same_session',
+					status: 'pending',
+					metadata: null,
+					firedAt: null,
+					cancelledAt: null,
+					createdAt: '2026-12-15T16:59:00.000Z',
+				},
+			];
+			const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' });
+			await nextTick();
+
+			const card = wrapper.get('[data-testid="agent-wakeup-timers"]');
+			expect(card.get('[data-testid="agent-wakeup-timers-countdown"]').text()).toBe('0:45');
+
+			vi.advanceTimersByTime(10_000);
+			await nextTick();
+			expect(card.get('[data-testid="agent-wakeup-timers-countdown"]').text()).toBe('0:35');
+
+			await card.get('button').trigger('click');
+			await nextTick();
+			expect(card.text()).toContain('Check deployment status');
+			const rowMeta = card.get('li [aria-live="off"]');
+			expect(rowMeta.attributes('aria-hidden')).toBeUndefined();
+			expect(rowMeta.text()).toBe('0:35');
+
+			await card.get('[data-testid="agent-wakeup-timers-stop"]').trigger('click');
+			expect(cancelWakeupsMock).toHaveBeenCalledOnce();
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('restores focus to the composer when the pending wakeup card closes with focus inside it', async () => {
+		pendingWakeupsMock.value = [
+			{
+				id: 'wakeup-1',
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				threadId: 't1',
+				wakeAt: '2026-12-15T17:00:45.000Z',
+				reason: 'Check deployment status',
+				mode: 'same_session',
+				status: 'pending',
+				metadata: null,
+				firedAt: null,
+				cancelledAt: null,
+				createdAt: '2026-12-15T16:59:00.000Z',
+			},
+		];
+		const container = document.createElement('div');
+		document.body.append(container);
+		const wrapper = mountPanel({ backgroundJobsActive: true, continueSessionId: 't1' }, container);
+		try {
+			await nextTick();
+			const card = wrapper.get('[data-testid="agent-wakeup-timers"]');
+			await card.get('button').trigger('click');
+			await nextTick();
+
+			const stopButton = card.get('[data-testid="agent-wakeup-timers-stop"]')
+				.element as HTMLElement;
+			stopButton.focus();
+			expect(document.activeElement).toBe(stopButton);
+
+			pendingWakeupsMock.value = [];
+			await nextTick();
+			await nextTick();
+
+			expect(document.activeElement).toBe(wrapper.get('textarea').element);
+		} finally {
+			wrapper.unmount();
+			container.remove();
+		}
 	});
 
 	it('drags messages across the collapsed boundary', async () => {
@@ -3728,6 +3831,8 @@ describe('AgentChatPanel', () => {
 	});
 
 	describe('schedule test sessions', () => {
+		afterEach(() => localStorage.clear());
+
 		it('locks the composer and offers a new test or a new chat', async () => {
 			sessionTestTaskIdMock.value = 'task-1';
 			const wrapper = mountPanel();
@@ -3745,6 +3850,30 @@ describe('AgentChatPanel', () => {
 			expect(wrapper.emitted('schedule-test-run-again')).toEqual([['task-1']]);
 			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
 			wrapper.unmount();
+		});
+
+		it('hides the notice across agents and schedules only for the user who dismissed it', async () => {
+			const usersStore = useUsersStore();
+			usersStore.currentUserId = 'user-1';
+			sessionTestTaskIdMock.value = 'task-1';
+			const wrapper = mountPanel();
+			const notice = '[data-testid="agent-schedule-test-notice"]';
+
+			await wrapper.get('[data-testid="agent-schedule-test-dismiss"]').trigger('click');
+
+			expect(wrapper.find(notice).exists()).toBe(false);
+			const chatInput = wrapper.getComponent({ name: 'ChatInputBase' });
+			expect(chatInput.props('disabled')).toBe(true);
+			expect(chatInput.props('placeholder')).toBe('');
+			wrapper.unmount();
+
+			sessionTestTaskIdMock.value = 'task-2';
+			const otherAgent = mountPanel({ agentId: 'a2' });
+			expect(otherAgent.find(notice).exists()).toBe(false);
+
+			usersStore.currentUserId = 'user-2';
+			await nextTick();
+			expect(otherAgent.find(notice).exists()).toBe(true);
 		});
 
 		it('keeps Stop while the test runs', async () => {
@@ -3823,11 +3952,13 @@ describe('AgentChatPanel', () => {
 				scheduleTestDisabledReason: 'Fix the agent first',
 				scheduleTestValidationIssues: issues,
 			});
-			const runAgain = wrapper.get('[data-testid="agent-schedule-test-run-again"]');
+			const runAgain = wrapper.get<HTMLButtonElement>(
+				'[data-testid="agent-schedule-test-run-again"]',
+			);
 
-			expect(runAgain.attributes('disabled')).toBeDefined();
+			expect(runAgain.element.disabled).toBe(true);
 			// Focusable, so keyboard users reach the tooltip.
-			expect(runAgain.attributes('focusable-when-disabled')).toBeDefined();
+			expect(runAgain.element.hasAttribute('focusable-when-disabled')).toBe(true);
 			const tooltip = wrapper
 				.findComponent({ name: 'AgentScheduleTestNotice' })
 				.findComponent({ name: 'AgentValidationTooltip' });

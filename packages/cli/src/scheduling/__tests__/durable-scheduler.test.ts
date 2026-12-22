@@ -18,6 +18,7 @@ import type { ScheduleTriggerTaskHandler } from '../schedule-trigger-node/schedu
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
 import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
+import type { AgentQualityCheckScheduledJobOwner } from '../agent-quality-check-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
 // Keep the real exports (e.g. pollLookaheadSeconds) so the wiring is tested
@@ -94,6 +95,7 @@ describe('DurableScheduler', () => {
 			systemTaskOwner,
 			agentSessionOwner,
 			eventService,
+			mock<AgentQualityCheckScheduledJobOwner>(),
 		);
 		return {
 			scheduler,
