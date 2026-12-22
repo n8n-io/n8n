@@ -5,6 +5,7 @@ import type {
 	ClaimableLease,
 	HeldLeaseToken,
 	LeaseHoldEnding,
+	LeaseHolderFence,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
@@ -95,6 +96,8 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private pollTimer: NodeJS.Timeout | undefined;
 
 	private pollInFlight: Promise<void> | undefined;
+
+	private unconfirmedClaim: LeaseHolderFence[] = [];
 
 	private lastSuccessfulCheckStartMs = 0;
 
@@ -308,6 +311,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
+		// Runs before the next claim, which can reuse the token of a rolled-back claim on the same row.
+		await this.releaseUnconfirmedClaim();
+
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
 			// Every round with a session writes the gauges, because the host drops writes until its metrics start.
@@ -340,6 +346,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 				};
 			});
 			await leases.assignToSession(kind, sessionId, assignments, ctx);
+			this.unconfirmedClaim = assignments.map(({ id, fencingToken }) => ({
+				leaseKind: kind,
+				id,
+				leaseSessionId: sessionId,
+				fencingToken,
+			}));
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,
@@ -347,6 +359,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				lockReadAtMs,
 			}));
 		});
+		this.unconfirmedClaim = [];
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
@@ -358,6 +371,20 @@ export class LeaseClaimer implements LeaseSessionListener {
 		metrics.setLeasesHeld(kind, this.heldCount);
 		metrics.setLeasesReady(kind, this.readyCount);
 		return claimed.length === config.claimBatch;
+	}
+
+	private async releaseUnconfirmedClaim(): Promise<void> {
+		if (this.unconfirmedClaim.length > 0) {
+			const { kind, leases, kinds, txRunner } = this.deps;
+			await txRunner.run({}, async (ctx) => {
+				// The kind lock waits for a claim commit that is still in progress, so the releases see its result.
+				await kinds.lockAndFetchTokenCounter(kind, ctx);
+				for (const fence of this.unconfirmedClaim) {
+					await leases.releaseIfStillHeld(fence, { type: 'start-given-back' }, ctx);
+				}
+			});
+			this.unconfirmedClaim = [];
+		}
 	}
 
 	private claimableFilter(sessionId: string): ClaimableFilter {

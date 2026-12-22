@@ -419,6 +419,96 @@ describe('LeaseClaimer', () => {
 			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(2);
 		});
 
+		const loseCommitAnswer = () =>
+			txRunner.run.mockImplementationOnce(
+				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) => {
+					await fn(txCtx);
+					throw new Error('commit answer lost');
+				},
+			);
+
+		const fence = (id: number, fencingToken: number) =>
+			expect.objectContaining({
+				leaseKind: 'test-kind',
+				id,
+				leaseSessionId: 'session-1',
+				fencingToken,
+			});
+
+		it('gives back a claim whose commit answer was lost, then claims it again', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable
+				.mockResolvedValueOnce([row('a'), row('b')])
+				.mockResolvedValueOnce([row('a'), row('b')]);
+			loseCommitAnswer();
+			await startAndPoll();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(leases.releaseIfStillHeld.mock.calls).toEqual([
+				[fence(1, 11), { type: 'start-given-back' }, txCtx],
+				[fence(2, 12), { type: 'start-given-back' }, txCtx],
+			]);
+			expect(heldLeases().map((lease) => lease.key.workflowId)).toEqual(['a', 'b']);
+		});
+
+		it('claims nothing until the unconfirmed claim is given back', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValue(true);
+			leases.lockAndFetchClaimable
+				.mockResolvedValueOnce([row('a')])
+				.mockResolvedValueOnce([row('a')]);
+			leases.releaseIfStillHeld.mockRejectedValueOnce(new Error('database unavailable'));
+			loseCommitAnswer();
+			await startAndPoll();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(leases.lockAndFetchClaimable).toHaveBeenCalledTimes(1);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(leases.releaseIfStillHeld.mock.calls).toEqual([
+				[fence(1, 11), { type: 'start-given-back' }, txCtx],
+				[fence(1, 11), { type: 'start-given-back' }, txCtx],
+			]);
+			expect(heldLeases().map((lease) => lease.key.workflowId)).toEqual(['a']);
+		});
+
+		it('gives back nothing after a claim that committed', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			await startAndPoll();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(leases.releaseIfStillHeld).not.toHaveBeenCalled();
+			expect(heldLeases()[0].signal.aborted).toBe(false);
+		});
+
+		it('gives back an unconfirmed claim with its own session after that session is replaced', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			loseCommitAnswer();
+			await startAndPoll();
+			session.currentSessionId = 'session-2';
+
+			await vi.advanceTimersByTimeAsync(POLL_MS);
+
+			expect(leases.releaseIfStillHeld.mock.calls).toEqual([
+				[fence(1, 11), { type: 'start-given-back' }, txCtx],
+			]);
+		});
+
+		it('gives back an unconfirmed claim once when nothing is claimable afterwards', async () => {
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			loseCommitAnswer();
+			await startAndPoll();
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 2);
+
+			expect(leases.hasClaimableWithoutLocking).toHaveBeenCalledTimes(3);
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledTimes(1);
+		});
+
 		it.each([
 			{ change: 'replaced', currentSessionId: 'session-2' },
 			{ change: 'gone', currentSessionId: undefined },
