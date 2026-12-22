@@ -1072,6 +1072,7 @@ describe('WorkflowHistoryRepository', () => {
 				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
 					workflow.id,
 					idOf('published'),
+					null,
 				);
 				await Container.get(WorkflowPublishHistoryRepository).insert({
 					workflowId: workflow.id,
