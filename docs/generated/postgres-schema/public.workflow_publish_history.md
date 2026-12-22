@@ -50,6 +50,7 @@ erDiagram
   varchar_36_ workflowId FK
 }
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email
@@ -74,6 +75,7 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
+  boolean isDisposable
   varchar_128_ name
   json nodeGroups
   json nodes

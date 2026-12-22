@@ -16,7 +16,15 @@ export interface InstanceAiModelOption {
 	recommended: boolean;
 }
 
+function isSpecializedModel(model: InstanceAiCatalogModel): boolean {
+	return model.id.endsWith('-healthcare');
+}
+
 function compareModels(a: InstanceAiCatalogModel, b: InstanceAiCatalogModel): number {
+	const aSpecialized = isSpecializedModel(a);
+	const bSpecialized = isSpecializedModel(b);
+	if (aSpecialized !== bSpecialized) return aSpecialized ? 1 : -1;
+
 	const aReleaseTime = a.releaseDate ? Date.parse(a.releaseDate) : Number.NaN;
 	const bReleaseTime = b.releaseDate ? Date.parse(b.releaseDate) : Number.NaN;
 	const aHasReleaseDate = !Number.isNaN(aReleaseTime);

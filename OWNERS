@@ -138,6 +138,7 @@ packages/cli/test/integration/eventbus/                 @n8n-io/core-execution
 packages/cli/src/events/                                @n8n-io/core-execution
 packages/cli/src/modules/engine-v2/                     @n8n-io/core-execution required
 packages/modules/engine-v2/frontend/                    @n8n-io/core-execution
+packages/modules/code-sandbox/                          @n8n-io/core-execution
 packages/cli/src/workflow-runner.ts                     @n8n-io/core-execution
 packages/cli/src/wait-tracker.ts                        @n8n-io/core-execution
 packages/cli/src/active-executions.ts                   @n8n-io/core-execution
@@ -277,6 +278,7 @@ packages/@n8n/stylelint-config/                         @n8n-io/qa-dx
 packages/frontend/editor-ui/src/features/ai/gateway/    @n8n-io/relay
 packages/frontend/editor-ui/src/app/composables/useAiGatewayTopUp.ts @n8n-io/relay
 packages/frontend/editor-ui/src/app/composables/useFreeAiCredits.ts @n8n-io/relay
+packages/modules/model-catalog/                         @n8n-io/relay
 
 packages/frontend/editor-ui/src/features/settings/communityNodes/ @n8n-io/nodes
 packages/frontend/editor-ui/src/features/credentials/quickConnect/ @n8n-io/nodes required
@@ -381,6 +383,7 @@ packages/modules/model-usage/                           @n8n-io/relay
 # Enterprise Nodes & Partnerships
 
 packages/nodes-base/nodes/Databricks/                                    @n8n-io/enterprise-nodes
+packages/nodes-base/nodes/SAP/                                           @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Kafka/                                         @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Confluence/                                    @n8n-io/enterprise-nodes
 packages/nodes-base/nodes/Jira/                                          @n8n-io/enterprise-nodes

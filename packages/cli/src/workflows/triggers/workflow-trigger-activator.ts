@@ -50,6 +50,7 @@ import { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-tri
 import { retryTriggerActivation } from '@/workflows/triggers/trigger-activation-retry';
 import { TriggerCountService } from '@/workflows/triggers/trigger-count.service';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
+import { createTriggerWorkflow } from '@/workflows/triggers/trigger-workflow';
 import { WebhookTriggerRegistrar } from '@/workflows/triggers/webhook-trigger-registrar';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
@@ -294,8 +295,7 @@ export class WorkflowTriggerActivator {
 		);
 		if (desiredNodes.size === 0) return new Set();
 
-		this.applyVersionToDbWorkflow(dbWorkflow, version);
-		const workflow = this.createWorkflow(dbWorkflow);
+		const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
 			workflowId: workflow.id,
@@ -435,8 +435,7 @@ export class WorkflowTriggerActivator {
 				},
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 				// Registered triggers share one static data object, kept by the trigger registry.
 				// Swap it in before both phases: webhook setup also writes to it (for example a webhook ID).
 				this.nonWebhookTriggerRegistrar.shareStaticData(workflow, nodeIds);
@@ -554,7 +553,9 @@ export class WorkflowTriggerActivator {
 	 * `Workflow` can be built around these nodes. External webhook
 	 * deregistration needs the node type and is left behind, as an abandoned
 	 * teardown would be. Nodes that the `AsyncTriggerRegistrar` handles, matched
-	 * by type and version alone, are deregistered there instead.
+	 * by type and version alone, are also deregistered there. Both teardowns are
+	 * needed: a listed poll type is armed on the leader, and counts as leased only
+	 * once its type fails to load.
 	 */
 	async deregisterUnresolvableNodes(
 		workflowId: WorkflowId,
@@ -573,15 +574,13 @@ export class WorkflowTriggerActivator {
 		// Settle every node before rethrowing: the caller releases the workflow
 		// lock on a throw, and a sibling still tearing down must not outlive it.
 		const results = await Promise.allSettled([
-			...nodes
-				.filter((node) => !asyncNodeIds.has(node.id))
-				.map(
-					async (node) =>
-						await raceAbort(
-							this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
-							abort,
-						),
-				),
+			...nodes.map(
+				async (node) =>
+					await raceAbort(
+						this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
+						abort,
+					),
+			),
 			this.deregisterAsyncTriggers(workflowId, [...asyncNodeIds], abort),
 		]);
 		this.throwRejectedPhaseError(results);
@@ -604,8 +603,7 @@ export class WorkflowTriggerActivator {
 				},
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -653,8 +651,7 @@ export class WorkflowTriggerActivator {
 				attributes: this.tracing.pickWorkflowAttributes(dbWorkflow),
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -749,25 +746,6 @@ export class WorkflowTriggerActivator {
 				count: failureCount,
 			});
 		}
-	}
-
-	private applyVersionToDbWorkflow(dbWorkflow: WorkflowEntity, version: WorkflowTriggerVersion) {
-		// TODO: Remove this mutation once trigger registration accepts immutable version data.
-		dbWorkflow.nodes = version.nodes;
-		dbWorkflow.connections = version.connections;
-	}
-
-	private createWorkflow(dbWorkflow: WorkflowEntity) {
-		return new Workflow({
-			id: dbWorkflow.id,
-			name: dbWorkflow.name,
-			nodes: dbWorkflow.nodes,
-			connections: dbWorkflow.connections,
-			active: true,
-			nodeTypes: this.nodeTypes,
-			staticData: dbWorkflow.staticData,
-			settings: dbWorkflow.settings,
-		});
 	}
 
 	/**

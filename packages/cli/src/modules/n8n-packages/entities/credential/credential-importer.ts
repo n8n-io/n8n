@@ -1,5 +1,5 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import { CredentialsFinderService, EventService, loginIdOf } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService, loginOf } from '@n8n/backend-services';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnprocessableRequestError, UnexpectedError } from '@n8n/errors';
@@ -65,16 +65,19 @@ export class CredentialImporter {
 		context: ImportContext,
 		request: CredentialBindingRequest,
 	): Promise<CredentialImportPlan> {
-		const resolution = await this.withoutAllowedUnresolved(
+		const resolution = await this.withExistingIdsMarked(
 			request,
-			await this.credentialMatcherFactory
-				.getMatcher(request.matchingMode)
-				.match(request.requirements, {
-					projectId: context.projectId,
-					user: context.user,
-					credentialBindings: request.credentialBindings,
-					excludePersonalRoute: request.personalRoute === 'exclude',
-				}),
+			await this.withoutAllowedUnresolved(
+				request,
+				await this.credentialMatcherFactory
+					.getMatcher(request.matchingMode)
+					.match(request.requirements, {
+						projectId: context.projectId,
+						user: context.user,
+						credentialBindings: request.credentialBindings,
+						excludePersonalRoute: request.personalRoute === 'exclude',
+					}),
+			),
 		);
 		const stubIds = new Map(
 			credentialsToStub(request.missingMode, resolution).map(({ sourceId }) => [
@@ -224,6 +227,34 @@ export class CredentialImporter {
 		return {
 			...resolution,
 			failures: resolution.failures.filter((failure) => !allowed.has(failure)),
+		};
+	}
+
+	/**
+	 * Under `id-only`, a created credential gets the source id. This method marks each `not_found`
+	 * failure whose id is already on the instance. The mark blocks the import before the first
+	 * write. The matcher gives the reason only to a user who can read all credentials. Thus this
+	 * lookup runs for each user. The import never reports the mark.
+	 */
+	private async withExistingIdsMarked(
+		request: CredentialBindingRequest,
+		resolution: CredentialResolution,
+	): Promise<CredentialResolution> {
+		if (request.matchingMode !== 'id-only') return resolution;
+		const candidates = credentialsToStub(request.missingMode, resolution);
+		if (candidates.length === 0) return resolution;
+
+		const onInstance = await this.credentialsService.findUsageScopes(
+			candidates.map(({ sourceId }) => sourceId),
+		);
+		if (onInstance.size === 0) return resolution;
+		return {
+			...resolution,
+			failures: resolution.failures.map((failure) =>
+				failure.kind === 'not_found' && onInstance.has(failure.sourceId)
+					? { ...failure, existsOnInstance: true }
+					: failure,
+			),
 		};
 	}
 
@@ -534,7 +565,7 @@ export class CredentialImporter {
 			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(saved.type),
 			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(saved.type, data),
 			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(saved.type, data),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

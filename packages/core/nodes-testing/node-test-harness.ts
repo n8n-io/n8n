@@ -189,7 +189,8 @@ export class NodeTestHarness {
 					});
 				}
 
-				mock.reply(statusCode, responseBody, responseHeaders);
+				// nock serializes a boolean body as JSON. Its reply type only allows a string or a record.
+				mock.reply(statusCode, responseBody as nock.Body, responseHeaders);
 			},
 		);
 	}

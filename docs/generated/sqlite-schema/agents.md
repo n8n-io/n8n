@@ -20,7 +20,7 @@ CREATE TABLE "agents" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" varchar(128
 | availableInMCP | boolean | false | false |  |  |  |
 | collectTraces | BOOLEAN | FALSE | false |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| id | varchar(36) |  | false | [agent_background_job](agent_background_job.md) [agent_channel_status](agent_channel_status.md) [agent_chat_attachments](agent_chat_attachments.md) [agent_chat_subscriptions](agent_chat_subscriptions.md) [agent_checkpoints](agent_checkpoints.md) [agent_credential_dependency](agent_credential_dependency.md) [agent_eval_dataset](agent_eval_dataset.md) [agent_execution_threads](agent_execution_threads.md) [agent_files](agent_files.md) [agent_gold_case](agent_gold_case.md) [agent_history](agent_history.md) [agent_knowledge_dependency](agent_knowledge_dependency.md) [agent_model_comparison](agent_model_comparison.md) [agent_publish_history](agent_publish_history.md) [agent_skill_dependency](agent_skill_dependency.md) [agent_task_definition](agent_task_definition.md) [agent_task_run_lock](agent_task_run_lock.md) [agent_workflow_dependency](agent_workflow_dependency.md) [agents_memory_entries](agents_memory_entries.md) [agents_memory_entry_candidates](agents_memory_entry_candidates.md) [agents_memory_entry_locks](agents_memory_entry_locks.md) [agents_memory_entry_sources](agents_memory_entry_sources.md) [agents_observation_cursors](agents_observation_cursors.md) [agents_observation_locks](agents_observation_locks.md) [agents_observations](agents_observations.md) [agents_tags](agents_tags.md) [knowledge_collection](knowledge_collection.md) |  |  |
+| id | varchar(36) |  | false | [agent_background_job](agent_background_job.md) [agent_channel_status](agent_channel_status.md) [agent_chat_attachments](agent_chat_attachments.md) [agent_chat_subscriptions](agent_chat_subscriptions.md) [agent_checkpoints](agent_checkpoints.md) [agent_credential_dependency](agent_credential_dependency.md) [agent_custom_field_value](agent_custom_field_value.md) [agent_eval_dataset](agent_eval_dataset.md) [agent_execution_threads](agent_execution_threads.md) [agent_files](agent_files.md) [agent_gold_case](agent_gold_case.md) [agent_history](agent_history.md) [agent_knowledge_dependency](agent_knowledge_dependency.md) [agent_model_comparison](agent_model_comparison.md) [agent_publish_history](agent_publish_history.md) [agent_quality_check_schedule](agent_quality_check_schedule.md) [agent_skill_dependency](agent_skill_dependency.md) [agent_task_definition](agent_task_definition.md) [agent_task_run_lock](agent_task_run_lock.md) [agent_wakeup_timer](agent_wakeup_timer.md) [agent_workflow_dependency](agent_workflow_dependency.md) [agents_memory_entries](agents_memory_entries.md) [agents_memory_entry_candidates](agents_memory_entry_candidates.md) [agents_memory_entry_locks](agents_memory_entry_locks.md) [agents_memory_entry_sources](agents_memory_entry_sources.md) [agents_observation_cursors](agents_observation_cursors.md) [agents_observation_locks](agents_observation_locks.md) [agents_observations](agents_observations.md) [agents_tags](agents_tags.md) [knowledge_collection](knowledge_collection.md) |  |  |
 | identityId | varchar |  | false |  | [user](user.md) |  |
 | integrations | TEXT | '[]' | false |  |  |  |
 | isArchived | boolean | false | false |  |  |  |
@@ -76,6 +76,7 @@ erDiagram
 "agent_chat_subscriptions" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_checkpoints" }o--o| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_credential_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_dataset" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_execution_threads" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_files" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -84,9 +85,11 @@ erDiagram
 "agent_knowledge_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_publish_history" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_quality_check_schedule" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_skill_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_task_definition" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_task_run_lock" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_wakeup_timer" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_workflow_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agents_memory_entries" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agents_memory_entry_candidates" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -240,6 +243,14 @@ erDiagram
   datetime_3_ createdAt
   varchar_36_ credentialId PK
 }
+"agent_custom_field_value" {
+  varchar_36_ agentId FK
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
+  varchar userId FK
+}
 "agent_eval_dataset" {
   varchar_36_ agentId FK
   TEXT columnMapping
@@ -259,6 +270,7 @@ erDiagram
   datetime_3_ createdAt
   varchar_8_ emoji
   varchar_128_ id PK
+  boolean isReplay
   boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
@@ -268,6 +280,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  TEXT testChatSimulator
   VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens
@@ -314,9 +327,12 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
+  REAL spendCapUsd
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ trigger
   datetime_3_ updatedAt
 }
 "agent_publish_history" {
@@ -328,6 +344,19 @@ erDiagram
   boolean isLegacy
   varchar userId FK
   varchar_36_ versionId FK
+}
+"agent_quality_check_schedule" {
+  varchar_36_ agentId PK
+  varchar_16_ cadence
+  datetime_3_ createdAt
+  varchar lastComparisonId
+  TEXT lastError
+  varchar_32_ lastOutcome
+  datetime_3_ lastRunAt
+  varchar_36_ projectId
+  varchar runAsUserId FK
+  REAL spendCapUsd
+  datetime_3_ updatedAt
 }
 "agent_skill_dependency" {
   varchar_36_ agentId PK
@@ -352,6 +381,24 @@ erDiagram
   varchar holderId
   varchar_32_ taskId PK
   datetime_3_ updatedAt
+}
+"agent_wakeup_timer" {
+  varchar_36_ agentId FK
+  datetime_3_ cancelledAt
+  datetime_3_ createdAt
+  varchar_36_ executionId FK
+  datetime_3_ firedAt
+  varchar id PK
+  TEXT metadata
+  varchar_16_ mode
+  varchar_128_ principalHash
+  varchar_36_ projectId FK
+  TEXT reason
+  varchar_255_ resourceId
+  varchar_16_ status
+  varchar_128_ threadId FK
+  datetime_3_ updatedAt
+  datetime_3_ wakeAt
 }
 "agent_workflow_dependency" {
   varchar_36_ agentId PK
@@ -463,6 +510,7 @@ erDiagram
   datetime_3_ updatedAt
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email

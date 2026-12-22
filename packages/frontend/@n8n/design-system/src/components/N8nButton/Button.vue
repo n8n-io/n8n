@@ -343,8 +343,8 @@ const disabledActivationListeners = computed(() =>
 	}
 
 	&.destructive {
-		--button--color--background: light-dark(var(--color--red-500), var(--color--red-600));
-		--button--color--background-hover: light-dark(var(--color--red-600), var(--color--red-500));
+		--button--color--background: var(--color--red-600);
+		--button--color--background-hover: light-dark(var(--color--red-700), var(--color--red-500));
 		--button--color--background-active: light-dark(var(--color--red-600), var(--color--red-400));
 		--button--color: var(--color--neutral-white);
 		--button--shadow: light-dark(
@@ -359,7 +359,7 @@ const disabledActivationListeners = computed(() =>
 			0 1px 3px 0 var(--color--black-alpha-100),
 			0 1px 3px 0 var(--color--black-alpha-200)
 		);
-		--button--border-color: light-dark(var(--color--red-500), var(--color--red-600));
+		--button--border-color: var(--color--red-600);
 		--button--border-color--hover: light-dark(var(--color--red-600), var(--color--red-500));
 		--button--border-color--active: light-dark(var(--color--red-600), var(--color--red-400));
 		--button--border--shadow: 0 0 0 1px var(--button--border-color);
@@ -368,10 +368,10 @@ const disabledActivationListeners = computed(() =>
 	}
 
 	&.success {
-		--button--color--background: light-dark(var(--color--green-600), var(--color--green-700));
-		--button--color--background-hover: light-dark(var(--color--green-700), var(--color--green-600));
+		--button--color--background: var(--color--green-700);
+		--button--color--background-hover: light-dark(var(--color--green-800), var(--color--green-600));
 		--button--color--background-active: light-dark(
-			var(--color--green-700),
+			var(--color--green-800),
 			var(--color--green-500)
 		);
 		--button--color: var(--color--neutral-white);

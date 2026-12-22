@@ -1,3 +1,4 @@
+import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { InstanceAiCredits } from '@n8n/api-types';
 import { ModuleRegistry, type Logger } from '@n8n/backend-common';
 import type { UrlService } from '@n8n/backend-services';
@@ -71,6 +72,7 @@ function createSetupFactory(promptVersion?: string) {
 				browserUseEnabled: false,
 				cloudBrowserEnabled: false,
 			})),
+			isNativeSearchEnabled: vi.fn(async () => false),
 			getPermissions: vi.fn(() => ({})),
 			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
 			getTrustedDomains: vi.fn((): ReadonlySet<string> => new Set(['docs.example.com'])),
@@ -173,6 +175,18 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			},
 		);
 
+		it('uses the current native search decision for each turn', async () => {
+			const { factory, fields } = createSetupFactory();
+			const settings = await fields.settingsService.getAdminSettings();
+			const native = { ...settings, searchNative: true };
+			fields.settingsService.getAdminSettings.mockResolvedValue(native);
+			fields.settingsService.isNativeSearchEnabled.mockResolvedValueOnce(true);
+			const first = await factory.create(params, createRuntime());
+			const second = await factory.create({ ...params, runId: 'run-2' }, createRuntime());
+			expect(first.context.nativeWebSearch).toBe(true);
+			expect(second.context.nativeWebSearch).toBe(false);
+		});
+
 		it('falls back and warns on each turn for an unavailable operator pin', async () => {
 			const { factory, fields } = createSetupFactory(' missing@1 ');
 
@@ -205,6 +219,24 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(environment.orchestrationContext.promptConfiguration).toMatchObject({
 				version: 'default@1',
 				fallbackFrom: 'retired@1',
+			});
+		});
+
+		it('adds the project of the thread to the model call context of the run', async () => {
+			const { factory } = createSetupFactory();
+
+			const context = await runWithModelCallContext(
+				{ callerType: 'instance-ai', threadId: 'thread-1' },
+				async () => {
+					await factory.create(params, createRuntime());
+					return getModelCallContext();
+				},
+			);
+
+			expect(context).toEqual({
+				callerType: 'instance-ai',
+				threadId: 'thread-1',
+				projectId: 'project-1',
 			});
 		});
 
@@ -600,6 +632,17 @@ describe('AssistantTurnEnvironmentFactory', () => {
 			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
 				user,
 				expect.objectContaining({ nodeVersionChangesEnabled: true }),
+			);
+		});
+
+		it('passes on whether the chat shows the node version change list', async () => {
+			const { factory, fields } = createSetupFactory();
+
+			await factory.create({ ...params, nodeVersionChangesShownInChat: true }, createRuntime());
+
+			expect(fields.adapterService.createContext).toHaveBeenCalledWith(
+				user,
+				expect.objectContaining({ nodeVersionChangesShownInChat: true }),
 			);
 		});
 

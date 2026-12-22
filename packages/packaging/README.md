@@ -77,9 +77,12 @@ The sandbox service mounts this volume at `/mnt/code-runtime`. It holds:
 - `libatomic.so.1`, because the code base image does not have it,
 - the V8 startup snapshot of `@n8n/code-runtime-js`,
 - the license notices of the software that it holds,
-- the runtime registry.
+- the runtime registry,
+- `.code-runtime-manifest.json`, with the n8n version.
 
-The archive name is `code-runtime-n8n-js-<version>-<architecture>`. The version
+The archive of each release holds its version, so no two releases share a digest.
+
+The archive name is `n8n-code-runtime-js-<version>-<architecture>`. The version
 is in lower case, with each `+` replaced by `_`.
 
 Each n8n release attaches the archive and its `<archive>.sigstore.json` for
@@ -87,7 +90,7 @@ Each n8n release attaches the archive and its `<archive>.sigstore.json` for
 URL, so do not change the archive name:
 
 ```
-https://github.com/n8n-io/n8n/releases/download/n8n@<release-version>/code-runtime-n8n-js-<archive-version>-<architecture>.tar.gz
+https://github.com/n8n-io/n8n/releases/download/n8n@<release-version>/n8n-code-runtime-js-<archive-version>-<architecture>.tar.gz
 ```
 
 `<release-version>` is the n8n version as it is, for example `2.42.0-RC.1+build5`.

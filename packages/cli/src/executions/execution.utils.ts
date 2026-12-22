@@ -1,4 +1,4 @@
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { IWorkflowBase, WorkflowExecuteMode } from 'n8n-workflow';
 
 /**
  * Determines the active status of a workflow from workflow data.
@@ -26,4 +26,21 @@ export function getWorkflowActiveStatusFromWorkflowData(workflowData: IWorkflowB
 export function isManualOrChatExecution(executionMode?: string): boolean {
 	if (!executionMode) return false;
 	return ['manual', 'chat'].includes(executionMode);
+}
+
+/**
+ * Whether a person asked for this run. Anything outside this set either carries
+ * no user at all, or carries the publishing user that `WorkflowPublisherService`
+ * attaches for attribution — and a stand-in for "who owns this workflow" must
+ * not be read as "who asked for this".
+ *
+ * Deliberately broader than {@link isManualOrChatExecution}: a retry and an
+ * evaluation are started by a real user too, and both carried a `userId` long
+ * before any of this existed.
+ */
+export function isUserInitiated(executionMode: WorkflowExecuteMode | undefined): boolean {
+	if (!executionMode) return false;
+	return (['manual', 'chat', 'retry', 'evaluation'] as WorkflowExecuteMode[]).includes(
+		executionMode,
+	);
 }

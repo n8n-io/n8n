@@ -1,4 +1,5 @@
 import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
@@ -62,6 +63,7 @@ import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
@@ -178,6 +180,7 @@ function makeRuntimeReconstructionService(
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 }
 
@@ -293,6 +296,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			goalBasedFlags,
 			mock<ServiceAccountRepository>(),
 			mock<AgentCollectionTelemetryService>(),
+			mock<SafeTestingFlagGate>(),
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
@@ -326,7 +330,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				agentRepository,
 				agentTaskRepository,
 				skillRefs,
-				new AgentPolicyService(new PolicyEnforcementService()),
+				new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 				mock<CredentialsFinderService>({
 					findCredentialForUser: async (id: string) => ({ id }) as never,
 				}),
@@ -394,7 +398,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AiGatewayService>(),
 			skillRefs,
 			// No enforcement implementation is registered, so every evaluation comes back clear.
-			new AgentPolicyService(new PolicyEnforcementService()),
+			new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 			mock<WorkflowsInSkillsFlagGate>(),
 			mock<WorkflowFinderService>(),
 		);
@@ -412,7 +416,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			transactionRunner,
 			saveCompletion,
 			definitionService,
-			new AgentPolicyService(new PolicyEnforcementService()),
+			new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 			skillRefs,
 			mock<KnowledgeFileRepository>({
 				getKnowledgeTotals: async () => ({ fileCount: 0, totalBytes: 0 }),
@@ -422,6 +426,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillVersionTelemetry,
 			mock<InstanceSettings>(),
 			mock<CredentialsRepository>(),
+			mock<KnowledgeStorageUsageService>({
+				getAgentUsedBytes: async () => 0,
+			}),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(
@@ -440,7 +447,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			credentialsService,
 			mock<ProjectScopeService>(),
 			mock<AgentsSettingsService>(),
-			new AgentPolicyService(new PolicyEnforcementService()),
+			new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 			skillRefs,
 			transactionRunner,
 			mock<AgentConfigPreparationService>(),

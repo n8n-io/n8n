@@ -10,12 +10,14 @@ import { effectScope, reactive, ref, type EffectScope } from 'vue';
 
 import { useAgentBackgroundJobs } from '../composables/useAgentBackgroundJobs';
 import {
+	cancelAgentChatWakeups,
 	getAgentBackgroundJobs,
 	resumeAgentBackgroundJob,
 	stopAgentBackgroundJobs,
 } from '../composables/useAgentApi';
 
 vi.mock('../composables/useAgentApi', () => ({
+	cancelAgentChatWakeups: vi.fn(),
 	getAgentBackgroundJobs: vi.fn(),
 	resumeAgentBackgroundJob: vi.fn(),
 	stopAgentBackgroundJobs: vi.fn(),
@@ -455,5 +457,45 @@ describe('useAgentBackgroundJobs', () => {
 		expect(pushStore.pushConnect).not.toHaveBeenCalled();
 		expect(pushStore.pushDisconnect).not.toHaveBeenCalled();
 		expect(getAgentBackgroundJobs).toHaveBeenCalledOnce();
+	});
+
+	it('exposes sorted pendingWakeups and cancels them via cancelWakeups', async () => {
+		const later = {
+			id: 'w-2',
+			agentId: 'a1',
+			projectId: 'p1',
+			threadId: 't1',
+			wakeAt: '2026-12-15T18:00:00.000Z',
+			reason: 'Later check',
+			mode: 'same_session' as const,
+			status: 'pending' as const,
+			metadata: null,
+			firedAt: null,
+			cancelledAt: null,
+			createdAt: '2026-12-15T17:00:00.000Z',
+		};
+		const sooner = {
+			...later,
+			id: 'w-1',
+			wakeAt: '2026-12-15T17:30:00.000Z',
+			reason: 'Sooner check',
+		};
+		vi.mocked(getAgentBackgroundJobs).mockResolvedValueOnce({
+			tasks: [],
+			pendingWakeups: [later, sooner],
+		});
+		vi.mocked(cancelAgentChatWakeups).mockResolvedValueOnce({ tasks: [], pendingWakeups: [] });
+		vi.mocked(getAgentBackgroundJobs).mockResolvedValueOnce({ tasks: [], pendingWakeups: [] });
+
+		const { pendingWakeups, cancelWakeups } = create();
+		await flushPromises();
+
+		expect(pendingWakeups.value.map((w) => w.id)).toEqual(['w-1', 'w-2']);
+
+		await cancelWakeups();
+		await flushPromises();
+
+		expect(cancelAgentChatWakeups).toHaveBeenCalledWith({}, 'p1', 'a1', 't1', undefined);
+		expect(pendingWakeups.value).toEqual([]);
 	});
 });

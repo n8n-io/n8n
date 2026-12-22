@@ -10,9 +10,13 @@ import {
 	PROJECT_OWNER_ROLE_SLUG,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
+	PROJECT_CHAT_USER_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
-	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	GLOBAL_OWNER_ROLE_SLUG,
+	GLOBAL_ADMIN_ROLE_SLUG,
+	GLOBAL_MEMBER_ROLE_SLUG,
 } from '@n8n/permissions';
 import type { EntityManager, FindManyOptions, Repository } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
@@ -439,6 +443,7 @@ describe('AuthRolesService', () => {
 					if (roleDef.slug === PROJECT_OWNER_ROLE_SLUG) {
 						scopes.push(createMinimalScope('workflow:publish'));
 						scopes.push(createMinimalScope('agent:publish'));
+						scopes.push(createMinimalScope('mcpServer:publish'));
 						scopes.push(createMinimalScope('workflow:share'));
 						scopes.push(createMinimalScope('credential:share'));
 						scopes.push(createMinimalScope('credential:move'));
@@ -477,6 +482,42 @@ describe('AuthRolesService', () => {
 			Object.keys(ALL_ROLES).forEach((roleNamespace) => {
 				expect(logger.debug).toHaveBeenCalledWith(
 					expect.stringContaining(`${roleNamespace} roles`),
+				);
+			});
+		});
+
+		describe('canvas-only user languages', () => {
+			/** The scope slugs the sync gives a global role on a fresh instance. */
+			async function syncedGlobalRoleScopes(slug: string): Promise<string[]> {
+				setupDefaultMocks(createAllScopes());
+				await authRolesService.init();
+
+				const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+				expect(call).toBeDefined();
+				return (call?.[0] as Role).scopes.map((s: Scope) => s.slug);
+			}
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should give %s the user:changeLocale scope when canvas-only mode is on',
+				async (slug) => {
+					globalConfig.canvasOnly.enabled = true;
+
+					expect(await syncedGlobalRoleScopes(slug)).toContain('user:changeLocale');
+				},
+			);
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should not give %s the user:changeLocale scope when canvas-only mode is off',
+				async (slug) => {
+					expect(await syncedGlobalRoleScopes(slug)).not.toContain('user:changeLocale');
+				},
+			);
+
+			test('should not give the member role the user:changeLocale scope', async () => {
+				globalConfig.canvasOnly.enabled = true;
+
+				expect(await syncedGlobalRoleScopes(GLOBAL_MEMBER_ROLE_SLUG)).not.toContain(
+					'user:changeLocale',
 				);
 			});
 		});
@@ -913,40 +954,89 @@ describe('AuthRolesService', () => {
 			});
 
 			describe('promotion project access', () => {
-				test('should give admin and editor roles exactly the promotion scopes of the stored settings', async () => {
-					const allScopes = createAllScopes();
-					setupDefaultMocks(allScopes);
-					mockEntityManager.findBy.mockResolvedValue([
-						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
-							value: 'projectAdmins',
-							loadOnStartup: true,
-						},
-						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
-							value: 'projectAdminsAndEditors',
-							loadOnStartup: true,
-						},
-					]);
+				const DEFAULT_PROMOTION_SCOPES = [
+					'promotions:apply',
+					'promotions:approveReviews',
+					'promotions:promote',
+					'promotions:readReviews',
+				];
+
+				const promotionScopesOf = (role: Role | undefined) =>
+					role?.scopes
+						.map((s: Scope) => s.slug)
+						.filter((scope) => scope.startsWith('promotions:'))
+						.sort();
+
+				const createdRole = (slug: string) =>
+					roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug)?.[0] as
+						| Role
+						| undefined;
+
+				test('should give only admin and editor roles all promotion scopes without any setting', async () => {
+					setupDefaultMocks(createAllScopes());
 
 					await authRolesService.init();
 
-					// No apply row is stored, so nobody below instance admin gets `promotions:apply`.
-					const expected = {
-						[PROJECT_ADMIN_ROLE_SLUG]: [
-							'promotions:approveReviews',
-							'promotions:promote',
-							'promotions:readReviews',
-						],
-						[PROJECT_EDITOR_ROLE_SLUG]: ['promotions:approveReviews', 'promotions:readReviews'],
-					};
-					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG] as const) {
-						const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
-						const promotionScopes = (call?.[0] as Role).scopes
-							.map((s: Scope) => s.slug)
-							.filter((scope) => scope.startsWith('promotions:'))
-							.sort();
-						expect(promotionScopes).toEqual(expected[slug]);
+					for (const [slug, expected] of [
+						[PROJECT_ADMIN_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_VIEWER_ROLE_SLUG, []],
+						[PROJECT_OWNER_ROLE_SLUG, []],
+						[PROJECT_CHAT_USER_ROLE_SLUG, []],
+					] as const) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: expected,
+						});
+					}
+				});
+
+				test('should add the default promotion scopes to existing admin and editor roles', async () => {
+					const allScopes = createAllScopes();
+					setupDefaultMocks(allScopes);
+					// The stored roles hold their old scopes: the definition without the promotion scopes.
+					const existingRoles = [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG].map((slug) => {
+						const definition = ALL_ROLES.project.find((r) => r.slug === slug)!;
+						return createRole(slug, {
+							displayName: definition.displayName,
+							description: definition.description ?? null,
+							roleType: 'project',
+							scopes: allScopes.filter(
+								(s) => definition.scopes.includes(s.slug) && !s.slug.startsWith('promotions:'),
+							),
+						});
+					});
+					roleRepository.find.mockResolvedValue(existingRoles);
+
+					await authRolesService.init();
+
+					const savedRoles = roleRepository.save.mock.calls.flatMap((call) => call[0] as Role[]);
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						const saved = savedRoles.find((r) => r?.slug === slug);
+						expect({ slug, scopes: promotionScopesOf(saved) }).toEqual({
+							slug,
+							scopes: DEFAULT_PROMOTION_SCOPES,
+						});
+					}
+				});
+
+				test('should ignore the rows of the removed who-can settings', async () => {
+					setupDefaultMocks(createAllScopes());
+					mockEntityManager.findBy.mockResolvedValue(
+						['whoCanPromote', 'whoCanApprove', 'whoCanApply'].map((name) => ({
+							key: `promotions.${name}`,
+							value: 'instanceAdmins',
+							loadOnStartup: true,
+						})),
+					);
+
+					await authRolesService.init();
+
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: DEFAULT_PROMOTION_SCOPES,
+						});
 					}
 				});
 			});
