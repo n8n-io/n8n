@@ -94,3 +94,8 @@ const singleLineTitleName = (name: string) => name.replace(/[\s\p{Cc}\p{Cf}]+/gu
 export function buildProjectRemovalCommitMessage({ id, name }: NamedRef): string {
 	return `Move project "${singleLineTitleName(name)}" to its own Promote environment\n\nProject ID: ${id}`;
 }
+
+/** The commit that removes a project from the repository of a Promote environment that it leaves. */
+export function buildProjectLeaveCommitMessage({ id, name }: NamedRef): string {
+	return `Remove project "${singleLineTitleName(name)}" from this Promote environment\n\nProject ID: ${id}`;
+}

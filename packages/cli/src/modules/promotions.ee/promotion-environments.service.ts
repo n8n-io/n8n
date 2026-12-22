@@ -9,6 +9,7 @@ import type {
 	PromotionEnvironmentScope,
 	PromotionEnvironmentSettings,
 	PromotionEnvironmentSummary,
+	PromotionEnvironmentWarningsPublicDto,
 	UpdatePromotionEnvironmentDto,
 } from '@n8n/api-types';
 import { isPromotionGitHostType } from '@n8n/api-types';
@@ -24,7 +25,14 @@ import {
 import { Service } from '@n8n/di';
 import { isDeepStrictEqual } from 'node:util';
 
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	InternalServerError,
+	NotFoundError,
+	ServiceUnavailableError,
+} from '@n8n/errors';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { PromotionEnvironment } from './database/entities/promotion-environment.entity';
@@ -51,6 +59,7 @@ import { PromotionCheckoutCleanupService } from './promotion-checkout-cleanup.se
 import { mapPromotionConflicts } from './promotion-conflicts';
 import {
 	PromotionEnvironmentLockService,
+	PromotionLockLostError,
 	throwIfLockLost,
 } from './promotion-environment-lock.service';
 import { PromotionProjectHasOpenReviewsError } from './promotion-project-has-open-reviews.error';
@@ -59,13 +68,28 @@ import { PromotionReviewGateService } from './promotion-review-gate.service';
 import { PromotionSettingsService } from './promotion-settings.service';
 import { PromotionWorkingDirectoryService } from './promotion-working-directory.service';
 import { PromotionsGitService } from './promotions-git.service';
-import { PromotionsService } from './promotions.service';
+import { PromotionsService, type ProjectLeaveOutcome } from './promotions.service';
 import { buildCacheDescriptor, checkoutBranchName } from './promotions-git.utils';
 import type {
 	PromotionOperationInput,
 	PromotionReviewCloseReason,
 	ResolvedPromotionConfig,
 } from './promotions.types';
+
+const AFTER_PUSHED_REMOVAL = {
+	unlink: {
+		lockLost:
+			"n8n removed the project from the repository of this Promote environment, but didn't remove it from the environment, because it couldn't confirm that no other operation is running. Remove the project again.",
+		failed:
+			"n8n pushed the commit that removes the project from the repository of this Promote environment, but couldn't remove it from the environment. Remove the project again.",
+	},
+	delete: {
+		lockLost:
+			"n8n removed the project from the repository of this Promote environment, but didn't remove the environment, because it couldn't confirm that no other operation is running. Remove the environment again.",
+		failed:
+			"n8n pushed the commit that removes the project from the repository of this Promote environment, but couldn't remove the environment. Remove the environment again.",
+	},
+};
 
 type ManageProjectLinkOptions = {
 	user: User;
@@ -294,7 +318,11 @@ export class PromotionEnvironmentsService {
 	 * Cascades to this environment's project links and closes its open reviews. The
 	 * provider stays, because other environments may use it.
 	 */
-	async delete(id: string, actor: User, ctx: OperationContext = {}): Promise<void> {
+	async delete(
+		id: string,
+		actor: User,
+		ctx: OperationContext = {},
+	): Promise<PromotionEnvironmentWarningsPublicDto> {
 		const {
 			id: environmentId,
 			name,
@@ -303,9 +331,10 @@ export class PromotionEnvironmentsService {
 			direction,
 			scope,
 		} = await this.getEntity(id);
-		const { closed, deleted, projectIds } = await this.checkoutCleanup.deleteEnvironment(
+		const { closed, deleted, projectIds, removal } = await this.checkoutCleanup.deleteEnvironment(
 			environmentId,
-			async () => {
+			async (signal) => {
+				let removal: ProjectLeaveOutcome = {};
 				if (direction === 'promote') {
 					const links = await this.linkRepository.findLinksByEnvironmentIds([environmentId]);
 					for (const link of links) {
@@ -314,22 +343,41 @@ export class PromotionEnvironmentsService {
 							{ id: link.projectId, name: link.projectName },
 						);
 					}
+					for (const link of links) {
+						removal = await this.promotionsService.removeProjectFromProjectEnvironment(
+							environmentId,
+							{ id: link.projectId, name: link.projectName },
+							actor,
+							signal,
+						);
+					}
 				}
 				// Close first: the delete clears the environment of its reviews.
-				return await this.txRunner.run({}, async (trxCtx) => {
-					await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
-					const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
-						environmentId,
-						trxCtx,
-					);
-					const closed = await this.reviewRepository.closeOpenByEnvironmentId(
-						environmentId,
-						new Date(),
-						trxCtx,
-					);
-					const deleted = await this.environmentRepository.deleteEnvironment(environmentId, trxCtx);
-					return { closed, deleted, projectIds };
-				});
+				const rows = await this.afterRemoval(
+					removal,
+					AFTER_PUSHED_REMOVAL.delete,
+					{ environmentId, userId: actor.id },
+					signal,
+					async () =>
+						await this.txRunner.run({}, async (trxCtx) => {
+							await this.environmentRepository.lockEnvironmentForDelete(environmentId, trxCtx);
+							const projectIds = await this.linkRepository.lockProjectIdsForEnvironmentDelete(
+								environmentId,
+								trxCtx,
+							);
+							const closed = await this.reviewRepository.closeOpenByEnvironmentId(
+								environmentId,
+								new Date(),
+								trxCtx,
+							);
+							const deleted = await this.environmentRepository.deleteEnvironment(
+								environmentId,
+								trxCtx,
+							);
+							return { closed, deleted, projectIds };
+						}),
+				);
+				return { ...rows, removal };
 			},
 		);
 		this.logClosedReviews(environmentId, closed, 'environment_deleted');
@@ -352,10 +400,12 @@ export class PromotionEnvironmentsService {
 					environmentName: name,
 					direction,
 					projectId,
+					...(removal.commitSha && { commitSha: removal.commitSha }),
 					...loginOf(ctx),
 				});
 			}
 		}
+		return removal.warnings ? { warnings: removal.warnings } : {};
 	}
 
 	async listProjects(id: string): Promise<PromotionEnvironmentProjectListPublicDto> {
@@ -445,7 +495,7 @@ export class PromotionEnvironmentsService {
 	async removeProject(
 		{ user, environmentId, projectId }: ManageProjectLinkOptions,
 		ctx: OperationContext = {},
-	): Promise<void> {
+	): Promise<PromotionEnvironmentWarningsPublicDto> {
 		if (!(await this.settingsService.isProjectEnvironmentsEnabled())) {
 			throw projectEnvironmentsUnavailableError();
 		}
@@ -454,11 +504,11 @@ export class PromotionEnvironmentsService {
 		await this.assertProjectAccess(user, projectId);
 
 		const existing = await this.linkRepository.findForProject(projectId, direction);
-		if (!existing) return;
+		if (!existing) return {};
 		if (existing.environmentId !== environmentId) throw this.linkedElsewhere(direction);
 
 		const project = await this.getTeamProject(projectId);
-		const removed =
+		const { removed, removal } =
 			direction === 'promote'
 				? await this.environmentLock.run(environmentId, async (signal) => {
 						// A project Promote opens its review under this lease, so none appears before the delete.
@@ -466,10 +516,25 @@ export class PromotionEnvironmentsService {
 							{ environmentId, environmentName: environment.name },
 							project,
 						);
-						throwIfLockLost(signal);
-						return await this.linkRepository.unlinkProject(projectId, environmentId);
+						const removal = await this.promotionsService.removeProjectFromProjectEnvironment(
+							environmentId,
+							project,
+							user,
+							signal,
+						);
+						const removed = await this.afterRemoval(
+							removal,
+							AFTER_PUSHED_REMOVAL.unlink,
+							{ environmentId, projectId, userId: user.id },
+							signal,
+							async () => await this.linkRepository.unlinkProject(projectId, environmentId),
+						);
+						return { removed, removal };
 					})
-				: await this.linkRepository.unlinkProject(projectId, environmentId);
+				: {
+						removed: await this.linkRepository.unlinkProject(projectId, environmentId),
+						removal: {} satisfies ProjectLeaveOutcome,
+					};
 
 		if (removed > 0) {
 			this.eventService.emit('promotion-environment-project-unlinked', {
@@ -478,15 +543,17 @@ export class PromotionEnvironmentsService {
 				environmentName: environment.name,
 				direction,
 				projectId,
+				...(removal.commitSha && { commitSha: removal.commitSha }),
 				...loginOf(ctx),
 			});
-			return;
+			return removal.warnings ? { warnings: removal.warnings } : {};
 		}
 
 		// The link changed between our read and the delete. A different owner is a
 		// conflict; a link that is simply gone stays a no-op.
 		const current = await this.linkRepository.findForProject(projectId, direction);
 		if (current && current.environmentId !== environmentId) throw this.linkedElsewhere(direction);
+		return {};
 	}
 
 	async getEntity(id: string): Promise<PromotionEnvironment> {
@@ -643,6 +710,31 @@ export class PromotionEnvironmentsService {
 			throw new ConflictError(
 				'This promotion environment already has a linked project. An environment can have one project.',
 			);
+		}
+	}
+
+	/** Runs `write` after the removal. Once the removal is pushed, a failure says so. */
+	private async afterRemoval<T>(
+		{ commitSha }: ProjectLeaveOutcome,
+		messages: { lockLost: string; failed: string },
+		context: { environmentId: string; projectId?: string; userId: string },
+		signal: AbortSignal,
+		write: () => Promise<T>,
+	): Promise<T> {
+		try {
+			throwIfLockLost(signal);
+			return await write();
+		} catch (error) {
+			if (!commitSha) throw error;
+			this.logger.error('Failed to finish after the project removal was pushed', {
+				...context,
+				commitSha,
+				error,
+			});
+			if (error instanceof PromotionLockLostError) {
+				throw new ServiceUnavailableError(messages.lockLost);
+			}
+			throw new InternalServerError(messages.failed, error);
 		}
 	}
 

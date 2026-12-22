@@ -3,7 +3,10 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
-import { promotionGitResultSchema } from './promotion-operations.dto';
+import {
+	promotionGitResultSchema,
+	promotionPromoteWarningSchema,
+} from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z, type DtoParseParams } from '../../zod-class';
@@ -254,6 +257,11 @@ export const promotionEnvironmentProjectPublicSchema = z.object({
 export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
+
+/** The result of a project leaving a Promote environment: Remove project or Remove environment. */
+export class PromotionEnvironmentWarningsPublicDto extends Z.class({
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
+}) {}
 
 export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
 	'promotions-project-has-open-reviews' as const;

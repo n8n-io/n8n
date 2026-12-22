@@ -5491,6 +5491,7 @@ describe('LogStreamingEventRelay', () => {
 			environmentName: 'Orders',
 			direction: 'promote',
 			projectId: 'project-1',
+			commitSha: 'b'.repeat(40),
 		} as const;
 
 		it('should log provider and environment changes without telemetry-only fields', () => {

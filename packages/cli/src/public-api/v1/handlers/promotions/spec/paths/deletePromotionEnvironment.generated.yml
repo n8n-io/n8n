@@ -5,7 +5,7 @@ summary: 'Beta: Delete a promotion environment'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.
+  Deletes the environment with its project links and local checkout. Its provider is kept. For a Promote environment with a linked project, n8n first removes the project from the base branch of its repository with a commit. When that commit fails, the delete still succeeds, and `warnings` says that the repository still holds the project. Remove it there by hand. Otherwise nothing in the Git repository changes, and the response has no `warnings`. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first. When n8n pushed the removal but cannot delete the environment after it, the request returns 503 or 500 with a message that says so. Delete the environment again.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -18,8 +18,12 @@ parameters:
     name: promotionEnvironmentId
     in: path
 responses:
-  '204':
+  '200':
     description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':

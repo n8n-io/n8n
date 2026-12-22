@@ -20,6 +20,7 @@ import {
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
+	type PromotionPromoteWarning,
 	type PromotionRunContents,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -75,6 +76,7 @@ import {
 import {
 	appendMissingDependencies,
 	buildInstancePromotionCommitMessage,
+	buildProjectLeaveCommitMessage,
 	buildProjectRemovalCommitMessage,
 	buildSelectionPromotionCommitMessage,
 	type NamedRef,
@@ -144,6 +146,14 @@ import {
 type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
+
+/** `commitSha` is set when n8n pushed the removal. `warnings` is set when the removal failed. */
+export type ProjectLeaveOutcome = { commitSha?: string; warnings?: PromotionPromoteWarning[] };
+
+const PROJECT_NOT_REMOVED_WARNING: PromotionPromoteWarning = {
+	message:
+		"n8n couldn't remove the project from the repository of this Promote environment. The repository still holds the project. Remove it there by hand.",
+};
 
 const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
 	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
@@ -523,6 +533,73 @@ export class PromotionsService {
 		actor: User,
 		signal: AbortSignal,
 	): Promise<ProjectRemoval | null> {
+		try {
+			const pushed = await this.pushProjectRemoval(
+				input,
+				project,
+				actor,
+				signal,
+				buildProjectRemovalCommitMessage(project),
+			);
+			return pushed && { instanceEnvironmentId: input.environmentId, commitSha: pushed.commitSha };
+		} catch (error) {
+			if (error instanceof PromotionPushRejectedError) {
+				throw new PromotionPushRejectedError(
+					PROJECT_LINK_PUSH_REJECTED_MESSAGE,
+					undefined,
+					undefined,
+					error,
+				);
+			}
+			throw error;
+		}
+	}
+
+	/**
+	 * Runs inside the caller's lock of the project Promote environment. A failed removal does not
+	 * stop the caller: it returns a warning. Only a lost lock throws.
+	 */
+	async removeProjectFromProjectEnvironment(
+		environmentId: string,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+	): Promise<ProjectLeaveOutcome> {
+		throwIfLockLost(signal);
+		try {
+			const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
+			const pushed = await this.pushProjectRemoval(
+				input,
+				project,
+				actor,
+				signal,
+				buildProjectLeaveCommitMessage(project),
+			);
+			return pushed ? { commitSha: pushed.commitSha } : {};
+		} catch (error) {
+			throwIfLockLost(signal);
+			if (error instanceof PromotionLockLostError) throw error;
+			this.logger.warn(
+				'Failed to remove the project from the repository of its Promote environment',
+				{
+					environmentId,
+					projectId: project.id,
+					userId: actor.id,
+					error,
+				},
+			);
+			return { warnings: [PROJECT_NOT_REMOVED_WARNING] };
+		}
+	}
+
+	/** Commits to the base branch. Null when the branch does not exist yet or does not hold the project. */
+	private async pushProjectRemoval(
+		input: PromotionOperationInput,
+		project: NamedRef,
+		actor: User,
+		signal: AbortSignal,
+		commitMessage: string,
+	): Promise<{ commitSha: string } | null> {
 		const checkout = {
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),
@@ -544,28 +621,15 @@ export class PromotionsService {
 		);
 		if (!removed) return null;
 
-		try {
-			const { commitSha } = await this.gitService.commitAndPush({
-				...checkout,
-				author: this.commitAuthor(actor),
-				commitMessage: buildProjectRemovalCommitMessage(project),
-				force: false,
-				stagePathspec: PACKAGE_SUBFOLDER,
-				onCheckoutRestored: async () => {},
-				beforePush: () => throwIfLockLost(signal),
-			});
-			return { instanceEnvironmentId: input.environmentId, commitSha };
-		} catch (error) {
-			if (error instanceof PromotionPushRejectedError) {
-				throw new PromotionPushRejectedError(
-					PROJECT_LINK_PUSH_REJECTED_MESSAGE,
-					undefined,
-					undefined,
-					error,
-				);
-			}
-			throw error;
-		}
+		return await this.gitService.commitAndPush({
+			...checkout,
+			author: this.commitAuthor(actor),
+			commitMessage,
+			force: false,
+			stagePathspec: PACKAGE_SUBFOLDER,
+			onCheckoutRestored: async () => {},
+			beforePush: () => throwIfLockLost(signal),
+		});
 	}
 
 	private promotePreviewChanged(
