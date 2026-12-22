@@ -292,6 +292,7 @@ filters:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/test-visual-reusable.yml
+      - .github/workflows/test-visual-baseline.yml
       - .github/workflows/ci-pull-requests.yml
       - .github/scripts/visual/**
       - .github/scripts/github-helpers.mjs

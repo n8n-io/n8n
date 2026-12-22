@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch, type ComponentPublicInstance } from 'vue';
+import type { AgentHitlConfiguration } from '@n8n/api-types';
 import { I18nT } from 'vue-i18n';
 import {
 	N8nCallout,
@@ -33,8 +34,15 @@ const props = withDefaults(
 		embedded?: boolean;
 		/** Open the usage disclosure and scroll to it; a nonce, so repeats re-focus. */
 		focus?: number;
+		/** The agent's human-review configurations. Workflow entries fill the monthly alert picker. */
+		approvalConfigurations?: AgentHitlConfiguration[];
 	}>(),
-	{ disabled: false, embedded: false, focus: 0 },
+	{
+		disabled: false,
+		embedded: false,
+		focus: 0,
+		approvalConfigurations: () => [],
+	},
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -313,7 +321,9 @@ const sessionValue = computed(() => {
 		<AgentBudgetMonthlyModal
 			:open="monthlyOpen"
 			:config="config"
+			:project-id="projectId"
 			:disabled="disabled"
+			:approval-configurations="approvalConfigurations"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>

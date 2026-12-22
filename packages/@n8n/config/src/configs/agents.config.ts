@@ -144,6 +144,15 @@ export class AgentsConfig {
 	sandboxEnabled: boolean = false;
 
 	/**
+	 * Whether agents can store files from their sandbox in a conversation.
+	 * Set to true on instances without PostHog connectivity to turn on agent
+	 * sandbox files. Cannot force-disable: setting this to `false` falls back
+	 * to PostHog.
+	 */
+	@Env('N8N_AGENTS_SANDBOX_FILES_ENABLED')
+	sandboxFilesEnabled: boolean = false;
+
+	/**
 	 * Outbound internet access policy for Agent sandboxes. One of `disabled`, `opt-in`, or `opt-out`.
 	 * Use `disabled` to block outbound internet access for all Agent sandboxes, `opt-in` to require enabling it per Agent in Advanced settings, or `opt-out` to allow it by default. Doesn't affect n8n Assistant.
 	 */

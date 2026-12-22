@@ -2,6 +2,7 @@
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
+import { useAgentRunSidePane } from '../composables/useAgentRunSidePane';
 import { useAgentBuilderFullWidthAiPanelExperiment } from '@/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment';
 import { useAgentsInvocationStepExperiment } from '@/experiments/agentsInvocationStep/useAgentsInvocationStepExperiment';
 import {
@@ -74,6 +75,7 @@ import {
 	updateAgentSkill,
 } from '../composables/useAgentApi';
 import { useAgentKnowledge } from '../composables/useAgentKnowledge';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentIntegrationsCatalog } from '../composables/useAgentIntegrationsCatalog';
 import { useN8nChatChannel } from '../channels/n8nChat/useN8nChatChannel';
 import type {
@@ -176,6 +178,7 @@ import AgentSessionFilesDropdown from '../components/AgentSessionFilesDropdown.v
 import { useAgentSandboxFilesFlag } from '../composables/useAgentSandboxFilesFlag';
 import { useAgentSessionFiles } from '../composables/useAgentSessionFiles';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
+import AgentRunSidePane from '../components/AgentRunSidePane.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
 import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
@@ -304,6 +307,7 @@ const AGENT_BUILDER_EDITOR_MIN_WIDTH = 480;
 // PROVIDER=daytona) OR AI Assistant proxy availability. The Knowledge tab and
 // vector store management are always available regardless of this flag.
 const isKnowledgeBaseEnabled = computed(() => settingsStore.isAgentsKnowledgeBaseFeatureEnabled);
+const isCollectionsEnabled = useIsCollectionsEnabled();
 const documentTitle = useDocumentTitle();
 const { showError, showMessage } = useToast();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
@@ -1320,7 +1324,12 @@ const {
 	agentFilesLoading,
 	agentFilesUploading,
 	deletingAgentFileId,
+	agentCollections,
+	agentCollectionsLoading,
+	storage: knowledgeStorage,
 	fetchAgentFiles,
+	fetchAgentCollections,
+	setCollectionMembership: onSetCollectionMembership,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
 	loadFileContent: loadAgentFileContent,
@@ -1333,10 +1342,13 @@ const {
 	initialized,
 	isUnsaved,
 	isKnowledgeBaseEnabled,
+	isCollectionsEnabled,
 	isStaleAgentTarget,
 	ensureAgentPersisted,
 	telemetry: builderTelemetry,
 });
+
+const isOverStorageLimit = computed(() => knowledgeStorage.value.state === 'over');
 
 async function refreshAgentAfterIntegrationChange(
 	targetProjectId: string = projectId.value,
@@ -1526,7 +1538,29 @@ function returnToBuilderFromPreview() {
 	void router.push(agentBuilderHref.value);
 }
 
+// A run from a comparison opens read-only in the side pane. The pane opens for it and closes again
+// when the run closes, if it was closed before.
+const sidePane = useAgentRunSidePane();
+let previewWasOpenBeforeRun: boolean | null = null;
+watch(
+	() => sidePane.openRun.value,
+	(run) => {
+		if (run && previewWasOpenBeforeRun === null) {
+			previewWasOpenBeforeRun = previewOpen.value;
+			previewOpen.value = true;
+		}
+	},
+);
+function closeRunSidePane() {
+	sidePane.close();
+	if (previewWasOpenBeforeRun === false) previewOpen.value = false;
+	previewWasOpenBeforeRun = null;
+}
+onBeforeUnmount(() => sidePane.close());
+
 function closePreviewDock() {
+	sidePane.close();
+	previewWasOpenBeforeRun = null;
 	previewRequest++;
 	previewOpen.value = false;
 	showConfiguration.value = false;
@@ -3296,6 +3330,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			connectedTriggers.value = (localConfig.value.integrations ?? []).map(({ type }) => type);
 			agent.value = draftAgentResource(localConfig.value.personalisation);
 			agentName.value = agent.value.name;
+			void fetchAgentCollections(targetProjectId, targetAgentId);
 			if (currentStarter() && isCurrentInitialization()) {
 				await settlePendingStarter();
 			}
@@ -3304,6 +3339,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				fetchAgent(targetProjectId, targetAgentId, probedAgent ?? undefined),
 				fetchConfig(targetProjectId, targetAgentId),
 				fetchAgentFiles(targetProjectId, targetAgentId),
+				fetchAgentCollections(targetProjectId, targetAgentId),
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
@@ -3732,6 +3768,7 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
+			:is-over-storage-limit="isOverStorageLimit"
 			:tasks="areSetupTasksVisible && !isAiPanelFullWidth ? setupTasks : undefined"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
@@ -3945,7 +3982,11 @@ useKeybindings({
 							@select-prompt="sendPrompt"
 						/>
 					</template>
-					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+					<template
+						v-if="isSafeTestingEnabled"
+						#after-reply="{ groupId, toolCalls, complete, streaming }"
+					>
+						<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 						<AgentHeldActionsTray
 							:agent-id="agentId"
 							:reply-id="groupId"
@@ -3953,7 +3994,7 @@ useKeybindings({
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
 							:complete="complete"
-							:run-disabled="!complete || !effectiveSessionId"
+							:run-disabled="!complete || streaming || !effectiveSessionId"
 							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 						/>
 					</template>
@@ -3974,6 +4015,9 @@ useKeybindings({
 					:agent-files="agentFiles"
 					:agent-files-loading="agentFilesLoading"
 					:agent-files-uploading="agentFilesUploading"
+					:agent-collections="agentCollections"
+					:agent-collections-loading="agentCollectionsLoading"
+					:knowledge-storage="knowledgeStorage"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
 					:load-agent-file-content="loadAgentFileContent"
@@ -4006,6 +4050,8 @@ useKeybindings({
 					@add-skill="caps.onOpenAddSkillModal"
 					@upload-files="onUploadAgentFiles"
 					@delete-file="onDeleteAgentFile"
+					@set-collection-membership="onSetCollectionMembership"
+					@reload-collections="() => fetchAgentCollections()"
 					@add-vector-store="onOpenAddVectorStoreModal"
 					@edit-vector-store="onOpenEditVectorStoreModal"
 					@remove-vector-store="onRemoveVectorStore"
@@ -4037,6 +4083,7 @@ useKeybindings({
 					:agent-name="agent?.name ?? agentName"
 					:editing-locked="isEditingLocked"
 					:before-publish="flushBeforePublish"
+					:is-over-storage-limit="isOverStorageLimit"
 					@close="onCloseVersionHistory"
 					@reverted="onReverted"
 					@published="onPublished"
@@ -4068,7 +4115,17 @@ useKeybindings({
 						@resize="onPreviewDockResize"
 						@resizeend="isPreviewDockResizing = false"
 					>
+						<AgentRunSidePane
+							v-if="sidePane.openRun.value"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:thread-id="sidePane.openRun.value.threadId"
+							:title="sidePane.openRun.value.title"
+							:agent-name="localConfig?.name || agentName"
+							@close="closeRunSidePane"
+						/>
 						<AgentTestDock
+							v-show="!sidePane.openRun.value"
 							ref="previewDock"
 							:overlay="!!props.artifactPreviewChatTarget"
 							@message-sent="hasSentBuilderMessage = true"
@@ -4128,7 +4185,11 @@ useKeybindings({
 							<template v-if="isSafeTestingEnabled" #header-actions>
 								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
-							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#after-reply="{ groupId, toolCalls, complete, streaming }"
+							>
+								<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 								<AgentHeldActionsTray
 									:agent-id="agentId"
 									:reply-id="groupId"
@@ -4136,7 +4197,7 @@ useKeybindings({
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
 									:complete="complete"
-									:run-disabled="!complete || !effectiveSessionId"
+									:run-disabled="!complete || streaming || !effectiveSessionId"
 									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 								/>
 							</template>

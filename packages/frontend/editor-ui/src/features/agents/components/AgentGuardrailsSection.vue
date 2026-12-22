@@ -141,10 +141,9 @@ function toolIconGroups(guardrail: UnifiedGuardrail): GuardrailToolIconGroup[] {
 	return [...groups.values()];
 }
 
-/** Text for the chip's tooltip: the tool count for a selection, "All tools" otherwise. */
-function scopeTitle(guardrail: UnifiedGuardrail): string {
-	if (!guardrail.tools) return i18n.baseText('agents.builder.guardrails.chip.allTools');
-	const count = guardrail.tools.length;
+/** Text for the chip's tool-scope suffix and tooltip: the count of the selection. */
+function toolScopeText(guardrail: UnifiedGuardrail): string {
+	const count = guardrail.tools?.length ?? 0;
 	return i18n.baseText('agents.builder.guardrails.chip.toolCount', {
 		adjustToNumber: count,
 		interpolate: { count },
@@ -216,43 +215,41 @@ function onModalRemove() {
 							<span :class="$style.chipLabel">
 								<span :class="$style.chipName">{{ guardrailDisplayName(entry, i18n) }}</span>
 								<span
+									v-if="hasToolEvents(entry.events) && entry.tools"
 									:class="$style.chipMeta"
-									:title="hasToolEvents(entry.events) ? scopeTitle(entry) : undefined"
+									:title="toolScopeText(entry)"
 								>
-									<template v-if="hasModelEvents(entry.events)">
-										<span aria-hidden="true">·</span>
-										{{ i18n.baseText('agents.builder.guardrails.chip.model') }}
-									</template>
-									<template v-if="hasToolEvents(entry.events) && entry.tools">
-										<span aria-hidden="true">·</span>
-										<span
-											v-for="group in toolIconGroups(entry)"
-											:key="group.key"
-											:class="$style.toolIcon"
-											:title="group.title"
-											data-testid="guardrail-chip-tool-group"
-										>
-											<NodeIcon
-												v-if="group.nodeType"
-												:node-type="group.nodeType"
-												:size="14"
-												data-testid="guardrail-chip-tool-icon"
-											/>
-											<N8nIcon
-												v-else
-												:icon="group.fallbackIcon"
-												:size="14"
-												data-testid="guardrail-chip-tool-fallback-icon"
-											/>
-											<span v-if="group.count > 1" :class="$style.toolIconCount">
-												{{ group.count }}
-											</span>
+									<!-- Model scope and an all-tools scope are the baseline; only a
+								     selected-tools scope adds a suffix. -->
+									<span aria-hidden="true">·</span>
+									<span
+										v-for="group in toolIconGroups(entry)"
+										:key="group.key"
+										:class="$style.toolIcon"
+										:title="group.title"
+										data-testid="guardrail-chip-tool-group"
+									>
+										<NodeIcon
+											v-if="group.nodeType"
+											:node-type="group.nodeType"
+											:size="14"
+											data-testid="guardrail-chip-tool-icon"
+										/>
+										<N8nIcon
+											v-else
+											:icon="group.fallbackIcon"
+											:size="14"
+											data-testid="guardrail-chip-tool-fallback-icon"
+										/>
+										<span v-if="group.count > 1" :class="$style.toolIconCount">
+											{{ group.count }}
 										</span>
-									</template>
-									<template v-else-if="hasToolEvents(entry.events)">
-										<span aria-hidden="true">·</span>
-										{{ i18n.baseText('agents.builder.guardrails.chip.allTools') }}
-									</template>
+									</span>
+									<span
+										v-if="toolIconGroups(entry).length === 0"
+										data-testid="guardrail-chip-tool-count"
+										>{{ toolScopeText(entry) }}</span
+									>
 								</span>
 							</span>
 						</AgentChipButton>
@@ -297,6 +294,7 @@ function onModalRemove() {
 			:agent-id="agentId"
 			:disabled="disabled"
 			:focus="focusBudget"
+			:approval-configurations="toolGuardrailsEnabled ? (config?.hitlConfigurations ?? []) : []"
 			@update:config="emit('update:budget-config', $event)"
 		/>
 
@@ -376,7 +374,7 @@ function onModalRemove() {
 	white-space: nowrap;
 }
 
-/* One covered-tool kind: an icon and, when several tools share it, a count. */
+/* One covered-tool kind, with a count when several tools share the icon. */
 .toolIcon {
 	display: inline-flex;
 	align-items: center;

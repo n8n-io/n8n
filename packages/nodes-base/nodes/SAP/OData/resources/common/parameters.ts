@@ -1,4 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
+import { ETAG_428_HINT } from '../entity/parameters';
 
 export const authenticationParameter: INodeProperties = {
 	displayName: 'Authentication',
@@ -31,6 +32,11 @@ export const resourceParameter: INodeProperties = {
 			name: 'Entity',
 			value: 'entity',
 			description: 'Work with OData entities (CRUD operations)',
+		},
+		{
+			name: 'Function Import',
+			value: 'functionImport',
+			description: 'Execute OData function imports',
 		},
 		{
 			name: 'Metadata',
@@ -159,6 +165,54 @@ export const advancedOptionsParameter: INodeProperties = {
 			default: false,
 			description:
 				'Whether to forget the SAP session (cookies, CSRF token), detected version and metadata of the connections this run addresses before execution. Use after an SAP-side session reset or when service metadata has changed. Metadata is also dropped on a 404 for an entity set, callable or service.',
+		},
+
+		// ETag, for the operations that send If-Match
+		{
+			displayName: 'ETag',
+			name: 'etag',
+			type: 'string',
+			default: '',
+			description:
+				'Sent as If-Match. Empty uses the ETag of the input item when present, otherwise no header. "*" overrides any version; choose it explicitly.',
+			hint: ETAG_428_HINT,
+			placeholder: 'W/"datetime\'2024-01-15T10:30:00\'"',
+			displayOptions: {
+				show: {
+					'/resource': ['entity'],
+					'/operation': ['update', 'delete'],
+				},
+			},
+		},
+		{
+			displayName: 'ETag',
+			name: 'etag',
+			type: 'string',
+			default: '',
+			description:
+				'Sent as If-Match with an action. Empty uses the ETag of the input item when present, otherwise no header. "*" overrides any version; choose it explicitly. Not used for functions.',
+			hint: ETAG_428_HINT,
+			placeholder: 'W/"20240115103000"',
+			displayOptions: {
+				show: {
+					'/resource': ['entity'],
+					'/operation': ['callEntityOperation'],
+				},
+			},
+		},
+		{
+			displayName: 'ETag',
+			name: 'etag',
+			type: 'string',
+			default: '',
+			description: 'Sent as If-Match with a POST. Empty sends no header. Ignored for GET.',
+			hint: ETAG_428_HINT,
+			placeholder: 'W/"\'20240115103000\'"',
+			displayOptions: {
+				show: {
+					'/resource': ['functionImport'],
+				},
+			},
 		},
 	],
 };

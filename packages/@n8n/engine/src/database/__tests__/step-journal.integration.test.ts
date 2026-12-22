@@ -10,6 +10,7 @@ import { WorkflowStepJournal } from '../entities/workflow-step-journal.entity';
 import { WorkflowStepRound } from '../entities/workflow-step-round.entity';
 import { generateId } from '../generate-id';
 import { CreateWorkflowStepJournal1796688000000 } from '../migrations/1796688000000-CreateWorkflowStepJournal';
+import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 import { TypeOrmStepJournalStore } from '../typeorm-step-journal-store';
 import { migrate, waitUntilBlockedOnLock } from './migration-helpers';
 
@@ -97,6 +98,58 @@ describe('workflow_step_journal (integration)', () => {
 			[executionId],
 		);
 		expect(types.map(({ type }) => type)).toEqual(['object', 'string', 'null', 'array']);
+	});
+
+	it('reads the entries with the steps of the execution, in the order of the writes, and no entry of another execution', async () => {
+		const { executionId, stepId } = await createStep();
+		const other = await createStep();
+		await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }, { call: 2 }]);
+		await journalStore().appendEntries(other.executionId, other.stepId, 1, [{ call: 'other' }]);
+		await journalStore().appendEntries(executionId, stepId, 2, [{ call: 3 }]);
+		const viewStore = new TypeOrmExecutionViewStore(
+			dataSource.getRepository(WorkflowExecution),
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+
+		const { steps, journal } = await viewStore.loadExecutionWithStepsView(executionId);
+
+		expect(steps.map(({ id }) => id)).toEqual([stepId]);
+		expect(journal).toEqual([
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 1,
+				round: 0,
+				payload: { call: 1 },
+				createdAt: expect.any(String),
+			},
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 1,
+				round: 0,
+				payload: { call: 2 },
+				createdAt: expect.any(String),
+			},
+			{
+				id: expect.any(String),
+				stepId,
+				attempt: 2,
+				round: 0,
+				payload: { call: 3 },
+				createdAt: expect.any(String),
+			},
+		]);
+	});
+
+	it('reads an empty journal for an execution without entries', async () => {
+		const { executionId } = await createStep();
+		const viewStore = new TypeOrmExecutionViewStore(
+			dataSource.getRepository(WorkflowExecution),
+			dataSource.getRepository(WorkflowStepExecution),
+		);
+
+		expect((await viewStore.loadExecutionWithStepsView(executionId)).journal).toEqual([]);
 	});
 
 	it('writes nothing and runs no query for an empty list', async () => {

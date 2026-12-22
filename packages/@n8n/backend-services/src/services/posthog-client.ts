@@ -345,6 +345,10 @@ export class PostHogClient {
 			overrides[INSTANCE_AI_NODE_USAGE_FLAG] = true;
 		}
 
+		if (this.globalConfig.agents.sandboxFilesEnabled) {
+			overrides[AGENT_SANDBOX_FILES_FLAG] = true;
+		}
+
 		if (this.globalConfig.workflows.groupsWithTriggersEnabled) {
 			overrides[GROUPS_WITH_TRIGGERS_FLAG] = true;
 		}

@@ -1,9 +1,11 @@
+import type { JsonValue } from '../common';
 import type {
 	ErrorSourceLink,
 	ExecutionMode,
 	ExecutionStatus,
 	ParentLink,
 	StepError,
+	StepKind,
 	StepSlots,
 	StepOutputSources,
 	StepStatus,
@@ -52,7 +54,7 @@ export interface SearchExecutionsResponse {
  * `GET /:id` response. Timestamps go out as ISO strings, since `Date` has no
  * JSON form.
  *
- * TODO(CAT-4234): report real run timing. `createdAt`/`updatedAt` are row
+ * TODO(CET-304): report real run timing. `createdAt`/`updatedAt` are row
  * timestamps, the only timing available today.
  */
 export interface ExecutionSnapshot {
@@ -87,6 +89,24 @@ export interface ExecutionSnapshot {
 	parentWorkflowId?: string | null;
 	/** Only set when the request asked for steps. The executions the steps started, oldest first. */
 	subExecutions?: SubExecutionDetail[];
+	/** Only set when the request asked for steps. The journal entries of the steps, in the order of the writes. */
+	journal?: StepJournalEntryDetail[];
+}
+
+/**
+ * One entry of the step journal, as `GET /:id?includeSteps=true` reports it.
+ * The engine does not read `payload`. The executor that wrote it gives it
+ * its meaning.
+ */
+export interface StepJournalEntryDetail {
+	id: string;
+	stepId: string;
+	/** The attempt of the step that wrote the entry. */
+	attempt: number;
+	/** The zero-based round of the step in which the entry was written. */
+	round: number;
+	payload: JsonValue;
+	createdAt: string;
 }
 
 /**
@@ -134,6 +154,20 @@ export interface StepDetail {
 	id: string;
 	nodeId: string;
 	iteration: number;
+	/**
+	 * `graph` for a step of a graph node. `spawned` for a step that runs one
+	 * action of its declaring step, such as one tool call of an agent. A data
+	 * plane older than spawned steps does not send it.
+	 */
+	kind?: StepKind;
+	/** The step that declared the action. `null` for a graph step. */
+	declaringStepId?: string | null;
+	/** The round of the declaring step that declared the action. `null` for a graph step. */
+	round?: number | null;
+	/** The place of the action in its round. `null` for a graph step. */
+	position?: number | null;
+	/** The context of the action, as the declaring step wrote it. `null` for a graph step. */
+	actionContext?: JsonValue | null;
 	status: StepStatus;
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */

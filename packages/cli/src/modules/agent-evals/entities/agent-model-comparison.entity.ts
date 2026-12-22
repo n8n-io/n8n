@@ -1,4 +1,9 @@
-import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
+import type {
+	ModelComparisonStatus,
+	ModelComparisonTrigger,
+	ModelRef,
+	SkippedCase,
+} from '@n8n/api-types';
 import { DateTimeColumn, JsonColumn, WithTimestamps } from '@n8n/db';
 import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -17,6 +22,12 @@ export class AgentModelComparison extends WithTimestamps {
 
 	@Column({ type: 'varchar', length: 16 })
 	status: ModelComparisonStatus;
+
+	@Column({ type: 'varchar', length: 16, default: 'manual' })
+	trigger: ModelComparisonTrigger;
+
+	@Column({ type: 'double precision', nullable: true, comment: 'The cap of a scheduled check' })
+	spendCapUsd: number | null;
 
 	@JsonColumn({ comment: 'Model and credential of the agent at the start' })
 	baseline: ModelRef;
@@ -38,4 +49,7 @@ export class AgentModelComparison extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true })
 	finishedAt: Date | null;
+
+	@DateTimeColumn({ nullable: true, comment: 'When a user last replayed the comparison' })
+	replayedAt: Date | null;
 }

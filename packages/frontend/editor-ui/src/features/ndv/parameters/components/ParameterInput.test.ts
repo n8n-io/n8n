@@ -1260,11 +1260,9 @@ describe('ParameterInput.vue', () => {
 
 			// Now the update event should have been emitted
 			await waitFor(() => {
-				const updateEvents = emitted('update');
-				expect(updateEvents).toBeDefined();
-				expect(updateEvents.length).toBeLessThan(5);
-				expect(updateEvents).toContainEqual([expect.objectContaining({ value: 'hello' })]);
+				expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'hello' })]);
 			});
+			expect(emitted('update').length).toBeLessThan(5);
 		});
 	});
 

@@ -10,6 +10,7 @@ import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import type {
 	AgentExecution,
+	AgentWakeupTimerDto,
 	ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
 import AgentBudgetNoticeCard from '@/features/agents/components/AgentBudgetNoticeCard.vue';
@@ -106,6 +107,8 @@ const projectId = computed(() => props.projectId);
 
 const executions = ref<AgentExecution[]>([]);
 const memory = ref<AgentThreadMemoryDto>();
+const pendingWakeupIds = ref<ReadonlySet<string>>(new Set());
+const firedWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
 const selectedIndex = ref<number | null>(null);
 const highlightedIndex = ref<number | null>(null);
@@ -151,11 +154,22 @@ async function respondToBackgroundApproval(payload: AgentChatResumeDto) {
 	}
 }
 
+const firedWakeupItems = computed<TimelineItem[]>(() =>
+	firedWakeups.value.map((timer) => ({
+		id: `wakeup:${timer.id}`,
+		kind: 'wakeup',
+		executionId: `wakeup:${timer.id}`,
+		timestamp: Date.parse(timer.firedAt ?? timer.wakeAt),
+		content: timer.reason,
+		wakeupTimer: timer,
+	})),
+);
+
 const baseItems = computed<TimelineItem[]>(() =>
-	insertBackgroundTaskTimelineItems(
-		flattenExecutionsToTimelineItems(executions.value),
-		backgroundTasksToTimelineItems(allJobs.value),
-	),
+	insertBackgroundTaskTimelineItems(flattenExecutionsToTimelineItems(executions.value), [
+		...backgroundTasksToTimelineItems(allJobs.value),
+		...firedWakeupItems.value,
+	]),
 );
 
 /** Keep selection on the same item when task data arrives after execution data. */
@@ -266,6 +280,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.error');
 		case 'guardrail':
 			return i18n.baseText('agentSessions.timeline.guardrail');
+		case 'wakeup':
+			return i18n.baseText('agentSessions.timeline.wakeup');
 		default:
 			return key;
 	}
@@ -398,6 +414,8 @@ function loadThreadDetail() {
 	pendingApprovalRunIds.value = new Set();
 	executions.value = [];
 	memory.value = undefined;
+	pendingWakeupIds.value = new Set();
+	firedWakeups.value = [];
 	selectedFilters.value = new Set();
 	searchQuery.value = '';
 	selectTimelineItem(null);
@@ -431,6 +449,8 @@ async function fetchThreadDetail(initial: boolean) {
 		const selectedKey = !initial && selectedItem.value ? timelineItemKey(selectedItem.value) : null;
 		executions.value = result.executions;
 		memory.value = result.memory;
+		pendingWakeupIds.value = new Set((result.pendingWakeups ?? []).map((timer) => timer.id));
+		firedWakeups.value = result.firedWakeups ?? [];
 		if (
 			pendingApprovalIdentity.value === identity &&
 			result.executions.at(-1)?.status !== 'awaiting'
@@ -552,6 +572,7 @@ useKeybindings({
 			:session-end="bounds.end"
 			:visible-kinds="selectedFilters"
 			:selected-index="highlightedIndex"
+			:pending-wakeup-ids="pendingWakeupIds"
 			@select="onChartSelect"
 		/>
 		<div :class="$style.section">
@@ -564,6 +585,7 @@ useKeybindings({
 				:project-id="props.projectId"
 				:agent-id="props.agentId"
 				:thread-id="props.threadId"
+				:channel="props.channel"
 				:items="items"
 				:agent-name="props.agentName"
 				:personalisation="props.personalisation"
@@ -573,6 +595,7 @@ useKeybindings({
 				:notice-index="budgetStop?.index"
 				:respond-to-approval="respondToBackgroundApproval"
 				:pending-approval-run-ids="pendingApprovalRunIds"
+				:pending-wakeup-ids="pendingWakeupIds"
 				:memory="memory"
 				:on-memory-deleted="refreshThreadDetail"
 				:approval-item="openApprovalItem"
@@ -624,7 +647,6 @@ useKeybindings({
 .searchInput {
 	box-shadow: var(--shadow--xs);
 }
-
 .section {
 	display: flex;
 	flex-direction: column;
