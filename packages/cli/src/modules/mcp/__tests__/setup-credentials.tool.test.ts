@@ -30,6 +30,7 @@ const slackDescription = {
 			options: [
 				{ name: 'Token', value: 'accessToken' },
 				{ name: 'OAuth2', value: 'oAuth2' },
+				{ name: 'App', value: 'app' },
 			],
 			default: 'accessToken',
 		},
@@ -37,6 +38,7 @@ const slackDescription = {
 	credentials: [
 		{ name: 'slackApi', displayOptions: { show: { authentication: ['accessToken'] } } },
 		{ name: 'slackOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+		{ name: 'slackAppApi', displayOptions: { show: { authentication: ['app'] } } },
 	],
 } as unknown as INodeTypeDescription;
 
@@ -168,13 +170,17 @@ describe('setup_credentials MCP tool', () => {
 		});
 	});
 
-	it.each(['decline', 'cancel'] as const)('does not ask again after %s', async (action) => {
+	it.each([
+		['decline', 'declined'],
+		// A request that times out also arrives as `cancel`.
+		['cancel', 'pending'],
+	] as const)('after %s, returns %s without a new request', async (action, status) => {
 		const result = await setup(slackNode()).handler(
 			{ workflowId: 'wf-1' },
 			ctx({ url: {} }, action),
 		);
 
-		expect(structured(result)).toMatchObject({ status: 'declined' });
+		expect(structured(result)).toMatchObject({ status });
 	});
 
 	it('does not send a link when nothing is missing', async () => {
@@ -215,16 +221,19 @@ describe('missing credentials', () => {
 		expect(findMissingCredentials([slackNode()], optional, info)).toEqual([]);
 	});
 
-	it('switches a default method to one-click OAuth', () => {
-		const node = slackNode({ parameters: {} });
+	it.each([
+		['left out of the code', {}],
+		['written into the code', { authentication: 'accessToken' }],
+	])('switches a default method %s to one-click OAuth', (_, parameters) => {
+		const node = slackNode({ parameters });
 		preferOneClickAuthentication([node], nodeTypes, info);
 		expect(node.parameters).toEqual({ authentication: 'oAuth2' });
 	});
 
-	it('keeps a method that the code sets', () => {
-		const node = slackNode({ parameters: { authentication: 'accessToken' } });
+	it('keeps a method other than the default', () => {
+		const node = slackNode({ parameters: { authentication: 'app' } });
 		preferOneClickAuthentication([node], nodeTypes, info);
-		expect(node.parameters).toEqual({ authentication: 'accessToken' });
+		expect(node.parameters).toEqual({ authentication: 'app' });
 	});
 
 	it('keeps a token that the user already has', () => {

@@ -68,7 +68,8 @@ export function findMissingCredentials(
  * Switches a node without a credential to its one-click OAuth method, when it has one. For
  * example, Slack defaults to a bot token, which the user must create by hand.
  *
- * A method that the workflow code sets is a choice, so it does not change.
+ * A method other than the default is a choice, so it does not change. The default is not a
+ * choice, because AI clients often write default values into the workflow code.
  */
 export function preferOneClickAuthentication(
 	nodes: INode[],
@@ -98,10 +99,21 @@ export function preferOneClickAuthentication(
 			);
 			if (!activation) continue;
 
-			const isSetByCode = Object.keys(activation.parameters).some(
-				(name) => node.parameters[name] !== undefined,
+			const methodNames = Object.keys(activation.parameters);
+			const defaults = NodeHelpers.getNodeParameters(
+				description.properties,
+				Object.fromEntries(
+					Object.entries(node.parameters).filter(([name]) => !methodNames.includes(name)),
+				),
+				true,
+				false,
+				node,
+				description,
 			);
-			if (!isSetByCode) node.parameters = { ...node.parameters, ...activation.parameters };
+			const isChosenByCode = methodNames.some(
+				(name) => node.parameters[name] !== undefined && node.parameters[name] !== defaults?.[name],
+			);
+			if (!isChosenByCode) node.parameters = { ...node.parameters, ...activation.parameters };
 		}
 	}
 }

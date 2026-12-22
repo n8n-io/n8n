@@ -42,7 +42,7 @@ const outputSchema = {
 		.enum(['connected', 'pending', 'declined'])
 		.optional()
 		.describe(
-			'`connected`: every node has its credential. `pending`: the user has not finished. `declined`: the user closed the request.',
+			'`connected`: every node has its credential. `pending`: the user has not finished. `declined`: the user refused the request.',
 		),
 	workflowId: z.string().optional(),
 	connectUrl: z.string().optional().describe('The n8n page where the user connects the accounts'),
@@ -216,7 +216,7 @@ export const createSetupCredentialsTool = (
 					missingCredentials: [],
 					connectedAccounts,
 					nextStep:
-						'Every node has its credential. Now replace each placeholder in the workflow. When the user means themself ("send me"), use `account` from connectedAccounts. For other values, such as a channel, look them up with explore_node_resources. If you still cannot tell, ask the user a short question with the likely options, and do not send them to the editor to fill in a value. Then test the workflow and ask the user if you should publish it.',
+						'Every node has its credential. Now replace each placeholder in the workflow. When the user means themself ("send me"), use `account` from connectedAccounts. For other values, such as a channel, look them up with explore_node_resources. If you still cannot tell, ask the user a short question with the likely options, and do not send them to the editor to fill in a value. Then test the workflow with test_workflow, which uses sample data. A real run uses the accounts of the user, so ask before you call execute_workflow or publish the workflow.',
 				});
 			}
 
@@ -224,14 +224,16 @@ export const createSetupCredentialsTool = (
 			// browser does not connect its own accounts by mistake.
 			const connectUrl = `${urlService.getInstanceBaseUrl()}/connect/${encodeURIComponent(workflowId)}?user=${encodeURIComponent(user.id)}`;
 
-			if (action === 'decline' || action === 'cancel') {
+			// A client also sends `cancel` when the request times out, and the user can still be on the
+			// page then. Only `decline` is a refusal.
+			if (action === 'decline') {
 				return done({
 					status: 'declined',
 					workflowId,
 					connectUrl,
 					missingCredentials: missing,
 					nextStep:
-						'The user closed the request. Do not call this tool again unless they ask. Tell them that they can connect the accounts later at connectUrl.',
+						'The user refused the request. Do not call this tool again unless they ask. Tell them that they can connect the accounts later at connectUrl.',
 				});
 			}
 
