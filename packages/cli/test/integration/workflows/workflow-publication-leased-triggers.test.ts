@@ -130,7 +130,7 @@ const publish = async () => {
 	const owner = await createOwner();
 	const workflow = await createWorkflowWithHistory({ active: true, nodes: [listedNode] }, owner);
 	await setActiveVersion(workflow.id, workflow.versionId);
-	await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
+	await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId, null);
 
 	await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 	const record = await outboxRepository.claimNextPendingRecord();
