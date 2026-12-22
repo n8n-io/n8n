@@ -138,7 +138,7 @@ import { PromotionWorkingDirectoryService } from '../promotion-working-directory
 import { PromotionsGitService } from '../promotions-git.service';
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionsService } from '../promotions.service';
-import { STALE_GIT_LOCK_AGE_MS } from '../constants';
+import { BRANCH_WITHOUT_MANIFEST_MESSAGE, STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { WorkingCopyUpdater } from '../working-copy-updater';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 
@@ -1577,6 +1577,21 @@ describe('Promote and Apply', () => {
 		await commitAndPushRemote(remote, 'Add package directory');
 		const before = await snapshotApplyState();
 		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(/manifest/i);
+		expect(await snapshotApplyState()).toEqual(before);
+	});
+
+	it('names the n8n version when a newer Promote removed manifest.json from the branch', async () => {
+		const { remote, environments, project } = await prepareCredentialApply();
+		await rm(path.join(remote.workingDir, 'n8n', 'manifest.json'));
+		await commitAndPushRemote(remote, 'Promote without manifest.json');
+		const before = await snapshotApplyState();
+
+		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(
+			BRANCH_WITHOUT_MANIFEST_MESSAGE,
+		);
+		await expect(changeService().getPreview(owner, project.id, 'promote')).rejects.toThrow(
+			BRANCH_WITHOUT_MANIFEST_MESSAGE,
+		);
 		expect(await snapshotApplyState()).toEqual(before);
 	});
 
