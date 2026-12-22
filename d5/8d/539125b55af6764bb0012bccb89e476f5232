@@ -1,0 +1,19 @@
+packages/cli/BREAKING-CHANGES.md
+  s_de8557e6566668::t_99c25481cacd35 149-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d58d539125b55af6764bb0012bccb89e476f5232",
+  "prompts": {},
+  "sessions": {
+    "s_de8557e6566668": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c4fdf5c5-01f4-4908-bae7-5d8d7eb97d48",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

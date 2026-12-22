@@ -1,0 +1,89 @@
+packages/@n8n/db/src/entities/deleted-credential-sharing.ts
+  s_e6bf957dae2e40::t_23c18dfd185e1b 1-27
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_07e9eabefc7765 147,187,192,254-255,261,268-269,393-396,404,408,428,463-468,470,475-478,485,504-508,551-554,561-578
+  s_e6bf957dae2e40::t_398cab9de2e400 256-257,262,479-480
+packages/cli/test/migration/1797019018909-create-deleted-credential-access-tables.test.ts
+  s_e6bf957dae2e40::t_e1d97c9be359fe 1-133,137-146
+  s_e6bf957dae2e40::t_e20667780cd932 134-136
+packages/@n8n/db/src/repositories/index.ts
+  s_e6bf957dae2e40::t_c57df3a791ee80 27
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_634c961f439df1 5,57,340-389
+  s_e6bf957dae2e40::t_64e4cb22599d26 390-391
+packages/cli/src/credentials/__tests__/credentials.controller.test.ts
+  s_e6bf957dae2e40::t_a5a60266d9e838 76
+packages/@n8n/db/src/entities/deleted-credential.ts
+  s_e6bf957dae2e40::t_23c18dfd185e1b 1-19
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_34aef3a2b09883 284-299
+  s_e6bf957dae2e40::t_d378bc7b4128a9 283
+packages/@n8n/db/src/migrations/common/1797019018909-CreateDeletedCredentialAccessTables.ts
+  s_e6bf957dae2e40::t_3812537dff7c2e 1-2,12,37-38,63-64
+  s_e6bf957dae2e40::t_a6f03feee9435c 3-11,13-36,39-62
+packages/cli/src/credentials/credentials.service.ts
+  s_e6bf957dae2e40::t_477a265b8c0d4c 2274-2276
+  s_e6bf957dae2e40::t_21456830841b8a 23,303,1721,1726-1736,1751
+packages/@n8n/db/src/entities/index.ts
+  s_e6bf957dae2e40::t_23c18dfd185e1b 83-84,134-135,256-257
+packages/cli/src/credentials/__tests__/credentials.service.test.ts
+  s_e6bf957dae2e40::t_df20c822e2b8bc 2096-2099,2197-2200
+  s_e6bf957dae2e40::t_a5a60266d9e838 24
+  s_e6bf957dae2e40::t_85ad31e5653f20 150,180,186,1952,2058-2080,2221,2235,2262,2272
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_df20c822e2b8bc 64-68,1957-2014,2016-2019,2035,2037-2077
+  s_e6bf957dae2e40::t_613c8a5e8aeeff 2078
+  s_e6bf957dae2e40::t_4e5e7b2e505109 2020-2034,2036
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.deleted-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_5573476d728b10 329-330
+  s_e6bf957dae2e40::t_fa5f52d8437adf 253-255,266-268,310
+  s_e6bf957dae2e40::t_b54b97503eb3b8 23,341-360
+  s_e6bf957dae2e40::t_fa978ddd6a7add 11-16,22,25,32-34,132-133,240-252,256-265,269-309,311-328,331-340,361-377
+  s_e6bf957dae2e40::t_8053a090d4447f 378-379
+  s_e6bf957dae2e40::t_d447b367946c87 35-38
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_e6bf957dae2e40::t_df20c822e2b8bc 38-42,871-873
+  s_e6bf957dae2e40::t_4e939b97633425 6,823-870,874-876
+  s_e6bf957dae2e40::t_634c961f439df1 37
+  s_e6bf957dae2e40::t_ae07fbe4bd65c9 877
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  s_e6bf957dae2e40::t_477a265b8c0d4c 13-15
+  s_e6bf957dae2e40::t_623ee30a96ef69 12
+packages/@n8n/db/src/repositories/deleted-credential-access.repository.ts
+  s_e6bf957dae2e40::t_786f5007186e2d 1,3-74,102-187
+  s_e6bf957dae2e40::t_477a265b8c0d4c 2,75-101
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  s_e6bf957dae2e40::t_21456830841b8a 176-180
+docs/generated/postgres-schema/README.md
+  s_e6bf957dae2e40::t_35954c3b98e3a7 82-83,387-388,1409-1418
+docs/generated/postgres-schema/public.deleted_credential.md
+  s_e6bf957dae2e40::t_e5a383cda6b5f8 1-47
+docs/generated/postgres-schema/public.deleted_credential_sharing.md
+  s_e6bf957dae2e40::t_030dfa60bb9034 1-62
+docs/generated/postgres-schema/public.project.md
+  s_e6bf957dae2e40::t_7ae7abb97cdcd7 51,250-254
+docs/generated/sqlite-schema/README.md
+  s_e6bf957dae2e40::t_0f21c45e976a53 81-82,368-369,1390-1399
+docs/generated/sqlite-schema/deleted_credential.md
+  s_e6bf957dae2e40::t_2509b45ca71130 1-56
+docs/generated/sqlite-schema/deleted_credential_sharing.md
+  s_e6bf957dae2e40::t_6fcec99b1b9951 1-72
+docs/generated/sqlite-schema/project.md
+  s_e6bf957dae2e40::t_b1f500890b97f1 57,256-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74fd6cc4ff4e32f377ce5fb5568668dfe6aee1ff",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
