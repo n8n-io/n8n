@@ -67,7 +67,7 @@ const recommendedSkillsVariant = z
 const skillAttribution = {
 	variant: recommendedSkillsVariant.optional().describe('Assigned treatment for the skill event.'),
 	'$feature/143_recommended_skills': recommendedSkillsVariant.optional(),
-	'$feature/173_skills_discover': z.literal(SKILLS_DISCOVER_ENABLED_VARIANT).optional(),
+	'$feature/178_skills_discover': z.literal(SKILLS_DISCOVER_ENABLED_VARIANT).optional(),
 	navigation_source: z
 		.enum(skillNavigationSourceSchema.options)
 		.optional()

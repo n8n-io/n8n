@@ -13,24 +13,20 @@ Two independent PostHog flags control Skills:
 
 - `143_recommended_skills` shows the three recommendations for `variant` and the
   legacy `recommended_skills_and_discovery` treatment. Neither grants catalog access.
-- `173_skills_discover` enables Discover only for `variant`. The tab, detail links,
+- `178_skills_discover` enables Discover only for `variant`. The tab, detail links,
   picker link, catalog files, and installed-skill metadata also require Skill Sync.
   Users must be able to read and create skills in the same project or globally.
 
 Missing flags and `control` leave the corresponding feature off. Discover views
-and adds report `173_skills_discover`. Recommendation events keep the assigned
+and adds report `178_skills_discover`. Recommendation events keep the assigned
 `143_recommended_skills` treatment.
 
-1. Register `173_skills_discover` in Staging and Production as a user flag with
-   `control` and `variant`. Start disabled with a **0%** rollout.
-2. Before deployment, save the current `recommended_skills_and_discovery`
-   audience as a fixed cohort. Assign that cohort to `variant` on the new flag.
-   Keep the rollout at 0% for everyone else. A new flag with the same percentage
-   does not select the same users.
-3. Verify that the cohort can still open Discover and add skills. Check that
-   the two flags receive the correct events. After the editor and backend use
-   the new flag, move the cohort to `variant` on `143_recommended_skills`.
-   Only then retire the combined treatment. Expand Discover independently.
+`178_skills_discover` is a user flag in Staging and Production. It is active, with
+a **0%** release condition and all of that release on `variant`. Raise the release
+condition to roll out Discover.
+
+The `recommended_skills_and_discovery` treatment stayed at 0% in Production, so
+there is no audience to move to the new flag.
 
 ## Installed skills
 

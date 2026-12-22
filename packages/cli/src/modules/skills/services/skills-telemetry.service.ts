@@ -107,7 +107,7 @@ export class SkillsTelemetry {
 				return {
 					...context,
 					variant: SKILLS_DISCOVER_ENABLED_VARIANT,
-					'$feature/173_skills_discover': SKILLS_DISCOVER_ENABLED_VARIANT,
+					'$feature/178_skills_discover': SKILLS_DISCOVER_ENABLED_VARIANT,
 				} as const;
 			}
 			const variant = await this.skillsExperimentGate.getRecommendationTreatment(user);

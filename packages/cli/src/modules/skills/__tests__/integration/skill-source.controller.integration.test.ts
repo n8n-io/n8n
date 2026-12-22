@@ -1507,7 +1507,7 @@ describe('SkillSourceController', () => {
 		const attributed = {
 			...attribution,
 			variant: 'variant',
-			'$feature/173_skills_discover': 'variant',
+			'$feature/178_skills_discover': 'variant',
 		};
 		let connectedSource: MockInstance<SkillsTelemetry['connectedSource']>;
 		let created: MockInstance<SkillsTelemetry['created']>;

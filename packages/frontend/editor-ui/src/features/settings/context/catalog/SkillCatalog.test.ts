@@ -74,7 +74,7 @@ describe('SkillCatalog', () => {
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG,
-			expect.objectContaining({ '$feature/173_skills_discover': 'variant' }),
+			expect.objectContaining({ '$feature/178_skills_discover': 'variant' }),
 		);
 	});
 
@@ -117,7 +117,7 @@ describe('SkillCatalog', () => {
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL,
 			expect.objectContaining({
 				navigation_source: 'direct_or_unknown',
-				'$feature/173_skills_discover': 'variant',
+				'$feature/178_skills_discover': 'variant',
 				opened_from: 'direct',
 				catalog_skill_id: SKILL_CATALOG[0].id,
 			}),

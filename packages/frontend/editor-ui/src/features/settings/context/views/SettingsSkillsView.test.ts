@@ -2411,7 +2411,7 @@ describe('SettingsSkillsView', () => {
 					expect.objectContaining({
 						view: 'discover',
 						navigation_source: 'agent_picker_discover',
-						'$feature/173_skills_discover': 'variant',
+						'$feature/178_skills_discover': 'variant',
 					}),
 				),
 			);

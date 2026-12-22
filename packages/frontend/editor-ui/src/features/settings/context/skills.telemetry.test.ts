@@ -38,7 +38,7 @@ it('keeps the navigation origin and visit ID through each add flow', () => {
 	expect(track).toHaveBeenCalledExactlyOnceWith(TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL, {
 		...attribution,
 		variant: 'variant',
-		'$feature/173_skills_discover': 'variant',
+		'$feature/178_skills_discover': 'variant',
 	});
 	const manual = visit.startAdding('skills_create_menu');
 	expect(manual?.flow_id).toBe(attribution!.flow_id);
