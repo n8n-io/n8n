@@ -11,6 +11,7 @@ import type { TimelineItem } from '../session-timeline.types';
 import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { filteredTimelineItemIndexes, timelineItemKey } from '../session-timeline.utils';
 import { backgroundJobTimelineLabelKey } from '../utils/background-job-labels';
+import type { AgentChatChannel } from '@/features/agents/composables/useAgentApi';
 
 const ROW_HEIGHT = 40;
 const VIRTUALIZE_AFTER_ROWS = 100;
@@ -19,10 +20,12 @@ const props = defineProps<{
 	items: TimelineItem[];
 	respondToApproval?: (payload: AgentChatResumeDto) => Promise<void>;
 	pendingApprovalRunIds?: ReadonlySet<string>;
+	pendingWakeupIds?: ReadonlySet<string>;
 	agentName?: string;
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	channel?: AgentChatChannel;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
@@ -96,6 +99,8 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.error');
 		case 'guardrail':
 			return i18n.baseText('agentSessions.timeline.guardrail');
+		case 'wakeup':
+			return i18n.baseText('agentSessions.timeline.wakeup');
 		default:
 			return key;
 	}
@@ -296,9 +301,11 @@ onMounted(() => {
 							:project-id="props.projectId"
 							:agent-id="props.agentId"
 							:thread-id="props.threadId"
+							:channel="props.channel"
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"
+							:pending-wakeup-ids="props.pendingWakeupIds"
 							:agent-name="props.agentName"
 							:tools="props.tools"
 							:memory="props.memory"
@@ -365,9 +372,11 @@ onMounted(() => {
 							:project-id="props.projectId"
 							:agent-id="props.agentId"
 							:thread-id="props.threadId"
+							:channel="props.channel"
 							:item="row.item"
 							:respond-to-approval="props.respondToApproval"
 							:pending-approval-run-ids="props.pendingApprovalRunIds"
+							:pending-wakeup-ids="props.pendingWakeupIds"
 							:agent-name="props.agentName"
 							:tools="props.tools"
 							:memory="props.memory"

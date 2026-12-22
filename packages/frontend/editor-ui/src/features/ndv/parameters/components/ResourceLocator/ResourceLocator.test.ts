@@ -1316,6 +1316,48 @@ describe('ResourceLocator', () => {
 			expect(updates.every(([value]) => value.value === 'selected-model')).toBe(true);
 		});
 
+		describe('while a test world gives the lists', () => {
+			beforeEach(() => {
+				nodeTypesStore.isParameterListSourceActive = true;
+			});
+
+			it.each([
+				['does not have the saved value', [{ name: 'Test model', value: 'model-1' }]],
+				[
+					'has the saved value with another name',
+					[{ name: 'Test GPT-4', value: 'selected-model' }],
+				],
+				['is empty', []],
+			])('should keep the saved value and its label when the list %s', async (_case, results) => {
+				nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+					results,
+					paginationToken: undefined,
+				});
+
+				const { emitted, rerender } = renderWithValue(SELECTED_MODEL);
+				await switchCredentials(rerender);
+				await waitFor(() => expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalled());
+				await flushPromises();
+
+				expect(emitted('update:modelValue')).toBeUndefined();
+			});
+
+			it('should still save a value that the user picks', async () => {
+				nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+					results: [{ name: 'Test model', value: 'model-1' }],
+					paginationToken: undefined,
+				});
+
+				const { emitted } = renderWithValue(SELECTED_MODEL);
+				await fireEvent.focus(screen.getByTestId('rlc-input'));
+				await userEvent.click(await screen.findByText('Test model'));
+
+				expect(emitted('update:modelValue')).toContainEqual([
+					expect.objectContaining({ value: 'model-1', cachedResultName: 'Test model' }),
+				]);
+			});
+		});
+
 		it('should not reset value in manual (id) mode', async () => {
 			const { emitted, rerender } = renderWithValue({
 				...TEST_MODEL_VALUE,

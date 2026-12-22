@@ -222,6 +222,14 @@ export type PubSubCommandMap = {
 		threadId: string;
 	};
 
+	/**
+	 * Tell processes that consume the agent message queue that a thread has new
+	 * work. The periodic scan stays the fallback when this message is lost.
+	 */
+	'agent-queue-available': {
+		threadId: string;
+	};
+
 	/** Ask other mains to drop their simulated world of a test chat that the user reset. */
 	'reset-agent-test-run': {
 		userId: string;
@@ -452,6 +460,16 @@ export type PubSubCommandMap = {
 	 */
 	'agent-tasks-changed': {
 		agentId: string;
+	};
+
+	/**
+	 * Sync a fallback in-process wakeup timer on the leader main when
+	 * `N8N_SCHEDULER_ENABLED=false` in a multi-main deployment.
+	 */
+	'agent-wakeup-changed': {
+		agentId: string;
+		timerId: string;
+		groupId: string;
 	};
 
 	// #endregion

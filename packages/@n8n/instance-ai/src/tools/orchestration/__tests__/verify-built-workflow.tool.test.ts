@@ -26,6 +26,11 @@ import { CREDENTIALLESS_AI_ROOT_SIMULATION_REASON } from '../../workflows/plan-v
 import { emitWorkflowVerificationMetric } from '../verification/verification-metric';
 import { createVerifyBuiltWorkflowTool } from '../verify-built-workflow.tool';
 
+vi.mock('@n8n/agents/catalog', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/agents/catalog')>()),
+	getCachedCatalog: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('../verification/verification-metric', () => ({
 	emitWorkflowVerificationMetric: vi.fn(async () => await Promise.resolve()),
 }));

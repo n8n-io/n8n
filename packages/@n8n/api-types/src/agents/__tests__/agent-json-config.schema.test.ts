@@ -1097,6 +1097,59 @@ describe('AgentJsonConfigSchema — config.guardrails.budget', () => {
 
 		expect(result.success).toBe(false);
 	});
+
+	it('accepts an alert review with a threshold and a monthly budget', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+						alertConfigurationId: 'rev-1',
+					},
+				},
+			},
+		});
+
+		expect(result.success).toBe(true);
+	});
+
+	it('rejects an alert review without a threshold', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertConfigurationId: 'rev-1',
+					},
+				},
+			},
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an empty alert review id', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: {
+				guardrails: {
+					budget: {
+						enabled: true,
+						monthlyBudgetUsd: 20,
+						alertThresholdPercent: 80,
+						alertConfigurationId: '',
+					},
+				},
+			},
+		});
+
+		expect(result.success).toBe(false);
+	});
 });
 
 describe('AgentJsonConfigSchema — config.guardrails.tools', () => {

@@ -31,6 +31,7 @@ import { OAuthSigningKeyService } from './oauth-signing-key.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
 import { OAuthGrantService } from './oauth-grant.service';
+import { oauthFlowContext } from './oauth-flow-context';
 
 /**
  * Manages the OAuth 2.1 token lifecycle for the shared OAuth server.
@@ -72,7 +73,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		clientId: string,
 		resource: string | undefined,
 		scopes: string[],
-	): { accessToken: string; refreshToken: string; audience: string } {
+	): { accessToken: string; refreshToken: string; audience: string; tokenId: string } {
 		// Pre-RFC-8707 clients omit the resource indicator; fall back to the
 		// registry's default resource (the instance MCP server).
 		const audience = resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
@@ -82,11 +83,16 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			);
 		}
 
-		const { token: accessToken } = this.mintAccessToken(userId, clientId, audience, scopes);
+		const { token: accessToken, jti: tokenId } = this.mintAccessToken(
+			userId,
+			clientId,
+			audience,
+			scopes,
+		);
 
 		const refreshToken = randomBytes(32).toString('hex');
 
-		return { accessToken, refreshToken, audience };
+		return { accessToken, refreshToken, audience, tokenId };
 	}
 
 	async saveTokenPair(
@@ -219,12 +225,11 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 			// Minted from the stored resource, not the requested spelling, so the binding
 			// cannot drift across rotations.
-			const { accessToken, refreshToken: newRefreshToken } = this.generateTokenPair(
-				refreshTokenRecord.userId,
-				clientId,
-				grantedResource,
-				scopes,
-			);
+			const {
+				accessToken,
+				refreshToken: newRefreshToken,
+				tokenId,
+			} = this.generateTokenPair(refreshTokenRecord.userId, clientId, grantedResource, scopes);
 
 			await this.accessTokenRepository.insertToken(
 				{
@@ -249,6 +254,9 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				},
 				ctx,
 			);
+
+			const flow = oauthFlowContext.getStore();
+			if (flow) flow.refreshedTokenId = tokenId;
 
 			this.logger.info('Refresh token rotated and new access token issued', {
 				clientId,

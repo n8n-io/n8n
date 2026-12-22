@@ -8,20 +8,23 @@ import { DataSource } from '@n8n/typeorm';
 import { decode, type JwtPayload } from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { onTestFinished } from 'vitest';
 
 import { AuthService } from '@/auth/auth.service';
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
-import { UrlService } from '@n8n/backend-services';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { AccessToken } from '../database/entities/oauth-access-token.entity';
+import { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';
+import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthServerConfig } from '../oauth-server.config';
 import type { OAuthController as OAuthControllerClass } from '../oauth.controller';
 import { pendingFlowFrom } from './oauth-flow-test-utils';
@@ -51,6 +54,16 @@ beforeAll(async () => {
 afterEach(async () => {
 	await testDb.truncate(['OAuthClient', 'AuthorizationCode', 'AccessToken', 'RefreshToken']);
 });
+
+function watchFlowSteps() {
+	const events = Container.get(EventService);
+	const listener = vi.fn();
+	events.on('oauth-flow-step', listener);
+	onTestFinished(() => {
+		events.off('oauth-flow-step', listener);
+	});
+	return listener;
+}
 
 describe('GET /.well-known/oauth-authorization-server', () => {
 	test('should return OAuth authorization server metadata', async () => {
@@ -648,6 +661,23 @@ describe.each(['/mcp-oauth', '/oauth'])('%s/authorize request validation', (base
 		expect(response.body.error).toBe('invalid_request');
 	});
 
+	test.each([{ code_challenge: undefined }, { client_id: 'unknown' }])(
+		'reports an early refusal for the specified resource once with %o',
+		async (overrides) => {
+			const resourceUrl = Container.get(McpProtectedResource).getResourceUrl();
+			const listener = watchFlowSteps();
+			await testServer.restlessAgent
+				.get(`${basePath}/authorize`)
+				.query(buildParams({ ...overrides, resource: resourceUrl }))
+				.expect(400);
+			expect(listener).toHaveBeenCalledExactlyOnceWith({
+				step: 'authorize',
+				outcome: 'invalid_request',
+				resourceUrl,
+			});
+		},
+	);
+
 	test('should answer an invalid POST request with 400', async () => {
 		const response = await testServer.restlessAgent
 			.post(`${basePath}/authorize`)
@@ -672,13 +702,21 @@ describe.each(['/mcp-oauth', '/oauth'])('%s/authorize request validation', (base
 	test('should reject a redirect URI outside the allowlist', async () => {
 		await mcpSettingsService.setAllowedRedirectUris(['https://trusted.example.com/callback']);
 
+		const listener = watchFlowSteps();
 		const response = await testServer.restlessAgent
 			.get(`${basePath}/authorize`)
-			.query(buildParams());
+			.query(buildParams({ resource: Container.get(McpProtectedResource).getResourceUrl() }));
 
 		expect(response.headers.location).toBeUndefined();
 		expect(response.statusCode).toBe(400);
 		expect(response.body.error_description).toBe('Redirect URI not in allowed list');
+		expect(listener).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				step: 'authorize',
+				outcome: 'invalid_request',
+				surface: 'instance-mcp',
+			}),
+		);
 	});
 });
 
@@ -713,6 +751,60 @@ describe('POST /mcp-oauth/token', () => {
 		expect(response.statusCode).toBeGreaterThanOrEqual(400);
 		expect(response.body.error).toBeDefined();
 	});
+
+	test.each([
+		{ resource: undefined, expired: false },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: false },
+		{ resource: undefined, expired: true },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: true },
+	])(
+		'attributes invalid_grant to the approved resource $resource (expired=$expired)',
+		async ({ resource, expired }) => {
+			const clientId = randomUUID();
+			const redirectUri = 'https://example.com/callback';
+			await Container.get(DataSource)
+				.getRepository(OAuthClient)
+				.insert({
+					id: clientId,
+					name: 'Test client',
+					redirectUris: [redirectUri],
+					grantTypes: ['authorization_code'],
+				});
+			const code = await Container.get(OAuthAuthorizationCodeService).createAuthorizationCode(
+				clientId,
+				owner.id,
+				redirectUri,
+				'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+				null,
+				resource,
+			);
+			if (expired) {
+				await Container.get(DataSource)
+					.getRepository(AuthorizationCode)
+					.update({ code }, { expiresAt: 0 });
+			}
+			const instanceUrl = Container.get(McpProtectedResource).getResourceUrl();
+			const listener = watchFlowSteps();
+			const response = await testServer.restlessAgent
+				.post('/mcp-oauth/token')
+				.type('form')
+				.send({
+					grant_type: 'authorization_code',
+					code,
+					client_id: clientId,
+					redirect_uri: expired ? redirectUri : 'https://example.com/other',
+					code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+					...(resource && { resource: instanceUrl }),
+				});
+			expect(response.statusCode).toBe(400);
+			expect(response.body.error).toBe('invalid_grant');
+			expect(listener).toHaveBeenCalledExactlyOnceWith({
+				step: 'token',
+				outcome: 'invalid_grant',
+				resourceUrl: resource ?? instanceUrl,
+			});
+		},
+	);
 
 	test('should validate grant_type parameter', async () => {
 		const response = await testServer.restlessAgent.post('/mcp-oauth/token').send({
@@ -1030,12 +1122,19 @@ describe('Full authorization-code flow (PKCE)', () => {
 				redirect_uri: 'https://example.com/callback',
 			});
 
+		const listener = watchFlowSteps();
 		const wrongVerifier = await exchange(second.verifier);
 		expect(wrongVerifier.statusCode).toBe(400);
 		expect(wrongVerifier.body.error).toBe('invalid_grant');
+		expect(listener).toHaveBeenCalledExactlyOnceWith({
+			step: 'token',
+			outcome: 'invalid_grant',
+			resourceUrl: Container.get(McpProtectedResource).getResourceUrl(),
+		});
 
 		const rightVerifier = await exchange(first.verifier);
 		expect(rightVerifier.body).toMatchObject({ access_token: expect.any(String) });
+		expect(listener).toHaveBeenCalledTimes(2);
 
 		// The second request survived the first one's approval and is still decidable.
 		const secondConsent = await consentAgent
