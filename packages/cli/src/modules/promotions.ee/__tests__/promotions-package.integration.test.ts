@@ -138,7 +138,11 @@ import { PromotionWorkingDirectoryService } from '../promotion-working-directory
 import { PromotionsGitService } from '../promotions-git.service';
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionsService } from '../promotions.service';
-import { BRANCH_WITHOUT_MANIFEST_MESSAGE, STALE_GIT_LOCK_AGE_MS } from '../constants';
+import {
+	BRANCH_WITHOUT_MANIFEST_MESSAGE,
+	NO_APPLY_PACKAGE_MESSAGE,
+	STALE_GIT_LOCK_AGE_MS,
+} from '../constants';
 import { WorkingCopyUpdater } from '../working-copy-updater';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 
@@ -1569,14 +1573,16 @@ describe('Promote and Apply', () => {
 		expect(await snapshotApplyState()).toEqual(before);
 	});
 
-	it('keeps the missing-manifest import error after a clear check', async () => {
+	it('refuses a branch without a package and does not recommend an upgrade', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);
 		await service.clone(environments.apply.id, owner);
 		await writeRemoteFile(remote, 'n8n/.gitkeep', '');
 		await commitAndPushRemote(remote, 'Add package directory');
 		const before = await snapshotApplyState();
-		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(/manifest/i);
+		await expect(service.apply(environments.apply.id, owner)).rejects.toThrow(
+			NO_APPLY_PACKAGE_MESSAGE,
+		);
 		expect(await snapshotApplyState()).toEqual(before);
 	});
 

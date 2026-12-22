@@ -67,7 +67,12 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { BASE_BRANCH_DIRECTORIES, parseBaseBranchFiles } from './base-branch-files';
 import { projectHolding } from './branch-placement';
 import { crossProjectMoves, describePromotedMoves } from './cross-project-moves';
-import { GIT_DEFAULT_COMMIT_EMAIL, GIT_DEFAULT_COMMIT_NAME, PACKAGE_SUBFOLDER } from './constants';
+import {
+	GIT_DEFAULT_COMMIT_EMAIL,
+	GIT_DEFAULT_COMMIT_NAME,
+	NO_APPLY_PACKAGE_MESSAGE,
+	PACKAGE_SUBFOLDER,
+} from './constants';
 import { readLeftoverManifest } from './import-manifest-bridge';
 import {
 	appendMissingDependencies,
@@ -163,9 +168,6 @@ type ApplyTip = {
 type SourceChangedResult = Extract<ApplyPackageResultDto, { status: 'source-changed' }>;
 
 type PreviewChangedResult = Extract<ApplyPackageResultDto, { status: 'preview-changed' }>;
-
-const NO_APPLY_PACKAGE_MESSAGE =
-	'The remote branch has no exported package to import. Promote to it first.';
 
 /**
  * Runs the package operations against a resolved configuration. Every entry point

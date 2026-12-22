@@ -15,6 +15,9 @@ export const GIT_DEFAULT_COMMIT_EMAIL = 'n8n@example.com';
  */
 export const PACKAGE_SUBFOLDER = 'n8n';
 
+export const NO_APPLY_PACKAGE_MESSAGE =
+	'The remote branch has no exported package to import. Promote to it first.';
+
 /** A branch with entity files and no manifest comes from a Promote of a newer version. */
 export const BRANCH_WITHOUT_MANIFEST_MESSAGE =
 	'The branch has no manifest.json. n8n 3.8.0 and later promote without this file. To use this branch, upgrade this instance to n8n 3.8.0 or later.';
