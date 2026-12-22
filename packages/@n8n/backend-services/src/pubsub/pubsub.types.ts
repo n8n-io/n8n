@@ -74,6 +74,7 @@ export namespace PubSub {
 		export type ResumeAgentWorkflowTool = ToCommand<'resume-agent-workflow-tool'>;
 		export type CancelAgentBackgroundJob = ToCommand<'cancel-agent-background-job'>;
 		export type WakeAgentBackgroundJob = ToCommand<'wake-agent-background-job'>;
+		export type AgentQueueAvailable = ToCommand<'agent-queue-available'>;
 		export type ResetAgentTestRun = ToCommand<'reset-agent-test-run'>;
 		export type RelayChatStreamEvent = ToCommand<'relay-chat-stream-event'>;
 		export type RelayInstanceAiEvent = ToCommand<'relay-instance-ai-event'>;
@@ -144,6 +145,7 @@ export namespace PubSub {
 		| Commands.ResumeAgentWorkflowTool
 		| Commands.CancelAgentBackgroundJob
 		| Commands.WakeAgentBackgroundJob
+		| Commands.AgentQueueAvailable
 		| Commands.ResetAgentTestRun
 		| Commands.RelayChatStreamEvent
 		| Commands.RelayInstanceAiEvent
