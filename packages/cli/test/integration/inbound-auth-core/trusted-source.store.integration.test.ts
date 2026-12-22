@@ -766,6 +766,8 @@ describe('TrustedSourceStore (integration)', () => {
 				discoveryEndpoint: `${SSO_ISSUER}/.well-known/openid-configuration`,
 				clientId: 'sso-client',
 				clientSecret: 'sso-secret',
+				// As the OIDC settings save writes it.
+				givenTriggerSettings: [],
 			},
 		});
 		const ssoConfig = (enabled = true): TrustedSourceConfigInput => ({

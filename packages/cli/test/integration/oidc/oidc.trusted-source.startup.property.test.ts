@@ -66,6 +66,14 @@ const discoversIssuer = (issuer: string) =>
 
 const withoutUndefined = (value: object) => omitBy(value, isUndefined);
 
+/** The settings as the source keeps them: an empty trigger setting is the same as none. */
+const asKeptBySource = (settings: OidcConfigDto) =>
+	withoutUndefined({
+		...settings,
+		accessTokenAudience: settings.accessTokenAudience || undefined,
+		userClaim: settings.userClaim || undefined,
+	});
+
 beforeAll(async () => {
 	realClient = await vi.importActual<typeof openidClient>('openid-client');
 	await testModules.loadModules(['inbound-auth-core']);
@@ -99,7 +107,7 @@ describe('any OIDC settings saved before the upgrade', () => {
 				const [source] = sources;
 				expect(source).toMatchObject({ issuer, status: 'unchecked', lastError: null });
 				expect(withoutUndefined(toOidcSettings(source.config) ?? {})).toEqual(
-					withoutUndefined(OidcConfigDto.parse(stored)),
+					asKeptBySource(OidcConfigDto.parse(stored)),
 				);
 				expect(await settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY)).toEqual(settingsRow);
 
@@ -138,7 +146,7 @@ describe('any OIDC settings saved before the upgrade', () => {
 					expect(sources).toHaveLength(1);
 					expect(sources[0].id).toBe(holder.id);
 					expect(withoutUndefined(toOidcSettings(sources[0].config) ?? {})).toEqual(
-						withoutUndefined(
+						asKeptBySource(
 							OidcConfigDto.parse({ ...current, discoveryEndpoint: older.discoveryEndpoint }),
 						),
 					);

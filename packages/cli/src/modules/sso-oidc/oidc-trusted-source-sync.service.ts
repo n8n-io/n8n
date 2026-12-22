@@ -8,7 +8,7 @@ import {
 	migrateToLatest,
 	oidcTriggerOf,
 	trustedSourceConfigSchemaFor,
-	withOidcTrigger,
+	withOidcLoginOf,
 	type TrustedSource,
 	type TrustedSourceConfigLatest,
 } from '@n8n/inbound-auth';
@@ -65,16 +65,17 @@ const normalized = (value: object | undefined) => value && omitBy(value, isUndef
  * Whether `holder` holds the OIDC login part and surface that `config` describes, and the trigger
  * surface settings and client that a save of `config` leaves on it.
  */
-const holdsSameOidcLogin = (holder: TrustedSource, config: TrustedSourceConfigLatest): boolean =>
-	isEqual(normalized(holder.config['sso-login']?.oidc), normalized(config['sso-login']?.oidc)) &&
-	isEqual(
-		normalized(holder.config.surfaces['sso-login']),
-		normalized(config.surfaces['sso-login']),
-	) &&
-	isEqual(
-		oidcTriggerOf(withOidcTrigger(holder.config, oidcTriggerOf(config))),
-		oidcTriggerOf(holder.config),
+const holdsSameOidcLogin = (holder: TrustedSource, config: TrustedSourceConfigLatest): boolean => {
+	const saved = withOidcLoginOf(holder.config, config);
+	return (
+		isEqual(normalized(holder.config['sso-login']?.oidc), normalized(saved['sso-login']?.oidc)) &&
+		isEqual(
+			normalized(holder.config.surfaces['sso-login']),
+			normalized(saved.surfaces['sso-login']),
+		) &&
+		isEqual(oidcTriggerOf(saved), oidcTriggerOf(holder.config))
 	);
+};
 
 /**
  * Writes the OIDC settings to the trusted source for the provider. A settings save writes the

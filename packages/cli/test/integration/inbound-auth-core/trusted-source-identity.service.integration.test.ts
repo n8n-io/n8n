@@ -322,6 +322,41 @@ describe('TrustedSourceIdentityService (integration)', () => {
 
 			expect(rejectReason(result)).toBe('unknown-subject');
 		});
+
+		describe('when the surface names its own user claim', () => {
+			const withSurfaceClaim = (source: TrustedSource, subjectClaim: string): TrustedSource => ({
+				...source,
+				config: { ...source.config, surfaces: { 'instance-mcp': { subjectClaim } } },
+			});
+
+			it('resolves the binding by that claim', async () => {
+				const source = await seedSource();
+				const member = await createMember();
+				await bind(source, 'okta-uid', member.id);
+
+				const context = expectOk(
+					await service.identify(
+						verified(withSurfaceClaim(source, 'uid'), {
+							sub: 'alice@example.com',
+							uid: 'okta-uid',
+						}),
+					),
+				);
+
+				expect(context.subject.id).toBe(member.id);
+				expect(context.subjectClaim?.subject).toBe('okta-uid');
+			});
+
+			it('rejects claims without that claim', async () => {
+				const source = await seedSource();
+
+				const result = await service.identify(
+					verified(withSurfaceClaim(source, 'uid'), { sub: 'alice' }),
+				);
+
+				expect(rejectReason(result)).toBe('unknown-subject');
+			});
+		});
 	});
 
 	describe('n8n-user-id mode on a system-managed source', () => {
@@ -1639,17 +1674,17 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			['the subject when the token has neither', {}, machineToken.sub],
 			[
 				'the client id when the display name holds only format characters',
-				{ name: '‮​', client_id: 'client-a' },
+				{ name: '��', client_id: 'client-a' },
 				'client-a',
 			],
 			[
 				'the client id when the display name holds only an invisible filler',
-				{ name: 'ㅤ', client_id: 'client-a' },
+				{ name: '�', client_id: 'client-a' },
 				'client-a',
 			],
 			[
 				'the display name without its control and format characters',
-				{ name: 'De ploy\u0000 bot‮' },
+				{ name: 'De ploy\u0000 bot�' },
 				'Deploy bot',
 			],
 			[
@@ -1671,12 +1706,12 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			const source = await provisioningSource();
 
 			const context = expectOk(
-				await service.identify(verified(source, { ...machineToken, sub: 'ㅤ' })),
+				await service.identify(verified(source, { ...machineToken, sub: '�' })),
 			);
 
 			const { name } = (await accountOf(context.subject.id)).details;
 			expect(name).toMatch(/[\p{L}\p{N}]/u);
-			expect(name).not.toContain('ㅤ');
+			expect(name).not.toContain('�');
 		});
 
 		it.each<[string, () => Promise<RoleMappingInput>]>([
@@ -1935,7 +1970,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 		it.each([
 			['is longer than 255 characters', 'a'.repeat(256)],
 			['holds a control character', 'client\u0000a'],
-			['holds a format character', 'client‮a'],
+			['holds a format character', 'client�a'],
 		])('creates no account for a subject that %s', async (_label, sub) => {
 			const source = await provisioningSource();
 			const before = await counts();

@@ -40,6 +40,7 @@ describe('fromOidcSettings', () => {
 				acrValues: ['mfa'],
 				additionalScopes: 'groups',
 				rpInitiatedLogoutEnabled: true,
+				givenTriggerSettings: [],
 			},
 		});
 		expect(config.authentication.client).toBeUndefined();
@@ -109,10 +110,20 @@ describe('fromOidcSettings', () => {
 
 			expect(config.surfaces).toEqual({
 				'sso-login': { audiences: ['sso-client'] },
-				trigger: { audiences: ['api://default'] },
+				trigger: {
+					audiences: ['api://default'],
+					subjectClaim: 'uid',
+					missingTokenType: 'accept-unless-id-token',
+				},
 			});
-			expect(config.authentication.missingTokenType).toBe('accept-unless-id-token');
-			expect(config.identity.claimMapping.subject).toBe('uid');
+			expect(config['sso-login']?.oidc?.givenTriggerSettings).toEqual(['surface', 'client']);
+		});
+
+		it('keeps the values of the source for other surfaces', () => {
+			const config = parse(oktaSettings, { onTriggers: true });
+
+			expect(config.authentication.missingTokenType).toBe('reject');
+			expect(config.identity.claimMapping.subject).toBe('sub');
 		});
 
 		it('keeps them only in the sso-login block when the source is not on triggers', () => {

@@ -7,7 +7,6 @@ import {
 	isSsoLoginEnabled,
 	LATEST_TRUSTED_SOURCE_CONFIG_VERSION,
 	migrateToLatest,
-	oidcTriggerOf,
 	trustedSourceConfigSchemaFor,
 	TrustedSourceStore,
 	type SsoLoginProtocol,
@@ -19,7 +18,7 @@ import {
 	TrustedSourceMetadataSchema,
 	type TrustedSourceStatus,
 	withoutSsoLoginPart,
-	withOidcTrigger,
+	withOidcLoginOf,
 	withSsoLoginOf,
 	withSsoLoginPartOf,
 } from '@n8n/inbound-auth';
@@ -584,11 +583,10 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 					);
 				}
 				// The OIDC login decides which trigger settings it gave before it is replaced.
-				let merged = withSsoLoginPartOf(
-					protocol === 'oidc' ? withOidcTrigger(current, oidcTriggerOf(config)) : current,
-					config,
-					protocol,
-				);
+				let merged =
+					protocol === 'oidc'
+						? withOidcLoginOf(current, config)
+						: withSsoLoginPartOf(current, config, protocol);
 				const rowChanges: TrustedSourceRowChanges = {};
 				if (current.authentication.type === 'saml' && config.authentication.type !== 'saml') {
 					merged = { ...merged, authentication: config.authentication };

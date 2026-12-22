@@ -3,9 +3,10 @@ import { UserError } from '@n8n/errors';
 import type {
 	Oauth2Authentication,
 	OidcSsoLogin,
+	OidcTriggerSetting,
 	SsoLoginSettings,
 	TrustedSourceConfigLatest,
-	TrustedSourceSurfaces,
+	TrustedSourceSurfaceSettings,
 } from './trusted-source-config';
 
 /** A part of the `sso-login` block. One issuer can serve the login of several protocols. */
@@ -22,143 +23,159 @@ export class SsoNotAvailableError extends UserError {
 }
 
 type TriggerClient = NonNullable<Oauth2Authentication['client']>;
-type SurfaceSettings = NonNullable<TrustedSourceSurfaces['trigger']>;
-type MissingTokenType = Oauth2Authentication['missingTokenType'];
-
-/** The values a source config has when nothing set them. */
-const DEFAULT_MISSING_TOKEN_TYPE: MissingTokenType = 'reject';
-const DEFAULT_SUBJECT_CLAIM = 'sub';
 
 /**
  * The trigger settings that a source holds. The OIDC settings save writes them, so that triggers
  * can use the SSO source:
- * - `surface`: the trigger surface settings.
+ * - `surface`: the trigger surface settings. These also hold the claim that identifies the user
+ *   and what the source does with a token without a `typ` header, only for trigger requests.
  * - `client`: the client that signs users in.
- * - `missingTokenType`: what the source does with an access token without a `typ` header.
- * - `subjectClaim`: the claim that identifies the user.
  *
- * `undefined` means the source has no value, or the default value.
+ * `undefined` means the source has none.
  */
-export type OidcTrigger = {
-	surface?: SurfaceSettings;
-	client?: TriggerClient;
-	missingTokenType?: MissingTokenType;
-	subjectClaim?: string;
-};
+export type OidcTrigger = { surface?: TrustedSourceSurfaceSettings; client?: TriggerClient };
 
 /** The scopes that a trigger asks for when it signs a user in with the client of the OIDC login. */
 export const OIDC_TRIGGER_SCOPES = ['openid', 'email', 'profile'];
+
+const DEFAULT_SUBJECT_CLAIM = 'sub';
 
 type OidcTriggerSettings = Pick<OidcSsoLogin, 'clientId' | 'clientSecret'> & {
 	accessTokenAudience?: string;
 	userClaim?: string;
 };
 
-/** The audience that triggers accept for the OIDC login. An empty setting means the client ID. */
-const triggerAudienceOf = ({ clientId, accessTokenAudience }: OidcTriggerSettings) =>
-	accessTokenAudience?.trim() || clientId;
-
 /**
- * What the OIDC login gives the triggers of its source: the SSO client, the trigger surface that
- * accepts the access tokens for the audience of the settings, and the claim that identifies the
+ * What the OIDC login gives the triggers of its source: the SSO client, and the trigger surface that
+ * accepts the access tokens for the audience of the settings, with the claim that identifies the
  * user. Without an audience setting, the audience is the client ID.
  *
- * Some providers issue access tokens without a `typ` header. The source accepts them only when the
- * audience is not the client ID: an ID token has the client ID as its audience, so it cannot pass.
- * The source still refuses a token that carries an ID token claim.
+ * Some providers issue access tokens without a `typ` header. The trigger surface accepts them only
+ * when the audience is not the client ID: an ID token has the client ID as its audience. The
+ * surface still refuses a token that carries an ID token claim or has a client ID as its audience.
  */
-export const oidcTriggerFor = (
-	settings: OidcTriggerSettings,
-): OidcTrigger & Required<Pick<OidcTrigger, 'surface' | 'client'>> => {
+export const oidcTriggerFor = (settings: OidcTriggerSettings): Required<OidcTrigger> => {
 	const { clientId, clientSecret } = settings;
-	const audience = triggerAudienceOf(settings);
+	const audience = settings.accessTokenAudience?.trim() || clientId;
 	const subjectClaim = settings.userClaim?.trim();
 	return {
-		surface: { audiences: [audience] },
+		surface: {
+			audiences: [audience],
+			...(subjectClaim && subjectClaim !== DEFAULT_SUBJECT_CLAIM && { subjectClaim }),
+			...(audience !== clientId && { missingTokenType: 'accept-unless-id-token' as const }),
+		},
 		client: { kind: 'registered', clientId, clientSecret, scopes: [...OIDC_TRIGGER_SCOPES] },
-		...(audience !== clientId && { missingTokenType: 'accept-unless-id-token' as const }),
-		...(subjectClaim && subjectClaim !== DEFAULT_SUBJECT_CLAIM && { subjectClaim }),
 	};
 };
 
-/** The trigger settings that `config` holds. A default value is `undefined`. */
-export const oidcTriggerOf = (config: TrustedSourceConfigLatest): OidcTrigger => {
-	const { authentication } = config;
-	const oauth2 = authentication.type === 'oauth2' ? authentication : undefined;
-	const subject = config.identity.claimMapping.subject;
-	return {
-		surface: config.surfaces.trigger,
-		client: oauth2?.client,
-		missingTokenType:
-			oauth2 && oauth2.missingTokenType !== DEFAULT_MISSING_TOKEN_TYPE
-				? oauth2.missingTokenType
-				: undefined,
-		subjectClaim: subject !== DEFAULT_SUBJECT_CLAIM ? subject : undefined,
-	};
-};
+/** The trigger settings that `config` holds. */
+export const oidcTriggerOf = (config: TrustedSourceConfigLatest): OidcTrigger => ({
+	surface: config.surfaces.trigger,
+	client: config.authentication.type === 'oauth2' ? config.authentication.client : undefined,
+});
 
-const isOidcTriggerSurface = (surface: SurfaceSettings | undefined, oidc: OidcSsoLogin) =>
-	surface?.audiences?.length === 1 && surface.audiences[0] === triggerAudienceOf(oidc);
+const isSameSurface = (
+	surface: TrustedSourceSurfaceSettings | undefined,
+	given: TrustedSourceSurfaceSettings,
+) =>
+	surface !== undefined &&
+	surface.subjectClaim === given.subjectClaim &&
+	surface.missingTokenType === given.missingTokenType &&
+	surface.audiences?.length === given.audiences?.length &&
+	(surface.audiences ?? []).every((audience, index) => audience === given.audiences?.[index]);
 
-const isOidcTriggerClient = (client: TriggerClient | undefined, oidc: OidcSsoLogin) =>
+const isSameClient = (client: TriggerClient | undefined, oidc: OidcSsoLogin) =>
 	client?.kind === 'registered' && client.clientId === oidc.clientId;
 
 /**
- * Whether the OIDC login may replace a value of a source: the source has no value, has the
- * default value, or has the value that its OIDC login gave.
+ * Whether the OIDC login of `config` wrote the trigger setting `setting`, and nobody changed it
+ * since. Only such a setting changes when the OIDC settings change, so a setting that an admin set
+ * stays, also when it has the same value.
  */
-const isAbsentOrGiven = <T>(current: T | undefined, given: T | undefined, hasOidc: boolean) =>
-	current === undefined || (hasOidc && current === given);
+function isGivenByOidcLogin(config: TrustedSourceConfigLatest, setting: OidcTriggerSetting) {
+	const oidc = config['sso-login']?.oidc;
+	if (!oidc) return false;
+	if (oidc.givenTriggerSettings && !oidc.givenTriggerSettings.includes(setting)) return false;
+	const current = oidcTriggerOf(config);
+	return setting === 'surface'
+		? isSameSurface(current.surface, oidcTriggerFor(oidc).surface)
+		: isSameClient(current.client, oidc);
+}
 
 /**
- * `config` with the trigger settings of `trigger`. Only a value that `config` does not have, or
- * that the OIDC login of `config` gave, changes. When `trigger` has no value for it, it goes. A
- * value that an admin set stays, so an OIDC save keeps the trigger settings of a source that the
- * admin created for the same issuer.
+ * `config` with the trigger settings of `trigger`, and the settings that the result holds from
+ * `trigger`. Only a setting that `config` does not have, or that the OIDC login of `config` gave,
+ * changes. When `trigger` has no value for it, it goes.
+ */
+function mergeOidcTrigger(
+	config: TrustedSourceConfigLatest,
+	trigger: OidcTrigger,
+): { config: TrustedSourceConfigLatest; given: OidcTriggerSetting[] } {
+	const given: OidcTriggerSetting[] = [];
+	let result = config;
+
+	const { trigger: surface, ...otherSurfaces } = config.surfaces;
+	if (surface === undefined || isGivenByOidcLogin(config, 'surface')) {
+		result = {
+			...result,
+			surfaces: trigger.surface ? { ...otherSurfaces, trigger: trigger.surface } : otherSurfaces,
+		};
+		if (trigger.surface) given.push('surface');
+	}
+
+	const { authentication } = config;
+	if (authentication.type === 'oauth2') {
+		const { client, ...withoutClient } = authentication;
+		if (client === undefined || isGivenByOidcLogin(config, 'client')) {
+			result = {
+				...result,
+				authentication: trigger.client
+					? { ...withoutClient, client: trigger.client }
+					: withoutClient,
+			};
+			if (trigger.client) given.push('client');
+		}
+	}
+	return { config: result, given };
+}
+
+/** `config` with the record of the trigger settings that its OIDC login wrote. */
+function withGivenTriggerSettings(
+	config: TrustedSourceConfigLatest,
+	given: OidcTriggerSetting[],
+): TrustedSourceConfigLatest {
+	const oidc = config['sso-login']?.oidc;
+	if (!oidc) return config;
+	return {
+		...config,
+		'sso-login': { ...config['sso-login'], oidc: { ...oidc, givenTriggerSettings: given } },
+	};
+}
+
+/**
+ * `config` with the trigger settings of `trigger`, as the OIDC login of `config` writes them. A
+ * setting that an admin set stays, so an OIDC save keeps the trigger settings of a source that the
+ * admin created for the same issuer. The OIDC login records which settings it wrote.
  */
 export function withOidcTrigger(
 	config: TrustedSourceConfigLatest,
 	trigger: OidcTrigger,
 ): TrustedSourceConfigLatest {
-	const oidc = config['sso-login']?.oidc;
-	const given = oidc ? oidcTriggerFor(oidc) : undefined;
-	const current = oidcTriggerOf(config);
-	let result = config;
+	const merged = mergeOidcTrigger(config, trigger);
+	return withGivenTriggerSettings(merged.config, merged.given);
+}
 
-	const { trigger: surface, ...otherSurfaces } = config.surfaces;
-	if (surface === undefined || (oidc && isOidcTriggerSurface(surface, oidc))) {
-		result = {
-			...result,
-			surfaces: trigger.surface ? { ...otherSurfaces, trigger: trigger.surface } : otherSurfaces,
-		};
-	}
-
-	if (isAbsentOrGiven(current.subjectClaim, given?.subjectClaim, oidc !== undefined)) {
-		result = {
-			...result,
-			identity: {
-				...result.identity,
-				claimMapping: {
-					...result.identity.claimMapping,
-					subject: trigger.subjectClaim ?? DEFAULT_SUBJECT_CLAIM,
-				},
-			},
-		};
-	}
-
-	const { authentication } = result;
-	if (authentication.type === 'oauth2') {
-		let next = authentication;
-		const { client, ...withoutClient } = authentication;
-		if (client === undefined || (oidc && isOidcTriggerClient(client, oidc))) {
-			next = trigger.client ? { ...withoutClient, client: trigger.client } : withoutClient;
-		}
-		if (isAbsentOrGiven(current.missingTokenType, given?.missingTokenType, oidc !== undefined)) {
-			next = { ...next, missingTokenType: trigger.missingTokenType ?? DEFAULT_MISSING_TOKEN_TYPE };
-		}
-		result = { ...result, authentication: next };
-	}
-	return result;
+/**
+ * `config` after an OIDC settings save that `owner` describes: the OIDC login part and the
+ * `sso-login` surface settings of `owner`, and the trigger settings of `owner` where the old OIDC
+ * login of `config` may write them.
+ */
+export function withOidcLoginOf(
+	config: TrustedSourceConfigLatest,
+	owner: TrustedSourceConfigLatest,
+): TrustedSourceConfigLatest {
+	const merged = mergeOidcTrigger(config, oidcTriggerOf(owner));
+	return withGivenTriggerSettings(withSsoLoginPartOf(merged.config, owner, 'oidc'), merged.given);
 }
 
 /**
@@ -179,9 +196,8 @@ export function isSsoTriggerUnavailable(
 ): boolean {
 	const oidc = config['sso-login']?.oidc;
 	if (!oidc || oidc.enabled) return false;
-	const { surface, client } = oidcTriggerOf(config);
-	if (isOidcTriggerSurface(surface, oidc)) return true;
-	return signIn === 'redirect' && isOidcTriggerClient(client, oidc);
+	if (isGivenByOidcLogin(config, 'surface')) return true;
+	return signIn === 'redirect' && isGivenByOidcLogin(config, 'client');
 }
 
 /** Whether a source config holds the SSO login of any protocol, which only the SSO saves write. */

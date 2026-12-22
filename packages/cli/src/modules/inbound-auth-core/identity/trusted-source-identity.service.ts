@@ -568,11 +568,14 @@ export class TrustedSourceIdentityService extends IdentityService {
 	async identify(verified: Verified): Promise<Result<SecurityContext>> {
 		const { source } = verified;
 		const identity = source.config.identity;
+		// A surface can identify the user with another claim than the rest of the source.
+		const subject = source.config.surfaces[verified.surface]?.subjectClaim;
+		const claimMapping = subject ? { ...identity.claimMapping, subject } : identity.claimMapping;
 
 		// The flag is read on each request, not once at start.
 		const translated = await translateClaims(
 			verified.claims,
-			identity.claimMapping,
+			claimMapping,
 			this.logger,
 			isServiceAccountsFeatureEnabled(),
 		);

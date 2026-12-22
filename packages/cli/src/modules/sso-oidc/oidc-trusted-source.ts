@@ -12,8 +12,8 @@ import {
  *
  * With `onTriggers`, the source is also accepted on the trigger surface for access tokens with the
  * audience of the settings, the client ID when the settings have none. `authentication.client`
- * holds the SSO client, so a trigger can sign users in. The user claim of the settings identifies
- * the trigger caller.
+ * holds the SSO client, so a trigger can sign users in. The trigger surface also holds the user
+ * claim of the settings, so the claim identifies only the trigger caller.
  */
 export function fromOidcSettings(
 	settings: OidcConfigDto,
@@ -31,11 +31,7 @@ export function fromOidcSettings(
 			discovery: metadataUrl ? { mode: 'manual', metadataUrl } : { mode: 'auto' },
 			keys: { kind: 'jwks-uri' },
 			...(trigger && { client: trigger.client }),
-			...(trigger?.missingTokenType && { missingTokenType: trigger.missingTokenType }),
 		},
-		...(trigger?.subjectClaim && {
-			identity: { claimMapping: { subject: trigger.subjectClaim } },
-		}),
 		surfaces: {
 			'sso-login': { audiences: [settings.clientId] },
 			...(trigger && { trigger: trigger.surface }),
@@ -53,6 +49,8 @@ export function fromOidcSettings(
 				rpInitiatedLogoutEnabled: settings.rpInitiatedLogoutEnabled,
 				accessTokenAudience: settings.accessTokenAudience || undefined,
 				userClaim: settings.userClaim || undefined,
+				// A new source gets all of them. A save over an existing source records its own list.
+				givenTriggerSettings: trigger ? ['surface', 'client'] : [],
 			},
 		},
 	};

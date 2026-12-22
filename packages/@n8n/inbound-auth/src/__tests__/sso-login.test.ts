@@ -5,6 +5,7 @@ import {
 	isSsoTriggerUnavailable,
 	oidcTriggerFor,
 	oidcTriggerOf,
+	withOidcLoginOf,
 	withOidcTrigger,
 	withoutSsoLoginPart,
 	withSsoLoginOf,
@@ -193,12 +194,38 @@ describe('withOidcTrigger', () => {
 			surfaces: { trigger: { audiences: ['api://n8n'] } },
 		});
 
-		const config = withOidcTrigger(
-			withSsoLoginPartOf(adminSource, ssoSource(), 'oidc'),
-			ssoTrigger,
-		);
+		const config = withOidcLoginOf(adminSource, ssoOnTriggers());
 
 		expect(oidcTriggerOf(config)).toEqual(oidcTriggerOf(adminSource));
+		expect(config['sso-login']?.oidc?.givenTriggerSettings).toEqual([]);
+	});
+
+	it('records the trigger settings that it gave', () => {
+		expect(ssoOnTriggers()['sso-login']?.oidc?.givenTriggerSettings).toEqual(['surface', 'client']);
+	});
+
+	it('keeps a trigger surface that an admin changed after the OIDC save', () => {
+		const saved = ssoOnTriggers();
+		const changed = {
+			...saved,
+			surfaces: { ...saved.surfaces, trigger: { audiences: ['api://n8n'] } },
+		};
+
+		const config = withOidcTrigger(changed, {});
+
+		expect(config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
+	});
+
+	it('treats a setting with the value of the login as its own on a source without the record', () => {
+		const saved = ssoOnTriggers()['sso-login']?.oidc;
+		if (!saved) throw new Error('The OIDC save wrote no login');
+		const { givenTriggerSettings: _, ...login } = saved;
+		const earlier = { ...ssoOnTriggers(), 'sso-login': { oidc: login } };
+
+		const config = withOidcTrigger(earlier, {});
+
+		expect(config.surfaces).not.toHaveProperty('trigger');
+		expect(config.authentication).not.toHaveProperty('client');
 	});
 
 	it('replaces the values that the OIDC login gave when the client changes', () => {
@@ -245,25 +272,28 @@ describe('withOidcTrigger', () => {
 				surfaces: { 'sso-login': { audiences: ['sso-client'] } },
 				'sso-login': { oidc: { ...oidc(true), ...extra } },
 			});
-		const oktaSource = () =>
-			withOidcTrigger(
-				ssoSourceWith({ accessTokenAudience: 'api://default', userClaim: 'uid' }),
-				oktaTrigger,
+		/** The source that an OIDC save with the settings of `extra` describes. */
+		const savedWith = (extra: { accessTokenAudience?: string; userClaim?: string }) => {
+			const source = ssoSourceWith(extra);
+			return withOidcTrigger(
+				source,
+				oidcTriggerFor({ clientId: 'sso-client', clientSecret: 'sso-secret', ...extra }),
 			);
+		};
+		const oktaSource = () => savedWith({ accessTokenAudience: 'api://default', userClaim: 'uid' });
 
-		it('accepts the audience of the settings, and access tokens without a type', () => {
-			expect(oktaTrigger).toMatchObject({
-				surface: { audiences: ['api://default'] },
-				missingTokenType: 'accept-unless-id-token',
+		it('puts the audience, the token type rule and the user claim on the trigger surface', () => {
+			expect(oktaTrigger.surface).toEqual({
+				audiences: ['api://default'],
 				subjectClaim: 'uid',
+				missingTokenType: 'accept-unless-id-token',
 			});
 		});
 
 		it('refuses tokens without a type when the audience is the client ID', () => {
 			const trigger = oidcTriggerFor({ ...settings, accessTokenAudience: ' sso-client ' });
 
-			expect(trigger.surface).toEqual({ audiences: ['sso-client'] });
-			expect(trigger).not.toHaveProperty('missingTokenType');
+			expect(trigger.surface).toEqual({ audiences: ['sso-client'], subjectClaim: 'uid' });
 		});
 
 		it('uses the client ID and `sub` when the settings are empty', () => {
@@ -272,47 +302,49 @@ describe('withOidcTrigger', () => {
 			expect(trigger).toEqual(ssoTrigger);
 		});
 
-		it('writes the audience, the token type rule and the user claim to the source', () => {
+		it('changes only the trigger surface, so other surfaces keep the values of the source', () => {
 			const config = oktaSource();
 
-			expect(config.surfaces.trigger).toEqual({ audiences: ['api://default'] });
+			expect(config.surfaces.trigger).toEqual(oktaTrigger.surface);
 			expect(config.surfaces['sso-login']).toEqual({ audiences: ['sso-client'] });
-			expect(config.authentication).toMatchObject({ missingTokenType: 'accept-unless-id-token' });
-			expect(config.identity.claimMapping.subject).toBe('uid');
-			expect(oidcTriggerOf(config)).toEqual(oktaTrigger);
+			expect(config.authentication).toMatchObject({ missingTokenType: 'reject' });
+			expect(config.identity.claimMapping.subject).toBe('sub');
 		});
 
-		it('goes back to the client ID, `reject` and `sub` when the admin clears the settings', () => {
-			const config = withOidcTrigger(oktaSource(), ssoTrigger);
+		it('goes back to the client ID and `sub` when the admin clears the settings', () => {
+			const config = withOidcLoginOf(oktaSource(), savedWith({}));
 
 			expect(config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
-			expect(config.authentication).toMatchObject({ missingTokenType: 'reject' });
-			expect(config.identity.claimMapping.subject).toBe('sub');
 		});
 
-		it('puts the defaults back when the save gives the triggers none', () => {
-			const config = withOidcTrigger(oktaSource(), {});
-
-			expect(config.authentication).toMatchObject({ missingTokenType: 'reject' });
-			expect(config.identity.claimMapping.subject).toBe('sub');
-		});
-
-		it('keeps the token type rule and the user claim that an admin set', () => {
+		describe('on a trigger source that an admin set up with the same values', () => {
 			const adminSource = parse({
 				version: 3,
-				authentication: { type: 'oauth2', missingTokenType: 'accept-unless-id-token' },
-				identity: { claimMapping: { subject: 'oid' } },
-				surfaces: { trigger: { audiences: ['api://n8n'] } },
+				authentication: { type: 'oauth2' },
+				surfaces: { trigger: { audiences: ['api://default'], subjectClaim: 'oid' } },
+			});
+			const afterSave = () =>
+				withOidcLoginOf(
+					adminSource,
+					savedWith({ accessTokenAudience: 'api://default', userClaim: 'oid' }),
+				);
+
+			it('records only the client as given', () => {
+				expect(afterSave()['sso-login']?.oidc?.givenTriggerSettings).toEqual(['client']);
 			});
 
-			const config = withOidcTrigger(
-				withSsoLoginPartOf(adminSource, ssoSource(), 'oidc'),
-				oktaTrigger,
-			);
+			it('keeps the trigger surface when the admin clears the OIDC settings', () => {
+				const config = withOidcLoginOf(afterSave(), savedWith({}));
 
-			expect(config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
-			expect(config.authentication).toMatchObject({ missingTokenType: 'accept-unless-id-token' });
-			expect(config.identity.claimMapping.subject).toBe('oid');
+				expect(config.surfaces.trigger).toEqual(adminSource.surfaces.trigger);
+			});
+
+			it('keeps the trigger surface, so the source stays, when the OIDC login moves away', () => {
+				const stripped = withoutSsoLoginPart(afterSave(), 'oidc');
+
+				expect(stripped.surfaces).toEqual(adminSource.surfaces);
+				expect(stripped.authentication).not.toHaveProperty('client');
+			});
 		});
 
 		it('is unavailable to triggers when the OIDC login is off', () => {
@@ -352,12 +384,7 @@ describe('withOidcTrigger', () => {
 				authentication: { type: 'oauth2' },
 				surfaces: { trigger: { audiences: ['api://n8n'] } },
 			});
-			// As the OIDC save writes it: the trigger settings first, then the login.
-			const config = withSsoLoginPartOf(
-				withOidcTrigger(adminSource, ssoTrigger),
-				ssoSource(false),
-				'oidc',
-			);
+			const config = withOidcLoginOf(adminSource, ssoOnTriggers(false));
 
 			expect(oidcTriggerOf(config).client).toEqual(ssoTrigger.client);
 			expect(isSsoTriggerUnavailable(config, 'bearer')).toBe(false);
@@ -375,7 +402,7 @@ describe('withOidcTrigger', () => {
 					},
 					surfaces: { trigger: { audiences: ['api://n8n'] } },
 				});
-				const config = withSsoLoginPartOf(adminSource, ssoSource(false), 'oidc');
+				const config = withOidcLoginOf(adminSource, ssoOnTriggers(false));
 
 				expect(isSsoTriggerUnavailable(config, signIn)).toBe(false);
 			},
