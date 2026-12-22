@@ -142,6 +142,53 @@ export const MultilineTitle: Story = {
 	},
 } satisfies Story;
 
+export const LongWordTitle: Story = {
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A title with a word that is longer than the line, such as a name without spaces, wraps inside the dialog. The close button stays in place.',
+			},
+		},
+	},
+	render: (args: DialogProps) => ({
+		components: {
+			N8nDialog,
+			N8nDialogBody,
+			N8nDialogDescription,
+			N8nDialogFooter,
+			N8nDialogClose,
+			N8nButton,
+		},
+		setup() {
+			const isOpen = ref(false);
+			return { args, isOpen };
+		},
+		template: `
+		<div>
+			<N8nButton variant="solid" label="Open Dialog" @click="isOpen = true" />
+
+			<N8nDialog v-model:open="isOpen" v-bind="args">
+				<N8nDialogBody>
+					<N8nDialogDescription>The name in the title has no spaces. It wraps at the dialog edge.</N8nDialogDescription>
+				</N8nDialogBody>
+
+				<N8nDialogFooter>
+					<N8nDialogClose as-child>
+						<N8nButton variant="outline" label="Cancel" />
+					</N8nDialogClose>
+					<N8nButton label="Save changes" />
+				</N8nDialogFooter>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	args: {
+		size: 'medium',
+		header: 'Customer_support_knowledge_base_for_refunds_pricing_and_subscription_questions_2026',
+	},
+} satisfies Story;
+
 export const Sizes: Story = {
 	render: () => ({
 		components: {

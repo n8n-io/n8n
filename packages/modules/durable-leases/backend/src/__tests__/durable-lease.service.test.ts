@@ -10,7 +10,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import type { LeaseKind, LeaseMetrics } from '@n8n/leases';
+import type { LeaseKind, LeaseKindName, LeaseMetrics } from '@n8n/leases';
 import { UnknownLeaseKindError } from '@n8n/leases';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
@@ -40,7 +40,7 @@ describe('DurableLeaseService', () => {
 	};
 	const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-	const kindNamed = (name: string): LeaseKind<LeaseTransaction> => ({
+	const kindNamed = (name: LeaseKindName): LeaseKind<LeaseTransaction> => ({
 		name,
 		handler: { hold: vi.fn() },
 		source: { listDesired: vi.fn(), pageDesired: vi.fn() },
@@ -69,7 +69,7 @@ describe('DurableLeaseService', () => {
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
@@ -115,13 +115,17 @@ describe('DurableLeaseService', () => {
 		const service = build();
 
 		await expect(service.changed('test-kind')).rejects.toThrow(UnknownLeaseKindError);
-		await expect(service.changed('test-kind', ['a'])).rejects.toThrow(UnknownLeaseKindError);
+		await expect(service.changed('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			UnknownLeaseKindError,
+		);
 	});
 
 	it('applies a change to keys of a registered kind', async () => {
 		const service = build();
 		const kind = kindNamed('kind-a');
-		vi.mocked(kind.source.listDesired).mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		vi.mocked(kind.source.listDesired).mockResolvedValue([
+			{ key: { workflowId: 'a' }, data: { name: 'a' } },
+		]);
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
@@ -130,11 +134,11 @@ describe('DurableLeaseService', () => {
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 
-		await expect(service.changed('kind-a', ['a'])).resolves.toBeUndefined();
+		await expect(service.changed('kind-a', [{ workflowId: 'a' }])).resolves.toBeUndefined();
 
 		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'kind-a',
-			[expect.objectContaining({ key: 'a' })],
+			[expect.objectContaining({ key: { workflowId: 'a' } })],
 			expect.anything(),
 		);
 		await service.stop();
@@ -149,7 +153,7 @@ describe('DurableLeaseService', () => {
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 

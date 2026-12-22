@@ -163,7 +163,7 @@ export function groupCredentialsByType(
 			// Expression URLs are resolved when possible (e.g. static expressions or those
 			// using only environment variables). Unresolvable expressions get their own card.
 			const isHttpRequest = isHttpRequestNodeType(node.type);
-			const url = node.parameters.url;
+			const url = node.parameters.baseUrl ?? node.parameters.url;
 
 			let mapKey: string;
 			if (!isHttpRequest) {

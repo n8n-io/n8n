@@ -19,10 +19,11 @@ import {
 	N8nHoverCard,
 	N8nText,
 	useDropdownSearch,
+	type ActionDropdownItem,
+	type DropdownMenuItemProps,
+	type IconOrEmoji,
+	type PathItem,
 } from '@n8n/design-system';
-import type { IconOrEmoji, PathItem } from '@n8n/design-system';
-import type { DropdownMenuItemProps } from '@n8n/design-system';
-import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useAgentFolderBreadcrumb } from '../composables/useAgentFolderBreadcrumb';
 import { PROJECT_AGENTS } from '@/features/agents/constants';
@@ -50,6 +51,8 @@ const props = defineProps<{
 	configValidationStatus?: 'valid' | 'invalid' | null;
 	configValidationIssues?: AgentConfigValidationIssue[];
 	beforePublish?: () => Promise<boolean>;
+	/** The agent is over its knowledge storage limit, so publishing is blocked. */
+	isOverStorageLimit?: boolean;
 	tasks?: Array<SetupTask<SetupTaskId>>;
 }>();
 
@@ -210,15 +213,13 @@ function onMenuSelect(id: string) {
 							</N8nButton>
 						</template>
 						<template #footer>
-							<div :class="$style.switcherFooter">
-								<N8nDropdownMenuItem
-									id="__new_agent__"
-									:label="i18n.baseText('agents.builder.header.switcher.newAgent')"
-									:icon="{ type: 'icon', value: 'plus' }"
-									test-id="agent-header-new-agent"
-									@select="onCreateAgent"
-								/>
-							</div>
+							<N8nDropdownMenuItem
+								id="__new_agent__"
+								:label="i18n.baseText('agents.builder.header.switcher.newAgent')"
+								:icon="{ type: 'icon', value: 'plus' }"
+								test-id="agent-header-new-agent"
+								@select="onCreateAgent"
+							/>
 						</template>
 					</N8nDropdownMenu>
 					<N8nDropdownMenu
@@ -311,6 +312,7 @@ function onMenuSelect(id: string) {
 				:config-validation-status="configValidationStatus"
 				:config-validation-issues="props.configValidationIssues ?? []"
 				:before-publish="beforePublish"
+				:is-over-storage-limit="isOverStorageLimit"
 				@publish-ready="emit('publish-ready', $event)"
 				@open-publish-timeline="emit('open-publish-timeline')"
 				@published="(a: AgentResource) => emit('published', a)"
@@ -382,11 +384,6 @@ function onMenuSelect(id: string) {
 
 .agentSwitcherLabel {
 	max-width: 240px;
-}
-
-.switcherFooter {
-	border-top: var(--border);
-	padding: var(--spacing--3xs);
 }
 
 .right {

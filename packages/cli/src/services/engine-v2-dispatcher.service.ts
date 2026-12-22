@@ -44,6 +44,7 @@ import {
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import { toEngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
+import { determineWorkflowDeadline, toIsoDeadline } from '@/workflows/workflow-deadline';
 import { toResponseExpectation } from '@/webhooks/engine-v2-response-expectation';
 import { resolvesErrorWorkflowOnFailure } from '@/workflows/error-workflow-id';
 
@@ -300,6 +301,14 @@ export class EngineV2Dispatcher {
 				responseExpectation: toResponseExpectation(data.engineV2Response?.responseMode),
 				lifecycleEventSubscription: await this.toLifecycleEventSubscription(executionId, data),
 				resolveErrorWorkflowOnFailure: this.resolvesErrorWorkflowOnFailure(data),
+				// The v1 timeout rules. The engine enforces the deadline and reads no setting.
+				deadline: toIsoDeadline(
+					determineWorkflowDeadline(
+						Date.now(),
+						workflowData.settings,
+						this.globalConfig.executions,
+					),
+				),
 			},
 		};
 	}

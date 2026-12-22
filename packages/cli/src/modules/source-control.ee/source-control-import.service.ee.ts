@@ -74,6 +74,7 @@ import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.se
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { isUniqueConstraintError } from '@/response-helper';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { OwnershipService } from '@/services/ownership.service';
 import { TagService } from '@/services/tag.service';
@@ -1103,10 +1104,15 @@ export class SourceControlImportService {
 			targetOwnerProject.id,
 		);
 		if (moved) {
+			// Remove the cache entry so executions use the new owner project.
+			// A cache error must not stop the pull. It must still publish this workflow again and import the rest.
 			try {
 				await this.ownershipService.invalidateWorkflowProjectCacheByIds([id]);
 			} catch (error) {
-				this.logger.error(`Failed to delete the owner cache entry of workflow ${id}`, { error });
+				this.logger.warn(
+					`Could not clear the cached owner project of workflow ${id}. Executions can use the old project until the cache entry is removed.`,
+					{ error },
+				);
 			}
 			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
 		}

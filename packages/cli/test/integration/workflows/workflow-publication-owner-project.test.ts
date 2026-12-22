@@ -315,4 +315,26 @@ describe('owner project on the leader (integration)', () => {
 
 		expect(getBaseProjects()).toEqual([ownerProject.id]);
 	});
+
+	test('an unpublish of a workflow whose owner row is gone removes its triggers and the mapping', async () => {
+		const ownerProject = await createTeamProject();
+		const workflow = await publishedWorkflowIn(ownerProject, ownerProject.id);
+		await Container.get(ActiveWorkflowManager).add(workflow.id, 'activate');
+		await Container.get(SharedWorkflowRepository).delete({
+			workflowId: workflow.id,
+			role: 'workflow:owner',
+		});
+		await unpublish(workflow);
+		expect(isRegistered(workflow.id, 'node-old')).toBe(true);
+
+		const recordId = await apply(workflow.id, workflow.versionId);
+		const { status } = await statusOf(recordId);
+		const mapping = await publishedVersionRepository.findOneBy({ workflowId: workflow.id });
+
+		expect({
+			registered: isRegistered(workflow.id, 'node-old'),
+			mappingPresent: mapping !== null,
+			status,
+		}).toEqual({ registered: false, mappingPresent: false, status: 'completed' });
+	});
 });

@@ -40,19 +40,34 @@ describe('AiActivityTrace', () => {
 		createTestingPinia();
 	});
 
-	it('renders thinking as its own row, apart from the tool calls', () => {
-		const { getByTestId, getAllByTestId } = render([
-			{
-				kind: 'thinking',
-				id: 't',
-				segments: [{ content: 'Done.' }],
-				active: false,
-				durationSec: 3,
-			},
-			tool('a'),
+	it('keeps live thinking as a step', () => {
+		const { getByTestId } = render([
+			{ kind: 'thinking', id: 't', segments: [{ content: 'Looking.' }], active: true },
 		]);
 
-		expect(getByTestId('ai-thinking-step')).toHaveTextContent('Thought for 3s');
+		expect(getByTestId('ai-thinking-step')).toHaveAttribute('data-active', 'true');
+	});
+
+	it('shows finished reasoning as plain text, not as a thinking step', () => {
+		const { getAllByTestId, queryByTestId } = renderComponent({
+			props: {
+				items: [
+					{
+						kind: 'thinking',
+						id: 't',
+						segments: [{ content: 'Find the **nodes**.' }, { content: '  ' }],
+						active: false,
+					},
+					{ kind: 'thinking', id: 'empty', segments: [], active: false },
+					tool('a'),
+				],
+			},
+		});
+
+		expect(queryByTestId('ai-thinking-step')).not.toBeInTheDocument();
+		const texts = getAllByTestId('ai-activity-text');
+		expect(texts).toHaveLength(1);
+		expect(texts[0].querySelector('strong')).toHaveTextContent('nodes');
 		expect(getAllByTestId('ai-activity-tool')).toHaveLength(1);
 	});
 

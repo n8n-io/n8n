@@ -260,13 +260,16 @@ export class LeaseSessionManager {
 	}
 
 	private async renew(id: string): Promise<void> {
-		const { sessions, leaseSeconds } = this.deps;
+		const { kind, sessions, leaseSeconds, clock, metrics } = this.deps;
 		const sent = this.readClock();
+		const renewalSeconds = () => (clock.monotonicMs() - sent.mono) / 1000;
 
 		let renewed: boolean;
 		try {
 			renewed = await sessions.renewLive(id, leaseSeconds, {});
+			metrics.recordRenewal(kind, renewalSeconds(), false);
 		} catch (error) {
+			metrics.recordRenewal(kind, renewalSeconds(), true);
 			this.warn('Failed to renew lease session', { sessionId: id, error });
 			// The session stays; the watchdog loses it when the deadline passes.
 			return;

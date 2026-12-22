@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 
+import { useSettingsStore } from '@n8n/stores/settings.store';
+
 import { createComponentRenderer } from '@/__tests__/render';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -329,12 +331,12 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		await waitFor(() => expect(store.loadModelCatalog).toHaveBeenCalledOnce());
 		await openMenu(await findByTestId('assistant-model-name'));
-		expect(await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended')).toBeVisible();
+		expect(await findByText('claude-sonnet-5-5 · instanceAi.onboarding.recommended')).toBeVisible();
 
 		store.$patch({
 			modelCatalog: {
 				anthropic: [
-					{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+					{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
 					{ id: 'claude-haiku-5', name: 'Claude Haiku 5' },
 				],
 				openai: [],
@@ -342,7 +344,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			},
 		});
 
-		expect(await findByText('Claude Opus 5.5 · instanceAi.onboarding.recommended')).toBeVisible();
+		expect(await findByText('Claude Sonnet 5.5 · instanceAi.onboarding.recommended')).toBeVisible();
 		expect(await findByText('Claude Haiku 5')).toBeVisible();
 
 		await fireEvent.update(inputFor(await findByTestId('assistant-model-api-key')), 'model-key');
@@ -350,7 +352,7 @@ describe('InstanceAiOnboardingWizard', () => {
 		await fireEvent.click(await findByTestId('wizard-primary'));
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith(
-				expect.objectContaining({ modelName: 'claude-opus-5-5' }),
+				expect.objectContaining({ modelName: 'claude-sonnet-5-5' }),
 			),
 		);
 	});
@@ -363,13 +365,13 @@ describe('InstanceAiOnboardingWizard', () => {
 		await openMenu(await findByTestId('assistant-model-provider'));
 		await chooseOption('OpenAI');
 		await openMenu(await findByTestId('assistant-model-name'));
-		await chooseOption('gpt-6-astra');
+		await chooseOption('gpt-6.3-astra');
 
 		store.$patch({
 			modelCatalog: {
 				anthropic: [],
 				openai: [
-					{ id: 'gpt-6-astra', name: 'GPT-6 Astra' },
+					{ id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
 					{ id: 'gpt-dynamic', name: 'GPT Dynamic' },
 				],
 				openrouter: [],
@@ -380,7 +382,7 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		await waitFor(() =>
 			expect(store.verifyModel).toHaveBeenCalledWith(
-				expect.objectContaining({ modelName: 'gpt-6-astra' }),
+				expect.objectContaining({ modelName: 'gpt-6.3-astra' }),
 			),
 		);
 	});
@@ -426,7 +428,7 @@ describe('InstanceAiOnboardingWizard', () => {
 					type: 'anthropicApi',
 					data: { apiKey: 'model-key' },
 				},
-				modelName: 'claude-opus-5-5',
+				modelName: 'claude-sonnet-5-5',
 			}),
 		);
 		expect(store.setField).toHaveBeenCalledWith('modelConnection', {
@@ -435,7 +437,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			type: 'anthropicApi',
 			data: { apiKey: 'model-key' },
 		});
-		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-sonnet-5-5');
 		expect(store.save).toHaveBeenCalledWith(false);
 		expect(store.refreshInstanceModelCredentials).toHaveBeenCalled();
 		expect(await findByText('instanceAi.onboarding.model.success')).toBeVisible();
@@ -770,6 +772,7 @@ describe('InstanceAiOnboardingWizard', () => {
 			await openMenu(screen.getByTestId('n8n-agent-model-provider-select'));
 			await chooseOption('OpenAI');
 			expect(name).toHaveValue('OpenAI');
+			expect(screen.getByText('instanceAi.onboarding.model.openaiHint')).toBeVisible();
 			await fireEvent.update(inputFor(screen.getByTestId('n8n-agent-model-api-key-input')), 'key');
 			const save = screen.getByTestId('n8n-agent-model-dialog-save');
 			expect(save).toHaveTextContent('instanceAi.modelConnections.action.add');
@@ -792,12 +795,12 @@ describe('InstanceAiOnboardingWizard', () => {
 				data: { apiKey: 'key' },
 			};
 			await waitFor(() =>
-				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gpt-6.1-sol' }),
+				expect(store.verifyModel).toHaveBeenCalledWith({ connection, modelName: 'gpt-6.2-sol' }),
 			);
 			await waitFor(() =>
 				expect(store.setField).toHaveBeenCalledWith('modelConnection', connection),
 			);
-			expect(store.setField).toHaveBeenCalledWith('modelName', 'gpt-6.1-sol');
+			expect(store.setField).toHaveBeenCalledWith('modelName', 'gpt-6.2-sol');
 			expect(store.setField).toHaveBeenCalledWith('modelApiFormat', 'auto');
 		});
 
@@ -1483,6 +1486,30 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
+	it.each([
+		{ surface: 'settings' as const, editMode: true, saveTestId: 'n8n-agent-sandbox-dialog-save' },
+		{ surface: 'onboarding' as const, editMode: false, saveTestId: 'wizard-primary' },
+	])(
+		'saves the Daytona sandbox of the AI proxy on $surface without a verification message',
+		async ({ surface, editMode, saveTestId }) => {
+			const { pinia, store } = setupStore();
+			useSettingsStore().moduleSettings = { 'instance-ai': { proxyEnabled: true } } as never;
+			const { emitted, findByTestId, getByTestId, queryByTestId } = renderWizard({
+				pinia,
+				props: { step: 'sandbox', editMode, surface },
+			});
+
+			await fireEvent.click(await findByTestId('assistant-sandbox-daytona'));
+			await fireEvent.click(getByTestId(saveTestId));
+
+			await waitFor(() => expect(emitted().advance).toEqual([[]]));
+			expect(store.verifySandbox).not.toHaveBeenCalled();
+			expect(store.setField).toHaveBeenCalledWith('sandboxProvider', 'daytona');
+			expect(store.save).toHaveBeenCalledWith(false);
+			expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
+		},
+	);
+
 	it('leaves the existing-credential select empty for a read-only user with no assignment', async () => {
 		vi.mocked(hasPermission).mockImplementation(
 			(_types, options) => options?.rbac?.scope !== 'credential:manageInstance',
@@ -1528,9 +1555,50 @@ describe('InstanceAiOnboardingWizard', () => {
 		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
 	});
 
-	it('records disabled web search without calling verification', async () => {
+	it('requires an explicit choice before it verifies and enables model provider search', async () => {
+		const { pinia, store } = setupStore({ searchNativeAvailable: true });
+		vi.mocked(store.verifySearch).mockResolvedValue({ ok: true });
+		const { findByTestId, getByTestId, getByText, queryByTestId } = renderWizard({
+			pinia,
+			props: { step: 'search' },
+		});
+
+		const native = await findByTestId('assistant-search-native');
+		expect(native).toContainElement(getByText('settings.n8nAgent.search.recommended'));
+		expect(getByTestId('wizard-primary')).toBeDisabled();
+		await userEvent.click(native);
+		expect(queryByTestId('assistant-search-value')).not.toBeInTheDocument();
+		await userEvent.click(getByTestId('wizard-primary'));
+
+		await waitFor(() => expect(store.save).toHaveBeenCalledWith(false));
+		expect(store.verifySearch).toHaveBeenCalledWith({ native: true });
+		expect(store.setField).toHaveBeenCalledWith('searchNative', true);
+		expect(store.setPermission).toHaveBeenCalledWith('webSearch', 'always_allow');
+		expect(store.setField).not.toHaveBeenCalledWith('searchConnection', expect.anything());
+	});
+
+	it.each(['proxyEnabled', 'cloudManaged'])('hides model provider search with %s', async (flag) => {
+		const { pinia } = setupStore({ searchNativeAvailable: true });
+		useSettingsStore().moduleSettings = { 'instance-ai': { [flag]: true } } as never;
+		const { findByTestId, queryByTestId } = renderWizard({ pinia, props: { step: 'search' } });
+
+		expect(await findByTestId('assistant-search-disabled')).toBeVisible();
+		expect(queryByTestId('assistant-search-native')).not.toBeInTheDocument();
+	});
+
+	it('keeps a saved decision to disable search when model provider search is available', async () => {
+		const { pinia } = setupStore({ searchDisabled: true, searchNativeAvailable: true });
+		const { findByRole, getByRole } = renderWizard({ pinia, props: { step: 'search' } });
+
+		expect(
+			await findByRole('radio', { name: 'instanceAi.onboarding.search.disable' }),
+		).toBeChecked();
+		expect(getByRole('radio', { name: 'instanceAi.onboarding.search.native' })).not.toBeChecked();
+	});
+
+	it('records disabled web search and advances without a verification message', async () => {
 		const { pinia, store } = setupStore();
-		const { emitted, findByTestId, findByText, getByTestId } = renderWizard({
+		const { emitted, findByTestId, findByText, getByTestId, queryByTestId } = renderWizard({
 			pinia,
 			props: { step: 'search' },
 		});
@@ -1545,7 +1613,9 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(store.verifySearch).not.toHaveBeenCalled();
 		expect(store.setField).toHaveBeenCalledWith('searchDisabled', true);
 		expect(store.refreshCredentials).toHaveBeenCalled();
-		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+		// No check ran, so the wizard advances before the 1.5 s success pause would end
+		await waitFor(() => expect(emitted().advance).toEqual([[]]));
+		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
 	});
 
 	it('links Brave Search to its API key dashboard', async () => {
@@ -1562,8 +1632,8 @@ describe('InstanceAiOnboardingWizard', () => {
 	});
 
 	it('accepts environment-managed search without sending or saving credentials', async () => {
-		const { pinia, store } = setupStore({ searchEnvConfigured: true });
-		const { emitted, findByText, getByTestId } = renderWizard({
+		const { pinia, store } = setupStore({ searchEnvConfigured: true, searchNativeAvailable: true });
+		const { emitted, findByText, getByTestId, queryByTestId } = renderWizard({
 			pinia,
 			props: { step: 'search' },
 		});
@@ -1571,9 +1641,10 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(await findByText('instanceAi.onboarding.env.title')).toBeVisible();
 		await fireEvent.click(getByTestId('wizard-primary'));
 
-		await waitFor(() => expect(emitted().advance).toEqual([[]]), { timeout: 2500 });
+		await waitFor(() => expect(emitted().advance).toEqual([[]]));
 		expect(store.verifySearch).not.toHaveBeenCalled();
 		expect(store.save).not.toHaveBeenCalled();
+		expect(queryByTestId('assistant-verification-success')).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -1665,6 +1736,14 @@ describe('InstanceAiOnboardingWizard', () => {
 
 		expect(await findByTestId('assistant-model-provider')).toBeVisible();
 		expect(queryByTestId('assistant-existing-credential')).toBeNull();
+	});
+
+	it('locks environment search in the setup summary', async () => {
+		const { pinia } = setupStore({ searchEnvConfigured: true });
+		const { findByText } = renderWizard({ pinia, props: { step: 'done' } });
+
+		expect((await findByText('instanceAi.onboarding.search.label')).closest('button')).toBeNull();
+		expect(await findByText('instanceAi.onboarding.env.title')).toBeVisible();
 	});
 
 	it('opens summary rows for editing and completes from the done step', async () => {

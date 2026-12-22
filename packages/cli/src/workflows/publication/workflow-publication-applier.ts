@@ -30,8 +30,11 @@ import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
 import { healNodeIds } from '@/workflows/publication/heal-node-ids';
-import { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { isPermanentFailure } from '@/workflows/publication/permanent-failure';
+import {
+	isUserRequested,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	PublicationResult,
 	TriggerPublicationStatus,
@@ -68,7 +71,7 @@ type PartitionedVersion = { runnable: WorkflowTriggerVersion; unresolvable: Unre
  * e.g. the n8n Trigger's "Instance Started" event fires exactly for the
  * leader's startup pass. Records from before the `reason` column existed
  * default to `publish` at the DB level, i.e. today's `update` behavior.
- * A first publication overrides `publish` or `transfer` → `activate`; see
+ * A first publication overrides `publish` → `activate`; see
  * {@link WorkflowPublicationApplier.resolveActivationMode}.
  */
 const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActivateMode> = {
@@ -78,14 +81,6 @@ const ACTIVATION_MODE_BY_REASON: Record<WorkflowPublicationReason, WorkflowActiv
 	[WorkflowPublicationReason.Reconcile]: 'update',
 	[WorkflowPublicationReason.Transfer]: 'update',
 };
-
-/** Whether a user asked for the publication; records from before the `reason` column count as `publish`. */
-function isUserIntent(record: WorkflowPublicationOutbox): boolean {
-	const reason = record.reason ?? WorkflowPublicationReason.Publish;
-	return (
-		reason === WorkflowPublicationReason.Publish || reason === WorkflowPublicationReason.Transfer
-	);
-}
 
 /** The owner row that equals the column, else the lowest owner project id. */
 function appliedOwnerProjectId(
@@ -192,17 +187,25 @@ export class WorkflowPublicationApplier {
 			await this.retryStateRepository.carryOverToNewOwner([record.workflowId]);
 		}
 		await this.deleteOwnerCacheEntry(record.workflowId);
-		const { workflow, oldVersion, newVersion, projects } = await this.resolveVersions(record);
+		const { workflow, oldVersion, newVersion, projects, publishedProjectId } =
+			await this.resolveVersions(record);
 
 		if (!workflow) return { type: 'skipped', reason: 'workflow-not-found' };
-		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
 		// `activeVersionId` is the source of truth for activity; `active` is deprecated.
 		// A null `activeVersionId` means the workflow has been unpublished, so we
 		// reconcile its triggers down to nothing rather than to a target version.
 		if (workflow.activeVersionId === null) {
-			return await this.unpublish(workflow, oldVersion, record, abort, projects);
+			return await this.unpublish(
+				workflow,
+				oldVersion,
+				record,
+				abort,
+				projects?.removal ?? publishedProjectId,
+			);
 		}
+
+		if (!projects) throw new UnexpectedError('Workflow has no owner project');
 
 		// Before the owner-change removal, so the record of the healed version does the removal.
 		let healSkip: PublicationResult | null = null;
@@ -316,7 +319,7 @@ export class WorkflowPublicationApplier {
 		});
 	}
 
-	/** After the removal of an owner change no trigger runs, so a permanent failure leaves no mapping. */
+	/** The owner-change removal in this apply left no trigger running, so a permanent failure in the same apply also removes the mapping. */
 	private async removeAppliedStateIfPermanent(workflowId: string, error: Error): Promise<void> {
 		if (isPermanentFailure(error)) await this.removeAppliedState(workflowId);
 	}
@@ -497,7 +500,7 @@ export class WorkflowPublicationApplier {
 			if (toAdd.size > 0) {
 				// A user publication keeps the full attempt budget even when a retry note exists.
 				let retriedNodeIds = new Set<INode['id']>();
-				if (!isUserIntent(record)) {
+				if (!isUserRequested(record)) {
 					retriedNodeIds = await this.triggerStatusRepository.findRetriedTriggerNodeIds(
 						record.workflowId,
 						newVersion.versionId,
@@ -679,7 +682,7 @@ export class WorkflowPublicationApplier {
 	 */
 	private async teardownOldVersionNodes(
 		workflow: WorkflowEntity,
-		projectId: string,
+		projectId: string | null,
 		old: PartitionedVersion | null,
 		nodeIds: Set<INode['id']>,
 		abort: TriggerOperationAbort,
@@ -693,6 +696,7 @@ export class WorkflowPublicationApplier {
 
 		let teardownFailures: TriggerTeardownFailure[] = [];
 		if (resolvable.size > 0) {
+			if (projectId === null) throw new UnexpectedError('Workflow has no owner project');
 			({ externalTeardownFailures: teardownFailures } =
 				await this.workflowTriggerActivator.deactivate(
 					workflow,
@@ -936,7 +940,7 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		oldVersion: WorkflowHistory | null,
 	): WorkflowActivateMode {
-		if (isUserIntent(record) && oldVersion === null) return 'activate';
+		if (isUserRequested(record) && oldVersion === null) return 'activate';
 		return ACTIVATION_MODE_BY_REASON[record.reason ?? WorkflowPublicationReason.Publish];
 	}
 
@@ -966,7 +970,7 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null,
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
-		projects: RecordProjects,
+		removalProjectId: string | null,
 	): Promise<PublicationResult> {
 		// If there is no oldVersion we may be retrying an unpublish that was
 		// interrupted after removing the mapping: nothing to tear down, but we
@@ -976,7 +980,7 @@ export class WorkflowPublicationApplier {
 
 		const teardownFailures = await this.teardownOldVersionNodes(
 			workflow,
-			projects.removal,
+			removalProjectId,
 			old,
 			toRemove,
 			abort,
@@ -1034,6 +1038,7 @@ export class WorkflowPublicationApplier {
 		oldVersion: WorkflowHistory | null;
 		newVersion: WorkflowHistory | null;
 		projects: RecordProjects | null;
+		publishedProjectId: string | null;
 	}> {
 		const [workflow, currentlyPublishedVersion, newVersion, ownerProjectIds] = await Promise.all([
 			this.workflowRepository.findOneBy({ id: record.workflowId }),
@@ -1048,8 +1053,9 @@ export class WorkflowPublicationApplier {
 
 		const oldVersion = currentlyPublishedVersion?.publishedVersion ?? null;
 		const projects = recordProjects(currentlyPublishedVersion, ownerProjectIds);
+		const publishedProjectId = currentlyPublishedVersion?.publishedProjectId ?? null;
 
-		return { workflow, oldVersion, newVersion, projects };
+		return { workflow, oldVersion, newVersion, projects, publishedProjectId };
 	}
 
 	/**

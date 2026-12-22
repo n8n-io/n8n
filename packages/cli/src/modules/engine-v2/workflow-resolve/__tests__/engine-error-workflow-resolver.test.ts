@@ -24,6 +24,7 @@ const resolved: ResolvedErrorWorkflow = {
 	triggerOutputs: [[{ json: { execution: { id: 'exec' } } }]],
 	resolveErrorWorkflowOnFailure: true,
 	projectId: 'failed-project',
+	deadline: '2026-11-23T11:00:00.000Z',
 };
 
 describe('createErrorWorkflowResolver', () => {
@@ -50,6 +51,7 @@ describe('createErrorWorkflowResolver', () => {
 			triggerOutputs: resolved.triggerOutputs,
 			callerContext: { hostMode: 'error', projectId: 'failed-project' },
 			resolveErrorWorkflowOnFailure: true,
+			deadline: '2026-11-23T11:00:00.000Z',
 		});
 		const executionId = resolution.kind === 'start' ? resolution.executionId : undefined;
 		expect(client.resolve).toHaveBeenCalledExactlyOnceWith(
