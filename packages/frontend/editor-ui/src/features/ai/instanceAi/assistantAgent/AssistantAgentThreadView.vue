@@ -50,7 +50,10 @@ import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 import { useOnboardingPromptEdits } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
-import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+import type {
+	AssistantMentionPickMetrics,
+	WorkflowArtifactReference,
+} from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
 import { provideArtifactAgentTargets } from '../artifactAgentTargets';
 import { provideArtifactThread } from '../artifactThread';
@@ -848,8 +851,11 @@ const mentionGatewayActions = useMentionGatewayActions({
 	attachedSlugs: mentions.gatewayActionSlugs,
 });
 
-function handleGatewayActionMention(action: GatewayActionChip): void {
-	if (!mentions.handleGatewayActionSelect(action)) return;
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentions.handleGatewayActionSelect(action, metrics)) return;
 	if (!menuGatewayActionSlugs.value.includes(action.slug)) {
 		menuGatewayActionSlugs.value = [...menuGatewayActionSlugs.value, action.slug];
 	}

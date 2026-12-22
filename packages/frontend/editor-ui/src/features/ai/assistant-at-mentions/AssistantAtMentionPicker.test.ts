@@ -598,7 +598,9 @@ describe('AssistantAtMentionPicker', () => {
 			await userEvent.click(await findByText('Gateway credits actions'));
 			await userEvent.click(await findByText('Read web page'));
 
-			expect(emitted()['select-gateway-action']).toEqual([[readWebPage]]);
+			expect(emitted()['select-gateway-action']).toEqual([
+				[readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 }],
+			]);
 			expect(emitted().select).toBeUndefined();
 		});
 
@@ -608,7 +610,9 @@ describe('AssistantAtMentionPicker', () => {
 			await userEvent.click(await findByText('Read web page'));
 
 			expect(queryByText('Search the web')).toBeNull();
-			expect(emitted()['select-gateway-action']).toEqual([[readWebPage]]);
+			expect(emitted()['select-gateway-action']).toEqual([
+				[readWebPage, { mode: 'search', resultPosition: 1, queryLength: 3 }],
+			]);
 		});
 
 		// The section name is shared by all actions, so a match on it would list every action.

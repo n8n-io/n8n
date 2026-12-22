@@ -3704,7 +3704,7 @@ describe('AssistantAgentThreadView', () => {
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 				expect.objectContaining({
-					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1 },
+					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1, gateway_action: 0 },
 				}),
 			);
 			expect(getByTestId('workflow-preview-stub')).toBeInTheDocument();
@@ -3843,11 +3843,12 @@ describe('AssistantAgentThreadView', () => {
 		function pickAction() {
 			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
 				action: typeof readWebPage,
+				metrics: { mode: string; resultPosition: number; queryLength: number },
 			) => void;
-			onSelect(readWebPage);
+			onSelect(readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 });
 		}
 
-		it('puts a picked action in the text and sends it', async () => {
+		it('puts a picked action in the text, sends it, and reports the pick', async () => {
 			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 			await flushPromises();
 
@@ -3861,6 +3862,15 @@ describe('AssistantAgentThreadView', () => {
 			expect(composerAttachments.value).toEqual([]);
 			expect(hostClientContext(text).attachments).toEqual([readWebPageAttachment]);
 			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([readWebPage.slug]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({
+					kind: 'gateway_action',
+					source: 'gateway_actions',
+					mode: 'browse',
+					result_position: 2,
+				}),
+			);
 		});
 
 		it('sends no action after the user deletes it from the text, and offers it again', async () => {
@@ -3874,6 +3884,10 @@ describe('AssistantAgentThreadView', () => {
 
 			expect(hostClientContext('Hello').attachments).toBeUndefined();
 			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({ kind: 'gateway_action' }),
+			);
 		});
 
 		it('does not add an action to a draft that is at the attachment limit', async () => {

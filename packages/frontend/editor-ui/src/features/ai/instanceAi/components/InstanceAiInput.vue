@@ -34,6 +34,7 @@ import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-ment
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
 import type {
 	AssistantMentionCounts,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -495,7 +496,7 @@ interface ComposerMentionMode {
 	handleMenuOpenChange: (open: boolean) => void;
 	handleSelect: (selection: AssistantMentionSelection) => void;
 	/** Returns false for a refused pick. */
-	selectGatewayAction: (action: GatewayActionChip) => boolean;
+	selectGatewayAction: (action: GatewayActionChip, metrics: AssistantMentionPickMetrics) => boolean;
 	saveSelection: () => void;
 	handleCaretMove: () => void;
 	/** Keys while the picker is open: arrows and Enter move through it, so Enter does not send. */
@@ -535,11 +536,15 @@ const stagedMentionMode: ComposerMentionMode = {
 		event.preventDefault();
 		event.stopPropagation();
 	},
-	submission: () => ({
-		attachments: [],
-		counts: mentionAttachments.snapshotCounts(),
-		workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
-	}),
+	submission: (_text, staged) => {
+		const counts = mentionAttachments.snapshotCounts();
+		const actionCount = staged.filter(({ type }) => type === 'gateway-action').length;
+		return {
+			attachments: [],
+			counts: { ...counts, gateway_action: actionCount, total: counts.total + actionCount },
+			workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
+		};
+	},
 	handleSent: () => {},
 };
 
@@ -596,7 +601,10 @@ const mentionGatewayActions = useMentionGatewayActions({
 	attachedSlugs: gatewayActionSlugs,
 });
 
-function selectStagedGatewayAction(action: GatewayActionChip): boolean {
+function selectStagedGatewayAction(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): boolean {
 	if (!stagedGatewayActionSlugs.value.includes(action.slug)) {
 		const attachmentCount =
 			attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount;
@@ -606,12 +614,16 @@ function selectStagedGatewayAction(action: GatewayActionChip): boolean {
 		}
 		attachedResources.value = [...attachedResources.value, toGatewayActionAttachment(action)];
 	}
+	mentionTelemetry.trackGatewayActionSelected(metrics);
 	void stagedMentions.clearActiveRange();
 	return true;
 }
 
-function handleGatewayActionMention(action: GatewayActionChip): void {
-	if (!mentionMode.value.selectGatewayAction(action)) return;
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentionMode.value.selectGatewayAction(action, metrics)) return;
 	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
 		instanceAiStore.setMenuGatewayActionSlugs([
 			...instanceAiStore.menuGatewayActionSlugs,
@@ -890,6 +902,9 @@ async function handleSubmit() {
 }
 
 function removeResource(index: number) {
+	if (attachedResources.value[index]?.type === 'gateway-action') {
+		mentionTelemetry.trackMentionRemoved('gateway_action');
+	}
 	mentionAttachments.removeResource(index);
 }
 

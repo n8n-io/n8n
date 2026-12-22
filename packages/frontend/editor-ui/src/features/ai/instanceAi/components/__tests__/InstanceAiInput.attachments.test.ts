@@ -425,7 +425,12 @@ const MentionPickerStub = defineComponent({
 						'button',
 						{
 							'data-test-id': 'mention-picker-select-gateway-action',
-							onClick: () => emit('select-gateway-action', props.gatewayActions[0]),
+							onClick: () =>
+								emit('select-gateway-action', props.gatewayActions[0], {
+									mode: 'search',
+									resultPosition: 1,
+									queryLength: 3,
+								}),
 						},
 						'Select Gateway credits action',
 					),
@@ -669,6 +674,7 @@ describe('InstanceAiInput — mention attachments', () => {
 			node: 0,
 			group: 0,
 			agent: 0,
+			gateway_action: 0,
 		});
 		expect(firstSubmit[6]).toEqual(['w1']);
 
@@ -1084,11 +1090,12 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		await userEvent.click(await findByTestId('instance-ai-send-button'));
 
 		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
-		const [message, attachments] = emitted().submit[0] as unknown[];
+		const [message, attachments, , , , counts] = emitted().submit[0] as unknown[];
 		expect(message).toBe(inlineMessage);
 		expect(attachments).toEqual([
 			expect.objectContaining({ type: 'gateway-action', slug: searchTheWeb.slug }),
 		]);
+		expect(counts).toEqual(expect.objectContaining({ total: 1, gateway_action: 1 }));
 	});
 
 	// An action belongs to no project, unlike the workflows and Agents.
@@ -1102,6 +1109,33 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
 		expect(message).toBe(inlineMessage);
 		expect(attachments).toHaveLength(1);
+	});
+
+	it('reports a pick and its removal, and counts the action in the sent message', async () => {
+		const { getByRole, getByTestId, findByTestId, emitted } = renderMentionsInput();
+		const pick = async () => {
+			await userEvent.type(getByRole('textbox'), '@sea');
+			await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+			return await findByTestId('attachment-preview-gateway-action');
+		};
+
+		const chip = await pick();
+		expect(telemetryTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+			expect.objectContaining({ kind: 'gateway_action', source: 'gateway_actions' }),
+		);
+		await userEvent.click(within(chip).getByTestId('nodes-chip-remove'));
+		expect(telemetryTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+			expect.objectContaining({ kind: 'gateway_action' }),
+		);
+
+		await pick();
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		expect((emitted().submit[0] as unknown[])[5]).toEqual(
+			expect.objectContaining({ total: 1, gateway_action: 1 }),
+		);
 	});
 
 	it('gives the mention menu the actions to offer', () => {

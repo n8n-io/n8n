@@ -33,6 +33,7 @@ import AssistantMentionBreadcrumbs from './AssistantMentionBreadcrumbs.vue';
 import type {
 	AssistantMentionItem,
 	AssistantMentionPickerOpenMetrics,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from './assistantAtMentions.types';
@@ -99,7 +100,7 @@ const emit = defineEmits<{
 	 * settled, or the picker closed on it. Once per distinct query per open.
 	 */
 	'empty-search': [query: string];
-	'select-gateway-action': [action: GatewayActionChip];
+	'select-gateway-action': [action: GatewayActionChip, metrics: AssistantMentionPickMetrics];
 }>();
 
 const i18n = useI18n();
@@ -379,8 +380,12 @@ function getResultPosition(itemId: string): number | undefined {
 		return undefined;
 	}
 
-	// Mention rows only: the Gateway credits rows are not mention results.
-	return find(mentionMenuItems.value);
+	return find(menuItems.value);
+}
+
+function pickMetrics(resultPosition: number): AssistantMentionPickMetrics {
+	const query = props.query.trim();
+	return { mode: query ? 'search' : 'browse', resultPosition, queryLength: query.length };
 }
 
 const itemsById = computed(() => {
@@ -520,7 +525,10 @@ function handleSelect(itemId: string): void {
 	if (itemId.startsWith(GATEWAY_ACTION_ITEM_PREFIX)) {
 		const slug = itemId.slice(GATEWAY_ACTION_ITEM_PREFIX.length);
 		const action = props.gatewayActions.find((candidate) => candidate.slug === slug);
-		if (action) emit('select-gateway-action', action);
+		const resultPosition = getResultPosition(itemId);
+		if (action && resultPosition !== undefined) {
+			emit('select-gateway-action', action, pickMetrics(resultPosition));
+		}
 		return;
 	}
 	const item = itemsById.value.get(itemId);
@@ -533,15 +541,7 @@ function handleSelect(itemId: string): void {
 		const resultPosition = getResultPosition(itemId);
 		emit('select', {
 			...selection,
-			...(resultPosition !== undefined
-				? {
-						telemetry: {
-							mode: props.query.trim() ? ('search' as const) : ('browse' as const),
-							resultPosition,
-							queryLength: props.query.trim().length,
-						},
-					}
-				: {}),
+			...(resultPosition !== undefined ? { telemetry: pickMetrics(resultPosition) } : {}),
 		});
 	}
 }
@@ -576,7 +576,7 @@ function handleExternalKeydown(event: KeyboardEvent): boolean {
  * Rows sharing a visible label are what the user could not tell apart.
  */
 function getOpenMetrics(): AssistantMentionPickerOpenMetrics {
-	const rows = mentionMenuItems.value.filter((item) => item.data !== undefined);
+	const rows = menuItems.value.filter((item) => item.data !== undefined);
 	const labelCounts = new Map<string, number>();
 	for (const row of rows) labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1);
 	const query = props.query.trim();

@@ -14,6 +14,7 @@ import type {
 	AssistantMentionCloseReason,
 	AssistantMentionCounts,
 	AssistantMentionPickerOpenMetrics,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	AssistantMentionTriggerSource,
 	WorkflowArtifactReference,
@@ -252,12 +253,17 @@ export function useAssistantAgentMentions(options: {
 	}
 
 	/** Returns false for a refused pick. The menu then stays open, so the user sees why. */
-	function handleGatewayActionSelect(action: GatewayActionChip): boolean {
+	function handleGatewayActionSelect(
+		action: GatewayActionChip,
+		metrics: AssistantMentionPickMetrics,
+	): boolean {
 		const tokenEditor = options.composer()?.getTokenEditor();
 		if (!tokenEditor) return false;
 		const token = gatewayActionToken(action);
-		if (!addPick(token, { attachment: toGatewayActionAttachment(action) })) return false;
+		const attachment = toGatewayActionAttachment(action);
+		if (!addPick(token, { item: { kind: 'gateway_action' }, attachment })) return false;
 
+		telemetry.trackGatewayActionSelected(metrics);
 		tokenEditor.insertToken(token);
 		close('selected');
 		return true;
@@ -268,8 +274,8 @@ export function useAssistantAgentMentions(options: {
 	watch(draft, (text) => {
 		const hrefs = new Set(mentionHrefsOf(text));
 		for (const href of draftHrefs) {
-			const removed = picked.get(href)?.item;
-			if (!hrefs.has(href) && removed) telemetry.trackMentionRemoved(removed.kind);
+			const removed = picked.get(href);
+			if (!hrefs.has(href) && removed) telemetry.trackMentionRemoved(removed.item.kind);
 		}
 		draftHrefs = hrefs;
 	});
@@ -283,8 +289,8 @@ export function useAssistantAgentMentions(options: {
 	function sentMentionCounts(text: string): AssistantMentionCounts {
 		return countMentions(
 			mentionHrefsOf(text).flatMap((href) => {
-				const item = picked.get(href)?.item;
-				return item ? [item] : [];
+				const mention = picked.get(href);
+				return mention ? [mention.item] : [];
 			}),
 		);
 	}
@@ -340,7 +346,7 @@ export function useAssistantAgentMentions(options: {
 		if (menuOpen.value) close('unavailable');
 		draft.value = withoutProjectMentions(draft.value);
 		for (const [href, { item }] of picked) {
-			if (item) picked.delete(href);
+			if (item.kind !== 'gateway_action') picked.delete(href);
 		}
 	});
 

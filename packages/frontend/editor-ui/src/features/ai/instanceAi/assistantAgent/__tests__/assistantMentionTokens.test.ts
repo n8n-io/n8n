@@ -194,7 +194,9 @@ describe('assistantMentionTokens', () => {
 
 		it('sends the action that the text holds, and shows it inline', () => {
 			const token = gatewayActionToken(action);
-			const picked = new Map<string, PickedMention>([[token.href, { attachment }]]);
+			const picked = new Map<string, PickedMention>([
+				[token.href, { item: { kind: 'gateway_action' }, attachment }],
+			]);
 
 			expect(mentionAttachmentsOf(`Use ${actionText}`, picked)).toEqual([attachment]);
 			expect(isMentionedInline(attachment, `Use ${actionText}`)).toBe(true);

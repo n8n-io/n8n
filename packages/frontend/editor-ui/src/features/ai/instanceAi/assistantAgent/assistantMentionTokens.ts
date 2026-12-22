@@ -11,7 +11,10 @@ import {
 	type ChatToken,
 } from '@n8n/utils/chat-tokens';
 
-import type { AssistantMentionItem } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+import type {
+	AssistantMentionItem,
+	AssistantMentionKind,
+} from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachment';
 
@@ -25,10 +28,9 @@ import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachme
 
 const GATEWAY_ACTION_TARGET = 'gateway-action';
 
-/** A picked mention: what the message sends, and the resource that the picker showed. */
+/** A picked mention: its kind and what the message sends. */
 export interface PickedMention {
-	/** Not set for a Gateway credits action, which is not a resource of a project. */
-	item?: AssistantMentionItem;
+	item: { kind: AssistantMentionKind };
 	attachment: InstanceAiResourceAttachment;
 }
 
