@@ -409,22 +409,38 @@ const otherFilesText = computed(() => {
 
 	const variables = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.variables];
 	if (variables?.length) {
-		parts.push(`Variables (${variables.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.variables', {
+				interpolate: { count: `${variables.length}` },
+			}),
+		);
 	}
 
 	const tags = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.tags];
 	if (tags?.length) {
-		parts.push(`Tags (${tags.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.tags', {
+				interpolate: { count: `${tags.length}` },
+			}),
+		);
 	}
 
 	const folders = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.folders];
 	if (folders?.length) {
-		parts.push(`Folders (${folders.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.folders', {
+				interpolate: { count: `${folders.length}` },
+			}),
+		);
 	}
 
 	const projects = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.project];
 	if (projects?.length) {
-		parts.push(`Projects (${projects.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.projects', {
+				interpolate: { count: `${projects.length}` },
+			}),
+		);
 	}
 
 	return parts.join(', ');
@@ -825,7 +841,9 @@ onMounted(() => {
 			</N8nNotice>
 
 			<div v-if="otherFiles.length" class="mb-xs">
-				<N8nText bold size="medium">Additional changes to be pulled:</N8nText>
+				<N8nText bold size="medium">{{
+					i18n.baseText('settings.sourceControl.modals.pull.otherChanges')
+				}}</N8nText>
 				<N8nText size="small">{{ otherFilesText }}</N8nText>
 			</div>
 			<N8nCallout
