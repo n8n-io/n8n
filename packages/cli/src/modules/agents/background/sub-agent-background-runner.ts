@@ -301,8 +301,11 @@ export class SubAgentBackgroundRunner {
 							}
 						},
 						onResumeClaimed: async () => {
-							this.jobService.registerAbortController(job.id, controller, expected);
 							const timeoutAt = new Date(Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS);
+							this.jobService.registerAbortController(job.id, controller, {
+								status: 'running',
+								timeoutAt,
+							});
 							if (!(await this.jobService.resume(job.id, timeoutAt))) {
 								throw new UserError('This background task has already ended');
 							}
@@ -424,8 +427,11 @@ export class SubAgentBackgroundRunner {
 							}
 						},
 						onResumeClaimed: async () => {
-							this.jobService.registerAbortController(job.id, controller, expected);
 							const timeoutAt = new Date(Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS);
+							this.jobService.registerAbortController(job.id, controller, {
+								status: 'running',
+								timeoutAt,
+							});
 							if (
 								!(await this.jobRepository.resumeIfPaused(
 									job.id,
