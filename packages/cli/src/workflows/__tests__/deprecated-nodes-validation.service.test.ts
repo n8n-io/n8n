@@ -18,6 +18,7 @@ describe('DeprecatedNodesValidationService', () => {
 		Object.assign(mock<INodeType>(), {
 			description: {
 				name: type,
+				displayName: 'Test Node',
 				deprecated: deprecated ? true : undefined,
 				properties: [
 					{ displayName: 'Code', name: 'functionCode', type: 'string', default: '// default' },
@@ -334,7 +335,7 @@ describe('DeprecatedNodesValidationService', () => {
 			const before = makeNode({ id: 'a', type: 'n8n-nodes-base.myNode', typeVersion: 2 });
 			const after = { ...before, typeVersion: 1 };
 			expect(() => validator.validateOnUpdate([after], [before])).toThrow(
-				/Version 1 of the .* node is deprecated/,
+				/Version 1 of the Test Node node is deprecated/,
 			);
 		});
 
@@ -542,6 +543,24 @@ describe('DeprecatedNodesValidationService', () => {
 					subjectType: 'nodeType',
 					managedBy: 'n8n',
 				},
+			]);
+		});
+
+		it('keeps the node type wording when the registry blocks the newer version', () => {
+			setUpVersions({ 1: { deprecated: true }, 2: {} });
+			// Soft exclude marks a version only in the per-version lookup, not on the base node.
+			const lookup = nodeTypes.getByNameAndVersion.getMockImplementation()!;
+			nodeTypes.getByNameAndVersion.mockImplementation((type, version) => {
+				const nodeType = lookup(type, version);
+				return type === MY_NODE && version === 2
+					? Object.assign(mock<INodeType>(), {
+							description: { ...nodeType.description, deprecated: true },
+						})
+					: nodeType;
+			});
+
+			expect(violationsOf(() => validator.validateOnCreate([myNode()]))).toEqual([
+				expect.objectContaining({ checkId: 'deprecated-nodes' }),
 			]);
 		});
 

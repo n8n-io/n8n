@@ -26,6 +26,8 @@ import CanvasNodeRestrictionHint from './CanvasNodeRestrictionHint.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
 import { getLoadedNodeVersionChoices } from '@/features/ndv/settings/nodeVersionPicker.utils';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 const {
 	size = 'large',
 	spinnerScrim = false,
@@ -64,10 +66,28 @@ const {
 const renderData = injectCanvasRenderData();
 
 const nodeTypesStore = useNodeTypesStore();
+const workflowsListStore = useWorkflowsListStore();
+const workflowDocumentStore = injectWorkflowDocumentStore();
 const isVersionPickerEnabled = useNodeVersionPickerFlag();
+// Like the node's Settings tab, a credential the user cannot use blocks edits outside a team project.
+const isBlockedByForeignCredential = computed(
+	() =>
+		nodeHelpers.getForeignCredentialsIfSharingEnabled(
+			workflowDocumentStore.value.getNodeById(id.value)?.credentials,
+		).length > 0 &&
+		workflowsListStore.getWorkflowById(workflowDocumentStore.value.workflowId)?.homeProject
+			?.type !== ProjectTypes.Team,
+);
 // Same rule as the notice in the node's Settings tab.
 const canMoveToSupportedVersion = computed(() => {
-	if (!isVersionPickerEnabled.value || isReadOnly.value || isRestricted.value) return false;
+	if (
+		!isVersionPickerEnabled.value ||
+		isReadOnly.value ||
+		isRestricted.value ||
+		isBlockedByForeignCredential.value
+	) {
+		return false;
+	}
 	const { type, typeVersion } = node?.data.value ?? {};
 	if (!type || typeVersion === undefined) return false;
 	const { latest } = getLoadedNodeVersionChoices(nodeTypesStore, type, typeVersion);
@@ -84,7 +104,6 @@ const deprecatedTooltip = computed(() => {
 });
 
 const editorFeatures = inject(EditorEnabledFeaturesKey, undefined);
-const workflowDocumentStore = injectWorkflowDocumentStore();
 const { labelOf } = usePolicyViolationLabels();
 const { restriction: subWorkflowRestriction } = useSubWorkflowRestriction({
 	parentWorkflowId: () => workflowDocumentStore.value.workflowId,

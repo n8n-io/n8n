@@ -1723,8 +1723,11 @@ describe('NodeSettings', () => {
 				it('adds no history entry for a move off a deprecated version, so Undo cannot bring it back', async () => {
 					const { workflowDocumentStore, getByTestId, queryByTestId } = await renderAndUpdate({
 						nodeTypes: [{ ...typeV1, deprecated: true }, typeV2],
-						beforeMount: () =>
-							useHistoryStore().pushUndoableToRedo(new RenameNodeCommand('A', 'B', Date.now())),
+						beforeMount: () => {
+							// An older step could write the deprecated version's parameters back.
+							useHistoryStore().pushCommandToUndo(new RenameNodeCommand('C', 'D', Date.now()));
+							useHistoryStore().pushUndoableToRedo(new RenameNodeCommand('A', 'B', Date.now()));
+						},
 					});
 					const node = () => workflowDocumentStore.getNodeByName(httpNode.name);
 					// Wait for the save after the move, which also hides Undo while it runs.
@@ -1736,11 +1739,7 @@ describe('NodeSettings', () => {
 					expect(getByTestId('node-version-change-banner')).toBeInTheDocument();
 					expect(queryByTestId('node-version-change-undo')).not.toBeInTheDocument();
 					expect(useHistoryStore().redoStack).toEqual([]);
-					expect(
-						useHistoryStore().undoStack.some(
-							(command) => command instanceof ChangeNodeVersionCommand,
-						),
-					).toBe(false);
+					expect(useHistoryStore().undoStack).toEqual([]);
 
 					let undo = async () => {};
 					render(

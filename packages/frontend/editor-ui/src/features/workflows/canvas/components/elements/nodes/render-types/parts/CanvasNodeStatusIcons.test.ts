@@ -49,6 +49,18 @@ vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async ()
 	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
 });
 
+const foreignCredentials = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/app/composables/useNodeHelpers')>();
+	return {
+		...actual,
+		useNodeHelpers: (...args: Parameters<typeof actual.useNodeHelpers>) => ({
+			...actual.useNodeHelpers(...args),
+			getForeignCredentialsIfSharingEnabled: () => foreignCredentials.ids,
+		}),
+	};
+});
+
 const pinnedDataByNodeName: IPinData = {};
 const executionPinDataByNodeId = new Map<string, ComputedRef<IPinData[string] | undefined>>();
 const executionIssuesByNodeId = new Map<string, ComputedRef<string[]>>();
@@ -431,6 +443,7 @@ describe('CanvasNodeStatusIcons', () => {
 
 			afterEach(() => {
 				versionPickerFlag.enabled = false;
+				foreignCredentials.ids = [];
 			});
 
 			it('points to the Settings tab when the version picker is on', async () => {
@@ -441,6 +454,18 @@ describe('CanvasNodeStatusIcons', () => {
 
 				await expectTooltipLine(
 					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('keeps the replacement text when a credential the user cannot use blocks edits', async () => {
+				versionPickerFlag.enabled = true;
+				foreignCredentials.ids = ['cred-1'];
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This node is deprecated and can no longer be edited. Replace it with the Code node.',
 				);
 			});
 
@@ -528,7 +553,10 @@ describe('CanvasNodeStatusIcons', () => {
 		function restrict({
 			scope,
 			optInAvailable = false,
-		}: { scope: 'instance' | 'project'; optInAvailable?: boolean }) {
+		}: {
+			scope: 'instance' | 'project';
+			optInAvailable?: boolean;
+		}) {
 			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
 				name: 'n8n-nodes-base.slack',
 				available: false,

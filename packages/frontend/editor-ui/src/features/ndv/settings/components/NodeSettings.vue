@@ -838,8 +838,9 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		removedConnections.push(connection);
 	}
 	// The server refuses a deprecated version, so the move off one gets no undo step.
+	// Older steps can write the parameters of the deprecated version back, so they go too.
 	if (currentType.deprecated) {
-		historyStore.clearRedoStack();
+		historyStore.reset();
 	} else {
 		historyStore.pushCommandToUndo(
 			new ChangeNodeVersionCommand(
