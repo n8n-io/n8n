@@ -15,6 +15,8 @@
 
 import { ModuleRegistry } from '@n8n/backend-common';
 import { createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import { Publisher } from '@n8n/backend-services';
+import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import { ExecutionRepository, type IWorkflowDb, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { Cipher, ExecutionContextHookRegistry } from 'n8n-core';
@@ -31,8 +33,12 @@ import type {
 } from 'n8n-workflow';
 import { createRunExecutionData, NodeConnectionTypes } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
+import { mock } from 'vitest-mock-extended';
 
 import { type AtExecutionStartHookContext, ExternalHooks } from '@/external-hooks';
+import { JobProcessor } from '@/scaling/job-processor';
+import { ScalingService } from '@/scaling/scaling.service';
+import type { Job, JobData } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from '../shared/db/users';
@@ -357,5 +363,64 @@ describe('runtime-credentials module — integration', () => {
 		expect(execution.status).toBe('error');
 		expect(execution.data.resultData.error?.message).toBe('The caller token is not valid');
 		expect(execution.data.resultData.runData.Echo).toBeUndefined();
+	});
+	describe('in queue mode', () => {
+		/** Jobs that main put on the queue. This test has no Redis. */
+		const jobs: Job[] = [];
+
+		beforeAll(() => {
+			Container.get(GlobalConfig).executions.mode = 'queue';
+			Container.get(ExecutionsConfig).mode = 'queue';
+			Container.get(GlobalConfig).cache.backend = 'memory';
+			Container.set(Publisher, mock<Publisher>());
+			// The queue hands each job to the real worker code in this process.
+			Container.set(
+				ScalingService,
+				mock<ScalingService>({
+					setupQueue: async () => {},
+					addJob: async (data: JobData) => {
+						const job = mock<Job>({ id: String(jobs.length + 1), data });
+						jobs.push(job);
+						return job;
+					},
+					waitForJob: async (job: Job) => {
+						await Container.get(JobProcessor).processJob(job);
+					},
+					popJobResult: () => undefined,
+				}),
+			);
+		});
+
+		afterAll(() => {
+			Container.get(GlobalConfig).executions.mode = 'regular';
+			Container.get(ExecutionsConfig).mode = 'regular';
+		});
+
+		it('runs the atExecutionStart hook once, on the worker, and later nodes read its value', async () => {
+			const hookExecutionIds: string[] = [];
+			atExecutionStart = async (context) => {
+				hookExecutionIds.push(context.executionId);
+				const callerToken = await context.getRuntimeCredential('apiKey');
+				await context.setRuntimeCredential('workflow_token', `exchanged:${String(callerToken)}`);
+			};
+
+			const execution = await runWorkflow(['workflow_token']);
+
+			expect(jobs.map((job) => job.data.executionId)).toEqual([execution.id]);
+			// Main skips the hook when it enqueues the job; only the worker runs it.
+			expect(hookExecutionIds).toEqual([execution.id]);
+			expect(execution.status).toBe('success');
+			const [echo] = execution.data.resultData.runData.Echo?.[0]?.data?.main?.[0] ?? [];
+			expect(echo?.json.value).toBe('exchanged:secret-A');
+
+			const secureArtifacts = execution.data.executionData?.runtimeData?.secureArtifacts;
+			const stored = JSON.parse(
+				await Container.get(Cipher).decryptV2(secureArtifacts as string),
+			) as { artifacts: Record<string, unknown> };
+			expect(stored.artifacts).toMatchObject({
+				apiKey: ['secret-A'],
+				workflow_token: 'exchanged:secret-A',
+			});
+		});
 	});
 });

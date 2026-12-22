@@ -44,7 +44,16 @@ describe('authenticate context', () => {
 		additionalData.evalLlmMockHandler = undefined;
 		additionalData.otel = undefined;
 		additionalData.credentialsHelper.getParentTypes = vi.fn(() => []);
-		additionalData.credentialsHelper.preAuthentication = vi.fn(async () => undefined);
+		const preAuthentication = vi.fn(
+			async (
+				_helpers: unknown,
+				_data: unknown,
+				_type: string,
+				_node: INode,
+				_expired: boolean,
+			): Promise<object | undefined> => undefined,
+		);
+		additionalData.credentialsHelper.preAuthentication = preAuthentication as never;
 		const authenticate = vi.fn(
 			async (
 				_data: unknown,
@@ -79,7 +88,16 @@ describe('authenticate context', () => {
 			return context;
 		};
 
-		return { sendRequest, getRuntimeCredential, setRuntimeCredential };
+		return {
+			sendRequest,
+			helpers,
+			executeFunctions,
+			request,
+			authenticate,
+			preAuthentication,
+			getRuntimeCredential,
+			setRuntimeCredential,
+		};
 	}
 
 	afterEach(() => {
@@ -110,6 +128,55 @@ describe('authenticate context', () => {
 			'exchanged-token',
 		);
 	});
+
+	it.each(['httpRequestWithAuthentication', 'requestWithAuthentication'] as const)(
+		'gives the retry after a credential refresh the same context (%s)',
+		async (helperName) => {
+			Container.get(GlobalConfig).credentials.typeOverride = 'platformGatewayApi';
+			const {
+				helpers,
+				executeFunctions,
+				request,
+				authenticate,
+				preAuthentication,
+				getRuntimeCredential,
+				setRuntimeCredential,
+			} = setup();
+			request.mockRejectedValueOnce(
+				Object.assign(new Error('Unauthorized'), { response: { status: 401 } }),
+			);
+			preAuthentication.mockImplementation(async (_helpers, _data, _type, _node, expired) =>
+				expired ? { accessToken: 'fresh-token' } : undefined,
+			);
+
+			await helpers[helperName].call(executeFunctions, 'platformGatewayApi', {
+				url: 'https://slack.com/api/chat.postMessage',
+				uri: 'https://slack.com/api/chat.postMessage',
+				method: 'GET',
+			} as never);
+
+			expect(preAuthentication.mock.calls.map((call) => call[4])).toEqual([false, true]);
+			expect(authenticate).toHaveBeenCalledTimes(2);
+			const retryContext = authenticate.mock.calls[1][5];
+			expect(retryContext).toMatchObject({
+				workflowId: 'wf-1',
+				nodeId: 'node-1',
+				nodeType: 'n8n-nodes-base.slack',
+				executionId: 'exec-1',
+				parentExecutionId: 'parent-1',
+			});
+			await expect(retryContext?.getRuntimeCredential('workflow_token')).resolves.toBe(
+				'caller-token',
+			);
+			expect(getRuntimeCredential).toHaveBeenCalledWith(runExecutionData, 'workflow_token');
+			await retryContext?.setRuntimeCredential?.('workflow_token', 'refreshed-token');
+			expect(setRuntimeCredential).toHaveBeenCalledWith(
+				runExecutionData,
+				'workflow_token',
+				'refreshed-token',
+			);
+		},
+	);
 
 	it('gives other types read access only', async () => {
 		const { sendRequest } = setup();
