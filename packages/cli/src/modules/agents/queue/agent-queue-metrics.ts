@@ -47,6 +47,10 @@ export type AgentQueueMetricEvent =
 export interface AgentQueueGauges {
 	/** Agent turns that run in this process now. */
 	localTurns: () => number;
+	/** Background sub-agents that run in this process now. */
+	backgroundRuns: () => number;
+	/** Jobs in the agent turn queue, or null when this process has no queue. */
+	queueCounts: () => Promise<{ waiting: number; active: number } | null>;
 }
 
 /**
@@ -61,6 +65,8 @@ export class AgentQueueMetrics {
 
 	private gauges: AgentQueueGauges = {
 		localTurns: () => 0,
+		backgroundRuns: () => 0,
+		queueCounts: async () => null,
 	};
 
 	record(event: AgentQueueMetricEvent): void {
@@ -83,5 +89,13 @@ export class AgentQueueMetrics {
 
 	localTurns(): number {
 		return this.gauges.localTurns();
+	}
+
+	backgroundRuns(): number {
+		return this.gauges.backgroundRuns();
+	}
+
+	async queueCounts(): Promise<{ waiting: number; active: number } | null> {
+		return await this.gauges.queueCounts();
 	}
 }
