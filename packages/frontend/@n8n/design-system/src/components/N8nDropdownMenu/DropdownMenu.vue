@@ -95,7 +95,10 @@ const contentRef = ref<InstanceType<typeof DropdownMenuContent> | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const { scrollMaskAttrs } = useScrollEdges(listRef, { axis: 'vertical' });
 const triggerRef = ref<InstanceType<typeof DropdownMenuTrigger> | null>(null);
-const searchableContentRef = ref<{ highlightFirstItem: () => void } | null>(null);
+const searchableContentRef = ref<{
+	highlightFirstItem: () => void;
+	resetNavigation: () => void;
+} | null>(null);
 const generatedContentId = `n8n-dropdown-menu-${useId()}`;
 const contentId = computed(() => props.id ?? generatedContentId);
 const externalNavigationControllers: DropdownMenuExternalNavigationController[] = [];
@@ -358,6 +361,10 @@ const close = () => {
 	closeMenu(true);
 };
 
+const resetNavigation = () => {
+	searchableContentRef.value?.resetNavigation();
+};
+
 const highlightFirstItem = () => {
 	if (isExternalSearchMode.value) {
 		externalNavigationControllers.at(-1)?.highlightFirstItem();
@@ -478,7 +485,14 @@ watch(internalOpen, (isOpen, _oldValue, onCleanup) => {
 	});
 });
 
-defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrigger });
+defineExpose({
+	open,
+	close,
+	resetNavigation,
+	highlightFirstItem,
+	handleExternalKeydown,
+	focusTrigger,
+});
 </script>
 
 <template>
