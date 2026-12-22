@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import {
 	WorkflowPublishedVersionRepository,
+	type OperationContext,
 	type PublishedVersionForExecution,
 	type PublishedWorkflowDataForExecution,
 	type WorkflowEntity,
@@ -39,9 +40,14 @@ export class WorkflowPublishedDataService {
 	 * entity and the `WorkflowHistory` row that the `workflow_published_version`
 	 * mapping currently points at, or `null` when there is no published version.
 	 */
-	async getPublishedWorkflowData(workflowId: string): Promise<PublishedWorkflowData | null> {
-		const record =
-			await this.workflowPublishedVersionRepository.getPublishedVersionWithRelations(workflowId);
+	async getPublishedWorkflowData(
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<PublishedWorkflowData | null> {
+		const record = await this.workflowPublishedVersionRepository.getPublishedVersionWithRelations(
+			workflowId,
+			ctx,
+		);
 
 		if (!record?.publishedVersion || !record.workflow) {
 			return null;

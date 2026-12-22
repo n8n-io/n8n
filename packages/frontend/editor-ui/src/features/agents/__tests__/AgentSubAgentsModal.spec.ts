@@ -115,7 +115,6 @@ vi.mock('@n8n/design-system', () => ({
 		template:
 			'<button v-bind="$attrs" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
 	},
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['tag', 'size'] },
 	N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 	N8nInput: {
 		props: ['modelValue', 'placeholder', 'clearable', 'size'],

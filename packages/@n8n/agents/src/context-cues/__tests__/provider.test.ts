@@ -1,6 +1,8 @@
+import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 
+import { CALL_TOOL_TOOL_NAME } from '../../runtime/tools/tool-catalog';
 import type { ContextCueRequest } from '../../types/runtime/agent-runtime';
 import type { AgentMessage } from '../../types/sdk/message';
 import {
@@ -9,16 +11,27 @@ import {
 	createContextCueProvider,
 	parseAblatedContextCues,
 	whenSkillLoads,
-	whileSkillActive,
+	whileSkillLoaded,
 } from '../provider';
 import type { ContextCueRetrievalTrace, ContextCueSet } from '../types';
 
 const user = (text: string): AgentMessage => ({ role: 'user', content: [{ type: 'text', text }] });
 
-const toolCall = (toolName: string, input: Record<string, string>): AgentMessage => ({
+const toolCall = (
+	toolName: string,
+	input: Record<string, string>,
+	resultText = 'Skill body',
+): AgentMessage => ({
 	role: 'assistant',
 	content: [
-		{ type: 'tool-call', toolCallId: toolName, toolName, input, state: 'resolved', output: {} },
+		{
+			type: 'tool-call',
+			toolCallId: toolName,
+			toolName,
+			input,
+			state: 'resolved',
+			output: { type: 'content', value: [{ type: 'text', text: resultText }] },
+		},
 	],
 });
 
@@ -97,13 +110,68 @@ describe('buildContextCueQuery', () => {
 		]);
 		expect(withCode.intent).toBe('Insert rows x using');
 	});
+
+	it('uses the same call_tool name as @n8n/api-types', () => {
+		expect(CALL_TOOL_TOOL_NAME).toBe(TOOL_CATALOG_CALL_TOOL_NAME);
+	});
+
+	it.each([
+		[
+			'the tool it runs, with its argument keys',
+			{ tool: 'search_nodes', arguments: { query: 'slack' } },
+			'Called search_nodes with query',
+		],
+		['the tool it runs, when it has no arguments', { tool: 'run' }, 'Called run'],
+		[
+			'the tool it runs, and ignores arguments in an array',
+			{ tool: 'run', arguments: [1] },
+			'Called run',
+		],
+		[
+			'the tool it runs, without markup or line breaks',
+			{ tool: '<b>run</b>\nnow', arguments: { query: 'slack' } },
+			'Called run now with query',
+		],
+		[
+			'call_tool itself, when the tool name is empty',
+			{ tool: '', arguments: { query: 'slack' } },
+			'Called call_tool with tool, arguments',
+		],
+		[
+			'only the outer tool of a nested call_tool',
+			{
+				tool: CALL_TOOL_TOOL_NAME,
+				arguments: { tool: 'search_nodes', arguments: { query: 'slack' } },
+			},
+			'Called call_tool with tool, arguments',
+		],
+	])('names %s', (_, input, step) => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input,
+						state: 'resolved',
+						output: 'RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe(step);
+	});
 });
 
 describe('createContextCueProvider', () => {
 	const sets: ContextCueSet[] = [
 		{
 			id: 'builder',
-			isActive: whileSkillActive('builder'),
+			isActive: whileSkillLoaded('builder'),
 			cues: [
 				{ id: 'a', text: 'Rule A', appliesWhen: 'alpha' },
 				{ id: 'b', text: 'Rule B', appliesWhen: 'beta' },
@@ -124,12 +192,14 @@ describe('createContextCueProvider', () => {
 
 	const request = (
 		overrides: Partial<ContextCueRequest> = {},
-		activeSkillIds: readonly string[] = ['builder'],
+		loadedSkillIds: readonly string[] = ['builder'],
 	): ContextCueRequest => ({
-		messages: [user('about alpha')],
-		isSkillActive: (skillId) => activeSkillIds.includes(skillId),
 		sentCueIds: new Set(),
 		...overrides,
+		messages: [
+			...loadedSkillIds.map((skillId) => toolCall('load_skill', { skillId })),
+			...(overrides.messages ?? [user('about alpha')]),
+		],
 	});
 
 	it('returns cues above the threshold', async () => {
@@ -139,9 +209,97 @@ describe('createContextCueProvider', () => {
 		]);
 	});
 
-	it('returns nothing when the skill is not active', async () => {
+	it('returns nothing when the skill is not loaded', async () => {
 		const provider = createContextCueProvider({ sets, embeddingModel: model });
 		expect(await provider(request({}, []))).toEqual([]);
+	});
+
+	it('stays active when compaction hides the load_skill call', async () => {
+		const provider = createContextCueProvider({ sets, embeddingModel: model, threshold: 0.8 });
+		expect(await provider(request({ loadedSkillIds: new Set(['builder']) }, []))).toEqual([
+			{ id: contextCueId('builder', 'a'), content: 'Rule A' },
+		]);
+	});
+
+	it('uses the canonical id from the result when the skill is loaded by name', async () => {
+		const provider = createContextCueProvider({ sets, embeddingModel: model, threshold: 0.8 });
+		const loadByName: AgentMessage = {
+			role: 'assistant',
+			content: [
+				{
+					type: 'tool-call',
+					toolCallId: 'l1',
+					toolName: 'load_skill',
+					input: { name: 'Workflow builder' },
+					state: 'resolved',
+					output: {
+						type: 'content',
+						value: [
+							{
+								type: 'text',
+								text: '[Skill: "Workflow builder"]\n[Skill id: "builder"]\n\nSkill body',
+							},
+						],
+					},
+				},
+			],
+		};
+		expect(await provider(request({ messages: [loadByName, user('about alpha')] }, []))).toEqual([
+			{ id: contextCueId('builder', 'a'), content: 'Rule A' },
+		]);
+	});
+
+	it.each<[string, AgentMessage]>([
+		[
+			'failed',
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'l1',
+						toolName: 'load_skill',
+						input: { skillId: 'builder' },
+						state: 'resolved',
+						output: { success: false, error: 'Skill not found' },
+					},
+				],
+			},
+		],
+		[
+			'pending',
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'l1',
+						toolName: 'load_skill',
+						input: { skillId: 'builder' },
+						state: 'pending',
+					},
+				],
+			},
+		],
+		[
+			'linked file',
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'l1',
+						toolName: 'load_skill',
+						input: { skillId: 'builder', filePath: 'scripts/a.py' },
+						state: 'resolved',
+						output: { success: true, content: 'print(1)' },
+					},
+				],
+			},
+		],
+	])('does not treat a %s load as a loaded skill', async (_, load) => {
+		const provider = createContextCueProvider({ sets, embeddingModel: model, threshold: 0 });
+		expect(await provider(request({ messages: [load, user('about alpha')] }, []))).toEqual([]);
 	});
 
 	it('scores a set without a predicate before every model call', async () => {
@@ -206,6 +364,24 @@ describe('createContextCueProvider', () => {
 		expect(withNode.map((cue) => cue.id)).toEqual([contextCueId('builder', 'a')]);
 	});
 
+	it('opens a gate whatever the letter case of the mention', async () => {
+		const gated: ContextCueSet[] = [
+			{
+				id: 'builder',
+				cues: [{ id: 'a', requiresAny: ['add another'], text: 'Rule A', appliesWhen: 'alpha' }],
+			},
+		];
+		const provider = createContextCueProvider({
+			sets: gated,
+			embeddingModel: model,
+			threshold: 0.8,
+		});
+		const cues = await provider(
+			request({ messages: [user('Add Another receipt after each upload'), user('about alpha')] }),
+		);
+		expect(cues.map((cue) => cue.id)).toEqual([contextCueId('builder', 'a')]);
+	});
+
 	it('holds a phase cue back until detectPhases reports its phase', async () => {
 		const phased: ContextCueSet[] = [
 			{
@@ -214,7 +390,16 @@ describe('createContextCueProvider', () => {
 			},
 		];
 		const detectPhases = (messages: readonly AgentMessage[]) =>
-			new Set(messages.some((m) => 'role' in m && m.role === 'assistant') ? ['after-build'] : []);
+			new Set(
+				messages.some(
+					(m) =>
+						'role' in m &&
+						m.role === 'assistant' &&
+						m.content.some((part) => part.type === 'tool-call' && part.toolName === 'build'),
+				)
+					? ['after-build']
+					: [],
+			);
 		const provider = createContextCueProvider({
 			sets: phased,
 			embeddingModel: model,
@@ -334,7 +519,12 @@ describe('createContextCueProvider', () => {
 				await provider(onLoadRequest([user('about alpha'), loadCall({ skillId: 'router' })])),
 			).toEqual(expected);
 			expect(
-				await provider(onLoadRequest([user('about alpha'), loadCall({ name: 'router' })])),
+				await provider(
+					onLoadRequest([
+						user('about alpha'),
+						toolCall('load_skill', { name: 'Router' }, '[Skill: "Router"]\n[Skill id: "router"]'),
+					]),
+				),
 			).toEqual(expected);
 		});
 

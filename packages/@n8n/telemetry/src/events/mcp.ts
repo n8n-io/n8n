@@ -8,7 +8,7 @@ import { defineTelemetryEvents } from '../define';
  * dialog's client slug is. Null when the name matches no known brand.
  */
 const clientBrand = z
-	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral'])
+	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod', 'werk'])
 	.nullable()
 	.describe('Client brand, mirroring MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types');
 
@@ -22,6 +22,28 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	UNAVAILABLE_TOOL_REQUESTED: {
+		name: 'MCP client requested unavailable tool',
+		description:
+			'The instance MCP server rejected a request for a tool that was not registered for this client. No tool handler ran. This does not confirm that the client had an outdated tool list.',
+		properties: z.object({
+			user_id: z.string(),
+			client_brand: clientBrand,
+			client_type: clientType,
+			tool_name: z.string().describe('Tool name from the n8n catalog, or unknown for other names'),
+		}),
+	},
+	TOOLS_LISTED: {
+		name: 'MCP client listed tools',
+		description:
+			'The instance MCP server returned a tool list. This includes initial discovery and automatic or manual refreshes. It does not confirm that the client applied the list.',
+		properties: z.object({
+			user_id: z.string(),
+			client_brand: clientBrand,
+			client_type: clientType,
+			tool_count: z.number().int().nonnegative().describe('Number of tools in this response'),
+		}),
+	},
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	DISCOVERY_EXPOSED: {
 		name: 'User entered MCP discovery experiment',
@@ -59,6 +81,36 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 		}),
 	},
 	// EOF Experiment cleanup
+	PREFERENCES_ENTRY_POINT_CLICKED: {
+		name: 'User clicked MCP preferences entry point',
+		description:
+			'A user in experiment 150 clicked a link to the preferences page from the MCP settings page or the connect-client dialog. The click opens the preferences page.',
+		properties: z.looseObject({
+			variant: z.enum(['banner', 'connection_row']),
+			entry_point: z
+				.enum(['banner', 'connection_row', 'connect_dialog'])
+				.describe(
+					'The banner at the top of the page, the row in Connection details, or the link at the end of the connect-client dialog',
+				),
+		}),
+	},
+	PREFERENCES_PROMPT_COPIED: {
+		name: 'User copied MCP preferences prompt',
+		description:
+			'A user in experiment 150 copied the prompt in the connect-client dialog that asks the client to interview them and save the answers as preferences.',
+		properties: z.looseObject({
+			variant: z.enum(['banner', 'connection_row']),
+			client: z.string().describe('The client selected in the dialog, for example `claude-ai`'),
+		}),
+	},
+	PREFERENCES_BANNER_DISMISSED: {
+		name: 'User dismissed MCP preferences banner',
+		description:
+			'A user in the banner arm of experiment 150 closed the preferences banner on the MCP settings page. The banner then stays hidden in this browser.',
+		properties: z.looseObject({
+			variant: z.enum(['banner']),
+		}),
+	},
 	MCP_NUDGE_VIEWED: {
 		name: 'User viewed MCP nudge',
 		description:
@@ -162,4 +214,16 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 				),
 		}),
 	},
+	// Experiment cleanup (158_build_manually_by_default)
+	EMPTY_CANVAS_CONNECT_OPTION_CLICKED: {
+		name: 'User clicked MCP connect option on empty canvas',
+		description:
+			'A user in the canvas-composer variant of experiment 158 clicked an option in the "or connect" row under the empty canvas composer. Claude opens the MCP settings page with the connect dialog. Other assistants opens the MCP settings page.',
+		properties: z.object({
+			variant: z.literal('canvas-composer'),
+			'$feature/158_build_manually_by_default': z.literal('canvas-composer'),
+			client: z.enum(['claude', 'other_assistants']).describe('The option the user clicked'),
+		}),
+	},
+	// EOF Experiment cleanup
 });

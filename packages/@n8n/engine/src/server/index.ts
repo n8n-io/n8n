@@ -1,6 +1,14 @@
 export { createEngineServer } from './create-engine-server';
 export type { EngineServerDeps } from './create-engine-server';
-export type { CancelExecutionResponse, ExecutionSnapshot, StepDetail } from './api.types';
+export type {
+	CancelExecutionResponse,
+	ExecutionSnapshot,
+	ExecutionProgressSnapshot,
+	StepDetail,
+	StepJournalEntryDetail,
+	StepProgressDetail,
+	SubExecutionDetail,
+} from './api.types';
 export type {
 	ResolveStepRequest,
 	ResolveStepResponse,

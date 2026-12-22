@@ -1,5 +1,5 @@
 import type { PushMessage } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import type { BooleanLicenseFeature, NumericLicenseFeature } from '@n8n/constants';
 import { LICENSE_FEATURES, LICENSE_QUOTAS, UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
@@ -28,10 +28,9 @@ import { MfaService } from '@/mfa/mfa.service';
 import { LogStreamingDestinationService } from '@/modules/log-streaming.ee/log-streaming-destination.service';
 import { Push } from '@/push';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
-import { CacheService } from '@n8n/backend-services';
+import { CacheService, PasswordUtility } from '@n8n/backend-services';
 import { FrontendService } from '@/services/frontend.service';
 import { HeapDiagnosticsService } from '@/services/heap-diagnostics.service';
-import { PasswordUtility } from '@/services/password.utility';
 import { ProcessInternalsService } from '@/services/process-internals.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
@@ -43,8 +42,12 @@ if (!inE2ETests) {
 }
 
 const tablesToTruncate = [
+	// Before `user`: an agent's identity is a user that it must not lose.
+	'agents',
 	'auth_identity',
 	'auth_provider_sync_history',
+	// Before `credentials_entity`: its foreign key blocks the credential delete on SQLite.
+	'instance_credential_assignment',
 	'credentials_entity',
 	'event_destinations',
 	'execution_entity',
@@ -125,7 +128,6 @@ export class E2EController {
 		[LICENSE_FEATURES.PROJECT_ROLE_VIEWER]: false,
 		[LICENSE_FEATURES.AI_ASSISTANT]: false,
 		[LICENSE_FEATURES.COMMUNITY_NODES_CUSTOM_REGISTRY]: false,
-		[LICENSE_FEATURES.ASK_AI]: false,
 		[LICENSE_FEATURES.AI_CREDITS]: false,
 		[LICENSE_FEATURES.AI_GATEWAY]: false,
 		[LICENSE_FEATURES.AI_GATEWAY_CLOUD_UBB]: false,
@@ -149,6 +151,7 @@ export class E2EController {
 		[LICENSE_FEATURES.WORKER_POOLS]: false,
 		[LICENSE_FEATURES.SCIM]: false,
 		[LICENSE_FEATURES.TRUSTED_SOURCE_MANAGE]: false,
+		[LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN]: false,
 	};
 
 	private static readonly numericFeaturesDefaults: Record<NumericLicenseFeature, number> = {
@@ -213,6 +216,7 @@ export class E2EController {
 		private readonly workflowStaticDataService: WorkflowStaticDataService,
 		private readonly processInternalsService: ProcessInternalsService,
 		private readonly heapDiagnosticsService: HeapDiagnosticsService,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {
 		license.isLicensed = (feature: BooleanLicenseFeature) => this.enabledFeatures[feature] ?? false;
 
@@ -240,6 +244,7 @@ export class E2EController {
 		await this.reseedRolesAndScopes();
 		await this.resetCache();
 		await this.setupUserManagement(req.body.owner, req.body.members, req.body.admin, req.body.chat);
+		await this.refreshInstanceAiSettings();
 	}
 
 	@Post('/push', { skipAuth: true })
@@ -589,6 +594,22 @@ export class E2EController {
 					error: error as Error,
 				});
 			}
+		}
+	}
+
+	/**
+	 * The module registry keeps the `instance-ai` settings from startup or from the
+	 * last settings change. The setup state in these settings comes from rows that
+	 * the reset deletes, so calculate the settings again for the empty database.
+	 */
+	private async refreshInstanceAiSettings() {
+		if (!this.moduleRegistry.isActive('instance-ai')) return;
+		try {
+			await this.moduleRegistry.refreshModuleSettings('instance-ai');
+		} catch (error) {
+			Container.get(Logger).warn('Refreshing "instance-ai" module settings for E2E Reset error', {
+				error: error as Error,
+			});
 		}
 	}
 

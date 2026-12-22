@@ -150,7 +150,7 @@ it('keeps the loaded list when navigating between Inbox routes', async () => {
 	expect(router.currentRoute.value.fullPath).toBe('/inbox');
 	expect(queryByTestId('review-detail')).not.toBeInTheDocument();
 	expect(queryByTestId('result-detail')).not.toBeInTheDocument();
-	expect(store.reset).toHaveBeenCalledOnce();
+	expect(store.resetLists).toHaveBeenCalledOnce();
 	expect(store.refreshListAndSummary).toHaveBeenCalledOnce();
 	expect(store.lists.waiting.items).toEqual([reviewItem(), resultItem()]);
 	expect(store.lists.waiting.nextCursor).toBe('next-page');
@@ -281,7 +281,9 @@ it('keeps Assistant selection through detail tabs and reconciles its closure thr
 					: [reviewItem(), resultItem()],
 	}));
 	await router.replace('/inbox/assistant-results/req-1?projectId=p1&workflowId=w1');
+	inbox.openCount = 7;
 	const { getByTestId, queryByTestId } = renderRoutedComponent();
+	expect(inbox.openCount).toBe(7);
 	await waitAllPromises();
 
 	getByTestId('select-result-changes-tab').click();
@@ -691,6 +693,7 @@ it.each([
 			viewerCanDecide: true,
 			viewerDecisionIneligibilityReason: null,
 			viewerCanComment: true,
+			viewerCanClose: true,
 		} satisfies WorkflowReviewRequestDetail;
 		const approvedReview = {
 			...openReview,
@@ -810,6 +813,8 @@ function promotionItem(): InboxPromotionReviewItem {
 		hasConflicts: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
+		viewerApproval: 'allowed',
+		viewerCanClose: true,
 	};
 }
 

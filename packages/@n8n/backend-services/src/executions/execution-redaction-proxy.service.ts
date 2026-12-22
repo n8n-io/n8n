@@ -14,6 +14,35 @@ function hidePushSession(execution: RedactableExecution): void {
 	}
 }
 
+/**
+ * Removes the encrypted identity that a run resolves its credentials as. Only the
+ * engine reads it, from the database, so no read hands it out, whatever the policy.
+ * With `keepOriginal`, the execution can hold the data of a run in progress, so the
+ * function returns a shallow copy instead of a change in place.
+ */
+function hideRunIdentity(
+	execution: RedactableExecution,
+	keepOriginal: boolean | undefined,
+): RedactableExecution {
+	const executionData = execution.data?.executionData;
+	const runtimeData = executionData?.runtimeData;
+	if (!executionData || runtimeData?.credentials === undefined) return execution;
+
+	if (!keepOriginal) {
+		delete runtimeData.credentials;
+		return execution;
+	}
+
+	const { credentials: _, ...runtimeDataWithoutIdentity } = runtimeData;
+	return {
+		...execution,
+		data: {
+			...execution.data,
+			executionData: { ...executionData, runtimeData: runtimeDataWithoutIdentity },
+		},
+	};
+}
+
 @Service()
 export class ExecutionRedactionServiceProxy implements ExecutionRedaction {
 	private executionRedaction?: ExecutionRedaction;
@@ -27,17 +56,21 @@ export class ExecutionRedactionServiceProxy implements ExecutionRedaction {
 		options: ExecutionRedactionOptions,
 	): Promise<RedactableExecution> {
 		hidePushSession(execution);
+		const visible = hideRunIdentity(execution, options.keepOriginal);
 		if (!this.executionRedaction) {
-			return execution;
+			return visible;
 		}
-		return await this.executionRedaction.processExecution(execution, options);
+		return await this.executionRedaction.processExecution(visible, options);
 	}
 
 	async processExecutions(
 		executions: RedactableExecution[],
 		options: ExecutionRedactionOptions,
 	): Promise<void> {
-		executions.forEach(hidePushSession);
+		for (let i = 0; i < executions.length; i++) {
+			hidePushSession(executions[i]);
+			executions[i] = hideRunIdentity(executions[i], options.keepOriginal);
+		}
 		if (!this.executionRedaction) return;
 		await this.executionRedaction.processExecutions(executions, options);
 	}

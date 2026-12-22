@@ -21,6 +21,7 @@ import type { Channel, Chat as ChatSdk, StateAdapter, Thread, UserInfo } from 'c
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 
+import { CredentialsHelper } from '@/credentials-helper';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { UrlService } from '@n8n/backend-services';
 
@@ -49,6 +50,7 @@ import {
 	type AgentChannelRef,
 	type IntegrationRef,
 } from '../utils/agent-channel';
+import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 import { AgentRepository } from '../repositories/agent.repository';
 import { AgentChannelStatusReporter } from './agent-channel-status-reporter';
 import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior';
@@ -197,6 +199,7 @@ export class ChatIntegrationService {
 		private readonly chatSubscriptionStateService: AgentChatSubscriptionStateService,
 		private readonly statusReporter: AgentChannelStatusReporter,
 		private readonly leaderChannelRelay: LeaderChannelRelayService,
+		private readonly credentialsHelper: CredentialsHelper,
 	) {}
 
 	/**
@@ -256,13 +259,19 @@ export class ChatIntegrationService {
 		agentId: string,
 		integration: AgentIntegrationConfig,
 		projectId: string,
+		actingUserId?: string,
 	): Promise<void> {
 		if (!hasChannelRuntime(integration)) return;
 		const implementation = this.integrationRegistry.require(integration.type);
 		implementation.validateConfig?.(integration);
 		if (!implementation.onBeforeConnect) return;
 
-		const credential = await this.decryptCredentialForProject(integration.credentialId, projectId);
+		const credential = await this.decryptCredentialForProject(
+			integration.credentialId,
+			projectId,
+			agentId,
+			actingUserId,
+		);
 		await implementation.onBeforeConnect({
 			agentId,
 			projectId,
@@ -1075,6 +1084,8 @@ export class ChatIntegrationService {
 		const conn = this.connections.get(key);
 		if (!conn) return;
 		conn.disconnecting = true;
+		// Drop messages held for settling, so no turn starts on a closing connection.
+		conn.bridge?.dispose();
 		if (conn.queueConsumers) await Promise.all(conn.queueConsumers);
 
 		// External teardown runs while the chat is still live — symmetric with
@@ -1125,24 +1136,52 @@ export class ChatIntegrationService {
 	private async decryptCredentialForProject(
 		credentialId: string,
 		projectId: string,
+		agentId: string,
+		actingUserId?: string,
 	): Promise<Record<string, unknown>> {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
 		const globalCredentials = await this.credentialsService.findAllGlobalCredentialIds(true);
-		const credential =
+		const carried =
 			projectCredentials.find((c) => c.id === credentialId) ??
 			globalCredentials.find((c) => c.id === credentialId);
+		// The acting user or publisher is a fallback. A project credential stays
+		// usable after they lose their own access to it.
+		const credential =
+			carried ??
+			(await this.personalRouteCredential(agentId, projectId, credentialId, actingUserId));
 		if (!credential) {
 			throw new Error(
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
 			);
 		}
-		const decrypted = await this.credentialsService.decryptForUse(
+		// Resolved as a workflow node's credential is, so a field holding an
+		// expression (e.g. an external secret) reaches the platform as its value.
+		return await decryptAgentCredential(
+			this.credentialsHelper,
 			credential,
+			{ projectId },
 			{ kind: 'system', reason: 'integration' },
-			projectId,
 		);
-		return decrypted;
+	}
+
+	private async personalRouteCredential(
+		agentId: string,
+		projectId: string,
+		credentialId: string,
+		actingUserId?: string,
+	): Promise<{ id: string; name: string; type: string } | undefined> {
+		const userId =
+			actingUserId ??
+			(await this.agentRepository.findByIdAndProjectId(agentId, projectId))?.activeVersion
+				?.publishedById;
+		if (!userId) return undefined;
+		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
+			userId,
+			projectId,
+			[credentialId],
+		);
+		return personal;
 	}
 
 	private buildWebhookUrl(agentId: string, projectId: string, platform: string): string {
@@ -1171,6 +1210,7 @@ export class ChatIntegrationService {
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
+			agentId,
 		);
 
 		return {
@@ -1263,7 +1303,7 @@ export class ChatIntegrationService {
 		// The `chat` variable is returned by `new Chat(...)` from the ESM-only
 		// package. Its runtime shape matches our local `ChatInstance` interface.
 		// We validate the required methods exist before storing.
-		return { chat: chat as ChatInstance, bridge };
+		return { chat, bridge };
 	}
 
 	private async createChatBridge(

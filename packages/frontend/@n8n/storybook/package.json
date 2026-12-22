@@ -8,7 +8,8 @@
     "dev": "storybook dev -p 6006",
     "build": "storybook build",
     "build:unchecked": "pnpm run build",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.node.json",
+    "test:visual": "node scripts/run-visual-tests.ts",
     "lint": "oxlint . --quiet",
     "lint:fix": "oxlint . --fix"
   },
@@ -22,8 +23,7 @@
     "element-plus": "catalog:frontend",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "devDependencies": {
     "@iconify/json": "catalog:",
@@ -37,6 +37,7 @@
     "@storybook/vue3-vite": "catalog:storybook",
     "@types/node": "catalog:",
     "@types/react": "18.3.31",
+    "@typescript/native": "catalog:typescript-tooling",
     "@vitejs/plugin-vue": "catalog:frontend",
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
@@ -54,7 +55,7 @@
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

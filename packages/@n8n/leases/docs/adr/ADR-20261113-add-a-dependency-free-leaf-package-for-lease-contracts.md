@@ -2,11 +2,13 @@
 
 Date: 2026-11-13
 
-Status: Active
+Status: Superseded
 
 Decision Owner: Core Application
 
 Source: https://linear.app/n8n/issue/CAP-750
+
+Superseded by: ADR-20261130-add-a-leaf-package-for-lease-contracts-that-depends-only-on-n8n-errors
 
 ## Context
 

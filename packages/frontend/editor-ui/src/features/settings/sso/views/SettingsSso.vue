@@ -14,13 +14,13 @@ import {
 	N8nDialogFooter,
 	N8nEmptyState,
 	N8nCallout,
-	N8nOption,
-	N8nSelect,
+	N8nSelect2,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nText,
+	type SelectValue,
 } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SamlSettingsForm from '../components/SamlSettingsForm.vue';
 import OidcSettingsForm from '../components/OidcSettingsForm.vue';
 import ScimProvisioningSection from '../components/ScimProvisioningSection.vue';
@@ -68,16 +68,9 @@ const hasAnySsoEnabled = computed(
 	() => ssoStore.isEnterpriseSamlEnabled || ssoStore.isEnterpriseOidcEnabled,
 );
 
-/**
- * SCIM needs the `feat:scim` license, the pre-GA opt-in `N8N_ENV_FEAT_SCIM`
- * and the `scim:manage` scope. The backend accepts only `'true'` for the
- * opt-in, so the page does not use the looser `useEnvFeatureFlag` check.
- */
+/** SCIM needs the `feat:scim` license, which activates the module, and the `scim:manage` scope. */
 const showScimSection = computed(
-	() =>
-		settingsStore.isModuleActive('scim') &&
-		settingsStore.settings.envFeatureFlags?.N8N_ENV_FEAT_SCIM === 'true' &&
-		rbacStore.hasScope('scim:manage'),
+	() => settingsStore.isModuleActive('scim') && rbacStore.hasScope('scim:manage'),
 );
 
 const isSsoLoginEnabled = computed(
@@ -148,7 +141,8 @@ async function onSave() {
 	await saveAll();
 }
 
-function onAuthProtocolUpdated(value: SupportedProtocolType) {
+function onAuthProtocolUpdated(value: SelectValue | undefined) {
+	if (value !== SupportedProtocols.SAML && value !== SupportedProtocols.OIDC) return;
 	authProtocol.value = value;
 }
 
@@ -236,23 +230,15 @@ onMounted(() => {
 						<small>{{ i18n.baseText('settings.sso.settings.authProtocol.description') }}</small>
 					</div>
 					<div :class="shared.settingsItemControl">
-						<N8nSelect
-							filterable
+						<N8nSelect2
 							size="medium"
 							:disabled="ssoStore.ssoManagedByEnv"
 							:model-value="authProtocol"
+							:items="options"
 							:placeholder="i18n.baseText('parameterInput.select')"
 							@update:model-value="onAuthProtocolUpdated"
 							@keydown.stop
-						>
-							<N8nOption
-								v-for="{ label, value } in options"
-								:key="value"
-								:value="value"
-								:label="label"
-								data-test-id="credential-select-option"
-							/>
-						</N8nSelect>
+						/>
 					</div>
 				</div>
 			</div>
@@ -344,11 +330,6 @@ onMounted(() => {
 <style lang="scss" module="shared" src="../styles/sso-form.module.scss" />
 
 <style lang="scss" module>
-/* Collapse the layout's own top inset; the settings shell already pads the page top. */
-.layout {
-	padding-top: 0;
-}
-
 /* On a full-width page the header lines up with the cards instead of a centered column. */
 .layout .header {
 	max-width: none;

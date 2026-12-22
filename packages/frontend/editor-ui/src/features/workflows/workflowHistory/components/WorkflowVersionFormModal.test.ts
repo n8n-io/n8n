@@ -25,12 +25,8 @@ const renderComponent = createComponentRenderer(WorkflowVersionFormModal, {
 	}),
 	global: {
 		stubs: {
-			Modal: {
-				template: '<div><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
-				props: ['name', 'eventBus'],
-				mounted() {
-					this.eventBus?.emit('opened');
-				},
+			Dialog: {
+				template: '<div role="dialog"><slot /></div>',
 			},
 			WorkflowVersionForm: {
 				template: `
@@ -120,7 +116,7 @@ describe('WorkflowVersionFormModal', () => {
 		const submitHandler = vi.fn();
 		eventBus.on('submit', submitHandler);
 
-		const { getByTestId } = renderComponent({
+		const { findByTestId } = renderComponent({
 			props: {
 				modalName: TEST_MODAL_KEY,
 				data: {
@@ -134,15 +130,14 @@ describe('WorkflowVersionFormModal', () => {
 			},
 		});
 
-		await waitFor(async () => {
-			const submitButton = getByTestId(`${TEST_MODAL_KEY}-submit-button`);
-			await userEvent.click(submitButton);
-		});
+		await userEvent.click(await findByTestId(`${TEST_MODAL_KEY}-submit-button`));
 
-		expect(submitHandler).toHaveBeenCalledWith({
-			versionId: 'version-123',
-			name: 'Test Version',
-			description: 'Test Description',
+		await waitFor(() => {
+			expect(submitHandler).toHaveBeenCalledWith({
+				versionId: 'version-123',
+				name: 'Test Version',
+				description: 'Test Description',
+			});
 		});
 	});
 
@@ -151,7 +146,7 @@ describe('WorkflowVersionFormModal', () => {
 		const cancelHandler = vi.fn();
 		eventBus.on('cancel', cancelHandler);
 
-		const { getByTestId } = renderComponent({
+		const { findByTestId } = renderComponent({
 			props: {
 				modalName: TEST_MODAL_KEY,
 				data: {
@@ -163,12 +158,9 @@ describe('WorkflowVersionFormModal', () => {
 			},
 		});
 
-		await waitFor(async () => {
-			const cancelButton = getByTestId(`${TEST_MODAL_KEY}-cancel-button`);
-			await userEvent.click(cancelButton);
+		await userEvent.click(await findByTestId(`${TEST_MODAL_KEY}-cancel-button`));
 
-			expect(cancelHandler).toHaveBeenCalled();
-		});
+		await waitFor(() => expect(cancelHandler).toHaveBeenCalled());
 	});
 
 	it('should disable submit button when version name is empty', async () => {
@@ -218,7 +210,7 @@ describe('WorkflowVersionFormModal', () => {
 		const submitHandler = vi.fn();
 		eventBus.on('submit', submitHandler);
 
-		const { getByTestId } = renderComponent({
+		const { findByTestId, getByTestId } = renderComponent({
 			props: {
 				modalName: TEST_MODAL_KEY,
 				data: {
@@ -231,10 +223,9 @@ describe('WorkflowVersionFormModal', () => {
 			},
 		});
 
-		await waitFor(async () => {
-			const nameInput = getByTestId(`${TEST_MODAL_KEY}-version-name-input`);
-			await userEvent.clear(nameInput);
+		await userEvent.clear(await findByTestId(`${TEST_MODAL_KEY}-version-name-input`));
 
+		await waitFor(() => {
 			const submitButton = getByTestId(`${TEST_MODAL_KEY}-submit-button`);
 			expect(submitButton).toBeDisabled();
 		});

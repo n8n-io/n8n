@@ -4,6 +4,7 @@ import type {
 	BlockedApplyResult,
 	CreatedPromotionBinding,
 	MissingPromotionBinding,
+	PromotedResult,
 } from '../promotions.types';
 
 export const consumers = [
@@ -28,14 +29,6 @@ export const variable: Extract<MissingPromotionBinding, { kind: 'variable' }> = 
 	scope: { kind: 'global' },
 	sourceValue: 'private-value',
 	consumers: [consumers[0]],
-};
-
-export const projectConflict: Extract<PromotionBindingConflict, { code: 'project-not-team' }> = {
-	kind: 'project',
-	code: 'project-not-team',
-	project: { id: 'personal', name: 'Personal project' },
-	filePath: 'project.json',
-	workflows: [],
 };
 
 export const destructiveChange: Extract<PromotionBindingConflict, { code: 'destructive-change' }> =
@@ -74,6 +67,7 @@ export function blocked(check: Partial<BlockedApplyResult['check']> = {}): Block
 			accessRequirements: [],
 			conflicts: [],
 			warnings: [],
+			missingDependencies: [],
 			...check,
 		},
 	};
@@ -109,4 +103,15 @@ export const applied: AppliedResult = {
 			consumers,
 		},
 	],
+	missingDependencies: [],
 };
+
+/** A Promote that pushed to the branch. */
+export const promoted = (fields: Partial<PromotedResult> = {}): PromotedResult => ({
+	status: 'promoted',
+	environmentId: 'environment-1',
+	counts: { workflows: 4, folders: 0, credentials: 0, dataTables: 0, variables: 0, tags: 0 },
+	git: { branchName: 'main', commitSha: 'a'.repeat(40) },
+	missingDependencies: [],
+	...fields,
+});

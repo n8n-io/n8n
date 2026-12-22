@@ -40,6 +40,7 @@ import type { DecodedThread, OriginInput } from '../../integration-origin-suppor
  */
 @Service()
 export class LinearIntegration extends AgentChatIntegration {
+	readonly hitl = { supported: false } as const;
 	readonly type = 'linear';
 
 	readonly credentialTypes = ['linearOAuth2Api'];
@@ -47,6 +48,8 @@ export class LinearIntegration extends AgentChatIntegration {
 	readonly displayLabel = 'Linear';
 
 	readonly displayIcon = 'linear';
+
+	readonly needsPublicWebhookUrl = true;
 
 	readonly builderGuidance = {
 		capabilities: [
@@ -64,6 +67,13 @@ export class LinearIntegration extends AgentChatIntegration {
 			'The agent only needs to search, create, or update Linear tickets as a capability while being triggered from Slack, schedule, Preview, or another source.',
 			'The request is ticket management, triage, or customer-feedback filing in Linear without requiring a Linear chat/comment trigger.',
 			'The user needs explicit configurable Linear node operations or approval gates for issue creation/update rather than conversation-aware Linear replies.',
+		],
+		setupSteps: [
+			'Each Agent needs its own Linear OAuth application, because the application sends its webhook to one Agent. Setup always creates a new credential.',
+			'The user needs admin access to the Linear workspace.',
+			'Linear sends events to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no events from Linear.',
+			'Click Open Linear and create a new OAuth application. Add a name, a description and a URL. Paste the redirect URI and the webhook URL from the card, and under webhooks select Agent session events.',
+			'In the card, click New credential and enter the Client ID, Client secret and Signing secret from the application. Then click Connect.',
 		],
 	};
 

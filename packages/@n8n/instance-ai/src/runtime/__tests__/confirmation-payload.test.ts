@@ -5,7 +5,8 @@ import {
 	type InstanceAiConfirmRequest,
 	type InstanceAiConfirmRequestKind,
 } from '@n8n/api-types';
-import type { ZodType } from 'zod';
+import type { ZodType as Zod3Type } from 'zod/v3';
+import type { ZodType as Zod4Type } from 'zod';
 
 import { domainGatingResumeSchema } from '../../domain-access';
 import { credentialsResumeSchema } from '../../tools/credentials.tool';
@@ -58,7 +59,7 @@ describe('buildResumeData', () => {
 describe('confirmation payload → tool resume schema contract', () => {
 	/** Tools that declare the shared approval envelope, so any generic approval card
 	 *  (approve, deny, approve-with-comment, always-allow) can target them. */
-	const approvalEnvelopeSchemas: Array<[string, ZodType]> = [
+	const approvalEnvelopeSchemas: Array<[string, Zod3Type | Zod4Type]> = [
 		[
 			'shared approval envelope (workflow_builder_build_workflow, data_tables, workspace, executions)',
 			instanceAiApprovalResumeSchema,
@@ -67,7 +68,7 @@ describe('confirmation payload → tool resume schema contract', () => {
 
 	/** Cards rendered by a dedicated component, all of which offer a whole-card
 	 *  "do this later" that posts a bare denial. */
-	const wizardSchemas: Array<[string, ZodType]> = [
+	const wizardSchemas: Array<[string, Zod3Type | Zod4Type]> = [
 		['workflows (setup wizard)', workflowsResumeSchema],
 		['credentials', credentialsResumeSchema],
 		['ask_user', askUserResumeSchema],
@@ -79,7 +80,7 @@ describe('confirmation payload → tool resume schema contract', () => {
 	const rows: Array<{
 		label: string;
 		request: InstanceAiConfirmRequest;
-		targets: Array<[string, ZodType]>;
+		targets: Array<[string, Zod3Type | Zod4Type]>;
 	}> = [
 		{
 			label: 'approve with a comment and an always-allow grant',
@@ -153,16 +154,6 @@ describe('confirmation payload → tool resume schema contract', () => {
 			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
 		},
 		{
-			label: 'setup wizard test trigger',
-			request: {
-				kind: 'setupWorkflowTestTrigger',
-				testTriggerNode: 'Webhook',
-				nodeCredentials: { Webhook: { httpHeaderAuth: 'cred-3' } },
-				nodeParameters: { Webhook: { path: '/trigger' } },
-			},
-			targets: [['workflows (setup wizard)', workflowsResumeSchema]],
-		},
-		{
 			label: 'mcp server connection',
 			request: { kind: 'mcpConnect', approved: true, connectedSlugs: ['brave'] },
 			targets: [['mcp-servers', mcpConnectResumeSchema]],
@@ -175,7 +166,6 @@ describe('confirmation payload → tool resume schema contract', () => {
 				blueprint: {
 					name: 'Planner',
 					namespace: 'planner',
-					visibility: 'project',
 					description: 'Plan weekly tasks.',
 					theme: 'both',
 					bindings: [
@@ -197,7 +187,11 @@ describe('confirmation payload → tool resume schema contract', () => {
 	const cases = rows.flatMap(({ label, request, targets }) =>
 		targets.map(
 			([tool, schema]) =>
-				[`${label} → ${tool}`, request, schema] as [string, InstanceAiConfirmRequest, ZodType],
+				[`${label} → ${tool}`, request, schema] as [
+					string,
+					InstanceAiConfirmRequest,
+					Zod3Type | Zod4Type,
+				],
 		),
 	);
 
@@ -224,7 +218,6 @@ describe('confirmation payload → tool resume schema contract', () => {
 		domainAccessDeny: true,
 		resourceDecision: true,
 		setupWorkflowApply: true,
-		setupWorkflowTestTrigger: true,
 		mcpConnect: true,
 		appBlueprint: true,
 	} satisfies Record<InstanceAiConfirmRequestKind, true>;

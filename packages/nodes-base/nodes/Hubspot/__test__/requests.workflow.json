@@ -130,7 +130,8 @@
 					"mode": "id"
 				},
 				"updateFields": {
-					"ticketName": "Printer issue"
+					"ticketName": "Printer issue",
+					"closeDate": "2026-10-13T12:00:00Z"
 				}
 			},
 			"type": "n8n-nodes-base.hubspot",
@@ -438,7 +439,9 @@
 				"operation": "update",
 				"ticketId": "176603",
 				"updateFields": {
-					"ticketName": "Printer issue"
+					"ticketName": "Printer issue",
+					"closeDate": "2026-10-13T12:00:00Z",
+					"createDate": "2026-10-01T12:00:00Z"
 				}
 			},
 			"type": "n8n-nodes-base.hubspot",

@@ -21,8 +21,10 @@ import type {
 
 import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/eval-mock-helpers';
 
+import { getNonWorkflowAdditionalKeys } from '../get-additional-keys';
 import { httpRequestWithAuthentication, requestWithAuthentication } from './authentication';
 import { proxyRequestToAxios } from './legacy-request-adapter';
+import { addModelUsageCapture } from './model-usage-capture';
 import { refreshOAuth2Token, requestOAuth1, requestOAuth2 } from './oauth';
 import { sendHttpRequest } from './outbound-request';
 import { requestWithAuthenticationPaginated } from './pagination';
@@ -35,6 +37,7 @@ export const getRequestHelperFunctions = (
 	additionalData: IWorkflowExecuteAdditionalData,
 	runExecutionData: IRunExecutionData | null = null,
 	connectionInputData: INodeExecutionData[] = [],
+	executionMode?: WorkflowExecuteMode,
 ): RequestHelperFunctions => {
 	const getResolvedValue = (
 		parameterValue: NodeParameterValueType,
@@ -58,7 +61,7 @@ export const getRequestHelperFunctions = (
 				node.name,
 				connectionInputData,
 				mode,
-				additionalKeys ?? {},
+				{ ...getNonWorkflowAdditionalKeys(additionalData), ...additionalKeys },
 				executeData,
 				returnObjectAsString,
 			);
@@ -70,7 +73,7 @@ export const getRequestHelperFunctions = (
 	// Eval LLM mock handler: extract once for use in direct helpers below
 	const evalLlmMock = additionalData.evalLlmMockHandler;
 
-	return {
+	const helpers: RequestHelperFunctions = {
 		getTraceHeaders: () => getTraceHeaders(additionalData, node),
 		httpRequest: async (
 			requestOptionsWithTarget: IHttpRequestOptions | WithRequestTarget<IHttpRequestOptions>,
@@ -142,6 +145,7 @@ export const getRequestHelperFunctions = (
 			);
 		},
 
+		// oxlint-disable-next-line typescript/no-deprecated -- Keep this helper for existing node implementations.
 		request: async (uriOrObjectWithTarget, optionsWithTarget) => {
 			const uriOrObject =
 				typeof uriOrObjectWithTarget === 'string'
@@ -163,6 +167,7 @@ export const getRequestHelperFunctions = (
 			return await proxyRequestToAxios(workflow, additionalData, node, uriOrObject, options);
 		},
 
+		// oxlint-disable-next-line typescript/no-deprecated -- Keep this helper for existing node implementations.
 		async requestWithAuthentication(
 			this,
 			credentialsType,
@@ -184,6 +189,7 @@ export const getRequestHelperFunctions = (
 			);
 		},
 
+		// oxlint-disable-next-line typescript/no-deprecated -- Keep this helper for existing node implementations.
 		async requestOAuth1(
 			this: IAllExecuteFunctions,
 			credentialsType: string,
@@ -205,6 +211,7 @@ export const getRequestHelperFunctions = (
 			return await requestOAuth1.call(this, credentialsType, requestOptions);
 		},
 
+		// oxlint-disable-next-line typescript/no-deprecated -- Keep this helper for existing node implementations.
 		async requestOAuth2(
 			this: IAllExecuteFunctions,
 			credentialsType: string,
@@ -234,4 +241,12 @@ export const getRequestHelperFunctions = (
 			);
 		},
 	};
+
+	if (!additionalData['model-usage']?.inspectRequest) return helpers;
+	return addModelUsageCapture(helpers, {
+		workflow,
+		node,
+		additionalData,
+		run: { runExecutionData, mode: executionMode },
+	});
 };

@@ -1,9 +1,17 @@
-import { skillNameKey } from '@n8n/api-types';
+import {
+	skillNameKey,
+	type ImportedSkillSummary,
+	type SkillImportCounts,
+	type SkillImportIssue,
+} from '@n8n/api-types';
+import type { ApiKeyScope } from '@n8n/permissions';
 
-import { isSameSkillTarget, type SkillTarget } from '@/modules/skills';
+import { isSameSkillTarget, type LatestSkill, type SkillTarget } from '@/modules/skills';
+
+import type { SkillSnapshotPlan } from './skill-snapshot-plan';
 
 import type { SerializedSkill } from '../../spec/serialized/skill.schema';
-import type { AgentImportIssue } from '../agent/agent-import.types';
+import type { AgentImportIssue, ResolvedAgentSkillRefs } from '../agent/agent-import.types';
 
 /** One skill that the import creates or, with `base`, saves as a new version. */
 export interface SkillWrite {
@@ -25,6 +33,34 @@ export interface SkillImportPlan {
 	shared: SharedSkillWrite[];
 	/** The Agents that use a project or instance skill that the import writes. */
 	sharedUsers: Set<string>;
+}
+
+export interface AppliedSkillSelection {
+	outcomes: ImportedSkillSummary[];
+	agentSkillRefs: ResolvedAgentSkillRefs;
+}
+
+export interface SkillSelectionPlan {
+	snapshots?: SkillSnapshotPlan;
+	/** Agent dependencies use the Agent import grant. Direct selections need skill:import. */
+	snapshotDependenciesOnly?: boolean;
+	writes: SkillImportPlan;
+	removals: LatestSkill[];
+	checked: LatestSkill[];
+	outcomes: ImportedSkillSummary[];
+	issues: SkillImportIssue[];
+}
+
+export function requiredSkillSelectionScopes(plan: SkillSelectionPlan): ApiKeyScope[] {
+	const scopes: ApiKeyScope[] = plan.snapshotDependenciesOnly ? [] : ['skill:import'];
+	if (plan.removals.length) scopes.push('skill:delete');
+	for (const { input, preview, availability } of plan.snapshots?.items ?? []) {
+		// A change to the switches alone is an update too, as with `PUT /skills/:id`.
+		if (preview.addedSnapshots.length || preview.preservationCopy || availability) {
+			scopes.push(input.expectedVersionId === null ? 'skill:create' : 'skill:update');
+		}
+	}
+	return scopes;
 }
 
 export function skillIssue(
@@ -78,4 +114,16 @@ function instanceNameClash({
 }: SharedSkillWrite): AgentImportIssue[] {
 	const message = `Another instance skill of this package has the same name "${skill.skill.name}". Rename one of the skills.`;
 	return usedBy.map((agentId) => skillIssue(agentId, packageSkillId ?? skill.id, message));
+}
+
+export function countSkillOutcomes(skills: ImportedSkillSummary[]): SkillImportCounts {
+	const counts: SkillImportCounts = {
+		created: 0,
+		updated: 0,
+		unchanged: 0,
+		skipped: 0,
+		deleted: 0,
+	};
+	for (const { status } of skills) counts[status]++;
+	return counts;
 }

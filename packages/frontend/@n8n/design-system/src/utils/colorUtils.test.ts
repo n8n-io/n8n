@@ -40,13 +40,13 @@ describe('colorUtils.adjustColorLightness', () => {
 		});
 
 		it('makes a color 80% lighter', () => {
-			// Dark gray #333333 (51, 51, 51) + 80% = (92, 92, 92) = #5C5C5C
-			expect(adjustColorLightness('#333333', 80)).toBe('#5C5C5C');
+			// Dark gray #333333 (51, 51, 51) + 80% toward 255 = (214, 214, 214) = #D6D6D6
+			expect(adjustColorLightness('#333333', 80)).toBe('#D6D6D6');
 		});
 
 		it('makes a red color lighter', () => {
-			// Red #FF0000 (255, 0, 0) + 50% = (255, 0, 0) = #FF0000 (already max)
-			expect(adjustColorLightness('#FF0000', 50)).toBe('#FF0000');
+			// Red #FF0000 (255, 0, 0) + 50% toward 255 = (255, 128, 128) = #FF8080
+			expect(adjustColorLightness('#FF0000', 50)).toBe('#FF8080');
 		});
 	});
 
@@ -63,10 +63,11 @@ describe('colorUtils.adjustColorLightness', () => {
 	});
 
 	describe('boundary values', () => {
-		it('handles pure black (#000000) with positive adjustment', () => {
-			// Black stays black (0, 0, 0) + any% = (0, 0, 0)
-			expect(adjustColorLightness('#000000', 50)).toBe('#000000');
-			expect(adjustColorLightness('#000000', 100)).toBe('#000000');
+		it('lightens pure black (#000000) with positive adjustment', () => {
+			// Black (0, 0, 0) interpolates toward white (255, 255, 255)
+			expect(adjustColorLightness('#000000', 50)).toBe('#808080');
+			expect(adjustColorLightness('#000000', 80)).toBe('#CCCCCC');
+			expect(adjustColorLightness('#000000', 100)).toBe('#FFFFFF');
 		});
 
 		it('handles pure white (#FFFFFF) with negative adjustment', () => {
@@ -80,8 +81,10 @@ describe('colorUtils.adjustColorLightness', () => {
 		});
 
 		it('clamps values at 255 maximum', () => {
-			// Very light gray #F0F0F0 (240, 240, 240) + 50% = (360, 360, 360) → clamped to (255, 255, 255)
-			expect(adjustColorLightness('#F0F0F0', 50)).toBe('#FFFFFF');
+			// Very light gray #F0F0F0 (240, 240, 240) + 50% toward 255 = (248, 248, 248) = #F8F8F8
+			expect(adjustColorLightness('#F0F0F0', 50)).toBe('#F8F8F8');
+			// Percentages above 100% clamp to (255, 255, 255) = #FFFFFF
+			expect(adjustColorLightness('#F0F0F0', 150)).toBe('#FFFFFF');
 		});
 
 		it('clamps values at 0 minimum', () => {

@@ -1,12 +1,6 @@
 <script setup lang="ts">
-import {
-	N8nButton,
-	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nInputLabel, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import type { INodeProperties } from 'n8n-workflow';
 import { computed, useId } from 'vue';

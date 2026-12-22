@@ -1,5 +1,11 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig, GlobalConfig } from '@n8n/config';
+import {
+	AgentsConfig,
+	GlobalConfig,
+	isHumanReviewEnabled,
+	setHumanReviewFlagResolver,
+} from '@n8n/config';
+import { AGENT_APPROVAL_MODULE, LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -8,6 +14,16 @@ import { InstanceSettings } from 'n8n-core';
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
 	async init() {
+		const { AgentApprovalsFlagGate } = await import('./agent-approvals-flag-gate.js');
+		setHumanReviewFlagResolver(
+			async () => await Container.get(AgentApprovalsFlagGate).isFlagEnabled(),
+		);
+		const { registerApprovalRuntime } = await import('./approval/register-approval-runtime.js');
+		registerApprovalRuntime();
+		const { FolderContentService } = await import('@/services/folder-content.service.js');
+		const { AgentFolderService } = await import('./agent-folder.service.js');
+		Container.get(FolderContentService).register('agent', Container.get(AgentFolderService));
+
 		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
 		Container.get(SandboxSettingsService).registerCredentialUses();
 
@@ -15,11 +31,26 @@ export class AgentsModule implements ModuleInterface {
 		const { registerSkillUsage } = await import('./register-skill-usage.js');
 		registerSkillUsage();
 
-		// The knowledge module starts before this module. Hand it the sandbox its file mirror runs in.
-		const { registerKnowledgeSandboxProvider } = await import(
-			'./register-knowledge-sandbox-provider.js'
+		// Tell core which agent acts as a service account, so a user deletion keeps it.
+		const { registerServiceAccountUsage } = await import('./register-service-account-usage.js');
+		registerServiceAccountUsage();
+
+		// The knowledge module starts before this module. Register the sandbox for its files,
+		// and listen to the changes it reports, such as a collection delete.
+		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
+		registerKnowledgeAdapters();
+
+		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		const { registerGymSimulationBackend } = await import(
+			'./simulation/gym/register-gym-simulation-backend.js'
 		);
-		registerKnowledgeSandboxProvider();
+		registerGymSimulationBackend();
+
+		// In queue mode and multi-main, the mains share the worlds of test chats through Redis.
+		const { shareTestChatWorldsInScaling } = await import(
+			'./simulation/redis-simulation-world-store.js'
+		);
+		shareTestChatWorldsInScaling();
 
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
@@ -27,16 +58,21 @@ export class AgentsModule implements ModuleInterface {
 
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
+		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
 		await import('./agents-skills.controller.js');
 		await import('./agent-knowledge.controller.js');
+		await import('./knowledge-collection-agents.controller.js');
 		await import('./agent-memory.controller.js');
 		await import('./agent-publish.controller.js');
 		await import('./agent-chat.controller.js');
+		await import('./agent-test-run.controller.js');
 		await import('./system-agents/system-agent-chat.controller.js');
 		await import('./agent-integrations.controller.js');
+		await import('./approval/agent-hitl-channels.controller.js');
 		await import('./integrations/platforms/webhook/webhook-channel.controller.js');
 		await import('./agent-slack-integrations.controller.js');
 		await import('./agent-teams-integrations.controller.js');
@@ -46,6 +82,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agent-sandbox.controller.js');
 		await import('./agents-list.controller.js');
 		await import('./agent-mcp-access.controller.js');
+		await import('./agent-trace-collection.controller.js');
 		const { AgentsService } = await import('./agents.service.js');
 		Container.get(AgentsService);
 
@@ -58,6 +95,11 @@ export class AgentsModule implements ModuleInterface {
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
 
+		// Share pickers show the project of each agent's service account.
+		const { ServiceAccountProjects } = await import('@/services/service-account-projects.js');
+		const { AgentServiceAccountService } = await import('./agent-service-account.service.js');
+		Container.get(ServiceAccountProjects).register(Container.get(AgentServiceAccountService));
+
 		// Register blob backends for agent execution logs.
 		// The fs backend is always available; s3/az reuse the clients base-command
 		// already initialized (initBinaryDataService runs before module init in
@@ -65,9 +107,7 @@ export class AgentsModule implements ModuleInterface {
 		// data backend cannot be reached — so a live process in s3/az mode always
 		// has that location registered here.
 		const { AgentExecutionLogStore } = await import('./execution-log/agent-execution-log-store.js');
-		const { ExecutionDataJsonStore } = await import(
-			'@/executions/execution-data/execution-data-json-store.js'
-		);
+		const { ExecutionDataJsonStore } = await import('@n8n/backend-services');
 		const { registerAgentBlobByteStores } = await import('./register-blob-byte-stores.js');
 		await registerAgentBlobByteStores({
 			executionDataJsonStore: Container.get(ExecutionDataJsonStore),
@@ -81,6 +121,14 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentProjectLookupProxy } = await import('@n8n/backend-services');
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
+
+		// Model usage shows agent names through this lookup: system agents too, archived agents too.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map((await agentRepository.findNamesByIds(agentIds)).map(({ id, name }) => [id, name])),
+		});
 
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
@@ -165,7 +213,9 @@ export class AgentsModule implements ModuleInterface {
 			);
 			Container.get(AgentMessageQueueConsumer).start();
 			// Loaded for its pubsub decorator
-			await import('./background/agent-background-job.service.js');
+			const { AgentBackgroundJobService } = await import(
+				'./background/agent-background-job.service.js'
+			);
 			await import('./background/agent-wake.service.js');
 
 			const { AgentInterruptedExecutionSweeper } = await import(
@@ -175,6 +225,18 @@ export class AgentsModule implements ModuleInterface {
 				.sweep()
 				.catch((error: unknown) => {
 					logger.error('[Agents] Interrupted execution sweep failed', { error });
+				});
+
+			// A browser session and its captured secrets live in the memory of one process. A browser
+			// task that waited for the user before this start cannot continue, so it fails now and
+			// does not wait until it expires.
+			const { needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
+				'./cloud-browser/cloud-browser.constants.js'
+			);
+			void Container.get(AgentBackgroundJobService)
+				.failSuspensionsOfEndedTools(needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR)
+				.catch((error: unknown) => {
+					logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
 				});
 		}
 
@@ -210,14 +272,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {
@@ -258,16 +332,32 @@ export class AgentsModule implements ModuleInterface {
 		const config = Container.get(AgentsConfig);
 		const { AgentsSettingsService } = await import('./agents-settings.service.js');
 		const { AiService } = await import('@/services/ai.service.js');
+		const { SandboxSettingsService } = await import('@/services/sandbox-settings.service.js');
 		const { KnowledgeAvailabilityService } = await import(
 			'@/modules/knowledge/knowledge-availability.service.js'
 		);
 		const aiService = Container.get(AiService);
 		const proxyEnabled = aiService.isProxyEnabled();
+		const approvalsEnabled = await isHumanReviewEnabled(config);
+		const modules: string[] = [...config.modules];
+		if (approvalsEnabled) {
+			if (!modules.includes(AGENT_APPROVAL_MODULE)) {
+				modules.push(AGENT_APPROVAL_MODULE);
+			}
+			if (!modules.includes(LEGACY_AGENT_APPROVAL_MODULE)) {
+				modules.push(LEGACY_AGENT_APPROVAL_MODULE);
+			}
+		}
 		return {
 			enabled: await Container.get(AgentsSettingsService).getEnabled(),
-			modules: [...config.modules],
+			modules,
 			knowledgeBaseEnabled: Container.get(KnowledgeAvailabilityService).isFileKnowledgeEnabled(),
+			sandboxEnabled: Container.get(SandboxSettingsService).isAgentSandboxEnabled(),
+			sandboxEgressPolicy: config.sandboxEgressPolicy,
 			proxyEnabled,
+			serviceAccountsEnabled: config.serviceAccountsEnabled,
+			// Collected traces go out through the proxy, so the setting is useless without it.
+			traceCollectionAllowed: config.allowReportingTraces && proxyEnabled,
 		};
 	}
 
@@ -285,6 +375,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-execution-message-link.entity.js'
 		);
 		const { AgentExecutionThread } = await import('./entities/agent-execution-thread.entity.js');
+		const { AgentAttentionFlagEntity } = await import('./entities/agent-attention-flag.entity.js');
 		const { AgentThreadGrant } = await import('./entities/agent-thread-grant.entity.js');
 		const { AgentExecution } = await import('./entities/agent-execution.entity.js');
 		const { AgentMessageQueue } = await import('./entities/agent-message-queue.entity.js');
@@ -300,6 +391,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -340,6 +432,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentMessageEntity,
 			AgentExecutionMessageLink,
 			AgentExecutionThread,
+			AgentAttentionFlagEntity,
 			AgentThreadGrant,
 			AgentExecution,
 			AgentMessageQueue,
@@ -351,6 +444,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

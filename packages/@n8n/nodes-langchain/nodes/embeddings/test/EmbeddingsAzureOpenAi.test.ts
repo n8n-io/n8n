@@ -4,6 +4,8 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
+
 import { EmbeddingsAzureOpenAi } from '../EmbeddingsAzureOpenAi/EmbeddingsAzureOpenAi.node';
 
 const tokenCredentialSpy = vi.fn();
@@ -47,6 +49,7 @@ vi.mock('@n8n/ai-utilities', async () => {
 	const actual = await vi.importActual('@n8n/ai-utilities');
 	return {
 		...actual,
+		aiClientFetch: vi.fn(),
 		logWrapper: vi.fn().mockImplementation(() => vi.fn()),
 		getProxyAgent: vi.fn().mockImplementation(() => new MockProxyAgent()),
 	};
@@ -150,13 +153,17 @@ describe('AzureOpenAIEmbeddings', () => {
 					azureOpenAIApiVersion: 'v1',
 					azureOpenAIBasePath: 'https://test-resource-name.openai.azure.com/openai/deployments',
 					configuration: {
-						fetch: aiClientFetch,
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						fetchOptions: {
 							dispatcher: expect.any(MockProxyAgent),
 						},
 					},
 				}),
 			);
+			await expectFetchReachesBoundedFetch(MockedAzureOpenAIEmbeddings, vi.mocked(aiClientFetch));
 		});
 
 		describe('credential domain restrictions', () => {

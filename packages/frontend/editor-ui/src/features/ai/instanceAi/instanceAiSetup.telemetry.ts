@@ -5,7 +5,7 @@ import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { ref, watch } from 'vue';
 
 import {
-	INSTANCE_AI_MODEL_PROVIDERS,
+	modelProviderForCredentialType,
 	INSTANCE_AI_SEARCH_PROVIDERS,
 } from './instanceAiConnection.constants';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
@@ -15,11 +15,16 @@ type SetupPageViewedProps = InferTelemetryProps<
 >;
 type SetupSnapshot = Omit<SetupPageViewedProps, 'page'>;
 
+function envSearchProvider(settings: InstanceAiAdminSettingsResponse) {
+	if (settings.searchNative) return 'native';
+	if (settings.envManaged?.search.apiKey) return 'brave';
+	if (settings.envManaged?.search.url) return 'searxng';
+	return null;
+}
+
 /**
  * Configuration state of each setup component, from the same
- * `deriveInstanceAiSetupState` derivation the backend snapshot uses. Provider
- * names for env-var configuration are not exposed to the frontend, so they
- * report as null here.
+ * `deriveInstanceAiSetupState` derivation the backend snapshot uses.
  */
 export function buildSetupSnapshot(
 	settings: InstanceAiAdminSettingsResponse,
@@ -32,9 +37,7 @@ export function buildSetupSnapshot(
 	)?.type;
 	const modelProvider =
 		state.modelSource === 'ui'
-			? (INSTANCE_AI_MODEL_PROVIDERS.find(
-					(provider) => provider.credentialType === modelCredentialType,
-				)?.id ?? null)
+			? (modelProviderForCredentialType(modelCredentialType) ?? null)
 			: null;
 	const searchCredentialType = serviceCredentials.find(
 		(credential) => credential.id === settings.searchCredentialId,
@@ -45,11 +48,7 @@ export function buildSetupSnapshot(
 					(provider) => provider.credentialType === searchCredentialType,
 				)?.id ?? null)
 			: state.webSearchSource === 'env'
-				? settings.envManaged?.search.apiKey
-					? 'brave'
-					: settings.envManaged?.search.url
-						? 'searxng'
-						: null
+				? envSearchProvider(settings)
 				: null;
 	return {
 		model_source: state.modelSource,
@@ -58,7 +57,7 @@ export function buildSetupSnapshot(
 		sandbox_source: state.sandboxSource,
 		sandbox_type: state.sandboxType,
 		web_search_source: state.webSearchSource,
-		web_search_provider: searchProvider,
+		web_search_provider: state.webSearchSource === 'native' ? 'native' : searchProvider,
 	};
 }
 

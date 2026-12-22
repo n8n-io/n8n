@@ -1,0 +1,98 @@
+{
+	"name": "mysql v2.7 upsert with the Columns resource mapper",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "4f5a6b7c-8d9e-4f0a-1b2c-3d4e5f607182",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [460, 460]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{ "id": "b1", "name": "code", "value": "A1", "type": "string" },
+						{ "id": "b2", "name": "qty", "value": "", "type": "string" }
+					]
+				},
+				"options": {}
+			},
+			"id": "5a6b7c8d-9e0f-4a1b-2c3d-4e5f60718293",
+			"name": "Edit Fields",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [680, 460]
+		},
+		{
+			"parameters": {
+				"operation": "upsert",
+				"table": {
+					"__rl": true,
+					"mode": "name",
+					"value": "orders"
+				},
+				"columns": {
+					"mappingMode": "defineBelow",
+					"value": {
+						"code": "={{ $json.code }}",
+						"qty": "={{ $json.qty }}"
+					},
+					"matchingColumns": ["code"],
+					"schema": [
+						{
+							"id": "code",
+							"displayName": "code",
+							"required": false,
+							"defaultMatch": true,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": true
+						},
+						{
+							"id": "qty",
+							"displayName": "qty",
+							"required": false,
+							"defaultMatch": false,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": false
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "6b7c8d9e-0f1a-4b2c-3d4e-5f60718293a4",
+			"name": "MySQL Upsert",
+			"type": "n8n-nodes-base.mySql",
+			"typeVersion": 2.7,
+			"position": [900, 460],
+			"credentials": {
+				"mySql": {
+					"id": "93",
+					"name": "MySQL account"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"MySQL Upsert": [{ "json": { "success": true } }]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [[{ "node": "Edit Fields", "type": "main", "index": 0 }]]
+		},
+		"Edit Fields": {
+			"main": [[{ "node": "MySQL Upsert", "type": "main", "index": 0 }]]
+		}
+	},
+	"active": false,
+	"settings": { "executionOrder": "v1" },
+	"versionId": "7c8d9e0f-1a2b-4c3d-4e5f-60718293a4b5",
+	"id": "ColumnsMapperUpsert",
+	"meta": {
+		"instanceId": "b888bd11cd1ddbb95450babf3e199556799d999b896f650de768b8370ee50363"
+	},
+	"tags": []
+}

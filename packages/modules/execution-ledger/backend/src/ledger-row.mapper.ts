@@ -9,14 +9,17 @@ const BIGINT_COLUMN_MAX = Number.MAX_SAFE_INTEGER;
 
 export function toStartedRow(
 	facts: ExecutionLedgerStartedFacts,
-	projectId: string,
+	projectId: string | null,
 	eventId: string,
 ): NewExecutionLedgerRow {
 	return {
 		executionId: facts.executionId,
 		occurredAt: facts.occurredAt,
 		entityType: 'workflow',
-		entityName: truncateByCharacter(facts.workflowName, EXECUTION_LEDGER_ENTITY_NAME_MAX_LENGTH),
+		entityName: truncateByCharacter(
+			facts.workflowName ?? '',
+			EXECUTION_LEDGER_ENTITY_NAME_MAX_LENGTH,
+		),
 		entityId: facts.workflowId,
 		projectId,
 		mode: facts.mode,
@@ -33,7 +36,7 @@ export function toStartedRow(
 
 export function toEndedRow(
 	facts: ExecutionLedgerEndedFacts,
-	projectId: string,
+	projectId: string | null,
 	eventId: string,
 ): NewExecutionLedgerRow {
 	const row: NewExecutionLedgerRow = {

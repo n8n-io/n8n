@@ -1,7 +1,13 @@
+import {
+	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
+	AGENT_SKILL_REFERENCE_MAX_COUNT,
+	AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH,
+} from '@n8n/api-types';
+import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { Parser, type ReadEntry } from 'tar';
+import { entries as readTarEntries } from 'tar';
 
-import { isInside } from './skill-discovery';
+import { isInside, SKILL_FILE, type SkillFileSelectionLimits } from './skill-discovery';
 import { SkillSourceReadError } from '../../errors/skill-source-read.error';
 
 export type ArchiveLimits = {
@@ -11,41 +17,56 @@ export type ArchiveLimits = {
 	maxEntries: number;
 	/** Uncompressed bytes under the folder of the link. */
 	maxUncompressedBytes: number;
-	/** Text that one archive keeps, over all its files. */
-	maxTextBytes: number;
-	/** A larger file keeps its path, without its text. */
-	maxTextFileBytes: number;
+	/** File bytes that one archive keeps. */
+	maxRetainedBytes: number;
+	/** Raw byte limit before decoding a file. Larger files keep only their paths. */
+	maxFileBytes: number;
 };
 
 export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
 	maxDownloadBytes: 512 * 1024 * 1024,
 	maxEntries: 50_000,
 	maxUncompressedBytes: 200 * 1024 * 1024,
-	maxTextBytes: 20 * 1024 * 1024,
-	maxTextFileBytes: 1024 * 1024,
+	maxRetainedBytes: 20 * 1024 * 1024,
+	// One UTF-16 code unit can use up to three bytes in UTF-8.
+	maxFileBytes: 3 * AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 };
+
+/** The limits for the choice of the files that a reader keeps. Sizes are bytes before decoding. */
+export function fileSelectionLimits(limits: ArchiveLimits): SkillFileSelectionLimits {
+	return {
+		maxFiles: AGENT_SKILL_REFERENCE_MAX_COUNT,
+		// A skill stores this many characters, and one character can use three bytes. The rest
+		// is room for a file that the size check of one file leaves out after the read.
+		maxSkillBytes: 4 * AGENT_SKILL_REFERENCES_TOTAL_MAX_LENGTH,
+		maxTotalBytes: limits.maxRetainedBytes,
+		maxFileBytes: limits.maxFileBytes,
+	};
+}
 
 /**
  * The files of a repository folder at one commit. Every file keeps its path, so the picker can
- * list the files that an import skips. Only the files that can become skill content keep their
- * text: SKILL.md files and markdown under a `references` folder.
+ * list the files that an import skips. Read the file bytes before deciding how to store them.
  */
 export type RepositoryArchive = {
 	paths: string[];
-	text: Map<string, string>;
-	/** Files that could be skill content but are over the size limit, so they have no text. */
-	oversized: Set<string>;
+	files: Map<string, Buffer>;
+	/** Oversized files. Keep a SHA-256 hash only for SKILL.md. */
+	oversized: Map<string, string | null>;
+	/** Skill folders that lost supporting files only because other skills filled `maxRetainedBytes`. */
+	starvedFolders?: ReadonlySet<string>;
 };
 
 /** About the bytes that an archive holds in memory, for the cache budget. */
 export function archiveSize(archive: RepositoryArchive): number {
 	let bytes = 0;
 	for (const path of archive.paths) bytes += path.length;
-	for (const text of archive.text.values()) bytes += text.length;
+	for (const file of archive.files.values()) bytes += file.length;
+	for (const hash of archive.oversized.values()) bytes += hash?.length ?? 0;
 	return bytes;
 }
 
-function tooLarge(root: string): SkillSourceReadError {
+export function archiveTooLarge(root: string): SkillSourceReadError {
 	return new SkillSourceReadError(
 		'archive_too_large',
 		root === ''
@@ -62,106 +83,133 @@ function tooLarge(root: string): SkillSourceReadError {
  */
 export async function readRepositoryArchive(
 	source: Readable,
-	options: { root?: string; signal?: AbortSignal; limits?: ArchiveLimits } = {},
-): Promise<RepositoryArchive> {
-	const { root = '', signal, limits = DEFAULT_ARCHIVE_LIMITS } = options;
+	options: {
+		root?: string;
+		signal?: AbortSignal;
+		limits?: ArchiveLimits;
+		/** The files whose bytes the archive keeps. Every other file keeps its path only. */
+		keep?: (path: string) => boolean;
+		/**
+		 * What happens when the kept files pass `maxRetainedBytes`. `fail` rejects. `paths`
+		 * drops every file, reads on for the paths, and sets `overflowed`.
+		 */
+		onRetainedOverflow?: 'fail' | 'paths';
+	} = {},
+): Promise<RepositoryArchive & { overflowed: boolean; sizes: Map<string, number> }> {
+	const {
+		root = '',
+		signal,
+		limits = DEFAULT_ARCHIVE_LIMITS,
+		keep = () => true,
+		onRetainedOverflow = 'fail',
+	} = options;
+	let overflowed = false;
 	const paths: string[] = [];
-	const text = new Map<string, string>();
-	const oversized = new Set<string>();
+	// The size of every file, so the caller can choose the files of a second read.
+	const sizes = new Map<string, number>();
+	const files = new Map<string, Buffer>();
+	const oversized = new Map<string, string | null>();
 	let downloaded = 0;
 	let entries = 0;
 	let bytes = 0;
-	let textBytes = 0;
+	let retainedBytes = 0;
 
-	return await new Promise((resolve, reject) => {
-		let settled = false;
-		const parser = new Parser({ strict: true });
-		const onAbort = () =>
-			fail(new SkillSourceReadError('unreachable', 'GitHub took too long to send the files.'));
-		const settle = () => {
-			settled = true;
-			signal?.removeEventListener('abort', onAbort);
-		};
-		const fail = (error: Error) => {
-			if (settled) return;
-			settle();
-			reject(error);
-			// Stops the download and the decompression, so the rest of the archive is not read.
-			parser.abort(error);
-			source.destroy();
-		};
+	const abortError = () =>
+		new SkillSourceReadError('unreachable', 'GitHub took too long to send the files.');
 
-		if (signal?.aborted) return onAbort();
-		signal?.addEventListener('abort', onAbort, { once: true });
+	if (signal?.aborted) {
+		source.destroy();
+		throw abortError();
+	}
 
-		parser.on('entry', (entry: ReadEntry) => {
+	const onAbort = () => source.destroy(abortError());
+	signal?.addEventListener('abort', onAbort, { once: true });
+
+	async function* boundedSource(): AsyncGenerator<Uint8Array> {
+		try {
+			for await (const rawChunk of source) {
+				if (signal?.aborted) throw abortError();
+				const chunk =
+					rawChunk instanceof Uint8Array
+						? rawChunk
+						: Buffer.from(typeof rawChunk === 'string' ? rawChunk : String(rawChunk));
+				downloaded += chunk.length;
+				if (downloaded > limits.maxDownloadBytes) {
+					throw new SkillSourceReadError(
+						'archive_too_large',
+						'The repository is too large for n8n to download.',
+					);
+				}
+				yield chunk;
+			}
+		} catch (error) {
+			if (error instanceof SkillSourceReadError) throw error;
+			if (signal?.aborted) throw abortError();
+			throw new SkillSourceReadError(
+				'unreachable',
+				'n8n could not download the files from GitHub.',
+				{
+					cause: error,
+				},
+			);
+		}
+	}
+
+	try {
+		for await (const entry of readTarEntries(boundedSource(), { strict: true })) {
+			if (signal?.aborted) throw abortError();
 			const path = withoutTopFolder(entry.path);
 			if (path === undefined || !isInside(path, root)) {
-				entry.resume();
-				return;
+				continue;
 			}
 			entries += 1;
 			bytes += entry.size;
 			if (entries > limits.maxEntries || bytes > limits.maxUncompressedBytes) {
-				entry.resume();
-				return fail(tooLarge(root));
+				throw archiveTooLarge(root);
 			}
 			if (entry.type !== 'File') {
-				entry.resume();
-				return;
+				continue;
 			}
 			paths.push(path);
-			if (!keepsText(path) || entry.size > limits.maxTextFileBytes) {
-				if (keepsText(path)) oversized.add(path);
-				entry.resume();
-				return;
+			sizes.set(path, entry.size);
+			if (overflowed || !keep(path)) {
+				continue;
 			}
-			textBytes += entry.size;
-			if (textBytes > limits.maxTextBytes) {
-				entry.resume();
-				return fail(tooLarge(root));
+			if (entry.size > limits.maxFileBytes) {
+				if (path.split('/').at(-1) !== SKILL_FILE) {
+					oversized.set(path, null);
+					continue;
+				}
+				const hash = createHash('sha256');
+				for await (const chunk of entry.body) {
+					hash.update(chunk);
+				}
+				if (!overflowed) oversized.set(path, hash.digest('hex'));
+				continue;
 			}
-			const chunks: Buffer[] = [];
-			entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-			entry.on('end', () => text.set(path, Buffer.concat(chunks).toString('utf8')));
+			retainedBytes += entry.size;
+			if (retainedBytes > limits.maxRetainedBytes) {
+				if (onRetainedOverflow === 'fail') throw archiveTooLarge(root);
+				overflowed = true;
+				files.clear();
+				oversized.clear();
+				continue;
+			}
+			const content = Buffer.from(await entry.bytes());
+			if (!overflowed) files.set(path, content);
+		}
+	} catch (error) {
+		if (error instanceof SkillSourceReadError) throw error;
+		if (signal?.aborted) throw abortError();
+		throw new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
+			cause: error,
 		});
-		parser.on('error', (error: Error) =>
-			fail(
-				new SkillSourceReadError('unreachable', 'GitHub sent an archive that n8n cannot read.', {
-					cause: error,
-				}),
-			),
-		);
-		parser.on('end', () => {
-			if (settled) return;
-			settle();
-			resolve({ paths, text, oversized });
-		});
+	} finally {
+		signal?.removeEventListener('abort', onAbort);
+		source.destroy();
+	}
 
-		source.on('data', (chunk: Buffer) => {
-			downloaded += chunk.length;
-			if (downloaded > limits.maxDownloadBytes) {
-				return fail(
-					new SkillSourceReadError(
-						'archive_too_large',
-						'The repository is too large for n8n to download.',
-					),
-				);
-			}
-			if (!parser.write(chunk)) {
-				source.pause();
-				parser.once('drain', () => source.resume());
-			}
-		});
-		source.on('end', () => parser.end());
-		source.on('error', (error: Error) =>
-			fail(
-				new SkillSourceReadError('unreachable', 'n8n could not download the files from GitHub.', {
-					cause: error,
-				}),
-			),
-		);
-	});
+	return { paths, files, oversized, overflowed, sizes };
 }
 
 /** `repo-<sha>/skills/a/SKILL.md` to `skills/a/SKILL.md`. Undefined for the top folder. */
@@ -170,11 +218,4 @@ function withoutTopFolder(path: string): string | undefined {
 	// A tarball names a folder with a slash at the end.
 	const rest = slash === -1 ? '' : path.slice(slash + 1).replace(/\/$/, '');
 	return rest === '' ? undefined : rest;
-}
-
-function keepsText(path: string): boolean {
-	const segments = path.split('/');
-	const name = segments.at(-1) ?? '';
-	if (name === 'SKILL.md') return true;
-	return segments.includes('references') && /\.(md|markdown)$/i.test(name);
 }

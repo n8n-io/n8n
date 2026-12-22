@@ -4,16 +4,19 @@ import type {
 	FrontendSettings,
 	InstanceAiCredentialSetupHint,
 	IUserManagementSettings,
-	IVersionNotificationSettings,
 	Role,
 	WorkflowListPublicationStatus,
 } from '@n8n/api-types';
 import type { ILogInStatus } from '@/features/settings/users/users.types';
 import type { NodeViewItemSection } from '@/features/shared/nodeCreator/views/viewsData';
-import type { CredentialPayload, IUsedCredential } from '@/features/credentials/credentials.types';
+import type {
+	CredentialPayload,
+	CredentialTypeUsability,
+	IUsedCredential,
+} from '@/features/credentials/credentials.types';
 import type { Scope, WorkflowSharingRole } from '@n8n/permissions';
-import type { NodeCreatorTag, IconName, BinaryMetadata } from '@n8n/design-system';
-import type { ModalState, SlotResourcesListFilters } from '@n8n/frontend-module-sdk';
+import type { NodeCreatorTag, IconName, IconColor, BinaryMetadata } from '@n8n/design-system';
+import type { DisplayMode, ModalState, SlotResourcesListFilters } from '@n8n/frontend-module-sdk';
 import type {
 	GenericValue,
 	IConnections,
@@ -28,8 +31,6 @@ import type {
 	INodeListSearchItems,
 	NodeParameterValueType,
 	IDisplayOptions,
-	FeatureFlags,
-	FeatureFlagPayloads,
 	ITelemetryTrackProperties,
 	WorkflowSettings,
 	WorkflowSettingsBinaryMode,
@@ -43,7 +44,6 @@ import type {
 	AgentRequestQuery,
 	IWorkflowGroup,
 } from 'n8n-workflow';
-import type { Version } from '@n8n/rest-api-client/api/versions';
 import type { Cloud, InstanceUsage } from '@n8n/rest-api-client/api/cloudPlans';
 import type {
 	WorkflowMetadata,
@@ -100,81 +100,13 @@ export type {
 
 declare global {
 	interface Window {
-		posthog?: {
-			init(
-				key: string,
-				options?: {
-					api_host?: string;
-					tracing_headers?: string[];
-					autocapture?: boolean | { element_attribute_ignorelist?: string[] };
-					mask_all_text?: boolean;
-					disable_session_recording?: boolean;
-					advanced_disable_feature_flags?: boolean;
-					debug?: boolean;
-					bootstrap?: {
-						distinctID?: string;
-						isIdentifiedID?: boolean;
-						featureFlags: FeatureFlags;
-						featureFlagPayloads?: FeatureFlagPayloads;
-					};
-					session_recording?: {
-						maskAllInputs?: boolean;
-						maskInputFn?: ((text: string, element?: HTMLElement) => string) | null;
-					};
-					loaded?: () => void;
-				},
-			): void;
-			isFeatureEnabled?(flagName: string): boolean;
-			getFeatureFlag?(flagName: string): boolean | string;
-			getFeatureFlagPayload?(flagName: string): FeatureFlagPayloads[string] | undefined;
-			identify?(
-				id: string,
-				userProperties?: Record<string, string | number>,
-				userPropertiesOnce?: Record<string, string>,
-			): void;
-			reset?(resetDeviceId?: boolean): void;
-			group?(groupType: string, groupKey: string, groupPropertiesToSet?: IDataObject): void;
-			onFeatureFlags?(callback: (keys: string[], map: FeatureFlags) => void): void;
-			reloadFeatureFlags?(): void;
-			capture?(event: string, properties: IDataObject): void;
-			register?(metadata: IDataObject): void;
-			people?: {
-				set?(metadata: IDataObject): void;
-			};
-			debug?(): void;
-			get_session_id?(): string | null;
-			/** Set by posthog-js once init() has run; further init() calls are no-ops. */
-			__loaded?: boolean;
-		};
 		analytics?: {
 			identify(userId: string): void;
 			track(event: string, properties?: ITelemetryTrackProperties): void;
 			page(category: string, name: string, properties?: ITelemetryTrackProperties): void;
 		};
-		featureFlags?: {
-			getAll: () => FeatureFlags;
-			getVariant: (name: string) => string | boolean | undefined;
-			override: (
-				name: string,
-				value: string | boolean,
-				payload?: FeatureFlagPayloads[string],
-			) => void;
-		};
 	}
 }
-
-export type EndpointStyle = {
-	width?: number;
-	height?: number;
-	fill?: string;
-	stroke?: string;
-	outlineStroke?: string;
-	lineWidth?: number;
-	hover?: boolean;
-	showOutputLabel?: boolean;
-	size?: string;
-	hoverMessage?: string;
-};
 
 export interface IUpdateInformation<T extends NodeParameterValueType = NodeParameterValueType> {
 	name: string;
@@ -362,6 +294,10 @@ export type CredentialsResource = BaseResource & {
 	sharedWithProjects?: ProjectSharingData[];
 	readOnly: boolean;
 	needsSetup: boolean;
+	/** Why workflows cannot use this credential, when a policy restricts its type or its nodes. */
+	restriction?: CredentialTypeUsability;
+	/** The project whose policy set the restriction: the listed project, or else the home project. */
+	restrictionProject?: { id: string; type?: ProjectSharingData['type'] };
 	isGlobal?: boolean;
 	isResolvable?: boolean;
 	connectedByMe?: boolean;
@@ -423,13 +359,6 @@ export interface IWorkflowsShareResponse {
 
 // Identical or almost identical to cli.Interfaces.ts
 
-export interface IActivationError {
-	time: number;
-	error: {
-		message: string;
-	};
-}
-
 export interface IShareWorkflowsPayload {
 	shareWithIds: string[];
 }
@@ -451,14 +380,6 @@ export interface IPermissions {
 	allow?: IPermissionAllowGroup;
 	deny?: IPermissionDenyGroup;
 }
-
-export interface IUserPermissions {
-	[category: string]: {
-		[permission: string]: IPermissions;
-	};
-}
-
-export type WorkflowCallerPolicyDefaultOption = 'any' | 'none' | 'workflowsFromAList';
 
 export interface IWorkflowSettings extends IWorkflowSettingsWorkflow {
 	errorWorkflow?: string;
@@ -718,6 +639,7 @@ export interface NewCredentialsModal extends ModalState {
 	showAuthSelector?: boolean;
 	forceManualMode?: boolean;
 	closeOnSave?: boolean;
+	fixedCredentialsOnly?: boolean;
 	onCredentialCreated?: (credential: { id: string }) => void;
 	projectId?: string;
 	suggestedName?: string;
@@ -752,7 +674,8 @@ export interface NewCredentialsModal extends ModalState {
 	}) => Promise<boolean>;
 }
 
-export type IRunDataDisplayMode = 'table' | 'json' | 'binary' | 'schema' | 'html' | 'ai';
+/** A built-in display mode, or the id of a display mode that a module registered. */
+export type IRunDataDisplayMode = DisplayMode;
 
 export interface TargetItem {
 	nodeName: string;
@@ -791,13 +714,6 @@ export type NodeCreatorOpenSource =
 	| 'add_evaluation_node_button'
 	| 'templates_callout';
 
-export interface INodeCreatorState {
-	itemsFilter: string;
-	rootViewHistory: NodeFilterType[];
-	selectedView: NodeFilterType;
-	openSource: NodeCreatorOpenSource;
-}
-
 export interface ISettingsState {
 	initialized: boolean;
 	settings: FrontendSettings;
@@ -834,43 +750,17 @@ export type NodeTypesByTypeNameAndVersion = {
 	};
 };
 
-export interface INodeTypesState {
-	nodeTypes: NodeTypesByTypeNameAndVersion;
-}
-
-export interface IVersionsState {
-	versionNotificationSettings: IVersionNotificationSettings;
-	nextVersions: Version[];
-	currentVersion: Version | undefined;
-}
-
 export interface IWorkflowsMap {
 	[name: string]: IWorkflowDb;
 }
 
-export interface CommunityNodesState {
-	availablePackageCount: number;
-	installedPackages: CommunityPackageMap;
-}
-
-export interface IZoomConfig {
-	scale: number;
-	offset: XYPosition;
-	origin?: XYPosition;
-}
-
-export interface IBounds {
-	minX: number;
-	minY: number;
-	maxX: number;
-	maxY: number;
-}
-
 export interface ITab<Value extends string | number = string | number> {
 	value: Value;
-	label?: string;
+	label: string;
 	href?: string;
 	icon?: IconName;
+	iconPosition?: 'left' | 'right';
+	iconColor?: IconColor;
 	align?: 'right';
 	tooltip?: string;
 	notification?: boolean;

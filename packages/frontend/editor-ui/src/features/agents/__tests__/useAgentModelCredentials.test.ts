@@ -12,7 +12,11 @@ type StoreCredential = { id: string; name: string; type: string; createdAt: stri
 
 const credentialsByType = vi.hoisted(() => ({ value: {} as Record<string, StoreCredential[]> }));
 
-const agentScope = vi.hoisted(() => ({ isFetched: true, requested: [] as unknown[] }));
+const agentScope = vi.hoisted(() => ({
+	isFetched: true,
+	requested: [] as unknown[],
+	fetch: async () => {},
+}));
 
 const aiGatewayState = vi.hoisted(() => ({
 	isEnabled: { value: false },
@@ -31,7 +35,7 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 				.flat()
 				.find((c) => c.id === id),
 		fetchCredentialTypes: vi.fn().mockResolvedValue(undefined),
-		fetchUsableCredentials: vi.fn().mockResolvedValue(undefined),
+		fetchUsableCredentials: async () => await agentScope.fetch(),
 	}),
 }));
 
@@ -61,8 +65,26 @@ describe('useAgentModelCredentials — credentialsByProvider', () => {
 		credentialsByType.value = {};
 		agentScope.isFetched = true;
 		agentScope.requested = [];
+		agentScope.fetch = async () => {};
 		aiGatewayState.isEnabled.value = false;
 		aiGatewayState.supportedTypes = new Set<string>();
+	});
+
+	it('loads only while the agent credential fetch runs, even if the credentials are then gone', async () => {
+		let finishFetch = () => {};
+		agentScope.isFetched = false;
+		agentScope.fetch = async () =>
+			await new Promise<void>((resolve) => {
+				finishFetch = resolve;
+			});
+
+		const { credentialsByProvider, isLoading } = useAgentModelCredentials('user-1', 'project-1');
+		expect(isLoading.value).toBe(true);
+
+		// Another view fetched credentials for another scope, so the agent's are not there.
+		finishFetch();
+		await vi.waitFor(() => expect(isLoading.value).toBe(false));
+		expect(credentialsByProvider.value).toBeNull();
 	});
 
 	it('preserves the n8n Connect managed tag while it still serves the provider', () => {

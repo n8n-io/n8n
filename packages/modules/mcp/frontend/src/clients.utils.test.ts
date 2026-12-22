@@ -15,6 +15,9 @@ describe('getClientBrand', () => {
 		['ChatGPT', 'assistant'],
 		['Mistral Vibe', 'assistant'],
 		['Vibe', 'assistant'],
+		['Nod', 'assistant'],
+		['n8n Werk', 'assistant'],
+		['Node.js MCP client', null],
 		['Some Unknown Client', null],
 	])('derives the type of %s as %s', (name, type) => {
 		expect(getClientBrand(name).type).toBe(type);
@@ -25,6 +28,12 @@ describe('getClientBrand', () => {
 		expect(getClientBrand('Cursor').icon).not.toBeNull();
 		expect(getClientBrand('Mistral Vibe').icon).not.toBeNull();
 		expect(getClientBrand('Some Unknown Client').icon).toBeNull();
+	});
+
+	// CONTEXT-714
+	it('resolves a logo for Nod and n8n Werk clients', () => {
+		expect(getClientBrand('Nod').icon).not.toBeNull();
+		expect(getClientBrand('n8n Werk').icon).not.toBeNull();
 	});
 });
 

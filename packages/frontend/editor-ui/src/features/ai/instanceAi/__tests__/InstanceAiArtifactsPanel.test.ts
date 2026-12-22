@@ -5,7 +5,10 @@ import { fireEvent, waitFor } from '@testing-library/vue';
 import { IconBodyLoaderKey } from '@n8n/design-system';
 import { nextTick, reactive, ref } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
+import userEvent from '@testing-library/user-event';
+import { getTooltip } from '@/__tests__/utils';
 import type {
+	AgentSessionFile,
 	InstanceAiAgentNode,
 	InstanceAiHandoffContext,
 	InstanceAiMessage,
@@ -16,6 +19,13 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { ResourceEntry } from '../useResourceRegistry';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
 import { createArtifactTestRouter } from './artifactTestRouter';
+import { handoffContextKey } from '@/features/ai/instanceAi/instanceAi.handoffContext';
+
+const previewContextKey = handoffContextKey({
+	source: 'agent-preview',
+	agentId: 'agent-1',
+	threadId: 'preview-thread-1',
+});
 
 const storeState = reactive({
 	id: 'thread-1',
@@ -48,6 +58,28 @@ vi.mock('../instanceAi.store', () => ({
 	})),
 }));
 
+const sessionFilesState = {
+	enabled: ref(true),
+	files: ref<AgentSessionFile[]>([]),
+	loading: ref(false),
+	error: ref(false),
+	fileHref: (fileId: string) => `/rest/files/${fileId}`,
+};
+let sessionFilesProvided = false;
+
+vi.mock('@/features/ai/instanceAi/composables/useAssistantSessionFiles', () => ({
+	injectAssistantSessionFiles: () => (sessionFilesProvided ? sessionFilesState : undefined),
+}));
+
+const sessionFile: AgentSessionFile = {
+	fileId: 'f-1',
+	fileName: 'reports/q1.csv',
+	mimeType: 'text/csv',
+	sizeBytes: 3,
+	source: 'sandbox',
+	createdAt: '2026-10-29T10:00:00.000Z',
+};
+
 const renderComponent = createComponentRenderer(InstanceAiArtifactsPanel, {
 	pinia: createTestingPinia(),
 	global: {
@@ -69,6 +101,130 @@ describe('InstanceAiArtifactsPanel', () => {
 		metadataState.value = undefined;
 		updateThreadMetadataMock.mockClear();
 		useProjectsStore().myProjects = [];
+		sessionFilesProvided = false;
+		sessionFilesState.enabled.value = true;
+		sessionFilesState.files.value = [];
+		sessionFilesState.loading.value = false;
+		sessionFilesState.error.value = false;
+	});
+
+	it('hides only the artifacts section when hideArtifacts is set', () => {
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['wf-1', { type: 'workflow', id: 'wf-1', name: 'Sales follow-up workflow' }],
+		]);
+		storeState.currentTasks = {
+			tasks: [{ id: 'task-1', description: 'Build the workflow', status: 'done' }],
+		};
+
+		const { queryByText, getByText } = renderComponent({ props: { hideArtifacts: true } });
+
+		expect(queryByText('Artifacts')).not.toBeInTheDocument();
+		expect(queryByText('Sales follow-up workflow')).not.toBeInTheDocument();
+		expect(getByText('Project')).toBeInTheDocument();
+		expect(getByText('Build the workflow')).toBeInTheDocument();
+	});
+
+	describe('files', () => {
+		beforeEach(() => {
+			sessionFilesProvided = true;
+		});
+
+		it.each([
+			{ case: 'on the current runtime', provided: false, enabled: true },
+			{ case: 'with the flag off', provided: true, enabled: false },
+		])('shows no files section $case', ({ provided, enabled }) => {
+			sessionFilesProvided = provided;
+			sessionFilesState.enabled.value = enabled;
+
+			const { queryByTestId, queryByText } = renderComponent();
+
+			expect(queryByTestId('session-files-list')).not.toBeInTheDocument();
+			expect(queryByText('Files')).not.toBeInTheDocument();
+		});
+
+		it('links each file to its download with the base name', () => {
+			sessionFilesState.files.value = [sessionFile];
+
+			const { getByTestId } = renderComponent();
+
+			const link = getByTestId('session-file-link');
+			expect(link).toHaveTextContent('reports/q1.csv');
+			expect(link).toHaveAttribute('href', '/rest/files/f-1');
+			expect(link).toHaveAttribute('download', 'q1.csv');
+		});
+
+		it('shows the creation date in a tooltip', async () => {
+			sessionFilesState.files.value = [{ ...sessionFile, createdAt: '2026-10-29T10:00:00.000' }];
+
+			const { getByTestId } = renderComponent();
+			await userEvent.hover(getByTestId('session-file-link'));
+
+			/** The year shows only for a date outside the current year. **/
+			await waitFor(() =>
+				expect(getTooltip()).toHaveTextContent(/^Created Oct 29(, 2026)? 10:00:00$/),
+			);
+		});
+
+		it.each([
+			{ fileName: 'chart.png', mimeType: 'image/png', icon: 'image' },
+			{ fileName: 'clip.mp4', mimeType: 'video/mp4', icon: 'video' },
+			{ fileName: 'voice.mp3', mimeType: 'audio/mpeg', icon: 'volume-2' },
+			{ fileName: 'out/data.json', mimeType: 'application/json', icon: 'json' },
+			{ fileName: 'Q1.CSV', mimeType: 'text/csv', icon: 'table' },
+			{ fileName: 'notes.md', mimeType: 'text/markdown', icon: 'markdown' },
+			{ fileName: 'page.mdx', mimeType: 'text/plain', icon: 'markdown' },
+			{ fileName: 'bundle.zip', mimeType: 'application/zip', icon: 'file-archive' },
+			{ fileName: 'main.py', mimeType: 'text/x-python', icon: 'file-code' },
+			{ fileName: 'report.pdf', mimeType: 'application/pdf', icon: 'file-text' },
+			{ fileName: 'data.bin', mimeType: 'application/octet-stream', icon: 'file' },
+			{ fileName: '.env', mimeType: 'text/plain', icon: 'file' },
+		])('shows the $icon icon for $fileName', ({ fileName, mimeType, icon }) => {
+			sessionFilesState.files.value = [{ ...sessionFile, fileName, mimeType }];
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('session-file-link').querySelector('[data-icon]')).toHaveAttribute(
+				'data-icon',
+				icon,
+			);
+		});
+
+		it('shows the empty state when the session has no files', () => {
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('session-files-empty')).toHaveTextContent('No files in this session yet');
+		});
+
+		it('shows a loading row instead of the empty state while the first load runs', () => {
+			sessionFilesState.loading.value = true;
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(getByTestId('session-files-loading')).toBeInTheDocument();
+			expect(queryByTestId('session-files-empty')).not.toBeInTheDocument();
+		});
+
+		it('keeps the list while it reloads', () => {
+			sessionFilesState.files.value = [sessionFile];
+			sessionFilesState.loading.value = true;
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(getByTestId('session-file-link')).toBeInTheDocument();
+			expect(queryByTestId('session-files-loading')).not.toBeInTheDocument();
+		});
+
+		it('shows an error instead of the list when loading failed', () => {
+			sessionFilesState.files.value = [sessionFile];
+			sessionFilesState.error.value = true;
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			expect(getByTestId('session-files-error')).toHaveTextContent(
+				'Could not load the session files',
+			);
+			expect(queryByTestId('session-file-link')).not.toBeInTheDocument();
+		});
 	});
 
 	it('shows the project name once the thread project is known', () => {
@@ -306,7 +462,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		});
 		const dismissPendingComposerContext = vi.fn((key: string) => {
 			pendingComposerContext.value = null;
-			return key === 'agent-preview:agent-1:preview-thread-1:';
+			return key === previewContextKey;
 		});
 
 		const { getByTestId, queryByText } = renderComponent({
@@ -321,9 +477,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(pendingComposerContext.value).toBeNull();
-		expect(dismissPendingComposerContext).toHaveBeenCalledWith(
-			'agent-preview:agent-1:preview-thread-1:',
-		);
+		expect(dismissPendingComposerContext).toHaveBeenCalledWith(previewContextKey);
 		expect(updateThreadMetadataMock).not.toHaveBeenCalled();
 		expect(queryByText('SEO Auditor session')).not.toBeInTheDocument();
 	});
@@ -363,9 +517,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(pendingComposerContext.value).toBeNull();
-		expect(dismissPendingComposerContext).toHaveBeenCalledWith(
-			'agent-preview:agent-1:preview-thread-1:',
-		);
+		expect(dismissPendingComposerContext).toHaveBeenCalledWith(previewContextKey);
 		expect(updateThreadMetadataMock).not.toHaveBeenCalled();
 		expect(queryByText('SEO Auditor session')).toBeInTheDocument();
 	});
@@ -443,7 +595,7 @@ describe('InstanceAiArtifactsPanel', () => {
 		await fireEvent.click(getByTestId('instance-ai-context-dismiss'));
 
 		expect(updateThreadMetadataMock).toHaveBeenCalledWith('thread-1', {
-			dismissedContextKeys: ['agent-preview:agent-1:preview-thread-1:'],
+			dismissedContextKeys: [previewContextKey],
 		});
 		expect(queryByText('SEO Auditor session')).not.toBeInTheDocument();
 	});
@@ -497,7 +649,10 @@ describe('InstanceAiArtifactsPanel', () => {
 		});
 
 		const artifactLink = getByRole('link', { name: 'Open Plan trips' });
-		expect(artifactLink).toHaveAttribute('href', '/settings/context/skills?skillId=skill-1');
+		expect(artifactLink).toHaveAttribute(
+			'href',
+			'/settings/context/skills?skillsFrom=assistant_artifact&skillId=skill-1',
+		);
 		expect(artifactLink).not.toHaveAttribute('target');
 		expect(artifactLink.querySelector('[data-icon="book-open"]')).toBeInTheDocument();
 
@@ -642,6 +797,10 @@ describe('InstanceAiArtifactsPanel', () => {
 			['wf-1', { type: 'workflow', id: 'wf-1', name: 'Sales workflow' }],
 			['dt-1', { type: 'data-table', id: 'dt-1', name: 'Orphan table' }],
 			['app-1', { type: 'app', id: 'app-1', name: 'Unscoped app' }],
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
 		]);
 
 		const { getByRole } = renderComponent({
@@ -653,5 +812,53 @@ describe('InstanceAiArtifactsPanel', () => {
 		expect(hrefOf('Sales workflow')).toBe('/n8n/workflow/wf-1');
 		expect(hrefOf('Orphan table')).toBe('/n8n/home/datatables');
 		expect(hrefOf('Unscoped app')).toBe('#');
+		expect(hrefOf('Marketing tools')).toBe('/n8n/projects/project-1/mcp-servers/srv-1');
+	});
+
+	it('opens the custom MCP server preview when clicking its artifact row', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			[
+				'srv-1',
+				{ type: 'mcp-server', id: 'srv-1', name: 'Marketing tools', projectId: 'project-1' },
+			],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: { provide: { openMcpServerPreview } },
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+		link.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect(openMcpServerPreview).toHaveBeenCalledExactlyOnceWith('srv-1', 'project-1');
+	});
+
+	it('lets a projectless custom MCP server artifact fall through to its list link', () => {
+		const openMcpServerPreview = vi.fn();
+		storeState.producedArtifacts = new Map<string, ResourceEntry>([
+			['srv-1', { type: 'mcp-server', id: 'srv-1', name: 'Marketing tools' }],
+		]);
+
+		const { getByRole } = renderComponent({
+			global: {
+				plugins: [createArtifactTestRouter('/')],
+				provide: { openMcpServerPreview },
+			},
+		});
+
+		const link = getByRole('link', { name: 'Open Marketing tools' });
+		expect(link.getAttribute('href')).toBe('/home/mcp-servers');
+		let wasDefaultPreventedByComponent: boolean | undefined;
+		link.addEventListener('click', (event) => {
+			wasDefaultPreventedByComponent = event.defaultPrevented;
+			event.preventDefault();
+		});
+		link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+		expect(wasDefaultPreventedByComponent).toBe(false);
+		expect(openMcpServerPreview).not.toHaveBeenCalled();
 	});
 });
