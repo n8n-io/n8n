@@ -20,6 +20,8 @@ import { KnowledgeConfig } from '../knowledge.config';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
+import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
@@ -102,6 +104,8 @@ export class KnowledgeFileService {
 
 	constructor(
 		private readonly fileRepository: KnowledgeFileRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly mirrorService: KnowledgeMirrorService,
 		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
@@ -425,18 +429,29 @@ export class KnowledgeFileService {
 		}
 	}
 
+	/** The names in `agent_files` and in the private collection. The mirror puts both at its root. */
+	private async findOwnFileNames({ agentId }: KnowledgeConsumerScope): Promise<string[]> {
+		const agentFiles = await this.fileRepository.findByAgentId(agentId, {});
+		const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+		const collectionFiles = collection
+			? await this.collectionFileRepository.findByCollectionId(collection.id, {})
+			: [];
+		return [
+			...agentFiles.map(({ fileName }) => fileName),
+			...collectionFiles.map(({ name }) => name),
+		];
+	}
+
 	private async validateUploadBatch(
 		scope: KnowledgeConsumerScope,
 		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
 	) {
-		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
+		const ownFileNames = await this.findOwnFileNames(scope);
 		const uploadTotalSizeBytes = files.reduce((total, file) => total + file.size, 0);
 		await this.storageUsage.assertAgentHasRoomForFiles(scope.agentId, uploadTotalSizeBytes, {});
 
-		const existingFileNames = new Set(existingFiles.map((file) => file.fileName));
-		const existingContentFileNames = new Set(
-			existingFiles.map((file) => toKnowledgeContentFileName(file.fileName)),
-		);
+		const existingFileNames = new Set(ownFileNames);
+		const existingContentFileNames = new Set(ownFileNames.map(toKnowledgeContentFileName));
 
 		const batchFileNames = new Set<string>();
 		const batchContentFileNames = new Set<string>();

@@ -11,13 +11,14 @@ import type { GlobalConfig } from '@n8n/config';
 import type { OperationContext, Transaction } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 
-import type { AgentFile } from '../../entities';
+import type { AgentFile, KnowledgeCollection, KnowledgeFile } from '../../entities';
 import { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../../telemetry/helpers';
 import type { KnowledgeAvailabilityService } from '../../knowledge-availability.service';
 import type { KnowledgeCollectionUsageProxy } from '../../knowledge-collection-usage-proxy';
+import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
 import type { KnowledgeCollectionSourceService } from '../../retrieval/collection-source.service';
@@ -185,6 +186,8 @@ const writeFence: KnowledgeWriteRunner = async (write) => await write({});
 
 describe('KnowledgeFileService', () => {
 	let fileRepository: InMemoryKnowledgeFileRepository;
+	let collectionRepository: Mocked<KnowledgeCollectionRepository>;
+	let collectionFileRepository: Mocked<KnowledgeCollectionFileRepository>;
 	let fileStore: Mocked<KnowledgeFileStore>;
 	let mirrorService: Mocked<KnowledgeMirrorService>;
 	let sandboxProviderProxy: Mocked<KnowledgeSandboxProviderProxy>;
@@ -198,9 +201,6 @@ describe('KnowledgeFileService', () => {
 		// The agents in these tests use no collections, so collections count as off.
 		const availabilityService = mock<KnowledgeAvailabilityService>();
 		availabilityService.isCollectionsEnabled.mockResolvedValue(false);
-		const collectionRepository = mock<KnowledgeCollectionRepository>();
-		collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(new Map());
-		collectionRepository.findFileTotals.mockResolvedValue(new Map());
 		const storageUsage = new KnowledgeStorageUsageService(
 			fileRepository as unknown as KnowledgeFileRepository,
 			collectionRepository,
@@ -211,6 +211,8 @@ describe('KnowledgeFileService', () => {
 
 		return new KnowledgeFileService(
 			fileRepository as unknown as KnowledgeFileRepository,
+			collectionRepository,
+			collectionFileRepository,
 			fileStore,
 			mirrorService,
 			sandboxProviderProxy,
@@ -226,6 +228,11 @@ describe('KnowledgeFileService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		fileRepository = new InMemoryKnowledgeFileRepository();
+		collectionRepository = mock<KnowledgeCollectionRepository>();
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
+		collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(new Map());
+		collectionRepository.findFileTotals.mockResolvedValue(new Map());
+		collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 		fileStore = mock<KnowledgeFileStore>();
 		fileStore.write.mockImplementation(async (ref, content) => {
 			await drainIfStream(content);
@@ -1139,6 +1146,25 @@ describe('KnowledgeFileService', () => {
 			);
 
 			await expect(upload).rejects.toMatchObject({ reason: 'file_size' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('rejects a name that the private collection of the agent already has', async () => {
+			collectionRepository.findPrivateByAgentId.mockResolvedValue(
+				mock<KnowledgeCollection>({ id: 'private-1' }),
+			);
+			collectionFileRepository.findByCollectionId.mockResolvedValue([
+				mock<KnowledgeFile>({ name: 'checkin.md' }),
+			]);
+
+			const upload = service.uploadTextFiles(
+				scope,
+				[{ fileName: 'checkin.md', content: 'hello' }],
+				writeFence,
+			);
+
+			await expect(upload).rejects.toMatchObject({ reason: 'duplicate_name' });
+			expect(collectionFileRepository.findByCollectionId).toHaveBeenCalledWith('private-1', {});
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 

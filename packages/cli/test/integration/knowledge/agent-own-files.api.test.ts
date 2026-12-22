@@ -235,6 +235,18 @@ describe('agent own file routes', () => {
 		expect((await server.authAgentFor(editor).get(filesPath()).expect(200)).body.data).toEqual([]);
 	});
 
+	it('refuses a file name of the private collection when collections are off', async () => {
+		expect((await upload('guide.txt')).status).toBe(200);
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+		const response = await upload('guide.txt', 'other content');
+
+		expect(response.status).toBe(400);
+		expect(response.body.message).toBe(
+			'A knowledge file named "guide.txt" already exists for this agent',
+		);
+	});
+
 	it('stores an upload in the agent files when collections are off', async () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
 
