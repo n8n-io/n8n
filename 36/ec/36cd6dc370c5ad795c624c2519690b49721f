@@ -1,0 +1,19 @@
+packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue
+  s_4bbffa22fc311b::t_6c5c313a313ed4 274-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36ec36cd6dc370c5ad795c624c2519690b49721f",
+  "prompts": {},
+  "sessions": {
+    "s_4bbffa22fc311b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a29dd2-dd76-75a0-a68f-02df52e55e6e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
