@@ -339,5 +339,107 @@ test.describe(
 			await expect(errorNotification).toHaveCSS('z-index', '2100');
 			await expect(n8n.notifications.getModalOverlay()).toHaveCSS('z-index', '2001');
 		});
+
+		test(
+			'should block changes to the MongoDB credential while the close confirmation is open',
+			{ annotation: { type: 'issue', description: 'LIGO-1680' } },
+			async ({ n8n }) => {
+				const projectId = await n8n.start.fromNewProject();
+				const credentialName = `MongoDB ${nanoid(6)}`;
+				await n8n.api.credentials.createCredential({
+					name: credentialName,
+					type: 'mongoDb',
+					data: {
+						configurationType: 'values',
+						host: 'localhost',
+						database: 'initial-db',
+						user: '',
+						password: '',
+						port: 27017,
+						tls: false,
+					},
+					projectId,
+				});
+
+				await n8n.navigate.toCredentials(projectId);
+				await n8n.credentials.cards.clickCredentialCard(credentialName);
+				const modal = n8n.credentials.credentialModal;
+				const database = modal.getFieldInput('database');
+				const host = modal.getFieldInput('host');
+				const connectionString = modal.getFieldInput('connectionString');
+				await expect(database).toHaveValue('initial-db');
+				await expect(host).toBeVisible();
+
+				// Closing the form only prompts for confirmation after an edit.
+				await modal.fillField('database', 'unsaved-db');
+				await modal.close();
+				const confirmation = n8n.credentials.getUnsavedChangesDialog();
+				const keepEditing = n8n.credentials.getUnsavedChangesKeepEditingButton();
+				await expect(confirmation).toBeVisible();
+				await expect(keepEditing).toBeVisible();
+
+				// A locator click would wait for the overlay to disappear.
+				const configType = modal.getFieldCombobox('configurationType');
+				const option = modal.getVisibleDropdownOption('Connection String');
+				const box = await configType.boundingBox();
+				expect(box).not.toBeNull();
+				const x = box!.x + box!.width / 2;
+				const y = box!.y + box!.height / 2;
+				const overlayBlocksForm = await modal.getModal().evaluate(
+					(form, point) => {
+						const target = document.elementFromPoint(point.x, point.y);
+						return target !== null && !form.contains(target);
+					},
+					{ x, y },
+				);
+				expect(overlayBlocksForm, 'The overlay must cover Configuration Type').toBe(true);
+
+				await n8n.page.mouse.click(x, y);
+				await expect(confirmation).toBeVisible();
+				await expect(configType).not.toBeFocused();
+				await expect(configType).toHaveAttribute('aria-expanded', 'false');
+				await expect(option).toBeHidden();
+				const confirmationHasFocus = async () =>
+					await confirmation.evaluate((dialog) => dialog.contains(document.activeElement));
+				await expect.poll(confirmationHasFocus).toBe(true);
+
+				// Tab past both buttons to exercise focus wraparound.
+				for (const key of ['Tab', 'Tab', 'Tab', 'ArrowDown']) {
+					await n8n.page.keyboard.press(key);
+					expect(
+						await confirmationHasFocus(),
+						`Focus must stay in the confirmation after ${key}`,
+					).toBe(true);
+				}
+				await expect(configType).toHaveAttribute('aria-expanded', 'false');
+				await expect(option).toBeHidden();
+				await expect(host).toBeVisible();
+				await expect(database).toHaveValue('unsaved-db');
+				await expect(connectionString).toBeHidden();
+
+				await keepEditing.click();
+				await expect(confirmation).toBeHidden();
+				await modal.selectFieldOption('configurationType', 'Connection String');
+				await expect(connectionString).toBeVisible();
+				await expect(host).toBeHidden();
+
+				await modal.deleteCredential();
+				const deleteDialog = n8n.credentials.getDeleteCredentialDialog();
+				await expect(deleteDialog).toBeVisible();
+				await n8n.page.keyboard.press('Escape');
+				await expect(deleteDialog).toBeHidden();
+				await expect(modal.getModal()).toBeVisible();
+				await expect(confirmation).toBeHidden();
+
+				await n8n.page.keyboard.press('Escape');
+				await expect(confirmation).toBeVisible();
+				await n8n.credentials.getUnsavedChangesCloseButton().click();
+				await expect(confirmation).toBeHidden();
+				await expect(modal.getModal()).toBeHidden();
+
+				await n8n.credentials.cards.clickCredentialCard(credentialName);
+				await expect(database).toHaveValue('initial-db');
+			},
+		);
 	},
 );
