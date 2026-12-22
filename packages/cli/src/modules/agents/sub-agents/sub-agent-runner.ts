@@ -103,6 +103,12 @@ import { createRunOperationContext } from '../utils/run-operation-context';
 export interface SubAgentRunContext {
 	/** The parent turn's episodic scope decision. A disabled decision stays disabled for the child. */
 	parentEpisodicScope?: EpisodicScopeDecision;
+	/**
+	 * The calling workflow redacts its execution data, so the review routing of
+	 * the child must withhold the flagged value too. Set at the delegation
+	 * seam; resume paths read it back from the checkpoint of the child.
+	 */
+	approvalArgumentsRedacted?: boolean;
 	projectId: string;
 	/** Saved n8n agent id of the delegating parent agent, used to link the child session back. */
 	parentAgentId: string;
@@ -401,6 +407,11 @@ export class SubAgentRunner {
 			runtimeSource.source.sourceId,
 			context.projectId,
 		);
+		const approvalArgumentsRedacted = await this.resolveApprovalRedaction(
+			operation,
+			context,
+			runtimeSource.source.sourceId,
+		);
 		const reconstructionService = await getReconstructionService();
 		const childConfig =
 			context.instrumentation?.transformDelegatedAgentConfig?.(resolvedConfig, {
@@ -580,7 +591,12 @@ export class SubAgentRunner {
 					guardrailModel: reconstructed.guardrailModel,
 					guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 					guardrailModelId: reconstructed.guardrailModelId,
-					guardrailApproval: reconstructed.guardrailApproval,
+					// The review routing honours the redaction setting of the calling
+					// workflow, the same as the parent-agent path does.
+					guardrailApproval:
+						reconstructed.guardrailApproval && approvalArgumentsRedacted
+							? { ...reconstructed.guardrailApproval, argumentsRedacted: true }
+							: reconstructed.guardrailApproval,
 					budget: budgetChargeOptions(budgetInput),
 				},
 			);
@@ -615,6 +631,7 @@ export class SubAgentRunner {
 									operation.taskPath,
 									runtimeSource,
 									sandboxPrincipalHash,
+									approvalArgumentsRedacted,
 								),
 								...episodicScopeHostMetadata(resourceId, context.parentEpisodicScope),
 								[EXECUTION_METADATA_KEY]: executionId,
@@ -887,6 +904,25 @@ export class SubAgentRunner {
 		}
 	}
 
+	/**
+	 * The redaction setting of the calling workflow. A new run gets it from the
+	 * delegation seam. A resumed run reads it from its own checkpoint, where
+	 * the first run stored it — this also covers background children, whose
+	 * resume context has no delegation seam.
+	 */
+	private async resolveApprovalRedaction(
+		operation: ForegroundOperation,
+		context: SubAgentRunContext,
+		childAgentId: string,
+	): Promise<boolean> {
+		if (operation.type === 'run') return context.approvalArgumentsRedacted === true;
+		const checkpoint = await this.checkpointStorage.load(
+			operation.request.childRunId,
+			childAgentId,
+		);
+		return checkpoint?.persistence?.hostMetadata?.approvalArgumentsRedacted === true;
+	}
+
 	private async resolveSandboxPrincipalHash(
 		operation: ForegroundOperation,
 		childAgentId: string,
@@ -1045,10 +1081,15 @@ function createHostMetadata(
 	taskPath: SubAgentTaskPath,
 	runtimeSource: ResolvedSubAgentRuntimeSource<AgentJsonConfig>,
 	principalHash?: AgentSandboxPrincipalHash,
+	approvalArgumentsRedacted?: boolean,
 ): JSONObject | undefined {
 	let metadata = principalHash
 		? encodeAgentSandboxHostMetadata({ projectId: context.projectId, principalHash })
 		: undefined;
+
+	// The checkpoint keeps the flag, so a resumed child and its own delegated
+	// children keep the redaction setting of the calling workflow.
+	if (approvalArgumentsRedacted) metadata = { ...metadata, approvalArgumentsRedacted: true };
 
 	if (context.planTask)
 		metadata = { ...metadata, [PLAN_TASK_METADATA_KEY]: { ...context.planTask } };
