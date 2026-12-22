@@ -1089,6 +1089,7 @@ async function buildWorkflowTool(
 		toReference(descriptor),
 		{
 			usePublishedVersion: context.usePublishedWorkflowVersion === true,
+			includeCrossProjectCallable: true,
 		},
 	);
 	if (!workflow) {
@@ -1286,6 +1287,7 @@ async function loadCurrentWorkflow(
 ) {
 	const workflow = await context.workflowLoader.loadWorkflow(context.projectId, reference, {
 		usePublishedVersion: context.usePublishedWorkflowVersion === true,
+		includeCrossProjectCallable: true,
 	});
 	if (!workflow) {
 		throw new CallableWorkflowUnavailableError(

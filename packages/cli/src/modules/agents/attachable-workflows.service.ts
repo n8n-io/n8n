@@ -1,5 +1,6 @@
 import { SUPPORTED_WORKFLOW_TOOL_TRIGGERS } from '@n8n/api-types';
 import type { User } from '@n8n/db';
+import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -28,19 +29,25 @@ const MAX_ATTACHABLE_WORKFLOWS = 10;
  */
 @Service()
 export class AttachableWorkflowsService {
-	constructor(private readonly workflowFinderService: WorkflowFinderService) {}
+	constructor(
+		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly workflowRepository: WorkflowRepository,
+	) {}
 
 	async list(user: User, projectId: string, searchTerm = ''): Promise<AttachableWorkflow[]> {
-		const { workflows } = await this.workflowFinderService.findWorkflowsForUser(
-			user,
-			['workflow:read'],
-			{ filters: { projectId } },
-		);
+		const [{ workflows }, callableFromAnyProject] = await Promise.all([
+			this.workflowFinderService.findWorkflowsForUser(user, ['workflow:read'], {
+				filters: { projectId },
+			}),
+			// Workflows with the caller policy "any" are valid tools for an agent in
+			// any project, so they are attachable even without read access.
+			this.workflowRepository.findManyCallableByAnyProject(),
+		]);
 		const normalizedSearchTerm = searchTerm.trim().toLowerCase();
 
 		// A workflow can surface via several share paths; dedupe by id.
 		const byId = new Map<string, (typeof workflows)[number]>();
-		for (const workflow of workflows) {
+		for (const workflow of [...workflows, ...callableFromAnyProject]) {
 			if (!byId.has(workflow.id)) byId.set(workflow.id, workflow);
 		}
 
