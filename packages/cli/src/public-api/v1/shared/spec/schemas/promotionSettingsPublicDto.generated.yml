@@ -1,12 +1,5 @@
 type: object
 properties:
-  whoCanApprove:
-    type: string
-    enum:
-      - instanceAdmins
-      - projectAdmins
-      - projectAdminsAndEditors
-    description: 'Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
   reviewsEnabled:
     type: boolean
     description: 'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.'
@@ -20,7 +13,6 @@ properties:
     type: boolean
     description: Whether project environments are on for this instance.
 required:
-  - whoCanApprove
   - reviewsEnabled
   - requireApproval
   - projectEnvironments

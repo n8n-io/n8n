@@ -352,8 +352,9 @@ schedules stay testable.
 
 A schedule test runs once, like the scheduled run. Lock the composer of its
 session, and show the notice `Schedule test: runs once, like the real schedule.`
-above it. Do not show a disabled field without an explanation. The notice has
-two actions. `Run again` starts a new test of the same schedule with its saved
+above it until the user dismisses it. `Dismiss` hides the notice for all agents
+and schedule tests for that user in this browser. It does not unlock the composer.
+`Run again` starts a new test of the same schedule with its saved
 objective. Disable `Run again` when the Test button beside the Agent title is
 disabled, and show the same tooltip with its validation problems. Keep the
 disabled button focusable, so keyboard users reach the tooltip. `Chat with the agent` starts a
