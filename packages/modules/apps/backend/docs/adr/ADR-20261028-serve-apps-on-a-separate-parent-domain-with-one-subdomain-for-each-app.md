@@ -14,7 +14,9 @@ An app is a static browser app. Its JavaScript is untrusted: the n8n Assistant o
 and it can contain any npm package. The n8n editor uses a session cookie on the editor origin.
 Script on that origin can send requests with this cookie and read the responses. Apps also keep the
 sign-in session of a visitor in a cookie, and one app must not read or change the cookies of
-another app. A browser keeps cookies, storage and script access apart for each origin.
+another app. A browser keeps storage and script access apart for each origin. Cookies follow other
+rules: a cookie belongs to one host, or to a domain and all its subdomains, and a host can set a
+cookie for its parent domain.
 
 ## Decision
 
@@ -27,8 +29,9 @@ are in one DNS label, so one wildcard TLS certificate covers all apps under a pa
 The main n8n process serves the app hosts. A request to the parent or to one of its subdomains
 reaches only app routes. A request to an n8n host never reaches app routes.
 
-The main reason is that the browser origin is the boundary between untrusted app code and the
-editor session, and between two apps.
+The main reason is that a separate host keeps untrusted app code apart from the editor session and
+from other apps: the origin separates scripts and storage, and host-only cookies separate the
+sessions.
 
 ## Alternatives Considered
 
@@ -59,6 +62,10 @@ editor session, and between two apps.
 5. App hosts skip the middleware of the main server, so app routes parse cookies and bodies
    themselves.
 6. Only the editor origin can frame a preview host. No origin can frame a published app host.
+7. Each app host keeps its session in a host-only cookie. On HTTPS, the cookie name has the
+   `__Host-` prefix, so the browser refuses a cookie with that name from another host. On plain
+   HTTP, the prefix is not available, and another app can set a cookie with the same name for the
+   parent domain.
 
 ## Links
 

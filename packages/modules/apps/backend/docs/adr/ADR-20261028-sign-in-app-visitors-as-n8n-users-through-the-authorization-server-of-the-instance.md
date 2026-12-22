@@ -30,9 +30,9 @@ checks and end-user credentials then work in apps without a new authentication s
 
 ## Alternatives Considered
 
-1. **Share the editor session cookie on a common parent domain.** We rejected it because app code
-   would then have the full n8n session of the visitor. It would also undo the separate origin of
-   apps.
+1. **Share the editor session cookie on a common parent domain.** We rejected it because the
+   browser would then send the n8n session of the visitor with each request from app code to n8n.
+   It would also send the session to every app host.
 2. **Separate accounts for app visitors.** We rejected it because n8n would need a second user
    store with its own passwords and recovery. Project roles and end-user credentials work only with
    n8n users.
