@@ -848,13 +848,19 @@ describe('changing the project review settings', () => {
 
 		expect(events).toEqual([
 			{
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
 				requiredByProject: true,
 				requiredByInstance: true,
 			},
 			{
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
 				requiredByProject: false,
 				requiredByInstance: true,

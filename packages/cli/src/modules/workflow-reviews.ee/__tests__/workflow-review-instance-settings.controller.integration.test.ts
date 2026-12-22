@@ -175,7 +175,10 @@ describe('setting the review option of a project', () => {
 
 		expect(events).toEqual(
 			[true, false, true].map((requiredByInstance) => ({
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
 				requiredByProject: true,
 				requiredByInstance,

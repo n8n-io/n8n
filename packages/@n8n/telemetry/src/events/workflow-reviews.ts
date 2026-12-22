@@ -92,7 +92,7 @@ export const WORKFLOW_REVIEWS_TELEMETRY = defineTelemetryEvents({
 				.string()
 				.optional()
 				.describe(
-					'The instance role of the user. Shows if an instance admin or a project admin made the change',
+					'The instance role of the user. Shows if an instance owner or admin made the change. Other roles changed it through a project role',
 				),
 			project_id: z.string(),
 			changed_setting: z
