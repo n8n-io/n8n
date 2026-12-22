@@ -910,7 +910,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 				.boolean()
 				.optional()
 				.describe(
-					'Microsoft Foundry only. When true, call the deployment on the Responses API. Leave unset for Chat Completions. Ignored unless the model is azure-openai and not a Claude deployment.',
+					'OpenAI and Microsoft Foundry (non-Claude) models only. For OpenAI models, defaults to the Responses API when unset; set false for Chat Completions or true to force the Responses API. For Microsoft Foundry non-Claude deployments, defaults to Chat Completions when unset; set true for the Responses API. Ignored for other providers.',
 				),
 			promptCaching: PromptCachingConfigSchema.optional(),
 			webSearch: WebSearchConfigSchema.optional(),

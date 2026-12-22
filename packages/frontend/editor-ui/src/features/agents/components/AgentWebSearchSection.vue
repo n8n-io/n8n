@@ -89,7 +89,12 @@ const provider = computed(() => parseProvider(props.config?.model));
 const capabilities = computed(() =>
 	resolveModelCapabilities(modelToString(props.config?.model) || provider.value),
 );
-const hasNativeWebSearch = computed(() => Boolean(capabilities.value.webSearch));
+const nativeWebSearchTool = computed(() =>
+	provider.value === 'openai' && props.config?.config?.responsesApiEnabled === false
+		? false
+		: capabilities.value.webSearch,
+);
+const hasNativeWebSearch = computed(() => Boolean(nativeWebSearchTool.value));
 const nativeWebSearchLabel = computed(() =>
 	isAgentModelProvider(provider.value)
 		? AGENT_MODEL_PROVIDER_DEFINITIONS[provider.value].displayName
@@ -102,7 +107,7 @@ const webSearchMenuItems = computed<Array<DropdownMenuItemProps<WebSearchSelectV
 		label: i18n.baseText('agents.builder.advanced.webSearch.method.off'),
 		checked: webSearchMethod.value === 'off',
 	},
-	...(capabilities.value.webSearch
+	...(nativeWebSearchTool.value
 		? [
 				{
 					id: 'native' as const,
@@ -132,7 +137,7 @@ const webSearchMethod = ref<WebSearchSelectValue>(
 	webSearchEnabled.value ? getWebSearchMethod(props.config, hasNativeWebSearch.value) : 'off',
 );
 const webSearchArgs = ref<NativeWebSearchArgs>(
-	getNativeWebSearchArgs(props.config, capabilities.value.webSearch),
+	getNativeWebSearchArgs(props.config, nativeWebSearchTool.value),
 );
 const webSearchMaxUses = ref('');
 const webSearchExternalAccess = ref(true);
@@ -167,7 +172,7 @@ watch(
 		webSearchMethod.value = webSearchEnabled.value
 			? getWebSearchMethod(cfg, hasNativeWebSearch.value)
 			: 'off';
-		webSearchArgs.value = getNativeWebSearchArgs(cfg, capabilities.value.webSearch);
+		webSearchArgs.value = getNativeWebSearchArgs(cfg, nativeWebSearchTool.value);
 		fallbackWebSearchProvider.value = webSearchMethod.value === 'searxng' ? 'searxng' : 'brave';
 		fallbackWebSearchCredential.value = cfg.config?.webSearch?.credential ?? '';
 		syncWebSearchOptions(webSearchArgs.value);
@@ -220,7 +225,7 @@ const credentialPermissions = computed(() => {
 });
 
 function buildWebSearchArgs(): NativeWebSearchArgs {
-	const tool = capabilities.value.webSearch;
+	const tool = nativeWebSearchTool.value;
 	if (!tool || webSearchMethod.value !== 'native') return {};
 
 	if (tool === 'anthropic.web_search') {
@@ -249,7 +254,7 @@ function emitWebSearchConfig() {
 			props.config,
 			true,
 			method,
-			capabilities.value.webSearch,
+			nativeWebSearchTool.value,
 			buildWebSearchArgs(),
 			fallbackWebSearchCredential.value,
 		),
@@ -282,7 +287,7 @@ function onWebSearchMethodChange(value: WebSearchSelectValue) {
 			props.config,
 			webSearchEnabled.value,
 			method,
-			capabilities.value.webSearch,
+			nativeWebSearchTool.value,
 			buildWebSearchArgs(),
 			fallbackWebSearchCredential.value,
 		),
@@ -297,7 +302,7 @@ function onFallbackCredentialChange(value: string) {
 			props.config,
 			webSearchEnabled.value,
 			webSearchMethod.value === 'off' ? 'native' : webSearchMethod.value,
-			capabilities.value.webSearch,
+			nativeWebSearchTool.value,
 			buildWebSearchArgs(),
 			value,
 		),
@@ -367,7 +372,7 @@ function onCreateFallbackCredential() {
 	<div v-if="webSearchEnabled" data-testid="agent-web-search-settings">
 		<N8nItemGroup :class="$style.subSettings">
 			<N8nItem
-				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'anthropic.web_search'"
+				v-if="webSearchMethod === 'native' && nativeWebSearchTool === 'anthropic.web_search'"
 				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.maxUses.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.maxUses.hint')"
@@ -392,7 +397,7 @@ function onCreateFallbackCredential() {
 			</N8nItem>
 
 			<N8nItem
-				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
+				v-if="webSearchMethod === 'native' && nativeWebSearchTool === 'openai.web_search'"
 				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.label')"
 				:description="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint')"
@@ -414,7 +419,7 @@ function onCreateFallbackCredential() {
 			</N8nItem>
 
 			<N8nItem
-				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
+				v-if="webSearchMethod === 'native' && nativeWebSearchTool === 'openai.web_search'"
 				orientation="auto"
 				:class="shared.agentItem"
 				:title="i18n.baseText('agents.builder.advanced.webSearch.contextSize.label')"

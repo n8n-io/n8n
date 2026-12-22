@@ -24,7 +24,7 @@ export async function resolveCredentialAwareModelConfig(
 		credential === AI_GATEWAY_MANAGED_TAG ? { managedBy: 'aiGateway' } : { id: credential };
 	const apply = (modelConfig: ModelConfig) =>
 		withModelUsageCredential(
-			applyAzureResponsesApiStyle(modelConfig, options?.responsesApiEnabled),
+			applyResponsesApiStyle(modelConfig, options?.responsesApiEnabled),
 			usageCredential,
 		);
 	const { provider, model: modelName } = splitModelId(model);
@@ -112,16 +112,27 @@ function withModelUsageCredential(
 }
 
 /**
- * Selects the Responses API for a Foundry OpenAI deployment when the agent
- * asked for it. Claude on Foundry and classic Azure stay on their own routes.
- * Other providers are unchanged.
+ * Sets `apiStyle` from the agent's `responsesApiEnabled` setting.
+ * For OpenAI models, `false` selects Chat Completions and `true` selects the
+ * Responses API; unset keeps the default route. For Foundry OpenAI deployments,
+ * `true` selects the Responses API and unset stays on Chat Completions.
+ * Claude on Foundry, classic Azure, and other providers are unchanged.
  */
-function applyAzureResponsesApiStyle(
+function applyResponsesApiStyle(
 	modelConfig: ModelConfig,
 	enabled: boolean | undefined,
 ): ModelConfig {
-	if (enabled !== true || !isFoundryOpenAiModelConfig(modelConfig)) return modelConfig;
-	return { ...modelConfig, apiStyle: 'responses' };
+	if (typeof modelConfig !== 'object' || modelConfig === null) return modelConfig;
+	if (!('id' in modelConfig) || typeof modelConfig.id !== 'string') return modelConfig;
+	if (modelConfig.id.startsWith('openai/')) {
+		if (enabled === false) return { ...modelConfig, apiStyle: 'chat' };
+		if (enabled === true) return { ...modelConfig, apiStyle: 'responses' };
+		return modelConfig;
+	}
+	if (enabled === true && isFoundryOpenAiModelConfig(modelConfig)) {
+		return { ...modelConfig, apiStyle: 'responses' };
+	}
+	return modelConfig;
 }
 
 function isFoundryOpenAiModelConfig(

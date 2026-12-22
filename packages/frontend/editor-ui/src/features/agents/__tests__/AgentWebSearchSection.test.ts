@@ -711,4 +711,26 @@ describe('AgentWebSearchSection', () => {
 		expect(getWebSearchConfig(last)).toEqual({ enabled: true, provider: 'brave' });
 		expect(last.providerTools).toEqual({ 'openai.image_generation': {} });
 	});
+
+	it('hides the native web search option for OpenAI models when Responses API is disabled', () => {
+		const config = makeConfig({
+			model: 'openai/gpt-5',
+			config: { responsesApiEnabled: false },
+		} as Partial<AgentJsonConfig>);
+		const wrapper = mount(AgentWebSearchSection, {
+			props: { config },
+			global: { stubs: globalStubs },
+		});
+
+		const methodDropdown = wrapper.findComponent(
+			'[data-testid="agent-web-search-method"]',
+		) as unknown as {
+			props: (name: string) => Array<{ id: string }>;
+		};
+		expect(methodDropdown.props('items').map((item) => item.id)).toEqual([
+			'off',
+			'brave',
+			'searxng',
+		]);
+	});
 });

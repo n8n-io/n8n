@@ -36,9 +36,10 @@ import {
 } from '../node-catalog';
 import {
 	getNativeWebSearchProviderTools,
-	hasNativeWebSearchProvider,
 	isNativeWebSearchRequested,
+	supportsNativeWebSearch,
 } from './native-web-search-provider-tools';
+import { getProviderPrefix } from './model-id';
 
 /**
  * Surface-specific, LLM-facing follow-up guidance appended to the reject
@@ -90,7 +91,7 @@ export function applyNativeWebSearchDefaultOn(config: AgentJsonConfig): AgentJso
 	const explicitlyDisabled = webSearch?.enabled === false;
 	const usesFallbackProvider = webSearch?.provider === 'brave' || webSearch?.provider === 'searxng';
 	const shouldDefaultOn =
-		hasNativeWebSearchProvider(config.model) &&
+		supportsNativeWebSearch(config) &&
 		isNativeWebSearchRequested(config) &&
 		!explicitlyDisabled &&
 		!usesFallbackProvider &&
@@ -130,12 +131,15 @@ export function rejectIfUnsupportedNativeWebSearch(
 		(webSearch.provider === undefined ||
 			webSearch.provider === 'auto' ||
 			webSearch.provider === 'native');
-	if (!requestsNativeWebSearch || hasNativeWebSearchProvider(config.model)) return null;
+	if (!requestsNativeWebSearch || supportsNativeWebSearch(config)) return null;
+	const isOpenAiChatCompletions =
+		getProviderPrefix(config.model) === 'openai' && config.config?.responsesApiEnabled === false;
 	return [
 		{
 			path: '/config/webSearch/provider',
-			message:
-				'Native web search is only supported for Anthropic and OpenAI models. Use Brave or SearXNG fallback web search for this model.',
+			message: isOpenAiChatCompletions
+				? 'OpenAI native web search requires the Responses API. Enable the Responses API or use Brave or SearXNG fallback web search.'
+				: 'Native web search is only supported for Anthropic and OpenAI models. Use Brave or SearXNG fallback web search for this model.',
 		},
 	];
 }

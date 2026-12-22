@@ -930,7 +930,173 @@ describe('AgentAdvancedPanel', () => {
 			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
 		});
 
-		it.each(['openai/gpt-4.1', 'azure-openai/anthropic/my-claude'])(
+		it('shows the switch enabled by default for an OpenAI model', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ model: 'openai/gpt-5' }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').exists()).toBe(true);
+			expect(findStubComponent(wrapper, 'agent-responses-api-toggle').props('modelValue')).toBe(
+				true,
+			);
+			expect(wrapper.find('[data-testid="agent-responses-api-row"]').text()).toContain(
+				'agents.builder.advanced.responsesApi.openAiHint',
+			);
+		});
+
+		it('stores responsesApiEnabled=false when the switch turns off for an OpenAI model', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: { maxIterations: 25 },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { maxIterations: 25, responsesApiEnabled: false } }],
+			]);
+		});
+
+		it('disables native web search and strips openai.web_search when turning Responses API off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true },
+						},
+						providerTools: { 'openai.web_search': { externalWebAccess: true } },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[
+					{
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: false },
+							responsesApiEnabled: false,
+						},
+						providerTools: {},
+					},
+				],
+			]);
+		});
+
+		it('preserves Brave fallback web search when turning Responses API off', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' },
+						},
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[
+					{
+						config: {
+							maxIterations: 25,
+							webSearch: { enabled: true, provider: 'brave', credential: 'brave-1' },
+							responsesApiEnabled: false,
+						},
+					},
+				],
+			]);
+		});
+
+		it('removes responsesApiEnabled when the switch turns back on for an OpenAI model', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: { maxIterations: 25, responsesApiEnabled: false },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			expect(findStubComponent(wrapper, 'agent-responses-api-toggle').props('modelValue')).toBe(
+				false,
+			);
+
+			await wrapper.find('[data-testid="agent-responses-api-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+
+		it('clears responsesApiEnabled=false when an OpenAI model changes to Anthropic', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: { maxIterations: 25, responsesApiEnabled: false },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'anthropic/claude-sonnet-4',
+					config: { maxIterations: 25, responsesApiEnabled: false },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toEqual([[{ config: { maxIterations: 25 } }]]);
+		});
+
+		it('keeps responsesApiEnabled=false when changing between OpenAI models', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({
+						model: 'openai/gpt-5',
+						config: { maxIterations: 25, responsesApiEnabled: false },
+					}),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.setProps({
+				config: makeConfig({
+					model: 'openai/gpt-4.1',
+					config: { maxIterations: 25, responsesApiEnabled: false },
+				}),
+			});
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toBeUndefined();
+		});
+
+		it.each(['anthropic/claude-sonnet-4', 'azure-openai/anthropic/my-claude'])(
 			'clears responsesApiEnabled when the model changes to %s',
 			async (model) => {
 				const wrapper = mount(AgentAdvancedPanel, {

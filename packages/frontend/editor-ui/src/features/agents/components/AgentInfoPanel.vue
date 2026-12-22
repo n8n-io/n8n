@@ -234,7 +234,12 @@ function settingsForModelChange(
 	supportsReasoning: AgentCatalogModel['reasoning'],
 ): Partial<AgentJsonConfig> {
 	const capabilities = resolveModelCapabilities(model);
-	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
+	const nextWebSearchTool =
+		parseModelString(model)?.provider === 'openai' &&
+		props.config?.config?.responsesApiEnabled === false
+			? false
+			: capabilities.webSearch;
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, nextWebSearchTool);
 	const webSearchConfig =
 		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
 	const promptCachingChanges = normalizePromptCachingForModelChange(

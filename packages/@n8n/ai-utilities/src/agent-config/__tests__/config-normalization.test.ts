@@ -73,6 +73,16 @@ describe('reconcileNativeWebSearch', () => {
 		expect(result.providerTools).toEqual({ 'anthropic.web_search': { maxUses: 5 } });
 	});
 
+	it('strips openai.web_search when responsesApiEnabled is false', () => {
+		const result = reconcileNativeWebSearch({
+			...base,
+			model: 'openai/gpt-5',
+			config: { responsesApiEnabled: false, webSearch: { enabled: true } },
+			providerTools: { 'openai.web_search': { externalWebAccess: true } },
+		});
+		expect(result.providerTools).toEqual({});
+	});
+
 	it('leaves configs that never touch web search untouched', () => {
 		const config = { ...base };
 		const result = reconcileNativeWebSearch(config);
@@ -93,6 +103,15 @@ describe('applyNativeWebSearchDefaultOn', () => {
 
 	it('respects an explicit disable', () => {
 		const config = { ...base, config: { webSearch: { enabled: false } } };
+		expect(applyNativeWebSearchDefaultOn(config)).toEqual(config);
+	});
+
+	it('does not enable web search for an OpenAI model with responsesApiEnabled set to false', () => {
+		const config: AgentJsonConfig = {
+			...base,
+			model: 'openai/gpt-5',
+			config: { responsesApiEnabled: false },
+		};
 		expect(applyNativeWebSearchDefaultOn(config)).toEqual(config);
 	});
 
@@ -130,6 +149,30 @@ describe('rejectIfUnsupportedNativeWebSearch', () => {
 			config: { webSearch: { enabled: true, provider: 'auto' } },
 		});
 		expect(result).toEqual([expect.objectContaining({ path: '/config/webSearch/provider' })]);
+	});
+
+	it('rejects native web search on an OpenAI model when responsesApiEnabled is false', () => {
+		const result = rejectIfUnsupportedNativeWebSearch({
+			...base,
+			model: 'openai/gpt-5',
+			config: { responsesApiEnabled: false, webSearch: { enabled: true } },
+		});
+		expect(result).toEqual([
+			expect.objectContaining({
+				path: '/config/webSearch/provider',
+				message: expect.stringContaining('Responses API'),
+			}),
+		]);
+	});
+
+	it('allows fallback web search on an OpenAI model when responsesApiEnabled is false', () => {
+		expect(
+			rejectIfUnsupportedNativeWebSearch({
+				...base,
+				model: 'openai/gpt-5',
+				config: { responsesApiEnabled: false, webSearch: { enabled: true, provider: 'brave' } },
+			}),
+		).toBeNull();
 	});
 
 	it('allows native web search on a supported model', () => {

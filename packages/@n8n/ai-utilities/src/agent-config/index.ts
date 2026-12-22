@@ -19,6 +19,7 @@ export {
 	getNativeWebSearchProviderTools,
 	hasNativeWebSearchProvider,
 	isNativeWebSearchRequested,
+	supportsNativeWebSearch,
 } from './native-web-search-provider-tools';
 export {
 	applyNativeWebSearchDefaultOn,

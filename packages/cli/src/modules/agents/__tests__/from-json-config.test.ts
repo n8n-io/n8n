@@ -912,6 +912,71 @@ describe('buildFromJson()', () => {
 		expect(getProviderToolNames(agent)).toContain(expectedTool);
 	});
 
+	it('skips native web search and attaches fallback search when an OpenAI model uses Chat Completions', async () => {
+		const fallbackWebSearch = vi.fn().mockResolvedValue({ results: [] });
+		const agent = await buildFromJson(
+			makeConfig({
+				model: 'openai/gpt-5',
+				config: {
+					responsesApiEnabled: false,
+					webSearch: { enabled: true },
+				},
+			}),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+				fallbackWebSearch,
+			},
+		);
+
+		expect(getProviderToolNames(agent)).not.toContain('openai.web_search');
+		expect(getLocalToolNames(agent)).toContain('web_search');
+	});
+
+	it('rejects native web search without a fallback provider when an OpenAI model uses Chat Completions', async () => {
+		const rejected = buildFromJson(
+			makeConfig({
+				model: 'openai/gpt-5',
+				config: {
+					responsesApiEnabled: false,
+					webSearch: { enabled: true },
+				},
+			}),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: makeMockMemoryFactory(),
+			},
+		);
+
+		await expect(rejected).rejects.toThrow(UserError);
+		await expect(rejected).rejects.toThrow(
+			'Web search is enabled but no fallback search provider is configured.',
+		);
+	});
+
+	it('omits openai.web_search in buildProviderToolsForModel when apiStyle is chat', () => {
+		const config = makeConfig({
+			model: 'openai/gpt-5',
+			config: { webSearch: { enabled: true } },
+			providerTools: {
+				'openai.image_generation': {},
+			},
+		});
+
+		const tools = buildProviderToolsForModel(config, {
+			id: 'openai/gpt-5',
+			apiKey: 'key',
+			apiStyle: 'chat',
+		});
+
+		expect(tools.map((tool) => tool.name)).not.toContain('openai.web_search');
+		expect(tools.map((tool) => tool.name)).toContain('openai.image_generation');
+	});
+
 	it('leaves out provider tools and attaches the fallback search when they are disabled', async () => {
 		const fallbackWebSearch = vi.fn().mockResolvedValue({ results: [] });
 		const agent = await buildFromJson(
