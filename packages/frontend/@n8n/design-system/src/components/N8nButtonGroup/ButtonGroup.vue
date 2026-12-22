@@ -21,8 +21,8 @@ defineSlots<{ default?: () => unknown }>();
 	}
 
 	/** Each button has its own drop shadow. At the seams, the shadow of one button shows over its neighbour as a second line. **/
-	> :is(button, a),
-	> * > :is(button, a) {
+	> :is(button, a):not(:only-child),
+	> *:not(:only-child) > :is(button, a) {
 		--button--shadow: 0 0 0 0 transparent !important;
 		--button--shadow--hover: 0 0 0 0 transparent !important;
 		--button--shadow--active: 0 0 0 0 transparent !important;

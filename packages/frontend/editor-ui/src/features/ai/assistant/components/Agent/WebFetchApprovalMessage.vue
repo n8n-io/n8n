@@ -150,7 +150,7 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 }
 
 .splitButton {
-	--button-group--divider-color: rgba(255, 255, 255, 0.4);
+	--button-group--divider-color: var(--color--white-alpha-400);
 }
 
 .splitButtonDropdown {

@@ -70,7 +70,7 @@ const hasSplit = computed(() => props.items.length > 0);
 
 <style lang="scss" module>
 .filled {
-	--button-group--divider-color: rgba(255, 255, 255, 0.3);
+	--button-group--divider-color: var(--color--white-alpha-300);
 }
 
 .splitButtonDropdown {
