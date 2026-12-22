@@ -251,7 +251,6 @@ function onToggle(resource: PromotionResource) {
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
-					<!-- A disabled checkbox cannot say why. The wrapper shows the reason of the marker. -->
 					<N8nTooltip
 						v-if="selectable"
 						:disabled="!check.disabled || !marker.blocked"

@@ -323,7 +323,6 @@ describe('PromotionPreviewView', () => {
 		const submit = getByTestId('promotion-preview-submit');
 		expect(submit).toHaveAttribute('aria-disabled', 'true');
 		expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
-		// The marker on the card is the way to the issues of a change that users cannot select.
 		await userEvent.click(
 			card(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-card-blocker'),
 		);

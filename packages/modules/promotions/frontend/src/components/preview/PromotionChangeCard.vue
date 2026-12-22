@@ -141,7 +141,6 @@ const tagNote = computed(() => {
 		>
 			<div :class="$style.header">
 				<!-- A sibling of the trigger, as a checkbox cannot sit inside a button. -->
-				<!-- A disabled checkbox cannot say why. The wrapper shows the reason of the marker. -->
 				<N8nTooltip
 					v-if="selectable"
 					:disabled="!selection.disabled || !blocker"
@@ -178,8 +177,8 @@ const tagNote = computed(() => {
 					</span>
 					<N8nIcon icon="chevron-down" size="small" :class="$style.chevron" />
 				</CollapsibleTrigger>
-				<!-- The same marker as the tree row. A sibling of the trigger, as a button cannot sit inside
-				a button. Only the Issues tab of Apply lists these blockers, so Promote shows a plain marker. -->
+				<!-- A sibling of the trigger, as a button cannot sit inside a button. Only the Issues tab of
+				Apply lists these blockers, so Promote shows a plain marker. -->
 				<N8nTooltip v-if="blocker" as-child>
 					<!-- Plain text: a personal project name such as `Name <email>` is not HTML. -->
 					<template #content>{{ blocker }}</template>
