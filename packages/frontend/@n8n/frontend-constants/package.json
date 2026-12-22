@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:dev": "vitest --silent=false",
     "lint": "oxlint src --quiet",
@@ -33,11 +33,9 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
-    "typescript": "catalog:typescript-tooling",
+    "typescript": "catalog:typescript",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "vize": "catalog:"
+    "vitest": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }
