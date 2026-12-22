@@ -1,9 +1,18 @@
+import { randomUUID } from 'node:crypto';
+
 import type { CustomFieldDefinitionResponse } from '@n8n/api-types';
-import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import {
+	createTeamProject,
+	createWorkflow,
+	linkUserToProject,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 
 import { createFolder } from '@test-integration/db/folders';
 import { createMember, createOwner } from '@test-integration/db/users';
@@ -129,6 +138,25 @@ describe('workflow list custom field filter', () => {
 		expect(await workflowNames({ department: '2147483648' })).toEqual([]);
 	});
 
+	test('a value that is the label of one option and the id of another matches only the label', async () => {
+		const code = await defineField({
+			key: 'code',
+			label: 'Code',
+			type: 'single-select',
+			options: ['first', 'second'],
+		});
+		const firstId = optionId(code, 'first');
+		await testServer
+			.authAgentFor(owner)
+			.patch(`/custom-fields/${code.id}`)
+			.send({ options: [{ id: optionId(code, 'second'), label: firstId }] })
+			.expect(200);
+		await workflowWith('by-id', { code: { label: 'first' } });
+		await workflowWith('by-label', { code: { label: firstId } });
+
+		expect(await workflowNames({ code: firstId })).toEqual(['by-label']);
+	});
+
 	test('a multi-select matches when one of its values matches', async () => {
 		expect(await workflowNames({ region: 'eu' })).toEqual(['finance-eu', 'sales-eu']);
 		expect(await workflowNames({ region: 'US' })).toEqual(['finance-eu']);
@@ -252,6 +280,46 @@ describe('agent list custom field filter', () => {
 		expect(await agentNames(url(), { region: 'us' })).toEqual(['sales-us']);
 		expect(await agentNames(url(), { department: 'Finance', region: 'US' })).toEqual([]);
 		expect(await agentNames(url(), { nope: 'x' })).toEqual([]);
+	});
+
+	test('the n8n Chat list ignores agents that the user cannot list', async () => {
+		const chatUser = await createMember();
+		await linkUserToProject(chatUser, project, 'project:chatUser');
+		const agentRepository = Container.get(AgentRepository);
+		const agent = await agentRepository.findOneByOrFail({ name: 'finance-eu' });
+		const versionId = randomUUID();
+		await Container.get(AgentHistoryRepository).saveVersion(
+			{
+				versionId,
+				agentId: agent.id,
+				schema: {
+					name: agent.name,
+					model: 'anthropic/claude-sonnet-4-5',
+					instructions: 'Help',
+					integrations: [{ type: 'n8n_chat', credentialId: '' }],
+				},
+				tools: {},
+				publishedBy: 'test',
+			},
+			{},
+		);
+		await agentRepository.update({ id: agent.id }, { activeVersionId: versionId });
+
+		const chatList = async (user: User, customFields?: Record<string, string>) => {
+			const response = await testServer
+				.authAgentFor(user)
+				.get('/agents/v2')
+				.query({ filter: JSON.stringify({ availableInChat: true, customFields }) })
+				.expect(200);
+			return response.body as { count: number; data: Array<{ name: string }> };
+		};
+
+		expect((await chatList(chatUser)).data.map((item) => item.name)).toEqual(['finance-eu']);
+		expect(await chatList(chatUser, { department: 'Finance' })).toEqual({ count: 0, data: [] });
+		expect(await chatList(chatUser, { department: 'Sales' })).toEqual({ count: 0, data: [] });
+		expect(
+			(await chatList(owner, { department: 'Finance' })).data.map((item) => item.name),
+		).toEqual(['finance-eu']);
 	});
 
 	test('with the flag off, the filter is ignored', async () => {

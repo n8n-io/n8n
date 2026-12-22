@@ -908,15 +908,22 @@ export class AgentsService {
 	 * Also lists every agent in the projects the user is a member of with
 	 * `agent:update` and `agent:publish`, published to n8n Chat or not, so the
 	 * page can offer to make it available. That audience may read the config.
+	 *
+	 * A custom field filter keeps only the agents in projects where the user
+	 * holds `agent:list`. A chat-only member cannot read custom field values,
+	 * so the filter must not tell them which agents have a value.
 	 */
 	async findChatReachableByUserPaginated(
 		user: User,
 		options: ListAgentsOptions,
 	): Promise<AgentChatListResponse> {
 		if (!(await this.settingsService.getEnabled())) return { count: 0, data: [] };
-		const [projectIds, ownedProjectIds] = await Promise.all([
+		const [projectIds, ownedProjectIds, listableProjectIds] = await Promise.all([
 			this.projectScopeService.getProjectIds(user, ['agent:execute']),
 			this.projectScopeService.getMemberProjectIds(user, ['agent:update', 'agent:publish']),
+			options.filter?.customFields
+				? this.projectScopeService.getProjectIds(user, ['agent:list'])
+				: null,
 		]);
 		// Usage counts are only meaningful (and only needed) for the usage sort.
 		const usageCounts =
@@ -924,8 +931,8 @@ export class AgentsService {
 				? await this.agentExecutionService.countN8nChatThreadsByAgent(user.id, projectIds)
 				: undefined;
 		const { count, data } = await this.agentRepository.findN8nChatListPaginated(
-			projectIds,
-			ownedProjectIds,
+			intersectProjectIds(projectIds, listableProjectIds),
+			intersectProjectIds(ownedProjectIds, listableProjectIds),
 			options,
 			usageCounts,
 		);
@@ -1343,4 +1350,18 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		project: { id: agent.projectId, name: agent.project.name },
 		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
+}
+
+/**
+ * The project ids in both lists. `null` means all projects, so the other list
+ * is the result.
+ */
+function intersectProjectIds<T extends string[] | null>(
+	projectIds: T,
+	otherProjectIds: string[] | null,
+): T | string[] {
+	if (otherProjectIds === null) return projectIds;
+	if (projectIds === null) return otherProjectIds;
+	const other = new Set(otherProjectIds);
+	return projectIds.filter((id) => other.has(id));
 }
