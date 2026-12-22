@@ -19,4 +19,15 @@ describe('N8nChatToken', () => {
 
 		expect(getByTestId('chat-token').querySelector('[data-icon="workflow"]')).not.toBeNull();
 	});
+
+	it('shows the logo in place of the icon', () => {
+		const { getByTestId } = render(N8nChatToken, {
+			props: { label: 'Read web page', icon: 'wallet', iconUrl: '/logo.svg' },
+		});
+
+		const token = getByTestId('chat-token');
+		expect(token.querySelector('img')).toHaveAttribute('src', '/logo.svg');
+		expect(token.querySelector('[data-icon="wallet"]')).toBeNull();
+		expect(token).toHaveAttribute('title', '@Read web page');
+	});
 });

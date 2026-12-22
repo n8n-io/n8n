@@ -24,6 +24,7 @@ import {
 	toGatewayActionAttachment,
 	type GatewayActionChip,
 } from '@/features/ai/instanceAi/gatewayActionsOffer';
+import { useChatTokenLogo } from '@/features/ai/shared/composables/useChatTokenLogo';
 import { chatResourceTokenIcon } from '@/features/ai/shared/utils/chatResourceTokens';
 
 import { countMentions } from './assistantMentionAttachments';
@@ -139,9 +140,11 @@ export function useAssistantAgentMentions(options: {
 	/** The targets in the draft, to tell when the user deletes a token. */
 	let draftHrefs = new Set<string>();
 
+	const tokenLogo = useChatTokenLogo(() => draft.value);
 	const tokenOptions = computed(() => ({
 		trigger: canUseMentions.value,
 		icon: chatResourceTokenIcon,
+		iconUrl: tokenLogo,
 	}));
 
 	function markOpened(source: AssistantMentionTriggerSource): void {
