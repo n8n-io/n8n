@@ -144,6 +144,21 @@ describe('/custom-fields', () => {
 		await memberAgent.delete(`/custom-fields/${created.id}`).expect(403);
 	});
 
+	test('the list needs the customField:list scope and a single read needs customField:read', async () => {
+		const created = await createDepartment();
+		const listOnly = testServer.publicApiAgentFor(
+			await createOwnerWithApiKey({ scopes: ['customField:list'] }),
+		);
+		const readOnly = testServer.publicApiAgentFor(
+			await createOwnerWithApiKey({ scopes: ['customField:read'] }),
+		);
+
+		await listOnly.get('/custom-fields').expect(200);
+		await listOnly.get(`/custom-fields/${created.id}`).expect(403);
+		await readOnly.get('/custom-fields').expect(403);
+		await readOnly.get(`/custom-fields/${created.id}`).expect(200);
+	});
+
 	test('returns 404 when the feature is off', async () => {
 		const created = await createDepartment();
 		delete process.env.N8N_ENV_FEAT_CUSTOM_FIELDS;
