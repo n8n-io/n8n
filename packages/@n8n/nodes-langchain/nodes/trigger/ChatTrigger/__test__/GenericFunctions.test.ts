@@ -1,4 +1,9 @@
-import type { ICredentialDataDecryptedObject, IWebhookFunctions } from 'n8n-workflow';
+import {
+	WorkflowConfigurationError,
+	type ICredentialDataDecryptedObject,
+	type INode,
+	type IWebhookFunctions,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ChatTriggerAuthorizationError } from '../error';
@@ -417,6 +422,24 @@ describe('establishChatSessionIdentity', () => {
 		expect(mockContext.getResponseObject().writeHead).toHaveBeenCalledWith(302, {
 			Location: 'https://as.example.com/authorize',
 		});
+	});
+
+	it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		const shown = new WorkflowConfigurationError(mock<INode>(), 'SSO is not available');
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toBe(shown);
+
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toThrow(
+			'Chat OAuth2 flow failed',
+		);
 	});
 
 	it('completes the AS callback, hands both cookies off, and redirects to the clean shell URL', async () => {
