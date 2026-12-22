@@ -650,6 +650,7 @@ export class WorkflowsPublicController {
 	@ApiTags(['Workflow'])
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	async transferWorkflow(
 		req: PublicApiRequest,
 		_res: Response,

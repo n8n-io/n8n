@@ -180,6 +180,12 @@ export class WorkflowPublicationApplier {
 		record: WorkflowPublicationOutbox,
 		abort: TriggerOperationAbort,
 	): Promise<PublicationResult> {
+		// The report of the record before this one is committed, because a workflow with a record in progress is never claimed.
+		if (record.reason === WorkflowPublicationReason.Publish) {
+			await this.retryStateRepository.clearRetrySuppression(record.workflowId);
+		} else if (record.reason === WorkflowPublicationReason.Transfer) {
+			await this.retryStateRepository.carryOverToNewOwner([record.workflowId]);
+		}
 		await this.deleteOwnerCacheEntry(record.workflowId);
 		const { workflow, oldVersion, newVersion, projects, publishedProjectId } =
 			await this.resolveVersions(record);
@@ -301,7 +307,7 @@ export class WorkflowPublicationApplier {
 		);
 	}
 
-	/** One transaction, so the column never equals the owner while a retry note of the old owner stays. */
+	/** One transaction, so the column never equals the owner while a retry note keeps the clock of the old owner. */
 	private async recordOwnerChange(workflowId: string, ownerProjectId: string): Promise<void> {
 		await this.transactionRunner.run({}, async (ctx) => {
 			await this.workflowPublishedVersionRepository.setPublishedProject(
@@ -309,7 +315,7 @@ export class WorkflowPublicationApplier {
 				ownerProjectId,
 				ctx,
 			);
-			await this.retryStateRepository.clearRetrySuppression(workflowId, ctx);
+			await this.retryStateRepository.carryOverToNewOwner([workflowId], ctx);
 		});
 	}
 
