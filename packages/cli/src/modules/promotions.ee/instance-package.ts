@@ -33,6 +33,7 @@ export const PROMOTION_EXPORT_DEFAULTS = {
 	includeArchived: true,
 	versionPolicy: ExportVersionPolicy.Latest,
 	credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+	allowCredentialValueTransfer: true,
 } as const satisfies Partial<ExportPackageRequest>;
 
 /** What an instance Promote exports to the branch. */
