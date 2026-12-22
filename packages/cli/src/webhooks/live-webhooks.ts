@@ -83,7 +83,20 @@ export class LiveWebhooks implements IWebhookManager {
 				isChatWebhookNode(type, webhookId),
 		);
 
-		return webhookNode?.parameters?.options as WebhookAccessControlOptions;
+		const options = webhookNode?.parameters?.options as WebhookAccessControlOptions;
+
+		// Hosted chat with n8n User Auth runs in a sandboxed frame whose origin is always
+		// opaque (`null`), so a restricted Allowed Origins list can never match it. Access is
+		// gated by the frame's user-bound token, not by CORS.
+		if (
+			webhookNode?.type === CHAT_TRIGGER_NODE_TYPE &&
+			webhookNode.parameters.authentication === 'n8nUserAuth' &&
+			(webhookNode.parameters.mode ?? 'hostedChat') === 'hostedChat'
+		) {
+			return { ...options, allowedOrigins: '*' };
+		}
+
+		return options;
 	}
 
 	/**

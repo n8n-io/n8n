@@ -19,6 +19,8 @@ import type {
 import {
 	fromFunction,
 	fromParameter,
+	CHAT_TRIGGER_NODE_TYPE,
+	CHAT_TRIGGER_PATH_SUFFIX,
 	WEBHOOK_NODE_TYPE,
 	webhookDescriptionFields,
 	WorkflowExpression,
@@ -628,6 +630,62 @@ describe('LiveWebhooks', () => {
 			const result = await liveWebhooks.findAccessControlOptions(WEBHOOK_PATH, httpMethod);
 
 			expect(result).toBeUndefined();
+		});
+
+		describe('chat trigger', () => {
+			const chatWebhookId = 'chat-webhook-id';
+			const chatPath = `${chatWebhookId}/${CHAT_TRIGGER_PATH_SUFFIX}`;
+
+			const buildChatNode = (parameters: INodeParameters): INode => ({
+				id: 'chat-node',
+				name: NODE_NAME,
+				type: CHAT_TRIGGER_NODE_TYPE,
+				typeVersion: 1.5,
+				position: [0, 0],
+				webhookId: chatWebhookId,
+				parameters,
+			});
+
+			const findChatAccessControlOptions = async (node: INode) => {
+				const workflowEntity = {
+					id: WORKFLOW_ID,
+					activeVersionId: 'v1',
+					nodes: [node],
+					activeVersion: {
+						versionId: 'v1',
+						workflowId: WORKFLOW_ID,
+						nodes: [node],
+						connections: {},
+					},
+				} as unknown as WorkflowEntity;
+
+				setupFindAccessControlMocks(workflowEntity);
+
+				return await liveWebhooks.findAccessControlOptions(chatPath, 'POST');
+			};
+
+			it('allows all origins for hosted chat with n8n User Auth, whose frame origin is always opaque', async () => {
+				const result = await findChatAccessControlOptions(
+					buildChatNode({
+						mode: 'hostedChat',
+						authentication: 'n8nUserAuth',
+						options: { allowedOrigins: 'https://a.com' },
+					}),
+				);
+
+				expect(result).toEqual({ allowedOrigins: '*' });
+			});
+
+			it.each([
+				['basic auth', { mode: 'hostedChat', authentication: 'basicAuth' }],
+				['embedded mode', { mode: 'webhook', authentication: 'n8nUserAuth' }],
+			])('keeps the configured origins for chat with %s', async (_, chatParameters) => {
+				const result = await findChatAccessControlOptions(
+					buildChatNode({ ...chatParameters, options: { allowedOrigins: 'https://a.com' } }),
+				);
+
+				expect(result).toEqual({ allowedOrigins: 'https://a.com' });
+			});
 		});
 	});
 
