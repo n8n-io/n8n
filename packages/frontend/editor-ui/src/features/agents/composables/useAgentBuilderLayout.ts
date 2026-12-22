@@ -1,16 +1,21 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { useLocalStorage } from '@vueuse/core';
 
-const DEFAULT_CONFIG_RATIO = 0.35;
-export const AGENT_CONFIG_MIN_WIDTH = 360;
-const MIN_CHAT_WIDTH = 320;
+/** The agent panel gets half of the workspace, so the Improve table shows model names on one line. */
+const DEFAULT_CONFIG_RATIO = 0.5;
+export const AGENT_CONFIG_MIN_WIDTH = 400;
+const MIN_CHAT_WIDTH = 360;
 export const AGENT_BUILDER_COMPACT_WIDTH = AGENT_CONFIG_MIN_WIDTH + MIN_CHAT_WIDTH;
 
 export function useAgentBuilderLayout(
 	containerWidth: MaybeRefOrGetter<number>,
 	availableWidth: MaybeRefOrGetter<number> = containerWidth,
 ) {
-	const configRatio = useLocalStorage('N8N_AGENT_BUILDER_CONFIG_RATIO', DEFAULT_CONFIG_RATIO);
+	// Save only a width that the user picks, so a change of the default applies to everyone else.
+	// The key is new because the previous key also saved the old default.
+	const configRatio = useLocalStorage('N8N_AGENT_BUILDER_CONFIG_RATIO_V2', DEFAULT_CONFIG_RATIO, {
+		writeDefaults: false,
+	});
 	const compact = computed(() => {
 		const width = toValue(availableWidth);
 		return width > 0 && width < AGENT_BUILDER_COMPACT_WIDTH;

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * DESIGN PREVIEW ONLY. A row for a mock Inbox item. It matches the rows of real items. A grey icon
- * gives the kind. One muted line under the title gives the kind, the workflow or agent, whether you
- * review or follow it, and the time. The project filter covers the project. The time is last, so a
- * narrow list cuts the time and not the role.
+ * gives the kind. One muted line under the title: the kind and the workflow or agent on the left
+ * (cut with "…" when long), and whether you review or follow it and the time on the right (never cut).
+ * The project filter covers the project.
  */
 import { N8nCard, N8nIcon, N8nText, N8nTimeAgo, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -80,12 +80,13 @@ const needsAttention = computed(
 					/>
 				</N8nTooltip>
 			</div>
-			<N8nText size="small" color="text-light" :class="$style.meta" data-test-id="inbox-row-meta"
-				><span :class="$style.lead">{{ lead }}</span
-				><span v-if="role" :class="$style.role">, {{ role }}</span
-				><span :class="$style.time"
-					>,&nbsp;<N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale" /></span
-			></N8nText>
+			<N8nText size="small" color="text-light" :class="$style.meta" data-test-id="inbox-row-meta">
+				<span :class="$style.lead">{{ lead }}</span>
+				<span :class="$style.trail" data-test-id="inbox-row-trail"
+					><template v-if="role">{{ role }},&nbsp;</template
+					><N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale"
+				/></span>
+			</N8nText>
 		</div>
 	</N8nCard>
 </template>
@@ -136,27 +137,22 @@ const needsAttention = computed(
 	font-size: var(--font-size--sm);
 }
 /* Under the title, in line with it. */
-/* The role never truncates. The time gives way first, then the workflow or agent name. */
+/* Only the workflow or agent name truncates. The role and the time stay whole on the right. */
 .meta {
 	display: flex;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
 	width: 100%;
 	min-width: 0;
 	padding-left: calc(var(--font-size--md) + var(--spacing--2xs));
-	white-space: pre;
+	white-space: nowrap;
 }
-.lead,
-.time {
+.lead {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-.lead {
-	flex-shrink: 1;
-}
-.time {
-	flex-shrink: 100;
-}
-.role {
+.trail {
 	flex-shrink: 0;
 }
 .statusDot {

@@ -8320,7 +8320,7 @@ describe('chat-first builder', () => {
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 		expect(routerPush).toHaveBeenCalledExactlyOnceWith('/projects/p2/agents/a2?openPreview=true');
 	});
-	it('opens the wide builder by default with a 65% chat column', async () => {
+	it('opens the wide builder by default with a 50% chat column', async () => {
 		const wrapper = await renderView();
 		(wrapper.vm as unknown as { builderContainerWidth: number }).builderContainerWidth = 1440;
 		await nextTick();
@@ -8329,7 +8329,7 @@ describe('chat-first builder', () => {
 		expect(assistant.props('showOpenFullAssistant')).toBe(false);
 		expect(assistant.props('visible')).toBe(true);
 		expect(wrapper.get('[data-testid="agent-builder-container"]').attributes('style')).toContain(
-			'--agent-ai-panel-width: 936px',
+			'--agent-ai-panel-width: 720px',
 		);
 	});
 

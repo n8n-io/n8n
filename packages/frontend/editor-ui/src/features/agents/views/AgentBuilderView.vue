@@ -4365,6 +4365,15 @@ useKeybindings({
 	z-index: 1;
 }
 
+// A wider hit area for the handle between the chat and the agent panel. The line shows on hover.
+.aiDock :global([data-test-id='resize-handle'][data-dir='right']) {
+	--resizer--size: var(--spacing--sm);
+	--resizer--indicator--thickness: var(--spacing--5xs);
+	--resizer--indicator--color: var(--border-color--strong);
+
+	right: calc(var(--spacing--sm) / -2);
+}
+
 .aiDockAnimated {
 	transition: width var(--duration--snappy) var(--easing--ease-out);
 
