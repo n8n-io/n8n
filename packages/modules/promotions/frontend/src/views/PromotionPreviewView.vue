@@ -353,19 +353,6 @@ const submitBlockedReason = computed(() => {
 			: 'promotions.preview.submit.blocked',
 	);
 });
-// Users cannot select a blocked change, so a selection without one shows no reason above. This
-// count then shows a notice with the way to the Issues tab. Promote has no such list in the tab.
-// A blocked key is not always a workflow: a credential without a consumer blocks its own row.
-const unselectableChanges = computed(() => {
-	const resources = graph.value?.resources;
-	if (!resources || props.direction !== 'apply' || isInstance.value || submitBlockedReason.value) {
-		return 0;
-	}
-	return [...blockers.value.blocked].filter((key) => {
-		const resource = resources.get(key);
-		return !!resource && resource.change !== 'unchanged' && !selection.selected.value.has(key);
-	}).length;
-});
 const actionableChanges = computed(() => {
 	if (!graph.value || scopedCheck.value?.movedFolders.length) return 0;
 	if (isInstance.value) return totalChanges.value;
@@ -687,24 +674,6 @@ const treeResizer = useResizablePanel({
 						<!-- The Issues tab of Promote does not list what disables Promote. -->
 						<template v-if="showBlockersTab && direction === 'apply'" #trailingContent>
 							<N8nButton variant="outline" size="small" @click="activeTab = 'blockers'">
-								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
-							</N8nButton>
-						</template>
-					</N8nCallout>
-					<N8nCallout
-						v-else-if="unselectableChanges > 0 && showBlockersTab"
-						theme="warning"
-						slim
-						data-test-id="promotion-preview-blocked-changes"
-					>
-						{{
-							i18n.baseText('promotions.preview.blockedChanges', {
-								adjustToNumber: unselectableChanges,
-								interpolate: { count: String(unselectableChanges) },
-							})
-						}}
-						<template #trailingContent>
-							<N8nButton variant="outline" size="small" @click="showBlockers">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>
 						</template>
