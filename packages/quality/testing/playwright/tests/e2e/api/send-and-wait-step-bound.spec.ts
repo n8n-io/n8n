@@ -11,7 +11,7 @@ import {
 	startAndReadButtons,
 } from './send-and-wait-step-bound';
 
-test.use({ capability: 'gym' });
+test.use({ capability: 'gym-with-mock-server' });
 
 async function submit(api: ApiHelpers, path: string, value: string) {
 	const response = await api.webhooks.trigger(path, {

@@ -140,7 +140,7 @@ async function agentRunAfterResume(api: ApiHelpers, executionId: string) {
 }
 
 // Gym handles Slack. The model endpoint must expose tool_result request bodies.
-test.use({ capability: { services: ['gym', 'mockServer'] } });
+test.use({ capability: 'gym-with-mock-server' });
 
 test.describe(
 	'Send and wait approval for an agent tool',
