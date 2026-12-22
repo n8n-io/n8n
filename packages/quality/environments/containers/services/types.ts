@@ -21,6 +21,7 @@ export const SERVICE_NAMES = [
 	'vector',
 	'tracing',
 	'proxy',
+	'mockServer',
 	'taskRunner',
 	'engineTaskRunner',
 	'loadBalancer',
@@ -54,6 +55,8 @@ export interface ServiceMeta {
 	 * See keycloak.ts for usage example.
 	 */
 	n8nFilesToMount?: FileToMount[];
+	/** Pin these hostnames to this service on the stack network. */
+	n8nHostnames?: string[];
 }
 
 export interface ServiceResult<TMeta = unknown> {

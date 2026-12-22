@@ -1,33 +1,8 @@
-import type { SlackBlock, SlackTenant } from 'n8n-containers/services/gym';
-import type { IWorkflowBase } from 'n8n-workflow';
+import type { SlackBlock } from 'n8n-containers/services/gym';
 
-import { test as base, expect } from '../../../fixtures/base';
+import { test, expect } from '../../../fixtures/slack';
 import { PublicFormPage } from '../../../pages/PublicFormPage';
 import type { ApiHelpers } from '../../../services/api-helper';
-import type { CredentialResponse } from '../../../services/credential-api-helper';
-
-type SendAndWaitFixtures = {
-	slackCredential: CredentialResponse;
-	slack: SlackTenant;
-};
-
-const test = base.extend<SendAndWaitFixtures>({
-	slack: async ({ services }, use) => {
-		await services.gym.withSlackTenant('C12345678', use);
-	},
-	slackCredential: async ({ n8n, slack }, use) => {
-		const credential = await n8n.api.credentials.createCredential({
-			name: `Slack Test ${crypto.randomUUID().slice(0, 8)}`,
-			type: 'slackApi',
-			data: { accessToken: slack.token },
-		});
-		try {
-			await use(credential);
-		} finally {
-			await n8n.api.credentials.deleteCredential(credential.id);
-		}
-	},
-});
 
 const NOT_A_BOT_USER_AGENT =
 	'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0';
@@ -59,31 +34,16 @@ async function clickApprovalLink(api: ApiHelpers, url: string) {
 	expect(response.ok()).toBe(true);
 }
 
-function withSlackCredential(credential: CredentialResponse) {
-	return (workflow: Partial<IWorkflowBase>) => {
-		workflow.nodes?.forEach((node) => {
-			if (node.type === 'n8n-nodes-base.slack') {
-				node.credentials = { slackApi: { id: credential.id, name: credential.name } };
-			}
-		});
-		return workflow;
-	};
-}
-
 test.use({ capability: 'gym' });
 
 test.describe(
 	'Send and Wait workflow interactions',
 	{ annotation: [{ type: 'owner', description: 'NODES' }] },
 	() => {
-		test('should complete approval flow when clicking approve URL', async ({
-			n8n,
-			slack,
-			slackCredential,
-		}) => {
+		test('should complete approval flow when clicking approve URL', async ({ n8n, slack }) => {
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
-				{ transform: withSlackCredential(slackCredential) },
+				{ transform: slack.withCredential },
 			);
 			await n8n.navigate.toWorkflow(workflowId);
 
@@ -99,14 +59,10 @@ test.describe(
 			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
 		});
 
-		test('should complete rejection flow when clicking reject URL', async ({
-			n8n,
-			slack,
-			slackCredential,
-		}) => {
+		test('should complete rejection flow when clicking reject URL', async ({ n8n, slack }) => {
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
-				{ transform: withSlackCredential(slackCredential) },
+				{ transform: slack.withCredential },
 			);
 			await n8n.navigate.toWorkflow(workflowId);
 
@@ -122,14 +78,10 @@ test.describe(
 			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
 		});
 
-		test('should reject requests with invalid signatures', async ({
-			n8n,
-			slack,
-			slackCredential,
-		}) => {
+		test('should reject requests with invalid signatures', async ({ n8n, slack }) => {
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
-				{ transform: withSlackCredential(slackCredential) },
+				{ transform: slack.withCredential },
 			);
 			await n8n.navigate.toWorkflow(workflowId);
 
@@ -150,10 +102,10 @@ test.describe(
 			expect(tamperedResponse.status()).toBe(401);
 		});
 
-		test('should complete form submission flow', async ({ n8n, slack, slackCredential }) => {
+		test('should complete form submission flow', async ({ n8n, slack }) => {
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-form.json',
-				{ transform: withSlackCredential(slackCredential) },
+				{ transform: slack.withCredential },
 			);
 			await n8n.navigate.toWorkflow(workflowId);
 
@@ -190,11 +142,10 @@ test.describe(
 		test('should complete approval flow in production mode (activated workflow)', async ({
 			n8n,
 			slack,
-			slackCredential,
 		}) => {
 			const { workflowId, webhookPath } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
-				{ transform: withSlackCredential(slackCredential) },
+				{ transform: slack.withCredential },
 			);
 
 			await n8n.navigate.toWorkflow(workflowId);

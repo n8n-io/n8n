@@ -482,6 +482,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `kafka` | ✓ | Kafka broker for message queue testing |
 | `localstack` | ✓ | AWS emulator for Secrets Manager and S3 (auto-creates `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME`) |
 | `azurite` | ✓ | Azure Blob Storage emulator (auto-creates `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME`) |
+| `mockServer` | - | Direct HTTP endpoint without global proxy settings |
 | `proxy` | - | HTTP proxy (MockServer) |
 | `taskRunner` | - | External task runner |
 | `engineTaskRunner` | - | External task runner for the engine container, or the `step-worker` container with `splitEngineRoles` (auto-starts with `engine: 'container'`) |
@@ -516,11 +517,20 @@ For Playwright, set `test.use({ capability: 'gym' })`. The stack pins `slack.com
 and `api.anthropic.com` to the Gym container address. It installs the Gym CA
 in the n8n containers.
 The reference server works with the default Docker security profile.
-Do not use external mode, MockServer, Keycloak or Redis TLS with Gym.
+Do not use external mode, the global `proxy` service, Keycloak or Redis TLS with Gym.
+The `mockServer` service provides a direct endpoint for a single credential. It does
+not set a global proxy. Use it when a test must inspect a model request body.
 
-Use `services.gym.withSlackTenant(channelId, use)` for each test. The callback
-receives a bot token and `deliveredBlocks()`. Read the blocks after the workflow
-enters the waiting state. The helper removes the tenant when the callback ends.
+For Slack workflows, import `test` and `expect` from the Playwright `fixtures/slack`
+module. Request the `slack` fixture and pass `transform: slack.withCredential` when
+you import the workflow. The fixture creates channel `C12345678`. Use
+`slack.createChannel(id, name)` for another channel and `slack.getMessages(id)` to
+read its messages. For Send and Wait, call `slack.deliveredBlocks()` after the
+workflow enters the waiting state. The fixture deletes the credential and tenant
+after each test.
+
+To route another provider, add its API hostnames to `n8nHostnames` in the service
+metadata. The stack pins these names on the mains, workers, webhooks and engine.
 
 ## AI Gateway (LiteLLM)
 

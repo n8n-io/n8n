@@ -43,7 +43,11 @@ export const gym: Service<GymResult> = {
 		if (!response.ok) throw new Error('Cannot read the Gym CA');
 		return {
 			container,
-			meta: { apiUrl, n8nFilesToMount: [{ content: await response.text(), target: CA_PATH }] },
+			meta: {
+				apiUrl,
+				n8nHostnames: ['slack.com', 'api.anthropic.com'],
+				n8nFilesToMount: [{ content: await response.text(), target: CA_PATH }],
+			},
 		};
 	},
 	env: () => ({ NODE_EXTRA_CA_CERTS: CA_PATH }),
@@ -54,7 +58,13 @@ export interface SlackBlock {
 	elements?: Array<{ type: string; url?: string }>;
 }
 
-type SlackState = { channels: Array<{ id: string; messages: Array<{ blocks?: SlackBlock[] }> }> };
+export interface SlackMessage {
+	ts: string;
+	text: string;
+	blocks?: SlackBlock[];
+}
+
+type SlackState = { channels: Array<{ id: string; messages: SlackMessage[] }> };
 type Monitor = Array<{
 	service: string;
 	request?: { method: string; path: string; status: number };
@@ -110,27 +120,43 @@ export class GymHelper {
 
 	async withSlackTenant(channel: string, use: (tenant: SlackTenant) => Promise<void>) {
 		await this.withTenant('slack', async (path, token) => {
-			await this.admin(path + '/seed/slack', 'POST', {
-				channel: { id: channel, name: 'approvals', members: 'U01GYMBOT01' },
-			});
+			const createChannel = async (id: string, name: string) => {
+				await this.admin(path + '/seed/slack', 'POST', {
+					channel: { id, name, members: 'U01GYMBOT01' },
+				});
+			};
+			await createChannel(channel, 'test-channel');
+			const getMessages = async (channelId = channel) => {
+				const { channels } = await this.admin<SlackState>(path + '/state/slack');
+				const target = channels.find(({ id }) => id === channelId);
+				if (!target) throw new Error(`Slack channel ${channelId} not found`);
+				return target.messages;
+			};
 			await use({
 				token,
+				channelId: channel,
+				createChannel,
+				getMessages,
 				deliveredBlocks: async () => {
 					const events = await this.admin<Monitor>(path + '/monitor');
-					if (
-						!events.some(
-							({ service, request }) =>
-								service === 'slack' &&
-								request?.method === 'POST' &&
-								request.path === '/api/chat.postMessage' &&
-								request.status === 200,
-						)
-					)
-						throw new Error('Missing Slack POST /api/chat.postMessage');
-					const { channels } = await this.admin<SlackState>(path + '/state/slack');
-					const blocks = channels.find(({ id }) => id === channel)?.messages[0]?.blocks;
-					if (!blocks?.length) throw new Error('No Slack blocks delivered to the expected channel');
-					return blocks;
+					const posts = events.filter(
+						({ service, request }) =>
+							service === 'slack' &&
+							request?.method === 'POST' &&
+							request.path === '/api/chat.postMessage',
+					);
+					if (!posts.some(({ request }) => request?.status === 200)) {
+						const statuses =
+							posts.map(({ request }) => request?.status).join(', ') || 'no requests';
+						throw new Error(`Slack POST /api/chat.postMessage for ${channel}: ${statuses}`);
+					}
+					const messages = await getMessages();
+					if (messages.length !== 1 || !messages[0].blocks?.length) {
+						throw new Error(
+							`Expected one Slack message with blocks in ${channel}, got ${messages.length} messages`,
+						);
+					}
+					return messages[0].blocks;
 				},
 			});
 		});
@@ -144,6 +170,9 @@ export interface AnthropicTenant {
 
 export interface SlackTenant {
 	token: string;
+	channelId: string;
+	createChannel: (id: string, name: string) => Promise<void>;
+	getMessages: (channelId?: string) => Promise<SlackMessage[]>;
 	deliveredBlocks: () => Promise<SlackBlock[]>;
 }
 
