@@ -1,0 +1,34 @@
+packages/cli/src/events/__tests__/telemetry-event-relay.test.ts
+  s_0b078a09fcd459::t_7502509a41091e 7235-7275
+packages/cli/src/events/maps/relay.event-map.ts
+  s_0b078a09fcd459::t_01b8b1ab1a4b80 2003,2009
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_0b078a09fcd459::t_e76b200f618a19 4657,4682
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-publish-guard.integration.test.ts
+  s_0b078a09fcd459::t_a92506b37769b6 823-826,854,860
+packages/cli/src/events/relays/telemetry.event-relay.ts
+  s_0b078a09fcd459::t_4f12243f18a52d 410-413,3838-3858
+packages/@n8n/telemetry/src/events/workflow-reviews.ts
+  s_0b078a09fcd459::t_4f12243f18a52d 85-106
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-project-settings.service.ts
+  s_0b078a09fcd459::t_01b8b1ab1a4b80 47-48,58,98,102
+  s_0b078a09fcd459::t_f941c48f6c9dfe 54
+packages/cli/src/modules/workflow-reviews.ee/__tests__/workflow-review-instance-settings.controller.integration.test.ts
+  s_0b078a09fcd459::t_a92506b37769b6 159,180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5dec54f42004acc38a07b1a8f57bc675aed30c2a",
+  "prompts": {},
+  "sessions": {
+    "s_0b078a09fcd459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fb387de-a085-4f0c-9d83-1b6cf309a7d0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
