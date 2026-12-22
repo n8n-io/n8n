@@ -51,6 +51,45 @@ function expectWorkflowsMatch(
 	expect(newSorted).toEqual(oldSorted);
 }
 
+// Runs `write` while an open Postgres transaction moves the owner to `projectId`, then commits the move.
+async function resultWhileOwnerMoves<T>(
+	workflowId: string,
+	projectId: string,
+	write: () => Promise<T>,
+): Promise<T> {
+	const moveDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
+	await moveDataSource.initialize();
+	const sharedTable = moveDataSource
+		.getMetadata(SharedWorkflow)
+		.tablePath.split('.')
+		.map((part) => `"${part}"`)
+		.join('.');
+	const otherMove = moveDataSource.createQueryRunner();
+	await otherMove.startTransaction();
+	await otherMove.query(
+		`UPDATE ${sharedTable} SET "projectId" = $1 WHERE "workflowId" = $2 AND "role" = 'workflow:owner'`,
+		[projectId, workflowId],
+	);
+
+	let settled = false;
+	const result = write().finally(() => {
+		settled = true;
+	});
+	let waitingLocks = 0;
+	for (let attempt = 0; !settled && waitingLocks === 0 && attempt < 100; attempt++) {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const [row]: Array<{ count: number }> = await otherMove.query(
+			'SELECT count(*)::int AS count FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())',
+		);
+		waitingLocks = row.count;
+	}
+	await otherMove.commitTransaction();
+	await otherMove.release();
+	await moveDataSource.destroy();
+
+	return await result;
+}
+
 describe('WorkflowRepository', () => {
 	beforeAll(async () => {
 		await testDb.init();
@@ -680,48 +719,50 @@ describe('WorkflowRepository', () => {
 			const projectA = await createTeamProject();
 			const projectB = await createTeamProject();
 			const workflow = await createActiveWorkflow({}, projectB);
-			const moveDataSource = new DataSource(Container.get(DbConnectionOptions).getOptions());
-			await moveDataSource.initialize();
-			const sharedTable = moveDataSource
-				.getMetadata(SharedWorkflow)
-				.tablePath.split('.')
-				.map((part) => `"${part}"`)
-				.join('.');
-			const otherMove = moveDataSource.createQueryRunner();
-			await otherMove.startTransaction();
-			await otherMove.query(
-				`UPDATE ${sharedTable} SET "projectId" = $1 WHERE "workflowId" = $2 AND "role" = 'workflow:owner'`,
-				[projectA.id, workflow.id],
+
+			const unpublished = await resultWhileOwnerMoves(
+				workflow.id,
+				projectA.id,
+				async () =>
+					await Container.get(WorkflowRepository).unpublishVersionOwnedBy(
+						workflow.id,
+						workflow.activeVersionId!,
+						projectB.id,
+						workflow.updatedAt,
+						{},
+					),
 			);
 
-			let settled = false;
-			const unpublished = Container.get(WorkflowRepository)
-				.unpublishVersionOwnedBy(
-					workflow.id,
-					workflow.activeVersionId!,
-					projectB.id,
-					workflow.updatedAt,
-					{},
-				)
-				.finally(() => {
-					settled = true;
-				});
-			let waitingLocks = 0;
-			for (let attempt = 0; !settled && waitingLocks === 0 && attempt < 100; attempt++) {
-				await new Promise((resolve) => setTimeout(resolve, 50));
-				const [row]: Array<{ count: number }> = await otherMove.query(
-					'SELECT count(*)::int AS count FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())',
-				);
-				waitingLocks = row.count;
-			}
-			await otherMove.commitTransaction();
-			await otherMove.release();
-			await moveDataSource.destroy();
-
 			expect({
-				unpublished: await unpublished,
+				unpublished,
 				activeVersionId: (await getWorkflowById(workflow.id))?.activeVersionId,
 			}).toEqual({ unpublished: false, activeVersionId: workflow.activeVersionId });
+		});
+	});
+
+	describe.runIf(process.env.DB_TYPE === 'postgresdb')('publishVersionOwnedBy', () => {
+		it('publishes nothing when another transaction moves the workflow away and commits', async () => {
+			const projectA = await createTeamProject();
+			const projectB = await createTeamProject();
+			const workflow = await createWorkflowWithHistory({}, projectB);
+
+			const published = await resultWhileOwnerMoves(
+				workflow.id,
+				projectA.id,
+				async () =>
+					await Container.get(WorkflowRepository).publishVersionOwnedBy(
+						workflow.id,
+						workflow.versionId,
+						projectB.id,
+						workflow.updatedAt,
+						{},
+					),
+			);
+
+			expect({
+				published,
+				activeVersionId: (await getWorkflowById(workflow.id))?.activeVersionId,
+			}).toEqual({ published: false, activeVersionId: null });
 		});
 	});
 

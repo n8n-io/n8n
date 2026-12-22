@@ -1103,7 +1103,6 @@ export class SourceControlImportService {
 			targetOwnerProject.id,
 		);
 		if (moved) {
-			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
 			// Remove the cache entry so executions use the new owner project.
 			// A cache error must not stop the pull. It must still publish this workflow again and import the rest.
 			try {
@@ -1114,6 +1113,7 @@ export class SourceControlImportService {
 					{ error },
 				);
 			}
+			await this.workflowMutationHooks.afterWorkflowsTransferred([id], null);
 		}
 
 		// Now publish the workflow if needed (after history is saved)

@@ -104,6 +104,7 @@ describe('SourceControlImportService', () => {
 	const workflowHistoryService = mock<WorkflowHistoryService>();
 	const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 	const workflowMutationHooks = mock<WorkflowMutationHooksProxy>();
+	const ownershipService = mock<OwnershipService>();
 	const dataTableRepository = mock<DataTableRepository>();
 	const dataTableColumnRepository = mock<DataTableColumnRepository>();
 	const dataTableDDLService = mock<DataTableDDLService>();
@@ -119,7 +120,6 @@ describe('SourceControlImportService', () => {
 	const executionPersistence = mock<ExecutionPersistence>();
 	const credentialsService = mock<CredentialsService>();
 	const projectService = mock<ProjectService>();
-	const ownershipService = mock<OwnershipService>();
 	const transactionManager = mock<EntityManager>();
 	const cascadeManager = mock<EntityManager>();
 
@@ -1045,7 +1045,7 @@ describe('SourceControlImportService', () => {
 				).toHaveBeenCalledExactlyOnceWith(['workflow1']);
 			});
 
-			it('keeps importing when the cached owner project cannot be cleared', async () => {
+			it('keeps importing and fires the transfer hook when the cached owner project cannot be cleared', async () => {
 				const candidates = setupPull({ existing: {} });
 				sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValueOnce(true);
 				ownershipService.invalidateWorkflowProjectCacheByIds.mockRejectedValueOnce(
@@ -1058,6 +1058,10 @@ describe('SourceControlImportService', () => {
 				expect(mockLogger.warn).toHaveBeenCalledWith(
 					expect.stringContaining('workflow1'),
 					expect.objectContaining({ error: expect.any(Error) }),
+				);
+				expect(workflowMutationHooks.afterWorkflowsTransferred).toHaveBeenCalledExactlyOnceWith(
+					['workflow1'],
+					null,
 				);
 			});
 
