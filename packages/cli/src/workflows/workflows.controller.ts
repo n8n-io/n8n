@@ -48,6 +48,7 @@ import { License } from '@/license';
 import { listQueryMiddleware } from '@/middlewares';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import * as ResponseHelper from '@/response-helper';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { NamingService } from '@/services/naming.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserManagementMailer } from '@/user-management/email';
@@ -56,7 +57,6 @@ import * as utils from '@/utils';
 import { CollaborationService } from '../collaboration/collaboration.service';
 import { WorkflowPublicationStatusService } from './publication/workflow-publication-status.service';
 import { WorkflowCreationService } from './workflow-creation.service';
-import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { createWorkflowEntityFromPayload } from './workflow-entity-mapper';
 import { WorkflowExecutionService } from './workflow-execution.service';
 import { WorkflowFinderService } from './workflow-finder.service';
@@ -86,7 +86,7 @@ export class WorkflowsController {
 		private readonly executionService: ExecutionService,
 		private readonly collaborationService: CollaborationService,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
-		private readonly workflowCustomFields: WorkflowCustomFieldsService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	@Post('/')
@@ -109,7 +109,7 @@ export class WorkflowsController {
 			customFields: body.customFields,
 		});
 
-		const [savedWorkflowWithMetaData] = await this.workflowCustomFields.addTo([
+		const [savedWorkflowWithMetaData] = await this.customFieldValues.addTo('workflow', [
 			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow),
 		]);
 
@@ -199,7 +199,9 @@ export class WorkflowsController {
 
 			const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 			const checksum = await calculateWorkflowChecksum(workflow);
-			const [withCustomFields] = await this.workflowCustomFields.addTo([workflowWithMetaData]);
+			const [withCustomFields] = await this.customFieldValues.addTo('workflow', [
+				workflowWithMetaData,
+			]);
 
 			return { ...withCustomFields, scopes, checksum };
 		}
@@ -231,7 +233,7 @@ export class WorkflowsController {
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 		const checksum = await calculateWorkflowChecksum(workflow);
 
-		const [workflowWithMetaData] = await this.workflowCustomFields.addTo([
+		const [workflowWithMetaData] = await this.customFieldValues.addTo('workflow', [
 			this.enterpriseWorkflowService.addOwnerAndSharings(workflow),
 		]);
 
@@ -303,7 +305,7 @@ export class WorkflowsController {
 
 		await this.collaborationService.broadcastWorkflowUpdate(workflowId, req.user.id);
 
-		const [withCustomFields] = await this.workflowCustomFields.addTo([updatedWorkflow]);
+		const [withCustomFields] = await this.customFieldValues.addTo('workflow', [updatedWorkflow]);
 		return { ...withCustomFields, scopes, checksum };
 	}
 
