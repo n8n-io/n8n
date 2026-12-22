@@ -695,7 +695,12 @@ describe('AssistantAtMentionPicker', () => {
 			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
 			vi.mocked(useWorkflowsListStore().searchWorkflows).mockResolvedValue([]);
 			const { findByText, getByText, rerender, emitted } = renderComponent({
-				props: { modelValue: true, query: 'url', projectId: 'project-1', gatewayActions: [readWebPage] },
+				props: {
+					modelValue: true,
+					query: 'url',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
 			});
 			await findByText('Read web page');
 
