@@ -426,5 +426,33 @@ exports.${name} = ${name};
 				errors: [{ messageId: 'multipleRegularNodes' as const, data: { count: '2' } }],
 			};
 		})(),
+		(() => {
+			const cjsNode = (name: string) => `dist/nodes/${name}/${name}.node.cjs`;
+			const packageDir = join(fixturesDir, `package-${++packageCount}`);
+			const packageJson = JSON.stringify({
+				name: 'n8n-nodes-example',
+				n8n: { nodes: [cjsNode('Slack'), cjsNode('Bar')] },
+			});
+			writeFile(join(packageDir, 'package.json'), packageJson);
+			for (const name of ['Slack', 'Bar']) {
+				writeFile(
+					join(packageDir, `nodes/${name}/${name}.node.cjs`),
+					`"use strict";
+class ${name} {
+    constructor() {
+        this.description = { displayName: '${name}', name: '${name.toLowerCase()}', version: 1, properties: [] };
+    }
+}
+exports.${name} = ${name};
+`,
+				);
+			}
+			return {
+				name: 'two regular .cjs sources that the build copies to dist',
+				filename: join(packageDir, 'package.json'),
+				code: packageJson,
+				errors: [{ messageId: 'multipleRegularNodes' as const, data: { count: '2' } }],
+			};
+		})(),
 	],
 });

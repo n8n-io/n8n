@@ -143,8 +143,9 @@ export interface RegisteredFile {
 /**
  * Resolves every entry of "n8n.nodes" and "n8n.credentials" to a file on disk.
  * A published package ships the registered (compiled) file itself, while a
- * source checkout only has the TypeScript source, so the registered path is
- * tried first and its source second. Entries found in neither form are skipped.
+ * source checkout only has the source, so the registered path is tried first,
+ * then its TypeScript source, then a JavaScript source that the build copies.
+ * Entries found in none of these forms are skipped.
  */
 export function readPackageJsonRegisteredFiles(packageJsonPath: string): RegisteredFile[] {
 	const n8nConfig = readPackageJsonN8n(packageJsonPath);
@@ -153,7 +154,8 @@ export function readPackageJsonRegisteredFiles(packageJsonPath: string): Registe
 	const registeredFiles: RegisteredFile[] = [];
 
 	for (const registeredPath of registeredPaths) {
-		const filePath = [registeredPath, sourcePathOf(registeredPath)]
+		const copiedSourcePath = registeredPath.replace(/^dist\//, '');
+		const filePath = [registeredPath, sourcePathOf(registeredPath), copiedSourcePath]
 			.map((candidate) => safeJoinPath(packageDir, candidate))
 			.find((candidate) => existsSync(candidate));
 
