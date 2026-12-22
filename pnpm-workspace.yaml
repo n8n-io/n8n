@@ -168,6 +168,7 @@ catalog:
   '@testcontainers/postgresql': ^11.13.0
   '@testcontainers/redis': ^11.13.0
   '@tiptap/core': 3.30.5
+  '@tiptap/extension-code-block-lowlight': 3.30.5
   '@tiptap/extension-link': 3.30.5
   '@tiptap/extension-placeholder': 3.30.5
   '@tiptap/extension-table': 3.30.5
@@ -271,6 +272,7 @@ catalog:
   ldapts: 8.1.7
   lodash: 4.18.1
   lodash-es: 4.18.1
+  lowlight: 3.3.0
   lru-cache: 11.5.1
   luxon: 3.7.2
   markdown-it: ^14.3.3
