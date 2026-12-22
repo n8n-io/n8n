@@ -23,6 +23,7 @@ import {
 	createCredentialResolver,
 	updateCredentialResolver,
 } from '@n8n/rest-api-client';
+import ResolverDeleteDialog from '@/features/resolvers/components/ResolverDeleteDialog.vue';
 import { useCredentialResolvers } from '@/features/resolvers/composables/useCredentialResolvers';
 import type {
 	INodeProperties,
@@ -51,6 +52,7 @@ const rootStore = useRootStore();
 const activeTab = ref('configuration');
 const isLoading = ref(false);
 const isSaving = ref(false);
+const showDeleteDialog = ref(false);
 const resolverName = ref('');
 const resolverType = ref('');
 const resolverConfig = ref<Record<string, unknown>>({});
@@ -66,12 +68,8 @@ const originalResolverConfig = ref<Record<string, unknown>>({});
 // Track if user has ever made a non-name change (stays true even if reverted)
 const hasEverMadeNonNameChange = ref(false);
 
-const {
-	resolverTypes: availableTypes,
-	fetchResolverTypes: loadResolverTypes,
-	deleteResolver: deleteResolverFromComposable,
-	isDeleting,
-} = useCredentialResolvers();
+const { resolverTypes: availableTypes, fetchResolverTypes: loadResolverTypes } =
+	useCredentialResolvers();
 
 const isEditMode = computed(() => !!props.data?.resolverId);
 
@@ -341,6 +339,7 @@ const onTabSelect = (tabId: string) => {
 	activeTab.value = tabId;
 };
 
+<<<<<<< HEAD
 const deleteResolver = async () => {
 	if (!props.data?.resolverId) return;
 
@@ -364,6 +363,13 @@ const deleteResolver = async () => {
 		modalBus.emit('close');
 	}
 };
+=======
+function onResolverDeleted(resolverId: string) {
+	hasUnsavedChanges.value = false;
+	props.data?.onDelete?.(resolverId);
+	closeDialog();
+}
+>>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 
 onMounted(async () => {
 	isLoading.value = true;
@@ -421,9 +427,8 @@ onMounted(async () => {
 						:title="i18n.baseText('credentialResolverEdit.delete')"
 						icon="trash-2"
 						:disabled="isSaving"
-						:loading="isDeleting"
 						data-test-id="credential-resolver-delete-button"
-						@click="deleteResolver"
+						@click="showDeleteDialog = true"
 					/>
 					<SaveButton
 						:saved="false"
@@ -544,7 +549,19 @@ onMounted(async () => {
 				</div>
 			</div>
 		</template>
+<<<<<<< HEAD
 	</Modal>
+=======
+	</N8nDialog>
+	<ResolverDeleteDialog
+		v-if="showDeleteDialog && props.data?.resolverId"
+		:resolver-id="props.data.resolverId"
+		:resolver-name="resolverName"
+		stacked
+		@close="showDeleteDialog = false"
+		@deleted="onResolverDeleted"
+	/>
+>>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 </template>
 
 <style module lang="scss">
