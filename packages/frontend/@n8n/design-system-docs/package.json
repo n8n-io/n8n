@@ -16,7 +16,7 @@
     "lint:fix": "oxlint src scripts --fix && vize lint -c vize-lint.config.mjs \"src/**/*.vue\"",
     "format": "biome format --write . && prettier --write \"src/**/*.{vue,scss,css}\"",
     "format:check": "biome ci . && prettier --check \"src/**/*.{vue,scss,css}\"",
-    "typecheck": "astro sync && astro check && vize check -c vize-check.config.mjs"
+    "typecheck": "astro sync && astro check && tsc --runExternalCode --noEmit -p tsconfig.vue.json"
   },
   "dependencies": {
     "@n8n/design-system": "workspace:*",
@@ -38,11 +38,12 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/mdast": "^4.0.4",
+    "@typescript/native": "catalog:typescript-tooling",
     "astro": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "sass": "^1.71.1",
-    "typescript": "catalog:",
+    "typescript": "catalog:typescript-tooling",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",

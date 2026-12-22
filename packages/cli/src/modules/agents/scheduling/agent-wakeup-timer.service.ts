@@ -1,4 +1,3 @@
-import type { AgentWakeupTimerDto } from '@n8n/api-types';
 import {
 	LockAcquisitionTimeoutError,
 	LockNamespace,
@@ -53,6 +52,7 @@ import { N8N_CHAT_PRODUCTION_SOURCE } from '../utils/agent-thread-access';
 import {
 	AGENT_WAKEUP_TIMER_TASK_TYPE,
 	agentWakeupTimerJobName,
+	toAgentWakeupTimerDto,
 	wakeupTargetThreadId,
 	type AgentWakeupTimerJobPayload,
 } from './agent-wakeup-timer-job';
@@ -71,7 +71,7 @@ const FALLBACK_ERROR_MAX_RETRIES = 5;
 const WAKE_LOCK_WAIT_MS = 250;
 const WAKE_LOCK_TTL_MS = 30_000;
 
-export { wakeupTargetThreadId };
+export { toAgentWakeupTimerDto, wakeupTargetThreadId };
 
 export interface ScheduleWakeupParams {
 	threadId: string | null;
@@ -87,23 +87,6 @@ export interface ScheduleWakeupParams {
 }
 
 export type WakeupFireOutcome = 'dispatched' | 'stale' | 'duplicate';
-
-export function toAgentWakeupTimerDto(timer: AgentWakeupTimer): AgentWakeupTimerDto {
-	return {
-		id: timer.id,
-		agentId: timer.agentId,
-		projectId: timer.projectId,
-		threadId: timer.threadId,
-		wakeAt: timer.wakeAt.toISOString(),
-		reason: timer.reason,
-		mode: timer.mode,
-		status: timer.status,
-		metadata: timer.metadata ?? null,
-		firedAt: timer.firedAt?.toISOString() ?? null,
-		cancelledAt: timer.cancelledAt?.toISOString() ?? null,
-		createdAt: timer.createdAt.toISOString(),
-	};
-}
 
 const groupIdForTimer = (timer: Pick<AgentWakeupTimer, 'threadId' | 'agentId'>) =>
 	timer.threadId ? `thread:${timer.threadId}` : `agent:${timer.agentId}`;

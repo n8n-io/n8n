@@ -33,7 +33,7 @@ pnpm typecheck
 
 - `pnpm lint`: Oxlint checks the TypeScript and the Astro frontmatter. Vize checks the Vue templates.
 - `pnpm format` / `pnpm format:check`: Biome formats TypeScript and JSON. Prettier formats Vue and styles.
-- `pnpm typecheck`: Astro diagnostics, then `vize check` for the Vue files.
+- `pnpm typecheck`: Astro checks the Astro files. TypeScript uses the Vize content mapper to check the Vue files.
 - `pnpm docs:md <index | design | component <name> | pattern <name>>`: Print a Markdown page without a server.
 
 The default `pnpm build` of the monorepo does not build this package. `turbo.json` opts it out, as Storybook does.

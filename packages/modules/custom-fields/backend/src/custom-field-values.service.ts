@@ -6,6 +6,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	type CustomFieldDefinition,
+	type CustomFieldResourceType,
 	isForeignKeyConstraintError,
 	isUniqueConstraintError,
 	type OperationContext,
@@ -17,15 +18,15 @@ import { BadRequestError, ConflictError } from '@n8n/errors';
 
 import { CustomFieldDefinitionRepository } from './custom-field-definition.repository';
 import { CustomFieldsService } from './custom-fields.service';
-import { WorkflowCustomFieldValueRepository } from './workflow-custom-field-value.repository';
+import {
+	CustomFieldValueRepository,
+	type CustomFieldValueRow,
+} from './custom-field-value.repository';
 
 /** Keeps the IN lists of the batched read below the parameter limit of SQLite. */
 const READ_BATCH_SIZE = 500;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const appliesToWorkflows = (definition: CustomFieldDefinition) =>
-	definition.appliesTo.includes('workflow');
 
 const toUserValue = ({ id, firstName, lastName, email }: Person) => ({
 	id,
@@ -34,28 +35,29 @@ const toUserValue = ({ id, firstName, lastName, email }: Person) => ({
 });
 
 /**
- * Reads and writes the custom field values of workflows. This service does no scope
- * checks. Its callers must authorize the request on the workflow.
+ * Reads and writes the custom field values of workflows and agents. This service does
+ * no scope checks. Its callers must authorize the request on the workflow or agent.
  */
 @Service()
 export class CustomFieldValuesService {
 	constructor(
 		private readonly definitionRepository: CustomFieldDefinitionRepository,
-		private readonly valueRepository: WorkflowCustomFieldValueRepository,
+		private readonly valueRepository: CustomFieldValueRepository,
 		private readonly customFieldsService: CustomFieldsService,
 		private readonly transactionRunner: TransactionRunner,
 	) {}
 
-	/** Returns the values of each workflow, with a constant number of queries. */
-	async getForWorkflows(
-		workflowIds: string[],
+	/** Returns the values of each workflow or agent, with a constant number of queries. */
+	async getFor(
+		resource: CustomFieldResourceType,
+		resourceIds: string[],
 		ctx: OperationContext = {},
 	): Promise<Map<string, CustomFieldValuesResponse>> {
-		const result = new Map<string, CustomFieldValuesResponse>(workflowIds.map((id) => [id, {}]));
-		const rows = [];
-		for (let i = 0; i < workflowIds.length; i += READ_BATCH_SIZE) {
-			const batch = workflowIds.slice(i, i + READ_BATCH_SIZE);
-			rows.push(...(await this.valueRepository.findByWorkflowIds(batch, ctx)));
+		const result = new Map<string, CustomFieldValuesResponse>(resourceIds.map((id) => [id, {}]));
+		const rows: CustomFieldValueRow[] = [];
+		for (let i = 0; i < resourceIds.length; i += READ_BATCH_SIZE) {
+			const batch = resourceIds.slice(i, i + READ_BATCH_SIZE);
+			rows.push(...(await this.valueRepository.findByResourceIds(resource, batch, ctx)));
 		}
 
 		const userIds = [...new Set(rows.flatMap((row) => (row.userId ? [row.userId] : [])))];
@@ -63,9 +65,9 @@ export class CustomFieldValuesService {
 		const personById = new Map(people.map((person) => [person.id, person]));
 
 		rows.sort((a, b) => (a.option?.position ?? 0) - (b.option?.position ?? 0));
-		for (const { workflowId, definition, option, userId } of rows) {
-			const values = result.get(workflowId);
-			if (!values || !appliesToWorkflows(definition)) continue;
+		for (const { resourceId, definition, option, userId } of rows) {
+			const values = result.get(resourceId);
+			if (!values || !definition.appliesTo.includes(resource)) continue;
 			const person = userId ? personById.get(userId) : undefined;
 			const optionValue: CustomFieldOptionValue | undefined = option
 				? { id: String(option.id), label: option.label }
@@ -85,19 +87,20 @@ export class CustomFieldValuesService {
 	}
 
 	/**
-	 * Applies a partial map of values to a workflow. Keys that are not in the map stay
-	 * unchanged. Pass the `ctx` of the workflow write, so that both writes are in one
+	 * Applies a partial map of values to a workflow or agent. Keys that are not in the map
+	 * stay unchanged. Pass the `ctx` of the resource write, so that both writes are in one
 	 * transaction. Rejects a write that clears a required custom field.
 	 *
 	 * A disabled user is accepted when the user is already the stored value, or when
-	 * `isNewWorkflow` is true. A duplicate sends the values of its source workflow
-	 * through create, and create has no link to the source workflow.
+	 * `isNew` is true. A duplicate sends the values of its source through create, and
+	 * create has no link to the source.
 	 */
-	async setForWorkflow(
-		workflowId: string,
+	async setFor(
+		resource: CustomFieldResourceType,
+		resourceId: string,
 		input: CustomFieldValuesInput,
 		ctx: OperationContext,
-		{ isNewWorkflow = false }: { isNewWorkflow?: boolean } = {},
+		{ isNew = false }: { isNew?: boolean } = {},
 	): Promise<void> {
 		const keys = Object.keys(input);
 		if (keys.length === 0) return;
@@ -111,10 +114,10 @@ export class CustomFieldValuesService {
 
 				for (const [key, value] of Object.entries(input)) {
 					const definition = definitionByKey.get(key);
-					if (!definition || !appliesToWorkflows(definition)) {
-						throw new BadRequestError(`The custom field "${key}" does not exist for workflows`);
+					if (!definition?.appliesTo.includes(resource)) {
+						throw new BadRequestError(`The custom field "${key}" does not exist for ${resource}s`);
 					}
-					await this.setValue(workflowId, definition, value, isNewWorkflow, txCtx);
+					await this.setValue(resource, resourceId, definition, value, isNew, txCtx);
 				}
 			})
 			.catch((error: unknown) => {
@@ -133,10 +136,11 @@ export class CustomFieldValuesService {
 	}
 
 	private async setValue(
-		workflowId: string,
+		resource: CustomFieldResourceType,
+		resourceId: string,
 		definition: CustomFieldDefinition,
 		value: CustomFieldValuesInput[string],
-		isNewWorkflow: boolean,
+		isNew: boolean,
 		ctx: OperationContext,
 	) {
 		const { id: definitionId, key, type } = definition;
@@ -146,7 +150,7 @@ export class CustomFieldValuesService {
 			if (definition.required) {
 				throw new BadRequestError(`The custom field "${key}" is required and cannot be empty`);
 			}
-			await this.valueRepository.deleteValues(workflowId, definitionId, ctx);
+			await this.valueRepository.deleteValues(resource, resourceId, definitionId, ctx);
 			return;
 		}
 
@@ -159,26 +163,39 @@ export class CustomFieldValuesService {
 		}
 
 		if (type === 'user') {
-			const storedUserId = isNewWorkflow
+			const storedUserId = isNew
 				? undefined
-				: await this.valueRepository.findUserId(workflowId, definitionId, ctx);
+				: await this.valueRepository.findUserId(resource, resourceId, definitionId, ctx);
 			const userId = await this.resolveUserId(key, refs[0], ctx, (id) =>
-				isNewWorkflow ? true : id === storedUserId,
+				isNew ? true : id === storedUserId,
 			);
-			await this.valueRepository.upsertSingleValue(workflowId, definitionId, { userId }, ctx);
+			await this.valueRepository.upsertSingleValue(
+				resource,
+				resourceId,
+				definitionId,
+				{ userId },
+				ctx,
+			);
 			return;
 		}
 
 		const optionIds = await this.resolveOptionIds(definition, refs, ctx);
 		if (type === 'single-select') {
 			await this.valueRepository.upsertSingleValue(
-				workflowId,
+				resource,
+				resourceId,
 				definitionId,
 				{ optionId: optionIds[0] },
 				ctx,
 			);
 		} else {
-			await this.valueRepository.replaceMultiValues(workflowId, definitionId, optionIds, ctx);
+			await this.valueRepository.replaceMultiValues(
+				resource,
+				resourceId,
+				definitionId,
+				optionIds,
+				ctx,
+			);
 		}
 	}
 

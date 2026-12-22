@@ -133,7 +133,7 @@ import {
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
-import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY, AGENT_PENDING_WAKEUP_IDS_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
 const IME_COMPOSITION_KEYCODE = 229;
@@ -664,6 +664,10 @@ const {
 	canStopBackgroundJobs,
 	backgroundStoppingIds,
 	backgroundStopLabel,
+	pendingWakeups,
+	showPendingWakeups,
+	cancellingWakeups,
+	cancelWakeups,
 	tasksStopping,
 	stopDisabled,
 	stopNotice,
@@ -683,6 +687,11 @@ const {
 	hasPendingApprovals: () => hasDockedCard.value,
 	focusInput,
 });
+
+provide(
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	computed(() => new Set(pendingWakeups.value.map((timer) => timer.id))),
+);
 
 /**
  * The user took control of the job's browser without a request. The job waits for them to give
@@ -891,7 +900,7 @@ const { pause: pauseTimer, resume: resumeTimer } = useIntervalFn(
 watch(
 	() =>
 		props.backgroundJobsActive &&
-		backgroundInProgress.value &&
+		(backgroundInProgress.value || showPendingWakeups.value) &&
 		documentVisibility.value === 'visible',
 	(active) => {
 		if (active) {
@@ -909,6 +918,53 @@ const backgroundElapsed = computed(() => {
 		: Math.max(...backgroundJobs.value.map((job) => Date.parse(job.settledAt ?? '') || now.value));
 	return formatAgentElapsedTime(end - start);
 });
+
+function formatWakeupCountdown(wakeAtIso: string, currentMs: number): string {
+	const targetMs = Date.parse(wakeAtIso);
+	if (!Number.isFinite(targetMs)) return '0:00';
+	const remainingMs = Math.max(0, targetMs - currentMs);
+	const days = Math.floor(remainingMs / TIME.DAY);
+	if (days >= 1) {
+		const remainderMs = remainingMs % TIME.DAY;
+		return `${days}d ${formatAgentElapsedTime(remainderMs)}`;
+	}
+	return formatAgentElapsedTime(remainingMs);
+}
+
+const nextPendingWakeup = computed(() => pendingWakeups.value[0] ?? null);
+const wakeupRemainingMs = computed(() => {
+	if (!nextPendingWakeup.value) return 0;
+	const targetMs = Date.parse(nextPendingWakeup.value.wakeAt);
+	return Number.isFinite(targetMs) ? Math.max(0, targetMs - now.value) : 0;
+});
+const wakeupTitle = computed(() => {
+	const count = pendingWakeups.value.length;
+	if (count === 1 && wakeupRemainingMs.value <= 0) {
+		return locale.baseText('agents.chat.wakeups.wakingSoon');
+	}
+	return locale.baseText('agents.chat.wakeups.waitingCount', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+});
+const wakeupCountdown = computed(() =>
+	nextPendingWakeup.value ? formatWakeupCountdown(nextPendingWakeup.value.wakeAt, now.value) : '',
+);
+const wakeupStopLabel = computed(() =>
+	cancellingWakeups.value
+		? locale.baseText('agents.chat.wakeups.stopping')
+		: locale.baseText('agents.chat.wakeups.stop', {
+				adjustToNumber: pendingWakeups.value.length,
+			}),
+);
+const wakeupRows = computed(() =>
+	pendingWakeups.value.map((timer) => ({
+		id: timer.id,
+		reason: timer.reason,
+		isNewSession: timer.mode === 'new_session',
+		countdown: formatWakeupCountdown(timer.wakeAt, now.value),
+	})),
+);
 
 const attachedFiles = ref<File[]>([]);
 /** Files and chip ids whose card plays its removal. */
@@ -956,6 +1012,10 @@ const attachmentGroupRef =
 const backgroundJobCard = useTemplateRef<HTMLDivElement>('backgroundJobCard');
 const backgroundJobStopButton =
 	useTemplateRef<InstanceType<typeof N8nButton>>('backgroundJobStopButton');
+const pendingWakeupsCard = useTemplateRef<HTMLDivElement>('pendingWakeupsCard');
+const pendingWakeupsStopButton = useTemplateRef<InstanceType<typeof N8nButton>>(
+	'pendingWakeupsStopButton',
+);
 const approvalCards = useTemplateRef<HTMLDivElement>('approvalCards');
 
 function focusInput(options?: FocusOptions) {
@@ -1007,6 +1067,8 @@ watch(
 	[
 		showBackgroundJobs,
 		canStopBackgroundJobs,
+		showPendingWakeups,
+		cancellingWakeups,
 		hasDockedCard,
 		() => props.projectId,
 		() => props.agentId,
@@ -1014,8 +1076,15 @@ watch(
 		() => props.visible,
 	],
 	async (
-		[shown, stopShown, approvalsShown, ...target],
-		[wasShown, stopWasShown, approvalsWereShown, ...previousTarget],
+		[shown, stopShown, wakeupsShown, wakeupsCancelling, approvalsShown, ...target],
+		[
+			wasShown,
+			stopWasShown,
+			wakeupsWereShown,
+			wakeupsWereCancelling,
+			approvalsWereShown,
+			...previousTarget
+		],
 		onCleanup,
 	) => {
 		const removedFocusedControl =
@@ -1023,6 +1092,12 @@ watch(
 			(!stopShown &&
 				stopWasShown &&
 				backgroundJobStopButton.value?.$el === document.activeElement) ||
+			(!wakeupsShown &&
+				wakeupsWereShown &&
+				pendingWakeupsCard.value?.contains(document.activeElement)) ||
+			(wakeupsCancelling &&
+				!wakeupsWereCancelling &&
+				pendingWakeupsStopButton.value?.$el === document.activeElement) ||
 			(!approvalsShown &&
 				approvalsWereShown &&
 				approvalCards.value?.contains(document.activeElement));
@@ -2244,6 +2319,82 @@ onBeforeUnmount(() => {
 						</div>
 					</N8nAiActivityStepGroup>
 				</div>
+				<div
+					v-if="showPendingWakeups"
+					ref="pendingWakeupsCard"
+					:class="$style.backgroundJobs"
+					data-testid="agent-wakeup-timers"
+				>
+					<N8nAiActivityStepGroup
+						:key="`wakeups-${continueSessionId}`"
+						:label="wakeupTitle"
+						full-width
+						content-position="above"
+					>
+						<template #prefix>
+							<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" aria-hidden="true" />
+						</template>
+						<template #header-trailing>
+							<span
+								:class="$style.jobTimer"
+								aria-live="off"
+								data-testid="agent-wakeup-timers-countdown"
+								>{{ wakeupCountdown }}</span
+							>
+						</template>
+						<div :class="$style.backgroundJobDetails">
+							<ul :class="$style.backgroundJobList">
+								<li v-for="wakeup in wakeupRows" :key="wakeup.id">
+									<span :class="$style.jobStatus" aria-hidden="true">
+										<N8nSpinner type="dots" size="small" :class="$style.jobSpinner" />
+									</span>
+									<span :class="$style.jobLabel">{{ wakeup.reason }}</span>
+									<N8nText
+										:class="$style.jobProgress"
+										size="small"
+										color="text-light"
+										aria-live="off"
+									>
+										{{
+											wakeup.isNewSession
+												? `${locale.baseText('agents.chat.wakeups.newSession')} · ${wakeup.countdown}`
+												: wakeup.countdown
+										}}
+									</N8nText>
+								</li>
+							</ul>
+							<div :class="$style.backgroundJobActions">
+								<N8nLink
+									v-if="continueSessionId && capabilities.traceLinks"
+									:to="backgroundTraceRoute"
+									theme="text"
+									size="small"
+									underline
+									data-testid="agent-wakeup-timers-trace"
+								>
+									<span :class="$style.jobTraceLabel">
+										<N8nIcon icon="arrow-right" size="small" aria-hidden="true" />
+										{{ locale.baseText('agents.chat.backgroundTasks.viewTrace') }}
+									</span>
+								</N8nLink>
+								<N8nButton
+									ref="pendingWakeupsStopButton"
+									variant="ghost"
+									size="small"
+									:class="$style.jobStopButton"
+									:disabled="cancellingWakeups"
+									data-testid="agent-wakeup-timers-stop"
+									@click="cancelWakeups"
+								>
+									<span :class="$style.jobTraceLabel">
+										<N8nIcon icon="filled-square" size="small" aria-hidden="true" />
+										{{ wakeupStopLabel }}
+									</span>
+								</N8nButton>
+							</div>
+						</div>
+					</N8nAiActivityStepGroup>
+				</div>
 				<div v-if="$slots['composer-header']" ref="composerHeader" :class="$style.composerHeader">
 					<slot name="composer-header" />
 				</div>
@@ -2763,6 +2914,7 @@ onBeforeUnmount(() => {
 .jobProgress {
 	flex-shrink: 0;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
 .jobStatus {

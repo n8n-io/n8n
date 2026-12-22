@@ -1092,6 +1092,20 @@ export const stopAgentBackgroundJobs = async (
 	);
 };
 
+export const cancelAgentChatWakeups = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	channel: AgentChatChannel = 'chat',
+): Promise<AgentBackgroundJobsResponse> => {
+	return await makeRestApiRequest<AgentBackgroundJobsResponse>(
+		context,
+		'POST',
+		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/wakeups/cancel`,
+	);
+};
+
 /** The live view of the cloud browser of a system agent's background job. */
 export const getSystemAgentBackgroundJobLiveView = async (
 	context: IRestApiContext,

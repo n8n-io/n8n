@@ -26,6 +26,7 @@ import type { Response } from 'express';
 import { NotFoundError } from '@n8n/errors';
 import { AgentWriteLockService } from './agent-write-lock.service';
 import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflow-dependency-query.service';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 import { AgentConfigService } from './agent-config.service';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
@@ -41,7 +42,13 @@ export class AgentsController {
 		private readonly agentWriteLockService: AgentWriteLockService,
 		private readonly agentConfigService: AgentConfigService,
 		private readonly workflowDependencyQueryService: WorkflowDependencyQueryService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
+
+	private async withCustomFields<T extends { id: string }>(item: T) {
+		const [result] = await this.customFieldValues.addTo('agent', [item]);
+		return result;
+	}
 
 	@Post('/')
 	@ProjectScope('agent:create')
@@ -71,6 +78,7 @@ export class AgentsController {
 				parentFolderId: payload.parentFolderId,
 				config: payload.config,
 				tagIds: payload.tags,
+				customFields: payload.customFields,
 				...(defaultModel ? { defaultModel } : {}),
 				// Keep the config name in sync with the entity name so the list and
 				// builder never disagree on a directly-seeded create. Narrowing
@@ -87,7 +95,9 @@ export class AgentsController {
 		);
 
 		return {
-			...(await this.agentResponseMapper.toAgentDto(agent, projectId, req.user)),
+			...(await this.withCustomFields(
+				await this.agentResponseMapper.toAgentDto(agent, projectId, req.user),
+			)),
 			adopted: creationState.adopted,
 		};
 	}
@@ -107,7 +117,10 @@ export class AgentsController {
 		const page = await this.agentsService.findByProjectIdPaginated(req.params.projectId, query);
 		res.json({
 			count: page.count,
-			data: page.data.map((agent) => this.agentResponseMapper.toAgentListItem(agent)),
+			data: await this.customFieldValues.addTo(
+				'agent',
+				page.data.map((agent) => this.agentResponseMapper.toAgentListItem(agent)),
+			),
 		});
 	}
 
@@ -132,12 +145,15 @@ export class AgentsController {
 			baseConfigHash: payload.baseConfigHash,
 			modifiedBy: 'user',
 			pushRef: req.headers?.['push-ref'],
+			customFields: payload.customFields,
 		});
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
 		}
-		return await this.agentResponseMapper.toAgentDto(agent, projectId, req.user);
+		return await this.withCustomFields(
+			await this.agentResponseMapper.toAgentDto(agent, projectId, req.user),
+		);
 	}
 
 	@Get('/:agentId')
@@ -153,7 +169,9 @@ export class AgentsController {
 			throw new NotFoundError(`Agent "${agentId}" not found`);
 		}
 
-		return await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user);
+		return await this.withCustomFields(
+			await this.agentResponseMapper.toAgentDto(agent, req.params.projectId, req.user),
+		);
 	}
 
 	/** Workflows of the agent's project that call this agent and that the user can read. */

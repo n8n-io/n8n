@@ -117,6 +117,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		super(Agent, dataSource.manager, transactions);
 	}
 
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	async removeAfterApprovalCleanup(
 		id: string,
 		projectId: string,

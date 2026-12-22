@@ -1,7 +1,7 @@
 {
   "name": "@n8n/composables",
   "type": "module",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "files": [
     "dist"
   ],
@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vize check -c vize-check.config.mjs",
+    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest --silent=false",
@@ -54,7 +54,8 @@
     "oxlint-tsgolint": "catalog:",
     "pinia": "catalog:frontend",
     "tsdown": "catalog:",
-    "typescript": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
+    "typescript": "catalog:typescript-tooling",
     "vite": "catalog:",
     "vitest": "catalog:",
     "vize": "catalog:"

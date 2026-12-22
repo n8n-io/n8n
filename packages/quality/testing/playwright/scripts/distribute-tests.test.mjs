@@ -300,4 +300,99 @@ describe('Shard matrix from one Playwright list pass', () => {
 
 		expect(matrix).toEqual([{ shard: 1, specs: '', images: '', skip: true }]);
 	});
+
+	it.each([
+		{ specs: [] },
+		{ specs: ['tests/e2e/ai/hitl-for-tools.spec.ts'] },
+		{ specs: ['tests/infrastructure/not-e2e.spec.ts'] },
+	])(
+		'emits an empty scoped impact selection without running playwright: $specs',
+		async ({ specs }) => {
+			execFileSync.mockReturnValue(JSON.stringify({ mode: 'scoped', specs }));
+			process.argv = [
+				'node',
+				'distribute-tests.mjs',
+				'--select-impact',
+				'--files=packages/cli/src/server.ts',
+			];
+			await import('./distribute-tests.mjs');
+
+			expect(JSON.parse(log.mock.calls[0][0])).toEqual({ mode: 'scoped', specs: [] });
+			expect(execFileSync).toHaveBeenCalledTimes(1);
+			expect(execFileSync.mock.calls[0][1]).not.toContain('--list');
+		},
+	);
+
+	it('emits a broad impact selection without running playwright', async () => {
+		execFileSync.mockReturnValue(JSON.stringify({ mode: 'broad', failOpen: 'map missing' }));
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--select-impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		await import('./distribute-tests.mjs');
+
+		expect(JSON.parse(log.mock.calls[0][0])).toEqual({ mode: 'broad' });
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(execFileSync.mock.calls[0][1]).not.toContain('--list');
+	});
+
+	it('reuses a saved scoped impact selection without re-running janitor', async () => {
+		const target = DISCOVERED[1];
+		execFileSync.mockReturnValue(
+			JSON.stringify({
+				mode: 'scoped',
+				specs: [
+					target.path,
+					'tests/e2e/ai/hitl-for-tools.spec.ts',
+					'tests/infrastructure/not-e2e.spec.ts',
+				],
+			}),
+		);
+		process.argv = [
+			'node',
+			'distribute-tests.mjs',
+			'--select-impact',
+			'--files=packages/cli/src/server.ts',
+		];
+		await import('./distribute-tests.mjs');
+
+		const selection = JSON.parse(log.mock.calls[0][0]);
+		expect(selection).toEqual({ mode: 'scoped', specs: [target.path] });
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+
+		vi.resetModules();
+		log.mockClear();
+		execFileSync.mockClear();
+		vi.stubEnv('PLAYWRIGHT_IMPACT_SELECTION', JSON.stringify(selection));
+		const matrix = await matrixFor(['--from-impact', '--project=sqlite:e2e'], DISCOVERED);
+		expect(matrix).toEqual([
+			{ shard: 1, specs: target.path, images: 'caddy n8n postgres redis taskRunner vault' },
+		]);
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(execFileSync.mock.calls[0][1]).toContain('--list');
+		expect(execFileSync.mock.calls[0][1]).toContain('--project=sqlite:e2e');
+	});
+
+	it('runs the full discovered suite from a saved broad impact selection', async () => {
+		vi.stubEnv('PLAYWRIGHT_IMPACT_SELECTION', JSON.stringify({ mode: 'broad' }));
+		const matrix = await matrixFor(['--from-impact'], DISCOVERED);
+
+		expect(matrix.map((shard) => shard.specs)).toEqual([
+			'tests/e2e/m-slow.spec.ts',
+			'tests/e2e/a-vault.spec.ts',
+			'tests/e2e/z-proxy.spec.ts',
+		]);
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(execFileSync.mock.calls[0][1]).toContain('--list');
+	});
+
+	it.each(['', '{}', JSON.stringify({ mode: 'scoped', specs: [123] })])(
+		'fails instead of skipping tests when the impact selection is invalid: %j',
+		async (raw) => {
+			vi.stubEnv('PLAYWRIGHT_IMPACT_SELECTION', raw);
+			await expect(matrixFor(['--from-impact'], DISCOVERED)).rejects.toThrow();
+		},
+	);
 });
