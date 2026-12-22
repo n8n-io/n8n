@@ -85,7 +85,6 @@ import {
 	applySelectionRequest,
 	ApplyPreviewService,
 	instanceApplyRequest,
-	withCreatableExpressions,
 	withoutMovesBetweenProjectsWithOwnEnvironment,
 } from './apply-preview.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
@@ -791,7 +790,6 @@ export class PromotionsService {
 				},
 				{ targetDir: stagingFolder },
 			);
-
 			// The export holds only the selection, so the lists are the lists of the selection. The
 			// check reads the commit that the push builds on. Without a remote branch, that is the
 			// local branch that the checkout kept, if any.
@@ -1442,13 +1440,10 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			await withCreatableExpressions(
-				actor,
-				await this.applyPreviewService.check(checkedPlan, inventory, selection, {
-					...moves,
-					workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
-				}),
-			),
+			await this.applyPreviewService.check(checkedPlan, inventory, selection, {
+				...moves,
+				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
+			}),
 		);
 		if (this.isBlocked(check, confirmations, identity)) {
 			return { status: 'blocked', ...identity, check };

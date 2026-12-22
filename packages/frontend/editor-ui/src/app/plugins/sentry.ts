@@ -36,9 +36,16 @@ const HOST_REDACTION_OPTIONS: RedactionOptions = {
 	placeholder: 'redacted',
 };
 
+// The server could not connect to a service that the user configured, for example a database
+// that a node reads its options from. The server reports this failure itself.
+const CONNECTION_REFUSED_PATTERN = /ECONNREFUSED/;
+
 const ignoredErrors = [
-	{ instanceof: AxiosError },
-	{ instanceof: ResponseError, message: /ECONNREFUSED/ },
+	// A 5xx status takes precedence over the `ResponseError` messages below, but not over a
+	// refused connection. The REST client sets a status or the no-network code on each
+	// `ResponseError`, and the 4xx and offline cases are filtered before this list. Thus the
+	// other `ResponseError` entries apply mostly to events without an original exception.
+	{ instanceof: ResponseError, message: CONNECTION_REFUSED_PATTERN },
 	{ instanceof: ResponseError, message: "Can't connect to n8n." },
 	{ instanceof: ResponseError, message: 'Unauthorized' },
 	{ instanceof: ResponseError, message: 'Session not found' },
@@ -92,32 +99,36 @@ function matchesEntryMessage(pattern: string | RegExp, message: string): boolean
 }
 
 function isIgnoredError(error: unknown): boolean {
-	return ignoredErrors.some((entry) => {
-		if (!(error instanceof entry.instanceof)) {
-			return false;
-		}
-
-		if ('message' in entry) {
-			// Stryker disable next-line StringLiteral: fallback empty string when Error.message is absent; no ignoredErrors regex matches an arbitrary sentinel
-			return matchesEntryMessage(entry.message, error.message ?? '');
-		}
-
-		return true;
-	});
-}
-
-function matchesIgnoredMessage(message: string): boolean {
 	return ignoredErrors.some(
-		(entry) => 'message' in entry && matchesEntryMessage(entry.message, message),
+		(entry) =>
+			error instanceof entry.instanceof &&
+			// Stryker disable next-line StringLiteral: No ignored pattern matches the fallback for a missing message.
+			matchesEntryMessage(entry.message, error.message ?? ''),
 	);
 }
 
+function matchesIgnoredMessage(message: string): boolean {
+	return ignoredErrors.some((entry) => matchesEntryMessage(entry.message, message));
+}
+
+function isServerErrorStatus(status: number | undefined): boolean {
+	return status !== undefined && status >= 500 && status < 600;
+}
+
 export function shouldReportError(error: unknown): boolean {
-	if (isReleaseExpired(activeReleaseExpiresAt)) {
+	if (isReleaseExpired(activeReleaseExpiresAt) || isNonReportableResponseError(error)) {
 		return false;
 	}
 
-	return !isNonReportableResponseError(error) && !isIgnoredError(error);
+	if (error instanceof AxiosError) {
+		return isServerErrorStatus(error.response?.status);
+	}
+
+	if (error instanceof ResponseError && isServerErrorStatus(error.httpStatusCode)) {
+		return !CONNECTION_REFUSED_PATTERN.test(error.message);
+	}
+
+	return !isIgnoredError(error);
 }
 
 function redactSearchParams(params: URLSearchParams): string {
