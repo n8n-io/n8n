@@ -229,8 +229,10 @@ describe('PromotionProjectPicker', () => {
 
 		await userEvent.type(within(menu).getByPlaceholderText('Search projects'), 'x');
 		await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith('x', 0));
-		await userEvent.keyboard('{Escape}');
-		await new Promise((resolve) => setTimeout(resolve, 400));
+		vi.useFakeTimers();
+		onTestFinished(() => vi.useRealTimers());
+		await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard('{Escape}');
+		await vi.advanceTimersByTimeAsync(400);
 
 		expect(fetchPage).toHaveBeenCalledTimes(2);
 	});
