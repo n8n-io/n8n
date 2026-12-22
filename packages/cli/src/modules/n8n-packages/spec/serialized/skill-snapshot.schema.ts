@@ -23,6 +23,10 @@ export const serializedVersionedSkillSchema = serializedSkillSchema
 	.extend({
 		currentVersionId: snapshotVersionIdSchema.optional(),
 		snapshots: z.array(serializedSkillSnapshotSchema).min(1),
+		// Only an export with `includeSkillAvailability` writes these. Without them, an import
+		// keeps the destination values.
+		availableToAssistant: z.boolean().optional(),
+		availableToMCP: z.boolean().optional(),
 	})
 	.strict()
 	.superRefine((skill, ctx) => {

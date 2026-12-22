@@ -1,5 +1,6 @@
 import type { SamlPreferences } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Container, Service } from '@n8n/di';
 import {
 	migrateToLatest,
@@ -13,7 +14,11 @@ import { truncate } from '@n8n/utils/string/truncate';
 import isEqual from 'lodash/isEqual';
 import { jsonParse } from 'n8n-workflow';
 
-import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
+import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import {
+	TrustedSourceDbStore,
+	type SsoLoginSourceChange,
+} from '@/modules/inbound-auth-core/trusted-source.store';
 
 import { SAML_TRUSTED_SOURCE_NAME } from './constants';
 import { fromSamlSettings } from './saml-trusted-source';
@@ -71,6 +76,7 @@ export class SamlTrustedSourceSyncService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly moduleRegistry: ModuleRegistry,
+		private readonly eventService: EventService,
 	) {}
 
 	/**
@@ -91,21 +97,27 @@ export class SamlTrustedSourceSyncService {
 		try {
 			const { metadata } = settings;
 			issuer = metadata ? await entityIdOf(metadata) : undefined;
-			if (metadata && issuer) {
-				await this.saveLogin(store, issuer, { ...settings, metadata });
-			} else {
-				await store.removeSsoLogin('saml');
-			}
+			const changes =
+				metadata && issuer
+					? await this.saveLogin(store, issuer, { ...settings, metadata })
+					: await store.removeSsoLogin('saml');
+			this.reportChanges(changes, 'sso-settings');
 		} catch (error) {
 			this.logger.error('Could not store the SAML settings as a trusted source', { issuer, error });
 		}
 	}
 
-	/** The settings row is gone, so no trusted source holds the SAML login. A failure is logged. */
+	/**
+	 * The settings row is gone, so no trusted source holds the SAML login. A failure is logged. Only
+	 * the start deletes the row, when it cannot read the saved metadata.
+	 */
 	async remove(): Promise<void> {
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) return;
 		try {
-			await Container.get(TrustedSourceDbStore).removeSsoLogin('saml');
+			this.reportChanges(
+				await Container.get(TrustedSourceDbStore).removeSsoLogin('saml'),
+				'startup',
+			);
 		} catch (error) {
 			this.logger.error('Could not remove the SAML login from the trusted sources', { error });
 		}
@@ -117,14 +129,31 @@ export class SamlTrustedSourceSyncService {
 	 * get their source without a save. The step writes only when a save of the same settings
 	 * changes a source, so a restart and a second main instance write nothing. Before it writes, it
 	 * reads the settings row again: when a save changed the row, it leaves the source to that save.
-	 * It never rejects.
+	 * It reports the outcome when the settings name an identity provider, or when the step changed
+	 * or failed to change a source. It never rejects.
 	 */
 	async syncOnStartup(input: SamlStartupSyncInput): Promise<SamlStartupSyncOutcome> {
+		const outcome = await this.checkOnStartup(input);
+		const { metadata, loginEnabled } = input.settings;
+		if (metadata || (outcome.status !== 'unchanged' && outcome.status !== 'skipped')) {
+			this.eventService.emit('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: outcome.status,
+				...(outcome.status === 'failed' && { reason: outcome.reason }),
+				loginEnabled: loginEnabled ?? null,
+			});
+		}
+		return outcome;
+	}
+
+	private async checkOnStartup(input: SamlStartupSyncInput): Promise<SamlStartupSyncOutcome> {
 		try {
 			if (!this.moduleRegistry.isActive('inbound-auth-core')) {
-				this.logger.debug(
-					'The SAML settings are not checked against the trusted sources: the inbound-auth-core module is not active',
-				);
+				// A warning only when there is something to store, as for a save.
+				const message =
+					'The SAML settings are not checked against the trusted sources: the inbound-auth-core module is not active';
+				if (input.settings.metadata) this.logger.warn(message);
+				else this.logger.debug(message);
 				return { status: 'skipped' };
 			}
 			return await this.bringInLine(Container.get(TrustedSourceDbStore), input);
@@ -166,7 +195,7 @@ export class SamlTrustedSourceSyncService {
 
 		if (!(await settingsUnchanged())) return this.superseded();
 		try {
-			await this.saveLogin(store, issuer, withMetadata);
+			this.reportChanges(await this.saveLogin(store, issuer, withMetadata), 'startup');
 		} catch (error) {
 			// Another main instance can store the same settings first. Then the source is in line.
 			const winner = await store.findSsoLoginSource('saml');
@@ -188,13 +217,14 @@ export class SamlTrustedSourceSyncService {
 		settingsUnchanged: () => Promise<boolean>,
 	): Promise<SamlStartupSyncOutcome> {
 		if (!(await settingsUnchanged())) return this.superseded();
-		let removed: number;
+		let removed: SsoLoginSourceChange[];
 		try {
-			removed = (await store.removeSsoLogin('saml')).length;
+			removed = await store.removeSsoLogin('saml');
 		} catch (error) {
 			return this.failed('write_failed', error);
 		}
-		if (removed === 0) return { status: 'unchanged' };
+		this.reportChanges(removed, 'startup');
+		if (removed.length === 0) return { status: 'unchanged' };
 		this.logger.info(
 			'Removed the SAML login from the trusted sources at startup: the SAML settings name no identity provider',
 		);
@@ -218,17 +248,34 @@ export class SamlTrustedSourceSyncService {
 		return { status: 'failed', reason };
 	}
 
+	/** The change to each source that the save wrote. */
 	private async saveLogin(
 		store: TrustedSourceDbStore,
 		issuer: string,
 		settings: SamlPreferences & { metadata: string },
-	): Promise<void> {
-		await store.saveSsoLogin({
+	): Promise<SsoLoginSourceChange[]> {
+		const { changes } = await store.saveSsoLogin({
 			name: SAML_TRUSTED_SOURCE_NAME,
 			issuer,
 			protocol: 'saml',
 			// The signing key goes to the source as the settings hold it: encrypted.
 			config: fromSamlSettings(settings),
 		});
+		return changes;
+	}
+
+	private reportChanges(
+		changes: SsoLoginSourceChange[],
+		origin: RelayEventMap['sso-trusted-source-changed']['origin'],
+	) {
+		for (const { id, issuer, change } of changes) {
+			this.eventService.emit('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin,
+				sourceId: id,
+				issuer,
+				change,
+			});
+		}
 	}
 }

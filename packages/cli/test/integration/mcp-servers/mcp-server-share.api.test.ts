@@ -120,6 +120,20 @@ beforeEach(async () => {
 });
 
 describe('GET /mcp-servers/share/:slug', () => {
+	it('identifies an unpublished server without returning its draft on either share route', async () => {
+		const slug = 'draft-server';
+		await createMcpServer({ projectId: project.id, name: 'Draft', slug, published: false });
+		const publicPage = await testServer.authlessAgent.get(publicPath(slug)).expect(404);
+		const signedIn = await testServer.authAgentFor(member).get(sharePath(slug)).expect(404);
+		for (const response of [publicPage, signedIn]) {
+			expect(response.body.meta).toEqual({ reason: 'unpublished' });
+			expect(response.body.data).toBeUndefined();
+		}
+		setFlag(false);
+		const hidden = await testServer.authlessAgent.get(publicPath(slug)).expect(404);
+		expect(hidden.body.meta).toBeUndefined();
+	});
+
 	it('answers 401 to a person who is not signed in', async () => {
 		await testServer.authlessAgent.get(sharePath(serverSlug)).expect(401);
 	});

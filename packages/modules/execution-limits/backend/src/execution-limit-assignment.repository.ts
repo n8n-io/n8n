@@ -1,4 +1,3 @@
-import type { ResolvedProjectLimit } from '@n8n/api-types';
 import {
 	BaseRepository,
 	chunkIds,
@@ -16,13 +15,22 @@ import {
 	type ExecutionLimitPolicyScope,
 } from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
-import type { ExecutionLimits, Page, PageRequest, ProjectOfPolicy } from './execution-limits.types';
+import type {
+	ExecutionLimitPolicyValues,
+	ExecutionLimits,
+	Page,
+	PageRequest,
+	ProjectOfPolicy,
+} from './execution-limits.types';
 
 /** A policy with its values. */
 export type PolicyLimitsRow = ExecutionLimits & {
 	policyId: string;
 	name: string | null;
 };
+
+/** The named policy of a scope: its values and its description. */
+export type ScopePolicyRow = PolicyLimitsRow & { description: string | null };
 
 /** One assignment of a policy to a project, with the values of the policy. */
 export type PolicyAssignmentRow = PolicyLimitsRow & { projectId: string };
@@ -217,18 +225,19 @@ export class ExecutionLimitAssignmentRepository {
 	async findScopePolicy(
 		scope: ExecutionLimitPolicyScope,
 		ctx: OperationContext,
-	): Promise<PolicyLimitsRow | null> {
+	): Promise<ScopePolicyRow | null> {
 		const row = await this.table
 			.managerFor(ctx)
 			.createQueryBuilder(ExecutionLimitPolicyScopeAssignment, 'assignment')
 			.innerJoin(ExecutionLimitPolicy, 'policy', 'policy.id = assignment.policyId')
 			.select('policy.id', 'policyId')
 			.addSelect('policy.name', 'name')
+			.addSelect('policy.description', 'description')
 			.addSelect('policy.periodUnit', 'periodUnit')
 			.addSelect('policy.maxExecutions', 'maxExecutions')
 			.where('assignment.scope = :scope', { scope })
 			.andWhere('policy.name IS NOT NULL')
-			.getRawOne<PolicyLimitsRow>();
+			.getRawOne<ScopePolicyRow>();
 
 		return row ?? null;
 	}
@@ -263,13 +272,21 @@ export class ExecutionLimitAssignmentRepository {
 	async findPolicyRef(
 		policyId: string,
 		ctx: OperationContext,
-	): Promise<ResolvedProjectLimit['policy'] | null> {
+	): Promise<(ExecutionLimitPolicyValues & { id: string; description: string | null }) | null> {
 		const row = await this.table.managerFor(ctx).findOne(ExecutionLimitPolicy, {
 			where: { id: policyId },
-			select: { id: true, name: true },
+			select: { id: true, name: true, description: true, periodUnit: true, maxExecutions: true },
 		});
 
-		return row && { id: row.id, name: row.name };
+		return (
+			row && {
+				id: row.id,
+				name: row.name,
+				description: row.description,
+				periodUnit: row.periodUnit,
+				maxExecutions: row.maxExecutions,
+			}
+		);
 	}
 
 	async deleteScopeAssignment(

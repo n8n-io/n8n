@@ -21,13 +21,13 @@ type ModelCredentialType = (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
 export const INSTANCE_AI_CURATED_MODELS = {
 	anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5'],
-	openai: ['gpt-6.1-sol', 'gpt-6-astra'],
+	openai: ['gpt-6.2-sol', 'gpt-6.3-astra'],
 	// OpenRouter uses dotted versions for Claude (`claude-opus-5.5`, not `claude-opus-5-5`).
 	openrouter: [
 		'anthropic/claude-sonnet-5.5',
 		'anthropic/claude-opus-5.5',
-		'openai/gpt-6.1-sol',
-		'openai/gpt-6-astra',
+		'openai/gpt-6.2-sol',
+		'openai/gpt-6.3-astra',
 		'moonshotai/kimi-k3',
 	],
 	'aws-bedrock': [],
@@ -139,6 +139,7 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		credentialTypes: ['openAiApi'],
 		label: 'OpenAI',
 		placeholder: 'sk-…',
+		modelHint: 'instanceAi.onboarding.model.openaiHint',
 	},
 	{
 		id: 'openrouter',

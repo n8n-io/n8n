@@ -9,11 +9,12 @@ interface ServiceAccountUsage {
 	logins: number;
 	loginsBySurface: Partial<Record<SurfaceId, number>>;
 	failedLogins: Partial<Record<ServiceAccountLoginFailureReason, number>>;
+	acceptedRequests: Partial<Record<SurfaceId, number>>;
 }
 
 /**
- * Counts the logins and failed logins of each service account in this process and
- * sends one aggregate event for each account when the telemetry buffers flush.
+ * Counts the logins, failed logins and accepted requests of each service account in this
+ * process and sends one aggregate event for each account when the telemetry buffers flush.
  */
 @Service()
 export class ServiceAccountUsageTelemetryService {
@@ -39,16 +40,27 @@ export class ServiceAccountUsageTelemetryService {
 		usage.failedLogins[reason] = (usage.failedLogins[reason] ?? 0) + 1;
 	}
 
+	recordAcceptedRequest(serviceAccountId: string, surface: SurfaceId): void {
+		if (!this.telemetry.isEnabled()) return;
+
+		const usage = this.usageOf(serviceAccountId);
+		usage.acceptedRequests[surface] = (usage.acceptedRequests[surface] ?? 0) + 1;
+	}
+
 	flush(): void {
 		const pending = this.usage;
 		this.usage = new Map();
 
-		for (const [serviceAccountId, { logins, loginsBySurface, failedLogins }] of pending) {
+		for (const [
+			serviceAccountId,
+			{ logins, loginsBySurface, failedLogins, acceptedRequests },
+		] of pending) {
 			this.telemetry.track(TELEMETRY_EVENT.SERVICE_ACCOUNTS.SERVICE_ACCOUNT_USAGE, {
 				service_account_id: serviceAccountId,
 				logins,
 				logins_by_surface: JSON.stringify(loginsBySurface),
 				failed_logins: JSON.stringify(failedLogins),
+				accepted_requests: JSON.stringify(acceptedRequests),
 			});
 		}
 	}
@@ -57,7 +69,12 @@ export class ServiceAccountUsageTelemetryService {
 		const existing = this.usage.get(serviceAccountId);
 		if (existing) return existing;
 
-		const created: ServiceAccountUsage = { logins: 0, loginsBySurface: {}, failedLogins: {} };
+		const created: ServiceAccountUsage = {
+			logins: 0,
+			loginsBySurface: {},
+			failedLogins: {},
+			acceptedRequests: {},
+		};
 		this.usage.set(serviceAccountId, created);
 		return created;
 	}

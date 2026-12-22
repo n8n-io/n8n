@@ -54,8 +54,9 @@ export interface SkillSelectionPlan {
 export function requiredSkillSelectionScopes(plan: SkillSelectionPlan): ApiKeyScope[] {
 	const scopes: ApiKeyScope[] = plan.snapshotDependenciesOnly ? [] : ['skill:import'];
 	if (plan.removals.length) scopes.push('skill:delete');
-	for (const { input, preview } of plan.snapshots?.items ?? []) {
-		if (preview.addedSnapshots.length || preview.preservationCopy) {
+	for (const { input, preview, availability } of plan.snapshots?.items ?? []) {
+		// A change to the switches alone is an update too, as with `PUT /skills/:id`.
+		if (preview.addedSnapshots.length || preview.preservationCopy || availability) {
 			scopes.push(input.expectedVersionId === null ? 'skill:create' : 'skill:update');
 		}
 	}

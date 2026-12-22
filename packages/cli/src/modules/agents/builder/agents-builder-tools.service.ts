@@ -837,8 +837,8 @@ export class AgentsBuilderToolsService {
 		track: BuilderTrackFn,
 	): BuiltTool {
 		return buildFinishSetupTool({
-			// The card offers only what the agent can save. The general list also
-			// holds the user's personal credentials, which agents cannot use.
+			// The card offers only what the agent can save. That list includes a
+			// personal-route credential the user can use in this project.
 			credentialService: {
 				list: async (options) =>
 					await this.listSetupCredentials(credentialProvider, user, options?.type),

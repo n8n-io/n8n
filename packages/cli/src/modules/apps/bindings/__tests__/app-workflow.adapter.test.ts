@@ -292,6 +292,16 @@ describe('AppWorkflowAdapter', () => {
 			expect(runner.run.mock.calls[0][0].encryptedRunnerIdentity).toBe('sealed-identity');
 		});
 
+		it('records the signed-in visitor as the account that started the run', async () => {
+			const { adapter, loader, runner } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+
+			await adapter.run(ctx, 'workflow-1', {});
+
+			expect(runner.run.mock.calls[0][0].triggerUserId).toBe('user-1');
+		});
+
 		it('runs without an identity when the visitor has no sealed identity', async () => {
 			const { adapter, loader, runner } = setup();
 			loader.loadWorkflow.mockResolvedValue(workflow());

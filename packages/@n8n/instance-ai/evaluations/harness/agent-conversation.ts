@@ -15,7 +15,9 @@ import type {
 	InstanceAiEvalAgentExecutionResult,
 	InstanceAiEvalAgentMemoryState,
 	InstanceAiEvalAgentThreadTurn,
+	InstanceAiEvalAgentUsage,
 } from '@n8n/api-types';
+import { addInstanceAiEvalAgentUsage } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { randomUUID } from 'node:crypto';
 
@@ -317,11 +319,6 @@ function agentRepliesOf(result: InstanceAiEvalAgentExecutionResult): string[] {
 	return replies.filter((text) => text.length > 0);
 }
 
-function sumOptional(values: Array<number | undefined>): number | undefined {
-	const present = values.filter((value): value is number => value !== undefined);
-	return present.length > 0 ? present.reduce((sum, value) => sum + value, 0) : undefined;
-}
-
 /** User messages sent across every session. */
 export function conversationTurnCount(conversation: AgentConversation): number {
 	return countTurns(conversation.sessions);
@@ -349,8 +346,12 @@ export function mergeConversationResult(
 	}
 	const memory = conversationMemory(results);
 	const sideCallUsage = results.flatMap((r) => r.sideCallUsage ?? []);
-	const inputTokens = sumOptional(results.map((r) => r.usage?.inputTokens));
-	const outputTokens = sumOptional(results.map((r) => r.usage?.outputTokens));
+	const subAgentUsage = results.flatMap((r) => r.subAgentUsage ?? []);
+	const usage = results.reduce<InstanceAiEvalAgentUsage | undefined>(
+		(total, r) => addInstanceAiEvalAgentUsage(total, r.usage),
+		undefined,
+	);
+	const turnTimings = results.flatMap((r) => r.turnTimings ?? []);
 	return {
 		...last,
 		success: results.every((r) => r.success),
@@ -361,11 +362,11 @@ export function mergeConversationResult(
 		llmUsage: results.flatMap((r) => r.llmUsage ?? []),
 		seed: first.seed,
 		skippedFeatures: first.skippedFeatures,
-		...(inputTokens !== undefined || outputTokens !== undefined
-			? { usage: { inputTokens, outputTokens } }
-			: {}),
+		...(usage ? { usage } : {}),
+		...(turnTimings.length > 0 ? { turnTimings } : {}),
 		...(memory ? { memory } : {}),
 		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
 	};
 }
 

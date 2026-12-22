@@ -140,7 +140,7 @@ describe('collectNodeVersionChanges', () => {
 							{
 								kind: 'mapped',
 								parameter: 'options.compression',
-								label: 'options.compression',
+								label: 'Options > Compression',
 								oldValue: true,
 								newValue: 'gzip',
 							},
@@ -164,7 +164,7 @@ describe('collectNodeVersionChanges', () => {
 							{
 								kind: 'mapped',
 								parameter: 'options.compression',
-								label: 'options.compression',
+								label: 'Options > Compression',
 								oldValue: 'gzip',
 								newValue: false,
 							},
@@ -330,7 +330,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: 'options.compression',
-					label: 'options.compression',
+					label: 'Options > Compression',
 					oldValue: true,
 				},
 			]);
@@ -510,7 +510,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'mapped',
 					parameter: 'rules.values[0].kind',
-					label: 'rules.values[0].kind',
+					label: 'Rules > Values 1 > Kind',
 					oldValue: 'b',
 					newValue: 'c',
 				},
@@ -564,7 +564,7 @@ describe('collectNodeVersionChanges', () => {
 				[collection('options', [])],
 				{ options: { length: 'x' } },
 				{ options: [] },
-				{ kind: 'setAside', parameter: 'options.length', label: 'options.length', oldValue: 'x' },
+				{ kind: 'setAside', parameter: 'options.length', label: 'OPTIONS > LENGTH', oldValue: 'x' },
 			],
 		])('does not read %s as a written value', (_, v1, v2, stored, built, outcome) => {
 			expect(upgrade(versions(v1, v2), stored, built)).toStrictEqual([outcome]);
@@ -599,7 +599,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: 'options.compression',
-					label: 'options.compression',
+					label: 'Options > Compression',
 					oldValue: true,
 				},
 			]);
@@ -813,7 +813,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: 'options.pin',
-					label: 'options.pin',
+					label: 'OPTIONS > PIN',
 					oldValue: '[REDACTED]',
 				},
 			],
@@ -870,7 +870,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: 'headers.parameter[0].value',
-					label: 'headers.parameter[0].value',
+					label: 'Headers > Parameter 1 > VALUE',
 					oldValue: '[REDACTED]',
 				},
 			]);
@@ -912,7 +912,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'mapped',
 					parameter: 'headers.parameter[0].value',
-					label: 'headers.parameter[0].value',
+					label: 'Headers > Parameter 1 > VALUE',
 					oldValue: 'text',
 					newValue: '[REDACTED]',
 				},
@@ -950,7 +950,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: 'headers.parameter[0].stringValue',
-					label: 'headers.parameter[0].stringValue',
+					label: 'Headers > Parameter 1 > STRINGVALUE',
 					oldValue: '[REDACTED]',
 				},
 			]);
@@ -971,7 +971,7 @@ describe('collectNodeVersionChanges', () => {
 				{
 					kind: 'setAside',
 					parameter: `headers.parameter[0].${field}`,
-					label: `headers.parameter[0].${field}`,
+					label: `Headers > Parameter 1 > ${field.toUpperCase()}`,
 					oldValue,
 				},
 			]);
@@ -1099,7 +1099,7 @@ describe('collectNodeVersionChanges', () => {
 							{
 								kind: 'setAside',
 								parameter: `options.${'p'.repeat(112)}...`,
-								label: `options.${'p'.repeat(112)}...`,
+								label: `OPTIONS > ${'P'.repeat(110)}...`,
 								oldValue: `${'v'.repeat(120)}...`,
 							},
 						],

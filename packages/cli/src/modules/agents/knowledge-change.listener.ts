@@ -32,6 +32,12 @@ export class AgentKnowledgeChangeListener {
 		this.eventService.on('knowledge-collection-removed-from-agents', (event) => {
 			this.onCollectionRemoved(event);
 		});
+		// The knowledge tools are attached when a runtime is built, so these runtimes must be built again.
+		this.eventService.on('knowledge-collections-switch-changed', ({ agentIds }) => {
+			for (const agentId of agentIds) {
+				this.runtimeCacheService.clearRuntimes(agentId);
+			}
+		});
 	}
 
 	/**

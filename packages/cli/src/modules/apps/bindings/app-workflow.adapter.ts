@@ -367,6 +367,8 @@ export class AppWorkflowAdapter extends AppWorkflowPort {
 			executionMode: 'integrated',
 			// End-user credentials resolve as the visitor, not as the app project.
 			encryptedRunnerIdentity: ctx.runnerIdentity,
+			// The visitor signed in to the app as an n8n user.
+			triggerUserId: ctx.userId,
 			workflowData: {
 				...workflow,
 				// Read from the row (queue mode, `getRun`); `discardIfUnsaved` removes it after.

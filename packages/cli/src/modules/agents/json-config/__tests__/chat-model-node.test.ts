@@ -1,6 +1,7 @@
 import { supplyModel } from '@n8n/ai-utilities';
 import { passthroughEgressFilter } from '@n8n/backend-network/egress';
 import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 import {
 	NodeConnectionTypes,
@@ -352,7 +353,11 @@ describe('buildChatModelNodeModel', () => {
 
 		await expect(
 			buildChatModelNodeModel({ projectId: 'project-1', credential, model: 'community/x' }),
-		).rejects.toThrow('No installed chat model node runs with the credential type "vendorApi"');
+		).rejects.toEqual(
+			new UserError(
+				'No installed node runs with the credential "Vendor". Install the community node of this credential, or select another model.',
+			),
+		);
 	});
 
 	it('refuses a node that does not supply an OpenAI-compatible config', async () => {
@@ -486,6 +491,25 @@ describe('listChatModelNodeModels', () => {
 		);
 	});
 
+	it('skips a model whose id an agent cannot save', async () => {
+		givenInstalledNodes([NODE_WITH_ROUTED_MODELS]);
+		const service = givenNodeParameters();
+		service.getOptionsViaLoadOptionsByPath.mockResolvedValue([
+			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
+			{ name: 'Broken', value: ' Llama 3' },
+		]);
+
+		const models = await listChatModelNodeModels({
+			userId: 'user-1',
+			projectId: 'project-1',
+			credential,
+		});
+
+		expect(models, 'an id with a leading space fails the model check of the agent').toEqual([
+			{ name: 'Llama 3 70B', value: 'Llama 3 70B' },
+		]);
+	});
+
 	it('lists the fixed options of the model field without a request', async () => {
 		givenInstalledNodes([NODE_WITH_FIXED_MODELS]);
 		const service = givenNodeParameters();
@@ -515,6 +539,10 @@ describe('listChatModelNodeModels', () => {
 
 		await expect(
 			listChatModelNodeModels({ userId: 'user-1', projectId: 'project-1', credential }),
-		).rejects.toThrow('No installed chat model node runs with the credential type "vendorApi"');
+		).rejects.toEqual(
+			new UserError(
+				'No installed node runs with the credential "Vendor". Install the community node of this credential, or select another model.',
+			),
+		);
 	});
 });

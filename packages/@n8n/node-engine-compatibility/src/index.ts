@@ -6,6 +6,7 @@ export { fromStepInputs, toStepOutputs } from './io';
 export { toV1RunExecutionData, toV1RunsByNodeId } from './v1-execution-read';
 export type {
 	ExecutionLinks,
+	V1RunExecutionDataOptions,
 	ExecutionProgressRead,
 	LinkedExecution,
 } from './v1-execution-read';
@@ -21,6 +22,7 @@ export type {
 	StepData,
 	StepDataLoader,
 	SubNode,
+	SubNodeRunJournalEntry,
 	SubWorkflowResolveRequest,
 	SubWorkflowResolveResult,
 	SubWorkflowResolver,

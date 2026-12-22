@@ -66,7 +66,7 @@ const resolveInputs = (workflow, callerInputs = {}) => {
  */
 const evaluateStepCondition = (
 	condition,
-	{ inputs = {}, env = {}, jobStatus = 'success' } = {},
+	{ inputs = {}, env = {}, jobStatus = 'success', needs = {}, eventName } = {},
 ) => {
 	const value = (token) => {
 		const term = token.trim();
@@ -98,6 +98,12 @@ const evaluateStepCondition = (
 
 		const envVar = term.match(/^env\.([\w-]+)$/);
 		if (envVar) return env[envVar[1]] ?? '';
+		if (term === 'github.event_name') return eventName;
+		const need = term.match(/^needs\.([\w-]+)\.(result|outputs)(?:\.([\w-]+))?$/);
+		if (need) {
+			const field = needs[need[1]]?.[need[2]];
+			return (need[3] ? field?.[need[3]] : field) ?? '';
+		}
 
 		assert.fail(`unsupported term in step condition: "${term}"`);
 	};
@@ -173,7 +179,7 @@ describe('evaluateStepCondition', () => {
 	});
 
 	it('rejects a term it cannot model', () => {
-		assert.throws(() => evaluateStepCondition('github.event_name'), /unsupported term/);
+		assert.throws(() => evaluateStepCondition('github.event.action'), /unsupported term/);
 	});
 });
 
@@ -295,6 +301,95 @@ if (args.includes('graphql')) {
 	}
 });
 
+describe('merge queue gates', () => {
+	for (const [file, gate, required] of [
+		[
+			'ci-pr-quality.yml',
+			'required-pr-quality-checks',
+			['changes', 'check-static-analysis', 'check-knip'],
+		],
+		['ci-pull-requests.yml', 'required-checks', ['install-and-build', 'format-check']],
+	]) {
+		const workflow = workflowFile(file);
+		const job = workflow.jobs[gate];
+		const check = stepNamed(workflow, gate, 'Check required merge queue jobs');
+		const needs = Object.fromEntries(job.needs.map((name) => [name, { result: 'skipped' }]));
+		for (const name of ['pr-policy', ...required]) {
+			assert.ok(job.needs.includes(name), `${gate} needs ${name}`);
+			needs[name].result = 'success';
+		}
+		const queue = { eventName: 'merge_group', needs };
+		if (needs['install-and-build']) {
+			const outputs = Object.keys(workflow.jobs['install-and-build'].outputs);
+			needs['install-and-build'].outputs = Object.fromEntries(outputs.map((key) => [key, 'false']));
+		}
+
+		it(`${gate} accepts intentional skips and rejects missing required jobs`, () => {
+			assert.match(check.run, /exit 1/);
+			assert.equal(evaluateStepCondition(check.if, queue), false);
+			for (const name of ['pr-policy', ...required]) {
+				for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+					const plan = { ...queue, needs: { ...needs, [name]: { ...needs[name], result } } };
+					assert.equal(evaluateStepCondition(job.if, plan), true);
+					assert.equal(evaluateStepCondition(check.if, plan), true, `${name}: ${result}`);
+				}
+			}
+		});
+
+		it(`${gate} does not apply the queue policy to review runs`, () => {
+			const review = { eventName: 'pull_request', needs: { 'pr-policy': { result: 'skipped' } } };
+			assert.equal(evaluateStepCondition(job.if, review), false);
+			assert.equal(evaluateStepCondition(check.if, review), false);
+		});
+	}
+
+	it('requires every selected job but not the review-only E2E jobs', () => {
+		const workflow = workflowFile('ci-pull-requests.yml');
+		const gate = 'required-checks';
+		const check = stepNamed(workflow, gate, 'Check required merge queue jobs');
+		const policy = parsePolicyConfig(
+			readFileSync(new URL('../ci-filters/pull-requests.yml', import.meta.url), 'utf8'),
+		);
+		const { results } = evaluatePolicy(
+			policy,
+			[
+				'package.json',
+				'packages/@n8n/db/src/index.ts',
+				'.github/workflows/ci-pull-requests.yml',
+				'turbo.json',
+			],
+			{
+				eventName: 'merge_group',
+				repository: 'n8n-io/n8n',
+				isFork: false,
+				isDraft: false,
+				labels: [],
+			},
+		);
+		const needs = {};
+		const queue = { eventName: 'merge_group', needs };
+		for (const name of workflow.jobs[gate].needs) {
+			needs[name] = { result: 'success' };
+		}
+		needs['install-and-build'].outputs = Object.fromEntries(
+			Object.entries(results).map(([key, value]) => [key.replaceAll('-', '_'), String(value)]),
+		);
+		for (const name of ['e2e', 'e2e-engine', 'e2e-matrix', 'dev-server-smoke']) {
+			needs[name].result = 'skipped';
+		}
+		assert.equal(evaluateStepCondition(check.if, queue), false);
+		for (const [name, state] of Object.entries(needs)) {
+			if (state.result !== 'success') continue;
+			state.result = 'skipped';
+			assert.equal(evaluateStepCondition(check.if, queue), true, name);
+			state.result = 'success';
+		}
+	});
+});
+
+const aggregateCondition =
+	"always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')";
+
 describe('automated release PR CI bypass', () => {
 	const releasePrConjunction = [
 		"github.event.pull_request.user.login == 'n8n-assistant[bot]'",
@@ -333,7 +428,7 @@ describe('automated release PR CI bypass', () => {
 		assert.equal(ci.jobs['pr-policy'].uses, './.github/workflows/ci-pr-policy-reusable.yml');
 		assertUsesPrPolicy(ci.jobs['install-and-build']);
 		assertUsesPrPolicy(ci.jobs['format-check']);
-		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
+		assert.equal(ci.jobs['required-checks'].if, aggregateCondition);
 		assertNeedsPrPolicy(ci.jobs['required-checks']);
 		assert.equal(
 			stepNamed(ci, 'required-checks', 'Validate required checks').if,
@@ -350,10 +445,7 @@ describe('automated release PR CI bypass', () => {
 		assertUsesPrPolicy(quality.jobs['check-n8n-node']);
 		assertUsesPrPolicy(quality.jobs['check-knip']);
 		assertUsesPrPolicy(quality.jobs['check-do-not-merge']);
-		assert.equal(
-			quality.jobs['required-pr-quality-checks'].if,
-			"always() && needs.pr-policy.result != 'skipped'",
-		);
+		assert.equal(quality.jobs['required-pr-quality-checks'].if, aggregateCondition);
 		assertNeedsPrPolicy(quality.jobs['required-pr-quality-checks']);
 		assert.equal(
 			stepNamed(quality, 'required-pr-quality-checks', 'Validate required checks').if,
@@ -387,7 +479,7 @@ describe('draft and upper-stack draft PR CI gating', () => {
 			prPolicyIf,
 			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
 		);
-		for (const base of ['master', '3.x', '1.x', '2.x']) {
+		for (const base of ['master', '1.x', '2.x']) {
 			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
 		}
 		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
@@ -398,7 +490,7 @@ describe('draft and upper-stack draft PR CI gating', () => {
 		}
 		assert.match(ci.jobs['install-and-build'].if, /needs\.pr-policy\.result == 'success'/);
 		assert.match(ci.jobs['format-check'].if, /needs\.pr-policy\.result == 'success'/);
-		assert.equal(ci.jobs['required-checks'].if, "always() && needs.pr-policy.result != 'skipped'");
+		assert.equal(ci.jobs['required-checks'].if, aggregateCondition);
 	});
 
 	it('skips E2E jobs on draft PRs unless overridden by force labels', () => {
@@ -508,7 +600,11 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
 			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
 			for (const [, sha] of matches) {
-				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+				assert.equal(
+					sha,
+					depSha,
+					`${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`,
+				);
 			}
 		}
 	});

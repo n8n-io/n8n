@@ -30,23 +30,24 @@
 	"license": "MIT",
 	"dependencies": {
 		"@n8n/rules-engine": "workspace:*",
-		"@n8n/vitest-config": "workspace:*",
 		"change-case": "catalog:",
 		"fast-glob": "catalog:",
 		"markdown-it": "catalog:",
 		"ts-morph": "catalog:",
 		"tsx": "catalog:",
-		"typescript": "catalog:typescript",
 		"yaml": "catalog:"
 	},
 	"devDependencies": {
 		"@n8n/eslint-config": "workspace:*",
 		"@n8n/oxlint-config": "workspace:*",
+		"@n8n/typescript-config": "workspace:*",
+		"@n8n/vitest-config": "workspace:*",
 		"@types/markdown-it": "catalog:",
 		"@vitest/coverage-v8": "catalog:",
 		"fast-check": "catalog:",
 		"oxlint": "catalog:",
 		"oxlint-tsgolint": "catalog:",
+		"typescript": "catalog:typescript",
 		"vitest": "catalog:"
 	}
 }

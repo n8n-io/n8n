@@ -272,6 +272,138 @@ describe('ActiveExecutions', () => {
 		},
 	);
 
+	const startedByIdOfCall = () =>
+		executionPersistence.createForAdmittedRun.mock.calls[0][0].startedById;
+
+	test.each(['manual', 'chat', 'retry', 'evaluation'] as const)(
+		'Should store the user who starts a %s execution',
+		async (executionMode) => {
+			await activeExecutions.addNewRun({ ...executionData, executionMode }, admission);
+
+			expect(startedByIdOfCall()).toBe(executionData.userId);
+		},
+	);
+
+	// For these modes, `userId` can be the user who published the workflow.
+	test.each(['trigger', 'webhook'] as const)(
+		'Should store no account for a %s execution',
+		async (executionMode) => {
+			await activeExecutions.addNewRun({ ...executionData, executionMode }, admission);
+
+			expect(startedByIdOfCall()).toBeNull();
+		},
+	);
+
+	test.each([
+		['the caller that a trigger verified', 'webhook'],
+		['the visitor of an app', 'integrated'],
+	] as const)('Should store %s', async (_case, executionMode) => {
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode, triggerUserId: 'caller-1' },
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe('caller-1');
+	});
+
+	const agentToolRunData = (agentServiceAccountId?: string) => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentAgentRun = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+			toolCallId: 'tool-call-1',
+			...(agentServiceAccountId && { agentServiceAccountId }),
+		};
+		return runData;
+	};
+
+	test('Should store the account of the agent whose workflow tool starts an execution', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'integrated',
+				executionData: agentToolRunData('agent-account-1'),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe('agent-account-1');
+	});
+
+	test('Should store no account for an inline agent, which has none, and not the user', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'integrated',
+				triggerUserId: 'caller-1',
+				executionData: agentToolRunData(),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBeNull();
+	});
+
+	test('Should store the retrier, not the agent, for a retry of an agent tool run', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'retry',
+				executionData: agentToolRunData('agent-account-1'),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe(executionData.userId);
+	});
+
+	const subExecutionRunData = () => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentExecution = { executionId: 'parent-1', workflowId: 'parent-workflow' };
+		return runData;
+	};
+
+	test('Should copy who started the parent to a sub-execution', async () => {
+		executionRepository.findStartedBy.mockResolvedValueOnce({ startedById: 'agent-account-1' });
+
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(executionRepository.findStartedBy).toHaveBeenCalledWith('parent-1');
+		expect(startedByIdOfCall()).toBe('agent-account-1');
+	});
+
+	test('Should store nobody for a sub-execution whose parent is not found', async () => {
+		executionRepository.findStartedBy.mockResolvedValueOnce(null);
+
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBeNull();
+	});
+
+	test('Should start a sub-execution with nobody as starter when the parent lookup fails', async () => {
+		executionRepository.findStartedBy.mockRejectedValueOnce(new Error('connection lost'));
+
+		const executionId = await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(executionId).toBe(FAKE_EXECUTION_ID);
+		expect(startedByIdOfCall()).toBeNull();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Could not find who started the parent execution',
+			expect.objectContaining({ parentExecutionId: 'parent-1' }),
+		);
+	});
+
 	test('Should record the starter of a new execution', async () => {
 		await activeExecutions.addNewRun(executionData, admission);
 

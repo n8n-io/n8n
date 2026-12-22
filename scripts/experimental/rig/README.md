@@ -78,7 +78,7 @@ External task runners need the
 
 | Source | How |
 |---|---|
-| Default | The version in `LAUNCHER_VERSION` of `docker/images/runners/Dockerfile.debian`. Linux: download and SHA-256 check. macOS: build from source with Go, once |
+| Default | The version in `LAUNCHER_VERSION` of `docker/images/runners/Dockerfile`. Linux: download and SHA-256 check. macOS: build from source with Go, once |
 | Other release | `pnpm rig config set launcher.version 1.5.1` |
 | Own checkout | `pnpm rig config set launcher.path ~/work/task-runner-launcher`. `rig` runs `make build` when the Go code changes |
 

@@ -1,4 +1,5 @@
 import { N8N_NODE_CONFIG } from '../n8n-node.config';
+import { overridesModuleSchema } from '../overrides';
 import { resolveOperations } from '../resolve-operations';
 import type { Spec, SpecOperation, SpecTag } from '../types';
 
@@ -96,6 +97,26 @@ describe('resolveOperations', () => {
 		expect(errors).toEqual(['exclude: "getWorkflow" has no reason.']);
 	});
 
+	it('should give the operation the summary of its entry', () => {
+		const { rows, errors } = resolveOperations(
+			spec(operation('createUser')),
+			{ createUser: { summary: 'Create a user', default: true } },
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([]);
+		expect(rows[0].operation.summary).toBe('Create a user');
+	});
+
+	it('should refuse an empty summary in an entry', () => {
+		const { success } = overridesModuleSchema.safeParse({
+			overrides: { createUser: { summary: '  ' } },
+		});
+
+		expect(success).toBe(false);
+	});
+
 	it('should report an operation with a blocker that is not in exclude', () => {
 		const { errors } = resolveOperations(
 			spec(operation('exportPackage', { blockers: ['application/gzip response'] })),
@@ -189,6 +210,49 @@ describe('resolveOperations', () => {
 		]);
 	});
 
+	it('should replace a flattened list body with the fields of one item in the first list element', () => {
+		const body = {
+			name: 'body',
+			location: 'wholeBody' as const,
+			required: true,
+			deprecated: false,
+			schema: {
+				type: 'array',
+				items: {
+					type: 'object',
+					required: ['email'],
+					properties: { email: { type: 'string' }, role: { type: 'string' } },
+				},
+			},
+		};
+		const { rows, errors } = resolveOperations(
+			spec(operation('createUser', { parameters: [body] })),
+			{ createUser: { flatten: 'body', default: true } },
+			N8N_NODE_CONFIG.spec,
+			'workflow',
+		);
+
+		expect(errors).toEqual([]);
+		expect(rows[0].operation.parameters).toEqual([
+			{
+				name: 'email',
+				location: 'body',
+				property: '[0].email',
+				required: true,
+				deprecated: false,
+				schema: { type: 'string' },
+			},
+			{
+				name: 'role',
+				location: 'body',
+				property: '[0].role',
+				required: false,
+				deprecated: false,
+				schema: { type: 'string' },
+			},
+		]);
+	});
+
 	it('should replace a flattened object with its fields, which are optional when the object is optional', () => {
 		const additionalOptions = {
 			name: 'additionalOptions',
@@ -253,12 +317,14 @@ describe('resolveOperations', () => {
 		};
 		const { errors } = resolveOperations(
 			spec(
-				operation('createUser', { parameters: [list('body', 'wholeBody')] }),
+				operation('updateUser', {
+					parameters: [{ ...list('body', 'wholeBody'), schema: { type: 'object' } }],
+				}),
 				operation('createTags', { parameters: [name, list('tags')] }),
 				operation('addUsersToProject', { parameters: [idempotencyKey, list('relations')] }),
 			),
 			{
-				createUser: { flatten: 'body', default: true },
+				updateUser: { flatten: 'body', default: true },
 				createTags: { flatten: 'tags' },
 				addUsersToProject: { flatten: 'relation' },
 			},
@@ -267,7 +333,7 @@ describe('resolveOperations', () => {
 		);
 
 		expect(errors).toEqual([
-			'flatten: "createUser" has no body field "body" that is an object or a list of objects.',
+			'flatten: "updateUser" has no body field "body" that is an object or a list of objects.',
 			'flatten: "createTags" gets two fields with the name "name".',
 			'flatten: "addUsersToProject" has no body field "relation" that is an object or a list of objects.',
 		]);

@@ -653,6 +653,7 @@ describe('cleanupTestExecutions — scope and deletion pipeline', () => {
 				firstName: person.firstName,
 				lastName: person.lastName,
 				role: person.role,
+				userKind: 'person',
 			},
 			executionIds: ['exec-1'],
 			deleteBefore: expect.any(Date),

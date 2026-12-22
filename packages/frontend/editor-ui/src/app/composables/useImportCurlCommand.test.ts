@@ -3,6 +3,8 @@ import {
 	toHttpNodeParameters,
 	useImportCurlCommand,
 } from '@/app/composables/useImportCurlCommand';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
+import type { CurlToJSONResponse } from '@/Interface';
 
 const showToast = vi.fn();
 
@@ -778,5 +780,65 @@ describe('sanitizeCurlUrlPlaceholders', () => {
 		expect(parameters.contentType).toBe('raw');
 		expect(parameters.rawContentType).toBe('application/json; charset=UTF-8');
 		expect(parameters.body).toEqual('{"userId":"123","active":false,"visited":false}');
+	});
+
+	describe('mapCurlParametersForNode', () => {
+		const curlParams = {
+			'parameters.url': 'https://api.example.com/v1/orders/{order_id}/refunds',
+			'parameters.method': 'POST',
+		} as unknown as CurlToJSONResponse;
+
+		test('splits url into baseUrl and path with preserved placeholders for httpRequestTool v4.6+', () => {
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.6,
+				}),
+			).toEqual({
+				'parameters.method': 'POST',
+				'parameters.baseUrl': 'https://api.example.com',
+				'parameters.path': '/v1/orders/{order_id}/refunds',
+			});
+		});
+
+		test('preserves spaces inside placeholders and ignores non-HTTP Tool nodes', () => {
+			const exprCurl = {
+				'parameters.url': "https://api.example.com/v1/workflows/{{ $fromAI('workflow_id') }}",
+				'parameters.method': 'GET',
+			} as unknown as CurlToJSONResponse;
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.6,
+				}),
+			).toEqual({
+				'parameters.method': 'GET',
+				'parameters.baseUrl': 'https://api.example.com',
+				'parameters.path': "/v1/workflows/{{ $fromAI('workflow_id') }}",
+			});
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.otherTool',
+					typeVersion: 5,
+				}),
+			).toBe(exprCurl);
+		});
+
+		test('keeps parameters.url unchanged for workflow httpRequest and older tool versions', () => {
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.6,
+				}),
+			).toBe(curlParams);
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.5,
+				}),
+			).toBe(curlParams);
+		});
 	});
 });

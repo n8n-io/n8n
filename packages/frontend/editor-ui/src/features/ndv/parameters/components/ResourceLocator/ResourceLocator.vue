@@ -630,6 +630,8 @@ watch(
 
 		// Credentials changed again while loading — a newer run will validate the fresh results.
 		if (stringify(props.node?.credentials ?? {}) !== currentValue) return;
+		// A test world list does not show the real values: keep the saved value and its label.
+		if (nodeTypesStore.isParameterListSourceActive) return;
 
 		const selected = props.modelValue.value;
 		const match = currentQueryResults.value.find((result) => result.value === selected);

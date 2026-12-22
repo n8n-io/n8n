@@ -1,9 +1,8 @@
 import type { PublicApiRateLimitSettings } from '@n8n/api-types';
-import { useI18n } from '@n8n/i18n';
 
 import {
 	exceedsAllEndpointsLimit,
-	summarizeLimits,
+	countActiveLimits,
 	parseInputs,
 	getRowError,
 	hasNoLimits,
@@ -23,8 +22,6 @@ const settings: PublicApiRateLimitSettings = {
 };
 
 describe('rateLimits', () => {
-	const i18n = useI18n();
-
 	describe('toInputs and parseInputs', () => {
 		it('shows a limit of 0 as an empty field', () => {
 			expect(toInputs(settings).endpointWrite).toEqual({ limit: '', window: '60' });
@@ -100,35 +97,13 @@ describe('rateLimits', () => {
 		});
 	});
 
-	describe('summarizeLimits', () => {
-		it.each([
-			{
-				case: 'both limits with the same window',
-				values: { globalReadLimit: 2, globalWriteLimit: 2 },
-				text: '2 reads · 2 writes / 60 seconds',
-			},
-			{
-				case: 'both limits with different windows',
-				values: { globalReadLimit: 1200, globalWriteLimit: 2, globalWriteWindowSeconds: 120 },
-				text: '1,200 reads / 60 seconds · 2 writes / 120 seconds',
-			},
-			{
-				case: 'reads only',
-				values: { globalReadLimit: 1, globalReadWindowSeconds: 1, globalWriteLimit: 0 },
-				text: '1 read / 1 second · no limit on writes',
-			},
-			{
-				case: 'writes only',
-				values: { globalReadLimit: 0, globalWriteLimit: 5 },
-				text: 'no limit on reads · 5 writes / 60 seconds',
-			},
-			{
-				case: 'no limits',
-				values: { globalReadLimit: 0, globalWriteLimit: 0 },
-				text: 'no limit on reads or writes',
-			},
-		])('writes $case', ({ values, text }) => {
-			expect(summarizeLimits({ ...settings, ...values }, 'allEndpoints', i18n)).toBe(text);
+	describe('countActiveLimits', () => {
+		it('counts the limits that are set', () => {
+			expect(countActiveLimits(settings)).toBe(3);
+		});
+
+		it('counts no limits while rate limiting is off', () => {
+			expect(countActiveLimits({ ...settings, enabled: false })).toBe(0);
 		});
 	});
 });

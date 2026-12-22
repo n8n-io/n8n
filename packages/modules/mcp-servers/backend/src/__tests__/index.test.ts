@@ -14,6 +14,7 @@ describe('public API', () => {
 			'AgentToolPort',
 			'CustomMcpServersGate',
 			'McpServerAdapters',
+			'McpServerFilePort',
 			'McpServerToolsService',
 			'McpServersConfig',
 			'McpServersService',

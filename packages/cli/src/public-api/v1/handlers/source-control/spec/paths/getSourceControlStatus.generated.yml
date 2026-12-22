@@ -142,6 +142,11 @@ responses:
                               type: string
                             scope:
                               type: string
+                            managedBy:
+                              type: string
+                              enum:
+                                - n8n
+                                - admin
                             matchedRuleId:
                               type: string
                             projectId:

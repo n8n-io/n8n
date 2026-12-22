@@ -326,6 +326,7 @@ describe('WorkflowSettings enterprise rows', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: false,
+					skillsEnabled: false,
 				},
 			};
 		}

@@ -177,7 +177,8 @@ export class AgentTestScenariosService {
 			scenarioCount: scenarios.length,
 		});
 
-		return { scenarios };
+		// The generator writes only chat messages. Channel scenarios come later.
+		return { scenarios: scenarios.map((prompt) => ({ prompt, source: { type: 'chat' } })) };
 	}
 
 	private async resolveAgentModel(

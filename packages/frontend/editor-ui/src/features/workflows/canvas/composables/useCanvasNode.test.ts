@@ -3,6 +3,7 @@ import { inject, ref } from 'vue';
 import type { CanvasNodeData, CanvasNodeInjectionData } from '../canvas.types';
 import { CanvasConnectionMode, CanvasNodeRenderType } from '../canvas.types';
 import { createPinia, setActivePinia } from 'pinia';
+import { EditorEnabledFeaturesKey } from '@/app/constants/injectionKeys';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 
 vi.mock('vue', async () => {
@@ -107,7 +108,42 @@ describe('useCanvasNode', () => {
 		const result = useCanvasNode();
 
 		expect(result.isRestricted.value).toBe(true);
+		expect(result.restrictionHint.value).toBe(false);
 		expect(result.restrictionScope.value).toBe('project');
 		expect(result.restriction.value).toEqual(verdict);
+	});
+
+	describe('in a past run', () => {
+		function mockInject(blockedNodeTypes: string[]) {
+			vi.mocked(inject).mockImplementation((key) =>
+				key === EditorEnabledFeaturesKey
+					? ref({ pastRun: { blockedNodeTypes, blockedCredentialTypes: [] } })
+					: { data: ref({ type: 'n8n-nodes-base.slack' }) },
+			);
+			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'getNodeTypeAvailability').mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: false,
+				scope: 'project',
+			});
+		}
+
+		it('should report a restriction hint, not a restriction', () => {
+			mockInject([]);
+
+			const result = useCanvasNode();
+
+			expect(result.isRestricted.value).toBe(false);
+			expect(result.restrictionHint.value).toBe(true);
+			expect(result.restrictionScope.value).toBe('project');
+		});
+
+		it('should report a restriction when the run was blocked for this node type', () => {
+			mockInject(['n8n-nodes-base.slack']);
+
+			const result = useCanvasNode();
+
+			expect(result.isRestricted.value).toBe(true);
+			expect(result.restrictionHint.value).toBe(false);
+		});
 	});
 });

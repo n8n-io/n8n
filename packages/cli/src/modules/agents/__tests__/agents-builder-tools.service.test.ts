@@ -769,7 +769,7 @@ describe('AgentsBuilderToolsService', () => {
 			const { service, agentsService, credentialsPermissionChecker } = makeService();
 			agentsService.listBuilderChatIntegrations.mockResolvedValue([]);
 			agentsService.findById.mockResolvedValue(makeAgent(baseConfig));
-			// The agent's list leaves out personal credentials; the general list would include them.
+			// The card reads the agent list. The general list is a different set.
 			credentialService.list.mockResolvedValue([
 				{ id: 'personal', name: 'My Notion', type: 'notionApi' },
 			]);
@@ -3004,6 +3004,7 @@ describe('AgentsBuilderToolsService', () => {
 					{ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage },
 				]),
 			});
+			const fetchCatalog = async () => await Promise.resolve(Response.json({}));
 			const scriptedModel = (turns: MockStreamResult[]) => {
 				let nextTurn = 0;
 				return new MockLanguageModelV3({
@@ -3080,6 +3081,7 @@ describe('AgentsBuilderToolsService', () => {
 				});
 
 				const phase1Agent = new SdkAgent('agent-builder')
+					.modelFetch(fetchCatalog)
 					.model(
 						scriptedModel([
 							toolCallTurn('outer-tool-call-1', BUILDER_TOOLS.CALL_AGENT, {
@@ -3141,6 +3143,7 @@ describe('AgentsBuilderToolsService', () => {
 				],
 			});
 			const phase2Agent = new SdkAgent('agent-builder')
+				.modelFetch(fetchCatalog)
 				.model(scriptedModel([textTurn('This run should remain suspended.')]))
 				.instructions('Test the target agent.')
 				.tool(getCallAgentTool(service))

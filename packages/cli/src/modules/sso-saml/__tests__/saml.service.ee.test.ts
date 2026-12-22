@@ -22,20 +22,22 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import type { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { Publisher, UrlService } from '@n8n/backend-services';
 import type { CacheService, EventService } from '@n8n/backend-services';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
+import { SamlResponseVerifier } from '@/modules/inbound-auth-core/saml/saml-response.verifier';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { SAML_PREFERENCES_DB_KEY } from '../constants';
 import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from '../errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import * as samlHelpers from '../saml-helpers';
 import { fromSamlSettings } from '../saml-trusted-source';
 import type {
 	SamlStartupSyncOutcome,
 	SamlTrustedSourceSyncService,
 } from '../saml-trusted-source-sync.service';
-import { SamlValidator } from '../saml-validator';
 import { SamlService } from '../saml.service.ee';
 
 const InvalidSamlSetting: Settings = {
@@ -207,6 +209,7 @@ describe('SamlService', () => {
 	let trustedSourceSync: MockProxy<SamlTrustedSourceSyncService>;
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
+	let responseVerifier: SamlResponseVerifier;
 	const logger = mockLogger();
 
 	const mockSamlConfig = {
@@ -281,10 +284,12 @@ describe('SamlService', () => {
 		// off. The event reads other services from the container.
 		vi.spyOn(ssoHelpers, 'emitSsoLoginDisabled').mockResolvedValue();
 
+		responseVerifier = new SamlResponseVerifier(validator);
 		samlService = new SamlService(
 			logger,
 			urlService,
 			validator,
+			responseVerifier,
 			personRepository,
 			settingsRepository,
 			instanceSettings,
@@ -482,6 +487,7 @@ describe('SamlService', () => {
 				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
 
 				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('trusted-source');
 				expect(getAttributes).toHaveBeenCalledWith(
 					req,
 					'post',
@@ -528,6 +534,7 @@ describe('SamlService', () => {
 				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
 
 				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('settings-fallback');
 				// No settings of a source: the login reads the SAML settings, as with the flag off.
 				expect(getAttributes).toHaveBeenCalledWith(req, 'post', undefined, undefined);
 			});
@@ -662,6 +669,17 @@ describe('SamlService', () => {
 						expectedAcsUrl: 'http://localhost:5678/rest/sso/saml/acs',
 					},
 				);
+			});
+
+			test('names the category of the rejection on the error', async () => {
+				rejectWith('ERR_AUDIENCE_MISMATCH');
+
+				const error = await samlService
+					.getAttributesFromLoginResponse(mock<express.Request>(), 'post')
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(SamlResponseRejectedError);
+				expect(error).toMatchObject({ category: 'invalid_audience_or_issuer' });
 			});
 
 			test('logs a long reason on one line and shortens it', async () => {
@@ -2312,9 +2330,8 @@ describe('SamlService', () => {
 				.spyOn(samlService, 'getIdentityProviderInstance')
 				.mockReturnValue(mock<IdentityProviderInstance>());
 			const createFromMetadata = vi
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
-				.mockResolvedValue(overrideIdp);
+				.spyOn(responseVerifier, 'identityProviderFrom')
+				.mockResolvedValue(overrideIdp as unknown as IdentityProviderInstance);
 
 			const serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
@@ -2355,9 +2372,10 @@ describe('SamlService', () => {
 		beforeEach(() => {
 			// The identity provider is its metadata, so an assertion can tell two of them apart.
 			createFromMetadata = vi
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
-				.mockImplementation(async (metadata) => ({ metadata }));
+				.spyOn(responseVerifier, 'identityProviderFrom')
+				.mockImplementation(
+					async (metadata) => ({ metadata }) as unknown as IdentityProviderInstance,
+				);
 			serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
 				samlContent: '',

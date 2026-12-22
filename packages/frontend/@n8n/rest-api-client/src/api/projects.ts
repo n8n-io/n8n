@@ -16,6 +16,8 @@ type ProjectTypeKeys = typeof ProjectTypes;
 export type ProjectType = ProjectTypeKeys[keyof ProjectTypeKeys];
 export type ProjectRelation = Pick<IUserResponse, 'id' | 'email' | 'firstName' | 'lastName'> & {
 	role: string;
+	/** `service` for a service account. It has no email, and its name is in `firstName`. */
+	kind?: 'person' | 'service';
 };
 /**
  * A user who reaches the project through a global role rather than a project

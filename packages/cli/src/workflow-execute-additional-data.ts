@@ -15,7 +15,6 @@ import {
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -80,7 +79,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { AiEventPayload } from '@/events/maps/ai.event-map';
 import { getLifecycleHooksForSubExecutions } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { isManualOrChatExecution } from '@/executions/execution.utils';
+import { isManualOrChatExecution, isUserInitiated } from '@/executions/execution.utils';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
@@ -95,6 +94,7 @@ import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
 import * as WorkflowHelpers from '@/workflow-helpers';
+import { determineWorkflowDeadline } from '@/workflows/workflow-deadline';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
@@ -330,40 +330,6 @@ export async function getPublishedWorkflowData(
 	throw new OperationalError('Workflow is not active and cannot be executed.', {
 		extra: { workflowId: workflowData?.id ?? String(workflowInfo.id), parentWorkflowId },
 	});
-}
-
-/**
- * Determines a workflow's deadline given its start time, its settings
- * and global execution config.
- */
-function determineWorkflowDeadline(
-	startTime: number,
-	workflowSettings: IWorkflowSettings | undefined,
-	executionsConfig: ExecutionsConfig,
-): number | undefined {
-	const effectiveMaxTimeout =
-		executionsConfig.maxTimeout > 0 ? executionsConfig.maxTimeout : Infinity;
-
-	if (workflowSettings?.executionTimeout !== undefined) {
-		// A defined timeout of <= 0 means the workflow's own timeout is explicitly
-		// disabled, so it runs unbounded rather than falling back to the global
-		// default. Otherwise it is clamped to the configurable maximum. This mirrors
-		// the main-workflow path in workflow-runner.ts and job-processor.ts.
-		if (workflowSettings.executionTimeout <= 0) {
-			return undefined;
-		}
-		return (
-			startTime +
-			Math.min(workflowSettings.executionTimeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	if (executionsConfig.timeout > 0) {
-		return (
-			startTime +
-			Math.min(executionsConfig.timeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	return undefined;
 }
 
 /**
@@ -1086,23 +1052,6 @@ export function sendDataToUI(
  * param currentNodeParameters - The parameters of the currently executing node
  * param executionTimeoutTimestamp - The timestamp (in ms) when the execution should time out
  */
-/**
- * Whether a person asked for this run. Anything outside this set either carries
- * no user at all, or carries the publishing user that `WorkflowPublisherService`
- * attaches for attribution — and a stand-in for "who owns this workflow" must
- * not be read as "who asked for this".
- *
- * Deliberately broader than {@link isManualOrChatExecution}: a retry and an
- * evaluation are started by a real user too, and both carried a `userId` long
- * before any of this existed.
- */
-function isUserInitiated(executionMode: WorkflowExecuteMode | undefined): boolean {
-	if (!executionMode) return false;
-	return (['manual', 'chat', 'retry', 'evaluation'] as WorkflowExecuteMode[]).includes(
-		executionMode,
-	);
-}
-
 export async function getBase({
 	userId,
 	workflowId,

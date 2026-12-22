@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
+import { useKnowledgeStorageLimitError } from '@/features/shared/knowledge/useKnowledgeStorageLimitError';
 import { MODAL_CONFIRM } from '@/app/constants';
 import {
 	getAgent,
@@ -26,6 +27,7 @@ export function useAgentPublish() {
 	const rootStore = useRootStore();
 	const locale = useI18n();
 	const { showMessage, showError } = useToast();
+	const { showStorageLimitError } = useKnowledgeStorageLimitError();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
 	const { trackRevertedChangesOnAgent } = useAgentTelemetry();
 	const isN8nChatEnabled = useAgentsN8nChatFlag();
@@ -95,7 +97,7 @@ export function useAgentPublish() {
 						});
 						return true;
 					} catch (error) {
-						showError(error, locale.baseText('agents.publish.error.publish'));
+						showStorageLimitError(error, locale.baseText('agents.publish.error.publish'));
 						return false;
 					}
 				},
@@ -103,7 +105,7 @@ export function useAgentPublish() {
 
 			return updated;
 		} catch (error) {
-			showError(error, locale.baseText('agents.publish.error.publish'));
+			showStorageLimitError(error, locale.baseText('agents.publish.error.publish'));
 			return null;
 		} finally {
 			publishing.value = false;

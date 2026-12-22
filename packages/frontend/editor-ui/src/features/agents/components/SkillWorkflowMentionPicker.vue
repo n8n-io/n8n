@@ -77,6 +77,7 @@ const items = computed<Array<DropdownMenuItemProps<string, SkillWorkflowMention>
 			label: workflow.name,
 			data: workflow,
 			disabled: isButtonMode.value && mentionedIds.value.has(workflow.workflowId),
+			suppressCloseAutoFocus: isButtonMode.value,
 			testId: 'skill-workflow-mention-item',
 		})),
 		...(hasMore.value

@@ -31,19 +31,33 @@ vi.mock('openid-client', async (importOriginal) => {
 	};
 });
 
-import { BadRequestError, ForbiddenError, OperationalError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, OperationalError, UserError } from '@n8n/errors';
+import {
+	migrateToLatest,
+	trustedSourceConfigSchemaFor,
+	type TrustedSource,
+} from '@n8n/inbound-auth';
 import {
 	SsoTrustedSourceConflictError,
 	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
+import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-access-denied.error';
 import { type ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { Publisher } from '@n8n/backend-services';
 import type { EventService, JwtService, UrlService } from '@n8n/backend-services';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
 import { OIDC_PREFERENCES_DB_KEY } from '../constants';
+import type { OidcLoginFallbackReason, OidcLoginPath } from '../oidc-login-path';
+import { fromOidcSettings } from '../oidc-trusted-source';
 import { OidcTrustedSourceSyncService } from '../oidc-trusted-source-sync.service';
 import { OidcService } from '../oidc.service.ee';
+
+/** The result of a callback that signed the user in. Fails the test when the login starts again. */
+const signedIn = (result: Awaited<ReturnType<OidcService['loginUser']>>) => {
+	if ('restart' in result) throw new Error('The callback started the login again');
+	return result;
+};
 
 describe('OidcService', () => {
 	let oidcService: OidcService;
@@ -62,6 +76,9 @@ describe('OidcService', () => {
 	let transactionRunner: TransactionRunner;
 	let moduleRegistry: ModuleRegistry;
 	let trustedSourceSync: OidcTrustedSourceSyncService;
+	let store: Mocked<TrustedSourceDbStore>;
+	let invalidateSourceCache: Mock<() => Promise<void>>;
+	let eventService: EventService;
 
 	const mockOidcConfig = {
 		clientId: 'test-client-id',
@@ -130,8 +147,16 @@ describe('OidcService', () => {
 				await fn({}),
 		} as Partial<TransactionRunner>) as TransactionRunner;
 		moduleRegistry = mock<ModuleRegistry>({ isActive: vi.fn().mockReturnValue(true) });
+		eventService = mock<EventService>();
 		// Every settings save also writes the trusted source.
-		mockInstance(TrustedSourceDbStore);
+		store = mockInstance(TrustedSourceDbStore);
+		invalidateSourceCache = vi.fn<() => Promise<void>>().mockResolvedValue();
+		store.saveSsoLoginInTransaction.mockResolvedValue({
+			id: 'source-1',
+			issuer: 'https://example.com',
+			changes: [],
+			invalidateCache: invalidateSourceCache,
+		});
 		trustedSourceSync = new OidcTrustedSourceSyncService(
 			logger,
 			moduleRegistry,
@@ -153,6 +178,8 @@ describe('OidcService', () => {
 			personRepository,
 			transactionRunner,
 			trustedSourceSync,
+			moduleRegistry,
+			eventService,
 		);
 
 		await oidcService.init();
@@ -552,8 +579,7 @@ describe('OidcService', () => {
 	});
 
 	describe('trusted source write', () => {
-		let store: Mocked<TrustedSourceDbStore>;
-		const holder = { id: 'source-1', issuer: 'https://example.com' };
+		let publishCommand: Mock;
 		const oidcSettings = (overrides: Partial<OidcConfigDto> = {}): OidcConfigDto => ({
 			clientId: mockOidcConfig.clientId,
 			clientSecret: mockOidcConfig.clientSecret,
@@ -567,16 +593,16 @@ describe('OidcService', () => {
 		});
 
 		beforeEach(() => {
-			mockInstance(Publisher, { publishCommand: vi.fn() });
+			publishCommand = vi.fn();
+			mockInstance(Publisher, { publishCommand });
 			vi.mocked(client.discovery).mockResolvedValue(configurationWithUserInfo);
-			store = mockInstance(TrustedSourceDbStore);
-			store.saveSsoLogin.mockResolvedValue(holder);
+			vi.spyOn(ssoHelpers, 'emitSsoLoginDisabled').mockResolvedValue();
 		});
 
 		it('writes the source with the discovered issuer', async () => {
 			await oidcService.updateConfig(oidcSettings());
 
-			expect(store.saveSsoLogin).toHaveBeenCalledWith(
+			expect(store.saveSsoLoginInTransaction).toHaveBeenCalledWith(
 				expect.objectContaining({
 					name: 'SSO (OIDC)',
 					issuer: 'https://example.com',
@@ -592,41 +618,84 @@ describe('OidcService', () => {
 						}),
 					}),
 				}),
+				expect.anything(),
 			);
 		});
 
-		it('writes the settings and the method in one transaction, and the source after it commits', async () => {
+		it('writes the source first in the transaction of the settings and the method, and clears the cache before the switch', async () => {
 			// Only a transaction callback receives this context, so a write that has it ran inside it.
-			const settingsCtx = { trx: {} } as OperationContext;
+			const saveCtx = { trx: {} } as OperationContext;
 			const steps: string[] = [];
-			const run = vi
-				.spyOn(transactionRunner, 'run')
-				.mockImplementationOnce(
-					async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) => {
-						const result = await fn(settingsCtx);
-						steps.push('settings committed');
-						return result;
-					},
-				);
-			store.saveSsoLogin.mockImplementation(async () => {
-				steps.push('source written');
-				return holder;
+			const inMemoryClientId = () => oidcService.getRedactedConfig().clientId;
+			vi.spyOn(transactionRunner, 'run').mockImplementationOnce(
+				async (_ctx: OperationContext, fn: (ctx: OperationContext) => Promise<unknown>) => {
+					const result = await fn(saveCtx);
+					steps.push('committed');
+					return result;
+				},
+			);
+			store.saveSsoLoginInTransaction.mockImplementation(async (_input, ctx) => {
+				steps.push(ctx === saveCtx ? 'source written in it' : 'source written outside');
+				return {
+					id: 'source-1',
+					issuer: 'https://example.com',
+					changes: [],
+					invalidateCache: invalidateSourceCache,
+				};
+			});
+			vi.mocked(settingsRepository.upsertByKey).mockImplementation(async (_k, _v, _l, ctx) => {
+				steps.push(ctx === saveCtx ? 'settings written in it' : 'settings written outside');
+			});
+			vi.mocked(ssoHelpers.saveAuthenticationMethod).mockImplementation(async (_method, ctx) => {
+				steps.push(ctx === saveCtx ? 'method written in it' : 'method written outside');
+			});
+			invalidateSourceCache.mockImplementation(async () => {
+				steps.push(`cache cleared, in memory: ${inMemoryClientId()}`);
+			});
+			vi.spyOn(trustedSourceSync, 'reportSaved').mockImplementation(() => {
+				steps.push('changes reported');
+			});
+			publishCommand.mockImplementation(async () => {
+				steps.push(`broadcast, in memory: ${inMemoryClientId()}`);
 			});
 
-			await oidcService.updateConfig(oidcSettings());
+			await oidcService.updateConfig(oidcSettings({ clientId: 'new-client' }));
 
-			expect(run).toHaveBeenCalledTimes(1);
-			expect(vi.mocked(settingsRepository.upsertByKey).mock.lastCall?.[3]).toBe(settingsCtx);
-			expect(vi.mocked(ssoHelpers.saveAuthenticationMethod).mock.lastCall?.[1]).toBe(settingsCtx);
-			expect(steps).toEqual(['settings committed', 'source written']);
+			expect(steps).toEqual([
+				'source written in it',
+				'settings written in it',
+				'method written in it',
+				'committed',
+				'cache cleared, in memory: ',
+				'changes reported',
+				'broadcast, in memory: new-client',
+			]);
 		});
 
-		it('does not write a source when the inbound-auth-core module is not active', async () => {
+		it('fails before the discovery and writes nothing when the inbound-auth-core module is not active', async () => {
 			vi.mocked(moduleRegistry.isActive).mockReturnValue(false);
 
-			await oidcService.updateConfig(oidcSettings());
+			const save = oidcService.updateConfig(oidcSettings({ clientId: 'new-client' }));
 
-			expect(store.saveSsoLogin).not.toHaveBeenCalled();
+			await expect(save).rejects.toThrow(UserError);
+			await expect(save).rejects.toThrow(
+				'Cannot save the OIDC settings: the inbound-auth-core module must be active.',
+			);
+			expect(client.discovery).not.toHaveBeenCalled();
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
+			expect(ssoHelpers.saveAuthenticationMethod).not.toHaveBeenCalled();
+			expect(store.saveSsoLoginInTransaction).not.toHaveBeenCalled();
+			expect(oidcService.getRedactedConfig().clientId).toBe('');
+		});
+
+		it('fails and writes nothing when the discovery fails', async () => {
+			vi.mocked(client.discovery).mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+			await expect(oidcService.updateConfig(oidcSettings())).rejects.toThrow(
+				'Failed to discover OIDC metadata, based on the provided configuration',
+			);
+			expect(store.saveSsoLoginInTransaction).not.toHaveBeenCalled();
+			expect(settingsRepository.upsertByKey).not.toHaveBeenCalled();
 		});
 
 		it.each([
@@ -634,39 +703,119 @@ describe('OidcService', () => {
 				'a conflict',
 				new SsoTrustedSourceConflictError('the issuer belongs to a built-in n8n trusted source'),
 			],
-			[
-				'a write lock timeout',
-				new OperationalError('Timed out waiting for DbLock 1014 after 10000ms'),
-			],
-		])('saves the settings and logs the source write failure on %s', async (_, error) => {
-			store.saveSsoLogin.mockRejectedValue(error);
+			['a write lock timeout', new OperationalError('Timed out waiting for DbLock 1014')],
+		])('fails the save and keeps the running state on %s in the source write', async (_, error) => {
+			vi.spyOn(ssoHelpers, 'getCurrentAuthenticationMethod').mockReturnValue('oidc');
+			const reportSaved = vi.spyOn(trustedSourceSync, 'reportSaved');
+			store.saveSsoLoginInTransaction.mockRejectedValue(error);
 
-			await oidcService.updateConfig(oidcSettings({ clientId: 'another-client' }));
+			await expect(
+				oidcService.updateConfig(oidcSettings({ clientId: 'new-client', loginEnabled: false })),
+			).rejects.toBe(error);
 
-			expect(settingsRepository.upsertByKey).toHaveBeenCalledWith(
-				OIDC_PREFERENCES_DB_KEY,
-				expect.stringContaining('"clientId":"another-client"'),
-				true,
-				expect.anything(),
-			);
-			expect(oidcService.getRedactedConfig().clientId).toBe('another-client');
-			expect(ssoHelpers.applyAuthenticationMethod).toHaveBeenCalledWith('oidc');
-			expect(logger.error).toHaveBeenCalledWith(
-				'Could not store the OIDC settings as a trusted source',
-				{ issuer: 'https://example.com', error },
-			);
+			expect(oidcService.getRedactedConfig()).toMatchObject({ clientId: '', loginEnabled: true });
+			expect(ssoHelpers.applyAuthenticationMethod).not.toHaveBeenCalled();
+			expect(ssoHelpers.emitSsoLoginDisabled).not.toHaveBeenCalled();
+			expect(invalidateSourceCache).not.toHaveBeenCalled();
+			expect(reportSaved).not.toHaveBeenCalled();
+			expect(publishCommand).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('loadSavedConfig', () => {
+		const ROW_SETTINGS = {
+			clientId: 'row-client',
+			clientSecret: 'encrypted-row-secret',
+			discoveryEndpoint: 'https://row.example.com/.well-known/openid-configuration',
+			loginEnabled: false,
+		};
+		const sourceSettings: OidcConfigDto = {
+			clientId: 'source-client',
+			clientSecret: 'source-secret',
+			discoveryEndpoint: 'https://source.example.com/.well-known/openid-configuration',
+			loginEnabled: true,
+			prompt: 'consent',
+			authenticationContextClassReference: ['mfa'],
+			additionalScopes: 'groups',
+			emailVerifiedRequired: true,
+			rpInitiatedLogoutEnabled: true,
+		};
+		const holder: TrustedSource = {
+			id: 'source-1',
+			name: 'SSO (OIDC)',
+			type: 'oauth2',
+			issuer: 'https://source.example.com',
+			managedBy: 'admin',
+			status: 'healthy',
+			lastError: null,
+			lastCheckedAt: null,
+			firstAuthenticatedAt: null,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+			config: migrateToLatest(
+				trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(sourceSettings)),
+				{ managedBy: 'admin' },
+			),
+			metadata: null,
+		};
+
+		beforeEach(() => {
+			settingsRepository.findByKey = vi.fn().mockResolvedValue({
+				...mockConfigFromDB,
+				value: JSON.stringify(ROW_SETTINGS),
+			});
+			store.findSsoLoginHolder.mockResolvedValue(holder);
 		});
 
-		it('writes the source when the reload broadcast to the other mains fails', async () => {
-			mockInstance(Publisher, {
-				publishCommand: vi.fn().mockRejectedValue(new Error('redis down')),
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		const rowConfig = {
+			clientId: 'row-client',
+			clientSecret: 'encrypted-row-secret',
+			discoveryEndpoint: new URL('https://row.example.com/.well-known/openid-configuration'),
+			loginEnabled: false,
+			prompt: 'select_account',
+			authenticationContextClassReference: [],
+			additionalScopes: '',
+			rpInitiatedLogoutEnabled: false,
+		};
+
+		it('reads the source that holds the OIDC login when the flag is on', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+
+			await expect(oidcService.loadSavedConfig()).resolves.toEqual({
+				clientId: 'source-client',
+				clientSecret: 'source-secret',
+				discoveryEndpoint: new URL('https://source.example.com/.well-known/openid-configuration'),
+				loginEnabled: true,
+				prompt: 'consent',
+				authenticationContextClassReference: ['mfa'],
+				additionalScopes: 'groups',
+				emailVerifiedRequired: true,
+				rpInitiatedLogoutEnabled: true,
 			});
+		});
 
-			await expect(oidcService.updateConfig(oidcSettings())).rejects.toThrow('redis down');
+		it('reads the settings row when the flag is off', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'false');
 
-			expect(store.saveSsoLogin).toHaveBeenCalledWith(
-				expect.objectContaining({ issuer: 'https://example.com', protocol: 'oidc' }),
-			);
+			await expect(oidcService.loadSavedConfig()).resolves.toEqual(rowConfig);
+		});
+
+		it('reads the settings row when the flag is on and no source holds the OIDC login', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+			store.findSsoLoginHolder.mockResolvedValue(undefined);
+
+			await expect(oidcService.loadSavedConfig()).resolves.toEqual(rowConfig);
+		});
+
+		it('reads the settings row when the flag is on and the inbound-auth-core module is not active', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+			vi.mocked(moduleRegistry.isActive).mockReturnValue(false);
+
+			await expect(oidcService.loadSavedConfig()).resolves.toEqual(rowConfig);
 		});
 	});
 
@@ -892,7 +1041,7 @@ describe('OidcService', () => {
 			const storedState = oidcService.generateState().signed;
 			const storedNonce = oidcService.generateNonce().signed;
 
-			const { user } = await oidcService.loginUser(callbackUrl, storedState, storedNonce);
+			const { user } = signedIn(await oidcService.loginUser(callbackUrl, storedState, storedNonce));
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('john.doe@test.com');
 			// @ts-expect-error - applySsoProvisioning is private and only accessible within class 'OidcService'
@@ -932,7 +1081,7 @@ describe('OidcService', () => {
 			const storedState = oidcService.generateState().signed;
 			const storedNonce = oidcService.generateNonce().signed;
 
-			const { user } = await oidcService.loginUser(callbackUrl, storedState, storedNonce);
+			const { user } = signedIn(await oidcService.loginUser(callbackUrl, storedState, storedNonce));
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('john.doe@test.com');
 			// @ts-expect-error - applySsoProvisioning is private and only accessible within class 'OidcService'
@@ -972,7 +1121,7 @@ describe('OidcService', () => {
 			const storedState = oidcService.generateState().signed;
 			const storedNonce = oidcService.generateNonce().signed;
 
-			const { user } = await oidcService.loginUser(callbackUrl, storedState, storedNonce);
+			const { user } = signedIn(await oidcService.loginUser(callbackUrl, storedState, storedNonce));
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('john.doe@test.com');
 		});
@@ -1114,7 +1263,11 @@ describe('OidcService', () => {
 
 			const result = await oidcService.loginUser(callbackUrl, 'state', 'nonce');
 
-			expect(result).toEqual({ user, idToken: 'valid-id-token' });
+			expect(result).toEqual({
+				user,
+				idToken: 'valid-id-token',
+				loginPath: { path: 'settings-row' },
+			});
 			expect(client.fetchUserInfo).not.toHaveBeenCalled();
 		});
 
@@ -1437,6 +1590,8 @@ describe('OidcService', () => {
 				personRepository,
 				transactionRunner,
 				trustedSourceSync,
+				moduleRegistry,
+				eventService,
 			);
 		});
 
@@ -1529,6 +1684,764 @@ describe('OidcService', () => {
 		});
 	});
 
+	describe('with the SSO trusted source flag on', () => {
+		const ISSUER = 'https://source.example.com';
+		const ROW_ISSUER = 'https://row.example.com';
+		const sourceSettings: OidcConfigDto = {
+			clientId: 'source-client',
+			clientSecret: 'source-secret',
+			discoveryEndpoint: `${ISSUER}/.well-known/openid-configuration`,
+			loginEnabled: true,
+			prompt: 'consent',
+			authenticationContextClassReference: ['mfa'],
+			additionalScopes: 'groups',
+			emailVerifiedRequired: true,
+			rpInitiatedLogoutEnabled: true,
+		};
+		const discoveryDocument = {
+			issuer: ISSUER,
+			authorization_endpoint: `${ISSUER}/authorize`,
+			token_endpoint: `${ISSUER}/token`,
+			end_session_endpoint: `${ISSUER}/logout`,
+			jwks_uri: `${ISSUER}/jwks`,
+		};
+		const fetchedAt = '2026-01-01T00:00:00.000Z';
+		const sourceWith = (
+			overrides: Partial<TrustedSource> = {},
+			settings: OidcConfigDto = sourceSettings,
+		): TrustedSource => ({
+			id: 'source-1',
+			name: 'SSO (OIDC)',
+			type: 'oauth2',
+			issuer: ISSUER,
+			managedBy: 'admin',
+			status: 'healthy',
+			lastError: null,
+			lastCheckedAt: fetchedAt,
+			firstAuthenticatedAt: null,
+			createdAt: fetchedAt,
+			updatedAt: fetchedAt,
+			config: migrateToLatest(
+				trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(settings)),
+				{ managedBy: 'admin' },
+			),
+			metadata: {
+				version: 1,
+				documents: [
+					{ kind: 'openid-configuration', fetchedAt, document: discoveryDocument },
+					{ kind: 'jwks', fetchedAt, url: `${ISSUER}/jwks`, keys: [] },
+				],
+			},
+			...overrides,
+		});
+		const claims = { sub: 'user-sub', email: 'user@example.com', email_verified: true };
+		const tokensWith = (idToken: string | undefined, tokenClaims: Record<string, unknown>) =>
+			({
+				access_token: 'access-token',
+				token_type: 'bearer',
+				id_token: idToken,
+				claims: () => tokenClaims,
+			}) as unknown as client.TokenEndpointResponse & client.TokenEndpointResponseHelpers;
+		const callbackUrl = new URL('https://n8n.example.com/rest/sso/oidc/callback?code=abc');
+		const user = Object.assign(new Person(), { id: 'user-1', email: 'user@example.com' });
+		/** Starts a login, so the callback gets the state and nonce that the start signed. */
+		const startLogin = async () => {
+			const { url, state, nonce } = await oidcService.generateLoginUrl();
+			return { url, state, nonce, plainNonce: url.searchParams.get('nonce') };
+		};
+		/** The callback URL that the provider sends back for the signed state of a start. */
+		const callbackUrlFor = (signedState: string, query = 'code=abc') => {
+			const { state } = JSON.parse(signedState) as { state: string };
+			return new URL(
+				`https://n8n.example.com/rest/sso/oidc/callback?${query}&state=${encodeURIComponent(state)}`,
+			);
+		};
+		/** A callback of a login that the start sent on `loginPath`. */
+		const callback = async (loginPath: OidcLoginPath = { path: 'trusted-source' }) => {
+			const state = oidcService.generateState(false, undefined, loginPath).signed;
+			return await oidcService.loginUser(
+				callbackUrlFor(state),
+				state,
+				oidcService.generateNonce().signed,
+			);
+		};
+		/** The payloads of the fallback events, in the order that the steps sent them. */
+		const fallbacks = () =>
+			vi
+				.mocked(eventService.emit)
+				.mock.calls.filter(([name]) => name === 'oidc-login-fallback-used')
+				.map(([, payload]) => payload);
+		const endpointOf = (url: URL | undefined) => url && `${url.origin}${url.pathname}`;
+		const exchangedWith = () => vi.mocked(client.authorizationCodeGrant).mock.calls[0][0];
+		/** Live discovery. The provider at the origin of the discovery URL gives its endpoints. */
+		const discoverProvider: typeof client.discovery = async (server, clientId, clientSecret) =>
+			new client.Configuration(
+				{
+					issuer: server.origin,
+					authorization_endpoint: `${server.origin}/authorize`,
+					token_endpoint: `${server.origin}/token`,
+					end_session_endpoint: `${server.origin}/logout`,
+				},
+				clientId,
+				clientSecret,
+			);
+		/** Discovery fails for the provider of the source, and works for the provider of the row. */
+		const sourceDiscoveryFails = () =>
+			vi.mocked(client.discovery).mockImplementation(async (server, ...rest) => {
+				if (server.origin === ISSUER) throw new Error('getaddrinfo ENOTFOUND source.example.com');
+				return await discoverProvider(server, ...rest);
+			});
+		/** The URL and the decoded state of a callback that started the login again. */
+		const restartOf = (result: Awaited<ReturnType<OidcService['loginUser']>>) => {
+			if (!('restart' in result)) throw new Error('The callback did not start the login again');
+			return { url: result.restart.url, state: JSON.parse(result.restart.state) };
+		};
+		/** A callback that carries an error from the provider, and no code. */
+		const providerErrorCallback = async (error: string) => {
+			const state = oidcService.generateState(false, undefined, { path: 'trusted-source' }).signed;
+			return await oidcService.loginUser(
+				callbackUrlFor(state, `error=${error}`),
+				state,
+				oidcService.generateNonce().signed,
+			);
+		};
+
+		/** The settings row has other settings than the source, so a test can see which one a step used. */
+		const useSettingsRow = () => {
+			const service = oidcService as unknown as { oidcConfig: Record<string, unknown> };
+			service.oidcConfig = {
+				...service.oidcConfig,
+				clientId: 'row-client',
+				clientSecret: 'row-secret',
+				discoveryEndpoint: new URL(`${ROW_ISSUER}/.well-known/openid-configuration`),
+				loginEnabled: true,
+				rpInitiatedLogoutEnabled: true,
+			};
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+			vi.mocked(jwtService.sign).mockImplementation((_purpose, payload) => JSON.stringify(payload));
+			vi.mocked(jwtService.verify).mockImplementation((_purpose, token) => JSON.parse(token));
+			// Live discovery, as with the flag off, so a test can see which settings a step used.
+			vi.mocked(client.discovery).mockImplementation(discoverProvider);
+			store.findSsoLoginSource.mockResolvedValue(sourceWith());
+			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(tokensWith('id-token', claims));
+			vi.mocked(authIdentityRepository.findOne).mockResolvedValue(mock<AuthIdentity>({ user }));
+			// The settings row turns the login off, so a login that reads the row fails.
+			setOidcState(false, true);
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('uses only the settings row, reads no source and reports no fallback, with the flag off', async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'false');
+			useSettingsRow();
+
+			const { url, state, nonce } = await startLogin();
+			const result = await oidcService.loginUser(callbackUrl, state, nonce);
+
+			expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+			expect(result).toEqual({ user, idToken: 'id-token', loginPath: { path: 'settings-row' } });
+			expect(exchangedWith().clientMetadata()).toMatchObject({ client_id: 'row-client' });
+			expect(store.findSsoLoginSource).not.toHaveBeenCalled();
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it('starts the login with the settings of the source and live discovery', async () => {
+			const { url, state } = await startLogin();
+
+			expect(client.discovery).toHaveBeenCalledWith(
+				new URL(sourceSettings.discoveryEndpoint),
+				'source-client',
+				'source-secret',
+				undefined,
+				{ [client.customFetch]: customFetch },
+			);
+			expect(endpointOf(url)).toBe(`${ISSUER}/authorize`);
+			expect(url.searchParams.get('client_id')).toBe('source-client');
+			expect(url.searchParams.get('prompt')).toBe('consent');
+			expect(url.searchParams.get('acr_values')).toBe('mfa');
+			expect(url.searchParams.get('scope')).toBe('openid email profile groups');
+			// The callback must use the same settings, so the state records the path.
+			expect(JSON.parse(state)).toEqual({ state: expect.any(String), loginPath: 'trusted-source' });
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it('logs the user in with the settings of the source and one code exchange', async () => {
+			const { url, state, nonce, plainNonce } = await startLogin();
+			const returnUrl = callbackUrlFor(state);
+
+			const result = await oidcService.loginUser(returnUrl, state, nonce);
+
+			expect(result).toEqual({ user, idToken: 'id-token', loginPath: { path: 'trusted-source' } });
+			expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
+			const configuration = exchangedWith();
+			expect(configuration.serverMetadata().token_endpoint).toBe(`${ISSUER}/token`);
+			expect(configuration.clientMetadata()).toMatchObject({
+				client_id: 'source-client',
+				client_secret: 'source-secret',
+			});
+			expect(configuration[client.customFetch]).toBe(customFetch);
+			// openid-client checks the ID token claims against the state and nonce of the start.
+			expect(client.authorizationCodeGrant).toHaveBeenCalledWith(configuration, returnUrl, {
+				expectedState: url.searchParams.get('state'),
+				expectedNonce: plainNonce,
+			});
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it('keeps the discovery of the source settings, and runs it again when they change', async () => {
+			vi.mocked(client.discovery).mockClear();
+			await startLogin();
+			await startLogin();
+			expect(client.discovery).toHaveBeenCalledTimes(1);
+
+			store.findSsoLoginSource.mockResolvedValue(
+				sourceWith({}, { ...sourceSettings, clientId: 'other-client' }),
+			);
+			const { url } = await startLogin();
+
+			expect(client.discovery).toHaveBeenCalledTimes(2);
+			expect(url.searchParams.get('client_id')).toBe('other-client');
+		});
+
+		it('takes emailVerifiedRequired from the source', async () => {
+			vi.mocked(authIdentityRepository.findOne).mockResolvedValue(null);
+			vi.mocked(personRepository.findByEmailWithAuthIdentities).mockResolvedValue(user);
+			const { email_verified: _, ...unverified } = claims;
+			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(
+				tokensWith('id-token', unverified),
+			);
+
+			await expect(callback()).rejects.toThrow(
+				'Email address is not verified by the identity provider',
+			);
+			expect(authIdentityRepository.save).not.toHaveBeenCalled();
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it.each<[string, () => void, OidcLoginFallbackReason]>([
+			[
+				'the inbound-auth-core module is not active',
+				() => vi.mocked(moduleRegistry.isActive).mockReturnValue(false),
+				'source-unreadable',
+			],
+			[
+				'the source read fails',
+				() => store.findSsoLoginSource.mockRejectedValue(new Error('connection lost')),
+				'source-unreadable',
+			],
+			[
+				'no single source holds the login',
+				() => store.findSsoLoginSource.mockResolvedValue(undefined),
+				'no-holder',
+			],
+		])(
+			'logs the user in with the settings row when %s, and reports the fallback once',
+			async (_case, arrange, reason) => {
+				useSettingsRow();
+				arrange();
+
+				const { url, state, nonce } = await startLogin();
+				// The source is back before the callback. The code works only once, so the callback
+				// still uses the settings row that the start used.
+				vi.mocked(moduleRegistry.isActive).mockReturnValue(true);
+				store.findSsoLoginSource.mockResolvedValue(sourceWith());
+				const result = await oidcService.loginUser(callbackUrl, state, nonce);
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+				expect(url.searchParams.get('client_id')).toBe('row-client');
+				expect(result).toEqual({
+					user,
+					idToken: 'id-token',
+					loginPath: { path: 'settings-row', fallbackReason: reason },
+				});
+				expect(exchangedWith().serverMetadata().token_endpoint).toBe(`${ROW_ISSUER}/token`);
+				expect(exchangedWith().clientMetadata()).toMatchObject({
+					client_id: 'row-client',
+					client_secret: 'row-secret',
+				});
+				expect(fallbacks()).toEqual([{ reason, stage: 'login-start' }]);
+				expect(logger.error).toHaveBeenCalledWith(
+					'The OIDC login could not use the trusted source, so it falls back to the saved OIDC settings',
+					expect.objectContaining({ stage: 'login-start', reason }),
+				);
+			},
+		);
+
+		it('reports no fallback when the settings row also turns the login off', async () => {
+			store.findSsoLoginSource.mockResolvedValue(undefined);
+
+			await expect(oidcService.generateLoginUrl()).rejects.toThrow(ForbiddenError);
+
+			expect(fallbacks()).toEqual([]);
+			expect(client.discovery).not.toHaveBeenCalled();
+		});
+
+		it('logs the user in with the settings row when the source cannot be read at the callback', async () => {
+			useSettingsRow();
+			const { state, nonce } = await startLogin();
+			store.findSsoLoginSource.mockResolvedValue(undefined);
+
+			const result = signedIn(await oidcService.loginUser(callbackUrl, state, nonce));
+
+			expect(result.loginPath).toEqual({ path: 'settings-row', fallbackReason: 'no-holder' });
+			expect(exchangedWith().clientMetadata()).toMatchObject({ client_id: 'row-client' });
+			expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'callback' }]);
+		});
+
+		it.each(['error', 'unchecked'] as const)(
+			'logs the user in from a source with status %s and no stored documents',
+			async (status) => {
+				store.findSsoLoginSource.mockResolvedValue(sourceWith({ status, metadata: null }));
+				const { state, nonce } = await startLogin();
+
+				await expect(oidcService.loginUser(callbackUrlFor(state), state, nonce)).resolves.toEqual({
+					user,
+					idToken: 'id-token',
+					loginPath: { path: 'trusted-source' },
+				});
+				expect(fallbacks()).toEqual([]);
+			},
+		);
+
+		it.each([
+			[
+				'the source turns the login off',
+				() =>
+					store.findSsoLoginSource.mockResolvedValue(
+						sourceWith({}, { ...sourceSettings, loginEnabled: false }),
+					),
+			],
+			['another authentication method is active', () => setOidcState(true, false)],
+		])(
+			'refuses the login start and the callback, with no fallback, when %s',
+			async (_case, arrange) => {
+				// The settings row turns the login on, so a fallback to it would let the user in.
+				useSettingsRow();
+				arrange();
+
+				await expect(oidcService.generateLoginUrl()).rejects.toThrow(ForbiddenError);
+				await expect(callback()).rejects.toThrow(ForbiddenError);
+				await expect(oidcService.assertOidcLoginEnabled('trusted-source')).rejects.toThrow(
+					ForbiddenError,
+				);
+				expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
+				expect(fallbacks()).toEqual([]);
+			},
+		);
+
+		it('lets the source, not the settings row, decide that a login on the source path is on', async () => {
+			await expect(oidcService.assertOidcLoginEnabled('trusted-source')).resolves.toBeUndefined();
+		});
+
+		it('lets the settings row, not the source, decide that a login on the settings-row path is on', async () => {
+			await expect(oidcService.assertOidcLoginEnabled('settings-row')).rejects.toThrow(
+				ForbiddenError,
+			);
+			expect(store.findSsoLoginSource).not.toHaveBeenCalled();
+		});
+
+		it('lets the settings row decide, and logs a warning with no fallback event, when the check again cannot read the source', async () => {
+			useSettingsRow();
+			store.findSsoLoginSource.mockResolvedValue(undefined);
+
+			await expect(oidcService.assertOidcLoginEnabled('trusted-source')).resolves.toBeUndefined();
+
+			// The login itself used the source, so no login step fell back.
+			expect(fallbacks()).toEqual([]);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'The OIDC login could not read the trusted source again to check that the login is on, so the saved OIDC settings decide',
+				expect.objectContaining({ reason: 'no-holder' }),
+			);
+		});
+
+		describe('when a step fails with the settings of the source', () => {
+			beforeEach(() => {
+				// The settings row turns the login on, so a step can fall back to it.
+				useSettingsRow();
+			});
+
+			it('starts the login with the settings row when discovery fails, and the callback does not fall back again', async () => {
+				sourceDiscoveryFails();
+
+				const { url, state, nonce } = await startLogin();
+				const result = signedIn(await oidcService.loginUser(callbackUrl, state, nonce));
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+				expect(url.searchParams.get('client_id')).toBe('row-client');
+				expect(JSON.parse(state)).toEqual({
+					state: expect.any(String),
+					loginPath: 'settings-row',
+					loginFallbackReason: 'discovery-failed',
+				});
+				expect(result.loginPath).toEqual({
+					path: 'settings-row',
+					fallbackReason: 'discovery-failed',
+				});
+				expect(exchangedWith().clientMetadata()).toMatchObject({ client_id: 'row-client' });
+				expect(fallbacks()).toEqual([{ reason: 'discovery-failed', stage: 'login-start' }]);
+				expect(logger.error).toHaveBeenCalledWith(
+					'The OIDC login could not use the trusted source, so it falls back to the saved OIDC settings',
+					expect.objectContaining({
+						stage: 'login-start',
+						reason: 'discovery-failed',
+						detail: 'getaddrinfo ENOTFOUND source.example.com',
+					}),
+				);
+			});
+
+			it('starts the login with the settings row when the authorization URL cannot be built', async () => {
+				vi.mocked(provisioningService.getConfig).mockRejectedValueOnce(
+					new Error('connection lost'),
+				);
+
+				const { url, state } = await startLogin();
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+				expect(JSON.parse(state)).toMatchObject({
+					loginPath: 'settings-row',
+					loginFallbackReason: 'unexpected-error',
+				});
+				expect(fallbacks()).toEqual([{ reason: 'unexpected-error', stage: 'login-start' }]);
+			});
+
+			it('uses the code with the settings row when discovery fails at the callback, before the code is sent', async () => {
+				sourceDiscoveryFails();
+
+				const result = await callback();
+
+				expect(result).toEqual({
+					user,
+					idToken: 'id-token',
+					loginPath: { path: 'settings-row', fallbackReason: 'discovery-failed' },
+				});
+				expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
+				expect(exchangedWith().clientMetadata()).toMatchObject({ client_id: 'row-client' });
+				expect(fallbacks()).toEqual([{ reason: 'discovery-failed', stage: 'callback' }]);
+			});
+
+			it.each<[string, () => void, OidcLoginFallbackReason]>([
+				[
+					'the code exchange fails',
+					() =>
+						vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('invalid_grant')),
+					'code-exchange-failed',
+				],
+				[
+					'the claims of the ID token cannot be read',
+					() =>
+						vi.mocked(client.authorizationCodeGrant).mockResolvedValue(
+							Object.assign(tokensWith('id-token', claims), {
+								claims: () => {
+									throw new Error('malformed');
+								},
+							}),
+						),
+					'token-invalid',
+				],
+				[
+					'the ID token has no claims',
+					() =>
+						vi
+							.mocked(client.authorizationCodeGrant)
+							.mockResolvedValue(
+								Object.assign(tokensWith('id-token', claims), { claims: () => undefined }),
+							),
+					'token-invalid',
+				],
+				[
+					'the UserInfo request fails',
+					() => {
+						vi.mocked(client.discovery).mockImplementation(
+							async (server, clientId, clientSecret) =>
+								new client.Configuration(
+									{
+										issuer: server.origin,
+										authorization_endpoint: `${server.origin}/authorize`,
+										userinfo_endpoint: `${server.origin}/userinfo`,
+									},
+									clientId,
+									clientSecret,
+								),
+						);
+						vi.mocked(client.fetchUserInfo).mockRejectedValue(new Error('503 Service Unavailable'));
+					},
+					'userinfo-failed',
+				],
+			])(
+				'starts the login again with the settings row when %s after the code is sent',
+				async (_case, arrange, reason) => {
+					arrange();
+					const signedState = oidcService.generateState(false, '/workflow/abc', {
+						path: 'trusted-source',
+					}).signed;
+
+					const result = await oidcService.loginUser(
+						callbackUrlFor(signedState),
+						signedState,
+						oidcService.generateNonce().signed,
+					);
+
+					const { url, state } = restartOf(result);
+					expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+					expect(url.searchParams.get('client_id')).toBe('row-client');
+					// The new start keeps the destination. It records the settings row, so its callback
+					// does not fall back again.
+					expect(state).toEqual({
+						state: url.searchParams.get('state'),
+						redirectUrl: '/workflow/abc',
+						loginPath: 'settings-row',
+						loginFallbackReason: reason,
+					});
+					expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
+					expect(fallbacks()).toEqual([{ reason, stage: 'callback' }]);
+				},
+			);
+
+			it('starts the login again with the settings row when the provider sends an error', async () => {
+				vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('server_error'));
+
+				const { url, state } = restartOf(await providerErrorCallback('server_error'));
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+				expect(state).toMatchObject({
+					loginPath: 'settings-row',
+					loginFallbackReason: 'idp-error',
+				});
+				expect(fallbacks()).toEqual([{ reason: 'idp-error', stage: 'callback' }]);
+			});
+
+			it('starts the login again when discovery fails at a callback that has no code', async () => {
+				sourceDiscoveryFails();
+
+				const { state } = restartOf(await providerErrorCallback('temporarily_unavailable'));
+
+				expect(state).toMatchObject({
+					loginPath: 'settings-row',
+					loginFallbackReason: 'discovery-failed',
+				});
+				expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
+			});
+
+			it('fails the callback, with no fallback, when the user cancels at the provider', async () => {
+				sourceDiscoveryFails();
+				vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('access_denied'));
+
+				await expect(providerErrorCallback('access_denied')).rejects.toThrow(
+					'getaddrinfo ENOTFOUND source.example.com',
+				);
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it.each<[string, () => void, typeof BadRequestError | typeof ForbiddenError]>([
+				[
+					'the provider gives no email',
+					() =>
+						vi
+							.mocked(client.authorizationCodeGrant)
+							.mockResolvedValue(tokensWith('id-token', { sub: 'user-sub' })),
+					BadRequestError,
+				],
+				[
+					'role mapping blocks access',
+					() =>
+						vi
+							.mocked(provisioningService.assertSsoLoginAllowed)
+							.mockRejectedValue(new SsoAccessDeniedError()),
+					SsoAccessDeniedError,
+				],
+				[
+					'the identity belongs to a service account',
+					() =>
+						vi
+							.mocked(authIdentityRepository.findOne)
+							.mockResolvedValue(mock<AuthIdentity>({ user: new ServiceAccount() })),
+					ForbiddenError,
+				],
+			])(
+				'fails the callback, with no fallback, when n8n refuses the user: %s',
+				async (_case, arrange, refusal) => {
+					arrange();
+
+					await expect(callback()).rejects.toThrow(refusal);
+					expect(fallbacks()).toEqual([]);
+				},
+			);
+
+			it.each([
+				['the state of another login', 'code=abc&state=n8n_state%3Aother'],
+				['no state', 'code=abc'],
+				['a provider error and the state of another login', 'error=server_error&state=other'],
+			])(
+				'fails the callback at once, with no fallback, when it carries %s',
+				async (_case, query) => {
+					const signedState = oidcService.generateState(false, undefined, {
+						path: 'trusted-source',
+					}).signed;
+
+					await expect(
+						oidcService.loginUser(
+							new URL(`https://n8n.example.com/rest/sso/oidc/callback?${query}`),
+							signedState,
+							oidcService.generateNonce().signed,
+						),
+					).rejects.toThrow('Invalid state');
+					expect(client.authorizationCodeGrant).not.toHaveBeenCalled();
+					expect(fallbacks()).toEqual([]);
+				},
+			);
+
+			it('fails the callback as before, with no fallback, when finding the user fails', async () => {
+				vi.mocked(authIdentityRepository.findOne).mockRejectedValue(new Error('connection lost'));
+
+				await expect(callback()).rejects.toThrow('connection lost');
+				expect(client.authorizationCodeGrant).toHaveBeenCalledTimes(1);
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('fails a restarted login as before when the settings row fails too', async () => {
+				vi.mocked(client.authorizationCodeGrant).mockRejectedValue(new Error('invalid_grant'));
+
+				await expect(
+					callback({ path: 'settings-row', fallbackReason: 'code-exchange-failed' }),
+				).rejects.toThrow('Invalid authorization code');
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('fails as before, and reports nothing, when the settings row turns the login off', async () => {
+				setOidcState(false, true);
+				sourceDiscoveryFails();
+
+				await expect(oidcService.generateLoginUrl()).rejects.toThrow('getaddrinfo ENOTFOUND');
+				await expect(callback()).rejects.toThrow('getaddrinfo ENOTFOUND');
+				expect(fallbacks()).toEqual([]);
+			});
+		});
+
+		describe('logout', () => {
+			it('builds the logout URL from the source settings and live discovery', async () => {
+				const url = await oidcService.generateEndSessionUrl('stored-id-token');
+
+				expect(endpointOf(url)).toBe(`${ISSUER}/logout`);
+				expect(url?.searchParams.get('id_token_hint')).toBe('stored-id-token');
+				expect(url?.searchParams.get('client_id')).toBe('source-client');
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('keeps the sign-out local when the source turns RP-initiated logout off', async () => {
+				// The settings row turns it on, so a logout that reads the row builds a URL.
+				useSettingsRow();
+				store.findSsoLoginSource.mockResolvedValue(
+					sourceWith({}, { ...sourceSettings, rpInitiatedLogoutEnabled: false }),
+				);
+
+				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
+			});
+
+			it('builds the logout URL from the settings row, and reports the fallback, when discovery of the source fails', async () => {
+				useSettingsRow();
+				sourceDiscoveryFails();
+
+				const url = await oidcService.generateEndSessionUrl('stored-id-token');
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/logout`);
+				expect(url?.searchParams.get('client_id')).toBe('row-client');
+				expect(fallbacks()).toEqual([{ reason: 'discovery-failed', stage: 'logout' }]);
+			});
+
+			it('keeps the sign-out local after a failed discovery of the source when the settings row turns RP-initiated logout off', async () => {
+				useSettingsRow();
+				const service = oidcService as unknown as { oidcConfig: Record<string, unknown> };
+				service.oidcConfig = { ...service.oidcConfig, rpInitiatedLogoutEnabled: false };
+				sourceDiscoveryFails();
+
+				await expect(oidcService.generateEndSessionUrl('stored-id-token')).resolves.toBeUndefined();
+				expect(fallbacks()).toEqual([{ reason: 'discovery-failed', stage: 'logout' }]);
+			});
+
+			it('fails the logout as before, with no fallback, when discovery fails with the flag off', async () => {
+				vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'false');
+				useSettingsRow();
+				vi.mocked(client.discovery).mockRejectedValue(
+					new Error('getaddrinfo ENOTFOUND row.example.com'),
+				);
+
+				await expect(oidcService.generateEndSessionUrl('stored-id-token')).rejects.toThrow(
+					'getaddrinfo ENOTFOUND row.example.com',
+				);
+				expect(client.discovery).toHaveBeenCalledTimes(1);
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('builds the logout URL from the settings row, and reports the fallback, when no source holds the login', async () => {
+				useSettingsRow();
+				store.findSsoLoginSource.mockResolvedValue(undefined);
+
+				const url = await oidcService.generateEndSessionUrl('stored-id-token');
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/logout`);
+				expect(url?.searchParams.get('client_id')).toBe('row-client');
+				expect(url?.searchParams.get('id_token_hint')).toBe('stored-id-token');
+				expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'logout' }]);
+			});
+		});
+
+		describe('test mode', () => {
+			beforeEach(() => {
+				// Test mode runs also when the login is off.
+				store.findSsoLoginSource.mockResolvedValue(
+					sourceWith({}, { ...sourceSettings, loginEnabled: false }),
+				);
+			});
+
+			it('tests the login of the source, also when that login is off', async () => {
+				const { url, state, nonce } = await oidcService.generateTestLoginUrl();
+
+				const result = await oidcService.processTestCallback(callbackUrl, state, nonce);
+
+				expect(endpointOf(url)).toBe(`${ISSUER}/authorize`);
+				expect(url.searchParams.get('client_id')).toBe('source-client');
+				expect(result).toEqual({ claims, userInfo: claims, loginPath: { path: 'trusted-source' } });
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('shows the failure of the source, with no fallback, when its discovery fails', async () => {
+				sourceDiscoveryFails();
+
+				await expect(oidcService.generateTestLoginUrl()).rejects.toThrow('getaddrinfo ENOTFOUND');
+				expect(fallbacks()).toEqual([]);
+			});
+
+			it('tests the saved settings row when no source holds the login, and tells the admin why', async () => {
+				store.findSsoLoginSource.mockResolvedValue(undefined);
+				// Test mode reads the saved row, also when its login is off.
+				settingsRepository.findByKey = vi.fn().mockResolvedValue({
+					...mockConfigFromDB,
+					value: JSON.stringify({
+						...sourceSettings,
+						clientId: 'row-client',
+						clientSecret: 'encrypted-row-secret',
+						discoveryEndpoint: `${ROW_ISSUER}/.well-known/openid-configuration`,
+						loginEnabled: false,
+					}),
+				});
+				vi.mocked(cipher.decryptV2).mockResolvedValue('row-secret');
+
+				const { url, state, nonce } = await oidcService.generateTestLoginUrl();
+				const result = await oidcService.processTestCallback(callbackUrl, state, nonce);
+
+				expect(endpointOf(url)).toBe(`${ROW_ISSUER}/authorize`);
+				expect(url.searchParams.get('client_id')).toBe('row-client');
+				expect(result.loginPath).toEqual({ path: 'settings-row', fallbackReason: 'no-holder' });
+				expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'test' }]);
+			});
+		});
+	});
+
 	const mockAuthCallbackWith = (userInfo: Record<string, unknown>) => {
 		oidcService.verifyState = vi.fn().mockReturnValue('valid-state');
 		oidcService.verifyNonce = vi.fn().mockReturnValue('valid-nonce');
@@ -1552,10 +2465,12 @@ describe('OidcService', () => {
 
 	const login = async () => {
 		const callbackUrl = new URL('https://example.com/callback');
-		return await oidcService.loginUser(
-			callbackUrl,
-			oidcService.generateState().signed,
-			oidcService.generateNonce().signed,
+		return signedIn(
+			await oidcService.loginUser(
+				callbackUrl,
+				oidcService.generateState().signed,
+				oidcService.generateNonce().signed,
+			),
 		);
 	};
 

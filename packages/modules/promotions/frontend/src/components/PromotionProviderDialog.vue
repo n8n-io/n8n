@@ -256,6 +256,7 @@ async function submit() {
 			});
 			emit('saved', {
 				id: updated.id,
+				name: updated.name,
 				hostChanged: payload.config !== undefined,
 				credentialsChanged: payload.auth !== undefined,
 			});
@@ -276,7 +277,12 @@ async function submit() {
 				title: i18n.baseText('settings.promotions.provider.toast.created'),
 				type: 'success',
 			});
-			emit('saved', { id: created.provider.id, hostChanged: false, credentialsChanged: false });
+			emit('saved', {
+				id: created.provider.id,
+				name: created.provider.name,
+				hostChanged: false,
+				credentialsChanged: false,
+			});
 
 			if (created.publicKey) {
 				generatedPublicKey.value = created.publicKey;

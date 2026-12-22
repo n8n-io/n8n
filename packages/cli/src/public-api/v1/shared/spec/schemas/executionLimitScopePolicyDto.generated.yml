@@ -1,15 +1,46 @@
 type: object
 properties:
-  policyId:
-    type: string
+  policy:
+    type: object
     nullable: true
-    format: uuid
-    description: The ID of the policy, or null for no policy.
-  policyName:
-    type: string
-    nullable: true
-    description: The name of the policy, or null for no policy.
-    example: Standard team
+    properties:
+      id:
+        type: string
+        format: uuid
+        description: The ID of the policy.
+      name:
+        type: string
+        minLength: 1
+        maxLength: 128
+        description: The name of the policy. Each policy has a different name.
+        example: Standard team
+      description:
+        type: string
+        nullable: true
+        maxLength: 255
+        description: An optional description of the policy, or null when the policy has none. Spaces at the start and the end are removed. A description with no other characters is stored as null.
+        example: Limits for the teams on the standard plan.
+      periodUnit:
+        type: string
+        enum:
+          - day
+          - week
+          - month
+        description: The period over which each project counts its executions.
+        example: month
+      maxExecutions:
+        type: integer
+        nullable: true
+        minimum: 1
+        maximum: 2147483647
+        description: Maximum executions for each project of the policy per period, or null for no limit. The projects do not share this number.
+        example: 10000
+    required:
+      - id
+      - name
+      - description
+      - periodUnit
+      - maxExecutions
+    description: The named policy of the scope, or null when the scope has no policy.
 required:
-  - policyId
-  - policyName
+  - policy

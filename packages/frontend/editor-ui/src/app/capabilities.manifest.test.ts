@@ -545,6 +545,31 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('knowledgeFileViewer', () => {
+		it('opens the file viewer of the agent builder for a file of a module', async () => {
+			registerShellCapabilities();
+			const { AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY } = await import('@/features/agents/constants');
+			const uiStore = mockedStore(useUIStore);
+			const file = {
+				id: 'f1',
+				fileName: 'policy.md',
+				mimeType: 'text/markdown',
+				fileSizeBytes: 20,
+			};
+
+			await capabilityRegistry.use(capabilities.knowledgeFileViewer).open({
+				source: 'mcp_server',
+				file,
+				loadContent: async () => ({ content: '', truncated: false }),
+			});
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
+				data: expect.objectContaining({ source: 'mcp_server', file }),
+			});
+		});
+	});
+
 	describe('skillPicker', () => {
 		it('opens the skill modal of the agent builder for the target', async () => {
 			registerShellCapabilities();

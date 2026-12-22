@@ -77,7 +77,11 @@ export {
 	type LeaseAssignment,
 	type LeaseHoldEnding,
 	type LeaseHolderFence,
+	type LeaseKeyColumn,
+	type LeaseStatusRow,
 	type StoredLeaseDigest,
+	type StoredLeaseKey,
+	LEASE_KEY_COLUMNS,
 } from './lease.repository';
 export { LicenseMetricsRepository } from './license-metrics.repository';
 export { ProjectPoolSettingsRepository } from './project-pool-settings.repository.ee';
@@ -134,6 +138,7 @@ export {
 	agentToolReferenceWhere,
 	type WorkflowCountByEngine,
 	type WorkflowIdsQuery,
+	type WorkflowSharingOptions,
 } from './workflow.repository';
 export { WorkflowPublicationOutboxRepository } from './workflow-publication-outbox.repository';
 export { WorkflowPublicationRetryStateRepository } from './workflow-publication-retry-state.repository';

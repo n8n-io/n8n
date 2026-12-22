@@ -10,6 +10,11 @@ export {
 export type { McpServerActor, McpServerEventMap } from './utils/mcp-server-events';
 export { McpServerAdapters } from './ports/mcp-server-adapters';
 export {
+	McpServerFilePort,
+	type McpServerFileContent,
+	type McpServerFileRef,
+} from './ports/file.port';
+export {
 	WorkflowToolPort,
 	type WorkflowToolCheck,
 	type WorkflowToolDescribeOptions,

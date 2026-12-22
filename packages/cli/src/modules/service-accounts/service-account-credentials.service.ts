@@ -1,9 +1,10 @@
-import type {
-	CreateServiceAccountCredentialDto,
-	ServiceAccountCredentialCreatedResponse,
-	ServiceAccountCredentialResponse,
+import {
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+	type CreateServiceAccountCredentialDto,
+	type ServiceAccountCredentialCreatedResponse,
+	type ServiceAccountCredentialResponse,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -17,11 +18,8 @@ import { InternalClientCredentialService } from '@/modules/oauth-server/internal
 
 import { ServiceAccountManagementService, toCreator } from './service-account-management.service';
 
-/**
- * Enough to rotate without downtime. Revoked and expired credentials do not count.
- * Two requests at the same time can each pass the check, so the real limit is a soft one.
- */
-export const MAX_ACTIVE_CREDENTIALS = 5;
+/** Two requests at the same time can each pass the check, so the limit is a soft one. */
+export const MAX_ACTIVE_CREDENTIALS = MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS;
 
 /**
  * Manages the credentials with which a standalone service account logs in.
@@ -103,7 +101,7 @@ export class ServiceAccountCredentialsService {
 			credentialId: id,
 			credentialName: name,
 			hasExpiry: expiry !== null,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const credential = await this.credentialRepository.findOneOfClient(id, clientId, ctx);
@@ -140,7 +138,7 @@ export class ServiceAccountCredentialsService {
 				serviceAccountName: account.details.name,
 				credentialId,
 				credentialName: credential.name,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 		}
 

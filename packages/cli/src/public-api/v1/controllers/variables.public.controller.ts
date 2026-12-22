@@ -30,10 +30,7 @@ import {
 import type { Response } from 'express';
 
 import { toPublicProject } from '@/public-api/v1/shared/project.mapper';
-import {
-	paginateArray,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { paginateArray, resolveOffsetPagination } from '@n8n/backend-services';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 
 const tags = ['Variables'];

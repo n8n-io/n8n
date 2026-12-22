@@ -7,7 +7,8 @@ export const skillIdSchema = AgentJsonConfigBaseSchema.shape.skills.unwrap().ele
 
 /**
  * One skill, at its latest saved version: a project skill or an instance skill. Version
- * pins and n8n Assistant availability do not travel.
+ * pins and n8n Assistant availability do not travel in this shape. The versioned shape
+ * (format 3) can carry both.
  */
 export const serializedSkillSchema = z
 	.object({

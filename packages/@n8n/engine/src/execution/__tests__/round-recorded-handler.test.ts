@@ -33,8 +33,12 @@ const graph: WorkflowGraph = {
 
 const round: RoundRecord = {
 	actions: [
-		{ nodeId: 'tool', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
-		{ nodeId: 'search', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+		{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null },
+		{
+			nodeId: 'search',
+			inputs: { kind: 'inputItem', itemIndex: 1 },
+			context: { id: 'b' },
+		},
 	],
 	payload: { messages: ['hi'] },
 };
@@ -57,6 +61,7 @@ function makeExecutionStore(
 		parent: null,
 		lifecycleEventSubscription: { kind: 'all' },
 		finishedAt: null,
+		deadline: null,
 		graph: { seeded: [], ...graph },
 		...overrides,
 	};
@@ -64,6 +69,9 @@ function makeExecutionStore(
 		createExecution: vi.fn(),
 		loadExecution: vi.fn().mockResolvedValue(execution),
 		loadExecutionStatus: vi.fn(),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		transitionStatus: vi.fn(),
 		finishExecution: vi.fn(),
 		cancelExecution: vi.fn(),
@@ -127,6 +135,9 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		findStaleSettledSteps: vi.fn(),
 		renewSettledStep: vi.fn(),
 		acknowledgeSettledStep: vi.fn(),
+		findStaleRoundSteps: vi.fn(),
+		renewRoundStep: vi.fn(),
+		acknowledgeStartedRound: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
 		cancelStep: vi.fn(),
@@ -156,7 +167,7 @@ function makeHandler(stepStore: StepStore, executionStore: ExecutionStore = make
 }
 
 describe('RoundRecordedHandler', () => {
-	it('creates one queued spawned step for each action of the round and announces each', async () => {
+	it('creates one queued spawned step for each action of the round, announces each, then acknowledges the started round', async () => {
 		const stepStore = makeStepStore();
 		const executionStore = makeExecutionStore();
 		const { handler, stepQueue } = makeHandler(stepStore, executionStore);
@@ -176,6 +187,10 @@ describe('RoundRecordedHandler', () => {
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s0' }],
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s1' }],
 		]);
+		expect(stepStore.acknowledgeStartedRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
+		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
+			vi.mocked(stepStore.acknowledgeStartedRound).mock.invocationCallOrder[0],
+		);
 		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
 			vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0],
@@ -360,8 +375,8 @@ describe('RoundRecordedHandler', () => {
 	});
 
 	it.each([
-		['names no target node', { inputs: { kind: 'raw', value: [] } }],
-		['names an empty target node', { nodeId: '', inputs: { kind: 'raw', value: [] } }],
+		['names no target node', { inputs: { kind: 'inputItem', itemIndex: 0 } }],
+		['names an empty target node', { nodeId: '', inputs: { kind: 'inputItem', itemIndex: 0 } }],
 	])('throws, creating nothing, when an action %s', async (_, action) => {
 		const stepStore = makeStepStore(
 			{},
@@ -387,7 +402,10 @@ describe('RoundRecordedHandler', () => {
 			{
 				loadRound: vi.fn().mockResolvedValue({
 					...round,
-					actions: [round.actions[0], { nodeId: 'ghost', inputs: { kind: 'raw', value: [] } }],
+					actions: [
+						round.actions[0],
+						{ nodeId: 'ghost', inputs: { kind: 'inputItem', itemIndex: 0 } },
+					],
 				}),
 			},
 		);

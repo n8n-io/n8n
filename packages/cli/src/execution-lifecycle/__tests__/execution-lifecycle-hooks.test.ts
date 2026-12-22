@@ -7,6 +7,7 @@ import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { LifecycleMetadata } from '@n8n/decorators';
 import type { WorkflowExecuteAfterContext } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { QueryFailedError } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { stringify } from 'flatted';
 import {
@@ -15,6 +16,7 @@ import {
 	InstanceSettings,
 	ExecutionLifecycleHooks,
 	BinaryDataConfig,
+	collectAllowedBinaryDataIds,
 } from 'n8n-core';
 import { createRunExecutionData, ExpressionError, WorkflowOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
@@ -251,6 +253,7 @@ describe('Execution Lifecycle Hooks', () => {
 		executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended: true });
 		executionPersistence.deleteInFlightExecution.mockResolvedValue({ ended: true });
 		executionPersistence.softDeleteWithOutcome.mockResolvedValue({ ended: true });
+		databaseManager.assignToExecution.mockResolvedValue();
 		userRepository.findOne.mockResolvedValue(mock<User>());
 		redactionProxy.processExecution.mockImplementation(async (execution) => execution);
 		workflowData.settings = {};
@@ -1723,6 +1726,148 @@ describe('Execution Lifecycle Hooks', () => {
 					expect(executionRepository.softDelete).not.toHaveBeenCalled();
 					expect(unsavedManualExecutionService.keep).not.toHaveBeenCalled();
 				});
+
+				describe('when the database is unreachable', () => {
+					const connectionRefused = () =>
+						Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+							code: 'ECONNREFUSED',
+						});
+
+					it('should save the outcome once the database is reachable again', async () => {
+						executionPersistence.saveExecutionOutcome
+							.mockRejectedValueOnce(connectionRefused())
+							.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(3000);
+						await hookRun;
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(3);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenLastCalledWith(
+							executionId,
+							expect.objectContaining({ status: 'success', finished: true }),
+							{ requireNotCanceled: true },
+						);
+						expect(push.send).toHaveBeenCalledWith(
+							expect.objectContaining({ type: 'executionFinished' }),
+							pushRef,
+							userId,
+						);
+					});
+
+					it('should give up on the files and the save within one retry window', async () => {
+						lifecycleHooks = createHooks('webhook');
+						successfulRun.data.resultData.runData = runDataWithBinary(`database:${databaseFileId}`);
+						databaseManager.assignToExecution.mockRejectedValue(connectionRefused());
+						executionPersistence.saveExecutionOutcome.mockRejectedValue(connectionRefused());
+
+						let settled = false;
+						void lifecycleHooks
+							.runHook('workflowExecuteAfter', [successfulRun, {}])
+							.catch(() => {})
+							.finally(() => (settled = true));
+						await vi.advanceTimersByTimeAsync(30 * 1000 + 1000);
+
+						expect(settled).toBe(true);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+
+					it('should save a waiting run with its wait time', async () => {
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [waitingRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenLastCalledWith(
+							executionId,
+							expect.objectContaining({ status: 'waiting', waitTill: waitingRun.waitTill }),
+							{ requireNotCanceled: true },
+						);
+					});
+
+					it('should start the error workflow once, after the failed run is saved', async () => {
+						lifecycleHooks = createHooks('trigger');
+						workflowData.settings = { errorWorkflow: 'error-workflow-id' };
+						ownershipService.getWorkflowProjectCached
+							.calledWith(workflowId)
+							.mockResolvedValue(mock<Project>());
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [failedRun, {}]);
+						await flushErrorWorkflowDispatch();
+						expect(workflowExecutionService.executeErrorWorkflow).not.toHaveBeenCalled();
+
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+						await flushErrorWorkflowDispatch();
+
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+						expect(workflowExecutionService.executeErrorWorkflow).toHaveBeenCalledTimes(1);
+						expect(workflowStatisticsService.emit).toHaveBeenCalledTimes(1);
+					});
+
+					it('should delete an execution that is not saved once the database is reachable again', async () => {
+						workflowData.settings = { saveDataSuccessExecution: 'none' };
+						lifecycleHooks = createHooks('trigger');
+						executionPersistence.deleteInFlightExecution.mockRejectedValueOnce(
+							new QueryFailedError(
+								'UPDATE',
+								[],
+								Object.assign(new Error('terminating connection due to administrator command'), {
+									code: '57P01',
+								}),
+							),
+						);
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.deleteInFlightExecution).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).not.toHaveBeenCalled();
+					});
+
+					it('should soft delete an unsaved manual execution once the database is reachable again', async () => {
+						workflowData.settings = { saveManualExecutions: false };
+						lifecycleHooks = createHooks();
+						unsavedManualExecutionService.keep.mockResolvedValue(false);
+						executionPersistence.softDeleteWithOutcome.mockRejectedValueOnce(
+							new Error('Connection terminated unexpectedly'),
+						);
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionPersistence.softDeleteWithOutcome).toHaveBeenCalledTimes(2);
+					});
+
+					it('should soft delete a kept manual execution once the database is reachable again', async () => {
+						workflowData.settings = { saveManualExecutions: false };
+						lifecycleHooks = createHooks();
+						unsavedManualExecutionService.keep.mockResolvedValue(true);
+						executionRepository.softDelete.mockRejectedValueOnce(connectionRefused());
+
+						const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+						await vi.advanceTimersByTimeAsync(1000);
+						await hookRun;
+
+						expect(executionRepository.softDelete).toHaveBeenCalledTimes(2);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+
+					it('should not retry a save that fails for another reason', async () => {
+						const error = new RangeError('Invalid string length');
+						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(error);
+
+						await expect(
+							lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]),
+						).rejects.toThrow(error);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+				});
 			});
 
 			describe('saving metadata', () => {
@@ -2343,6 +2488,42 @@ describe('Execution Lifecycle Hooks', () => {
 			expect(handlers.nodeFetchedData).toHaveLength(1);
 			expect(handlers.sendResponse).toHaveLength(0);
 			expect(handlers.sendChunk).toHaveLength(0);
+		});
+
+		it('should give up on the files and the save within one retry window', async () => {
+			const connectionRefused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+				code: 'ECONNREFUSED',
+			});
+			lifecycleHooks = createHooks('webhook');
+			successfulRun.data.resultData.runData = runDataWithBinary(`database:${databaseFileId}`);
+			databaseManager.assignToExecution.mockRejectedValue(connectionRefused);
+			executionPersistence.saveExecutionOutcome.mockRejectedValue(connectionRefused);
+
+			let settled = false;
+			void lifecycleHooks
+				.runHook('workflowExecuteAfter', [successfulRun, {}])
+				.catch(() => {})
+				.finally(() => (settled = true));
+			await vi.advanceTimersByTimeAsync(30 * 1000 + 1000);
+
+			expect(settled).toBe(true);
+			expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+		});
+
+		it('should save the outcome once the database is reachable again', async () => {
+			executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(
+				Object.assign(new Error('the database system is starting up'), { code: '57P03' }),
+			);
+
+			const hookRun = lifecycleHooks.runHook('workflowExecuteAfter', [successfulRun, {}]);
+			await vi.advanceTimersByTimeAsync(1000);
+			await hookRun;
+
+			expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(2);
+			expect(workflowStatisticsService.emit).toHaveBeenCalledWith(
+				'workflowExecutionCompleted',
+				expect.objectContaining({ fullRunData: successfulRun }),
+			);
 		});
 
 		it.each(['webhook', 'manual', 'trigger'] as const)(
@@ -3034,5 +3215,176 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(binaryDataService.duplicateBinaryData).not.toHaveBeenCalled();
 			});
 		});
+	});
+
+	describe('a file of a webhook run, read by a sub-workflow that the run does not wait for', () => {
+		const parentExecutionId = '135';
+		const subWorkflowId = 'sub-workflow-id';
+		const triggerNodeName = 'Webhook';
+		const triggerNode: INode = {
+			id: 'webhook-node-id',
+			name: triggerNodeName,
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const tempBinaryDataId = `filesystem-v2:workflows/${workflowId}/executions/temp/binary_data/5f1c3a7e-2b8d-4c6a-9e0f-1d2c3b4a5e6f`;
+
+		/** Mirrors `WorkflowExecute.initializeExecution`: the hooks it fires at the start of a run. */
+		const fireStartHooks = async (
+			hooks: ExecutionLifecycleHooks,
+			data: IRunExecutionData,
+			isResume: boolean,
+		) => {
+			await hooks.runHook('workflowExecuteStart', [workflow, data]);
+			if (isResume) {
+				await hooks.runHook('workflowExecuteResume', [workflow, data]);
+			} else {
+				await hooks.runHook('workflowExecuteBefore', [workflow, data]);
+			}
+		};
+
+		/** A webhook run as it starts: the trigger item is on the stack, the run data is empty. */
+		const createStartData = (binaryDataId: string) => {
+			const item = {
+				json: {},
+				binary: {
+					attachment_0: { id: binaryDataId, data: '', mimeType: 'application/pdf' },
+				},
+			};
+			const runData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [{ node: triggerNode, data: { main: [[item]] }, source: null }],
+				},
+				resultData: { runData: {} },
+				binaryDataAccess: [binaryDataId],
+			});
+			return { item, runData };
+		};
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'does not save the execution when the run holds no temporary file ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { runData } = createStartData(
+					`filesystem-v2:workflows/${workflowId}/executions/${parentExecutionId}/binary_data/5f1c3a7e`,
+				);
+
+				await fireStartHooks(hooks, runData, false);
+
+				expect(binaryDataService.rename).not.toHaveBeenCalled();
+				expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'starts the run when the save after the move fails ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { item, runData } = createStartData(tempBinaryDataId);
+				executionPersistence.updateExistingExecution.mockRejectedValueOnce(
+					new Error('connection lost'),
+				);
+
+				await expect(fireStartHooks(hooks, runData, false)).resolves.toBeUndefined();
+
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(item.binary.attachment_0.id).toBe(
+					tempBinaryDataId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
+			},
+		);
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: false },
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: true },
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: false,
+			},
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: true,
+			},
+		])(
+			'stays readable to the sub-workflow after the run ends ($hooksType, resume: $isResume)',
+			async ({ createHooks, isResume }) => {
+				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+
+				const { item, runData } = createStartData(tempBinaryDataId);
+
+				await fireStartHooks(hooks, runData, isResume);
+
+				const tempFileId = tempBinaryDataId.slice('filesystem-v2:'.length);
+				expect(binaryDataService.rename).toHaveBeenCalledWith(
+					tempFileId,
+					tempFileId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+					parentExecutionId,
+					{ data: runData },
+					{ requireNotFinished: true, requireStatus: 'running' },
+				);
+
+				// The engine passes the webhook items through to the trigger's run data.
+				runData.resultData.runData = {
+					[triggerNodeName]: [
+						{
+							startTime: 1,
+							executionIndex: 0,
+							executionTime: 1,
+							source: [],
+							data: { main: [[item]] },
+						},
+					],
+				};
+
+				const executions = mock<ExecutionRepository>();
+				executions.existsForAccessibleWorkflows.mockImplementation(
+					async (id, workflowIds) => id === parentExecutionId && workflowIds.includes(workflowId),
+				);
+				const accessService = new BinaryDataAccessService(mock(), executions, mock(), mock());
+
+				// Execute Workflow grants the sub-workflow the ids of its input items.
+				const grants = await collectAllowedBinaryDataIds(
+					[item],
+					{
+						grant: () => {},
+						isGranted: () => false,
+						isAllowed: async (id, executingWorkflowId, grantedIds) =>
+							grantedIds?.includes(id) === true ||
+							(await accessService.isOwnedByWorkflow(executingWorkflowId, id)),
+					},
+					{ id: workflowId, settings: {} },
+					runData.binaryDataAccess,
+				);
+
+				const run: IRun = {
+					data: runData,
+					mode: 'webhook',
+					status: 'success',
+					finished: true,
+					startedAt: now,
+					stoppedAt,
+					storedAt: 'db',
+				};
+				await hooks.runHook('workflowExecuteAfter', [run, {}]);
+
+				await expect(
+					accessService.assertIsAllowed(item.binary.attachment_0.id, subWorkflowId, grants),
+				).resolves.toBeUndefined();
+			},
+		);
 	});
 });

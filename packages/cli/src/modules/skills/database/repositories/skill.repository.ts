@@ -512,9 +512,11 @@ export class SkillRepository {
 		options: SkillFileReadOptions = {},
 	): Promise<Map<string, ResolvedSkillRow>> {
 		if (versionIds.length === 0) return new Map();
-		const versions = await this.table.managerFor(ctx).find(SkillVersion, {
-			where: { id: In(unique(versionIds)) },
-		});
+		const manager = this.table.managerFor(ctx);
+		const versions = await inChunks(
+			versionIds,
+			async (ids) => await manager.find(SkillVersion, { where: { id: In(ids) } }),
+		);
 		const rows = await this.resolve(versions, ctx, options);
 		return new Map(rows.map((row) => [row.version.id, row]));
 	}

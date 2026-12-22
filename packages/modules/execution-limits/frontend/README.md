@@ -20,33 +20,21 @@ yet. Turbo builds them first; the bare pnpm form does not.
 
 ## Import rules
 
-- Depend on foundation and platform packages only (`@n8n/design-system`,
-  `@n8n/stores`, `@n8n/composables`, `@n8n/i18n`, `@n8n/rest-api-client`,
-  `@n8n/api-types`, `@n8n/permissions`, `n8n-workflow`,
-  `@n8n/frontend-module-sdk`). Never import another
-  `@n8n/frontend-module-*`, and never import `@/…` from the shell.
-- `@n8n/stores` and `@n8n/composables` are **subpath-only** — import
-  `@n8n/stores/settings.store`, not `@n8n/stores`.
+Import only the n8n platform packages that the guide lists. Never import another module or the shell.
+Rules and reasons: [Imports and boundaries](../../../@n8n/module-cli/frontend-module-guide.md#imports-and-boundaries).
 
-## Settings access
+## Project policies flag
 
-The execution limits settings UI stays hidden by default.
-Set `N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS=true` to enable it.
-This flag does not affect the backend module or API.
+The project policies UI stays hidden by default.
+Set `N8N_ENV_FEAT_EXECUTION_LIMITS_PROJECT_POLICIES=true` to show it.
+Only the value `true` shows it.
+Each entry point of the project policies UI must check `canReadProjectPolicies`
+from `useExecutionLimitsAccess`. A project policies route must check it in a
+route guard, so that a direct link cannot open the route.
+This flag does not affect the instance policy, the backend module or the API.
+Remove the flag when the project policies UI is ready for release (GOV-645).
 
 ## Adding UI
 
-`vite.config.ts` already carries the three plugins a design-system consumer
-needs, so a `.vue` file compiles in tests without further setup:
-
-- `@vitejs/plugin-vue` — single-file components.
-- `unplugin-icons` — the `~icons/lucide/*` virtual modules behind `N8nIcon`.
-- `vite-svg-loader` — design-system's `custom/*.svg` icon components. Without
-  it an `.svg` import is a data-URI string, which Vue renders as a tag name.
-
-`src/__tests__/design-system-icons.test.ts` renders one icon of each kind, so a
-plugin dropped from `vite.config.ts` fails this package's own suite. Keep that
-test while the module renders any design-system component.
-
-Use design-system tokens in SCSS. This package and the shell use the same
-style rules. Load route components lazily, as in `src/execution-limits.module.ts`.
+This package does not call the shared preset yet: its `vite.config.ts` lists the same three plugins.
+For plugins, icons, styles and route components, read [Adding UI](../../../@n8n/module-cli/frontend-module-guide.md#adding-ui).

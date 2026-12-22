@@ -368,6 +368,11 @@ export class AgentWakeService {
 		}
 		// The results of a user who can no longer use the thread are dropped: nobody can read them.
 		await this.backgroundJobService.markMailConsumed(threadId, ids, Boolean(first.pauseRequestId));
+		try {
+			provider.onBackgroundJobsConsumed?.({ jobs });
+		} catch (error) {
+			this.logger.warn('Failed to run the consumed hook of the system agent', { threadId, error });
+		}
 	}
 
 	/** The user and the thread of a system agent's chat, when the user can still use it. */

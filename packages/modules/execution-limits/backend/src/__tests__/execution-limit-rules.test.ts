@@ -8,6 +8,7 @@ import {
 	isSamePolicy,
 	isStricterPolicy,
 	resolveProjectPolicies,
+	toPolicyValues,
 } from '../execution-limit-rules';
 import type {
 	PolicyAssignmentRow,
@@ -54,6 +55,15 @@ describe('diffSharedPolicy', () => {
 
 	it('returns nothing for the same values', () => {
 		expect(diffSharedPolicy('p1', free, { ...free })).toEqual([]);
+	});
+
+	it('returns updated with the description before and after when only the description changes', () => {
+		const before = { ...free, description: 'Old text' };
+		const after = { ...free, description: 'New text' };
+
+		expect(diffSharedPolicy('p1', before, after)).toEqual([
+			{ action: 'updated', policyId: 'p1', ...target, before, after },
+		]);
 	});
 
 	it('returns deleted with the values before', () => {
@@ -293,8 +303,26 @@ describe('isSamePolicy', () => {
 		['a new name', { ...free, name: 'Paid' }],
 		['a new period', { ...free, periodUnit: 'week' as const }],
 		['no maximum', { ...free, maxExecutions: null }],
+		['a new description', { ...free, description: 'Plan A' }],
 	])('returns false for %s', (_, other) => {
 		expect(isSamePolicy(free, other)).toBe(false);
+	});
+
+	it('returns true for a missing description and a null description', () => {
+		expect(isSamePolicy(free, { ...free, description: null })).toBe(true);
+		expect(isSamePolicy({ ...free, description: null }, free)).toBe(true);
+	});
+});
+
+describe('toPolicyValues', () => {
+	const free = { name: 'Free', periodUnit: 'month' as const, maxExecutions: 10 as number | null };
+
+	it('has no description key for a value with no description', () => {
+		expect(toPolicyValues(free)).not.toHaveProperty('description');
+	});
+
+	it.each([['Plan A'], [null]])('keeps the description %s', (description) => {
+		expect(toPolicyValues({ ...free, description })).toEqual({ ...free, description });
 	});
 });
 

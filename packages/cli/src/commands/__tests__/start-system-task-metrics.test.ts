@@ -96,7 +96,7 @@ describe('Start system task metrics', () => {
 
 		// Keep the real system task collector. Other collectors are outside this test.
 		mockInstance(PrometheusMetricsService, {
-			init: () => Container.get(PrometheusSystemTaskMetricsService).init(),
+			init: async () => Container.get(PrometheusSystemTaskMetricsService).init(),
 		});
 	}
 

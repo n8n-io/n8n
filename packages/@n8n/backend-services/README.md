@@ -30,8 +30,8 @@ and infrastructure services that need the persistence layer or that only
 - `EventService`: the shared, typed event bus.
 - `EventRelay`: the base class for a service that listens to `EventService`
   events. Its listener map uses the open `EventMap`.
-- `loginIdOf`: the login of a service account in an `OperationContext`, for
-  audit events.
+- `loginOf`: the login id of a service account in an `OperationContext` and
+  the trusted source that issued it, for audit events.
 - `UserDeactivationHooks`: modules register cleanup steps that run in the
   transaction that deactivates a user.
 - `PasswordUtility`: password hashes and checks with bcrypt.

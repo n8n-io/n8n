@@ -5,6 +5,7 @@ import {
 	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyPageQueryDto,
+	ExecutionLimitScopePolicyDto,
 	UnassignExecutionLimitPolicyProjectsQueryDto,
 	UpdateExecutionLimitPolicyDto,
 	toExecutionLimitScopePolicy,
@@ -63,6 +64,32 @@ describe('CreateExecutionLimitPolicyDto', () => {
 		expect(result.success).toBe(true);
 	});
 
+	test('accepts a description and trims it', () => {
+		const result = CreateExecutionLimitPolicyDto.parse({ ...valid, description: '  Plan A  ' });
+
+		expect(result.description).toBe('Plan A');
+	});
+
+	test('accepts a null description and no description', () => {
+		expect(
+			CreateExecutionLimitPolicyDto.parse({ ...valid, description: null }).description,
+		).toBeNull();
+		expect(CreateExecutionLimitPolicyDto.parse(valid)).not.toHaveProperty('description');
+	});
+
+	test('accepts a description of 255 characters after the trim', () => {
+		const description = ` ${'a'.repeat(255)} `;
+
+		expect(CreateExecutionLimitPolicyDto.safeParse({ ...valid, description }).success).toBe(true);
+	});
+
+	test.each([
+		['a description above 255 characters', 'a'.repeat(256)],
+		['a description that is not a string', 5],
+	])('rejects %s', (_label, description) => {
+		expect(CreateExecutionLimitPolicyDto.safeParse({ ...valid, description }).success).toBe(false);
+	});
+
 	test.each(['name', 'periodUnit', 'maxExecutions'])('rejects a body without %s', (field) => {
 		const { [field as keyof typeof valid]: _omitted, ...rest } = valid;
 
@@ -80,6 +107,8 @@ describe('UpdateExecutionLimitPolicyDto', () => {
 		['periodUnit', { periodUnit: 'week' }],
 		['maxExecutions', { maxExecutions: 5 }],
 		['a null maxExecutions', { maxExecutions: null }],
+		['a description', { description: 'Plan A' }],
+		['a null description', { description: null }],
 	])('accepts %s alone', (_label, body) => {
 		expect(UpdateExecutionLimitPolicyDto.parse(body)).toEqual(body);
 	});
@@ -90,6 +119,15 @@ describe('UpdateExecutionLimitPolicyDto', () => {
 
 	test('rejects an invalid value of a present field', () => {
 		expect(UpdateExecutionLimitPolicyDto.safeParse({ name: '  ' }).success).toBe(false);
+	});
+
+	test('accepts a description of 255 characters and rejects one of 256', () => {
+		expect(UpdateExecutionLimitPolicyDto.safeParse({ description: 'a'.repeat(255) }).success).toBe(
+			true,
+		);
+		expect(UpdateExecutionLimitPolicyDto.safeParse({ description: 'a'.repeat(256) }).success).toBe(
+			false,
+		);
 	});
 });
 
@@ -216,31 +254,126 @@ describe('ExecutionLimitPolicyDto', () => {
 		const source = {
 			id: 'a1',
 			name: 'Standard',
+			description: 'For standard teams',
 			periodUnit: 'week' as const,
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 			createdAt: new Date(),
 		};
 
 		expect(ExecutionLimitPolicyDto.parse(source)).toEqual({
 			id: 'a1',
 			name: 'Standard',
+			description: 'For standard teams',
 			periodUnit: 'week',
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 		});
+	});
+
+	test('rejects a source with no description', () => {
+		const source = {
+			id: 'a1',
+			name: 'Standard',
+			periodUnit: 'week' as const,
+			maxExecutions: null,
+			projectCount: 3,
+			scopes: [],
+		};
+
+		expect(ExecutionLimitPolicyDto.safeParse(source).success).toBe(false);
+		expect(ExecutionLimitPolicyDto.safeParse({ ...source, description: null }).success).toBe(true);
+	});
+
+	test('rejects an unknown scope', () => {
+		const source = {
+			id: 'a1',
+			name: 'Standard',
+			description: null,
+			periodUnit: 'week' as const,
+			maxExecutions: null,
+			projectCount: 3,
+			scopes: ['instance'],
+		};
+
+		expect(ExecutionLimitPolicyDto.safeParse(source).success).toBe(false);
 	});
 });
 
 describe('toExecutionLimitScopePolicy', () => {
-	test('maps the policy of a scope to its id and name', () => {
-		expect(toExecutionLimitScopePolicy({ id: 'policy-1', name: 'Standard team' })).toEqual({
-			policyId: 'policy-1',
-			policyName: 'Standard team',
+	test('maps the policy of a scope to its id, name, description, period and maximum', () => {
+		expect(
+			toExecutionLimitScopePolicy({
+				id: 'policy-1',
+				name: 'Standard team',
+				description: 'For standard teams',
+				periodUnit: 'week',
+				maxExecutions: null,
+			}),
+		).toEqual({
+			policy: {
+				id: 'policy-1',
+				name: 'Standard team',
+				description: 'For standard teams',
+				periodUnit: 'week',
+				maxExecutions: null,
+			},
 		});
 	});
 
-	test('maps a scope with no policy to null values', () => {
-		expect(toExecutionLimitScopePolicy(null)).toEqual({ policyId: null, policyName: null });
+	test('maps a scope with no policy to a null policy', () => {
+		expect(toExecutionLimitScopePolicy(null)).toEqual({ policy: null });
+	});
+
+	test('keeps only id, name, description, periodUnit and maxExecutions', () => {
+		const policyWithCount = {
+			id: 'policy-1',
+			name: 'Standard team',
+			description: null,
+			periodUnit: 'day' as const,
+			maxExecutions: 5,
+			projectCount: 3,
+		};
+
+		expect(toExecutionLimitScopePolicy(policyWithCount)).toEqual({
+			policy: {
+				id: 'policy-1',
+				name: 'Standard team',
+				description: null,
+				periodUnit: 'day',
+				maxExecutions: 5,
+			},
+		});
+	});
+
+	test('keeps scopes out of the scope policy', () => {
+		const policy = {
+			id: '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11',
+			name: 'Standard team',
+			description: null,
+			periodUnit: 'month' as const,
+			maxExecutions: 1000,
+		};
+
+		expect(
+			ExecutionLimitScopePolicyDto.parse({ policy: { ...policy, scopes: ['newProjects'] } }),
+		).toEqual({ policy });
+	});
+
+	test('produces output that the response DTO accepts', () => {
+		const withPolicy = toExecutionLimitScopePolicy({
+			id: '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11',
+			name: 'Standard team',
+			description: null,
+			periodUnit: 'month',
+			maxExecutions: 1000,
+		});
+
+		expect(ExecutionLimitScopePolicyDto.safeParse(withPolicy).success).toBe(true);
+		expect(ExecutionLimitScopePolicyDto.safeParse(toExecutionLimitScopePolicy(null)).success).toBe(
+			true,
+		);
 	});
 });

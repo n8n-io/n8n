@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import type { Project } from '@n8n/db';
+import type { Project, WorkflowEntity } from '@n8n/db';
 import { accountFullName } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { type INode, type IWorkflowBase, type WorkflowSettings } from 'n8n-workflow';
@@ -13,6 +13,10 @@ import { UrlService } from '@n8n/backend-services';
 type Policy = WorkflowSettings.CallerPolicy;
 type DenialPolicy = Exclude<Policy, 'any'>;
 type WorkflowWithCallerPolicy = Pick<IWorkflowBase, 'id' | 'settings'>;
+
+function allowsProjectCaller(policy: Policy, sameOwner: boolean): boolean {
+	return policy === 'any' || (policy === 'workflowsFromSameOwner' && sameOwner);
+}
 
 @Service()
 export class SubworkflowPolicyChecker {
@@ -118,8 +122,15 @@ export class SubworkflowPolicyChecker {
 	 * Same decision as `checkForProject`, but returned instead of thrown and not logged, for
 	 * callers that only preview a call, such as a list of the workflows that can be a tool.
 	 */
-	async isCallableByProject(subworkflow: WorkflowWithCallerPolicy, parentProjectId: string) {
-		return (await this.findProjectDenial(subworkflow, parentProjectId)) === null;
+	isCallableByProject(
+		subworkflow: Pick<WorkflowEntity, 'id' | 'settings' | 'shared'>,
+		parentProjectId: string,
+	) {
+		// The preview loads the owner share with the workflow, on the same connection.
+		const sameOwner = subworkflow.shared.some(
+			(share) => share.role === 'workflow:owner' && share.projectId === parentProjectId,
+		);
+		return !subworkflow.id || allowsProjectCaller(this.findPolicy(subworkflow), sameOwner);
 	}
 
 	private async findProjectDenial(
@@ -134,8 +145,7 @@ export class SubworkflowPolicyChecker {
 
 		const subworkflowProject = await this.ownershipService.getWorkflowProjectCached(subworkflow.id);
 
-		if (policy === 'workflowsFromSameOwner' && parentProjectId === subworkflowProject.id)
-			return null;
+		if (allowsProjectCaller(policy, parentProjectId === subworkflowProject.id)) return null;
 
 		return { policy, subworkflowProject };
 	}

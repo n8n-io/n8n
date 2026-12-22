@@ -34,6 +34,10 @@ instance runs. A different version gives a different list.
 The English values keep the message syntax of the editor, for example `{count}` placeholders,
 `|` plural forms and `@:key` links. Keep this syntax in your translations.
 
+`en.json` has some groups of shared texts, such as `_reusableBaseText`. The output gives each text
+of a group as one key with dots, for example `_reusableBaseText.cancel`. You can use this key as it
+is in your `ui.json`.
+
 ## Limits
 
 - The output has more strings than necessary. Your users do not see all of them.
@@ -88,5 +92,5 @@ Each warning gives the file and the line of the source code. The warning
 ## Tests
 
 ```bash
-node --test scripts/i18n/extract-canvas-only-keys/*.test.mjs
+node --test scripts/i18n/extract-canvas-only-keys/*.test.mjs scripts/i18n/shared/*.test.mjs
 ```

@@ -80,6 +80,7 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | **Approval callback** | A step-bound request from Slack or Telegram when someone clicks an approval button. |
 | **Round** | A set of actions a step declares together. The step waits until all actions settle. |
 | **Action** | A request to run a node as a spawned step in a round. |
+| **Action context** | Opaque data that the declaring step writes on one action. The spawned step gets it as `actionContext`, and the declaring step gets it back in its continuation. Not the same as the round **payload**, which only the declaring step gets back. |
 | **Sub-execution** | An execution that a **parent step** starts through Execute Sub-workflow. The **parent execution** contains that step. |
 | **Awaited, fire-and-forget** | The parent step waits for an awaited sub-execution to end. It continues immediately for a fire-and-forget sub-execution. |
 | **Error execution** | An error workflow execution that the engine starts after a failure. The failed execution is the **error source**. |

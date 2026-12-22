@@ -54,6 +54,10 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Connect to MCP server',
 		description: 'Connect an AI client to custom MCP servers of a project.',
 	},
+	'mcpServer:publish': {
+		displayName: 'Publish MCP server',
+		description: 'Publish the draft of custom MCP servers as a new version.',
+	},
 	'mcpServer:manage': {
 		displayName: 'Manage MCP servers',
 		description: 'Enable or disable custom MCP servers for the instance.',
@@ -144,6 +148,11 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Change Execution Limits',
 		description:
 			'Allows setting and removing the instance execution limit, the default for new projects, and the limit of every project.',
+	},
+	'modelUsage:read': {
+		displayName: 'View Model Usage',
+		description:
+			'Allows viewing the AI model calls of the instance, with their tokens and estimated cost.',
 	},
 	'projectExecutionLimit:read': {
 		displayName: 'View Project Execution Limit',
@@ -254,7 +263,7 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 	'promotions:manageEnvironments': {
 		displayName: 'Manage promotion environments',
 		description:
-			'Allows creating, updating and deleting promotion environments, connecting this instance to them, and adding and removing their projects. Adding a project to a Promote environment can commit the removal of the project to the repository of the instance Promote environment.',
+			'Allows creating, updating and deleting promotion environments. Deleting the last environment of a provider also deletes the provider and its credentials. Also allows connecting this instance to them, and adding and removing their projects. Adding a project to a Promote environment can commit the removal of the project to the repository of the instance Promote environment.',
 	},
 	'promotions:readEnvironments': {
 		displayName: 'Read promotion environments',

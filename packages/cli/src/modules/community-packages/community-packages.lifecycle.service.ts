@@ -4,7 +4,7 @@ import {
 	EventService,
 	InstalledTypeRestrictionsProxy,
 	PushProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import type { OperationContext } from '@n8n/db';
@@ -22,6 +22,7 @@ import { BadRequestError, InternalServerError, NotFoundError } from '@n8n/errors
 import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
 import type { UserLike } from '@/events/maps/relay.event-map';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import { selectVettedVersion } from './community-node-types-utils';
 import { CommunityNodeTypesService } from './community-node-types.service';
@@ -63,6 +64,7 @@ export class CommunityPackagesLifecycleService {
 		private readonly communityPackagesConfig: CommunityPackagesConfig,
 		private readonly instanceSettingsLoaderConfig: InstanceSettingsLoaderConfig,
 		private readonly installedTypeRestrictions: InstalledTypeRestrictionsProxy,
+		private readonly loadNodesAndCredentials: LoadNodesAndCredentials,
 	) {}
 
 	private assertNotManagedByEnv() {
@@ -222,7 +224,7 @@ export class CommunityPackagesLifecycleService {
 				packageVersion,
 				failureReason: errorMessage,
 				source: presentation,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			// Rethrow unwrapped: the actionable copy and its metadata must reach the UI.
@@ -259,7 +261,7 @@ export class CommunityPackagesLifecycleService {
 			packageAuthor: installedPackage.authorName,
 			packageAuthorEmail: installedPackage.authorEmail,
 			source: presentation,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return installedPackage;
@@ -275,6 +277,9 @@ export class CommunityPackagesLifecycleService {
 		try {
 			const restrictions = await this.installedTypeRestrictions.describeRestrictions({
 				nodeTypes: installedPackage.installedNodes.map((node) => node.type),
+				credentialTypes: this.loadNodesAndCredentials.getPackageCredentialTypes(
+					installedPackage.packageName,
+				),
 			});
 			return restrictions ?? undefined;
 		} catch (error) {
@@ -366,7 +371,7 @@ export class CommunityPackagesLifecycleService {
 				packageNodeNames: newInstalledPackage.installedNodes.map((n) => n.name),
 				packageAuthor: newInstalledPackage.authorName,
 				packageAuthorEmail: newInstalledPackage.authorEmail,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			return newInstalledPackage;
@@ -450,7 +455,7 @@ export class CommunityPackagesLifecycleService {
 			packageNodeNames: installedPackage.installedNodes.map((node) => node.name),
 			packageAuthor: installedPackage.authorName,
 			packageAuthorEmail: installedPackage.authorEmail,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 }

@@ -607,7 +607,7 @@ jobs:
       # Keep http://localhost:5678 (not 127.0.0.1) and leave N8N_SECURE_COOKIE at default
       # (true): Chromium and Playwright's APIRequestContext both treat localhost as a
       # secure context. Leave SMOKE_EXTERNAL_URL unset so spec 03 uses the deterministic
-      # local echo webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master and 3.x).
+      # local echo webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master).
       N8N_BASE_URL: 'http://localhost:5678'
       CURRENTS_PROJECT_ID: 'tlfUav'
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}

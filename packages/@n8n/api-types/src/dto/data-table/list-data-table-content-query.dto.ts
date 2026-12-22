@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -89,7 +87,7 @@ export class ListDataTableContentQueryDto extends Z.class({
 export class PublicApiListDataTableRowsQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),
-	filter: filterValidator.openapi(listDataTableRowsQueryDocs.filter),
-	sortBy: sortByValidator.openapi(listDataTableRowsQueryDocs.sortBy),
-	search: z.string().optional().openapi(listDataTableRowsQueryDocs.search),
+	filter: filterValidator.meta(listDataTableRowsQueryDocs.filter),
+	sortBy: sortByValidator.meta(listDataTableRowsQueryDocs.sortBy),
+	search: z.string().optional().meta(listDataTableRowsQueryDocs.search),
 }) {}

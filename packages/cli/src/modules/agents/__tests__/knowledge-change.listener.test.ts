@@ -34,6 +34,8 @@ function makeListener() {
 	listener.init();
 
 	return {
+		changeSwitch: (enabled: boolean, agentIds: string[]) =>
+			eventService.emit('knowledge-collections-switch-changed', { enabled, agentIds }),
 		removeCollection: (agentIds: string[], reason: 'deleted' | 'moved' = 'deleted') =>
 			eventService.emit('knowledge-collection-removed-from-agents', {
 				collectionId: 'collection-1',
@@ -187,5 +189,20 @@ describe('AgentKnowledgeChangeListener', () => {
 			);
 			expect(knowledgeRetrievalService.destroySandboxWithoutFiles).not.toHaveBeenCalled();
 		});
+	});
+
+	describe('on knowledge-collections-switch-changed', () => {
+		it.each([true, false])(
+			'clears the runtimes of the agents that use a collection when the switch is %s',
+			(enabled) => {
+				const { changeSwitch, runtimeCacheService } = makeListener();
+
+				changeSwitch(enabled, ['agent-1', 'agent-2']);
+
+				expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(2);
+				expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-1');
+				expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith('agent-2');
+			},
+		);
 	});
 });

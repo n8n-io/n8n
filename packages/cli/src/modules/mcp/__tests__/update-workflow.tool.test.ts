@@ -13,6 +13,7 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	NodeConnectionTypes,
 	NodeVersionNotFoundError,
+	STICKY_NODE_TYPE,
 	type IConnections,
 	type INode,
 	type INodeType,
@@ -170,9 +171,14 @@ describe('update-workflow MCP tool', () => {
 			if (type === '@n8n/n8n-nodes-langchain.agentTool') {
 				return { description: { group: ['transform'], outputs: [NodeConnectionTypes.AiTool] } };
 			}
-			// The group validator resolves trigger-ness via description.group; an
-			// empty (non-trigger) group keeps that check from crashing on `undefined`.
-			return { description: { group: ['transform'] } };
+			return mock<INodeType>({
+				description: {
+					group: ['transform'],
+					properties: [],
+					inputs: [NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main],
+				},
+			});
 		}) as typeof nodeTypes.getByNameAndVersion);
 		collaborationService = mockInstance(CollaborationService, {
 			ensureWorkflowEditable: vi.fn().mockResolvedValue(undefined),
@@ -538,6 +544,171 @@ describe('update-workflow MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
 			expect(saved.nodeGroups).toEqual([{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }]);
+		});
+
+		// CONTEXT-761: collapsed groups are wider than the nodes they replace.
+		test('leaves room for adjacent groups on an automatically laid out canvas', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[1].position = [224, 0];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [
+					{
+						type: 'setNodeGroups',
+						nodeGroups: [
+							{ name: 'First', nodeNames: ['A'] },
+							{ name: 'Second', nodeNames: ['B'] },
+						],
+					},
+				],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			const [[x1, y1], [x2, y2]] = saved.nodes.map((node) => node.position);
+			expect(y1).toBe(y2);
+			expect(x2 - x1).toBeGreaterThan(400);
+		});
+
+		test('restores the automatic layout when the last group is removed', async () => {
+			const existing = buildExistingWorkflow();
+			existing.nodes[0].position = [48, 128];
+			existing.nodes[1].position = [272, 128];
+			existing.nodeGroups = [{ id: 'g1', name: 'Group', nodeIds: ['a', 'b'] }];
+			findWorkflowMock.mockResolvedValue(existing);
+
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodeGroups', nodeGroups: [] }],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[224, 0],
+			]);
+		});
+
+		describe('when the batch or the stored canvas is not only an automatic layout', () => {
+			const twoGroups = {
+				type: 'setNodeGroups',
+				nodeGroups: [
+					{ name: 'First', nodeNames: ['A'] },
+					{ name: 'Second', nodeNames: ['B'] },
+				],
+			};
+
+			const savedPositions = () => {
+				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+				return new Map(saved.nodes.map((node) => [node.name, node.position]));
+			};
+
+			const expectRoomBetweenGroups = (positions: Map<string, [number, number]>) => {
+				const [x1, y1] = positions.get('A')!;
+				const [x2, y2] = positions.get('B')!;
+				expect(y1).toBe(y2);
+				expect(Math.abs(x2 - x1)).toBeGreaterThan(400);
+			};
+
+			const storeAutomaticLayout = (change?: (existing: WorkflowEntity) => void) => {
+				const existing = buildExistingWorkflow();
+				existing.nodes[1].position = [224, 0];
+				change?.(existing);
+				findWorkflowMock.mockResolvedValue(existing);
+			};
+
+			test('lays out a node added without a position', async () => {
+				storeAutomaticLayout();
+				const { position: _position, ...added } = makeNode({ id: 'c', name: 'C' });
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'addNode', node: added },
+						{ type: 'addConnection', source: 'B', target: 'C' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('C')![0]).toBeGreaterThan(positions.get('B')![0]);
+			});
+
+			test('ignores sticky notes and keeps them in place', async () => {
+				storeAutomaticLayout((existing) =>
+					existing.nodes.push(
+						makeNode({ id: 'n', name: 'Note', type: STICKY_NODE_TYPE, position: [1000, 1000] }),
+					),
+				);
+
+				await callHandler({ workflowId: 'wf-1', operations: [twoGroups] });
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('Note')).toEqual([1000, 1000]);
+			});
+
+			test('adds room for groups that were saved without it', async () => {
+				// Before this fix, adding a group kept the spacing of the layout with no groups.
+				storeAutomaticLayout((existing) => {
+					existing.nodeGroups = [{ id: 'g1', name: 'First', nodeIds: ['a'] }];
+				});
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [{ type: 'addNodeGroup', name: 'Second', nodeNames: ['B'] }],
+				});
+
+				expectRoomBetweenGroups(savedPositions());
+			});
+
+			test('compares with the stored connections, not the updated ones', async () => {
+				storeAutomaticLayout();
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'removeConnection', source: 'A', target: 'B' },
+						{ type: 'addConnection', source: 'B', target: 'A' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('B')![0]).toBeLessThan(positions.get('A')![0]);
+			});
+		});
+
+		test.each([
+			{ layout: 'custom', x: 200, moves: [] },
+			{
+				layout: 'addNode',
+				x: 224,
+				moves: [
+					{ type: 'removeNode', nodeName: 'B' },
+					{ type: 'addNode', node: makeNode({ name: 'B', position: [224, 0] }) },
+					{ type: 'addConnection', source: 'A', target: 'B' },
+				],
+			},
+			{
+				layout: 'explicitly requested',
+				x: 224,
+				moves: [{ type: 'setNodePosition', nodeName: 'B', position: [224, 0] }],
+			},
+		])('keeps the $layout position when adding a group', async ({ x, moves }) => {
+			await callHandler({
+				workflowId: 'wf-1',
+				operations: [...moves, ...addGroupInput.operations],
+			});
+
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.nodes.map((node) => node.position)).toEqual([
+				[0, 0],
+				[x, 0],
+			]);
 		});
 
 		test('applies addNodeGroup end-to-end', async () => {

@@ -1,6 +1,10 @@
 import type { SerializableAgentState } from '@n8n/agents';
 import { isRecord } from '@n8n/utils/is-record';
-import type { AgentBackgroundJobDto, AgentBuilderOpenSuspension } from '@n8n/api-types';
+import {
+	TOOL_CATALOG_CALL_TOOL_NAME,
+	type AgentBackgroundJobDto,
+	type AgentBuilderOpenSuspension,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
@@ -24,7 +28,6 @@ import { APPROVAL_EXPIRED_ERROR, hasApprovalExpired } from '../approval/approval
 import { getBackgroundApproval } from '../approval/decision-continuation';
 import { readReviewRequester, type AgentReviewRequester } from '../approval/review-requester';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
-import { isUserActionSuspendPayload } from '../integrations/agent-chat-suspension-cards';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import {
@@ -39,7 +42,13 @@ import { AgentExecutionThreadRepository } from '../repositories/agent-execution-
 import { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
 import { AgentPlanRepository } from '../repositories/agent-plan.repository';
-import { expiredMessage, getOpenSuspensionKind } from './background-job-open-suspension';
+import {
+	expiredMessage,
+	getOpenSuspensionKind,
+	getSuspensionDeadline,
+	type BackgroundJobOpenSuspensionKind,
+} from './background-job-open-suspension';
+import { userIdFromSystemChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { formatPauseHandoff, REPLACED_PAUSE_GROUP_NOTICE } from './background-job-messages';
 import {
 	BACKGROUND_APPROVAL_RUN_PREFIX,
@@ -363,6 +372,7 @@ export class AgentBackgroundJobService {
 
 			if (job.pauseRequestId) await this.retainLatestStopGroup(job);
 
+			this.reportJobEnded(job);
 			this.notifyJobUpdate(job);
 			if (job.kind !== 'approval') await this.requestWakeSafely(job.parentThreadId);
 			return true;
@@ -419,13 +429,37 @@ export class AgentBackgroundJobService {
 			.digest('base64url')
 			.slice(0, 22);
 		// The deadline is a fixed time, so a stop and resume does not extend it.
-		const deadline = isUserActionSuspendPayload(pending.suspendPayload)
-			? pending.suspendPayload.expiresAt
-			: undefined;
-		const expiresAt = deadline
-			? new Date(Math.min(stored.expiresAt.getTime(), new Date(deadline).getTime()))
-			: stored.expiresAt;
+		const deadline = getSuspensionDeadline(pending.suspendPayload);
+		const expiresAt = deadline && deadline < stored.expiresAt ? deadline : stored.expiresAt;
 		return { ...stored, pending, token, kind, expiresAt };
+	}
+
+	/**
+	 * Fails each suspended or paused job that waits for something the old process held in memory,
+	 * so the answer of the user can no longer work. `isEnded` decides this from the called tool
+	 * and from what the job waits for: an approval or a user action.
+	 */
+	async failSuspensionsOfEndedTools(
+		isEnded: (toolName: string, kind: BackgroundJobOpenSuspensionKind) => boolean,
+		error: string,
+	) {
+		for (const job of await this.jobRepository.findWaitingSubAgentJobs({})) {
+			if (job.status !== 'suspended' && job.status !== 'paused') continue;
+			try {
+				const open = await this.getOpenSuspension(job);
+				if (!open || !isEnded(calledToolName(open.pending), open.kind)) continue;
+				await this.settle(
+					job.id,
+					{ status: 'failed', error },
+					{ status: job.status, timeoutAt: job.timeoutAt },
+				);
+			} catch (caught) {
+				this.logger.error('Failed to fail the open suspension of a background job', {
+					jobId: job.id,
+					error: caught,
+				});
+			}
+		}
 	}
 
 	async requestPause(
@@ -1087,6 +1121,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (!claimed) return 'already-settled';
+		this.reportJobEnded({ ...job, status: 'cancelled', settledAt: new Date() });
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 
 		const controller = this.abortControllers.get(jobId);
@@ -1231,6 +1266,18 @@ export class AgentBackgroundJobService {
 				registration.cancelRequest = {
 					wakeParent: options.wakeParent || registration.cancelRequest?.wakeParent,
 				};
+		}
+	}
+
+	/** Call only after the write that settled the job, so the agent hears it once. */
+	private reportJobEnded(job: AgentBackgroundJob) {
+		const provider = this.systemAgents.get(job.parentAgentId);
+		const userId = userIdFromSystemChatMemoryResourceId(job.parentResourceId);
+		if (!provider?.onBackgroundJobEnded || !userId) return;
+		try {
+			provider.onBackgroundJobEnded({ userId, threadId: job.parentThreadId }, job);
+		} catch (error) {
+			this.logger.warn('Failed to report the end of a background job', { jobId: job.id, error });
 		}
 	}
 
@@ -1517,6 +1564,7 @@ export class AgentBackgroundJobService {
 			{},
 		);
 		if (settled) {
+			this.reportJobEnded({ ...job, status: 'cancelled', settledAt: new Date() });
 			this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 		}
 		// Reconciliation still needs the receipt to close a suspended approval call.
@@ -1811,4 +1859,13 @@ export class AgentBackgroundJobService {
 			return false;
 		}
 	}
+}
+
+/**
+ * The name of the tool that a call runs. A call through the tool catalog is stored as
+ * `call_tool`, with the name of the tool it runs in its input.
+ */
+function calledToolName({ toolName, input }: { toolName: string; input: unknown }): string {
+	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return toolName;
+	return isRecord(input) && typeof input.tool === 'string' ? input.tool : toolName;
 }

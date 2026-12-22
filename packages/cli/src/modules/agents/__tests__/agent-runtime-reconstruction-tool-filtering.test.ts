@@ -39,6 +39,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentSkillWorkflowTelemetry } from '../agent-skill-workflow-telemetry.service';
@@ -202,6 +203,7 @@ function makeService(overrides: {
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
 		workflowsInSkillsFlagGate,
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return {
@@ -438,12 +440,16 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailApproval).toBeUndefined();
 	});
 
-	it('forwards the production n8n Chat marker to workflow tools', async () => {
+	it('forwards the production n8n Chat marker and uses publishedById as actingUserId for workflow tools', async () => {
 		const { service } = makeService({});
 		setupN8nChatToolDependencies();
 		buildFromJsonResolvingTools([]);
+		const runSource = makeAgentEntity([workflowTool]);
+		runSource.agent.activeVersion = {
+			publishedById: 'publisher-1',
+		} as ProjectAgent['activeVersion'];
 		await service.reconstructFromAgentEntity(
-			makeAgentEntity([workflowTool]),
+			runSource,
 			mock<CredentialProvider>(),
 			'production',
 			N8N_CHAT_INTEGRATION_TYPE,
@@ -459,6 +465,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				userId,
+				actingUserId: 'publisher-1',
 				publishedN8nChat: true,
 			}),
 		);
@@ -576,7 +583,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(toolNamesPassedToBuildFromJson()).toEqual(['Get date']);
 			expect(result.userToolAccessSnapshot?.credentialIds).toEqual([]);
@@ -835,7 +842,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(integrationsPassedToDescriptors()).toEqual([slackIntegration('cred-1')]);
 		});

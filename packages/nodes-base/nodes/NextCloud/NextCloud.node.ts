@@ -6,7 +6,6 @@ import type {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
-	JsonObject,
 } from 'n8n-workflow';
 import {
 	NodeApiError,
@@ -25,6 +24,7 @@ import {
 	nextCloudApiRequest,
 	nextCloudCredentialType,
 	nextCloudRootUrl,
+	ocsError,
 	parseFolderList,
 	webDavPath,
 	type NextCloudEndpointMode,
@@ -1375,13 +1375,7 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(
-												this.getNode(),
-												(data.ocs.meta.message as JsonObject) ||
-													(data.ocs.meta.status as JsonObject),
-											),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
 									if (!data?.ocs?.data || typeof data.ocs.data !== 'object') {
@@ -1417,12 +1411,7 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(
-												this.getNode(),
-												(data.ocs.meta.message || data.ocs.meta.status) as JsonObject,
-											),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
 									if (operation === 'delete' || operation === 'update') {
@@ -1455,16 +1444,10 @@ export class NextCloud implements INodeType {
 									}
 
 									if (data.ocs.meta.status !== 'ok') {
-										return reject(
-											new NodeApiError(this.getNode(), data.ocs.meta.message as JsonObject),
-										);
+										return reject(ocsError(this.getNode(), data.ocs.meta));
 									}
 
-									if (typeof data.ocs.data.users.element === 'string') {
-										resolve([data.ocs.data.users.element] as IDataObject[]);
-									} else {
-										resolve(data.ocs.data.users.element as IDataObject[]);
-									}
+									resolve([data.ocs.data.users.element ?? []].flat() as IDataObject[]);
 								},
 							);
 						});

@@ -271,6 +271,24 @@ describe('workflowExecuteAfterHandler', () => {
 		},
 	);
 
+	test.each([
+		{ elapsed: -1, expected: 0 },
+		{ elapsed: 2_147_483_648, expected: 2_147_483_647 },
+	])('clamps a runtime of $elapsed ms before writing it', async ({ elapsed, expected }) => {
+		const runData = mock<IRun>({
+			mode: 'trigger',
+			status: 'success',
+			startedAt: new Date(0),
+			stoppedAt: new Date(elapsed),
+		});
+
+		await insightsCollectionService.handleWorkflowExecuteAfter(createCtx({ workflow, runData }));
+		await insightsCollectionService.flushEvents();
+
+		const rows = await insightsRawTable.find();
+		expect(rows.find((row) => row.type === 'runtime_ms')?.value).toBe(expected);
+	});
+
 	test('does not store events for instance_ai verification runs', async () => {
 		const ctx = createCtx({ workflow, source: 'instance_ai' });
 		const startedAt = DateTime.utc();

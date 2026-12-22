@@ -7,7 +7,7 @@ describe('getMcpInstructions', () => {
 		expect(instructions).toContain('read their descriptions');
 	});
 
-	test('returns intro-only string when builder is disabled', () => {
+	test('omits build guidance when the builder is disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: false });
 		expect(instructions).toContain('official MCP server for n8n');
 		expect(instructions).not.toContain('gatewayCredits');
@@ -61,7 +61,7 @@ describe('getMcpInstructions', () => {
 			expect(instructions).not.toMatch(/call get_workflow_sdk_reference with section/);
 		});
 
-		test('stays intro-only when the builder is disabled', () => {
+		test('omits group guidance when the builder is disabled', () => {
 			const instructions = getMcpInstructions({
 				isBuilderEnabled: false,
 				isN8nConnectAvailable: false,
@@ -222,6 +222,8 @@ describe('custom MCP servers', () => {
 			'get_custom_mcp_server',
 			'create_custom_mcp_server',
 			'update_custom_mcp_server',
+			'publish_custom_mcp_server',
+			'unpublish_custom_mcp_server',
 			'delete_custom_mcp_server',
 			'list_custom_mcp_server_tool_candidates',
 			'add_custom_mcp_server_workflow_tools',
@@ -237,6 +239,32 @@ describe('custom MCP servers', () => {
 			'supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger)',
 		);
 	});
+
+	it.each([true, false])(
+		'explains testing and approval before the client cutoff (minified: %s)',
+		(useMinifiedInstructions) => {
+			const opening = getMcpInstructions({
+				isBuilderEnabled: false,
+				isCustomMcpServersEnabled: true,
+				useMinifiedInstructions,
+			}).slice(0, 2048);
+
+			for (const term of [
+				'draft',
+				'Test URL',
+				'previewUrl',
+				'blockers',
+				'changeset',
+				'explicit approval',
+				'unpublish',
+				'404',
+				'revert',
+				'version history',
+			]) {
+				expect(opening).toContain(term);
+			}
+		},
+	);
 
 	it('omits custom MCP server guidance when disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: true });
@@ -268,6 +296,23 @@ describe('custom MCP servers', () => {
 			instructions.indexOf('Choose the artifact before choosing build tools'),
 		);
 	});
+});
+
+describe('missing tools', () => {
+	test.each([true, false])(
+		'keeps refresh guidance in the first 2048 characters (minified: %s)',
+		(useMinifiedInstructions) => {
+			const instructions = getMcpInstructions({
+				isBuilderEnabled: true,
+				isAgentsEnabled: true,
+				isCustomMcpServersEnabled: true,
+				isUserPreferencesEnabled: true,
+				useMinifiedInstructions,
+			});
+
+			expect(instructions.slice(0, 2048)).toMatch(/Tool <name> not found.*refresh the tool list/);
+		},
+	);
 });
 
 describe('minified instructions variant', () => {
@@ -321,7 +366,7 @@ describe('minified instructions variant', () => {
 		expect(instructions).not.toContain('until valid');
 	});
 
-	test('returns intro-only string when builder is disabled', () => {
+	test('omits build guidance when the builder is disabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: false,
 			useMinifiedInstructions: true,
