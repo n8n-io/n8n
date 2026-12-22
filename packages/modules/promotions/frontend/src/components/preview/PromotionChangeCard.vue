@@ -192,7 +192,7 @@ const tagNote = computed(() => {
 						@click="emit('showBlockers')"
 					>
 						<template #icon>
-							<N8nIcon icon="triangle-alert" size="small" color="warning" />
+							<N8nIcon icon="triangle-alert" size="small" color="--icon-color--warning" />
 						</template>
 					</N8nButton>
 					<span
@@ -203,7 +203,7 @@ const tagNote = computed(() => {
 						:class="$style.blocker"
 						data-test-id="promotion-preview-card-blocker"
 					>
-						<N8nIcon icon="triangle-alert" size="small" color="warning" />
+						<N8nIcon icon="triangle-alert" size="small" color="--icon-color--warning" />
 					</span>
 				</N8nTooltip>
 			</div>
@@ -447,6 +447,10 @@ const tagNote = computed(() => {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--outline-color);
+	}
 }
 
 /* The wrapper is the tooltip trigger, because a disabled checkbox does not get pointer events in
@@ -457,6 +461,10 @@ const tagNote = computed(() => {
 
 	[data-disabled] {
 		pointer-events: none;
+	}
+
+	&:has([data-disabled]) {
+		cursor: not-allowed;
 	}
 }
 </style>

@@ -406,6 +406,10 @@ function onToggle(resource: PromotionResource) {
 	[data-disabled] {
 		pointer-events: none;
 	}
+
+	&:has([data-disabled]) {
+		cursor: not-allowed;
+	}
 }
 
 .heading {

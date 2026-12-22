@@ -16,6 +16,10 @@ import PromotionChangeCard from './PromotionChangeCard.vue';
 
 const renderComponent = createComponentRenderer(PromotionChangeCard);
 
+// The tooltip opens after a delay of 700 ms. A test that expects no tooltip waits longer.
+const waitLongerThanTooltipDelay = async () =>
+	await new Promise((resolve) => setTimeout(resolve, 800));
+
 type Case = {
 	name: string;
 	direction: PromotionDirection;
@@ -314,62 +318,76 @@ describe('PromotionChangeCard', () => {
 		expect(notIncluded.getByTestId('promotion-preview-card-checkbox')).not.toBeChecked();
 	});
 
-	it('should say that Apply needs a credential that this instance does not have, instead of creating it', () => {
-		const { getByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: {
-				resource: { ...billingResources.stripe, change: 'added' },
-				graph: buildSelectionGraph(billingPreview(), 'apply'),
-				direction: 'apply',
-				selection: readOnly(false),
-				inspected: false,
-				blockers: [
-					{ kind: 'missing', resourceKey: 'credential:c1', workflowKeys: ['workflow:w1'] },
-				],
-			},
-		});
-
-		expect(getByTestId('promotion-preview-card-toggle')).toHaveTextContent('Not on this instance');
-		const blocker = getByTestId('promotion-preview-card-blocker');
-		expect(blocker).not.toHaveTextContent('Blocker');
-		expect(blocker).toHaveAttribute(
-			'aria-label',
-			expect.stringContaining(
-				"This credential isn't on this instance, and 1 workflow depends on it.",
-			),
-		);
-	});
-
 	describe('the marker of a blocker', () => {
-		const renderBlocked = (direction: PromotionDirection) =>
+		const missingCredential =
+			/^This credential isn't on this instance, and 1 workflow depends on it\./;
+		const renderBlocked = (direction: PromotionDirection, selection = readOnly(false)) =>
 			renderComponent({
 				pinia: createTestingPinia(),
 				props: {
 					resource: { ...billingResources.stripe, change: 'added' },
 					graph: buildSelectionGraph(billingPreview(), direction),
 					direction,
-					selection: readOnly(false),
+					selection,
 					inspected: false,
 					blockers: [
 						{ kind: 'missing', resourceKey: 'credential:c1', workflowKeys: ['workflow:w1'] },
 					],
 				},
 			});
+		// "Payment reminders" (w2) moved to the project "Ops" on this instance, so Promote stops it.
+		const renderMoved = () => {
+			const moved = {
+				...billingResources.reminders,
+				change: 'deleted' as const,
+				movedToProject: { id: 'p2', name: 'Ops' },
+			};
+			return renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					resource: moved,
+					graph: buildSelectionGraph(billingPreview(), 'promote'),
+					direction: 'promote',
+					selection: readOnly(false),
+					inspected: false,
+					blockers: [{ kind: 'moved', resourceKey: moved.key, workflowKeys: [moved.key] }],
+				},
+			});
+		};
+
+		it('should say that Apply needs a credential that this instance does not have, instead of creating it', () => {
+			const { getByRole, getByTestId } = renderBlocked('apply');
+
+			expect(getByTestId('promotion-preview-card-toggle')).toHaveTextContent(
+				'Not on this instance',
+			);
+			expect(getByRole('button', { name: missingCredential })).not.toHaveTextContent('Blocker');
+		});
 
 		it('should ask for the Issues tab on Apply, and keep the card open', async () => {
-			const { getByTestId, emitted } = renderBlocked('apply');
+			const { getByRole, getByTestId, emitted } = renderBlocked('apply');
 
-			await userEvent.click(getByTestId('promotion-preview-card-blocker'));
+			await userEvent.click(getByRole('button', { name: missingCredential }));
 
 			expect(emitted('showBlockers')).toHaveLength(1);
 			expect(getByTestId('promotion-preview-card-toggle')).toHaveAttribute('aria-expanded', 'true');
 		});
 
-		it('should not ask for the Issues tab on Promote, because the tab does not list the blocker', async () => {
-			const { getByTestId, emitted } = renderBlocked('promote');
+		it('should explain a moved workflow on keyboard focus on Promote, and not ask for the Issues tab', async () => {
+			const { getByRole, queryByRole, findByRole, emitted } = renderMoved();
+			const marker = getByRole('img', { name: /moved to Ops on this instance/ });
+			// The Issues tab of Promote does not list the move, so the marker is not a button.
+			expect(queryByRole('button', { name: /moved to Ops/ })).not.toBeInTheDocument();
 
-			await userEvent.click(getByTestId('promotion-preview-card-blocker'));
+			await userEvent.tab();
+			await userEvent.tab();
 
+			expect(marker).toHaveFocus();
+			expect(await findByRole('tooltip', { hidden: true })).toHaveTextContent(
+				'moved to Ops on this instance',
+			);
+
+			await userEvent.click(marker);
 			expect(emitted('showBlockers')).toBeUndefined();
 		});
 
@@ -381,6 +399,20 @@ describe('PromotionChangeCard', () => {
 			expect(await findByTestId('tooltip-content')).toHaveTextContent(
 				"This credential isn't on this instance, and 1 workflow depends on it. Add it to resolve the issue.",
 			);
+		});
+
+		it('should not show the hint on the checkbox of a blocked resource that users can still clear', async () => {
+			const { getByTestId, queryByTestId } = renderBlocked('apply', {
+				checked: true,
+				indeterminate: false,
+				disabled: false,
+			});
+			expect(getByTestId('promotion-preview-card-checkbox')).toBeEnabled();
+
+			await userEvent.hover(getByTestId('promotion-preview-card-checkbox-hint'));
+			await waitLongerThanTooltipDelay();
+
+			expect(queryByTestId('tooltip-content')).not.toBeInTheDocument();
 		});
 	});
 

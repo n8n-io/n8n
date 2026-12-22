@@ -32,6 +32,10 @@ const tree = buildPreviewTree(billingPreview(), {
 });
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
+// The tooltip opens after a delay of 700 ms. A test that expects no tooltip waits longer.
+const waitLongerThanTooltipDelay = async () =>
+	await new Promise((resolve) => setTimeout(resolve, 800));
+
 function render(selectedKeys: string[]) {
 	const selected = new Set(selectedKeys);
 	return renderComponent({
@@ -195,9 +199,13 @@ describe('PromotionResourceTree', () => {
 	describe('dependencies that stop an Apply', () => {
 		// "Invoice reconciliation" (w1) uses a credential that the project cannot use.
 		const outside = listDependencyBlockers([unsharedCredential]);
-		const renderBlocked = (blockerList: Blocker[], missing = [unsharedCredential]) => {
+		const renderBlocked = (
+			blockerList: Blocker[],
+			missing = [unsharedCredential],
+			selectedKeys = ['workflow:w3'],
+		) => {
 			const blockers = indexBlockers(blockerList);
-			const selected = new Set(['workflow:w3']);
+			const selected = new Set(selectedKeys);
 			return renderComponent({
 				pinia: createTestingPinia(),
 				props: {
@@ -241,6 +249,18 @@ describe('PromotionResourceTree', () => {
 			);
 
 			expect(await findByTestId('tooltip-content')).toHaveTextContent('1 issue needs your action.');
+		});
+
+		it('should not show the hint on the checkbox of a selected stopped workflow, which users can clear', async () => {
+			const { getAllByTestId, queryByTestId } = renderBlocked(outside, undefined, ['workflow:w1']);
+			const workflow = row(getAllByTestId, 'workflow:w1');
+			expect(workflow.getByRole('checkbox')).toBeChecked();
+			expect(workflow.getByRole('checkbox')).toBeEnabled();
+
+			await userEvent.hover(workflow.getByTestId('promotion-preview-tree-checkbox-hint'));
+			await waitLongerThanTooltipDelay();
+
+			expect(queryByTestId('tooltip-content')).not.toBeInTheDocument();
 		});
 
 		it('should count each issue that stops a workflow, of both kinds', () => {
