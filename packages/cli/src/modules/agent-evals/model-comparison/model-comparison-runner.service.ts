@@ -2,6 +2,7 @@ import type {
 	ModelComparisonTrigger,
 	ModelRef,
 	ReplayModelComparisonDto,
+	SkippedCase,
 	StartModelComparisonDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -418,6 +419,7 @@ export class ModelComparisonRunner {
 					goldCaseId: planned.goldCaseId,
 					originalThreadId: planned.threadId,
 					caseTitle: planned.caseTitle,
+					goal: planned.goal,
 					modelKey: modelKeyOf(ref),
 					model: ref.model,
 					isBaseline,
@@ -481,22 +483,18 @@ export class ModelComparisonRunner {
 
 	/** The job of a replay: new runs of the tried models, which replay the reads of the baseline. */
 	private async runReplayJob(job: Job): Promise<void> {
-		const { comparisonId, user, projectId, agentId, signal } = job;
+		const { comparisonId, projectId, agentId, signal } = job;
 		const heartbeat = this.startHeartbeat(comparisonId);
 		try {
-			const { cases, skipped } = await this.planner.resolveGoals(
-				user,
-				projectId,
-				agentId,
-				job.plan.cases,
-			);
+			const existing = await this.runs.listByComparison(comparisonId);
+			const { cases, skipped } = await this.replayGoals(job, existing);
 			// The old runs stay until here, so a replay that fails before has not lost them.
 			if (cases.length === 0 && !signal.aborted) throw noCaseToReplay(skipped);
 			const plan = { ...job.plan, cases };
 			const caseIds = new Set(cases.map(({ goldCaseId }) => goldCaseId));
 			const replaced = signal.aborted
 				? []
-				: (await this.runs.listByComparison(comparisonId)).filter(
+				: existing.filter(
 						(row) => !row.isBaseline && row.goldCaseId !== null && caseIds.has(row.goldCaseId),
 					);
 			const rows = signal.aborted
@@ -533,6 +531,36 @@ export class ModelComparisonRunner {
 		} finally {
 			clearInterval(heartbeat);
 		}
+	}
+
+	/**
+	 * The goals of a replay. A case uses the goal saved on its runs when the comparison started, so the
+	 * new runs and the baseline have the same goal, also after a user changed the goal of the gold case.
+	 * Only a case with no saved goal (a comparison from before the goal was saved) finds its goal again.
+	 */
+	private async replayGoals(
+		job: Job,
+		existing: RunRow[],
+	): Promise<{ cases: PlannedCase[]; skipped: SkippedCase[] }> {
+		const savedGoals = new Map<string, string>();
+		for (const row of existing) {
+			if (row.goldCaseId && row.goal?.trim() && !savedGoals.has(row.goldCaseId)) {
+				savedGoals.set(row.goldCaseId, row.goal);
+			}
+		}
+		const withoutGoal = job.plan.cases.filter(({ goldCaseId }) => !savedGoals.has(goldCaseId));
+		const resolved =
+			withoutGoal.length > 0
+				? await this.planner.resolveGoals(job.user, job.projectId, job.agentId, withoutGoal)
+				: { cases: [], skipped: [] };
+		const resolvedById = new Map(resolved.cases.map((item) => [item.goldCaseId, item]));
+		const cases = job.plan.cases.flatMap((item) => {
+			const saved = savedGoals.get(item.goldCaseId);
+			if (saved !== undefined) return [{ ...item, goal: saved }];
+			const found = resolvedById.get(item.goldCaseId);
+			return found ? [found] : [];
+		});
+		return { cases, skipped: resolved.skipped };
 	}
 
 	/** Writes how a job ended: cancelled, out of budget, or completed. */

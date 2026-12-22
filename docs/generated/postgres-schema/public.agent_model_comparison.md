@@ -133,6 +133,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline

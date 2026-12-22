@@ -36,7 +36,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
 | [public.agent_model_comparison](public.agent_model_comparison.md) | 16 |  | BASE TABLE |
 | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 5 |  | BASE TABLE |
-| [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 29 |  | BASE TABLE |
+| [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 30 |  | BASE TABLE |
 | [public.agent_model_dismissal](public.agent_model_dismissal.md) | 7 |  | BASE TABLE |
 | [public.agent_plan](public.agent_plan.md) | 8 |  | BASE TABLE |
 | [public.agent_plan_history](public.agent_plan_history.md) | 6 |  | BASE TABLE |
@@ -960,6 +960,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline

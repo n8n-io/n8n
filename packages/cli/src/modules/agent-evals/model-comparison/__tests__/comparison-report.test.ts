@@ -34,6 +34,7 @@ const run = (overrides: Partial<RunRow> = {}): RunRow => {
 		goldCaseId: 'case-1',
 		originalThreadId: 'thread-1',
 		caseTitle: 'Where is my order?',
+		goal: null,
 		modelKey: CANDIDATE_KEY,
 		model: CANDIDATE.model,
 		isBaseline: false,
@@ -245,6 +246,26 @@ describe('buildReport', () => {
 			verdict: 'achieved',
 		});
 		expect(report.cases[0].byModel[BASELINE_KEY][0].sessionId).toEqual(expect.any(String));
+	});
+
+	it('shows the goal saved on the runs, not the current goal of the gold case', () => {
+		const report = buildReport(
+			comparison(),
+			[
+				baselineRun({ originalThreadId: 'thread-a', caseTitle: 'Alpha', goal: 'Goal A' }),
+				run({ originalThreadId: 'thread-a', caseTitle: 'Alpha', goal: 'Goal A' }),
+				// A comparison from before the goal was saved on the runs.
+				run({ originalThreadId: 'thread-b', caseTitle: 'Beta', goal: null }),
+			],
+			new Map([
+				['thread-a', 'Goal B'],
+				['thread-b', 'Current goal'],
+			]),
+		);
+
+		const [alpha, beta] = report.cases;
+		expect(alpha.goal).toBe('Goal A');
+		expect(beta.goal).toBe('Current goal');
 	});
 
 	it('carries the verdict reason of each run and the goal of each case', () => {

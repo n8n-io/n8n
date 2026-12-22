@@ -19,6 +19,8 @@ export interface NewRun {
 	goldCaseId: string | null;
 	originalThreadId: string;
 	caseTitle: string;
+	/** The goal of the case when the comparison started. A replay and the report use this copy. */
+	goal: string;
 	modelKey: string;
 	model: string;
 	isBaseline: boolean;

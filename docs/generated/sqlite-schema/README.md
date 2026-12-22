@@ -35,7 +35,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
 | [agent_model_comparison](agent_model_comparison.md) | 16 |  | table |
 | [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
-| [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
+| [agent_model_comparison_run](agent_model_comparison_run.md) | 30 |  | table |
 | [agent_model_dismissal](agent_model_dismissal.md) | 7 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
@@ -941,6 +941,7 @@ erDiagram
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
+  TEXT goal
   varchar goldCaseId FK
   varchar id PK
   boolean isBaseline

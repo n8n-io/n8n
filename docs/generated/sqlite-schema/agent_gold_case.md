@@ -125,6 +125,7 @@ erDiagram
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
+  TEXT goal
   varchar goldCaseId FK
   varchar id PK
   boolean isBaseline

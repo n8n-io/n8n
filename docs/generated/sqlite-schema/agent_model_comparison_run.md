@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison_run" ("id" varchar PRIMARY KEY NOT NULL, "comparisonId" varchar NOT NULL, "goldCaseId" varchar, "originalThreadId" varchar(128) NOT NULL, "caseTitle" text NOT NULL, "modelKey" varchar(512) NOT NULL, "model" varchar(255) NOT NULL, "isBaseline" boolean NOT NULL DEFAULT (false), "repeatIndex" integer NOT NULL, "status" varchar(16) NOT NULL, "stopReason" varchar(32), "sessionId" varchar(128), "verdict" varchar(16), "verdictReason" text, "costUsd" real, "promptTokens" integer, "completionTokens" integer, "totalTokens" integer, "latencyMs" integer, "turns" integer NOT NULL DEFAULT (0), "readsRecorded" integer NOT NULL DEFAULT (0), "readsServed" integer NOT NULL DEFAULT (0), "deviations" integer NOT NULL DEFAULT (0), "judgeCostUsd" real, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_run_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "CHK_agent_model_comparison_run_verdict" CHECK ("verdict" IN ('achieved', 'not_achieved', 'inconclusive')), CONSTRAINT "FK_6c6cbb249661b77c3093066f05a" FOREIGN KEY ("comparisonId") REFERENCES "agent_model_comparison" ("id") ON DELETE CASCADE, CONSTRAINT "FK_68e92a5ef884b50dc612d4d9edc" FOREIGN KEY ("goldCaseId") REFERENCES "agent_gold_case" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_model_comparison_run" ("id" varchar PRIMARY KEY NOT NULL, "comparisonId" varchar NOT NULL, "goldCaseId" varchar, "originalThreadId" varchar(128) NOT NULL, "caseTitle" text NOT NULL, "modelKey" varchar(512) NOT NULL, "model" varchar(255) NOT NULL, "isBaseline" boolean NOT NULL DEFAULT (false), "repeatIndex" integer NOT NULL, "status" varchar(16) NOT NULL, "stopReason" varchar(32), "sessionId" varchar(128), "verdict" varchar(16), "verdictReason" text, "costUsd" real, "promptTokens" integer, "completionTokens" integer, "totalTokens" integer, "latencyMs" integer, "turns" integer NOT NULL DEFAULT (0), "readsRecorded" integer NOT NULL DEFAULT (0), "readsServed" integer NOT NULL DEFAULT (0), "deviations" integer NOT NULL DEFAULT (0), "judgeCostUsd" real, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "goal" TEXT, CONSTRAINT "CHK_agent_model_comparison_run_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "CHK_agent_model_comparison_run_verdict" CHECK ("verdict" IN ('achieved', 'not_achieved', 'inconclusive')), CONSTRAINT "FK_6c6cbb249661b77c3093066f05a" FOREIGN KEY ("comparisonId") REFERENCES "agent_model_comparison" ("id") ON DELETE CASCADE, CONSTRAINT "FK_68e92a5ef884b50dc612d4d9edc" FOREIGN KEY ("goldCaseId") REFERENCES "agent_gold_case" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -23,6 +23,7 @@ CREATE TABLE "agent_model_comparison_run" ("id" varchar PRIMARY KEY NOT NULL, "c
 | deviations | INTEGER | 0 | false |  |  |  |
 | error | TEXT |  | true |  |  |  |
 | finishedAt | datetime(3) |  | true |  |  |  |
+| goal | TEXT |  | true |  |  |  |
 | goldCaseId | varchar |  | true |  | [agent_gold_case](agent_gold_case.md) |  |
 | id | varchar |  | false |  |  |  |
 | isBaseline | boolean | false | false |  |  |  |
@@ -81,6 +82,7 @@ erDiagram
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
+  TEXT goal
   varchar goldCaseId FK
   varchar id PK
   boolean isBaseline

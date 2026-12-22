@@ -12,6 +12,7 @@
 | deviations | integer | 0 | false |  |  |  |
 | error | text |  | true |  |  |  |
 | finishedAt | timestamp(3) with time zone |  | true |  |  |  |
+| goal | text |  | true |  |  | The goal the run was judged against, saved when the comparison started |
 | goldCaseId | uuid |  | true |  | [public.agent_gold_case](public.agent_gold_case.md) | NULL after the user removes the gold case |
 | id | uuid |  | false |  |  | UUIDv7, made by the application |
 | isBaseline | boolean | false | false |  |  |  |
@@ -84,6 +85,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline

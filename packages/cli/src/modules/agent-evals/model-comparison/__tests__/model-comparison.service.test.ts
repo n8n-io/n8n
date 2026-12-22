@@ -154,6 +154,37 @@ describe('ModelComparisonService', () => {
 			expect(hidden.byModel['openai/gpt-4o@c1'][0].verdictReason).toBeNull();
 		});
 
+		it('reads the current goal only for the cases whose runs have no saved goal', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1'));
+			runs.listByComparison.mockResolvedValue([
+				{ ...run('r1', 'completed'), goal: 'Goal A' } as RunRow,
+				{ ...run('r2', 'completed'), originalThreadId: 'thread-2', goal: null } as RunRow,
+			]);
+			goldCases.findGoalsByThreads.mockResolvedValue(
+				new Map([
+					['thread-1', 'Goal B'],
+					['thread-2', 'Current goal'],
+				]),
+			);
+
+			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
+
+			expect(goldCases.findGoalsByThreads).toHaveBeenCalledWith('agent-1', ['thread-2']);
+			expect(report.cases.map(({ goal }) => goal)).toEqual(['Goal A', 'Current goal']);
+		});
+
+		it('does not read the gold cases when every case has a saved goal', async () => {
+			comparisons.find.mockResolvedValue(comparison('cmp-1'));
+			runs.listByComparison.mockResolvedValue([
+				{ ...run('r1', 'completed'), goal: 'Goal A' } as RunRow,
+			]);
+
+			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
+
+			expect(goldCases.findGoalsByThreads).not.toHaveBeenCalled();
+			expect(report.cases[0].goal).toBe('Goal A');
+		});
+
 		it('refuses a comparison that the agent does not have', async () => {
 			comparisons.find.mockResolvedValue(null);
 

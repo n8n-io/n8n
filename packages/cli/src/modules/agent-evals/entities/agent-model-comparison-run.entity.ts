@@ -22,6 +22,13 @@ export class AgentModelComparisonRun extends WithTimestamps {
 	@Column({ type: 'text', comment: 'The first user message, kept for the report' })
 	caseTitle: string;
 
+	@Column({
+		type: 'text',
+		nullable: true,
+		comment: 'The goal the run was judged against, saved when the comparison started',
+	})
+	goal: string | null;
+
 	@Column({ type: 'varchar', length: 512, comment: 'model@credentialId' })
 	modelKey: string;
 
