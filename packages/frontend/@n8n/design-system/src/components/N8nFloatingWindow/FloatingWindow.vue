@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 
+import { useI18n } from '../../composables/useI18n';
 import N8nIconButton from '../N8nIconButton';
 
 export interface Props {
@@ -10,6 +11,8 @@ export interface Props {
 	minHeight?: number;
 	initialPosition?: { x: number; y: number };
 }
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<Props>(), {
 	width: 560,
@@ -301,7 +304,7 @@ defineExpose({ resetPosition });
 					icon="x"
 					variant="ghost"
 					size="medium"
-					aria-label="Close"
+					:aria-label="t('generic.close')"
 					data-test-id="floating-window-close"
 					@click="emit('close')"
 				/>
