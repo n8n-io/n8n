@@ -5,7 +5,7 @@ import {
 	ImportPackageSelectionRequestDto,
 	ImportResultDto,
 } from '@n8n/api-types';
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -155,7 +155,7 @@ export class N8nPackagesPublicController {
 				reason: classifyPackageFailure(error),
 				...(projectId ? { projectId } : {}),
 				...(folderId ? { folderId } : {}),
-				loginId: loginIdOf(req.ctx),
+				...loginOf(req.ctx),
 			});
 			throw error;
 		}
@@ -222,7 +222,7 @@ export class N8nPackagesPublicController {
 			this.eventService.emit('n8n-package-import-failed', {
 				user: req.user,
 				reason: classifyPackageFailure(error),
-				loginId: loginIdOf(req.ctx),
+				...loginOf(req.ctx),
 			});
 			throw error;
 		}
@@ -303,6 +303,7 @@ export class N8nPackagesPublicController {
 				agentIds,
 				skillIds,
 				includeSkills,
+				includeSkillAvailability: body.includeSkillAvailability,
 				workflowIds,
 				folderIds,
 				projectIds,
@@ -324,7 +325,7 @@ export class N8nPackagesPublicController {
 				...(workflowIds.length ? { workflowIds } : {}),
 				...(folderIds.length ? { folderIds } : {}),
 				...(projectIds.length ? { projectIds } : {}),
-				loginId: loginIdOf(req.ctx),
+				...loginOf(req.ctx),
 			});
 
 			if (

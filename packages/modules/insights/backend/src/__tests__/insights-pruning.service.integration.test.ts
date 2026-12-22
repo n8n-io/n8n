@@ -5,6 +5,7 @@ import {
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
+import { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
@@ -14,7 +15,10 @@ import { createCompactedInsightsEvent, createMetadata } from '../testing/db-util
 import { InsightsByPeriod } from '../insights-by-period.entity';
 import { InsightsByPeriodRepository } from '../insights-by-period.repository';
 import { InsightsPruningService } from '../insights-pruning.service';
+import { InsightsPruningTask } from '../insights-pruning.task';
 import { InsightsConfig } from '../insights.config';
+import { InsightsFoldStep } from '../insights.fold-step';
+import { ledgerRow } from './ledger-rows';
 
 beforeAll(async () => {
 	await testModules.loadModules(['insights'], {
@@ -54,6 +58,41 @@ describe('InsightsPruningService', () => {
 			insightsConfig,
 			mockLogger(),
 		);
+	});
+
+	test('the pruning task removes expired hours even after a late fold restores them', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow({}, project);
+		const task = Container.get(InsightsPruningTask);
+		const step = Container.get(InsightsFoldStep);
+		const fold = async (...dates: Date[]) => {
+			const runs = dates.map((occurredAt) =>
+				ledgerRow({ entityId: workflow.id, projectId: project.id, occurredAt }),
+			);
+			await Container.get(TransactionRunner).run({}, async (ctx) => await step.fold(runs, ctx));
+		};
+		const expired = new Date('2026-01-01T12:00:00Z');
+		const recent = new Date('2026-02-01T12:00:00Z');
+		const counts = async () => [
+			await insightsByPeriodTable.countBy({ periodStart: expired }),
+			await insightsByPeriodTable.countBy({ periodStart: recent }),
+		];
+
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-02-02T12:00:00Z'));
+		try {
+			await fold(expired, recent);
+			expect(await counts()).toEqual([4, 4]);
+			await task.run();
+			expect(await counts()).toEqual([0, 4]);
+
+			await fold(expired);
+			expect(await counts()).toEqual([4, 4]);
+			await task.run();
+			expect(await counts()).toEqual([0, 4]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	test('old insights get pruned successfully', async () => {

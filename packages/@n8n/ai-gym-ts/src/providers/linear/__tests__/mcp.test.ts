@@ -19,6 +19,34 @@ interface ToolDefinition {
 
 /** The arguments that the tools of this Gym read. */
 const IMPLEMENTED_ARGUMENTS: Record<string, string[]> = {
+	get_issue: ['id'],
+	list_issues: [
+		'limit',
+		'cursor',
+		'query',
+		'team',
+		'state',
+		'label',
+		'assignee',
+		'creator',
+		'project',
+		'priority',
+		'includeArchived',
+	],
+	save_issue: [
+		'id',
+		'title',
+		'description',
+		'team',
+		'priority',
+		'project',
+		'state',
+		'assignee',
+		'labels',
+		'addLabels',
+		'removeLabels',
+		'dueDate',
+	],
 	list_teams: ['limit', 'cursor', 'query', 'parentTeam', 'includeArchived'],
 	get_team: ['query'],
 	list_comments: [
@@ -112,6 +140,9 @@ describe('Linear MCP', () => {
 
 		expect(tools.map((t) => t.name)).toEqual([
 			'list_comments',
+			'get_issue',
+			'list_issues',
+			'save_issue',
 			'list_teams',
 			'get_team',
 			'list_users',
@@ -130,8 +161,13 @@ describe('Linear MCP', () => {
 				type: 'object',
 				additionalProperties: false,
 			});
-			expect(definition.annotations).toMatchObject({ readOnlyHint: true });
+			expect(definition.annotations).toMatchObject({
+				readOnlyHint: definition.name !== 'save_issue',
+			});
 		}
+		expect(tools.find((t) => t.name === 'save_issue')?.annotations).toMatchObject({
+			destructiveHint: true,
+		});
 	});
 
 	it('classifies each argument of each tool schema as read, refused or ignored', async () => {
@@ -257,7 +293,7 @@ describe('Linear MCP', () => {
 
 	it('answers 501 for each tool that the reference Gym lists and this Gym does not serve', async () => {
 		const golden = readGolden(join(__dirname, 'golden.json'));
-		const listed = golden.modes.plain.find((reply) => reply.name === 'tools/list');
+		const listed = golden.modes.plain?.find((reply) => reply.name === 'tools/list');
 		const referenceTools = Object.keys(listed?.paths ?? {}).flatMap(
 			(path) => /^body\.result\.tools\.([a-z_]+)\.name$/.exec(path)?.[1] ?? [],
 		);
@@ -269,7 +305,7 @@ describe('Linear MCP', () => {
 		}
 	});
 
-	it.each(['save_comment', 'get_issue', 'list_issues', 'save_issue'])(
+	it.each(['save_comment', 'list_projects'])(
 		'answers 501 for the %s tool, which it does not implement yet',
 		async (name) => {
 			const reply = await tool(name, { id: 'ENG-1' });

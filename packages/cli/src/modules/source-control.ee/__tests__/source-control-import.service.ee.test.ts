@@ -56,6 +56,7 @@ import type { RedactionEnforcementService } from '@/modules/redaction/redaction-
 import { raisePolicyToFloor } from '@/modules/redaction/redaction-policy';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import type { OwnershipService } from '@/services/ownership.service';
 import { type ProjectService, TeamProjectOverQuotaError } from '@/services/project.service.ee';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import type { OwnershipService } from '@/services/ownership.service';
@@ -120,6 +121,7 @@ describe('SourceControlImportService', () => {
 	const executionPersistence = mock<ExecutionPersistence>();
 	const credentialsService = mock<CredentialsService>();
 	const projectService = mock<ProjectService>();
+	const ownershipService = mock<OwnershipService>();
 	const transactionManager = mock<EntityManager>();
 	const cascadeManager = mock<EntityManager>();
 
@@ -1022,10 +1024,11 @@ describe('SourceControlImportService', () => {
 				expect(workflowMutationHooks.afterWorkflowArchived).toHaveBeenCalledWith('workflow1', null);
 			});
 
-			it('fires the transfer hook after the owner update completes', async () => {
+			it('fires the transfer hook and clears the cached owner project after the owner update completes', async () => {
 				const candidates = setupPull({ existing: {} });
 				sharedWorkflowRepository.syncImportedWorkflowOwner.mockImplementationOnce(async () => {
 					expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
+					expect(ownershipService.invalidateWorkflowProjectCacheByIds).not.toHaveBeenCalled();
 					return true;
 				});
 
@@ -1039,29 +1042,38 @@ describe('SourceControlImportService', () => {
 					['workflow1'],
 					null,
 				);
+				expect(
+					ownershipService.invalidateWorkflowProjectCacheByIds,
+				).toHaveBeenCalledExactlyOnceWith(['workflow1']);
 			});
 
-			it('fires the transfer hook when the owner cache delete fails', async () => {
+			it('keeps importing and fires the transfer hook when the cached owner project cannot be cleared', async () => {
 				const candidates = setupPull({ existing: {} });
 				sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValueOnce(true);
 				ownershipService.invalidateWorkflowProjectCacheByIds.mockRejectedValueOnce(
 					new Error('Redis unavailable'),
 				);
 
-				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
+				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId);
 
+				expect(result).toEqual([expect.objectContaining({ id: 'workflow1' })]);
+				expect(mockLogger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('workflow1'),
+					expect.objectContaining({ error: expect.any(Error) }),
+				);
 				expect(workflowMutationHooks.afterWorkflowsTransferred).toHaveBeenCalledExactlyOnceWith(
 					['workflow1'],
 					null,
 				);
 			});
 
-			it('does not fire the transfer hook when the owner did not change', async () => {
+			it('does not fire the transfer hook or clear the cache when the owner did not change', async () => {
 				const candidates = setupPull({ existing: {} });
 
 				await service.importWorkflowFromWorkFolder(candidates, mockUserId);
 
 				expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
+				expect(ownershipService.invalidateWorkflowProjectCacheByIds).not.toHaveBeenCalled();
 			});
 		});
 

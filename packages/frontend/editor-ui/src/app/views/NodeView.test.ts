@@ -1,6 +1,6 @@
 import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { AddedNodesAndConnections } from '@/Interface';
-import { cleanup, waitFor } from '@testing-library/vue';
+import { cleanup, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import {
@@ -21,9 +21,12 @@ import { useNodeTypesStore } from '../stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
-import { renderComponent } from '@/__tests__/render';
+import { createComponentRenderer, renderComponent } from '@/__tests__/render';
+import AboutModal from '@/app/components/AboutModal.vue';
+import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
 import NodeView from './NodeView.vue';
 import {
+	GOOGLE_GMAIL_NODE_TYPE,
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	SET_NODE_TYPE,
@@ -47,6 +50,9 @@ import {
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
+import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { EngineCompatibilityReason } from '@n8n/frontend-module-engine-v2';
@@ -56,11 +62,15 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { lazyModalLoaders, type LazyModalKey } from '@/app/modals/lazyModals';
 import {
 	DUPLICATE_MODAL_KEY,
+	NPS_SURVEY_MODAL_KEY,
+	TIME,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
 } from '@/app/constants';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
+
+vi.mock('@n8n/rest-api-client/api/npsSurvey');
 
 const mockMcpJsonNudgeGate = vi.hoisted(() => vi.fn());
 // Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -153,6 +163,7 @@ vi.mock('@/features/ndv/shared/views/NodeDetailsView.vue', () => ({
 }));
 
 describe('NodeView', () => {
+	const renderAboutModal = createComponentRenderer(AboutModal);
 	const loopReplacementBatch: AddedNodesAndConnections = {
 		nodes: [
 			{ type: SPLIT_IN_BATCHES_NODE_TYPE, name: 'Loop Over Items' },
@@ -1247,6 +1258,65 @@ describe('NodeView', () => {
 		});
 	});
 
+	it.each([
+		['Linux', '{Control>}{Alt>}o{/Alt}{/Control}'],
+		['Macintosh', '{Meta>}{Alt>}o{/Alt}{/Meta}'],
+	])('opens the About dialog with the canvas shortcut on %s and closes it', async (os, keys) => {
+		vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(os);
+		vi.spyOn(useInstanceRegistryStore(), 'fetchClusterInfo').mockResolvedValue();
+		renderNodeView();
+		const { findByRole, queryByRole } = renderAboutModal();
+		const about = { name: 'About n8n' };
+		expect(queryByRole('dialog', about)).not.toBeInTheDocument();
+
+		await userEvent.keyboard(keys);
+		const dialog = await findByRole('dialog', about);
+		expect(dialog).toBeVisible();
+
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+		await waitFor(() => expect(queryByRole('dialog', about)).not.toBeInTheDocument());
+	});
+
+	describe('NPS survey', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			useSettingsStore().settings.telemetry = { enabled: true };
+			useNpsSurveyStore().setupNpsSurveyOnLogin('1', {
+				userActivated: true,
+				userActivatedAt: Date.now() - 4 * TIME.DAY,
+			});
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it.each([
+			{ save: 'first save', isFirstSave: true, nodes: [createTestNode()] },
+			{ save: 'save of an empty canvas', isFirstSave: false, nodes: [] },
+		])('does not interrupt the $save', async ({ isFirstSave, nodes }) => {
+			workflowDocumentStore.setNodes(nodes);
+			renderNodeView();
+			canvasEventBus.emit('saved:workflow', { isFirstSave });
+			await vi.advanceTimersByTimeAsync(15_000);
+
+			expect(useUIStore().activeModals).not.toContain(NPS_SURVEY_MODAL_KEY);
+		});
+
+		it('waits for the user to stop editing after a later save', async () => {
+			workflowDocumentStore.addNode(createTestNode());
+			renderNodeView();
+			canvasEventBus.emit('saved:workflow', { isFirstSave: false });
+			await vi.advanceTimersByTimeAsync(6_000);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+			await vi.advanceTimersByTimeAsync(6_000);
+			expect(useUIStore().activeModals).not.toContain(NPS_SURVEY_MODAL_KEY);
+
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(useUIStore().activeModals).toContain(NPS_SURVEY_MODAL_KEY);
+		});
+	});
+
 	describe('Modal prefetch', () => {
 		const CANVAS_MODALS: LazyModalKey[] = [
 			WORKFLOW_PUBLISH_MODAL_KEY,
@@ -1651,6 +1721,44 @@ describe('NodeView', () => {
 					'Pasted',
 				]),
 			);
+		});
+
+		describe('pasting an unnamed node', () => {
+			const connections = {
+				Start: { main: [[{ node: 'Gmail', type: NodeConnectionTypes.Main, index: 0 }]] },
+				Gmail: { main: [[{ node: 'Gmail1', type: NodeConnectionTypes.Main, index: 0 }]] },
+			};
+
+			beforeEach(async () => {
+				workflowDocumentStore.setNodes([]);
+				useNodeTypesStore().setNodeTypes([
+					mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+					mockNodeTypeDescription({ name: GOOGLE_GMAIL_NODE_TYPE, displayName: 'Gmail' }),
+				]);
+				const nodes = [
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: '' }),
+					createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Start' }),
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: 'Gmail' }),
+				];
+				renderNodeView();
+				pasteText(JSON.stringify({ nodes, connections }));
+				await waitFor(() => expect(deferred).toBeDefined());
+				await deferred?.();
+			});
+
+			it('assigns a unique name and keeps the connection between named nodes', () => {
+				expect(workflowDocumentStore.allNodes.map((node) => node.name).sort()).toEqual([
+					'Gmail',
+					'Gmail1',
+					'Start',
+				]);
+				expect(workflowDocumentStore.connectionsBySourceNode.Start).toEqual(connections.Start);
+			});
+
+			// DEVP-337: Import filters connections before it assigns Gmail1. Remove .fails after the fix.
+			it.fails('keeps the connection to the generated name', () => {
+				expect(workflowDocumentStore.connectionsBySourceNode).toEqual(connections);
+			});
 		});
 
 		it('pastes a restricted node and warns that it is restricted', async () => {

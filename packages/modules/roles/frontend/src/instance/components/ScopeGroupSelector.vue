@@ -34,7 +34,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:modelValue': [scopes: string[]] }>();
 
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('instance');
 const groups = computed(() => visibleInstanceScopeGroups(hiddenResources.value));
 
 /** data-testid must be a single value: turn "Manage own" into "manage-own". */

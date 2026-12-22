@@ -4,6 +4,7 @@ import {
 	agentTestRunCommitRequestSchema,
 	agentTestRunCommitResponseSchema,
 	toolCallEvidenceSchema,
+	toolCallFallbackReasonSchema,
 	toolCallSimulationSchema,
 	toolTestCapabilitySchema,
 } from '../agent-safe-testing.schema';
@@ -55,6 +56,23 @@ describe('toolCallSimulationSchema', () => {
 	it('rejects evidence on a blocked call', () => {
 		const simulation = { route: 'blocked', reason: 'not_simulatable', evidence: ['world_read'] };
 
+		expect(toolCallSimulationSchema.safeParse(simulation).success).toBe(false);
+	});
+
+	it.each(toolCallFallbackReasonSchema.options)(
+		'accepts the fallback reason %s on a made-up reply',
+		(fallbackReason) => {
+			const simulation = { route: 'simulated_made_up', reason: 'invented_by_llm', fallbackReason };
+
+			expect(toolCallSimulationSchema.parse(simulation)).toEqual(simulation);
+		},
+	);
+
+	it.each([
+		{ route: 'simulated', reason: 'served_from_world', fallbackReason: 'gym_unknown_host' },
+		{ route: 'blocked', reason: 'not_simulatable', fallbackReason: 'gym_unknown_host' },
+		{ route: 'simulated_made_up', reason: 'invented_by_llm', fallbackReason: 'real_call' },
+	])('rejects the fallback reason $fallbackReason on the route $route', (simulation) => {
 		expect(toolCallSimulationSchema.safeParse(simulation).success).toBe(false);
 	});
 });

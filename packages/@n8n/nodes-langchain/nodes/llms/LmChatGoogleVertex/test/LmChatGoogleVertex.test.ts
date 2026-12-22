@@ -1,5 +1,9 @@
 import { ChatVertexAI } from '@langchain/google-vertexai';
-import { makeN8nLlmFailedAttemptHandler } from '@n8n/ai-utilities';
+import {
+	makeN8nLlmFailedAttemptHandler,
+	N8nLlmTracing,
+	usageMetadataTokensUsageParser,
+} from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeHelpers } from 'n8n-workflow';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
@@ -311,6 +315,27 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			} catch (e) {
 				expect(e).toBe(error);
 			}
+		});
+	});
+
+	describe('supplyData - token usage', () => {
+		it('reads the provider usage from the message usage_metadata', async () => {
+			const mockContext = setupMockContext();
+
+			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+				if (paramName === 'modelName') return 'gemini-2.5-flash';
+				if (paramName === 'projectId') return 'test-project';
+				if (paramName === 'options') return {};
+				if (paramName === 'options.safetySettings.values') return null;
+				return undefined;
+			});
+
+			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+
+			expect(vi.mocked(N8nLlmTracing)).toHaveBeenCalledWith(
+				mockContext,
+				expect.objectContaining({ tokensUsageParser: usageMetadataTokensUsageParser }),
+			);
 		});
 	});
 
