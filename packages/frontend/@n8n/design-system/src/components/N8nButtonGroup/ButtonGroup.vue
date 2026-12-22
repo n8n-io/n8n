@@ -16,7 +16,8 @@ defineSlots<{ default?: () => unknown }>();
 	display: inline-flex;
 	width: max-content;
 
-	> * {
+	> *,
+	> * > :is(button, a) {
 		position: relative;
 	}
 
@@ -48,8 +49,13 @@ defineSlots<{ default?: () => unknown }>();
 
 	> * + * {
 		margin-inline-start: -1px;
+	}
 
-		/** Divider on the shared seam, so that items without a visible border are also separated **/
+	/** Divider on the shared seam, so that items without a visible border are also separated.
+	 * It is drawn on the button (also inside a wrapper), so that the button variant can set its color. **/
+	> * + :is(button, a),
+	> * + * > :is(button, a),
+	> * + :not(:is(button, a), :has(> :is(button, a))) {
 		&::before {
 			content: '';
 			position: absolute;
@@ -57,7 +63,10 @@ defineSlots<{ default?: () => unknown }>();
 			inset-inline-start: 0;
 			z-index: 1;
 			width: 1px;
-			background-color: var(--button-group--divider-color, var(--border-color));
+			background-color: var(
+				--button-group--divider-color,
+				var(--button--divider-color, var(--border-color))
+			);
 			pointer-events: none;
 		}
 	}
