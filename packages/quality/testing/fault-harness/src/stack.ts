@@ -99,7 +99,13 @@ export class HarnessStack {
 		try {
 			await harness.assertHooksInstalled();
 		} catch (error) {
-			await harness.stop();
+			const [stopped] = await Promise.allSettled([harness.stop()]);
+			if (stopped.status === 'rejected') {
+				throw new AggregateError(
+					[error, stopped.reason],
+					`${String(error)}; the stack also failed to stop`,
+				);
+			}
 			throw error;
 		}
 		return harness;
