@@ -430,7 +430,9 @@ const { width } = useElementSize(defNameRef);
 		<template v-else>
 			<N8nDialogHeader :class="isTypeAbstract ? undefined : $style.dialogHeader">
 				<template v-if="isTypeAbstract">
-					<N8nDialogTitle>Add new destination</N8nDialogTitle>
+					<N8nDialogTitle>{{
+						i18n.baseText('settings.log-streaming.addDestination')
+					}}</N8nDialogTitle>
 				</template>
 				<template v-else>
 					<div ref="defNameRef" :class="$style.destinationInfo">
