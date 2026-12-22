@@ -1,27 +1,21 @@
 import {
 	ExecutionLimitScopePolicyDto,
-	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	InstanceExecutionLimitStatusDto,
 	ListProjectExecutionLimitStatusQueryDto,
 	ProjectExecutionLimitDto,
 	ProjectExecutionLimitStatusDto,
 	ProjectExecutionLimitStatusListDto,
-	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
 	PutExecutionLimitScopePolicyDto,
 	PutInstanceExecutionLimitDto,
 	PutProjectExecutionLimitDto,
 	executionLimitPolicyScopeParamSchema,
 	projectIdParamSchema,
 	toExecutionLimitScopePolicy,
-	toExecutionUsage,
 	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimit,
 	toProjectExecutionLimitStatus,
 	toProjectExecutionLimitStatusListItem,
-	toProjectExecutionUsage,
-	toProjectExecutionUsageListItem,
 	type ExecutionLimitPolicyAssignableScope,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -61,18 +55,6 @@ const COUNTED_EXECUTIONS =
 	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.';
 
 const COUNT_DELAY = 'The count can be a few seconds behind the latest executions.';
-
-const PROJECT_USAGE_RULES = [
-	COUNTED_EXECUTIONS,
-	'A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. Each project counts over the period of its own policy, so `periodUnit`, `periodStart`, and `resetsAt` can be different for each project.',
-	'`source` shows where the limit comes from: `policy` for a named policy, with its `policyId` and `policyName`, or `project` for the limits of this project only. `policyId` and `policyName` are `null` when `source` is not `policy`.',
-	'When the policy has no maximum, `maxExecutions` and `remaining` are `null`.',
-	'`workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.',
-	'A project with no executions in the period has `workflowExecutions: 0`.',
-	COUNT_DELAY,
-]
-	.map((rule) => `- ${rule}`)
-	.join('\n');
 
 const STATUS_RULES = [
 	COUNTED_EXECUTIONS,
@@ -123,23 +105,6 @@ export class ExecutionLimitsPublicController {
 		return await (await this.service()).getInstanceLimits();
 	}
 
-	@Get('/instance/usage')
-	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
-	@ApiKeyScope('executionLimit:read')
-	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: Retrieve the instance execution usage')
-	@ApiDescription(
-		`${PREVIEW}Returns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, \`maxExecutions\` and \`remaining\` are \`null\`.`,
-	)
-	@ApiTags(tags)
-	@ApiResponse(200, ExecutionUsageDto)
-	@ApiErrorResponse(503)
-	async getInstanceExecutionUsage(): Promise<ExecutionUsageDto> {
-		const { usage, maxExecutions } = await (await this.service()).getInstanceUsage();
-
-		return toExecutionUsage(usage, maxExecutions);
-	}
-
 	@Get('/instance/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ApiKeyScope('executionLimit:read')
@@ -158,31 +123,6 @@ export class ExecutionLimitsPublicController {
 	}
 
 	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.
-	@Get('/projects/usage')
-	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
-	@ApiKeyScope('executionLimit:read')
-	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: List the execution usage of projects')
-	@ApiDescription(
-		`${PREVIEW}Returns a cursor-paginated list of the team projects that have a policy, sorted by project ID. Each item has the execution usage of the current period of the project against the limit of its policy. A project with a policy that has no maximum is in the list. Projects with no policy and personal projects are not in the list. When no project has a policy, the response is \`{ "data": [], "nextCursor": null }\`.\n\n${PROJECT_USAGE_RULES}`,
-	)
-	@ApiTags(tags)
-	@ApiResponse(200, ProjectExecutionUsageListDto)
-	@ApiErrorResponse(503)
-	async listProjectExecutionUsage(
-		_req: PublicApiRequest,
-		_res: Response,
-		@Query query: ListProjectExecutionLimitStatusQueryDto,
-	): Promise<ProjectExecutionUsageListDto> {
-		const { offset, limit } = resolveOffsetPagination(query);
-		const { items, count } = await (await this.service()).listProjectUsage({ offset, limit });
-
-		return {
-			data: items.map((item) => toProjectExecutionUsageListItem(item)),
-			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
-		};
-	}
-
 	@Get('/projects/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ApiKeyScope('executionLimit:read')
@@ -206,26 +146,6 @@ export class ExecutionLimitsPublicController {
 			data: items.map((item) => toProjectExecutionLimitStatusListItem(item)),
 			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
 		};
-	}
-
-	@Get('/projects/:projectId/usage')
-	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
-	@ApiKeyScope('executionLimit:read')
-	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: Retrieve the execution usage of a project')
-	@ApiDescription(
-		`${PREVIEW}Returns the execution usage of one project for the current period of its policy: the period unit, the start date, the next reset, the limit, the executions counted, the executions that remain, and the policy. A personal project uses the policy of the \`personalProjects\` scope.\n\n${PROJECT_USAGE_RULES}\n- With no policy, returns 200 with \`source: none\`, and every field except \`source\` and \`projectId\` is \`null\`.\n- Returns 404 for an unknown project.`,
-	)
-	@ApiTags(tags)
-	@ApiResponse(200, ProjectExecutionUsageDto)
-	@ApiErrorResponse(404)
-	@ApiErrorResponse(503)
-	async getProjectExecutionUsage(
-		_req: PublicApiRequest,
-		_res: Response,
-		@Param('projectId', projectIdParamSchema) projectId: string,
-	): Promise<ProjectExecutionUsageDto> {
-		return toProjectExecutionUsage(await (await this.service()).getProjectUsage(projectId));
 	}
 
 	@Get('/projects/:projectId/status')

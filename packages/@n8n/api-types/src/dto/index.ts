@@ -237,7 +237,6 @@ export {
 } from './execution-limits/execution-usage.dto';
 export {
 	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
 	ProjectExecutionUsageListItemDto,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,

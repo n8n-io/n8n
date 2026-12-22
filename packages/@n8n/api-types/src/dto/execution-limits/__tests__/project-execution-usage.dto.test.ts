@@ -1,7 +1,6 @@
 import type { ExecutionUsageSource } from '../execution-usage.dto';
 import {
 	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
 	ProjectExecutionUsageListItemDto,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
@@ -127,17 +126,6 @@ describe('ProjectExecutionUsageDto', () => {
 		['negative workflowExecutions', { workflowExecutions: -1 }],
 	])('rejects an item with %s', (_, override) => {
 		expect(ProjectExecutionUsageDto.safeParse({ ...valid, ...override }).success).toBe(false);
-	});
-});
-
-describe('ProjectExecutionUsageListDto', () => {
-	test('accepts a page with a next cursor, and an empty last page', () => {
-		expect(
-			ProjectExecutionUsageListDto.safeParse({ data: [valid], nextCursor: 'abc' }).success,
-		).toBe(true);
-		expect(ProjectExecutionUsageListDto.safeParse({ data: [], nextCursor: null }).success).toBe(
-			true,
-		);
 	});
 });
 
