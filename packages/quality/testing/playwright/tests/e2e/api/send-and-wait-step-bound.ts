@@ -2,7 +2,8 @@ import flatted from 'flatted';
 import type { SlackBlock } from 'n8n-containers/services/gym';
 import type { IWorkflowBase } from 'n8n-workflow';
 
-import { expect, type SlackFixture } from '../../../fixtures/slack';
+import { expect } from '../../../fixtures/base';
+import type { setupSlack } from '../../../helpers/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 
 // Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
@@ -24,7 +25,7 @@ export function buttonPaths(blocks: SlackBlock[]) {
 
 export async function startAndReadButtons(
 	api: ApiHelpers,
-	slack: SlackFixture,
+	slack: Awaited<ReturnType<typeof setupSlack>>,
 	{
 		workflowFile = WORKFLOW_FILE,
 		transform = (workflow) => workflow,
