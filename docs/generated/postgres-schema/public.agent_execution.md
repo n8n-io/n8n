@@ -188,6 +188,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
   json testChatSimulator
   varchar_32_ testTaskId
   varchar_255_ title
