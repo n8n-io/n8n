@@ -4,6 +4,7 @@ import {
 	type SecretsProviderConnectionRepository,
 	type CredentialsRepository,
 } from '@n8n/db';
+import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { EntityNotFoundError } from '@n8n/typeorm';
 import { type InstanceSettings, type Credentials, Cipher, EncryptionKeyProxy } from 'n8n-core';
@@ -12,6 +13,7 @@ import { SalesforceJwtApi } from 'n8n-nodes-base/credentials/SalesforceJwtApi.cr
 import { WekanApi } from 'n8n-nodes-base/credentials/WekanApi.credentials';
 import type {
 	IAuthenticateGeneric,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentialsExpressionResolveValues,
 	ICredentialType,
@@ -1357,6 +1359,70 @@ describe('CredentialsHelper', () => {
 				expect(result).toEqual(testData.output);
 			});
 		}
+
+		describe('context for the override credential type', () => {
+			// Writes what `authenticate` receives as its third argument into a header.
+			const contextEchoType = (name: string): ICredentialType =>
+				new (class implements ICredentialType {
+					name = name;
+
+					displayName = 'Context Echo';
+
+					properties: INodeProperties[] = [];
+
+					async authenticate(
+						_credentials: ICredentialDataDecryptedObject,
+						requestOptions: IHttpRequestOptions,
+						context?: ICredentialAuthenticateContext,
+					): Promise<IHttpRequestOptions> {
+						requestOptions.headers = { 'X-Context': JSON.stringify(context ?? null) };
+						return requestOptions;
+					}
+				})();
+
+			const workflowWithId = new Workflow({
+				id: 'wf-1',
+				nodes: [node],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+
+			const authenticateWith = async (type: ICredentialType) => {
+				mockNodesAndCredentials.getCredential
+					.calledWith(type.name)
+					.mockReturnValue({ type, sourcePath: '' });
+				return await credentialsHelper.authenticate(
+					{},
+					type.name,
+					deepCopy(incomingRequestOptions),
+					workflowWithId,
+					node,
+				);
+			};
+
+			beforeEach(() => {
+				Container.get(GlobalConfig).credentials.typeOverride = 'gatewayApi';
+			});
+
+			afterEach(() => {
+				Container.get(GlobalConfig).credentials.typeOverride = '';
+			});
+
+			test('gives the override type the workflow ID, node ID and node type', async () => {
+				const result = await authenticateWith(contextEchoType('gatewayApi'));
+
+				expect(result.headers).toEqual({
+					'X-Context': '{"workflowId":"wf-1","nodeId":"uuid-1","nodeType":"test.set"}',
+				});
+			});
+
+			test('gives other types no context', async () => {
+				const result = await authenticateWith(contextEchoType('otherApi'));
+
+				expect(result.headers).toEqual({ 'X-Context': 'null' });
+			});
+		});
 	});
 
 	describe('updateCredentialsOauthTokenData', () => {

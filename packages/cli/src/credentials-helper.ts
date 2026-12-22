@@ -6,11 +6,13 @@ import {
 	isEntityNotFoundError,
 	SecretsProviderConnectionRepository,
 } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { GlobalConfig } from '@n8n/config';
+import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { Credentials, FULL_ACCESS_NODE_TYPES, getAdditionalKeys } from 'n8n-core';
 import type {
 	CredentialInformation,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentialType,
 	ICredentialsExpressionResolveValues,
@@ -135,6 +137,21 @@ export class CredentialsHelper extends ICredentialsHelper {
 	}
 
 	/**
+	 * Only the override credential type gets the context. It is a copy of three IDs, so the
+	 * credential code cannot read or change other parts of the workflow.
+	 */
+	private overrideAuthenticateContext(
+		typeName: string,
+		workflow?: Workflow,
+		node?: INode,
+	): ICredentialAuthenticateContext | undefined {
+		const overrideType = Container.get(GlobalConfig).credentials.typeOverride;
+		if (!overrideType || typeName !== overrideType || !node) return undefined;
+
+		return { workflowId: workflow?.id, nodeId: node.id, nodeType: node.type };
+	}
+
+	/**
 	 * Add the required authentication information to the request
 	 */
 	async authenticate(
@@ -154,6 +171,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 				return await credentialType.authenticate(
 					credentials,
 					requestOptions as IHttpRequestOptions,
+					this.overrideAuthenticateContext(typeName, workflow, node),
 				);
 			}
 

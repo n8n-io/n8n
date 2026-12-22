@@ -372,10 +372,21 @@ export interface IAuthenticateGeneric extends IAuthenticateBase {
 	properties: IRequestOptionsSimplifiedAuth;
 }
 
+/**
+ * Passed to a function `authenticate` of the override credential type
+ * (`N8N_CREDENTIAL_TYPE_OVERRIDE`) when a node sends a request. Other types get `undefined`.
+ */
+export interface ICredentialAuthenticateContext {
+	workflowId: string | undefined;
+	nodeId: string;
+	nodeType: string;
+}
+
 export type IAuthenticate =
 	| ((
 			credentials: ICredentialDataDecryptedObject,
 			requestOptions: IHttpRequestOptions,
+			context?: ICredentialAuthenticateContext,
 	  ) => Promise<IHttpRequestOptions>)
 	| IAuthenticateGeneric;
 
