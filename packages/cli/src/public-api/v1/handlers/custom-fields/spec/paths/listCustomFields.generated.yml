@@ -5,8 +5,8 @@ summary: List custom fields
 description: |-
   List the custom field definitions of the instance, with their options. The response is one cursor page: read the next page with the cursor query parameter.
 
-  Requires the `customField:read` API key scope.
-x-required-scope: customField:read
+  Requires the `customField:list` API key scope.
+x-required-scope: customField:list
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
   - $ref: ../../../../shared/spec/parameters/cursor.yml

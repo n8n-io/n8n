@@ -43,8 +43,8 @@ export class CustomFieldsPublicController {
 
 	@Get('/')
 	@EnabledWhen(isCustomFieldsEnabled)
-	@ApiKeyScope('customField:read')
-	@GlobalScope('customField:read')
+	@ApiKeyScope('customField:list')
+	@GlobalScope('customField:list')
 	@ApiSummary('List custom fields')
 	@ApiDescription(
 		'List the custom field definitions of the instance, with their options. ' +
