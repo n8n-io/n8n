@@ -653,6 +653,106 @@ describe('analyzeLocalPackage', () => {
 		expect(() => resolvePackage('n8n-nodes-foo; rm -rf /')).toThrow(ScanInputError);
 	});
 
+	describe('node descriptions', () => {
+		const packageJson = {
+			name: 'n8n-nodes-fixture',
+			version: '1.0.0',
+			description: 'A fixture community node package',
+			license: 'MIT',
+			author: { name: 'Test Author', email: 'test@example.com' },
+			keywords: ['n8n-community-node-package'],
+			peerDependencies: { 'n8n-workflow': '*' },
+			n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+		};
+		const nodeFile = path.join('dist', 'nodes', 'Foo', 'Foo.node.js');
+
+		it('fails a node whose description, built from a spread, has no usableAsTool', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': `const base = { displayName: 'Foo', name: 'foo', group: ['transform'], inputs: ['main'], outputs: ['main'] };
+exports.Foo = class Foo { constructor() { this.description = { ...base, version: 1 }; } };
+`,
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(result).toMatchObject({ passed: false, check: 'description' });
+			expect(result.findings).toEqual([
+				expect.objectContaining({
+					file: nodeFile,
+					rule: '@n8n/community-nodes/node-usable-as-tool',
+					origin: 'package',
+				}),
+			]);
+		});
+
+		it('reads the default version of a versioned node', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': `const base = { displayName: 'Foo', name: 'foo', group: ['transform'], inputs: ['main'], outputs: ['main'] };
+class FooV1 { constructor() { this.description = { ...base, version: 1, usableAsTool: true }; } }
+class FooV2 { constructor() { this.description = { ...base, version: 2 }; } }
+exports.Foo = class Foo { constructor() {
+	this.description = { displayName: 'Foo', name: 'foo', defaultVersion: 2 };
+	this.nodeVersions = { 1: new FooV1(), 2: new FooV2() };
+} };
+`,
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(result.findings?.map((finding) => finding.rule)).toEqual([
+				'@n8n/community-nodes/node-usable-as-tool',
+			]);
+		});
+
+		it('passes a node with usableAsTool', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': `const base = { displayName: 'Foo', name: 'foo', group: ['transform'], inputs: ['main'], outputs: ['main'] };
+exports.Foo = class Foo { constructor() { this.description = { ...base, usableAsTool: true }; } };
+`,
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+			expect(result.skippedChecks).toEqual(['provenance', 'source']);
+		});
+
+		it('warns when a node cannot be loaded, and still passes the package', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': "throw new Error('broken build');\n",
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+			expect(result.warnings).toContainEqual(
+				expect.objectContaining({
+					file: nodeFile,
+					rule: null,
+					message: 'Could not load the node to check its description: broken build',
+				}),
+			);
+		});
+
+		it('does not load the nodes of a package that fails the lint rules', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': `console.log('debug');
+exports.Foo = class Foo { constructor() { this.description = { name: 'foo' }; } };
+`,
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(result.check).toBe('eslint');
+			expect(result.findings?.map((finding) => finding.rule)).toEqual(['no-console']);
+		});
+	});
+
 	it('rejects a path to a file', async () => {
 		fixtureDir = makeFixturePackage({ 'package.json': { name: 'n8n-nodes-fixture' } });
 
