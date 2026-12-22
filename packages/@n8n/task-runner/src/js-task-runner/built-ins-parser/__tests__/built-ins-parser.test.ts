@@ -299,6 +299,7 @@ describe('BuiltInsParser', () => {
 				'$thisRunIndex',
 				'$nodeVersion',
 				'$nodeId',
+				'$nodeType',
 				'$agentInfo',
 				'$webhookId',
 			]);

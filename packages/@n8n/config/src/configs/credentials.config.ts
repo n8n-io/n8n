@@ -46,6 +46,15 @@ export class CredentialsConfig {
 	@Env('CREDENTIALS_DEFAULT_NAME')
 	defaultName: string = 'My credentials';
 
+	/**
+	 * Name of a custom credential type that every node uses in place of its own,
+	 * for example `platformGatewayApi`. Use this when a proxy adds the real secrets
+	 * to outgoing requests, so that n8n stores none. n8n doesn't start if no loaded
+	 * credential type has this name.
+	 */
+	@Env('N8N_CREDENTIAL_TYPE_OVERRIDE')
+	typeOverride: string = '';
+
 	@Nested
 	overwrite: CredentialsOverwrite;
 }

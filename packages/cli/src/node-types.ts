@@ -12,6 +12,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { join, dirname } from 'path';
 
 import { LoadNodesAndCredentials } from './load-nodes-and-credentials';
+import { applyCredentialTypeOverrideToDescription } from './credential-type-override';
 import { convertNodeToAiTool, convertNodeToHitlTool } from './tool-generation';
 import { satisfiesToolCapability, shouldAssignExecuteMethod, stripToolSuffix } from './utils';
 
@@ -91,7 +92,7 @@ export class NodeTypes implements INodeTypes {
 			}
 		}
 
-		return description;
+		return applyCredentialTypeOverrideToDescription(description, nodeTypeName);
 	}
 
 	getByName(nodeType: string): INodeType | IVersionedNodeType {
