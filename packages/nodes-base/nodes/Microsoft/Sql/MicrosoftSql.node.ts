@@ -5,6 +5,7 @@ import {
 	type ICredentialsDecrypted,
 	type ICredentialTestFunctions,
 	type IDataObject,
+	ExecutionBaseError,
 	type INode,
 	type INodeCredentialTestResult,
 	type INodeExecutionData,
@@ -31,6 +32,8 @@ import {
 import type { ITables } from './interfaces';
 
 function toQueryError(node: INode, error: Error, itemIndex?: number) {
+	if (error instanceof ExecutionBaseError) return error;
+
 	const nodeError = new NodeOperationError(node, error, { itemIndex });
 	// The constructor replaces a message that contains a Node.js error code, e.g. EEXIST in the table name TableExists
 	nodeError.message = error.message;
