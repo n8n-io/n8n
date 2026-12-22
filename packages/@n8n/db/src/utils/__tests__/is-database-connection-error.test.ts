@@ -14,9 +14,11 @@ describe('isDatabaseConnectionError', () => {
 			['getaddrinfo EAI_AGAIN postgres', 'EAI_AGAIN'],
 			['connect ETIMEDOUT 10.0.0.5:5432', 'ETIMEDOUT'],
 			['connect EHOSTUNREACH 10.0.0.5:5432', 'EHOSTUNREACH'],
+			['connect ENETUNREACH 10.0.0.5:5432', 'ENETUNREACH'],
 			['the database system is starting up', '57P03'],
 			['the database system is shutting down', '57P03'],
 			['could not connect to server', '08001'],
+			['server rejected the connection', '08004'],
 		])('a failed connection attempt: %s', (message, code) => {
 			expect(isDatabaseConnectionError(withCode(message, code))).toBe(true);
 		});
@@ -24,6 +26,9 @@ describe('isDatabaseConnectionError', () => {
 		it.each([
 			['read ECONNRESET', 'ECONNRESET'],
 			['write EPIPE', 'EPIPE'],
+			['read ECONNABORTED', 'ECONNABORTED'],
+			['connection exception', '08000'],
+			['connection does not exist', '08003'],
 			['terminating connection due to administrator command', '57P01'],
 			['terminating connection because of crash of another server process', '57P02'],
 			['connection failure', '08006'],
