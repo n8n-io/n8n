@@ -1,4 +1,6 @@
 import { NotFoundError } from '@n8n/errors';
+import { agentOverStorageLimitError } from '@/modules/knowledge/files/knowledge-storage-limit.error';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { AgentPublishHistory } from '../entities/agent-publish-history.entity';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
@@ -34,6 +36,7 @@ import { AgentModificationTelemetryService } from '../agent-modification-telemet
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import { AgentTaskService } from '../agent-task.service';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { AgentValidationService } from '../agent-validation.service';
 import type { AgentHistory } from '../entities/agent-history.entity';
@@ -126,6 +129,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationService = mock<ChatIntegrationService>();
 	const taskService = mock<AgentTaskService>();
+	const wakeupTimerService = mock<AgentWakeupTimerService>();
 	const agentValidationService = mock<AgentValidationService>();
 	const credentialsService = mock<CredentialsService>();
 	const telemetry = mock<TelemetryProxy>();
@@ -158,6 +162,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	chatIntegrationService.disconnect.mockResolvedValue();
 	chatIntegrationService.disconnectChannel.mockResolvedValue();
 	taskService.requestReconcile.mockResolvedValue();
+	wakeupTimerService.cancelAllForAgent.mockResolvedValue(0);
 	agentTaskRepository.findByAgentId.mockResolvedValue([]);
 	agentValidationService.validateAgentHistoryConfiguration.mockResolvedValue({
 		status: 'valid',
@@ -165,10 +170,12 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	});
 	Container.set(ChatIntegrationService, chatIntegrationService);
 	Container.set(AgentTaskService, taskService);
+	Container.set(AgentWakeupTimerService, wakeupTimerService);
 
 	const skillRefs = createAgentSkillRefsService();
 	const logger = mockLogger();
 	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
+	const knowledgeStorageUsage = mock<KnowledgeStorageUsageService>();
 	const service = new AgentPublishService(
 		logger,
 		agentRepository,
@@ -209,9 +216,11 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		skillVersionTelemetry,
 		mock<InstanceSettings>(),
 		mock<CredentialsRepository>(),
+		knowledgeStorageUsage,
 	);
 
 	return {
+		knowledgeStorageUsage,
 		publishHistory,
 		service,
 		logger,
@@ -228,6 +237,7 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		runtimeCacheService,
 		chatIntegrationService,
 		taskService,
+		wakeupTimerService,
 		agentValidationService,
 		credentialsService,
 		telemetry,
@@ -517,6 +527,36 @@ describe('AgentPublishService', () => {
 				{ kind: 'user', user: person },
 			);
 			expect(transactionRunner.run).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('knowledge storage limit', () => {
+		const refusal = agentOverStorageLimitError({ limitBytes: 1000, usedBytes: 1001 });
+
+		it('refuses to publish an agent that is over its limit, before it validates the draft', async () => {
+			const { service, agentRepository, knowledgeStorageUsage, agentValidationService } =
+				makeService();
+			const agent = makeAgent();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			knowledgeStorageUsage.assertAgentNotOverLimit.mockRejectedValue(refusal);
+
+			await expect(service.publishAgent(agentId, projectId, person, byUser)).rejects.toBe(refusal);
+			expect(knowledgeStorageUsage.assertAgentNotOverLimit).toHaveBeenCalledWith(agentId, {});
+			expect(agentValidationService.validateAgentHistoryConfiguration).not.toHaveBeenCalled();
+			expect(agent.activeVersionId).toBeNull();
+		});
+
+		it('does not check the limit while the knowledge module is off', async () => {
+			const { service, agentRepository, knowledgeStorageUsage } = makeService({
+				isKnowledgeActive: false,
+			});
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			knowledgeStorageUsage.assertAgentNotOverLimit.mockRejectedValue(refusal);
+
+			await service.publishAgent(agentId, projectId, person, byUser);
+
+			expect(knowledgeStorageUsage.assertAgentNotOverLimit).not.toHaveBeenCalled();
+			expect(agentRepository.setActiveVersionFenced).toHaveBeenCalled();
 		});
 	});
 

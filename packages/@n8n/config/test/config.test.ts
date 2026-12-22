@@ -401,7 +401,6 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: true,
 			permissions: '',
 			browserUseEnabled: true,
-			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
@@ -934,6 +933,14 @@ describe('GlobalConfig', () => {
 
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
 	});
+
+	it.each(['native', 'brave', 'searxng', 'disabled'])(
+		'reads the Assistant search provider %s',
+		(provider) => {
+			process.env = { N8N_INSTANCE_AI_SEARCH_PROVIDER: provider };
+			expect(Container.get(GlobalConfig).instanceAi.searchProvider).toBe(provider);
+		},
+	);
 
 	it.each([
 		['chat', 'chat', 0],

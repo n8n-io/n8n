@@ -154,6 +154,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -631,6 +632,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			vi.clearAllMocks();
@@ -1899,6 +1901,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			// Bypass validation internals
@@ -2763,6 +2766,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				workflowIndexServiceMock,
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -2955,6 +2959,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3304,6 +3309,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3482,6 +3488,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3677,6 +3684,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3882,6 +3890,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 		});
 
@@ -3992,6 +4001,7 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock(), // workflowCustomFields
 			);
 
 			vi.mocked(WorkflowHelpers.removeDefaultValues).mockImplementation((settings) => settings);

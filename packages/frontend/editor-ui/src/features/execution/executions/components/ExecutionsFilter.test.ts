@@ -341,10 +341,9 @@ describe('ExecutionsFilter', () => {
 		// Hover and verify tooltip shows upgrade message
 		await hoverTooltipTrigger(keyInput);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('Upgrade plan to filter executions by custom data');
-			expect(tooltip).toHaveTextContent('View plans');
+			expect(getTooltip()).toHaveTextContent('Upgrade plan to filter executions by custom data');
 		});
+		expect(getTooltip()).toHaveTextContent('View plans');
 	});
 
 	describe('version filter', () => {

@@ -11,6 +11,11 @@ import { mock } from 'vitest-mock-extended';
 import type { KnowledgeFile } from '../../entities';
 import type { KnowledgeFileStore } from '../../files/knowledge-file-store';
 import type { KnowledgeFileService } from '../../files/knowledge-file.service';
+import {
+	agentsStorageLimitError,
+	KnowledgeStorageLimitError,
+} from '../../files/knowledge-storage-limit.error';
+import type { KnowledgeStorageUsageService } from '../../files/knowledge-storage-usage.service';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import type { KnowledgeConfig } from '../../knowledge.config';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
@@ -76,6 +81,7 @@ function makeService({
 	const config = mock<KnowledgeConfig>({ maxTotalSizeBytes });
 	const projectDeletionRepository = mock<KnowledgeProjectDeletionRepository>();
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
+	const storageUsage = mock<KnowledgeStorageUsageService>();
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 
@@ -104,9 +110,11 @@ function makeService({
 			config,
 			projectDeletionRepository,
 			collectionRepository,
+			storageUsage,
 			logger,
 		),
 		catalogService,
+		storageUsage,
 		collectionRepository,
 		fileRepository,
 		fileStore,
@@ -264,8 +272,37 @@ describe('KnowledgeCollectionFileService', () => {
 				files: [makeMulterFile({ size: 2 }), makeMulterFile({ originalname: 'more.txt', size: 3 })],
 			});
 
-			await expect(upload).rejects.toThrow(KnowledgeUploadError);
-			await expect(upload).rejects.toMatchObject({ reason: 'total_limit' });
+			await expect(upload).rejects.toThrow(KnowledgeStorageLimitError);
+			await expect(upload).rejects.toMatchObject({
+				reason: 'total_limit',
+				meta: { limit: 'storage', scope: 'collection', limitBytes: 10 },
+			});
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('asks whether each agent of the collection has room for the whole upload', async () => {
+			const { service, storageUsage } = makeService();
+
+			await service.uploadFiles({
+				user,
+				projectId,
+				collectionId,
+				files: [makeMulterFile({ size: 2 }), makeMulterFile({ originalname: 'more.txt', size: 3 })],
+			});
+
+			expect(storageUsage.assertCollectionAgentsHaveRoom).toHaveBeenCalledWith(collectionId, 5, {});
+		});
+
+		it('stores nothing when an agent of the collection goes over its limit', async () => {
+			const { service, storageUsage, fileStore } = makeService();
+			const refusal = agentsStorageLimitError(10, [
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 9 },
+			]);
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(refusal);
+
+			await expect(
+				service.uploadFiles({ user, projectId, collectionId, files: [makeMulterFile()] }),
+			).rejects.toBe(refusal);
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 
@@ -620,6 +657,61 @@ describe('KnowledgeCollectionFileService', () => {
 					file: makeMulterFile({ originalname: 'report.txt', size: 9 }),
 				}),
 			).rejects.toMatchObject({ reason: 'total_limit' });
+			expect(fileStore.write).not.toHaveBeenCalled();
+		});
+
+		it('asks the agents of the collection for room for the added bytes only', async () => {
+			const { service, storageUsage } = makeReplaceService();
+
+			await service.replaceFile({
+				user,
+				projectId,
+				collectionId,
+				fileId: 'old-file',
+				file: makeMulterFile({ originalname: 'report.txt', size: 9 }),
+			});
+
+			expect(storageUsage.assertCollectionAgentsHaveRoom).toHaveBeenCalledWith(collectionId, 3, {});
+		});
+
+		it.each([
+			['the same size', 6],
+			['a smaller size', 2],
+		])('checks no limit when the new file has %s', async (_case, size) => {
+			// The collection is over its limit and its agents are over theirs: a replace makes room.
+			const { service, storageUsage } = makeReplaceService({ maxTotalSizeBytes: 1 });
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(
+				agentsStorageLimitError(1, [{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 8 }]),
+			);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size }),
+				}),
+			).resolves.toMatchObject({ file: { fileName: 'report.txt' } });
+			expect(storageUsage.assertCollectionAgentsHaveRoom).not.toHaveBeenCalled();
+		});
+
+		it('refuses a larger file when an agent of the collection would go over its limit', async () => {
+			const { service, storageUsage, fileStore } = makeReplaceService();
+			const refusal = agentsStorageLimitError(10, [
+				{ id: 'agent-1', name: 'Alpha', projectId, usedBytes: 8 },
+			]);
+			storageUsage.assertCollectionAgentsHaveRoom.mockRejectedValue(refusal);
+
+			await expect(
+				service.replaceFile({
+					user,
+					projectId,
+					collectionId,
+					fileId: 'old-file',
+					file: makeMulterFile({ originalname: 'report.txt', size: 7 }),
+				}),
+			).rejects.toBe(refusal);
 			expect(fileStore.write).not.toHaveBeenCalled();
 		});
 

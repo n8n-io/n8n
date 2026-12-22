@@ -4,6 +4,7 @@ import {
 	N8nButton,
 	N8nIcon,
 	N8nIconButton,
+	N8nInfoTip,
 	N8nText,
 	type ActionDropdownItem,
 } from '@n8n/design-system';
@@ -173,6 +174,19 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 		<template #[`item.name`]="{ item }">
 			<N8nText :title="item.name">{{ item.name }}</N8nText>
 		</template>
+		<template #[`header.direction`]>
+			<span :class="$style.direction">
+				{{ i18n.baseText('settings.promotions.projectEnvironments.direction') }}
+				<N8nInfoTip type="tooltip" tooltip-placement="top" data-test-id="promotion-direction-info">
+					<span :class="$style.directionHint">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.direction.hint.promote') }}
+					</span>
+					<span :class="$style.directionHint">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.direction.hint.apply') }}
+					</span>
+				</N8nInfoTip>
+			</span>
+		</template>
 		<template #[`item.direction`]="{ item }">
 			<div :class="$style.direction">
 				<N8nIcon :icon="promotionDirectionIcon[item.direction]" color="text-dark" size="small" />
@@ -272,6 +286,21 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+/* One line for each direction in the header tooltip. */
+.directionHint {
+	display: block;
+
+	& + & {
+		margin-top: var(--spacing--2xs);
+	}
+}
+
+.repository {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
 }
 
 .ellipsis {

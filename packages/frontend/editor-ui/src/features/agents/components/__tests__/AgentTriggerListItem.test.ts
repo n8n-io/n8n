@@ -23,6 +23,15 @@ describe('AgentTriggerListItem', () => {
 		expect(button).toHaveTextContent('in Workflows');
 	});
 
+	it('shows the status after the full trigger label', () => {
+		const { getByRole } = renderItem({
+			props: { title: 'New chat thread', source: 'on Chat' },
+			slots: { status: 'Suggested' },
+		});
+
+		expect(getByRole('button')).toHaveAccessibleName('New chat thread on Chat Suggested');
+	});
+
 	it('renders a div without button attributes', () => {
 		const { container, queryByRole } = renderItem({ props: { as: 'div', disabled: true } });
 
