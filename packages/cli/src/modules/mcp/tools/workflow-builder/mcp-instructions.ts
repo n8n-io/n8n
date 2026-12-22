@@ -89,9 +89,8 @@ export type McpInstructionsOptions = {
 	isCustomMcpServersEnabled?: boolean;
 
 	/**
-	 * Whether the `test_credential` tool is registered for this caller. If true, one sentence
-	 * names the tool as the way to check a stored credential. The minified variant does not
-	 * have the space for this sentence.
+	 * Whether the `test_credential` tool is registered for this caller. The minified variant
+	 * has no space for the sentence that names the tool.
 	 */
 	isCredentialTestEnabled?: boolean;
 

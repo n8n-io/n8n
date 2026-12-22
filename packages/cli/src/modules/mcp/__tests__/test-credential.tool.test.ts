@@ -27,8 +27,7 @@ describe('test-credential MCP tool', () => {
 	const createTool = () =>
 		createTestCredentialTool(user, credentialsService, credentialsFinderService, telemetry);
 
-	const callTool = async (credentialId = 'cred-1') =>
-		await createTool().handler({ credentialId }, {} as never);
+	const callTool = async (credentialId = 'cred-1') => await createTool().handler({ credentialId });
 
 	const mockTestResult = (result: INodeCredentialTestResult, credentialType = 'slackApi') => {
 		credentialsService.testById.mockResolvedValue(result);

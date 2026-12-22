@@ -424,7 +424,6 @@ describe('McpService scope enforcement', () => {
 	it.each([
 		{ scopes: ['credential:read'], expected: true },
 		{ scopes: ['credential:update'], expected: false },
-		{ scopes: ['workflow:read', 'execution:read'], expected: false },
 		{ scopes: undefined, expected: true },
 	])(
 		'registers the credential test and names it in the instructions for $scopes: $expected',

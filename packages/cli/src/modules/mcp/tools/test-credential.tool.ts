@@ -38,12 +38,7 @@ type Output = z.infer<z.ZodObject<typeof outputSchema>>;
 const MAX_MESSAGE_CHARS = 500;
 
 const CREDENTIAL_NOT_FOUND_MESSAGE = 'Credential not found or not accessible.';
-
-const DEFAULT_MESSAGES: Record<Output['status'], string> = {
-	passed: 'The connection test passed.',
-	failed: 'The connection test failed.',
-	untestable: 'n8n has no connection test for this credential type.',
-};
+const NO_CONNECTION_TEST_MESSAGE = 'n8n has no connection test for this credential type.';
 
 /** Scrub before the cut, so that a cut token still matches the secret patterns. */
 const toShortMessage = (text: unknown): string =>
@@ -51,8 +46,7 @@ const toShortMessage = (text: unknown): string =>
 
 /**
  * MCP tool that runs the n8n connection test for one stored credential as the
- * calling user. `CredentialsService.testById` decides if the user can use the
- * credential. The result holds a status and a message, and no credential data.
+ * calling user. `CredentialsService.testById` decides if the user can use the credential.
  */
 export const createTestCredentialTool = (
 	user: User,
@@ -63,11 +57,11 @@ export const createTestCredentialTool = (
 	name: MCP_TEST_CREDENTIAL_TOOL_NAME,
 	config: {
 		description:
-			'Run the n8n connection test for a stored credential and report if the credential works. ' +
+			'Run the n8n connection test for a stored credential, as the current user. ' +
 			'Use this when a node fails with an authentication or permission error, or when you are not sure that a credential is still valid. ' +
-			'The test sends a live request to the external service with the stored credential and runs as the current user. ' +
-			"Returns the status 'passed', 'failed' or 'untestable' (n8n has no connection test for this credential type) and a short message. Never returns credential data. " +
-			'A passed test shows that the credential works. It does not show that the credential belongs to the correct account.',
+			"Returns the status 'passed', 'failed' or 'untestable' and a short message. Never returns credential data. " +
+			'Most tests send a live request to the external service. Some OAuth2 credential types only check that a token is stored, so a passed test does not prove that the token is valid. ' +
+			'A passed test also does not show that the credential belongs to the correct account.',
 		inputSchema,
 		outputSchema,
 		annotations: {
@@ -90,7 +84,7 @@ export const createTestCredentialTool = (
 
 			let status: Output['status'] = result.status === 'OK' ? 'passed' : 'failed';
 			if (status === 'failed') {
-				// `testById` accepted the user. This lookup reads only the credential type.
+				// `testById` accepted the user, but it does not return the credential type.
 				const credential = await credentialsFinderService.findCredentialForUser(
 					credentialId,
 					user,
@@ -105,8 +99,9 @@ export const createTestCredentialTool = (
 			const output: Output = {
 				status,
 				message:
-					(status === 'untestable' ? '' : toShortMessage(result.message)) ||
-					DEFAULT_MESSAGES[status],
+					status === 'untestable'
+						? NO_CONNECTION_TEST_MESSAGE
+						: toShortMessage(result.message) || `The connection test ${status}.`,
 			};
 
 			telemetryPayload.results = { success: true, data: { status } };
