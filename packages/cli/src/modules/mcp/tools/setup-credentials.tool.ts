@@ -164,8 +164,6 @@ export const createSetupCredentialsTool = (
 			parameters: { workflowId, can_open_link: canOpenLink, answer: action ?? 'none' },
 		};
 
-		// Each poll skips the credentials that a previous poll found connected.
-		const connectedIds = new Set<string>();
 		const readMissing = async () => {
 			const workflow = await getMcpWorkflow(
 				workflowId,
@@ -176,9 +174,7 @@ export const createSetupCredentialsTool = (
 			const unfinishedIds = new Set<string>();
 			await Promise.all(
 				listAssignedCredentials(workflow.nodes).map(async ({ credentialId }) => {
-					if (connectedIds.has(credentialId)) return;
-					const isFinished = await isConnected(credentialId);
-					(isFinished ? connectedIds : unfinishedIds).add(credentialId);
+					if (!(await isConnected(credentialId))) unfinishedIds.add(credentialId);
 				}),
 			);
 			return {

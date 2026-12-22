@@ -204,25 +204,6 @@ describe('setup_credentials MCP tool', () => {
 		});
 	});
 
-	it('checks a connected credential one time while it waits for the others', async () => {
-		vi.useFakeTimers();
-		try {
-			const partly = slackNode({
-				credentials: { ...connected.credentials, slackApi: { id: 'c2', name: 'Bot' } },
-			});
-			isConnected.mockImplementation(async (id: string) => id === 'c2');
-			const pending = setup(partly).handler({ workflowId: 'wf-1' }, ctx({ url: {} }, 'accept'));
-			await vi.advanceTimersByTimeAsync(40);
-
-			expect(structured(await pending)).toMatchObject({ status: 'pending' });
-			const checkedIds = isConnected.mock.calls.map(([id]) => id);
-			expect(checkedIds.filter((id) => id === 'c2')).toHaveLength(1);
-			expect(checkedIds.filter((id) => id === 'c1').length).toBeGreaterThan(1);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
 	it('does not send a link when nothing is missing', async () => {
 		const result = await setup(connected).handler({ workflowId: 'wf-1' }, ctx({ url: {} }));
 
