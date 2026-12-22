@@ -3869,6 +3869,7 @@ useKeybindings({
 					:max-width="chatPanelLayout.maxWidth"
 					:default-width="chatPanelLayout.defaultWidth"
 					:supported-directions="['right']"
+					:tooltip-placements="{ right: 'right-start' }"
 					@resizestart="isAiPanelResizing = true"
 					@resize="onAiPanelResize"
 					@resizeend="isAiPanelResizing = false"

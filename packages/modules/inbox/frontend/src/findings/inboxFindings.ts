@@ -44,15 +44,6 @@ export const SOURCE_MODEL_QUERY = 'sourceModel';
  */
 export type InboxFindingKind = 'failure' | 'fix' | 'improvement' | 'spend' | 'access';
 
-/** One grey icon for each kind, in the list. */
-export const FINDING_KIND_ICON = {
-	failure: 'triangle-alert',
-	fix: 'life-buoy',
-	improvement: 'trending-up',
-	spend: 'circle-dollar-sign',
-	access: 'key-round',
-} as const satisfies Record<InboxFindingKind, string>;
-
 /** The query of the Improve tab that names the model row to highlight, from "Compare" in the Inbox. */
 export const COMPARE_MODEL_QUERY = 'compareModel';
 export type InboxFindingReason = 'reviewer' | 'follower' | 'financeAdmin' | 'projectAdmin';

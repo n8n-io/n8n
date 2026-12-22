@@ -45,6 +45,8 @@ interface ResizeProps {
 	allowCollapse?: boolean;
 	/** Allow the panel to expand to full width. */
 	allowFullWidth?: boolean;
+	/** Tooltip placement for a handle. A handle without a value uses the default placement. */
+	tooltipPlacements?: Partial<Record<Direction, Placement>>;
 }
 
 const props = withDefaults(defineProps<ResizeProps>(), {
@@ -60,6 +62,7 @@ const props = withDefaults(defineProps<ResizeProps>(), {
 	window: undefined,
 	allowCollapse: false,
 	allowFullWidth: false,
+	tooltipPlacements: undefined,
 	supportedDirections: function getSupportedDirections() {
 		return [];
 	},
@@ -78,7 +81,7 @@ const enabledDirections = computed(function getEnabledDirections(): Direction[] 
 	return props.supportedDirections;
 });
 
-const tooltipPlacements: Record<Direction, Placement> = {
+const defaultTooltipPlacements: Record<Direction, Placement> = {
 	right: 'right',
 	left: 'left',
 	top: 'top',
@@ -90,7 +93,7 @@ const tooltipPlacements: Record<Direction, Placement> = {
 };
 
 function getTooltipPlacement(direction: Direction): Placement {
-	return tooltipPlacements[direction];
+	return props.tooltipPlacements?.[direction] ?? defaultTooltipPlacements[direction];
 }
 
 const resizeWrapper = useTemplateRef<HTMLDivElement>('resizeWrapper');

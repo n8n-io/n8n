@@ -1,21 +1,19 @@
 <script setup lang="ts">
 /**
- * DESIGN PREVIEW ONLY. A row for a mock Inbox item. It matches the rows of real items. A grey icon
- * gives the kind. One muted line under the title: the kind and the workflow or agent on the left
- * (cut with "…" when long), and whether you review or follow it and the time on the right (never cut).
+ * DESIGN PREVIEW ONLY. A row for a mock Inbox item. It matches the rows of real items. One muted
+ * line under the title: the kind and the workflow or agent on the left (cut with "…" when long), and
+ * a short role and a short time on the right (never cut).
  * The project filter covers the project.
  */
-import { N8nCard, N8nIcon, N8nText, N8nTimeAgo, N8nTooltip } from '@n8n/design-system';
+import { N8nCard, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed } from 'vue';
 
-import { FINDING_KIND_ICON, type InboxFinding } from './inboxFindings';
+import type { InboxFinding } from './inboxFindings';
 
 const props = defineProps<{ finding: InboxFinding; selected: boolean }>();
 const emit = defineEmits<{ select: [] }>();
 const i18n = useI18n();
-const rootStore = useRootStore();
 
 const kindLabel = computed(() => i18n.baseText(`inbox.findings.kind.${props.finding.kind}`));
 
@@ -30,10 +28,29 @@ const lead = computed(() => {
 
 /** Only reviewers and followers get a role in the row. "Why you got this" is in the detail. */
 const role = computed(() => {
-	if (props.finding.reason === 'reviewer') return i18n.baseText('inbox.findings.relation.reviewer');
-	if (props.finding.reason === 'follower') return i18n.baseText('inbox.findings.relation.follower');
+	if (props.finding.reason === 'reviewer') return i18n.baseText('inbox.findings.role.reviewer');
+	if (props.finding.reason === 'follower') return i18n.baseText('inbox.findings.role.follower');
 	return undefined;
 });
+
+/** A short time: "12m", "3h", "1d". The full date is in the tooltip. */
+const shortTime = computed(() => {
+	const minutes = Math.max(
+		0,
+		Math.floor((Date.now() - new Date(props.finding.updatedAt).getTime()) / 60_000),
+	);
+	if (minutes < 60)
+		return i18n.baseText('inbox.findings.time.minutes', { interpolate: { count: minutes } });
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24)
+		return i18n.baseText('inbox.findings.time.hours', { interpolate: { count: hours } });
+	return i18n.baseText('inbox.findings.time.days', {
+		interpolate: { count: Math.floor(hours / 24) },
+	});
+});
+
+const trail = computed(() => (role.value ? `${role.value}, ${shortTime.value}` : shortTime.value));
+const fullDate = computed(() => new Date(props.finding.updatedAt).toLocaleString());
 
 /** Color only when something needs you now: the paused budget gets the warning dot. */
 const needsAttention = computed(
@@ -58,14 +75,6 @@ const needsAttention = computed(
 	>
 		<div :class="$style.cardContent">
 			<div :class="$style.cardHeader">
-				<N8nIcon
-					:icon="FINDING_KIND_ICON[finding.kind]"
-					size="medium"
-					color="text-light"
-					:class="$style.kindIcon"
-					:aria-label="kindLabel"
-					:data-test-id="`inbox-row-kind-${finding.kind}`"
-				/>
 				<N8nText bold tag="h3" :class="$style.cardTitle">{{ finding.title }}</N8nText>
 				<N8nTooltip
 					v-if="needsAttention"
@@ -82,10 +91,9 @@ const needsAttention = computed(
 			</div>
 			<N8nText size="small" color="text-light" :class="$style.meta" data-test-id="inbox-row-meta">
 				<span :class="$style.lead">{{ lead }}</span>
-				<span :class="$style.trail" data-test-id="inbox-row-trail"
-					><template v-if="role">{{ role }},&nbsp;</template
-					><N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale"
-				/></span>
+				<span :class="$style.trail" :title="fullDate" data-test-id="inbox-row-trail">{{
+					trail
+				}}</span>
 			</N8nText>
 		</div>
 	</N8nCard>
@@ -125,9 +133,6 @@ const needsAttention = computed(
 	width: 100%;
 	min-width: 0;
 }
-.kindIcon {
-	flex-shrink: 0;
-}
 .cardTitle {
 	flex: 1;
 	overflow: hidden;
@@ -144,7 +149,6 @@ const needsAttention = computed(
 	gap: var(--spacing--xs);
 	width: 100%;
 	min-width: 0;
-	padding-left: calc(var(--font-size--md) + var(--spacing--2xs));
 	white-space: nowrap;
 }
 .lead {
