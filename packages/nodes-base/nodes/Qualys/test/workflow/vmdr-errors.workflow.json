@@ -1,0 +1,177 @@
+{
+	"name": "Qualys VMDR errors",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [
+				0,
+				0
+			],
+			"id": "5c3e9d10-2b7a-4f0e-8d21-7a4b6c1e0b00",
+			"name": "When clicking ‘Execute workflow’"
+		},
+		{
+			"parameters": {
+				"authentication": "apiClient",
+				"resource": "vmdr",
+				"operation": "listHosts",
+				"limit": 5
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				0
+			],
+			"id": "5c3e9d10-2b7a-4f0e-8d21-7a4b6c1e0b01",
+			"name": "Token Rejected",
+			"onError": "continueRegularOutput",
+			"credentials": {
+				"qualysApiClientApi": {
+					"id": "1",
+					"name": "Qualys API client"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listDetections",
+				"limit": 5
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				200
+			],
+			"id": "5c3e9d10-2b7a-4f0e-8d21-7a4b6c1e0b02",
+			"name": "Login Rejected",
+			"onError": "continueRegularOutput",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listScans",
+				"limit": 5
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				400
+			],
+			"id": "5c3e9d10-2b7a-4f0e-8d21-7a4b6c1e0b03",
+			"name": "Rate Limited",
+			"onError": "continueRegularOutput",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listHosts",
+				"limit": 5,
+				"hostOptions": {
+					"ag_ids": "1",
+					"ag_titles": "Servers"
+				}
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				600
+			],
+			"id": "5c3e9d10-2b7a-4f0e-8d21-7a4b6c1e0b04",
+			"name": "Invalid Filter",
+			"onError": "continueRegularOutput",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"Token Rejected": [
+			{
+				"json": {
+					"error": "Bad Login/Password. Authentication (client) was rejected; check the credential and that SSO is disabled for the account."
+				}
+			}
+		],
+		"Login Rejected": [
+			{
+				"json": {
+					"error": "Bad Login/Password. Authentication (basic) was rejected; check the credential and that SSO is disabled for the account."
+				}
+			}
+		],
+		"Rate Limited": [
+			{
+				"json": {
+					"error": "This API cannot be run again for another 3600 seconds. The API rate limit for this subscription is exhausted; Qualys reports the remaining wait in the X-RateLimit-ToWait-Sec header."
+				}
+			}
+		],
+		"Invalid Filter": [
+			{
+				"json": {
+					"error": "Qualys does not accept \"ag_ids\" and \"ag_titles\" in the same request."
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "Token Rejected",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Login Rejected",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Rate Limited",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Invalid Filter",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
