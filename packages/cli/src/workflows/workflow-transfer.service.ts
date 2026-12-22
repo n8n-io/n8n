@@ -126,7 +126,7 @@ export class WorkflowTransferService {
 		const refusedIds = new Set(refused.map(({ workflow }) => workflow.id));
 		const allowed = published.filter(({ id }) => transferred.has(id) && !refusedIds.has(id));
 		for (const workflow of allowed) {
-			const refusal = await this.triggerCredentialRefusal(workflow);
+			const refusal = await this.triggerCredentialRefusal(workflow, destinationProjectId);
 			if (refusal) {
 				const unpublished = await this.unpublishAfterCommit(user, workflow, destinationProject.id);
 				if (unpublished) {
@@ -223,6 +223,7 @@ export class WorkflowTransferService {
 	/** Any other error is only logged, because the leader checks again and retries it. */
 	private async triggerCredentialRefusal(
 		workflow: PublishedWorkflow,
+		destinationProjectId: string,
 	): Promise<TriggerCredentialAccessError | null> {
 		let refusal: TriggerCredentialAccessError | null = null;
 		try {
@@ -230,6 +231,7 @@ export class WorkflowTransferService {
 				workflow.id,
 				workflow.activeVersion,
 				undefined,
+				destinationProjectId,
 			);
 		} catch (error) {
 			if (error instanceof TriggerCredentialAccessError) {

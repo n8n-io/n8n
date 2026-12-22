@@ -3,6 +3,7 @@ import {
 	createTeamProject,
 	createWorkflowWithHistory,
 	mockInstance,
+	randomCredentialPayload,
 	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
@@ -17,7 +18,8 @@ import {
 import { Container } from '@n8n/di';
 import { ActiveWorkflowTriggers, ExternalSecretsProxy, InstanceSettings } from 'n8n-core';
 import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
-import type { INode, INodeTypeData } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
+import type { INode, INodeType, INodeTypeData } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -30,6 +32,7 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
 import { WorkflowService } from '@/workflows/workflow.service';
 
+import { saveCredential } from '../shared/db/credentials';
 import { createWorkflowHistoryItem } from '../shared/db/workflow-history';
 import * as utils from '../shared/utils/';
 
@@ -52,6 +55,23 @@ let cacheService: CacheService;
 let activeWorkflowTriggers: ActiveWorkflowTriggers;
 let originalUseWorkflowPublicationService: boolean;
 
+const CREDENTIALED_NODE_TYPE = 'n8n-nodes-base.credentialedNode';
+
+const credentialedNode: INodeType = {
+	description: {
+		displayName: 'Credentialed Node',
+		name: 'credentialedNode',
+		group: ['transform'],
+		version: 1,
+		description: 'Uses a credential',
+		defaults: { name: 'Credentialed Node' },
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
+		credentials: [{ name: 'githubApi', required: true }],
+		properties: [],
+	},
+};
+
 const scheduleNode = (suffix: string): INode => ({
 	id: `node-${suffix}`,
 	name: `Schedule ${suffix}`,
@@ -66,8 +86,10 @@ beforeAll(async () => {
 
 	const nodes: INodeTypeData = {
 		'n8n-nodes-base.scheduleTrigger': { type: new ScheduleTrigger(), sourcePath: '' },
+		[CREDENTIALED_NODE_TYPE]: { type: credentialedNode, sourcePath: '' },
 	};
 	await utils.initNodeTypes(nodes);
+	await utils.initCredentialsTypes();
 
 	Container.get(InstanceSettings).markAsLeader();
 	const workflowsConfig = Container.get(WorkflowsConfig);
@@ -93,6 +115,8 @@ afterEach(async () => {
 		'WorkflowPublishHistory',
 		'WorkflowEntity',
 		'WorkflowHistory',
+		'SharedCredentials',
+		'CredentialsEntity',
 	]);
 });
 
@@ -101,6 +125,19 @@ afterAll(async () => {
 		originalUseWorkflowPublicationService;
 	await testDb.terminate();
 });
+
+/** A cache entry that names `project` as the owner, as a late write-back leaves it. */
+async function cacheOwner(workflowId: string, project: Project): Promise<void> {
+	await cacheService.setHash(OWNER_CACHE, { [workflowId]: { ...project } });
+}
+
+/** The cache answers each owner delete with success and keeps the entry. */
+function keepOwnerCacheEntries(): void {
+	const deleteFromHash = cacheService.deleteFromHash.bind(cacheService);
+	vi.spyOn(cacheService, 'deleteFromHash').mockImplementation(async (key, field) => {
+		if (key !== OWNER_CACHE) await deleteFromHash(key, field);
+	});
+}
 
 /** The cache answers each owner delete with an error. */
 function failOwnerCacheDeletes(): void {
@@ -159,6 +196,43 @@ async function statusOf(recordId: number) {
 }
 
 describe('owner project on the leader (integration)', () => {
+	test('the leader checks the credentials as the owner in the database when the cache holds another project', async () => {
+		const cachedProject = await createTeamProject();
+		const ownerProject = await createTeamProject();
+		const credential = await saveCredential(randomCredentialPayload(), {
+			project: cachedProject,
+			role: 'credential:owner',
+		});
+		const workflow = await createWorkflowWithHistory(
+			{
+				active: true,
+				nodes: [
+					scheduleNode('only'),
+					{
+						id: 'credentialed-node',
+						name: 'Credentialed Node',
+						type: CREDENTIALED_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+						credentials: { githubApi: { id: credential.id, name: credential.name } },
+					},
+				],
+			},
+			ownerProject,
+		);
+		await setActiveVersion(workflow.id, workflow.versionId);
+		await cacheOwner(workflow.id, cachedProject);
+		keepOwnerCacheEntries();
+
+		const recordId = await apply(workflow.id, workflow.versionId);
+
+		expect(await statusOf(recordId)).toEqual({
+			status: 'failed',
+			errorMessage: 'Node "Credentialed Node" does not have access to the credential',
+		});
+	});
+
 	test('a publish while two owner rows exist arms as the old owner', async () => {
 		const firstProject = await createTeamProject();
 		const secondProject = await createTeamProject();

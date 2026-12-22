@@ -378,7 +378,7 @@ describe('WorkflowPublicationApplier', () => {
 	describe('credential access', () => {
 		const refusal = () => new UserError('Node "a" does not have access to the credential');
 
-		test('checks every node of the new version, sub-nodes included, as its publisher', async () => {
+		test('checks every node of the new version, sub-nodes included, as its publisher in the owner project', async () => {
 			const trigger = triggerNode('a');
 			// A trigger can load this sub-node with its credential in the webhook phase.
 			const subNode = triggerNode('tool', {
@@ -399,6 +399,7 @@ describe('WorkflowPublicationApplier', () => {
 				'wf-1',
 				nodes,
 				'publisher-1',
+				'project-1',
 			);
 		});
 

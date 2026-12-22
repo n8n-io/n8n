@@ -818,6 +818,7 @@ export class ActiveWorkflowManager {
 		workflowId: WorkflowId,
 		activeVersion: WorkflowHistory,
 		publisherId: string | undefined,
+		projectId?: string,
 	) {
 		let actingUserId = publisherId;
 		if (actingUserId === undefined) {
@@ -832,7 +833,12 @@ export class ActiveWorkflowManager {
 		}
 
 		try {
-			await this.credentialsPermissionChecker.check(workflowId, activeVersion.nodes, actingUserId);
+			await this.credentialsPermissionChecker.check(
+				workflowId,
+				activeVersion.nodes,
+				actingUserId,
+				projectId,
+			);
 		} catch (error) {
 			if (error instanceof UserError) throw new TriggerCredentialAccessError(error);
 			throw error;

@@ -429,6 +429,7 @@ describe('ActiveWorkflowManager', () => {
 					'wf-1',
 					activeNodes,
 					'user-1',
+					undefined,
 				);
 				expect(workflowPublisherService.findPublisherUserIdForAccessCheck).not.toHaveBeenCalled();
 			});
@@ -447,6 +448,7 @@ describe('ActiveWorkflowManager', () => {
 					'wf-1',
 					activeNodes,
 					'publisher-1',
+					undefined,
 				);
 			});
 
@@ -463,6 +465,7 @@ describe('ActiveWorkflowManager', () => {
 					'wf-1',
 					activeNodes,
 					'publisher-1',
+					undefined,
 				);
 			});
 
@@ -593,6 +596,7 @@ describe('ActiveWorkflowManager', () => {
 					'wf-1',
 					activeNodes,
 					'publisher-2',
+					undefined,
 				);
 			});
 		});

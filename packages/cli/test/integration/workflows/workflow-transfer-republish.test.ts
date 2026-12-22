@@ -697,6 +697,22 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		}).toEqual({ body: {}, activeVersionId: workflow.versionId, checkLogged: true });
 	});
 
+	test('the main checks the credentials as the destination and unpublishes when the owner cache still holds the source', async () => {
+		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
+		await addCredentialOnlyHeldBy(workflow.versionId, source);
+		const cacheService = Container.get(CacheService);
+		await cacheService.setHash(OWNER_CACHE, { [workflow.id]: { ...source } });
+		const deleteFromHash = cacheService.deleteFromHash.bind(cacheService);
+		vi.spyOn(cacheService, 'deleteFromHash').mockImplementation(async (key, field) => {
+			if (key === OWNER_CACHE) throw new Error('cache unavailable');
+			await deleteFromHash(key, field);
+		});
+
+		const response = await move(workflow.id).expect(200);
+
+		expect(response.body.data?.error?.name).toBe('TriggerCredentialAccessError');
+	});
+
 	test('a credential check that fails after another version is published leaves that version published', async () => {
 		const workflow = await armedWorkflowIn(source, [triggerNode('a')]);
 		const newVersionId = randomUUID();
