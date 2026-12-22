@@ -16,6 +16,7 @@ import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-rela
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { Push } from '@/push';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { PrometheusMetricsService } from '@/metrics/prometheus';
 import { Server } from '@/server';
 import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
 import { SessionCookieAuthStrategy } from '@/services/session-cookie-auth.strategy';
@@ -63,6 +64,14 @@ describe('Server', () => {
 			mock<EventService>(),
 			mock<InstanceSettings>({ isMultiMain: false }),
 		).configure();
+
+	it('fails startup if Prometheus discovery fails', async () => {
+		Container.get(GlobalConfig).endpoints.metrics.enable = true;
+		const prometheusMetricsService = mockInstance(PrometheusMetricsService);
+		prometheusMetricsService.init.mockRejectedValueOnce(new Error('Discovery failed'));
+
+		await expect(configure()).rejects.toThrow('Discovery failed');
+	});
 
 	it('warns when a webhook path hides a route that a root-level controller registered', async () => {
 		Container.get(GlobalConfig).endpoints.mcp = 'mcp-server';

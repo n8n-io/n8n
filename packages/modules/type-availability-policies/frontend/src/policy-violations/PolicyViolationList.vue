@@ -1,6 +1,10 @@
 <script setup lang="ts" generic="T extends PolicyViolationListItem">
 import { computed } from 'vue';
-import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_MANAGED_BY } from '@n8n/api-types';
+import {
+	DEPRECATED_NODE_VERSION_CHECK_ID,
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
+} from '@n8n/api-types';
 import { N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
@@ -12,8 +16,10 @@ const props = withDefaults(
 		violations: T[];
 		isJumpable?: (violation: T) => boolean;
 		labelOf?: (violation: T) => string | undefined;
+		/** Names the Settings tab for a node that can move off a deprecated version. */
+		versionMoveHint?: boolean;
 	}>(),
-	{ isJumpable: () => false, labelOf: () => undefined },
+	{ isJumpable: () => false, labelOf: () => undefined, versionMoveHint: false },
 );
 
 const emit = defineEmits<{ jump: [violation: T] }>();
@@ -62,10 +68,17 @@ function scopeHeading(scope: string | undefined): string | undefined {
 	return isRestrictionScope(scope) ? i18n.baseText(SCOPE_LABEL_KEY[scope]) : scope;
 }
 
-function groupOf({ scope, kind, managedBy }: T): Omit<Group, 'items'> {
+function groupOf({ scope, kind, managedBy, checkId }: T): Omit<Group, 'items'> {
 	// The scope headings name an admin policy, so an n8n policy groups by its kind instead.
 	if (scope && managedBy !== POLICY_VIOLATION_MANAGED_BY.n8n) {
 		return { id: `scope:${scope}`, scope, heading: scopeHeading(scope) };
+	}
+	if (props.versionMoveHint && checkId === DEPRECATED_NODE_VERSION_CHECK_ID) {
+		return {
+			id: `check:${checkId}`,
+			scope: undefined,
+			heading: i18n.baseText('typeAvailabilityPolicies.violations.deprecatedVersionHeading'),
+		};
 	}
 
 	const key = HEADING_KEY_BY_KIND[kind];

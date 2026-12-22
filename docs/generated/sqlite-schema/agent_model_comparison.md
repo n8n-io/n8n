@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_model_comparison_status" CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')), CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "createdBy" varchar, "status" varchar(16) NOT NULL, "baseline" text NOT NULL, "models" text NOT NULL, "skipped" text, "repeats" integer NOT NULL, "error" text, "startedAt" datetime(3), "finishedAt" datetime(3), "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "trigger" varchar(16) NOT NULL DEFAULT ('manual'), "spendCapUsd" real, "replayedAt" datetime(3), CONSTRAINT "CHK_agent_model_comparison_status" CHECK (("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled'))), CONSTRAINT "FK_7db618bb3d964275a9e8925a9d5" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE NO ACTION, CONSTRAINT "FK_485b182008cb577768e61345a02" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE ON UPDATE NO ACTION)
 ```
 
 </details>
@@ -24,18 +24,21 @@ CREATE TABLE "agent_model_comparison" ("id" varchar PRIMARY KEY NOT NULL, "agent
 | id | varchar |  | false | [agent_model_comparison_recording](agent_model_comparison_recording.md) [agent_model_comparison_run](agent_model_comparison_run.md) |  |  |
 | models | TEXT |  | false |  |  |  |
 | repeats | INTEGER |  | false |  |  |  |
+| replayedAt | datetime(3) |  | true |  |  |  |
 | skipped | TEXT |  | true |  |  |  |
+| spendCapUsd | REAL |  | true |  |  |  |
 | startedAt | datetime(3) |  | true |  |  |  |
 | status | varchar(16) |  | false |  |  |  |
+| trigger | varchar(16) | 'manual' | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - | CHECK | CHECK ("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled')) |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
-| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - | CHECK | CHECK (("status" IN ('queued', 'running', 'completed', 'failed', 'cancelled'))) |
+| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | sqlite_autoindex_agent_model_comparison_1 | PRIMARY KEY | PRIMARY KEY (id) |
 
@@ -66,9 +69,12 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
+  REAL spendCapUsd
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ trigger
   datetime_3_ updatedAt
 }
 "agents" {
@@ -95,6 +101,7 @@ erDiagram
   varchar_36_ versionId
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email

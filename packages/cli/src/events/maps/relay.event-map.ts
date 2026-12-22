@@ -406,6 +406,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		reason?: 'review-required';
+		projectId?: string;
 		/** Trusted source that issued the login. Absent when `loginId` is absent. */
 		loginSourceId?: string;
 	};
@@ -1955,9 +1957,6 @@ export type RelayEventMap = ModuleEventMap & {
 		  }
 		| {
 				settingName:
-					| 'promotions_who_can_promote'
-					| 'promotions_who_can_approve'
-					| 'promotions_who_can_apply'
 					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';

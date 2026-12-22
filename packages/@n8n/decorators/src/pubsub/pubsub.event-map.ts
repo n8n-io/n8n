@@ -454,6 +454,16 @@ export type PubSubCommandMap = {
 		agentId: string;
 	};
 
+	/**
+	 * Sync a fallback in-process wakeup timer on the leader main when
+	 * `N8N_SCHEDULER_ENABLED=false` in a multi-main deployment.
+	 */
+	'agent-wakeup-changed': {
+		agentId: string;
+		timerId: string;
+		groupId: string;
+	};
+
 	// #endregion
 
 	// #region Redaction

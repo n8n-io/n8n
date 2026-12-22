@@ -168,6 +168,8 @@ export interface SimulationSessionInit {
 	heldActions?: HeldActionDescriptor[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
+	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
+	lostWorldDetail?: string;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -189,6 +191,8 @@ export class SimulationSession {
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
 
 	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
+
+	private lostWorldDetail: string | undefined;
 
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
@@ -216,6 +220,7 @@ export class SimulationSession {
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
 		this.saveWorldFn = init.saveWorld;
+		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
@@ -249,11 +254,19 @@ export class SimulationSession {
 
 	private recordDecision(toolCallId: string, decision: ToolCallSimulation): void {
 		this.decisions.delete(toolCallId);
-		this.decisions.set(toolCallId, decision);
+		this.decisions.set(toolCallId, this.withLostWorldDetail(decision));
 		if (this.decisions.size > MAX_PENDING_DECISIONS) {
 			const oldest = this.decisions.keys().next().value;
 			if (oldest !== undefined) this.decisions.delete(oldest);
 		}
+	}
+
+	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
+	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
+		const lost = this.lostWorldDetail;
+		if (!lost) return decision;
+		this.lostWorldDetail = undefined;
+		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
@@ -394,9 +407,12 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
+		// An MCP tool returns its error as a result, so the agent reads it. It is still a failed call.
+		const failed = classification.kind === 'mcp' && isMcpToolError(output);
+		if (failed) active.evidence.delete('world_write');
 		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
-		if (actionMode === 'write_hold') {
+		if (actionMode === 'write_hold' && !failed) {
 			this.recordHeldAction({
 				actionId: toolCallId,
 				toolName: tool.name,
@@ -617,6 +633,11 @@ function classifyTool(tool: BuiltTool): ToolClassification {
 	if (LOCAL_TOOL_NAMES.has(tool.name)) return { type: 'local' };
 	// Memory, shell commands and anything new: blocked.
 	return { type: 'simulated', key: `unknown:${tool.name}`, kind: 'other' };
+}
+
+/** A result of an MCP `tools/call` that reports an error of the tool. */
+function isMcpToolError(output: unknown): boolean {
+	return isRecord(output) && output.isError === true;
 }
 
 function isToolCallEvidence(value: unknown): value is ToolCallEvidence {

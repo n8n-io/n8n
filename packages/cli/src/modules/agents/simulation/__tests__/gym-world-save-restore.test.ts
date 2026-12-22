@@ -7,7 +7,11 @@ import {
 	type AgentSimulationGym,
 	type AgentSimulationGymTenant,
 } from '../gym/agent-simulation-gym';
-import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import {
+	GYM_CALL_TIMEOUT_MS,
+	GymSimulationBackend,
+	LLM_MOCK_CALL_TIMEOUT_MS,
+} from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type {
@@ -401,6 +405,50 @@ describe('saving and restoring a Gym world', () => {
 		});
 		expect(onMainB.worldId).toBe(world.worldId);
 		expect(onB.openWorld).not.toHaveBeenCalled();
+		expect(onC.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('keeps the saved scenario of a restored world when its LLM mock world does not open before the save', async () => {
+		const [onA, onC] = [scenarioMock(), scenarioMock()];
+		// On main B, the restore of the LLM mock world never ends.
+		const restoreWorld = vi.fn(async () => await new Promise<SimulationWorld>(() => {}));
+		const onB = mock<SimulationBackend>({ id: 'llm-mock', restoreWorld });
+		const [mainA, mainB, mainC] = [main(onA), main(onB), main(onC)];
+		const world = await mainA.backend.openWorld(openInput);
+		const turn1 = await unknownHost(world);
+		const savedOnA = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+		const onMainB = await mainB.backend.restoreWorld(world.worldId, savedOnA, openInput);
+
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		let savedOnB: string | undefined;
+		try {
+			const timedOut = unknownHost(onMainB);
+			await vi.waitFor(() => expect(restoreWorld).toHaveBeenCalled());
+			await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+			await expect(timedOut).resolves.toMatchObject({ outcome: 'unavailable' });
+
+			let saved = false;
+			void mainB.backend.saveWorld(world.worldId).then((data) => {
+				savedOnB = data;
+				saved = true;
+			});
+			await vi.waitFor(async () => {
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+				expect(saved).toBe(true);
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+		const onMainC = await mainC.backend.restoreWorld(
+			world.worldId,
+			JSON.parse(savedOnB!),
+			openInput,
+		);
+
+		await expect(unknownHost(onMainC)).resolves.toMatchObject({
+			outcome: 'served',
+			body: turn1.outcome === 'served' ? turn1.body : {},
+		});
 		expect(onC.openWorld).not.toHaveBeenCalled();
 	});
 

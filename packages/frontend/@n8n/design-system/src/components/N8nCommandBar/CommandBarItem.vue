@@ -170,7 +170,7 @@ function onClick(event: MouseEvent) {
 	flex-shrink: 0;
 	width: var(--spacing--lg);
 	height: var(--spacing--lg);
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 }
 
 .emoji {
@@ -235,7 +235,7 @@ function onClick(event: MouseEvent) {
 }
 
 .lock {
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 }
 
 .enterHint {

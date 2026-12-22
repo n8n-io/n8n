@@ -28,6 +28,7 @@ import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import { AgentCheckpoint } from '../entities/agent-checkpoint.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
@@ -484,6 +485,16 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
+	}
+
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
 	}
 
 	private applyStatusFilter(
@@ -491,11 +502,30 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		status: NonNullable<AgentSessionQueryFilters['status']>,
 	) {
 		const latestStatus = this.latestExecutionStatusSubquery(query);
-		if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success'`);
-		} else {
+		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
+		if (status === 'awaiting') {
+			query.andWhere(
+				`((${latestStatus}) = 'awaiting' OR (EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'error')))`,
+			);
+		} else if (status === 'running' || status === 'error') {
 			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
+		} else if (status === 'succeeded') {
+			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
+		} else {
+			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
+				sessionStatus: status,
+			});
 		}
+	}
+
+	private pendingWakeupExistsSubquery(query: SelectQueryBuilder<AgentExecutionThread>): string {
+		return query
+			.subQuery()
+			.select('1')
+			.from(AgentWakeupTimer, 'pendingWakeup')
+			.where('pendingWakeup.threadId = thread.id')
+			.andWhere("pendingWakeup.status = 'pending'")
+			.getQuery();
 	}
 
 	private applyPreviewFilter(query: SelectQueryBuilder<AgentExecutionThread>) {
@@ -801,6 +831,12 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			.execute();
 		if ((result.affected ?? 0) === 0) return undefined;
 		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
+		return (result.affected ?? 0) > 0;
 	}
 
 	async findProjectId(threadId: string): Promise<string | null> {

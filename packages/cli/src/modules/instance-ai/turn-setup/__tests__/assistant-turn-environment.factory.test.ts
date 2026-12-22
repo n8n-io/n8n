@@ -72,6 +72,7 @@ function createSetupFactory(promptVersion?: string) {
 				browserUseEnabled: false,
 				cloudBrowserEnabled: false,
 			})),
+			isNativeSearchEnabled: vi.fn(async () => false),
 			getPermissions: vi.fn(() => ({})),
 			getCloudBrowserSavedLoginPolicy: vi.fn(() => ({ mode: 'all', sites: [] as string[] })),
 			getTrustedDomains: vi.fn((): ReadonlySet<string> => new Set(['docs.example.com'])),
@@ -173,6 +174,18 @@ describe('AssistantTurnEnvironmentFactory', () => {
 				expect(configuration?.fallbackFrom).toBeUndefined();
 			},
 		);
+
+		it('uses the current native search decision for each turn', async () => {
+			const { factory, fields } = createSetupFactory();
+			const settings = await fields.settingsService.getAdminSettings();
+			const native = { ...settings, searchNative: true };
+			fields.settingsService.getAdminSettings.mockResolvedValue(native);
+			fields.settingsService.isNativeSearchEnabled.mockResolvedValueOnce(true);
+			const first = await factory.create(params, createRuntime());
+			const second = await factory.create({ ...params, runId: 'run-2' }, createRuntime());
+			expect(first.context.nativeWebSearch).toBe(true);
+			expect(second.context.nativeWebSearch).toBe(false);
+		});
 
 		it('falls back and warns on each turn for an unavailable operator pin', async () => {
 			const { factory, fields } = createSetupFactory(' missing@1 ');

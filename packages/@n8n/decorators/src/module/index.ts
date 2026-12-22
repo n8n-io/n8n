@@ -4,5 +4,10 @@ export type {
 	ModuleSettings,
 	ModuleContext,
 } from './module';
+export type {
+	PrometheusClient,
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorClass,
+} from './prometheus-metrics';
 export { BackendModule } from './module';
 export { ModuleMetadata } from './module-metadata';

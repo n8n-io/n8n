@@ -144,4 +144,30 @@ describe('Entity "By URL"', () => {
 		expect(request).not.toHaveBeenCalled();
 		expect(String(items[0].json.error)).toContain(message);
 	});
+
+	// A write goes to the credential host only, so a URL for another host stops it
+	it.each([
+		['delete', {}],
+		['update', { data: '{"CompanyName":"x"}' }],
+	])(
+		'stops a %s whose entity URL names another host before any request',
+		async (operation, extra) => {
+			const { ctx } = context(
+				{
+					operation,
+					entityKey: {
+						mode: 'url',
+						value: `https://backend.internal${SERVICE}/Customers('ALFKI')`,
+					},
+					...extra,
+				},
+				true,
+			);
+			const [items] = await new SapOData().execute.call(ctx);
+			expect(request).not.toHaveBeenCalled();
+			expect(String(items[0].json.error)).toContain(
+				`The entity URL names host https://backend.internal, but the credential host is ${HOST}`,
+			);
+		},
+	);
 });
