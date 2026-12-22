@@ -99,7 +99,7 @@
     "@types/node": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "tsdown": "catalog:typescript",
+    "tsdown": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:"
   }
