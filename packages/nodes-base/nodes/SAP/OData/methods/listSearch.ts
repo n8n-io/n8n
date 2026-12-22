@@ -36,11 +36,11 @@ const NO_SERVICES_FOUND = 'No services found in the SAP catalog';
 
 /**
  * Path prefix of the credential host, such as /s4hanacloud; empty when the
- * host has no path or is no valid URL
+ * host has no path or is not a valid URL
  */
 function hostPathPrefix(host: string): string {
 	try {
-		return new URL(host.trim()).pathname.replace(/\/+$/, '');
+		return new URL(host).pathname.replace(/\/+$/, '');
 	} catch {
 		return '';
 	}
@@ -63,7 +63,7 @@ async function servicePathResults(
 	filter?: string,
 ): Promise<INodeListSearchResult> {
 	const { credentials } = await getSapCredentialInfo(context);
-	const host = credentials.host as string;
+	const host = String(credentials.host ?? '').trim();
 
 	// The cached catalog of this connection, else one catalog request. A
 	// catalog that cannot be read throws with the reason; there is no
@@ -82,8 +82,8 @@ async function servicePathResults(
 		);
 	}
 
-	// Strip the host prefix before filtering, so the filter sees the shown path.
-	// Copies, never the cached list
+	// Strip the host prefix before filtering, so the filter sees the shown
+	// path. map copies, so the sort below never reorders the cached list
 	const prefix = hostPathPrefix(host);
 	services = services.map((service) => ({
 		...service,

@@ -222,6 +222,8 @@ describe('"From List" search of the service path', () => {
 				expect((await search(ctx, 's4hanacloud')).map((r) => r.value)).toEqual([
 					'/s4hanacloudx/Z_B/',
 				]);
+				const cached = await CacheManager.getServiceCatalog(ctx);
+				expect(cached?.[0].servicePath).toBe('/s4hanacloud/sap/opu/odata/sap/API_BP/');
 			},
 		);
 
