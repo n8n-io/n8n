@@ -15,6 +15,7 @@ import {
 	type SkillCreateMethod,
 	type SkillTelemetryContext,
 	type SkillDetail,
+	type SkillSaveResponse,
 	type SkillVersionDetail,
 	type SkillNewNameQueryDto,
 } from '@n8n/api-types';
@@ -818,7 +819,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					telemetry,
 					id: skillId,
 					baseSkillHash,
-					copyFromId,
 				}: {
 					id?: string;
 					skill: AgentSkill;
@@ -826,7 +826,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					method?: SkillCreateMethod;
 					telemetry?: SkillTelemetryContext;
 					baseSkillHash?: string;
-					copyFromId?: string;
 				}): Promise<AgentSkillConfirmResult> => {
 					if (localSkills) {
 						if (!isCurrentTarget()) return undefined;
@@ -858,7 +857,11 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 								baseSkillHash,
 							});
 							if (!isCurrentTarget()) return undefined;
-							if (agent.value?.id === targetAgentId) {
+							updateDetachedSkill(saved);
+							const followsLatest = localConfig.value?.skills?.some(
+								(ref) => ref.id === skillId && !ref.versionId,
+							);
+							if (followsLatest && agent.value?.id === targetAgentId) {
 								agent.value = {
 									...agent.value,
 									skillHashes: {
@@ -940,30 +943,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 							return;
 						}
 						if (refreshed && isCurrentTarget() && localConfig.value) {
-							const currentSkills = localConfig.value.skills ?? [];
-							const replaceSource =
-								copyFromId && currentSkills.some((ref) => ref.id === copyFromId);
-							const withoutCopy = currentSkills.filter((ref) => ref.id !== skillId);
-							const skills = replaceSource
-								? withoutCopy.map((ref) =>
-										ref.id === copyFromId ? { type: 'skill' as const, id: skillId } : ref,
-									)
-								: [...withoutCopy, { type: 'skill' as const, id: skillId }];
-							if (!replaceSource) {
-								localConfig.value = { ...localConfig.value, skills };
-								return;
-							}
-							scheduleConfigUpdate({ skills });
-							if (!flushConfigSave) return;
-							try {
-								const saveResult = await flushConfigSave();
-								if (!isPersistedSave(saveResult)) throw new Error('Copy ref was not saved');
-							} catch {
-								showMessage({
-									title: locale.baseText('agents.builder.skills.copy.replaceError'),
-									type: 'error',
-								});
-							}
+							localConfig.value = {
+								...localConfig.value,
+								skills: [
+									...(localConfig.value.skills ?? []).filter((ref) => ref.id !== skillId),
+									{ type: 'skill', id: skillId },
+								],
+							};
 						}
 					})();
 					return { saved: true, skillId: result.id };
@@ -1025,6 +1011,25 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		}
 		if (detached && detachedSkillSnapshots.get(skillId) === detached) {
 			detachedSkillSnapshots.delete(skillId);
+		}
+	}
+
+	/** Keep the original position and any version pin when the user adds the skill again. */
+	function updateDetachedSkill(saved: SkillSaveResponse) {
+		const snapshot = detachedSkillSnapshots.get(saved.id);
+		if (!snapshot) return;
+		if (snapshot.ref.versionId) {
+			snapshot.outdated = snapshot.hash !== undefined && snapshot.hash !== saved.skillHash;
+		} else {
+			snapshot.body = saved.skill;
+			snapshot.hash = saved.skillHash;
+		}
+		if (snapshot.versions) {
+			snapshot.versions = {
+				...snapshot.versions,
+				latest: saved.version,
+				draft: snapshot.ref.versionId ? snapshot.versions.draft : saved.version,
+			};
 		}
 	}
 

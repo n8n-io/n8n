@@ -229,7 +229,7 @@ export type AgentSkillModalData = {
 	outdated?: boolean;
 	onUseLatestVersion?: (id: string) => void;
 	onAttach?: (skill: AttachableSkill) => Promise<void>;
-	onRemove?: (id: string) => void;
+	onRemove?: (id: string) => void | Promise<void>;
 	/** The label of the remove action in the footer. Absent gives "Detach" or "Remove". */
 	removeLabel?: string;
 	/**
@@ -270,6 +270,8 @@ const modalOpen = computed(
 );
 
 const previewSkill = ref<SkillDetail | null>(null);
+const editingPreview = ref(false);
+const viewingPreview = computed(() => step.value === 'preview' && !editingPreview.value);
 const currentSkillId = computed(() => props.data.skillId ?? previewSkill.value?.id);
 
 const existingNameKeys = computed(() => {
@@ -502,14 +504,17 @@ const showRemove = computed(() => {
 	return isEditing.value && !props.data.skillRefsEnabled;
 });
 
-const footerPrimaryAction = computed<'save' | 'useLatest' | 'viewing' | undefined>(() => {
-	if (step.value === 'select') return undefined;
-	if (viewedVersion.value) return 'viewing';
-	// A pinned skill shows Save skill disabled, as the design does.
-	if (isPinned.value) return 'save';
-	if (isOutdated.value) return props.data.onUseLatestVersion ? 'useLatest' : undefined;
-	return isReadOnly.value && !savesAvailabilityOnly.value ? undefined : 'save';
-});
+const footerPrimaryAction = computed<'attach' | 'save' | 'useLatest' | 'viewing' | undefined>(
+	() => {
+		if (step.value === 'select') return undefined;
+		if (viewedVersion.value) return 'viewing';
+		if (viewingPreview.value) return skillIsAttached.value ? undefined : 'attach';
+		// A pinned skill shows Save skill disabled, as the design does.
+		if (isPinned.value) return 'save';
+		if (isOutdated.value) return props.data.onUseLatestVersion ? 'useLatest' : undefined;
+		return isReadOnly.value && !savesAvailabilityOnly.value ? undefined : 'save';
+	},
+);
 const modalTitle = computed(() => {
 	if (step.value === 'select') return i18n.baseText('agents.builder.skills.title');
 	if (step.value === 'upload') return i18n.baseText('agents.builder.skills.add');
@@ -557,21 +562,16 @@ async function onStopSyncing() {
 		isStoppingSync.value = false;
 	}
 }
-const isReadOnly = computed(
-	() =>
-		props.data.readOnly === true ||
-		skillAccessLoading.value ||
-		skillAccessFailed.value ||
-		skillAccess.value?.canEdit === false ||
-		isOutdated.value ||
-		isPinned.value,
-);
 const cannotEdit = computed(
 	() =>
 		props.data.readOnly === true ||
 		skillAccess.value?.canEdit === false ||
 		isOutdated.value ||
 		isPinned.value,
+);
+const isReadOnly = computed(
+	() =>
+		viewingPreview.value || cannotEdit.value || skillAccessLoading.value || skillAccessFailed.value,
 );
 /** Save sends a snapshot, so the editor is locked until the answer comes back. */
 const editorLocked = computed(() => isReadOnly.value || isSaving.value);
@@ -820,13 +820,12 @@ const currentAttachableSkill = computed<AttachableSkill | null>(() => {
 });
 const attachmentLabel = computed(() => {
 	if (forMcpServer) return i18n.baseText('agents.builder.skills.attachment.mcpServer');
-	return i18n.baseText('agents.builder.skills.menu.addToAgent', {
-		interpolate: { agent: 'agent' },
-	});
+	return i18n.baseText('agents.builder.skills.menu.addToThisAgent');
 });
 const attachmentBusy = ref(false);
 const showAttachmentSwitch = computed(
 	() =>
+		(!viewingPreview.value || skillIsAttached.value) &&
 		isFormStep.value &&
 		!!currentAttachableSkill.value &&
 		!!props.data.skillRefsEnabled &&
@@ -834,7 +833,7 @@ const showAttachmentSwitch = computed(
 		!!props.data.onRemove &&
 		(!!props.data.agentId || forMcpServer),
 );
-const attachmentSwitchDisabled = computed(
+const attachmentDisabled = computed(
 	() =>
 		attachmentBusy.value ||
 		isSaving.value ||
@@ -842,9 +841,20 @@ const attachmentSwitchDisabled = computed(
 );
 const { openDependency } = useDependencyMenu();
 
+const skillUsage = computed(() => props.data.usedBy ?? skillAccess.value?.usedBy);
+const showSharedSaveWarning = computed(() => {
+	const usage = skillUsage.value;
+	if (!usage || isReadOnly.value || viewedVersion.value || comparison.value) return false;
+	// Published versions and pinned drafts keep their version. Hidden agents have no pin details.
+	return (
+		usage.hiddenAgents > 0 ||
+		usage.drafts.some(({ agentId, pinned }) => !pinned && agentId !== props.data.agentId)
+	);
+});
+
 /** The agents that use the skill, once each, and the workflows its files link to. */
 const skillDependencies = computed(() => {
-	const usedBy = props.data.usedBy ?? skillAccess.value?.usedBy ?? previewSkill.value?.usedBy;
+	const usedBy = skillUsage.value;
 	const agents = new Map<string, ResolvedDependency>();
 	for (const agent of [...(usedBy?.drafts ?? []), ...(usedBy?.pins ?? [])]) {
 		if (agents.has(agent.agentId)) continue;
@@ -1083,9 +1093,9 @@ function onHeaderMenuSelect(action: string) {
 }
 
 /** Attachment changes do not save or close the skill editor. */
-async function onAttachmentSwitch(attached: boolean) {
+async function setSkillAttached(attached: boolean) {
 	const id = currentSkillId.value;
-	if (!id || attachmentBusy.value || !props.data.onRemove || !props.data.onAttach) return;
+	if (!id || attachmentBusy.value || !props.data.onAttach) return;
 	attachmentBusy.value = true;
 	try {
 		if (attached) {
@@ -1101,6 +1111,7 @@ async function onAttachmentSwitch(attached: boolean) {
 				},
 			);
 		} else {
+			if (!props.data.onRemove) return;
 			await props.data.onRemove(id);
 		}
 		// A target can refuse a change without throwing. Trust its current skills when it gives them.
@@ -1507,6 +1518,7 @@ const topBarTheme = computed<CalloutTheme>(() => {
 	if ((syncedFrom.value && isFormStep.value) || props.data.readOnly) return 'info';
 	if (openedWithMissingContent.value && !isReadOnly.value) return 'warning';
 	if (accessWarning.value) return 'danger';
+	if (showSharedSaveWarning.value) return 'warning';
 	if (comparison.value) return 'info';
 	return showPinnedBar.value && props.data.agentVersions ? 'warning' : 'info';
 });
@@ -1660,6 +1672,7 @@ function onSkillUploaded(importedSkill: AgentSkill) {
 function onBack() {
 	if (step.value === 'upload' || step.value === 'preview') {
 		previewSkill.value = null;
+		editingPreview.value = false;
 		skillAccess.value = null;
 		attachmentOverride.value = null;
 		initialSkill.value = toFormSkill(undefined);
@@ -1862,7 +1875,7 @@ watch(
 
 function onRemove() {
 	if (!props.data.skillId) return;
-	props.data.onRemove?.(props.data.skillId);
+	void props.data.onRemove?.(props.data.skillId);
 	closeModal();
 }
 </script>
@@ -1976,9 +1989,9 @@ function onRemove() {
 				v-if="showAttachmentSwitch"
 				:model-value="skillIsAttached"
 				:label="attachmentLabel"
-				:disabled="attachmentSwitchDisabled"
+				:disabled="attachmentDisabled"
 				data-testid="agent-skill-attachment-switch"
-				@update:model-value="onAttachmentSwitch"
+				@update:model-value="setSkillAttached"
 			/>
 			<N8nButton
 				v-if="latestVersion"
@@ -2094,6 +2107,9 @@ function onRemove() {
 			<SkillNoticeBar v-if="accessWarning" theme="danger" data-testid="agent-skill-access-warning">
 				{{ accessWarning }}
 			</SkillNoticeBar>
+			<SkillNoticeBar v-else-if="showSharedSaveWarning" theme="warning">
+				{{ i18n.baseText('agents.builder.skills.notice.sharedSave') }}
+			</SkillNoticeBar>
 			<SkillNoticeBar v-if="comparison" icon="file-diff" data-testid="agent-skill-compare-bar">
 				{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
 				<N8nSelect
@@ -2200,7 +2216,7 @@ function onRemove() {
 					mode="edit"
 					:skill="displayedSkill"
 					:disabled="editorLocked"
-					:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
+					:read-only="viewingPreview || cannotEdit || skillAccessFailed || !!viewedVersion"
 					:errors="visibleErrors"
 					:name-error="visibleNameError"
 					:show-validation-warnings="submitted || openedWithMissingContent"
@@ -2232,7 +2248,12 @@ function onRemove() {
 			/>
 		</template>
 
-		<template v-if="showRemove" #footerLeft>
+		<template v-if="viewingPreview && !cannotEdit" #footerLeft>
+			<N8nButton variant="outline" @click="editingPreview = true">
+				{{ i18n.baseText('agents.builder.skills.editShared') }}
+			</N8nButton>
+		</template>
+		<template v-else-if="showRemove" #footerLeft>
 			<N8nButton variant="ghost" data-testid="agent-skill-remove" @click="onRemove">
 				<template #icon
 					><N8nIcon :icon="data.skillRefsEnabled ? 'unlink' : 'trash-2'" :size="16"
@@ -2265,7 +2286,16 @@ function onRemove() {
 			</N8nText>
 		</template>
 		<template v-if="footerPrimaryAction" #footerActions>
-			<template v-if="footerPrimaryAction === 'viewing' && viewedVersion">
+			<N8nButton
+				v-if="footerPrimaryAction === 'attach'"
+				variant="solid"
+				:disabled="attachmentDisabled"
+				:loading="attachmentBusy"
+				@click="setSkillAttached(true)"
+			>
+				{{ attachmentLabel }}
+			</N8nButton>
+			<template v-else-if="footerPrimaryAction === 'viewing' && viewedVersion">
 				<N8nButton variant="outline" data-testid="agent-skill-version-done" @click="leaveVersion">
 					{{ i18n.baseText('agents.builder.skills.versions.done') }}
 				</N8nButton>
