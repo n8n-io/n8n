@@ -105,7 +105,6 @@ export function toProjectExecutionLimitStatusListItem({
 	return { projectId, policy: { ...toProjectLimitPolicy(limits), remaining, resetsAt } };
 }
 
-/** A project with no policy has `policy: null`. */
 export function toProjectExecutionLimitStatus(
 	project: ProjectUsageSource,
 ): ProjectExecutionLimitStatusDto {

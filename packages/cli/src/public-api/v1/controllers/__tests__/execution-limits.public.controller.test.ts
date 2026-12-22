@@ -47,26 +47,35 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		]);
 	});
 
-	it.each(['/projects/usage', '/projects/status'])(
-		'registers %s before any /projects/:projectId route that would match it',
-		(listPath) => {
-			const paths = routeCases.map(({ route }) => route.path);
-			const listIndex = paths.indexOf(listPath);
-			const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
+	it('registers the project usage list before any /projects/:projectId route that would match it', () => {
+		const paths = routeCases.map(({ route }) => route.path);
+		const listIndex = paths.indexOf('/projects/usage');
+		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
 
-			expect(listIndex).toBeGreaterThanOrEqual(0);
-			expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
-		},
-	);
+		expect(listIndex).toBeGreaterThanOrEqual(0);
+		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
+	});
 
-	it.each(['getProjectExecutionUsage', 'getProjectExecutionLimitStatus'])(
-		'%s documents 404 for one project',
-		(handlerName) => {
-			const route = metadata.routes.get(handlerName);
+	it('registers the project status list before any /projects/:projectId route that would match it', () => {
+		const paths = routeCases.map(({ route }) => route.path);
+		const listIndex = paths.indexOf('/projects/status');
+		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
 
-			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
-		},
-	);
+		expect(listIndex).toBeGreaterThanOrEqual(0);
+		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
+	});
+
+	it('documents 404 for the usage route of one project', () => {
+		const route = metadata.routes.get('getProjectExecutionUsage');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+	});
+
+	it('documents 404 for the status route of one project', () => {
+		const route = metadata.routes.get('getProjectExecutionLimitStatus');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+	});
 
 	it.each(routeCases)(
 		'$handlerName requires the matching API key scope',
