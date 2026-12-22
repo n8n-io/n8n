@@ -934,6 +934,41 @@ describe('useWorkflowDocumentNodes', () => {
 			});
 		});
 
+		it('should assign the credentials that credentialsForNode gives for each node', () => {
+			const credential = { id: 'cred-1', name: 'Test Credential' };
+
+			getNodeType.mockReturnValue({
+				credentials: [{ name: 'slackApi', required: true }],
+				inputs: [],
+				group: [],
+				webhooks: [],
+				properties: [],
+			});
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([
+				createNode({ name: 'Current Node', type: 'n8n-nodes-base.slack', typeVersion: 1 }),
+				createNode({ name: 'Slack Node 1', type: 'n8n-nodes-base.slack', typeVersion: 1 }),
+				createNode({ name: 'Slack Node 2', type: 'n8n-nodes-base.slack', typeVersion: 1 }),
+			]);
+
+			const result = workflowDocumentNodes.assignCredentialToMatchingNodes({
+				credentials: credential,
+				type: 'slackApi',
+				currentNodeName: 'Current Node',
+				credentialsForNode: (node) =>
+					node.name === 'Slack Node 1' ? { ...credential, __aiGatewayFallback: true } : credential,
+			});
+
+			expect(result).toBe(2);
+			expect(workflowDocumentNodes.allNodes.value[1].credentials).toEqual({
+				slackApi: { ...credential, __aiGatewayFallback: true },
+			});
+			expect(workflowDocumentNodes.allNodes.value[2].credentials).toEqual({
+				slackApi: credential,
+			});
+		});
+
 		it('should not overwrite existing credentials of the same type', () => {
 			const newCredential = { id: 'cred-new', name: 'New Credential' };
 			const existingCredential = { id: 'cred-old', name: 'Existing Credential' };

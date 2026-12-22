@@ -75,6 +75,8 @@ export const STORES = {
 	EXPERIMENT_CLARIFY_PUBLISHING: 'clarifyPublishing',
 	// EOF Experiment cleanup
 	EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES: 'gatewayCreditsTopUpNudges',
+	EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES: 'gatewayCreditsAdoptionNudges',
+	EXPERIMENT_GATEWAY_CREDITS_BYOK_FALLBACK: 'gatewayCreditsByokFallback',
 	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 	EXPERIMENT_TRIGGER_PICKER_SCHEDULE_FIRST: 'triggerPickerScheduleFirst',
 	// EOF Experiment cleanup

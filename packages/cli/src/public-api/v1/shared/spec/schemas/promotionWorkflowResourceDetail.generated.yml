@@ -56,6 +56,8 @@ properties:
                     type: string
                   __aiGatewayManaged:
                     type: boolean
+                  __aiGatewayFallback:
+                    type: boolean
                 required:
                   - id
             disabled:
@@ -200,6 +202,8 @@ properties:
                   name:
                     type: string
                   __aiGatewayManaged:
+                    type: boolean
+                  __aiGatewayFallback:
                     type: boolean
                 required:
                   - id

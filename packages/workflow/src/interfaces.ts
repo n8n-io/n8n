@@ -1150,6 +1150,16 @@ export interface RequestHelperFunctions {
 	 * serves many spans.
 	 */
 	getTraceHeaders(): Record<string, string>;
+	/**
+	 * Wraps the `fetch` of an AI SDK client that the node builds from a credential. When the
+	 * credential slot has the Gateway credits backup turned on, a request that fails with
+	 * status 401, 402, 403 or 429 goes again to the Gateway with Gateway credits. Otherwise
+	 * returns `fetch` unchanged.
+	 */
+	withGatewayCreditsBackup<T extends (input: any, init?: any) => Promise<Response>>(
+		credentialsType: string,
+		fetch: T,
+	): T;
 }
 
 export type SSHCredentials = {
@@ -1910,6 +1920,13 @@ export interface INodeCredentialsDetails {
 	 * Not intended to be set or modified manually.
 	 */
 	__aiGatewayManaged?: boolean;
+	/**
+	 * When a request with the credential fails with status 401, 402, 403 or 429, the request
+	 * goes again to the Gateway with Gateway credits. To get the Gateway credits, the request
+	 * helpers also set `__aiGatewayManaged` on a copy of the slot, which keeps the id of the
+	 * own credential.
+	 */
+	__aiGatewayFallback?: boolean;
 }
 
 export interface INodeCredentials {
@@ -3817,6 +3834,11 @@ export interface ITaskMetadata {
 	parentExecution?: RelatedExecution;
 	subExecution?: RelatedExecution;
 	subExecutionsCount?: number;
+	/**
+	 * Nodes whose own credential failed in this run, so the run used Gateway credits
+	 * as a backup. The editor uses it to tell the user after the run.
+	 */
+	gatewayCreditsFallback?: { nodes: string[] };
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];
 	/**

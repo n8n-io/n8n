@@ -28,6 +28,8 @@ import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useAiGateway } from '@/app/composables/useAiGateway';
+import { usePostHog } from '@/app/stores/posthog.store';
+import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
 import {
 	ChatHubToolContextKey,
@@ -932,6 +934,7 @@ describe('NodeCredentials', () => {
 				},
 				currentNodeName: 'OpenAI no creds',
 				type: 'openAiApi',
+				credentialsForNode: expect.any(Function),
 			});
 		});
 
@@ -2556,6 +2559,266 @@ describe('NodeCredentials', () => {
 				});
 			});
 		});
+
+		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+		describe('Gateway credits backup (experiment 171)', () => {
+			const ownCred = {
+				id: 'cred-1',
+				name: 'My Google Key',
+				type: 'googlePalmApi',
+				isManaged: false,
+				createdAt: '2024-01-01',
+				updatedAt: '2024-01-01',
+			};
+			const otherCred = { ...ownCred, id: 'cred-2', name: 'Other Google Key' };
+
+			const nodeWithCred: INodeUi = {
+				...googleAiNode,
+				credentials: { googlePalmApi: { id: 'cred-1', name: 'My Google Key' } },
+			};
+
+			function setVariant(variant: string | undefined) {
+				mockedStore(usePostHog).getVariant.mockImplementation((name: string | number) =>
+					name === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name ? variant : undefined,
+				);
+			}
+
+			beforeEach(() => {
+				credentialsStore.state.credentials = { 'cred-1': ownCred, 'cred-2': otherCred };
+				credentialsStore.getCredentialById = vi.fn(
+					(id: string) => credentialsStore.state.credentials[id],
+				);
+				ndvStore.activeNode = nodeWithCred;
+			});
+
+			it('shows the backup toggle for an own credential in the variant', async () => {
+				setVariant('variant');
+				const { emitted } = renderComponent({
+					props: { node: nodeWithCred, overrideCredType: '' },
+				});
+
+				const toggle = within(screen.getByTestId('gateway-credits-backup-toggle')).getByRole(
+					'switch',
+				);
+				expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+				await userEvent.click(toggle);
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					{
+						name: nodeWithCred.name,
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-1',
+									name: 'My Google Key',
+									__aiGatewayFallback: true,
+								},
+							},
+						},
+					},
+				]);
+			});
+
+			it('hides the backup toggle in a setup panel, which saves only the credential id', () => {
+				setVariant('variant');
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' } });
+
+				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
+			});
+
+			it('hides the backup toggle in the control', () => {
+				setVariant('control');
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
+
+				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
+			});
+
+			it('hides the backup toggle when the slot uses Gateway credits', () => {
+				setVariant('variant');
+				const nodeWithGateway: INodeUi = {
+					...googleAiNode,
+					credentials: { googlePalmApi: { id: null, name: '', __aiGatewayManaged: true } },
+				};
+				renderComponent({
+					props: { node: nodeWithGateway, overrideCredType: '' },
+				});
+
+				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
+			});
+
+			it('turns the backup on when the user selects an own credential in the variant', async () => {
+				setVariant('variant');
+				const { emitted } = renderComponent({
+					props: { node: nodeWithCred, overrideCredType: '' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-2'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-2',
+									name: 'Other Google Key',
+									__aiGatewayFallback: true,
+								},
+							},
+						},
+					}),
+				]);
+			});
+
+			async function selectAndGetCredentialsForNode() {
+				const assignSpy = vi.spyOn(workflowDocumentStore, 'assignCredentialToMatchingNodes');
+				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-2'));
+
+				const call = assignSpy.mock.calls.at(-1)?.[0];
+				expect(call?.credentials).toEqual({ id: 'cred-2', name: 'Other Google Key' });
+				return call?.credentialsForNode;
+			}
+
+			it('turns the backup on for other Gateway nodes that get the credential automatically', async () => {
+				setVariant('variant');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(credentialsForNode?.({ ...googleAiNode, name: 'Other Google AI' })).toEqual({
+					id: 'cred-2',
+					name: 'Other Google Key',
+					__aiGatewayFallback: true,
+				});
+			});
+
+			it('does not turn the backup on for other nodes that Gateway credits cannot run', async () => {
+				setVariant('variant');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(
+					credentialsForNode?.({
+						...googleAiNode,
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+					}),
+				).toEqual({ id: 'cred-2', name: 'Other Google Key' });
+			});
+
+			it('does not turn the backup on for other nodes in the control', async () => {
+				setVariant('control');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(credentialsForNode?.({ ...googleAiNode, name: 'Other Google AI' })).toEqual({
+					id: 'cred-2',
+					name: 'Other Google Key',
+				});
+			});
+
+			it('turns the backup on when the user replaces a missing credential', async () => {
+				setVariant('variant');
+				const imported: INodeUi = {
+					...googleAiNode,
+					credentials: { googlePalmApi: { id: 'missing-cred', name: 'Imported key' } },
+				};
+				ndvStore.activeNode = imported;
+				// The store writes the new credential into the node before the component
+				// builds its own update.
+				vi.spyOn(workflowDocumentStore, 'replaceInvalidWorkflowCredentials').mockImplementation(
+					({ credentials, type }) => {
+						imported.credentials = { ...imported.credentials, [type]: credentials };
+					},
+				);
+				const { emitted } = renderComponent({ props: { node: imported, overrideCredType: '' } });
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-1',
+									name: 'My Google Key',
+									__aiGatewayFallback: true,
+								},
+							},
+						},
+					}),
+				]);
+			});
+
+			it('keeps the backup off when the user selects the same credential again', async () => {
+				setVariant('variant');
+				const optedOut: INodeUi = {
+					...googleAiNode,
+					credentials: {
+						googlePalmApi: { id: 'cred-1', name: 'My Google Key', __aiGatewayFallback: false },
+					},
+				};
+				ndvStore.activeNode = optedOut;
+				const { emitted } = renderComponent({
+					props: { node: optedOut, overrideCredType: '' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: {
+								googlePalmApi: {
+									id: 'cred-1',
+									name: 'My Google Key',
+									__aiGatewayFallback: false,
+								},
+							},
+						},
+					}),
+				]);
+			});
+
+			it('keeps no backup choice when the user selects the same credential again', async () => {
+				setVariant('variant');
+				const { emitted } = renderComponent({
+					props: { node: nodeWithCred, overrideCredType: '' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-1'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: { googlePalmApi: { id: 'cred-1', name: 'My Google Key' } },
+						},
+					}),
+				]);
+			});
+
+			it('does not add the backup flag for the control', async () => {
+				setVariant('control');
+				const { emitted } = renderComponent({
+					props: { node: nodeWithCred, overrideCredType: '' },
+				});
+
+				await userEvent.click(screen.getByTestId('node-credentials-select'));
+				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-2'));
+
+				expect(emitted('credentialSelected')?.at(-1)).toEqual([
+					expect.objectContaining({
+						properties: {
+							credentials: { googlePalmApi: { id: 'cred-2', name: 'Other Google Key' } },
+						},
+					}),
+				]);
+			});
+		});
+		// EOF Experiment cleanup
 
 		describe('Gateway credits only (MCP registry server)', () => {
 			const aiGatewayType = 'n8nConnectBraveSearchMcpAiGatewayApi';

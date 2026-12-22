@@ -287,11 +287,14 @@ export class EmbeddingsOpenAi implements INodeType {
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
 		configuration.defaultHeaders = mergedHeaders;
-		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
-			...bearerAuthHeaders(credentials.apiKey),
-			...organizationHeaders(credentials.organizationId),
-			...mergedHeaders,
-		});
+		configuration.fetch = withoutHostEnvHeaders(
+			this.helpers.withGatewayCreditsBackup('openAiApi', aiClientFetch),
+			{
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+				...mergedHeaders,
+			},
+		);
 
 		const embeddings = new OpenAIEmbeddings({
 			model: this.getNodeParameter('model', itemIndex, 'text-embedding-3-small') as string,

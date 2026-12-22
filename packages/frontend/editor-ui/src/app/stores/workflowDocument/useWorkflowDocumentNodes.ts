@@ -624,6 +624,8 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 		credentials: INodeCredentialsDetails;
 		type: string;
 		currentNodeName: string;
+		/** Gives the credentials for each node. When not set, all nodes get `credentials`. */
+		credentialsForNode?: (node: INodeUi) => INodeCredentialsDetails;
 	}): number {
 		let updatedNodesCount = 0;
 
@@ -666,7 +668,7 @@ export function useWorkflowDocumentNodes(deps: WorkflowDocumentNodesDeps) {
 
 			// Assign the same credential to the node
 			node.credentials ??= {} satisfies INodeCredentials;
-			node.credentials[data.type] = data.credentials;
+			node.credentials[data.type] = data.credentialsForNode?.(node) ?? data.credentials;
 
 			updatedNodesCount++;
 		});

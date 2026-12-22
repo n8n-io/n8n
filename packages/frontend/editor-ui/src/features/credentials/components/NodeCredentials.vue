@@ -95,6 +95,10 @@ import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalance
 import { N8nIcon, N8nInput, N8nInputLabel, N8nLink, N8nText, N8nTooltip } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+import GatewayCreditsBackupToggle from '@/experiments/gatewayCreditsByokFallback/components/GatewayCreditsBackupToggle.vue';
+import { useGatewayCreditsByokFallbackStore } from '@/experiments/gatewayCreditsByokFallback/stores/gatewayCreditsByokFallback.store';
+// EOF Experiment cleanup
 
 type Props = {
 	node: INodeUi;
@@ -215,6 +219,9 @@ const { canOAuthCredentialQuickConnect, hasManualCredentialInputFields, authoriz
 
 const aiGateway = useAiGateway();
 const { openTopUp } = useAiGatewayTopUp();
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const gatewayCreditsByokFallbackStore = useGatewayCreditsByokFallbackStore();
+// EOF Experiment cleanup
 
 const balancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
 
@@ -500,23 +507,26 @@ const isDefaultResolver = computed(() => {
 // with node defaults applied as the engine does. Nodes without an operation are
 // treated as supported so gateway auto-selection still works for
 // operation-agnostic nodes.
-const isCurrentActionSupported = computed(() => {
+function isActionSupportedForNode(target: INodeUi): boolean {
+	const targetType = nodeTypesStore.getNodeType(target.type, target.typeVersion);
 	const params =
-		(nodeType.value &&
+		(targetType &&
 			NodeHelpers.getNodeParameters(
-				nodeType.value.properties,
-				props.node.parameters,
+				targetType.properties,
+				target.parameters,
 				true,
 				false,
-				props.node,
-				nodeType.value,
+				target,
+				targetType,
 			)) ??
-		props.node.parameters;
+		target.parameters;
 	const operation = params.operation as string | undefined;
 	if (!operation) return true;
 	const resource = params.resource as string | undefined;
-	return aiGateway.isActionSupported(node.value.type, resource, operation);
-});
+	return aiGateway.isActionSupported(target.type, resource, operation);
+}
+
+const isCurrentActionSupported = computed(() => isActionSupportedForNode(props.node));
 
 watch(
 	() => props.node.parameters,
@@ -961,6 +971,13 @@ function onCredentialSelected(
 				credentials: newSelectedCredentials,
 				type: selectedCredentialsType,
 				currentNodeName: props.node.name,
+				// Experiment cleanup (171_gateway_credits_adoption_nudges)
+				credentialsForNode: (target) =>
+					withDefaultGatewayCreditsBackupForNode(
+						target,
+						selectedCredentialsType,
+						newSelectedCredentials,
+					),
 			}) ?? 0;
 
 		if (updatedNodesCount > 0) {
@@ -999,7 +1016,11 @@ function onCredentialSelected(
 
 	const credentials: INodeCredentials = {
 		...(node.credentials ?? {}),
-		[selectedCredentialsType]: newSelectedCredentials,
+		[selectedCredentialsType]: withGatewayCreditsBackup(
+			selectedCredentialsType,
+			newSelectedCredentials,
+			invalidCredentials,
+		),
 	};
 
 	// Drop credential types the node no longer uses (e.g. after switching auth type),
@@ -1051,10 +1072,16 @@ function resolveGatewayActivation(credentialType: string) {
 	return activation;
 }
 
+function isAiGatewayNode(target: INodeUi): boolean {
+	return (
+		aiGateway.isEnabled.value &&
+		!AI_GATEWAY_UNSUPPORTED_NODE_TYPES.includes(target.type) &&
+		aiGateway.isNodeTypeVersionSupported(target.type, target.typeVersion)
+	);
+}
+
 function showAiGatewaySelector(credentialType: string): boolean {
-	if (!aiGateway.isEnabled.value) return false;
-	if (AI_GATEWAY_UNSUPPORTED_NODE_TYPES.includes(node.value.type)) return false;
-	if (!aiGateway.isNodeTypeVersionSupported(node.value.type, node.value.typeVersion)) return false;
+	if (!isAiGatewayNode(node.value)) return false;
 	if (isAiGatewayManagedCredentials(credentialType)) return true;
 	// The gateway rejects this resource/operation when the workflow runs.
 	if (!isCurrentActionSupported.value) return false;
@@ -1118,7 +1145,10 @@ function onAiGatewaySelector(credentialType: string, enable: boolean, isUserActi
 			// The option row already carries id and name — no store round-trip, so a
 			// host-supplied credential not yet in the flat map restores too.
 			const mostRecent = typeEntry.options.reduce((a, b) => (a.updatedAt > b.updatedAt ? a : b));
-			credentials[credentialType] = { id: mostRecent.id, name: mostRecent.name };
+			credentials[credentialType] = withDefaultGatewayCreditsBackup(credentialType, {
+				id: mostRecent.id,
+				name: mostRecent.name,
+			});
 			assignedKind = 'own';
 			assignedCredentialId = mostRecent.id;
 		} else {
@@ -1153,6 +1183,127 @@ function onAiGatewaySelector(credentialType: string, enable: boolean, isUserActi
 	});
 	if (!props.standalone) void aiGateway.saveAfterToggle();
 }
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** Whether a user's own credential of this type can fall back to Gateway credits. */
+function isGatewayCreditsBackupAvailable(credentialType: string): boolean {
+	return (
+		isGatewayCreditsBackupContext() &&
+		showAiGatewaySelector(credentialType) &&
+		aiGateway.isCredentialTypeSupported(credentialType)
+	);
+}
+
+/** Whether this component can save the backup choice for a node. */
+function isGatewayCreditsBackupContext(): boolean {
+	// Setup panels (with `overrideCredType`) save only the credential id, so the
+	// backup choice cannot be saved there.
+	const isSetupPanel = typeof props.overrideCredType === 'string' && props.overrideCredType !== '';
+	return !props.standalone && !props.forAgent && !isSetupPanel && !isToolContext;
+}
+
+/**
+ * The backup default for another node that gets the credential automatically.
+ * The node gets the same default as the edited node, but only where the toggle
+ * shows for that node.
+ */
+function withDefaultGatewayCreditsBackupForNode(
+	target: INodeUi,
+	credentialType: string,
+	credential: INodeCredentialsDetails,
+): INodeCredentialsDetails {
+	if (
+		!gatewayCreditsByokFallbackStore.shouldShowBackupOption ||
+		!isGatewayCreditsBackupContext() ||
+		!isAiGatewayNode(target) ||
+		!isActionSupportedForNode(target) ||
+		!aiGateway.isCredentialTypeSupported(credentialType)
+	) {
+		return credential;
+	}
+	return { ...credential, __aiGatewayFallback: true };
+}
+
+function showGatewayCreditsBackup(credentialType: string): boolean {
+	const current = selected.value[credentialType];
+	return (
+		gatewayCreditsByokFallbackStore.shouldShowBackupOption &&
+		!!current?.id &&
+		!current.__aiGatewayManaged &&
+		isGatewayCreditsBackupAvailable(credentialType)
+	);
+}
+
+/** The backup is on by default for a newly selected own credential. */
+function withDefaultGatewayCreditsBackup(
+	credentialType: string,
+	credential: INodeCredentialsDetails,
+): INodeCredentialsDetails {
+	if (
+		!gatewayCreditsByokFallbackStore.shouldShowBackupOption ||
+		!isGatewayCreditsBackupAvailable(credentialType)
+	) {
+		return credential;
+	}
+	return { ...credential, __aiGatewayFallback: true };
+}
+
+/**
+ * The backup choice for the edited node. When the credential does not change (for
+ * example after an edit of the credential), the node keeps its current choice.
+ * `previous` is the credential from before the selection, because the selection can
+ * already have changed the node (for example when it replaces a missing credential).
+ */
+function withGatewayCreditsBackup(
+	credentialType: string,
+	credential: INodeCredentialsDetails,
+	previous: INodeCredentialsDetails | null,
+): INodeCredentialsDetails {
+	if (!previous?.id || previous.__aiGatewayManaged || previous.id !== credential.id) {
+		return withDefaultGatewayCreditsBackup(credentialType, credential);
+	}
+	const { __aiGatewayFallback: _ignored, ...rest } = credential;
+	return previous.__aiGatewayFallback === undefined
+		? rest
+		: { ...rest, __aiGatewayFallback: previous.__aiGatewayFallback };
+}
+
+function onGatewayCreditsBackupToggled(credentialType: string, enabled: boolean): void {
+	// The toggle shows only when the slot has a selected credential.
+	const current = selected.value[credentialType];
+
+	gatewayCreditsByokFallbackStore.trackToggled(
+		{ nodeType: props.node.type, credentialType },
+		enabled,
+	);
+	emit('credentialSelected', {
+		name: props.node.name,
+		properties: {
+			credentials: {
+				...props.node.credentials,
+				[credentialType]: { ...current, __aiGatewayFallback: enabled },
+			},
+		},
+	});
+}
+
+// Exposure counts the control group too, which sees no option.
+watch(
+	() =>
+		credentialTypesNodeDescriptionDisplayed.value
+			.map(({ type }) => type.name)
+			.filter((type) => {
+				const current = selected.value[type];
+				return (
+					!!current?.id && !current.__aiGatewayManaged && isGatewayCreditsBackupAvailable(type)
+				);
+			}),
+	(types) => {
+		if (types.length > 0) gatewayCreditsByokFallbackStore.trackExposure();
+	},
+	{ immediate: true },
+);
+// EOF Experiment cleanup
 
 function getIssues(credentialTypeName: string): string[] {
 	const node = props.node;
@@ -2069,6 +2220,14 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 					@switch-account="onConnectFromRow(type.name)"
 					@disconnect="onDisconnectFromRow(type.name)"
 				/>
+				<!-- Experiment cleanup (171_gateway_credits_adoption_nudges) -->
+				<GatewayCreditsBackupToggle
+					v-if="showGatewayCreditsBackup(type.name)"
+					:model-value="selected[type.name]?.__aiGatewayFallback === true"
+					:disabled="readonly"
+					@update:model-value="onGatewayCreditsBackupToggled(type.name, $event)"
+				/>
+				<!-- EOF Experiment cleanup -->
 			</N8nInputLabel>
 		</div>
 		<ContactAdminModal

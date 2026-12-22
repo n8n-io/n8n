@@ -336,6 +336,8 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		connectionInputData?: INodeExecutionData[],
 		itemIndex?: number,
 		options?: IGetDecryptedCredentialsOptions,
+		/** Replaces the credential slot of the node, for example for the Gateway credits backup. */
+		nodeCredentialsOverride?: INodeCredentialsDetails,
 	): Promise<T> {
 		const { workflow, node, additionalData, mode, runExecutionData, runIndex } = this;
 
@@ -455,9 +457,9 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 			};
 		}
 
-		const nodeCredentials = node.credentials
-			? node.credentials[type]
-			: ({} as INodeCredentialsDetails);
+		const nodeCredentials =
+			nodeCredentialsOverride ??
+			(node.credentials ? node.credentials[type] : ({} as INodeCredentialsDetails));
 
 		// TODO: solve using credentials via expression
 		// if (name.charAt(0) === '=') {

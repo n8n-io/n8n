@@ -107,6 +107,92 @@ describe('SupplyDataContext', () => {
 		runExecutionData,
 	});
 
+	describe('Gateway credits backup', () => {
+		it('gets Gateway credits for the own slot and tells the run of the root node', async () => {
+			const slot = { id: 'own-1', name: 'My OpenAI', __aiGatewayFallback: true };
+			const chatModel = {
+				...node,
+				name: 'OpenAI Chat Model',
+				credentials: { [testCredentialType]: slot },
+			};
+			const rootExecuteData = { node: { ...node, name: 'Agent' }, data: {}, source: null };
+			credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+			credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'gateway-token' });
+			const context = new SupplyDataContext(
+				workflow,
+				chatModel,
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				rootExecuteData,
+				[closeFn],
+				abortSignal,
+			);
+			const backup = context['getGatewayCreditsBackupContext'](context.hints);
+
+			await expect(backup.getGatewayCredentials(testCredentialType)).resolves.toEqual({
+				apiKey: 'gateway-token',
+			});
+			backup.markUsed();
+			backup.markUsed();
+
+			expect(credentialsHelper.getDecrypted).toHaveBeenCalledWith(
+				additionalData,
+				{ ...slot, __aiGatewayManaged: true },
+				testCredentialType,
+				mode,
+				rootExecuteData,
+				false,
+				expect.objectContaining({ node: chatModel }),
+				undefined,
+			);
+			expect(rootExecuteData).toMatchObject({
+				metadata: { gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } },
+			});
+			expect(context.hints).toEqual([
+				expect.objectContaining({ type: 'warning', location: 'outputPane' }),
+			]);
+		});
+
+		it('shows the hint on each parallel run that used the backup', () => {
+			const chatModel = { ...node, name: 'OpenAI Chat Model' };
+			const rootExecuteData = { node: { ...node, name: 'LLM Chain' }, data: {}, source: null };
+			// The chain makes one context for each item, and the items run in parallel.
+			const contexts = [0, 1, 2].map(
+				() =>
+					new SupplyDataContext(
+						workflow,
+						chatModel,
+						additionalData,
+						mode,
+						runExecutionData,
+						runIndex,
+						connectionInputData,
+						inputData,
+						connectionType,
+						rootExecuteData,
+						[closeFn],
+						abortSignal,
+					),
+			);
+
+			for (const context of contexts) {
+				context['getGatewayCreditsBackupContext'](context.hints).markUsed();
+			}
+
+			for (const context of contexts) {
+				expect(context.hints).toHaveLength(1);
+			}
+			expect(rootExecuteData).toMatchObject({
+				metadata: { gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } },
+			});
+		});
+	});
+
 	describe('getModelUsageContext', () => {
 		it('describes this node for the records of its model calls', () => {
 			expect(supplyDataContext.getModelUsageContext()).toMatchObject({

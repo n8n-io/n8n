@@ -217,7 +217,7 @@ export class LmChatMinimax implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			fetch: this.helpers.withGatewayCreditsBackup('minimaxApi', aiClientFetch),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
 					credentials.url,

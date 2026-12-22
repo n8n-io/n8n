@@ -93,6 +93,7 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 				runExecutionData,
 				connectionInputData,
 				mode,
+				this.getGatewayCreditsBackupContext(this.hints),
 			),
 			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),

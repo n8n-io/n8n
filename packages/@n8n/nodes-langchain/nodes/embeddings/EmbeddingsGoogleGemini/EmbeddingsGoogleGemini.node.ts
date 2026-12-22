@@ -128,8 +128,11 @@ export class EmbeddingsGoogleGemini implements INodeType {
 		const embeddings = new GoogleGenerativeAIEmbeddings({
 			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			baseUrl: credentials.host as string,
-			fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
-				await proxyFetch({ input, init, egressFilter }),
+			fetch: this.helpers.withGatewayCreditsBackup(
+				'googlePalmApi',
+				async (input: RequestInfo | URL, init?: RequestInit) =>
+					await proxyFetch({ input, init, egressFilter }),
+			),
 			model: modelName,
 			// LangChain defaults to 6 retries, so a failing connection surfaced only after minutes
 			maxRetries: 2,
