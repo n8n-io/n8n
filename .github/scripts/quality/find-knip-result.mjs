@@ -1,15 +1,26 @@
 import { appendStepSummary, getEventFromGithubEventPath, initGithub } from '../github-helpers.mjs';
 
+function scanTimestamp(step, job) {
+	const timestamp = step.completed_at ?? step.started_at ?? job.completed_at ?? job.started_at;
+	return timestamp ? Date.parse(timestamp) : Number.NaN;
+}
+
 export async function findKnipResult({ runs, repository, currentRunId, scan, getJobs }) {
+	let latest = null;
 	for (const run of runs.toSorted((a, b) => b.id - a.id)) {
 		if (run.id === currentRunId || run.head_repository?.full_name !== repository) continue;
 		const jobs = await getJobs(run);
 		const job = jobs.find((j) => j.name === 'Unused Dependencies');
 		const step = job?.steps?.find((s) => s.name === scan);
 		if (!step || step.conclusion === 'skipped') continue;
-		return job.conclusion === 'success' && step.conclusion === 'success' ? job.html_url : '';
+		const timestamp = scanTimestamp(step, job);
+		if (Number.isNaN(timestamp)) return '';
+		const url = job.conclusion === 'success' && step.conclusion === 'success' ? job.html_url : '';
+		if (!latest || timestamp > latest.timestamp || (timestamp === latest.timestamp && !url)) {
+			latest = { timestamp, url };
+		}
 	}
-	return '';
+	return latest?.url ?? '';
 }
 
 export async function main() {
