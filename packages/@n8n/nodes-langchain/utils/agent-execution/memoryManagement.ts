@@ -4,7 +4,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { AIMessage, HumanMessage, ToolMessage, trimMessages } from '@langchain/core/messages';
 import type { IDataObject, GenericValue } from 'n8n-workflow';
 
-import type { ToolCallData } from './types';
+import { isRedactedThinkingBlock, isThinkingBlock, type ToolCallData } from './types';
 
 /**
  * Extracts a string tool_call_id from various possible formats.
@@ -271,6 +271,35 @@ export function removeEmptyTurns(chatHistory: BaseMessage[]): BaseMessage[] {
 }
 
 /**
+ * Removes the Anthropic thinking blocks from the turns in memory.
+ * Anthropic binds a thinking block to the system message and to all messages before it. Memory
+ * removes old messages, and the system message can change between executions. Then Anthropic
+ * rejects the thinking blocks that stay. It accepts earlier turns without thinking blocks.
+ * The current turn is not in memory, so it keeps its thinking blocks.
+ */
+function removeThinkingBlocks(chatHistory: BaseMessage[]): BaseMessage[] {
+	return chatHistory.map((message) => {
+		if (!AIMessage.isInstance(message) || !Array.isArray(message.content)) return message;
+
+		const content = message.content.filter(
+			(block) => !isThinkingBlock(block) && !isRedactedThinkingBlock(block),
+		);
+		if (content.length === message.content.length) return message;
+
+		const { id, name, additional_kwargs, response_metadata, tool_calls, usage_metadata } = message;
+		return new AIMessage({
+			content,
+			id,
+			name,
+			additional_kwargs,
+			response_metadata,
+			tool_calls,
+			usage_metadata,
+		});
+	});
+}
+
+/**
  * Loads chat history from memory and optionally trims it to fit within token limits.
  * Automatically cleans up orphaned tool messages that may result from memory trimming.
  *
@@ -299,6 +328,7 @@ export async function loadMemory(
 	const memoryVariables = await memory.loadMemoryVariables({});
 	let chatHistory = (memoryVariables['chat_history'] as BaseMessage[]) || [];
 
+	chatHistory = removeThinkingBlocks(chatHistory);
 	chatHistory = removeEmptyTurns(chatHistory);
 
 	// Clean up any orphaned messages from previous trimming operations

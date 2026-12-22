@@ -264,6 +264,49 @@ describe('memoryManagement', () => {
 		});
 	});
 
+	describe('loadMemory with Anthropic thinking blocks', () => {
+		const thinking = { type: 'thinking', thinking: 'Look it up', signature: 'sig' };
+		const redacted = { type: 'redacted_thinking', data: 'encrypted' };
+		const text = { type: 'text', text: 'I will look it up.' };
+		const toolUse = { type: 'tool_use', id: 'call_1', name: 'lookup', input: { q: 'a' } };
+		const load = async (messages: BaseMessage[]) => {
+			mockMemory.loadMemoryVariables.mockResolvedValue({ chat_history: messages });
+			return await loadMemory(mockMemory);
+		};
+
+		it('removes the thinking blocks and keeps the rest of the turn', async () => {
+			const stored = new AIMessage({
+				id: 'msg_1',
+				content: [thinking, redacted, text, thinking, toolUse],
+				additional_kwargs: { extra: true },
+			});
+			const result = await load([
+				new HumanMessage('question'),
+				stored,
+				new ToolMessage({ content: 'result', tool_call_id: 'call_1' }),
+				new AIMessage('answer'),
+			]);
+
+			expect(result?.map((m) => m.content)).toEqual([
+				'question',
+				[text, toolUse],
+				'result',
+				'answer',
+			]);
+			expect(result?.[1]).toBeInstanceOf(AIMessage);
+			expect(result?.[1]).toMatchObject({ id: 'msg_1', additional_kwargs: { extra: true } });
+			// The stored message can be the live object of an in-memory store
+			expect(stored.content).toHaveLength(5);
+		});
+
+		it('returns messages without thinking blocks unchanged', async () => {
+			const messages = [new HumanMessage('question'), new AIMessage({ content: [text] })];
+			const result = await load(messages);
+
+			expect(result?.[1]).toBe(messages[1]);
+		});
+	});
+
 	describe('removeEmptyTurns', () => {
 		it.each([
 			['empty string', new HumanMessage('')],
