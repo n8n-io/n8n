@@ -99,6 +99,7 @@ async function testConnection(card: HTMLElement) {
 describe('PromotionsSettingsView', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+		api.deletePromotionEnvironment.mockResolvedValue({});
 		api.fetchMissingPromotionProjects.mockResolvedValue({
 			environmentId: applyEnvironment.id,
 			git: null,

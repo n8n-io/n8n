@@ -23,7 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	removed: [];
+	removed: [stillInRepository: boolean];
 	outdated: [];
 }>();
 
@@ -49,7 +49,7 @@ const message = computed(() => {
 			isPromote.value
 				? 'settings.promotions.environment.remove.confirm.project.promote'
 				: 'settings.promotions.environment.remove.confirm.project.apply',
-			{ interpolate: { project: projectNames.value } },
+			{ interpolate: { project: projectNames.value, environment: props.environment.name } },
 		);
 	}
 	if (!isPromote.value || !isPromotionGitHostType(provider.type)) {
@@ -75,9 +75,11 @@ async function remove() {
 	isSubmitting.value = true;
 	requestError.value = undefined;
 	const context = rootStore.publicApiContext;
+	let stillInRepository = false;
 	try {
 		try {
-			await deletePromotionEnvironment(context, props.environment.id);
+			const { warnings = [] } = await deletePromotionEnvironment(context, props.environment.id);
+			stillInRepository = warnings.length > 0;
 		} catch (error) {
 			if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
 				removalFailed.value = true;
@@ -94,7 +96,7 @@ async function remove() {
 	} finally {
 		isSubmitting.value = false;
 	}
-	emit('removed');
+	emit('removed', stillInRepository);
 }
 </script>
 

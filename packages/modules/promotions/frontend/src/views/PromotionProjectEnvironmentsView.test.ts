@@ -191,6 +191,8 @@ describe('PromotionProjectEnvironmentsView', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		api.deletePromotionEnvironment.mockResolvedValue({});
+		api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({});
 		createTestingPinia();
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = {
@@ -493,7 +495,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 	it.each([
 		{
 			name: 'Shared staging',
-			body: "n8n deletes this environment. The next Promote of Finance, Marketing uses the default environment again. n8n doesn't change or delete anything in the repository.",
+			body: "n8n deletes this environment. The next Promote of Finance, Marketing uses the default environment again. This will remove Finance, Marketing's files from the Shared staging repository.",
 			note: 'On the target instance, remove Finance, Marketing from its Apply environment too.',
 		},
 		{
@@ -544,6 +546,27 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(await within(dialog).findByRole('alert')).toHaveTextContent(OPEN_REVIEWS.message);
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Open the Inbox' }));
 		expect(push).toHaveBeenCalledWith({ name: INBOX_VIEW });
+	});
+
+	it('says in a toast that stays open that the repository still holds the project when its removal failed', async () => {
+		api.deletePromotionEnvironment.mockResolvedValue({
+			warnings: [{ message: 'The repository still holds the project.' }],
+		});
+		renderView();
+
+		const dialog = await openRemoveDialog('Shared staging');
+		api.fetchPromotionEnvironments.mockResolvedValue([billing, spare, orders]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+		await waitFor(() =>
+			expect(showMessage).toHaveBeenCalledWith({
+				title: 'Environment Shared staging removed',
+				message:
+					"The files of Finance, Marketing are still in the Shared staging repository, because n8n couldn't change the repository. Remove them there by hand. Linked any instances? Update their environments too.",
+				type: 'warning',
+				duration: 0,
+			}),
+		);
 	});
 
 	it('treats an environment that is already gone as removed', async () => {
@@ -607,7 +630,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			const dialog = await pick('Orders production', 'Billing');
 
 			expect(dialog).toHaveTextContent(
-				"Once confirmed, Orders promotes to Production, the default environment. The previously connected repository stays as is. Billing will promote to Orders production. This will remove Billing's files from the Production repository.",
+				"Once confirmed, Orders promotes to Production, the default environment. This will remove Orders's files from the Orders production repository. Billing will promote to Orders production. This will remove Billing's files from the Production repository.",
 			);
 		});
 
@@ -655,6 +678,46 @@ describe('PromotionProjectEnvironmentsView', () => {
 				'project-billing',
 			);
 			expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+		});
+
+		it('says in a toast that stays open that the repository still holds the project when its removal failed', async () => {
+			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
+				warnings: [{ message: 'The repository still holds the project.' }],
+			});
+			renderView();
+
+			const dialog = await pick('Billing production', 'No project selected');
+			serve([{ ...billing, projects: [] }, shared, spare, orders]);
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Stop using' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Environment Billing production updated',
+					message: `Billing removed from Billing production. Its files are still in the Billing production repository, because n8n couldn't change the repository. Remove them there by hand. ${REMINDER}`,
+					type: 'warning',
+					duration: 0,
+				}),
+			);
+		});
+
+		it('names the old project in the toast when the project changed but the old one stays in the repository', async () => {
+			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
+				warnings: [{ message: 'The repository still holds the project.' }],
+			});
+			serve([billing, shared, spare, ordersLinked]);
+			renderView();
+
+			const dialog = await pick('Orders production', 'Billing');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Environment Orders production updated',
+					message: `Billing now promotes to Orders production. The files of Orders are still in the Orders production repository, because n8n couldn't change the repository. Remove them there by hand. ${REMINDER}`,
+					type: 'warning',
+					duration: 0,
+				}),
+			);
 		});
 
 		it.each(['Cancel', 'Escape'])(

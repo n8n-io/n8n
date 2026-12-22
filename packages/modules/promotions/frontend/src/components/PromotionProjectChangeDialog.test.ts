@@ -39,6 +39,7 @@ const dialog = async () => await screen.findByTestId('promotion-project-change-d
 describe('PromotionProjectChangeDialog', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
+		api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({});
 		createTestingPinia();
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = {
@@ -58,13 +59,13 @@ describe('PromotionProjectChangeDialog', () => {
 			change: 'change on Promote with a default environment',
 			props: { from: billing, to: finance, defaultEnvironmentName: 'Production' },
 			title: 'Use Staging for Finance?',
-			text: "Once confirmed, Billing promotes to Production, the default environment. The previously connected repository stays as is. Finance will promote to Staging. This will remove Finance's files from the Production repository.",
+			text: "Once confirmed, Billing promotes to Production, the default environment. This will remove Billing's files from the Staging repository. Finance will promote to Staging. This will remove Finance's files from the Production repository.",
 		},
 		{
 			change: 'remove on Promote without a default environment',
 			props: { from: billing },
 			title: 'Stop using Staging for Billing?',
-			text: "Once confirmed, Billing can't be promoted until it has another environment. The previously connected repository stays as is.",
+			text: "Once confirmed, Billing can't be promoted until it has another environment. This will remove Billing's files from the Staging repository.",
 		},
 		{
 			change: 'add on Apply with a default environment',
@@ -116,7 +117,7 @@ describe('PromotionProjectChangeDialog', () => {
 	it('cannot close while the request runs', async () => {
 		let finish: () => void = () => {};
 		api.unlinkProjectFromPromotionEnvironment.mockReturnValue(
-			new Promise<void>((resolve) => (finish = resolve)),
+			new Promise((resolve) => (finish = () => resolve({}))),
 		);
 		const { emitted } = renderDialog({ props: { from: billing } });
 
@@ -171,5 +172,24 @@ describe('PromotionProjectChangeDialog', () => {
 		await waitFor(() => expect(emitted('done')).toHaveLength(1));
 		expect(api.unlinkProjectFromPromotionEnvironment).toHaveBeenCalledTimes(1);
 		expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledTimes(2);
+	});
+
+	it('says that the repository still holds the old project when its removal failed, also after a partial failure and the retry', async () => {
+		api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
+			warnings: [{ message: 'The repository still holds the project.' }],
+		});
+		api.linkProjectToPromotionEnvironment.mockRejectedValueOnce(new Error('Network error.'));
+		const { emitted } = renderDialog({ props: { from: billing, to: finance } });
+		const element = await dialog();
+
+		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));
+
+		expect(await within(element).findByTestId('promotion-project-change-error')).toHaveTextContent(
+			"Billing was removed from Staging. Finance wasn't added: Network error. The files of Billing are still in the Staging repository, because n8n couldn't change the repository. Remove them there by hand.",
+		);
+
+		await userEvent.click(within(element).getByRole('button', { name: 'Confirm' }));
+
+		await waitFor(() => expect(emitted('done')).toEqual([[true]]));
 	});
 });

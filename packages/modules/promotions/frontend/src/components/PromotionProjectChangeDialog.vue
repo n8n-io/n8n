@@ -25,7 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	done: [];
+	done: [stillInEnvironmentRepository: boolean];
 	/** Emitted on close after a failure, because the server can have saved a part. */
 	outdated: [];
 }>();
@@ -39,6 +39,8 @@ const reviewsBlock = ref(false);
 const failed = ref(false);
 /** The old project left the environment, but the new one was not added. */
 const fromRemoved = ref(false);
+/** The repository of the environment still holds the old project. */
+const stillInEnvironmentRepository = ref(false);
 
 const key = 'settings.promotions.projectEnvironments.project';
 const isPromote = computed(() => props.environment.direction === 'promote');
@@ -63,7 +65,12 @@ const fromLine = computed(() => {
 				isPromote.value ? `${key}.effect.from.none.promote` : `${key}.effect.from.none.apply`,
 				{ interpolate: { project: props.from.name } },
 			);
-	return `${effect} ${i18n.baseText(`${key}.effect.repository`)}`;
+	const repository = isPromote.value
+		? i18n.baseText(`${key}.effect.to.removesFiles`, {
+				interpolate: { project: props.from.name, environment: props.environment.name },
+			})
+		: i18n.baseText(`${key}.effect.repository`);
+	return `${effect} ${repository}`;
 });
 
 const toLine = computed(() =>
@@ -101,26 +108,39 @@ async function confirm() {
 	const context = rootStore.publicApiContext;
 	try {
 		if (props.from && !fromRemoved.value) {
-			await unlinkProjectFromPromotionEnvironment(context, props.environment.id, props.from.id);
+			const { warnings = [] } = await unlinkProjectFromPromotionEnvironment(
+				context,
+				props.environment.id,
+				props.from.id,
+			);
+			stillInEnvironmentRepository.value = warnings.length > 0;
 			fromRemoved.value = !!props.to;
 		}
 		if (props.to)
 			await linkProjectToPromotionEnvironment(context, props.environment.id, props.to.id);
 		failed.value = false;
-		emit('done');
+		emit('done', stillInEnvironmentRepository.value);
 	} catch (error) {
 		failed.value = true;
 		const reason = getErrorMessage(error);
 		requestError.value =
 			fromRemoved.value && props.from && props.to
-				? i18n.baseText(`${key}.dialog.partial`, {
-						interpolate: {
-							old: props.from.name,
-							new: props.to.name,
-							environment: props.environment.name,
-							reason,
-						},
-					})
+				? [
+						i18n.baseText(`${key}.dialog.partial`, {
+							interpolate: {
+								old: props.from.name,
+								new: props.to.name,
+								environment: props.environment.name,
+								reason,
+							},
+						}),
+						stillInEnvironmentRepository.value &&
+							i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
+								interpolate: { project: props.from.name, environment: props.environment.name },
+							}),
+					]
+						.filter(Boolean)
+						.join(' ')
 				: reason;
 		reviewsBlock.value = isOpenReviewsError(error);
 	} finally {

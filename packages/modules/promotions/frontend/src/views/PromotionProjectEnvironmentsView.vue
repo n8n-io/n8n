@@ -347,43 +347,61 @@ async function onChangeOutdated() {
 	await focusRowMenu();
 }
 
-async function onProjectChanged() {
+async function onProjectChanged(stillInEnvironmentRepository: boolean) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
 	await reloadEnvironments();
-	if (change?.to) showAddedToast(change.environment, change.to);
-	else if (change?.from) showRemovedToast(change.environment, change.from);
+	if (change?.to) {
+		showChangeToast(change.environment, [
+			addedMessage(change.environment, change.to),
+			stillInEnvironmentRepository &&
+				change.from &&
+				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
+					interpolate: { project: change.from.name, environment: change.environment.name },
+				}),
+		]);
+	} else if (change?.from) {
+		showChangeToast(change.environment, [
+			i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed', {
+				interpolate: { project: change.from.name, environment: change.environment.name },
+			}),
+			stillInEnvironmentRepository &&
+				i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed.notRemoved', {
+					interpolate: { environment: change.environment.name },
+				}),
+		]);
+	}
 	await focusRowMenu();
 }
 
-function showChangeToast(environment: PromotionEnvironmentSummary, message: string) {
+/** A sentence that is `false` is left out. Any second sentence is a warning that stays open. */
+function showChangeToast(
+	environment: PromotionEnvironmentSummary,
+	[message, ...warnings]: [string, ...Array<string | false | undefined>],
+) {
+	const warning = warnings.filter(Boolean).join(' ');
 	toast.showMessage({
 		title: i18n.baseText('settings.promotions.projectEnvironments.project.toast.title', {
 			interpolate: { environment: environment.name },
 		}),
-		message: `${message} ${i18n.baseText('settings.promotions.projectEnvironments.project.toast.reminder')}`,
-		type: 'success',
+		message: [
+			message,
+			warning,
+			i18n.baseText('settings.promotions.projectEnvironments.project.toast.reminder'),
+		]
+			.filter(Boolean)
+			.join(' '),
+		type: warning ? 'warning' : 'success',
+		...(warning && { duration: 0 }),
 	});
 }
 
-function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	showChangeToast(
-		environment,
-		i18n.baseText(
-			environment.direction === 'promote'
-				? 'settings.promotions.projectEnvironments.project.toast.added.promote'
-				: 'settings.promotions.projectEnvironments.project.toast.added.apply',
-			{ interpolate: { project: project.name, environment: environment.name } },
-		),
-	);
-}
-
-function showRemovedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	showChangeToast(
-		environment,
-		i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed', {
-			interpolate: { project: project.name, environment: environment.name },
-		}),
+function addedMessage(environment: PromotionEnvironmentSummary, project: { name: string }) {
+	return i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.project.toast.added.promote'
+			: 'settings.promotions.projectEnvironments.project.toast.added.apply',
+		{ interpolate: { project: project.name, environment: environment.name } },
 	);
 }
 
@@ -407,7 +425,7 @@ async function linkApply(
 	}
 	applyLinkingId.value = undefined;
 	await reloadEnvironments();
-	showAddedToast(environment, project);
+	showChangeToast(environment, [addedMessage(environment, project)]);
 	await focusRowMenu();
 }
 
@@ -444,7 +462,7 @@ async function onRemoveDialogOutdated() {
 	await focusRowMenu();
 }
 
-async function onRemoved() {
+async function onRemoved(stillInRepository: boolean) {
 	const environment = removal.value;
 	removal.value = undefined;
 	dialogTriggerEnvironmentId = undefined;
@@ -456,8 +474,20 @@ async function onRemoved() {
 		title: i18n.baseText('settings.promotions.projectEnvironments.toast.removed', {
 			interpolate: { name: environment.name },
 		}),
-		message: i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
-		type: 'success',
+		message: [
+			stillInRepository &&
+				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
+					interpolate: {
+						project: environment.projects.map(({ name }) => name).join(', '),
+						environment: environment.name,
+					},
+				}),
+			i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
+		]
+			.filter(Boolean)
+			.join(' '),
+		type: stillInRepository ? 'warning' : 'success',
+		...(stillInRepository && { duration: 0 }),
 	});
 	await focusAddButton();
 }
