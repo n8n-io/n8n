@@ -22,7 +22,6 @@ const api = vi.hoisted(() => ({
 	fetchPromotionEnvironments: vi.fn<typeof PromotionsApi.fetchPromotionEnvironments>(),
 	fetchPromotionEnvironment: vi.fn<typeof PromotionsApi.fetchPromotionEnvironment>(),
 	deletePromotionEnvironment: vi.fn<typeof PromotionsApi.deletePromotionEnvironment>(),
-	deleteProviderIfUnused: vi.fn<typeof PromotionsApi.deleteProviderIfUnused>(),
 	connectPromotionCheckout: vi.fn<typeof PromotionsApi.connectPromotionCheckout>(),
 	fetchMissingPromotionProjects: vi.fn<typeof PromotionsApi.fetchMissingPromotionProjects>(),
 	fetchPromoteCheck: vi.fn<typeof PromotionsApi.fetchPromoteCheck>(),
@@ -192,7 +191,7 @@ describe('PromotionsSettingsView', () => {
 		expect(api.fetchMissingPromotionProjects).toHaveBeenCalledTimes(2);
 	});
 
-	it('removes the environment, then its provider', async () => {
+	it('removes the environment', async () => {
 		useRBACStore().setGlobalScopes([...PROMOTIONS_SETTINGS_SCOPES, 'project:create']);
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
@@ -218,11 +217,7 @@ describe('PromotionsSettingsView', () => {
 			expect.anything(),
 			'environment-apply',
 		);
-		expect(api.deleteProviderIfUnused).toHaveBeenCalledWith(expect.anything(), 'provider-ssh');
 		expect(showMessage).toHaveBeenCalledWith({ title: 'Environment removed', type: 'success' });
-		expect(api.deletePromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
-			api.deleteProviderIfUnused.mock.invocationCallOrder[0],
-		);
 	});
 
 	it.each([
