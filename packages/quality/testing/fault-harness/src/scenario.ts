@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
+
 import { logs } from './process';
 import type { HarnessStack } from './stack';
 
@@ -39,7 +41,8 @@ export const includes = (item: unknown): Expectation => ({
 
 export const excludes = (item: unknown): Expectation => ({
 	describe: `excludes ${JSON.stringify(item)}`,
-	test: (actual) => !includes(item).test(actual),
+	test: (actual) =>
+		(Array.isArray(actual) || typeof actual === 'string') && !includes(item).test(actual),
 });
 
 export const anything: Expectation = { describe: 'is anything', test: () => true };
@@ -47,6 +50,8 @@ export const anything: Expectation = { describe: 'is anything', test: () => true
 type Check = [label: string, actual: unknown, expected: Expectation];
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const TEARDOWN_MS = 60_000;
 
 export class Scenario {
 	readonly variant: Variant = variant();
@@ -107,35 +112,51 @@ export class Scenario {
 		return failed;
 	}
 
-	/** Writes every n8n container log to the output dir and returns them by name. */
+	/** Writes every n8n container log to the output dir and returns them by name; throws when one fails. */
 	async collectLogs(): Promise<Record<string, string>> {
 		const out: Record<string, string> = {};
+		const unsaved: string[] = [];
 		const dir = join(this.outputDir, 'logs');
 		mkdirSync(dir, { recursive: true });
 		for (const { name, container } of this.harness.n8nContainers()) {
 			try {
 				out[name] = await logs(container);
 				writeFileSync(join(dir, `${name}.log`), out[name]);
-			} catch {
-				out[name] = '';
+			} catch (error) {
+				unsaved.push(`${name}: ${message(error)}`);
 			}
 		}
+		if (unsaved.length > 0) throw new Error(`logs not saved: ${unsaved.join('; ')}`);
 		return out;
 	}
 
+	/** Limits the body to the test timeout and extends the test, so a late body still leaves its logs and record. */
 	async run(
 		testInfo: {
+			readonly timeout: number;
+			setTimeout(timeoutMs: number): void;
 			attach(name: string, options: { body: string; contentType: string }): Promise<void>;
 		},
 		body: () => Promise<void>,
 	) {
 		const errors: unknown[] = [];
+		const bodyMs = testInfo.timeout;
+		if (bodyMs > 0) testInfo.setTimeout(2 * bodyMs + TEARDOWN_MS);
 		try {
-			await body();
+			const finished = body();
+			await (bodyMs > 0
+				? withTimeout(
+						finished,
+						bodyMs,
+						() => new Error(`scenario body did not finish in ${bodyMs}ms`),
+					)
+				: finished);
 		} catch (error) {
 			errors.push(error);
 			this.result.error = message(error);
-			await this.collectLogs().catch(() => undefined);
+			await this.collectLogs().catch((logError: unknown) => {
+				this.result.logsError = message(logError);
+			});
 		}
 		try {
 			await this.harness.stop();

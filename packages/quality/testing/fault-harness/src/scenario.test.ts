@@ -1,8 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { logs, type Container } from './process';
 import { anything, below, excludes, includes, is, isNot, Scenario, variant } from './scenario';
+
+vi.mock('./process', () => ({ logs: vi.fn() }));
+
+const noTimeout = { timeout: 0, setTimeout: () => {} };
 
 describe('Scenario', () => {
 	let dir: string;
@@ -26,7 +31,7 @@ describe('Scenario', () => {
 		const s = new Scenario('demo', { n8nContainers: () => [], stop }, dir);
 
 		await expect(
-			s.run({ attach }, async () => {
+			s.run({ ...noTimeout, attach }, async () => {
 				s.verify({ always: [['exit code', 1, is(0)]] });
 				await Promise.resolve();
 			}),
@@ -64,12 +69,49 @@ describe('Scenario', () => {
 		);
 
 		await expect(
-			s.run({ attach: async () => await Promise.resolve() }, async () => {
+			s.run({ ...noTimeout, attach: async () => await Promise.resolve() }, async () => {
 				s.verify({ always: [['first', 1, is(0)]] });
 				expect(s.verify({ always: [['second', 0, is(0)]] })).toEqual([]);
 				await Promise.resolve();
 			}),
 		).rejects.toThrow('failed checks: first: 1 is 0');
+	});
+
+	describe('container logs', () => {
+		const container = (name: string) => ({
+			name,
+			role: 'main' as const,
+			container: {} as Container,
+		});
+		const n8nContainers = () => [container('main'), container('worker-1')];
+
+		it('names each log it cannot read and still writes the others', async () => {
+			vi.mocked(logs).mockRejectedValueOnce(new Error('exited with 1')).mockResolvedValueOnce('ok');
+			const s = new Scenario('demo', { n8nContainers, stop: async () => {} }, dir);
+
+			await expect(s.collectLogs()).rejects.toThrow('logs not saved: main: exited with 1');
+			expect(readFileSync(join(dir, 'logs', 'worker-1.log'), 'utf8')).toBe('ok');
+		});
+
+		it('writes the logs before it stops the stack when the body outlasts the test timeout', async () => {
+			vi.mocked(logs).mockResolvedValue('stuck');
+			let savedAtStop = false;
+			const stop = async () => {
+				savedAtStop = existsSync(join(dir, 'logs', 'worker-1.log'));
+				await Promise.resolve();
+			};
+			const setTimeout = vi.fn();
+			const s = new Scenario('demo', { n8nContainers, stop }, dir);
+
+			await expect(
+				s.run(
+					{ timeout: 20, setTimeout, attach: async () => await Promise.resolve() },
+					async () => await new Promise(() => {}),
+				),
+			).rejects.toThrow('scenario body did not finish in 20ms');
+			expect(savedAtStop).toBe(true);
+			expect(setTimeout.mock.calls[0][0]).toBeGreaterThan(40);
+		});
 	});
 });
 
@@ -97,6 +139,7 @@ describe('matchers', () => {
 		['includes in a string', includes('ab'), 'xaby', 'xy'],
 		['includes with a value that is not an array or string', includes('ab'), 'ab', 12],
 		['excludes', excludes('ab'), 'xy', 'xaby'],
+		['excludes with a missing value', excludes('ab'), ['x'], undefined],
 	])('%s', (_label, expectation, pass, fail) => {
 		expect(expectation.test(pass)).toBe(true);
 		expect(expectation.test(fail)).toBe(false);

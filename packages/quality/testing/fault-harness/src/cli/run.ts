@@ -88,6 +88,20 @@ function ensureImage(image: string): boolean {
 	return spawnSync('docker', ['pull', '-q', image], { stdio: 'inherit' }).status === 0;
 }
 
+export const variantEnv = (
+	image: string,
+	variant: Variant,
+	report: string,
+	scenarioEnv?: Record<string, string>,
+): NodeJS.ProcessEnv => ({
+	...process.env,
+	...scenarioEnv,
+	TEST_IMAGE_N8N: image,
+	TEST_IMAGE_TASK_RUNNER: runnersImage(image),
+	FAULT_HARNESS_VARIANT: variant,
+	PLAYWRIGHT_JSON_OUTPUT_NAME: report,
+});
+
 const reportSchema = z.object({ stats: z.object({ expected: z.number() }) });
 
 function passedInReport(file: string): number {
@@ -143,13 +157,7 @@ function main() {
 				{
 					cwd: options.playwrightDir,
 					stdio: 'inherit',
-					env: {
-						...process.env,
-						...scenario.env,
-						TEST_IMAGE_N8N: image,
-						FAULT_HARNESS_VARIANT: variant,
-						PLAYWRIGHT_JSON_OUTPUT_NAME: report,
-					},
+					env: variantEnv(image, variant, report, scenario.env),
 				},
 			);
 			rows.push({ name, variant, image, passed: passedInReport(report), total, exitCode: status });
