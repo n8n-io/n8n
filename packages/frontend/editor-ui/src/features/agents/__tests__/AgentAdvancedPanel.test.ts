@@ -250,7 +250,8 @@ function findStubComponent(wrapper: ReturnType<typeof mount>, testId: string) {
 
 describe('AgentAdvancedPanel', () => {
 	const reasoningHint = '[data-testid="agent-reasoning-row"] [data-test-id="item-description"]';
-	const sandboxEgressHint = '[data-testid="agent-sandbox-egress-row"] [data-test-id="item-description"]';
+	const sandboxEgressHint =
+		'[data-testid="agent-sandbox-egress-row"] [data-test-id="item-description"]';
 
 	beforeEach(() => {
 		ensureLoadedMock.mockReset();
@@ -324,9 +325,7 @@ describe('AgentAdvancedPanel', () => {
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
 		expect(toggle.element).toBeEnabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 	});
 
 	it('enables generic medium reasoning when the toggle flips on', async () => {
@@ -391,9 +390,7 @@ describe('AgentAdvancedPanel', () => {
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
 		expect(toggle.element).toBeDisabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			true,
 		);
@@ -436,9 +433,7 @@ describe('AgentAdvancedPanel', () => {
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
 		expect(toggle.element).toBeEnabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 
 		modelCatalog.value = makeCatalog();
 		await nextTick();
@@ -459,17 +454,13 @@ describe('AgentAdvancedPanel', () => {
 
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.element).toBeEnabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 
 		modelCatalog.value = makeCatalog();
 		await nextTick();
 
 		expect(toggle.element).toBeDisabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
 
@@ -489,9 +480,7 @@ describe('AgentAdvancedPanel', () => {
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
 		expect(toggle.element).toBeEnabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'Let the model reason before responding.',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('Let the model reason before responding.');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			false,
 		);
@@ -519,9 +508,7 @@ describe('AgentAdvancedPanel', () => {
 		const toggle = wrapper.find('[data-testid="agent-reasoning-toggle"]');
 		expect(toggle.exists()).toBe(true);
 		expect(toggle.element).toBeDisabled();
-		expect(wrapper.get(reasoningHint).text()).toBe(
-			'This model does not support reasoning',
-		);
+		expect(wrapper.get(reasoningHint).text()).toBe('This model does not support reasoning');
 		expect(findStubComponent(wrapper, 'agent-reasoning-effort-select').props('disabled')).toBe(
 			true,
 		);
@@ -790,9 +777,7 @@ describe('AgentAdvancedPanel', () => {
 			expect(toggle.exists()).toBe(true);
 			expect(toggle.props('modelValue')).toBe(false);
 			expect(toggle.props('disabled')).toBe(true);
-			expect(wrapper.get(sandboxEgressHint).text()).toBe(
-				'Disabled at the instance level',
-			);
+			expect(wrapper.get(sandboxEgressHint).text()).toBe('Disabled at the instance level');
 
 			await wrapper.find('[data-testid="agent-sandbox-egress-toggle"]').trigger('click');
 			expect(wrapper.emitted('update:config')).toBeUndefined();
