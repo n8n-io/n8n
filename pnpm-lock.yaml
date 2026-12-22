@@ -2350,8 +2350,8 @@ importers:
         specifier: workspace:*
         version: link:../vitest-config
       '@smithy/types':
-        specifier: 4.13.1
-        version: 4.13.1
+        specifier: 'catalog:'
+        version: 4.21.0
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
