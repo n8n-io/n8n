@@ -1,58 +1,101 @@
-# Builds the n8n and runners CI test images (n8nio/n8n:local +
-# n8nio/runners:local) and caches the tarball under a SHA-derived key so
-# downstream jobs in the same workflow run can restore it via
-# load-n8n-docker.
-#
-# Cache-aware: if the tarball for this SHA is already cached (e.g. a parent
-# workflow ran prepare-docker earlier), the build step is skipped and this
-# action becomes a no-op.
-
-name: 'Build n8n CI Docker image'
-description: 'Builds n8nio/n8n + n8nio/runners test images and publishes them as a SHA-keyed cache tarball for downstream shards.'
+name: 'Prepare a CI Docker image'
+description: 'Restore or build one image. Publish only on a cache miss.'
 
 inputs:
+  target:
+    description: 'n8n or runners'
+    required: true
   build-variant:
-    description: 'standard, coverage, or pc. Coverage uses build:docker:coverage. pc builds n8n on the pointer-compressed Node base images.'
+    description: 'standard, coverage, or pc'
     required: false
     default: 'standard'
+  cache-sha:
+    description: 'Override the commit key for the n8n image.'
+    required: false
+    default: ''
+  load:
+    description: 'Download the archive on a hit and load the image into Docker.'
+    required: false
+    default: 'false'
 
 runs:
   using: 'composite'
   steps:
-    - name: Check cache for existing image
+    # The runners key needs the workspace graph before the dependency install.
+    - name: Check for the pinned pnpm
+      if: inputs.target == 'runners'
+      id: pnpm
+      shell: bash
+      run: |
+        node .github/scripts/resolve-pnpm-version.mjs
+        echo "installed=$(pnpm --version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
+    - name: Set up pnpm for the workspace graph
+      if: inputs.target == 'runners' && steps.pnpm.outputs.installed != steps.pnpm.outputs.version
+      uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+      with:
+        install: false
+        version: ${{ steps.pnpm.outputs.version }}
+
+    - name: Resolve runners inputs
+      if: inputs.target == 'runners'
+      id: runners
+      shell: bash
+      run: |
+        digest=$(node .github/actions/build-n8n-docker/runners-key.mjs)
+        echo "key=n8n-runners-v1-${{ runner.arch }}-${{ inputs.build-variant == 'coverage' && 'coverage' || 'standard' }}-$digest" >> "$GITHUB_OUTPUT"
+
+    - name: Check image cache
       id: cache-check
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
-        path: /tmp/n8n-images
-        lookup-only: true
+        key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v3-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
+        path: /tmp/n8n-images/${{ inputs.target }}
+        lookup-only: ${{ inputs.load != 'true' }}
 
     - name: Build Docker image
       if: steps.cache-check.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-nodejs
       with:
-        build-command: ${{ inputs.build-variant == 'coverage' && 'pnpm build:docker:coverage' || 'pnpm build:docker' }}
+        # Do not prune a test shard's installed dependencies on a fallback build.
+        install-command: >-
+          ${{ inputs.target == 'runners' && inputs.load != 'true' &&
+          'pnpm install --frozen-lockfile --filter @n8n/task-runner... --filter @n8n/code-health...
+          --filter .>turbo --filter .>zx --filter .>yaml --filter .>@types/node --filter .>tsc-alias'
+          || 'pnpm install --frozen-lockfile' }}
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          ${{ inputs.target == 'runners' && inputs.load != 'true' && 'packages/@n8n/task-runner/package.json' || '' }}
+        # setup-nodejs only sets this flag for an unfiltered install.
+        build-command: env N8N_BUILD_DEPS_INSTALLED=true pnpm ${{ inputs.build-variant == 'coverage' && 'build:docker:coverage' || 'build:docker' }}
         enable-docker-cache: true
         docker-cache-key: n8n-io/n8n
       env:
         INCLUDE_TEST_CONTROLLER: 'true'
-        DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images
-        DOCKER_BUILD_PC: ${{ inputs.build-variant == 'pc' }}
+        DOCKER_BUILD_TARGET: ${{ inputs.target }}
+        DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images/${{ inputs.target }}
+        DOCKER_BUILD_PC: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' }}
+
+    # Load a new app image once for both template generation and local tests.
+    - name: Load image into Docker
+      if: inputs.load == 'true' || (inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage')
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        ARCHIVE: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' && 'n8n-pc' || inputs.target }}
+      run: docker load -i "/tmp/n8n-images/$TARGET/$ARCHIVE.tar"
 
     # Migrate once per image, not once per stack on each shard. Keep the
     # coverage variant on the regular path so it still exercises migrations.
     - name: Prepare stack database templates
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage'
+      if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage'
       shell: bash
       env:
-        N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/stack-templates
-        N8N_ARCHIVE: ${{ inputs.build-variant == 'pc' && 'n8n-pc' || 'n8n' }}
-      run: |
-        docker load -i "/tmp/n8n-images/$N8N_ARCHIVE.tar"
-        pnpm --filter n8n-containers stack:prepare
+        N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/n8n/stack-templates
+      run: pnpm --filter n8n-containers stack:prepare
 
     - name: Assert pointer compression
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
+      if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
       shell: bash
       run: |
         docker run --rm --entrypoint node n8nio/n8n:local -e "
@@ -63,7 +106,7 @@ runs:
         "
 
     - name: Check native bindings
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
+      if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
       shell: bash
       run: |
         docker run --rm --entrypoint node \
@@ -73,14 +116,9 @@ runs:
           -v "$GITHUB_WORKSPACE/.github/scripts/docker/edit-image-native-smoke-check.mjs:/tmp/edit-image-check.mjs:ro" \
           n8nio/n8n:local /tmp/edit-image-check.mjs
 
-    - name: Report tarball sizes
-      if: steps.cache-check.outputs.cache-hit != 'true'
-      shell: bash
-      run: ls -lh /tmp/n8n-images
-
     - name: Publish image tarball to cache
       if: steps.cache-check.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
-        path: /tmp/n8n-images
+        key: ${{ steps.cache-check.outputs.cache-primary-key }}
+        path: /tmp/n8n-images/${{ inputs.target }}
