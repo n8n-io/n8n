@@ -11444,7 +11444,7 @@ importers:
         version: 7.0.2007
       tsx:
         specifier: 'catalog:'
-        version: 4.19.3
+        version: 4.23.16
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
