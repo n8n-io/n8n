@@ -1,0 +1,40 @@
+packages/cli/src/modules/agents/agent-execution.service.ts
+  h_23d60aac2fe72e 164,1173,1176,1188-1197,1202
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 135-144
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 466
+packages/cli/src/modules/agents/utils/thread-detail-response.ts
+  h_23d60aac2fe72e 12,29
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 11492
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 927-997
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 121,167-177,179-182,293-294,428,463
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelinePill.vue
+  h_23d60aac2fe72e 35-39
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineRow.vue
+  h_23d60aac2fe72e 14,47
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineTable.vue
+  h_23d60aac2fe72e 99-100
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionWakeupItem.vue
+  h_23d60aac2fe72e 1-139
+packages/frontend/editor-ui/src/features/agents/composables/useAgentThreadsApi.ts
+  h_23d60aac2fe72e 141
+packages/frontend/editor-ui/src/features/agents/session-timeline.styles.ts
+  h_23d60aac2fe72e 37
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  h_23d60aac2fe72e 1-5,21-22,67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91b274ec686865d94ca2ba863815894006c72e15",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

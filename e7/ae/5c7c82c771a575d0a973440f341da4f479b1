@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTriggersList.test.ts
+  h_f8b427917eda26 121,125
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_f8b427917eda26 8,324,380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7ae5c7c82c771a575d0a973440f341da4f479b1",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

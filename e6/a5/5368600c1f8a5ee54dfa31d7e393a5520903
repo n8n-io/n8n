@@ -1,0 +1,44 @@
+packages/@n8n/instance-ai/src/workflow-loop/__tests__/workflow-task-service.test.ts
+  s_29efda91605374::t_30c18d001cae4b 686-720,723
+  s_29efda91605374::t_24b90133e68fc8 721-722
+  s_29efda91605374::t_300e6fb90afab0 724-726
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_29efda91605374::t_91c3754157d4f6 389-391,396-402
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_29efda91605374::t_323b7783f86e18 6380,6385-6392
+  s_29efda91605374::t_49f064cf5babdc 6393-6394
+packages/@n8n/instance-ai/src/workflow-loop/workflow-task-service.ts
+  s_29efda91605374::t_c8e5104a88395c 62-64
+packages/@n8n/instance-ai/src/workflow-loop/__tests__/render-claim.test.ts
+  s_13f026a252940b::t_847b14a0c5fab5 3,91-98
+packages/@n8n/instance-ai/src/workflow-loop/render-claim.ts
+  s_29efda91605374::t_73ea175b7b9e7d 89-90,94
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_29efda91605374::t_61afe0cdf82ab1 10099
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/approvalDetails.test.ts
+  s_29efda91605374::t_3a5c5afdf32d5d 465-468
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e6a55368600c1f8a5ee54dfa31d7e393a5520903",
+  "prompts": {},
+  "sessions": {
+    "s_13f026a252940b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b1806164-97f2-41e1-bbec-eccd0ffe15da",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    },
+    "s_29efda91605374": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d3f63deb-2445-49b2-a29e-861db5c1ff95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

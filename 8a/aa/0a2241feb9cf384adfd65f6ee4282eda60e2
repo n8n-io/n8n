@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/src/__tests__/store.test.ts
+  h_8a472ace01776f 1,121-134
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 302-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8aaa0a2241feb9cf384adfd65f6ee4282eda60e2",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+packages/cli/src/modules/promotions.ee/promotions-git.error.ts
+  s_5a5865b409d794::t_344cf9d24f7f55 18-20
+packages/cli/src/modules/promotions.ee/__tests__/promote-empty-remote.integration.test.ts
+  s_5a5865b409d794::t_855ee3300e872d 2-25,27-74,77,79-85,87-96,98,106,108,112,130-132,147
+  s_5a5865b409d794::t_982ba46e381c3c 1
+  s_5a5865b409d794::t_b5bf0d3e14f471 26,76,78,86,97,99-105,107,109-111,113-114,116-122,124-129,133,139-143,145
+  s_5a5865b409d794::t_5f11cb6132546c 123
+  s_5a5865b409d794::t_0fed7b83359943 75,115,134-138,144,146
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_5a5865b409d794::t_f767047b6b4b4f 1377,1782
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  s_5a5865b409d794::t_344cf9d24f7f55 449,452-453,457,462-466,474,482-489,496-498
+  s_5a5865b409d794::t_a7370d2ab176aa 490-495
+  s_5a5865b409d794::t_f767047b6b4b4f 450,454-456,467-473
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_5a5865b409d794::t_344cf9d24f7f55 1901,1903
+  s_5a5865b409d794::t_5f11cb6132546c 667
+  s_5a5865b409d794::t_f767047b6b4b4f 295,1879,1902
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_5a5865b409d794::t_1efd62ba31d32f 877-879
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "240751e05949dfe9b7df17ebe21336b0d5be3995",
+  "prompts": {},
+  "sessions": {
+    "s_5a5865b409d794": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "787f5d55-781c-465f-96d0-026c7f778cf4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

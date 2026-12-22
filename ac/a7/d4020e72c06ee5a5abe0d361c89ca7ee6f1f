@@ -1,0 +1,33 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemo.vue
+  s_366e9cb0a4ba32::t_b8eab4328a92f3 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoClickable.vue
+  s_366e9cb0a4ba32::t_5be52a757b7899 1-41
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoCustomContent.vue
+  s_366e9cb0a4ba32::t_8132f65e950aad 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardDemoHeaderFooter.vue
+  s_366e9cb0a4ba32::t_9b6ec4e75083d5 1-54
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleEmptyState.vue
+  s_366e9cb0a4ba32::t_5d996893f3375f 1-71
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleNotFound.vue
+  s_366e9cb0a4ba32::t_a74571eb176825 1-31
+packages/frontend/@n8n/design-system-docs/src/components/demos/Card/CardExampleWorker.vue
+  s_366e9cb0a4ba32::t_e4f93a07c1b30b 1-27
+packages/frontend/@n8n/design-system-docs/src/pages/components/card.mdx
+  s_366e9cb0a4ba32::t_93f7885426f07d 1-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aca7d4020e72c06ee5a5abe0d361c89ca7ee6f1f",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

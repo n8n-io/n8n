@@ -1,0 +1,23 @@
+packages/cli/src/workflows/publication/workflow-publication-applier.ts
+  s_2859fd5028b702::t_03a57b5edbbb0e 22,183,193,198,254,334-335,339-341
+packages/cli/test/integration/workflows/workflow-publication-owner-mismatch.test.ts
+  s_2859fd5028b702::t_afcc5b670a86de 625,637-641
+packages/cli/test/integration/workflows/workflow-publication-owner-project.test.ts
+  s_2859fd5028b702::t_e81fc2b42741dc 185,194-195,197-199,203,211-212,218-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26e8f28de9bcf359ea2b1490570cd4f97ae4f2b2",
+  "prompts": {},
+  "sessions": {
+    "s_2859fd5028b702": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "63cb0a5a-d13e-4f30-8b3f-fb940ea56b4e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

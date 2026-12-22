@@ -1,0 +1,14 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 7-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ce6130e9d1b0eae484de8e51d6dedc77e6a9976",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

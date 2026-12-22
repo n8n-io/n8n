@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentVisualization.vue
+  h_23d60aac2fe72e 1395,1399
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb5732c7ac38a88f20c6e8303b46d71681de1865",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

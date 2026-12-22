@@ -1,0 +1,52 @@
+packages/cli/src/modules/inbound-auth-core/__tests__/external-identity.test.ts
+  s_c16fab62f9a4c4::t_8e89f27168384d 226-252,257-273,291-303,310-343,353-365
+  s_c16fab62f9a4c4::t_3a6a7d3b0928dc 253-256,304-309
+  s_c16fab62f9a4c4::t_f6b9a0b2c282f0 27-32,35-39
+  s_c16fab62f9a4c4::t_bdfd33517645c7 274-290,344-352
+  s_c16fab62f9a4c4::t_3245a519a7fbaf 40
+packages/@n8n/inbound-auth/src/__tests__/trusted-source-config.test.ts
+  s_c16fab62f9a4c4::t_948a88f01e9309 386-420
+packages/@n8n/api-types/src/dto/trusted-source/__tests__/create-trusted-source.dto.test.ts
+  s_c16fab62f9a4c4::t_a185bd819a2ea2 38-48
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_c16fab62f9a4c4::t_81a2b8cec61ff5 14
+  s_c16fab62f9a4c4::t_788a6e18355c2d 1059-1221
+packages/cli/src/modules/inbound-auth-core/identity/external-identity.ts
+  s_c16fab62f9a4c4::t_a745a257590a4d 131
+  s_c16fab62f9a4c4::t_312cd8cb192c7f 4-6,32-51,95,116-124,147,150
+packages/@n8n/inbound-auth/src/pipeline.ts
+  s_c16fab62f9a4c4::t_13a1ff3d180587 70
+  s_1f69244fdaddd0::t_435e5146bf1996 1,53,71
+packages/cli/src/modules/inbound-auth-core/identity/trusted-source-identity.service.ts
+  s_c16fab62f9a4c4::t_cb2ccca8934410 43-44
+  s_c16fab62f9a4c4::t_f0ac2b03ad2dc6 34-35,412
+  s_c16fab62f9a4c4::t_f8ead5ab7e1123 391,394-397
+  s_c16fab62f9a4c4::t_0aea35be02292d 413-418
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_c16fab62f9a4c4::t_b9bf3cd2beda24 137-140
+  s_1f69244fdaddd0::t_60ee9a6365ab4f 141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "361b85f3e9b9fc0b35cd87b07ac13ba487a36a67",
+  "prompts": {},
+  "sessions": {
+    "s_1f69244fdaddd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "91ed4983-2691-4680-a55c-bfe5680ff70f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_c16fab62f9a4c4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf00c545-310b-4f6f-8719-70e6f4c09fa7",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

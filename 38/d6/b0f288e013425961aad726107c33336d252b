@@ -1,0 +1,21 @@
+pnpm-workspace.yaml
+  s_ff4d51d43736db::t_1bda3178cf3051 349,547
+pnpm-lock.yaml
+  s_ff4d51d43736db::t_534b00bf19f5e9 937,1190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38d6b0f288e013425961aad726107c33336d252b",
+  "prompts": {},
+  "sessions": {
+    "s_ff4d51d43736db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f31926e7-ee65-4376-8313-c3dfd5fd6cef",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

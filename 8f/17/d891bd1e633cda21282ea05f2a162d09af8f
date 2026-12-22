@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/agentVisualizationLayout.test.ts
+  h_23d60aac2fe72e 106,187-226
+packages/frontend/editor-ui/src/features/agents/components/agentVisualizationLayout.ts
+  h_23d60aac2fe72e 102-136,138-140,142-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f17d891bd1e633cda21282ea05f2a162d09af8f",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

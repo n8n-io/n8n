@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTriggersList.test.ts
+  h_f8b427917eda26 345,353-359,445
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggerListItem.types.ts
+  h_f8b427917eda26 15
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggerListItem.vue
+  h_f8b427917eda26 105-106,125-129
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  h_f8b427917eda26 98,362-365,367,402-405
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.test.ts
+  h_f8b427917eda26 155,158,160
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.ts
+  h_f8b427917eda26 66-68,71,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab9b5f8911cd4dbb0e506e2f89377ed293c5d316",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

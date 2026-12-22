@@ -1,0 +1,22 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp-save.test.ts
+  h_8a472ace01776f 1-191
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp.test.ts
+  h_8a472ace01776f 27-40,135,154-156,158-160,284
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp-tools.json
+  h_8a472ace01776f 323-661
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp.ts
+  h_8a472ace01776f 10-22,139-160,182,389-513,552-553
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  h_8a472ace01776f 166-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae804c840d4b5601cf44db0975655707fdbe32ef",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

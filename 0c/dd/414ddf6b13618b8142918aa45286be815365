@@ -1,0 +1,18 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/golden.json
+  h_8a472ace01776f 12-2362,2656-2679,2808-2874,2905-5255,5555-5578,5711-5777
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_8a472ace01776f 3-62,65-70,81
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance.ts
+  h_8a472ace01776f 4,10-21,23,29,31,35-52,64-67,69-91,124-126,145-149,151-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cdd414ddf6b13618b8142918aa45286be815365",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

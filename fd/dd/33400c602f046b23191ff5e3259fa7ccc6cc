@@ -1,0 +1,23 @@
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_56e5503c2c98a0::t_cd3afeb3b4bce2 140,154-155,481
+packages/modules/promotions/frontend/src/components/PromotionProjectEnvironmentsRow.vue
+  s_56e5503c2c98a0::t_145c6e4cae3ea8 39
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_56e5503c2c98a0::t_cd3afeb3b4bce2 6029
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fddd33400c602f046b23191ff5e3259fa7ccc6cc",
+  "prompts": {},
+  "sessions": {
+    "s_56e5503c2c98a0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ac7ab1-ab20-462b-943c-29433b645c84",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

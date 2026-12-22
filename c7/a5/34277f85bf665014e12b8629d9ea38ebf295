@@ -1,0 +1,25 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.test.ts
+  s_d9e592db67e1bf::t_67541d575eac63 193-206
+  s_d9e592db67e1bf::t_64129b24315840 5,12-16,169-192,207-224
+  s_d9e592db67e1bf::t_b5f507771d42f1 225-226
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.vue
+  s_d9e592db67e1bf::t_45c8fdd70da59a 29,41,258,267-268,280,446-447,449-453,526-532
+  s_d9e592db67e1bf::t_d8b9a93e41623b 42,254-257,259-266,269-279,448
+  s_d9e592db67e1bf::t_f566640006be66 533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7a534277f85bf665014e12b8629d9ea38ebf295",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

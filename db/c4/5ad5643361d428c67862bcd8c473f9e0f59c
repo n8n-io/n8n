@@ -1,0 +1,24 @@
+packages/@n8n/db/src/migrations/common/1797424539977-BackfillIsMcpVersionInWorkflowHistory.ts
+  s_82602b635e12d4::t_e757bc13c1af28 4,7-22,30,36-44,51-52,61,64,66
+  s_82602b635e12d4::t_805ef6be2177cf 48,68,70
+packages/cli/test/migration/1797424539977-backfill-is-mcp-version-in-workflow-history.test.ts
+  s_82602b635e12d4::t_8bc290b8bf0d58 20
+  s_82602b635e12d4::t_e4643c9152c966 129
+  s_82602b635e12d4::t_b32472a77a710d 19,21,36,45,49-50,84,100,119-128,130-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dbc45ad5643361d428c67862bcd8c473f9e0f59c",
+  "prompts": {},
+  "sessions": {
+    "s_82602b635e12d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983b6f7c-05a1-45fe-b860-e5d2bf944b19",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

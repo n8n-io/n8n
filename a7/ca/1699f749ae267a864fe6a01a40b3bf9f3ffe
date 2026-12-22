@@ -1,0 +1,198 @@
+packages/cli/src/modules/inbound-auth-core/authentication-pipeline.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 50
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v1.ts
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+packages/@n8n/inbound-auth/src/pipeline.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 66-67
+packages/@n8n/permissions/src/principal.ee.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 70-73
+packages/cli/src/modules/inbound-auth-core/__tests__/resource-admission.test.ts
+  s_4f8332eb120f3a::t_cc301cfbb275d0 270-285
+packages/cli/src/modules/inbound-auth-core/__tests__/authentication-pipeline.test.ts
+  s_4f8332eb120f3a::t_cc301cfbb275d0 98-111
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_4f8332eb120f3a::t_49f1ee96965f20 643-655,678-702
+  s_4f8332eb120f3a::t_b4d29348bb0ada 656-669,671-673,676-677
+  s_4f8332eb120f3a::t_e616cda627786d 670,674-675
+packages/cli/src/modules/inbound-auth-core/resource-admission.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 77
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v2.ts
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 117-120,122,132-133,151-152
+packages/cli/src/public-api/public-api-controller.registry.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 434
+  s_4f8332eb120f3a::t_c89f405514dc07 435,439
+  s_4f8332eb120f3a::t_59880782a6d605 2
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v3.ts
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_4f8332eb120f3a::t_42bc21c304c00a 419-434
+  s_4f8332eb120f3a::t_5fdc7ad10d9573 2,352-374,390-418,435-479
+  s_4f8332eb120f3a::t_aac58b61488c6e 375-389
+  s_4f8332eb120f3a::t_e723007063ad9a 480-481
+packages/cli/src/public-api/__tests__/public-api-controller.registry.test.ts
+  s_4f8332eb120f3a::t_49f1ee96965f20 24,607-610,617-624,631
+  s_4f8332eb120f3a::t_aac58b61488c6e 632,634-644,646-647
+  s_4f8332eb120f3a::t_c54044661cbdb4 633
+  s_4f8332eb120f3a::t_b4d29348bb0ada 611-616,625-630,645
+packages/cli/src/events/maps/relay.event-map.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 573-574
+  s_4f8332eb120f3a::t_79f84374fc1dbb 167-168,228-229,245-246,260-261,273-274,284-285,302-303,313-314,324-325,338-339,352-353,365-366,426-427,495-496,507-508,575-576,718-719,745-746,774-775,787-788,908-909,922-923,935-936,1002-1003,1016-1017,1125-1126,1136-1137,1147-1148,1362-1363,1373-1374,1383-1384,1524-1525,1693-1694,1703-1704,1721-1722,1743-1744,1778-1779,1820-1821,1855-1856,1873-1874,1976-1977,1995-1996,2015-2016,2029-2030,2048-2049,2064-2065,2081-2082,2364-2365,2390-2391,2402-2403,2415-2416,2431-2432,2442-2443,2476-2477
+packages/cli/src/modules/inbound-auth-core/constants.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 26
+packages/@n8n/inbound-auth/src/__tests__/trusted-source-config.test.ts
+  s_4f8332eb120f3a::t_f9751e053979db 11,44,49,81-88,326-341,457-459,475-480
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_4f8332eb120f3a::t_aac58b61488c6e 2817-2860
+  s_4f8332eb120f3a::t_ac19017e7cef37 6071,6073-6076,6078-6080,6082-6084,6086-6087
+  s_4f8332eb120f3a::t_2676e43ea1fc7c 5932,5941-5953,5955-5961,5965-5989,5997-5998,6000,6002-6007,6021-6048,6052-6054,6056-6058,6061-6062,6097
+  s_4f8332eb120f3a::t_9fe3e7bbb88686 5954,5962-5964,5996,5999,6001,6008-6020,6060
+  s_4f8332eb120f3a::t_04e338ecfd2d5a 6063,6088-6096
+  s_4f8332eb120f3a::t_bc6ba0cbc87e59 1565,5933-5940,5990-5995
+  s_4f8332eb120f3a::t_cc8486c210db1f 6064-6070,6072,6077,6081,6085
+  s_4f8332eb120f3a::t_db7d943b931711 6049-6051,6055,6059
+packages/cli/src/modules/inbound-auth-core/__tests__/external-identity.test.ts
+  s_4f8332eb120f3a::t_aac58b61488c6e 199-200,216-220
+  s_4f8332eb120f3a::t_69cb2e472db4ad 177-198,201-215,221-224,226-233
+  s_4f8332eb120f3a::t_a81e6efd328d71 225
+packages/cli/src/modules/inbound-auth-core/identity/trusted-source-identity.service.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 76-78,420-433
+  s_4f8332eb120f3a::t_9faf8fb45f4084 434
+packages/cli/test/integration/inbound-auth-core/trusted-source.store.integration.test.ts
+  s_4f8332eb120f3a::t_b04c541a98ec5a 217,219-221,223-236,238-242
+packages/cli/src/modules/inbound-auth-core/identity/external-identity.ts
+  s_4f8332eb120f3a::t_8ca42a3dffa3cc 38
+  s_4f8332eb120f3a::t_5f3c5819593908 37,39-49,96-101,121
+packages/@n8n/inbound-auth/src/__tests__/fixtures/stored-document.ts
+  s_4f8332eb120f3a::t_f9751e053979db 1-14
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_4f8332eb120f3a::t_ca8f912c007c2e 375-381,390,396-401,404-409,419,428,439,448,454-460,463-469,479,483-489,498,505-510,567,578,591,602,615,626,656,667,811,824,837,849,917,926-930,936-941,944-949,1144-1149,1152-1157,1183,1200,1211,1215-1221,1290,1304,1370,1388,1418,1433,1447,1465,1710,1722,1737,1750,1912,1914-1918,1992,1996-2002,2024,2028-2034,2269,2285,2300,2448,2461,2477,2491,2505,2517,2533,2547,2564,2579,2595,2609,2624,2637
+packages/cli/src/credentials/credentials.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 1201,1610
+  s_4f8332eb120f3a::t_59880782a6d605 7
+packages/cli/src/modules/service-accounts/service-account-management.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 81,176,212,237
+  s_4f8332eb120f3a::t_59880782a6d605 8
+packages/cli/src/modules/type-availability-policies/type-availability-policy.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 14
+  s_4f8332eb120f3a::t_a485142fcdb185 481,578,625,690,815,1011,1021,1031,1158
+packages/cli/src/services/security-settings.service.ts
+  s_4f8332eb120f3a::t_90137b07e622b6 45-46
+  s_4f8332eb120f3a::t_59880782a6d605 2
+  s_4f8332eb120f3a::t_a485142fcdb185 151,179
+  s_4f8332eb120f3a::t_97fa4238214173 50
+packages/cli/src/modules/promotions.ee/promotion-providers.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 78,184,252
+  s_4f8332eb120f3a::t_59880782a6d605 19
+packages/@n8n/backend-services/src/events/__tests__/login-id.test.ts
+  s_4f8332eb120f3a::t_b4d29348bb0ada 2,5,7-33,36,41-42
+  s_4f8332eb120f3a::t_bc6ba0cbc87e59 39,45-46
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 2
+  s_4f8332eb120f3a::t_a485142fcdb185 199
+packages/cli/src/modules/oauth-server/oauth-client-credentials.service.ts
+  s_4f8332eb120f3a::t_97fa4238214173 15,171
+packages/cli/src/executions/execution.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 477
+  s_4f8332eb120f3a::t_59880782a6d605 8
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 455,468
+  s_4f8332eb120f3a::t_59880782a6d605 17
+packages/cli/src/public-api/public-api-rate-limit-settings.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 109
+  s_4f8332eb120f3a::t_59880782a6d605 7
+packages/cli/src/eventbus/event-message-classes/event-message-audit.ts
+  s_4f8332eb120f3a::t_79f84374fc1dbb 21-22
+packages/cli/src/public-api/v1/controllers/n8n-packages.public.controller.ts
+  s_4f8332eb120f3a::t_59880782a6d605 8
+  s_4f8332eb120f3a::t_a485142fcdb185 158,225,327
+packages/cli/src/services/user.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 9
+  s_4f8332eb120f3a::t_a485142fcdb185 315,323,849
+packages/cli/src/modules/promotions.ee/promotion-settings.service.ts
+  s_4f8332eb120f3a::t_2f7a4f5bde2d79 200,207,215
+  s_4f8332eb120f3a::t_59880782a6d605 8
+packages/@n8n/backend-services/README.md
+  s_4f8332eb120f3a::t_4ef1697223788e 33-34
+packages/@n8n/backend-services/src/events/login-id.ts
+  s_4f8332eb120f3a::t_a92c352f281037 16-18
+  s_4f8332eb120f3a::t_20d588d4d44993 11-14,19-22
+  s_4f8332eb120f3a::t_71b6915fd21f31 3-8
+  s_4f8332eb120f3a::t_6cad4eccab8955 9-10,15
+packages/@n8n/backend-services/src/index.ts
+  s_4f8332eb120f3a::t_f2326cb183517d 2
+packages/cli/src/user-management/email/user-management-mailer.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 329
+  s_4f8332eb120f3a::t_59880782a6d605 2
+packages/cli/src/services/project.service.ee.ts
+  s_4f8332eb120f3a::t_cab626f0c5c351 339
+  s_4f8332eb120f3a::t_59880782a6d605 6
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 152,165,189,272
+  s_4f8332eb120f3a::t_59880782a6d605 7
+packages/cli/src/modules/agents/agent-publish.service.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 413,440
+  s_4f8332eb120f3a::t_59880782a6d605 12
+packages/cli/src/modules/community-packages/community-packages.lifecycle.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 7
+  s_4f8332eb120f3a::t_a485142fcdb185 225,262,369,453
+packages/cli/src/modules/n8n-packages/engine/import-telemetry.ts
+  s_4f8332eb120f3a::t_59880782a6d605 1
+  s_4f8332eb120f3a::t_a485142fcdb185 196
+packages/cli/src/modules/provisioning.ee/role-mapping-rule.service.ee.ts
+  s_4f8332eb120f3a::t_59880782a6d605 6
+  s_4f8332eb120f3a::t_a485142fcdb185 124,277,317,394
+packages/cli/src/modules/service-accounts/service-account-credentials.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 6
+  s_4f8332eb120f3a::t_a485142fcdb185 98,131
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 537
+  s_4f8332eb120f3a::t_59880782a6d605 2
+packages/cli/src/public-api/v1/controllers/credentials.public.controller.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 238,347
+  s_4f8332eb120f3a::t_59880782a6d605 17
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 16
+  s_4f8332eb120f3a::t_a485142fcdb185 157,270,314,374
+packages/cli/src/public-api/v1/controllers/execution-limit-write-actor.ts
+  s_4f8332eb120f3a::t_59880782a6d605 2
+  s_4f8332eb120f3a::t_cab626f0c5c351 7
+packages/modules/execution-limits/backend/src/execution-limits.controller.ts
+  s_4f8332eb120f3a::t_cab626f0c5c351 90
+  s_4f8332eb120f3a::t_59880782a6d605 12
+packages/cli/src/modules/agents/agent-service-account.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 1
+  s_4f8332eb120f3a::t_cab626f0c5c351 63,118
+packages/cli/src/eventbus/event-message-classes/event-message-mcp.ts
+  s_4f8332eb120f3a::t_79f84374fc1dbb 23-24
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 7
+  s_4f8332eb120f3a::t_a485142fcdb185 508
+packages/cli/src/environments.ee/variables/variables.service.ee.ts
+  s_4f8332eb120f3a::t_a485142fcdb185 165,252,329
+  s_4f8332eb120f3a::t_59880782a6d605 17
+packages/cli/src/workflows/workflow.service.ts
+  s_4f8332eb120f3a::t_59880782a6d605 17
+  s_4f8332eb120f3a::t_2f7a4f5bde2d79 1358,1509,1530,1543
+  s_4f8332eb120f3a::t_a485142fcdb185 1105,1263,1707,2025,2101,2148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7ca1699f749ae267a864fe6a01a40b3bf9f3ffe",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/@n8n/engine/src/lifecycle-events/guarded-lifecycle-event-publisher.ts
+  s_9802cac1c0181e::t_8068df1bd7479c 7-8
+  s_9802cac1c0181e::t_fd3ccc217f487a 18,20,24-36
+packages/@n8n/engine/src/lifecycle-events/__tests__/guarded-lifecycle-event-publisher.test.ts
+  s_9802cac1c0181e::t_329b654027576e 44-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1d7b184acbffedd82b82faeeb592d93aeabd7e8b",
+  "prompts": {},
+  "sessions": {
+    "s_9802cac1c0181e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f8a46a67-8814-4e0a-9264-ac39b732aae7",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

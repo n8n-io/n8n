@@ -1,0 +1,43 @@
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_c91b7333a48485::t_bd3b120014faa3 77-78
+packages/@n8n/api-types/src/dto/trusted-source/__tests__/create-trusted-source.dto.test.ts
+  s_c91b7333a48485::t_e89c4db65a3bc7 24-37
+packages/cli/docs/adr/ADR-20261214-refuse-id-token-claims-on-an-access-token-without-a-token-type.md
+  s_c91b7333a48485::t_0f01b06578f377 1-94
+packages/@n8n/inbound-auth/src/__tests__/trusted-source-config.test.ts
+  s_c91b7333a48485::t_f290ffcd8ee3c3 124-128
+  s_c91b7333a48485::t_784d15a1ee6879 149-156
+  s_c91b7333a48485::t_655dba32ed949b 30
+packages/cli/src/modules/inbound-auth-core/oauth2-bearer.driver.ts
+  s_c91b7333a48485::t_1fff0faa0b3903 31
+  s_c91b7333a48485::t_ae95eaf44bd854 29-30,32-37
+  s_c91b7333a48485::t_f2370336ec08fe 148-149
+  s_c91b7333a48485::t_648bbe812f34fa 146-147,150-157
+  s_c91b7333a48485::t_1e4bd06e36fe4a 158
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v2.ts
+  s_c91b7333a48485::t_af2362cd214f64 13
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v1.ts
+  s_c91b7333a48485::t_af2362cd214f64 13
+packages/cli/src/modules/inbound-auth-core/__tests__/oauth2-bearer.driver.test.ts
+  s_c91b7333a48485::t_5af32c3162208a 204-206,209-218,233-248,250-284
+  s_c91b7333a48485::t_4c187c067e4fe3 249
+  s_c91b7333a48485::t_a93be4b9f92aac 219-232
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v3.ts
+  s_c91b7333a48485::t_af2362cd214f64 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96548ee2970d9051633b6125a261f0f9293a3896",
+  "prompts": {},
+  "sessions": {
+    "s_c91b7333a48485": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe073f7d-6a63-4ac9-a569-653acb869197",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

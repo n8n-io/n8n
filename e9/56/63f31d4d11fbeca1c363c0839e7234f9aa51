@@ -1,0 +1,21 @@
+docs/properties-design.md
+  s_b857d6579b33a4::t_8bb7b6f13187ad 144-145,189
+docs/properties-design/notion-page.md
+  s_b857d6579b33a4::t_8bb7b6f13187ad 150-151,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e95663f31d4d11fbeca1c363c0839e7234f9aa51",
+  "prompts": {},
+  "sessions": {
+    "s_b857d6579b33a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a38324b0-1767-4de6-bc3b-cba47a3ebc76",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

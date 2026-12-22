@@ -1,0 +1,42 @@
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  h_8fb27e0cdf6d1e 12,87,129,178,225
+packages/cli/src/metrics/prometheus/__tests__/code-sandbox-metrics.service.test.ts
+  h_8fb27e0cdf6d1e 1-81
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  h_8fb27e0cdf6d1e 40,96,179
+packages/cli/src/metrics/prometheus/code-sandbox-metrics.service.ts
+  h_8fb27e0cdf6d1e 1-64
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  h_8fb27e0cdf6d1e 12,88,127
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  h_8fb27e0cdf6d1e 2-4,7-12,14,18-19,25,39-40,60-63,71-76,87,144-146,168-263
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-client.test.ts
+  h_8fb27e0cdf6d1e 14,123,136-141,151-156,178,197,214,223-228,242,252-257,276,289,305,313,323,335-340
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  h_8fb27e0cdf6d1e 9-14,16,35,52
+packages/modules/code-sandbox/backend/src/__tests__/task-outcome.test.ts
+  h_8fb27e0cdf6d1e 3,21,35-40,54-56
+packages/modules/code-sandbox/backend/src/code-sandbox-backend.ts
+  h_8fb27e0cdf6d1e 3,16,34-37,42,45-46,48-50,52-53,55-56,66,69-72,74
+packages/modules/code-sandbox/backend/src/code-sandbox-client.ts
+  h_8fb27e0cdf6d1e 15,75,97
+packages/modules/code-sandbox/backend/src/index.ts
+  h_8fb27e0cdf6d1e 1
+packages/modules/code-sandbox/backend/src/scope-client.ts
+  h_8fb27e0cdf6d1e 12,21,86,89,91,131-132,141,144-145,154-161
+packages/modules/code-sandbox/backend/src/task-metrics.ts
+  h_8fb27e0cdf6d1e 1-109
+packages/modules/code-sandbox/backend/src/task-outcome.ts
+  h_8fb27e0cdf6d1e 5-6,26,31-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c542d72e47d11f6cf58ce37f355107f49ee67a90",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+packages/@n8n/n8n-node-codegen/src/__tests__/contract.test.ts
+  s_ec5f13d5360aea::t_979a381eab8b2c 4,13,22-40,163-181,253-261
+packages/@n8n/n8n-node-codegen/src/contract.ts
+  s_ec5f13d5360aea::t_ed0ccb5bc9ec71 15,60,62
+  s_ec5f13d5360aea::t_a13c25ecccbc69 61,63-64,70,73-75,79-80,165-169
+  s_ec5f13d5360aea::t_9e2d1a57d9aadd 76-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9bb6aca6220c5f233f867ef4b53779adb4300051",
+  "prompts": {},
+  "sessions": {
+    "s_ec5f13d5360aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b680c3-213d-42c5-92e4-2286f9c92d80",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

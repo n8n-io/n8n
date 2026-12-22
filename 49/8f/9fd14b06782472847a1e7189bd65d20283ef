@@ -1,0 +1,32 @@
+.agents/review-rules/qa-dx/ratchets-and-allowlists.md
+  h_425f570cc35a09 16
+OWNERS
+  h_425f570cc35a09 101
+packages/@n8n/module-cli/frontend-module-guide.md
+  h_425f570cc35a09 852-854
+packages/frontend/AGENTS.md
+  h_425f570cc35a09 39-40
+packages/frontend/editor-ui/feature-folders.txt
+  h_425f570cc35a09 1-62
+packages/quality/policy/code-health/README.md
+  h_425f570cc35a09 17
+packages/quality/policy/code-health/src/index.ts
+  h_425f570cc35a09 10,31,151-155,237
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.test.ts
+  h_425f570cc35a09 1-134
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.ts
+  h_425f570cc35a09 1-113
+packages/quality/policy/code-health/src/utils/editor-features.ts
+  h_425f570cc35a09 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "498f9fd14b06782472847a1e7189bd65d20283ef",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

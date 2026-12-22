@@ -1,0 +1,26 @@
+packages/cli/src/modules/agents/agents.module.ts
+  h_23d60aac2fe72e 255-259
+packages/cli/src/modules/agents/repositories/agent-wakeup-timer.repository.ts
+  h_23d60aac2fe72e 34-37,104-124,126-127,137,161-162,169-192
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer-task-handler.test.ts
+  h_23d60aac2fe72e 27-30,50-51,64-65
+packages/cli/src/modules/agents/scheduling/__tests__/agent-wakeup-timer.service.test.ts
+  h_23d60aac2fe72e 5,13,47,59,94,100-105,126,132-148,265-298,309,312-318,320-321,324,335-341,357
+packages/cli/src/modules/agents/scheduling/__tests__/wakeup-timer-tools.test.ts
+  h_23d60aac2fe72e 1-2,18-22,40,55-56,74-75,105-106,129-162,172-173
+packages/cli/src/modules/agents/scheduling/agent-wakeup-timer.service.ts
+  h_23d60aac2fe72e 1,4,14-15,22,48-50,101-104,148,162-165,201-229,238-242,252-262,266,268,284,307-313,316-319,321-324,383,391,397-399,409,413-453,455-457,463,465-466,473,483-486,495-544,551,566
+packages/cli/src/modules/agents/scheduling/wakeup-timer-tools.ts
+  h_23d60aac2fe72e 3,158-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bab28136babab3620fe291124e15019ca4266e6",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.security.test.ts
+  s_06fc01faaa3b18::t_e3c19ebeaa02c1 656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aea7f4cd0db9c776530d63ead22b44a85c3cd38a",
+  "prompts": {},
+  "sessions": {
+    "s_06fc01faaa3b18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "83d840de-c309-4fa0-91bd-d328e00c5080",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

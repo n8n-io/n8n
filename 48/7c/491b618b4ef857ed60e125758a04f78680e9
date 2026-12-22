@@ -1,0 +1,32 @@
+.github/workflows/test-engine-parity-reusable.yml
+  h_8fb27e0cdf6d1e 51
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 60-61,65-66,92
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 21-22,100-108,176-186,283-289,291,293-296
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 13,28-29,155-162,209-210
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 75
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 10,14
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 26-27,60,104-126
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 8,39-62,117
+packages/quality/testing/engine-parity/src/replay.ts
+  h_8fb27e0cdf6d1e 28
+packages/quality/testing/engine-parity/src/report/signature.ts
+  h_8fb27e0cdf6d1e 10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "487c491b618b4ef857ed60e125758a04f78680e9",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

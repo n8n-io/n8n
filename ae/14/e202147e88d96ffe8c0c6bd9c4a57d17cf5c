@@ -1,0 +1,34 @@
+packages/cli/test/integration/service-accounts/service-account-credentials.api.test.ts
+  s_e8d2deee3af9a4::t_98133a7eed873f 246
+  s_e8d2deee3af9a4::t_8afee3b75ef057 240,245,247-256
+  s_4f8332eb120f3a::t_126b17e5cc9653 257
+packages/cli/src/modules/service-accounts/__tests__/service-accounts.module.test.ts
+  s_e8d2deee3af9a4::t_8afee3b75ef057 2,24-32,37,43-44,51,55,58,71,76,79,86,90,93
+packages/cli/src/modules/service-accounts/__tests__/service-account-telemetry.event-relay.test.ts
+  s_e8d2deee3af9a4::t_bf75aef86caf03 2,147-150,152-159
+  s_e8d2deee3af9a4::t_a8f6b6c2a86af4 1,3-146,151,160-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae14e202147e88d96ffe8c0c6bd9c4a57d17cf5c",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    },
+    "s_e8d2deee3af9a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5adc00ab-6e93-4b76-bd92-ad94bf6eb771",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

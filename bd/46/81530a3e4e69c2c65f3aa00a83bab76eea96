@@ -1,0 +1,30 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 2151-2155
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 861-883
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelineView.spec.ts
+  h_23d60aac2fe72e 648-667
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 63-64,84,95-99,109-110,313-323
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 13,16,53,77-78,86,114,407,441,524-530,572-614,684-714
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionsFilter.vue
+  h_23d60aac2fe72e 33
+packages/frontend/editor-ui/src/features/agents/composables/useAgentThreadsApi.ts
+  h_23d60aac2fe72e 13,43,56,140
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  h_23d60aac2fe72e 33,137,307-308,392,494-495,497
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  h_23d60aac2fe72e 440-443,446,507
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd4681530a3e4e69c2c65f3aa00a83bab76eea96",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}
