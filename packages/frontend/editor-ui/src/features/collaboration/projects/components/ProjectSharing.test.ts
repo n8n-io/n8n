@@ -201,8 +201,8 @@ describe('ProjectSharing', () => {
 		expect(getAllByTestId('project-sharing-list-item')).toHaveLength(2);
 		await waitFor(() => {
 			expect(projectLookup().querySelector('input')).toHaveValue('');
-			expect(projectLookup().querySelector('input')).toHaveFocus();
 		});
+		expect(projectLookup().querySelector('input')).toHaveFocus();
 		projectSelectDropdownItems = await openProjectMenu(projectLookup());
 		expect(projectSelectDropdownItems).toHaveLength(1);
 
