@@ -613,15 +613,39 @@ describe('SettingsSso View', () => {
 				return renderView();
 			};
 
-			it('saves the access token audience and the user claim when the SSO source is on triggers', async () => {
+			const getUserClaimInput = async (getByTestId: (id: string) => HTMLElement) => {
+				const input = await waitFor(() =>
+					within(getByTestId('oidc-user-claim')).getByRole('combobox'),
+				);
+				if (!(input instanceof HTMLInputElement)) throw new Error('User claim input not found');
+				return input;
+			};
+
+			const getOpenListbox = async () =>
+				await waitFor(() => {
+					const listbox = document.querySelector('[role="listbox"][data-state="open"]');
+					if (!(listbox instanceof HTMLElement)) throw new Error('User claim list not open');
+					return listbox;
+				});
+
+			beforeAll(() => {
+				Element.prototype.scrollIntoView = vi.fn();
+			});
+
+			it('saves the access token audience and a listed user claim when the SSO source is on triggers', async () => {
 				const { getByTestId } = renderOidcForm('true');
 
 				const audience = await waitFor(() => getByTestId('oidc-access-token-audience'));
 				await waitFor(() => expect(audience).toHaveValue('api://default'));
 				await userEvent.clear(audience);
 				await userEvent.type(audience, ' api://n8n ');
-				await userEvent.clear(getByTestId('oidc-user-claim'));
-				await userEvent.type(getByTestId('oidc-user-claim'), 'oid');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.click(claim);
+				const listbox = await getOpenListbox();
+				expect(within(listbox).getByRole('option', { name: /^uid/ })).toHaveTextContent('Okta');
+				await userEvent.click(within(listbox).getByRole('option', { name: /^oid/ }));
 				await clickSave();
 
 				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
@@ -629,18 +653,53 @@ describe('SettingsSso View', () => {
 				);
 			});
 
-			it('refuses an expression as the user claim', async () => {
+			it('saves a user claim that is not in the list', async () => {
 				const { getByTestId } = renderOidcForm('true');
 
-				const claim = await waitFor(() => getByTestId('oidc-user-claim'));
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.clear(claim);
+				await userEvent.type(claim, 'employee_id');
+				const listbox = await getOpenListbox();
+				const custom = await within(listbox).findByRole('option', { name: /^employee_id/ });
+				expect(custom).toHaveTextContent('Custom claim');
+				await userEvent.click(custom);
+				await waitFor(() => expect(claim).toHaveValue('employee_id'));
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ userClaim: 'employee_id' }),
+				);
+			});
+
+			it('saves no user claim when the admin selects the default sub', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await getUserClaimInput(getByTestId);
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.click(claim);
+				const listbox = await getOpenListbox();
+				await userEvent.click(within(listbox).getByRole('option', { name: /^sub/ }));
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ userClaim: undefined }),
+				);
+			});
+
+			it('offers no expression as the user claim', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await getUserClaimInput(getByTestId);
 				await waitFor(() => expect(claim).toHaveValue('uid'));
 				await userEvent.clear(claim);
 				await userEvent.type(claim, '=uid');
+				const listbox = await getOpenListbox();
 
 				expect(
-					await screen.findByText('Enter a claim name. Expressions are not allowed.'),
+					await within(listbox).findByText('Enter a claim name. Expressions are not allowed.'),
 				).toBeVisible();
-				expect(await screen.findByTestId(SAVE_BUTTON)).toBeDisabled();
+				expect(within(listbox).queryByRole('option', { name: /^=uid/ })).not.toBeInTheDocument();
 			});
 
 			it('hides the fields without the flag and keeps the stored values on save', async () => {

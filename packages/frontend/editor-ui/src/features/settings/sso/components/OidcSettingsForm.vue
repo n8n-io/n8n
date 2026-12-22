@@ -5,7 +5,13 @@ import { SupportedProtocols, useSSOStore } from '../sso.store';
 import { useI18n } from '@n8n/i18n';
 import { I18nT } from 'vue-i18n';
 
-import { N8nInput, N8nSelect2, type SelectOptionBase, type SelectValue } from '@n8n/design-system';
+import {
+	N8nCombobox,
+	N8nInput,
+	N8nSelect2,
+	type SelectOptionBase,
+	type SelectValue,
+} from '@n8n/design-system';
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -93,8 +99,45 @@ const isAdditionalScopesInvalid = computed(() =>
 // The settings of triggers that use the SSO source. Without the flag, the form keeps the stored values.
 const isSsoSourceOnTriggers = computed(() => envFeatureFlag.value('SSO_TRUSTED_SOURCE_TRIGGERS'));
 const accessTokenAudience = ref('');
+// An empty user claim means `sub`, the default of the source.
 const userClaim = ref('');
-const isUserClaimInvalid = computed(() => userClaim.value.trim().startsWith('='));
+const userClaimSearch = ref('');
+const DEFAULT_USER_CLAIM = 'sub';
+// IdPs put the user ID in different access token claims. The list shows the usual ones, and an
+// admin can type another claim name.
+const userClaimHints = computed<Record<string, string>>(() => ({
+	sub: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.default'),
+	oid: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.entra'),
+	uid: i18n.baseText('settings.sso.settings.oidc.userClaim.hint.okta'),
+}));
+const isUserClaimSearchInvalid = computed(() => userClaimSearch.value.trim().startsWith('='));
+const userClaimItems = computed(() => {
+	const presets = Object.entries(userClaimHints.value).map(([value, hint]) => ({
+		value,
+		label: value,
+		keywords: [hint],
+	}));
+	const custom = [userClaim.value.trim(), userClaimSearch.value.trim()].filter(
+		(value, index, values) =>
+			value !== '' &&
+			!value.startsWith('=') &&
+			!(value in userClaimHints.value) &&
+			values.indexOf(value) === index,
+	);
+	// An empty group still draws its divider, so the custom group is added only when it has items.
+	return [
+		{ type: 'group' as const, items: presets },
+		...(custom.length
+			? [{ type: 'group' as const, items: custom.map((value) => ({ value, label: value })) }]
+			: []),
+	];
+});
+const userClaimHint = (value: string) =>
+	userClaimHints.value[value] ?? i18n.baseText('settings.sso.settings.oidc.userClaim.hint.custom');
+const onUserClaimSelect = (value: string | string[] | undefined) => {
+	const claim = typeof value === 'string' ? value.trim() : '';
+	userClaim.value = claim === DEFAULT_USER_CLAIM ? '' : claim;
+};
 
 const getOidcConfig = async () => {
 	const config = await ssoStore.getOidcConfig();
@@ -135,7 +178,6 @@ const cannotSaveOidcSettings = computed(() => {
 
 	return (
 		isAdditionalScopesInvalid.value ||
-		isUserClaimInvalid.value ||
 		(ssoStore.oidcConfig?.clientId === clientId.value &&
 			ssoStore.oidcConfig?.clientSecret === clientSecret.value &&
 			ssoStore.oidcConfig?.discoveryEndpoint === discoveryEndpoint.value &&
@@ -455,28 +497,33 @@ onMounted(async () => {
 					<small>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.help') }}</small>
 				</div>
 				<div :class="$style.group">
-					<label
+					<label for="oidc-user-claim"
 						>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.label') }}
 						<span :class="$style.optional">{{
 							i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
 						}}</span>
 					</label>
-					<N8nInput
-						:model-value="userClaim"
+					<N8nCombobox
+						id="oidc-user-claim"
+						:model-value="userClaim || DEFAULT_USER_CLAIM"
+						:items="userClaimItems"
 						:disabled="isSsoManagedByEnv"
-						type="text"
+						size="large"
 						data-test-id="oidc-user-claim"
 						:placeholder="i18n.baseText('settings.sso.settings.oidc.userClaim.placeholder')"
-						@update:model-value="(v: string) => (userClaim = v)"
-					/>
-					<small v-if="isUserClaimInvalid" :class="$style.fieldError">{{
-						i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
-					}}</small>
-					<small v-else>
-						<I18nT keypath="settings.sso.settings.oidc.userClaim.help" tag="span" scope="global">
-							<template #sub><code>sub</code></template>
-						</I18nT>
-					</small>
+						:empty-text="
+							isUserClaimSearchInvalid
+								? i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
+								: undefined
+						"
+						@update:model-value="onUserClaimSelect"
+						@update:search-term="(term: string) => (userClaimSearch = term)"
+					>
+						<template #item-trailing="{ item, ui }">
+							<span :class="[ui.class, $style.claimHint]">{{ userClaimHint(item.value) }}</span>
+						</template>
+					</N8nCombobox>
+					<small>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.help') }}</small>
 				</div>
 			</template>
 		</div>
