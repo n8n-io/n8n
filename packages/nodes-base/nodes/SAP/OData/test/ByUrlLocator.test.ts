@@ -171,3 +171,144 @@ describe('Entity "By URL"', () => {
 		},
 	);
 });
+
+// The key or entity set alone would address a record of the selected service, not the one the URL names
+describe('"By URL" in another service or client', () => {
+	const OTHER = '/sap/opu/odata/sap/ZZ_OTHER_SRV';
+
+	it.each([
+		['get', { entityKey: { mode: 'url', value: `${HOST}${OTHER}/Customers('ALFKI')` } }],
+		[
+			'update',
+			{
+				entityKey: { mode: 'url', value: `${HOST}${OTHER}/Customers('ALFKI')` },
+				data: '{"CompanyName":"x"}',
+			},
+		],
+		['delete', { entityKey: { mode: 'url', value: `${HOST}${OTHER}/Customers('ALFKI')` } }],
+		['getAll', { entitySet: { mode: 'url', value: `${HOST}${OTHER}/Customers` } }],
+		['create', { entitySet: { mode: 'url', value: `${HOST}${OTHER}/Customers` }, data: '{}' }],
+	])('stops a %s whose URL names another service before any request', async (operation, extra) => {
+		const { ctx } = context({ operation, ...extra }, true);
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain(
+			`The entity URL names service ${OTHER}, but Service is ${SERVICE}`,
+		);
+	});
+
+	it.each([
+		// API Business Hub sandbox: a path prefix in front of the service
+		`https://sandbox.api.sap.com/s4hanacloud${SERVICE}/Customers('ALFKI')`,
+		`${HOST}${SERVICE.toLowerCase()}/Customers('ALFKI')`,
+		`${HOST}${SERVICE}/Customers('ALFKI')?sap-client=100`,
+	])('accepts the selected service in %s', async (url) => {
+		const { ctx } = context({ entityKey: { mode: 'url', value: url } });
+		(ctx.getCredentials as Mock).mockResolvedValue({
+			host: HOST,
+			authentication: 'basicAuth',
+			sapClient: '100',
+		});
+		await new SapOData().execute.call(ctx);
+		expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
+	});
+
+	it.each([
+		// A URL with no service at all, and a navigation URL
+		`${HOST}/sap/opu/odata/sap/Customers('ALFKI')`,
+		// Same host, but another path prefix in front of the service
+		`${HOST}/prd${SERVICE}/Customers('ALFKI')`,
+	])('refuses %s on the credential host', async (url) => {
+		const { ctx } = context({ entityKey: { mode: 'url', value: url } }, true);
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain(`but Service is ${SERVICE}`);
+	});
+
+	it('reads from another host when the URL ends with the selected service', async () => {
+		const { ctx, logger } = context({
+			entityKey: { mode: 'url', value: `https://proxy.internal/gw${SERVICE}/Customers('ALFKI')` },
+		});
+		await new SapOData().execute.call(ctx);
+		expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('https://proxy.internal'));
+	});
+
+	it('checks the service of each item', async () => {
+		const { ctx } = context(
+			{ entityKey: { mode: 'url', value: `${HOST}${SERVICE}/Customers('ALFKI')` } },
+			true,
+		);
+		const services = [`${SERVICE}/`, '/sap/opu/odata/sap/ZZ_OTHER_SRV/'];
+		const original = ctx.getNodeParameter.bind(ctx);
+		Object.assign(ctx, {
+			getInputData: () => [{ json: {} }, { json: {} }],
+			getNodeParameter: (name: string, index: number, fallback: unknown) =>
+				name === 'servicePath' ? services[index] : original(name, index, fallback),
+		});
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
+		expect(items[1].json.error).toContain(
+			'The entity URL names service /sap/opu/odata/sap/API_BUSINESS_PARTNER, but Service is /sap/opu/odata/sap/ZZ_OTHER_SRV',
+		);
+	});
+
+	it('does not accept a service that only ends like the selected one', async () => {
+		const { ctx } = context(
+			{
+				entityKey: {
+					mode: 'url',
+					value: `${HOST}/sap/opu/odata/sap/ZZ_API_BUSINESS_PARTNER/Customers('ALFKI')`,
+				},
+			},
+			true,
+		);
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain('but Service is');
+	});
+
+	it.each([
+		['update', { data: '{"CompanyName":"x"}' }],
+		['getAll', { entitySet: { mode: 'url', value: `${HOST}${SERVICE}/Customers?sap-client=200` } }],
+	])('stops a %s whose URL names another SAP client', async (operation, extra) => {
+		const { ctx } = context(
+			{
+				operation,
+				entityKey: { mode: 'url', value: `${HOST}${SERVICE}/Customers('ALFKI')?sap-client=200` },
+				...extra,
+			},
+			true,
+		);
+		(ctx.getCredentials as Mock).mockResolvedValue({
+			host: HOST,
+			authentication: 'basicAuth',
+			sapClient: '100',
+		});
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain(
+			'The entity URL names SAP client 200, but the credential uses client 100',
+		);
+	});
+});
+
+describe('"By URL" with a client and no client in the credential', () => {
+	const url = `${HOST}${SERVICE}/Customers('ALFKI')?SAP-CLIENT=200`;
+
+	it('stops a write', async () => {
+		const { ctx } = context({ operation: 'delete', entityKey: { mode: 'url', value: url } }, true);
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain(
+			'The entity URL names SAP client 200, but the credential sets no client',
+		);
+	});
+
+	it('only logs a read', async () => {
+		const { ctx, logger } = context({ entityKey: { mode: 'url', value: url } });
+		await new SapOData().execute.call(ctx);
+		expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('SAP client 200'));
+	});
+});

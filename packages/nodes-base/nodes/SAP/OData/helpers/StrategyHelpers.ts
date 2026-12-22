@@ -14,7 +14,9 @@ import {
 	validateEntitySetName,
 	validateJsonInput,
 	validateEntityKey,
+	buildSecureUrl,
 } from './SecurityUtils';
+import { resolveServicePath } from './ServicePathResolver';
 import {
 	convertDataTypes,
 	convertToSapV2Typed,
@@ -41,6 +43,10 @@ export interface IEntityUrlParts {
 	entitySet: string;
 	entityKey?: string;
 	origin: string;
+	/** Path in front of the last segment: host path prefix and service */
+	servicePath: string;
+	/** Every sap-client value of the query, whatever the case of the name */
+	sapClients: string[];
 }
 
 /** Index of the first occurrence of `char` outside single quotes */
@@ -55,8 +61,9 @@ function indexOutsideQuotes(text: string, char: string): number {
 
 /**
  * Entity set name and key from an OData entity URL, for the resource
- * locators' "By URL" modes. The URL is only a source for the names: the
- * request still goes to the credential host and the configured service path.
+ * locators' "By URL" modes. The request still goes to the credential host
+ * and the configured service path; checkUrlTarget refuses a URL that names
+ * another service or SAP client.
  * The last path segment is decoded exactly once, so a key written as
  * 'ZZ%3F%26' becomes 'ZZ?&' and is encoded again by validateAndFormatKey;
  * query string and fragment are ignored.
@@ -87,9 +94,16 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	} catch {
 		throw new NodeOperationError(node, 'Entity URL contains invalid percent-encoding');
 	}
+	const common = {
+		origin: parsed.origin,
+		servicePath: '/' + segments.slice(0, -1).join('/'),
+		sapClients: [...parsed.searchParams]
+			.filter(([name]) => name.toLowerCase() === 'sap-client')
+			.map(([, value]) => value),
+	};
 	const open = indexOutsideQuotes(segment, '(');
 	if (open === -1) {
-		return { entitySet: segment, origin: parsed.origin };
+		return { entitySet: segment, ...common };
 	}
 	if (!segment.endsWith(')') || open === segment.length - 2) {
 		throw new NodeOperationError(node, 'Entity URL has an incomplete key', {
@@ -99,45 +113,109 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	return {
 		entitySet: segment.slice(0, open),
 		entityKey: segment.slice(open + 1, -1),
-		origin: parsed.origin,
+		...common,
 	};
 }
 
-/** The URL is a source for names only; a different host is worth a warning, not a redirect */
-async function warnOnForeignOrigin(context: IExecuteFunctions, origin: string): Promise<void> {
-	try {
-		const { credentials } = await getSapCredentialInfo(context);
-		const credentialOrigin = new URL(String(credentials.host)).origin;
-		if (credentialOrigin !== origin) {
-			context.logger?.warn(
-				`SAP OData: entity URL host ${origin} differs from the credential host ${credentialOrigin}; the request goes to the credential host and the configured service path`,
-			);
-		}
-	} catch {
-		// No credentials in this context; nothing to compare
-	}
+/** Segments decoded once; ICF paths ignore case, so the comparison does too */
+function normalizePath(path: string): string {
+	return path
+		.split('/')
+		.filter((segment) => segment.length > 0)
+		.map((segment) => {
+			try {
+				return decodeURIComponent(segment).toLowerCase();
+			} catch {
+				return segment.toLowerCase();
+			}
+		})
+		.join('/');
 }
 
-/** A write must not go to another record than the URL names: a different host stops it */
-async function stopOnForeignOrigin(context: IExecuteFunctions, origin: string): Promise<void> {
-	let credentialOrigin: string;
+/**
+ * The URL is a source for names only: the request goes to the credential
+ * host, the selected service and the credential client. So a URL that names
+ * another service or client would address another record with the same key,
+ * and stops the item. A different host only logs for a read (a proxy can
+ * name the same system), and stops a write.
+ */
+async function checkUrlTarget(
+	context: IExecuteFunctions,
+	parts: IEntityUrlParts,
+	itemIndex: number,
+	write: boolean,
+): Promise<void> {
+	const node = context.getNode();
+	let credentials: { host?: unknown; sapClient?: unknown } | undefined;
 	try {
-		const { credentials } = await getSapCredentialInfo(context);
-		credentialOrigin = new URL(String(credentials.host)).origin;
+		credentials = (await getSapCredentialInfo(context, itemIndex)).credentials;
 	} catch {
-		// No credentials in this context; nothing to compare
-		return;
+		// No credentials in this context: compare the service path alone
 	}
-	if (credentialOrigin !== origin) {
+
+	let sameHost = true;
+	if (credentials) {
+		const credentialOrigin = new URL(String(credentials.host)).origin;
+		sameHost = credentialOrigin === parts.origin;
+		if (!sameHost) {
+			if (write) {
+				throw new NodeOperationError(
+					node,
+					`The entity URL names host ${parts.origin}, but the credential host is ${credentialOrigin}`,
+					{
+						description:
+							'A write goes to the credential host only. Use a URL of the credential host, or choose the entity By ID.',
+					},
+				);
+			}
+			context.logger?.warn(
+				`SAP OData: entity URL host ${parts.origin} differs from the credential host ${credentialOrigin}; the request goes to the credential host and the configured service path`,
+			);
+		}
+	}
+
+	// On the credential host the path must be the one the request goes to:
+	// host path and service path. Another host (a read only) can add or drop
+	// a proxy prefix, so there the path must only end with the service.
+	const selected = resolveServicePath(context, undefined, itemIndex);
+	const urlPath = normalizePath(parts.servicePath);
+	const expected = normalizePath(
+		new URL(buildSecureUrl(String(credentials?.host ?? 'http://localhost'), selected, '', node))
+			.pathname,
+	);
+	const service = normalizePath(selected);
+	const matches =
+		urlPath === expected || (!sameHost && service !== '' && `/${urlPath}`.endsWith(`/${service}`));
+	if (!matches) {
 		throw new NodeOperationError(
-			context.getNode(),
-			`The entity URL names host ${origin}, but the credential host is ${credentialOrigin}`,
-			{
-				description:
-					'A write goes to the credential host only. Use a URL of the credential host, or choose the entity By ID.',
-			},
+			node,
+			`The entity URL names service ${parts.servicePath}, but Service is ${selected}`,
+			{ description: 'Set Service to the service of the URL, or choose the entity By ID.' },
 		);
 	}
+
+	if (!credentials || parts.sapClients.length === 0) return;
+	const credentialClient = String(credentials.sapClient ?? '').trim();
+	const foreign = parts.sapClients.find((client) => client.trim() !== credentialClient);
+	if (foreign === undefined) return;
+	if (credentialClient) {
+		throw new NodeOperationError(
+			node,
+			`The entity URL names SAP client ${foreign}, but the credential uses client ${credentialClient}`,
+			{ description: 'Use a URL of the credential client, or choose the entity By ID.' },
+		);
+	}
+	// Without a client in the credential, SAP uses the system default client
+	if (write) {
+		throw new NodeOperationError(
+			node,
+			`The entity URL names SAP client ${foreign}, but the credential sets no client`,
+			{ description: 'Set SAP Client in the credential, or choose the entity By ID.' },
+		);
+	}
+	context.logger?.warn(
+		`SAP OData: entity URL names SAP client ${foreign}; the credential sets no client, so the request goes to the default client`,
+	);
 }
 
 const isAbsoluteUrl = (value: string): boolean => /^https?:\/\//i.test(value.trim());
@@ -150,7 +228,11 @@ const isAbsoluteUrl = (value: string): boolean => /^https?:\/\//i.test(value.tri
 const isExactKeyNumber = (value: number): boolean =>
 	Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
 
-export async function getEntitySet(context: IExecuteFunctions, itemIndex: number): Promise<string> {
+export async function getEntitySet(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	write = false,
+): Promise<string> {
 	const entitySetParam = context.getNodeParameter('entitySet', itemIndex) as
 		| string
 		| IResourceLocatorValue;
@@ -161,7 +243,7 @@ export async function getEntitySet(context: IExecuteFunctions, itemIndex: number
 		// "By URL": extract the name; an already extracted value passes through
 		if (entitySetParam.mode === 'url' && isAbsoluteUrl(entitySet)) {
 			const parts = parseEntityUrl(entitySet, context.getNode());
-			await warnOnForeignOrigin(context, parts.origin);
+			await checkUrlTarget(context, parts, itemIndex, write);
 			entitySet = parts.entitySet;
 		}
 	} else {
@@ -173,8 +255,7 @@ export async function getEntitySet(context: IExecuteFunctions, itemIndex: number
 
 /**
  * Raw entity key from the resource locator; "By URL" takes the key from the
- * URL. For a write, a URL for another host than the credential's stops the
- * item; a read only logs it.
+ * URL and checks that it names the record the request goes to (checkUrlTarget).
  */
 export async function getEntityKey(
 	context: IExecuteFunctions,
@@ -215,8 +296,7 @@ export async function getEntityKey(
 			{ description: 'Set Entity Set to the entity set of the URL, or choose the entity By ID.' },
 		);
 	}
-	if (write) await stopOnForeignOrigin(context, parts.origin);
-	else await warnOnForeignOrigin(context, parts.origin);
+	await checkUrlTarget(context, parts, itemIndex, write);
 	return parts.entityKey;
 }
 
