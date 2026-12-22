@@ -940,7 +940,7 @@ export class EnterpriseWorkflowService {
 			const results = await this.workflowTransferService.transfer(
 				user,
 				[workflow.id],
-				destinationProject.id,
+				destinationProject,
 				async (ctx) => {
 					const transferredIds = await this.writeOwnerSharings([workflow], destinationProject, ctx);
 					await this.shareCredentialsWithProject(
@@ -952,7 +952,7 @@ export class EnterpriseWorkflowService {
 					await this.workflowRepository.moveToFolder(workflow.id, parentFolder?.id ?? null, ctx);
 					return transferredIds;
 				},
-				{ publicApi: options.publicApi ?? false },
+				{ publicApi: options.publicApi ?? false, source: options.source, ...loginOf(ctx) },
 			);
 			return results.get(workflow.id);
 		}
@@ -1264,7 +1264,7 @@ export class EnterpriseWorkflowService {
 			const results = await this.workflowTransferService.transfer(
 				user,
 				workflows.map(({ id }) => id),
-				destinationProject.id,
+				destinationProject,
 				async (ctx) => {
 					const transferredIds = await this.writeOwnerSharings(workflows, destinationProject, ctx);
 					await this.shareCredentialsWithProject(
