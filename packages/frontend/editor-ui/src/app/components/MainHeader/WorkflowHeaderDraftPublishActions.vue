@@ -86,6 +86,8 @@ const props = defineProps<{
 	isArchived: IWorkflowDb['isArchived'];
 	isNewWorkflow: boolean;
 	workflowPermissions: PermissionsRecord['workflow'];
+	/** Turns off Shift+P, Ctrl+S and Ctrl+U, for a host that keeps the component out of sight. */
+	disableKeybindings?: boolean;
 }>();
 
 const uiStore = useUIStore();
@@ -951,28 +953,31 @@ const onDropdownMenuSelect = async (action: VERSION_ACTIONS) => {
 	}
 };
 
-useKeybindings({
-	shift_p: {
-		disabled: () => shouldDisablePublishButton.value,
-		run: async () => {
-			await onPublishButtonClick();
+useKeybindings(
+	{
+		shift_p: {
+			disabled: () => shouldDisablePublishButton.value,
+			run: async () => {
+				await onPublishButtonClick();
+			},
+		},
+		'ctrl+s': {
+			disabled: () =>
+				!isNamedVersionsEnabled.value ||
+				!hasUpdatePermission.value ||
+				!workflowDocumentStore.value.versionId,
+			run: async () => {
+				await onNameVersion();
+			},
+		},
+		'ctrl+u': {
+			disabled: () =>
+				!activeVersion.value || !hasUnpublishPermission.value || collaborationReadOnly.value,
+			run: onUnpublish,
 		},
 	},
-	'ctrl+s': {
-		disabled: () =>
-			!isNamedVersionsEnabled.value ||
-			!hasUpdatePermission.value ||
-			!workflowDocumentStore.value.versionId,
-		run: async () => {
-			await onNameVersion();
-		},
-	},
-	'ctrl+u': {
-		disabled: () =>
-			!activeVersion.value || !hasUnpublishPermission.value || collaborationReadOnly.value,
-		run: onUnpublish,
-	},
-});
+	{ disabled: () => props.disableKeybindings === true },
+);
 
 // Experiment cleanup (169_clarify_publishing)
 // Variant A: whether the Publish button gets the first-publish styling and the message.

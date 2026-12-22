@@ -34,6 +34,7 @@ const COLOR_FAMILIES: Record<TimelineColorKind, ColorFamily> = {
 	'hitl-response': 'blue',
 	'background-task-signal': 'mint',
 	'background-task': 'mint',
+	wakeup: 'purple',
 	idle: 'yellow',
 	subagent: 'mint',
 	approved: 'green',

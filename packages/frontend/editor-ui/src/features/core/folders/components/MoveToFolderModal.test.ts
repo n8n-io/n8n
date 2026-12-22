@@ -1256,6 +1256,18 @@ describe('MoveToFolderModal', () => {
 			expect(queryByTestId('transfer-policy-warning')).not.toBeInTheDocument();
 		});
 
+		it('should list the removed sharing once another project is selected', async () => {
+			const { getByTestId } = renderModal('workflow');
+			await waitFor(() => expect(getByTestId('moveFolder-modal')).toBeInTheDocument());
+
+			await selectTeamProject(getByTestId);
+
+			const bullets = getByTestId('transfer-policy-warning').querySelectorAll('li');
+			expect([...bullets].map((li) => li.textContent?.trim())).toEqual([
+				'Existing sharing is removed',
+			]);
+		});
+
 		it('should name the destination project in the warning', async () => {
 			setPreview(unpublishPreview);
 			const { getByTestId } = renderModal('workflow');
@@ -1296,6 +1308,20 @@ describe('MoveToFolderModal', () => {
 					),
 				);
 				expect(toastMock.showForFolder).not.toHaveBeenCalled();
+			});
+
+			it('should skip the move toast of the list when the review toast replaced it', async () => {
+				projectsStore.moveResourceToProject = vi.fn().mockResolvedValue({ reviewRequired: true });
+				toastMock.showForWorkflow.mockReturnValueOnce(true);
+
+				await submitTransfer('workflow', TEST_WORKFLOW_RESOURCE);
+
+				await waitFor(() =>
+					expect(mockEventBus.emit).toHaveBeenCalledWith(
+						'workflow-transferred',
+						expect.objectContaining({ skipToast: true }),
+					),
+				);
 			});
 
 			it('should pass the folder result and project name to the toast', async () => {

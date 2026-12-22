@@ -1,5 +1,6 @@
 import { mock } from 'vitest-mock-extended';
 
+import type { KnowledgeStorageUsageService } from '../../files/knowledge-storage-usage.service';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeSandboxProviderProxy } from '../../knowledge-sandbox-provider-proxy';
 import type { KnowledgeFileRepository } from '../../repositories/knowledge-file.repository';
@@ -19,11 +20,13 @@ describe('KnowledgeRetrievalService', () => {
 	const mirrorService = mock<KnowledgeMirrorService>();
 	const sandboxProviderProxy = mock<KnowledgeSandboxProviderProxy>();
 	const collectionSourceService = mock<KnowledgeCollectionSourceService>();
+	const storageUsage = mock<KnowledgeStorageUsageService>();
 	const service = new KnowledgeRetrievalService(
 		fileRepository,
 		mirrorService,
 		sandboxProviderProxy,
 		collectionSourceService,
+		storageUsage,
 	);
 
 	beforeEach(() => {
@@ -79,6 +82,26 @@ describe('KnowledgeRetrievalService', () => {
 		await service.warmSandbox(scope);
 
 		expect(sandboxProviderProxy.warm).not.toHaveBeenCalled();
+	});
+
+	it('does not warm the sandbox of an agent over its storage limit, and does not destroy it', async () => {
+		fileRepository.hasFilesForAgent.mockResolvedValue(true);
+		storageUsage.isOverLimit.mockResolvedValue(true);
+
+		await service.warmSandbox(scope);
+
+		expect(storageUsage.isOverLimit).toHaveBeenCalledWith('agent-1', {});
+		expect(sandboxProviderProxy.warm).not.toHaveBeenCalled();
+		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
+	});
+
+	it('warms the sandbox of an agent exactly at its storage limit', async () => {
+		fileRepository.hasFilesForAgent.mockResolvedValue(true);
+		storageUsage.isOverLimit.mockResolvedValue(false);
+
+		await service.warmSandbox(scope);
+
+		expect(sandboxProviderProxy.warm).toHaveBeenCalledExactlyOnceWith(scope);
 	});
 
 	it('does not warm the sandbox of a scope without files', async () => {

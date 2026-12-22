@@ -824,6 +824,7 @@ describe('SystemAgentExecutionService', () => {
 
 		const allowedCredentials = {
 			projectId: 'project-1',
+			projectLabel: 'your personal project',
 			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 		};
 
