@@ -18,6 +18,10 @@ export class LruCache<K, V> {
 		return value;
 	}
 
+	peek(key: K): V | undefined {
+		return this.map.get(key);
+	}
+
 	set(key: K, value: V): void {
 		this.map.delete(key);
 		this.map.set(key, value);
@@ -26,6 +30,10 @@ export class LruCache<K, V> {
 			this.map.delete(oldestKey);
 			this.onEvict?.(oldestKey, oldestValue);
 		}
+	}
+
+	delete(key: K): void {
+		this.map.delete(key);
 	}
 
 	get size(): number {

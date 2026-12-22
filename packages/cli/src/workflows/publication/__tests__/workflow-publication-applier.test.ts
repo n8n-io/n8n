@@ -2,12 +2,14 @@ import type {
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
 	WorkflowHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
 import type { Logger } from '@n8n/backend-common';
+import type { PublicationLifecycleHooks } from '@/workflows/publication/publication-lifecycle-hooks';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -53,6 +55,8 @@ describe('WorkflowPublicationApplier', () => {
 	const durableJobProvisioner = mock<DurableJobProvisioner>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowPublisherService = mock<WorkflowPublisherService>();
+	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -70,6 +74,8 @@ describe('WorkflowPublicationApplier', () => {
 		durableJobProvisioner,
 		credentialsPermissionChecker,
 		workflowPublisherService,
+		triggerStatusRepository,
+		lifecycleHooks,
 	);
 
 	function makeRecord(
@@ -149,8 +155,11 @@ describe('WorkflowPublicationApplier', () => {
 		workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([]);
 		workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockReturnValue(new Set());
 		workflowTriggerActivator.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set());
+		workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister.mockResolvedValue(new Set());
+		workflowTriggerActivator.getUnregisteredAsyncTriggerNodeIds.mockResolvedValue(new Set());
 		workflowTriggerActivator.activate.mockResolvedValue({ activated: [], failures: [] });
 		workflowTriggerActivator.deactivate.mockResolvedValue({ externalTeardownFailures: [] });
+		triggerStatusRepository.findRetriedTriggerNodeIds.mockResolvedValue(new Set());
 		workflowTriggerActivator.updateTriggerCount.mockResolvedValue(undefined);
 		// The test nodes are scheduleTrigger nodes, so default every node to 'in-memory'.
 		workflowTriggerActivator.getTriggerKinds.mockImplementation(
@@ -190,10 +199,23 @@ describe('WorkflowPublicationApplier', () => {
 				triggerNode('a'),
 				triggerNode('b'),
 			]);
+			lifecycleHooks.findUnpublishUser.mockResolvedValue('user-1');
+			const record = makeRecord();
 
-			const result = await applier.apply(makeRecord(), abort);
+			const result = await applier.apply(record, abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			// The reporter needs what was loaded when the workflow is deleted before it runs.
+			expect(result).toEqual({
+				type: 'unpublished',
+				workflow: expect.objectContaining({ id: 'wf-1', activeVersionId: null }),
+				deactivatedVersion: oldVersion,
+				unpublishedBy: 'user-1',
+			});
+			expect(lifecycleHooks.findUnpublishUser).toHaveBeenCalledWith(record);
+			// Once the mapping is gone, a delete can remove the publish history.
+			expect(lifecycleHooks.findUnpublishUser.mock.invocationCallOrder[0]).toBeLessThan(
+				workflowPublishedVersionRepository.removePublishedVersion.mock.invocationCallOrder[0],
+			);
 			expect(durableJobProvisioner.deprovisionOwner).toHaveBeenCalledWith({
 				ownerType: 'workflow',
 				ownerId: 'wf-1',
@@ -221,7 +243,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -237,7 +259,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
@@ -261,7 +283,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished', teardownFailures: [failure] });
+			expect(result).toMatchObject({ type: 'unpublished', teardownFailures: [failure] });
 			expect(workflowPublishedVersionRepository.removePublishedVersion).toHaveBeenCalledWith(
 				'wf-1',
 			);
@@ -677,6 +699,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['b']),
 			'update',
 			abort,
+			new Set(),
 		);
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
@@ -702,6 +725,7 @@ describe('WorkflowPublicationApplier', () => {
 				new Set(['a']),
 				expectedMode,
 				abort,
+				new Set(),
 			);
 		});
 
@@ -716,6 +740,7 @@ describe('WorkflowPublicationApplier', () => {
 				new Set(['a']),
 				'update',
 				abort,
+				new Set(),
 			);
 		});
 
@@ -737,6 +762,7 @@ describe('WorkflowPublicationApplier', () => {
 						new Set(['a']),
 						'activate',
 						abort,
+						new Set(),
 					);
 				},
 			);
@@ -752,6 +778,7 @@ describe('WorkflowPublicationApplier', () => {
 					new Set(['a']),
 					'activate',
 					abort,
+					new Set(),
 				);
 			});
 
@@ -770,9 +797,49 @@ describe('WorkflowPublicationApplier', () => {
 					new Set(['a']),
 					expectedMode,
 					abort,
+					new Set(),
 				);
 			});
 		});
+	});
+
+	describe('retried trigger nodes', () => {
+		beforeEach(() => {
+			triggerStatusRepository.findRetriedTriggerNodeIds.mockResolvedValue(new Set(['a']));
+			setTriggerSets([], [triggerNode('a')]);
+		});
+
+		test.each(['startup', 'leadership-takeover', 'reconcile'] as const)(
+			'reason %s passes the retried trigger nodes to the activator',
+			async (reason) => {
+				await applier.apply(makeRecord({ reason }), abort);
+
+				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'wf-1' }),
+					newVersion,
+					new Set(['a']),
+					expect.any(String),
+					abort,
+					new Set(['a']),
+				);
+			},
+		);
+
+		test.each(['publish', 'transfer'] as const)(
+			'reason %s passes no retried trigger nodes to the activator',
+			async (reason) => {
+				await applier.apply(makeRecord({ reason }), abort);
+
+				expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'wf-1' }),
+					newVersion,
+					new Set(['a']),
+					expect.any(String),
+					abort,
+					new Set(),
+				);
+			},
+		);
 	});
 
 	test('reconciles by registering desired non-webhook triggers missing from memory', async () => {
@@ -803,6 +870,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['a']),
 			'update',
 			abort,
+			new Set(),
 		);
 	});
 
@@ -854,6 +922,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['a']),
 			'update',
 			abort,
+			new Set(),
 		);
 	});
 
@@ -877,6 +946,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['b', 'c']),
 			'update',
 			abort,
+			new Set(),
 		);
 	});
 
@@ -949,6 +1019,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['a']),
 			'update',
 			abort,
+			new Set(),
 		);
 		// The cache is invalidated before the version is advanced and repopulated
 		// straight after, so the empty window never serves a stale version, all
@@ -983,6 +1054,7 @@ describe('WorkflowPublicationApplier', () => {
 				new Set(['n8n']),
 				'update',
 				abort,
+				new Set(),
 			);
 		});
 
@@ -1076,6 +1148,7 @@ describe('WorkflowPublicationApplier', () => {
 					errorMessage: 'third-party unavailable',
 				},
 			],
+			error,
 		});
 		// The new version is published despite the partial activation; no deactivation.
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
@@ -1164,6 +1237,7 @@ describe('WorkflowPublicationApplier', () => {
 					errorMessage: error.message,
 				},
 			],
+			error,
 		});
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
@@ -1270,6 +1344,7 @@ describe('WorkflowPublicationApplier', () => {
 					errorMessage: error.message,
 				},
 			],
+			error,
 		});
 		expect(workflowPublishedVersionRepository.setPublishedVersion).toHaveBeenCalledWith(
 			'wf-1',
@@ -1296,6 +1371,7 @@ describe('WorkflowPublicationApplier', () => {
 			new Set(['a']),
 			'activate',
 			abort,
+			new Set(),
 		);
 	});
 
@@ -1524,7 +1600,7 @@ describe('WorkflowPublicationApplier', () => {
 
 			const result = await applier.apply(makeRecord(), abort);
 
-			expect(result).toEqual({ type: 'unpublished' });
+			expect(result).toMatchObject({ type: 'unpublished' });
 			expect(workflowTriggerActivator.deactivate).toHaveBeenCalledWith(
 				expect.anything(),
 				{ nodes: [triggerNode('a')], connections: {} },

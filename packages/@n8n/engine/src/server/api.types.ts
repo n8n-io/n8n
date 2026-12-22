@@ -1,8 +1,11 @@
+import type { JsonValue } from '../common';
 import type {
+	ErrorSourceLink,
 	ExecutionMode,
 	ExecutionStatus,
 	ParentLink,
 	StepError,
+	StepKind,
 	StepSlots,
 	StepOutputSources,
 	StepStatus,
@@ -34,7 +37,11 @@ export interface CancelExecutionResponse {
 /** `T` without its `K` fields. */
 type Without<T, K extends keyof T> = Omit<T, K>;
 
-export type ExecutionListItem = Without<ExecutionSnapshot, 'graph' | 'workflow' | 'steps'>;
+/** The list omits the deadline: only the read of one execution reports why it was cancelled. */
+export type ExecutionListItem = Without<
+	ExecutionSnapshot,
+	'graph' | 'workflow' | 'steps' | 'deadline'
+>;
 
 export interface SearchExecutionsResponse {
 	items: ExecutionListItem[];
@@ -47,7 +54,7 @@ export interface SearchExecutionsResponse {
  * `GET /:id` response. Timestamps go out as ISO strings, since `Date` has no
  * JSON form.
  *
- * TODO(CAT-4234): report real run timing. `createdAt`/`updatedAt` are row
+ * TODO(CET-304): report real run timing. `createdAt`/`updatedAt` are row
  * timestamps, the only timing available today.
  */
 export interface ExecutionSnapshot {
@@ -66,24 +73,101 @@ export interface ExecutionSnapshot {
 	workflow: WorkflowDocument;
 	/** The parent link, or `null` for a top-level execution. */
 	parent: ParentLink | null;
+	/** The execution this error execution reports on, or `null`. */
+	errorSource: ErrorSourceLink | null;
 	createdAt: string;
 	updatedAt: string;
 	finishedAt: string | null;
+	/**
+	 * When the engine cancels the execution if it has not ended, or `null`. A
+	 * cancelled execution that finished at or after it timed out.
+	 */
+	deadline: string | null;
 	/** Only set when the request asked for steps. Oldest first. */
 	steps?: StepDetail[];
+	/** Only set when the request asked for steps. `null` for a top-level execution. */
+	parentWorkflowId?: string | null;
+	/** Only set when the request asked for steps. The executions the steps started, oldest first. */
+	subExecutions?: SubExecutionDetail[];
+	/** Only set when the request asked for steps. The journal entries of the steps, in the order of the writes. */
+	journal?: StepJournalEntryDetail[];
+}
+
+/**
+ * One entry of the step journal, as `GET /:id?includeSteps=true` reports it.
+ * The engine does not read `payload`. The executor that wrote it gives it
+ * its meaning.
+ */
+export interface StepJournalEntryDetail {
+	id: string;
+	stepId: string;
+	/** The attempt of the step that wrote the entry. */
+	attempt: number;
+	/** The zero-based round of the step in which the entry was written. */
+	round: number;
+	payload: JsonValue;
+	createdAt: string;
+}
+
+/**
+ * `GET /:id/progress` response: where the execution and its steps stand,
+ * without the graph, the workflow, or what the steps produced.
+ */
+export interface ExecutionProgressSnapshot {
+	id: string;
+	workflowId: string;
+	status: ExecutionStatus;
+	createdAt: string;
+	finishedAt: string | null;
+	/** Every step of the execution, oldest first. */
+	steps: StepProgressDetail[];
+	/** The executions the steps started, oldest first. */
+	subExecutions: SubExecutionDetail[];
+}
+
+/** A step as `GET /:id/progress` reports it. See `StepDetail` for the timestamps. */
+export interface StepProgressDetail {
+	id: string;
+	nodeId: string;
+	iteration: number;
+	status: StepStatus;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** An execution that a step started, as `GET /:id?includeSteps=true` reports it. */
+export interface SubExecutionDetail {
+	executionId: string;
+	workflowId: string;
+	/** The step that started it. */
+	stepId: string;
 }
 
 /**
  * A step's detail as `GET /:id?includeSteps=true` reports it.
  *
  * No `input`: step inputs are re-derived at run time from predecessor outputs
- * and never persisted, so there's nothing to return. No `attempt`: the engine
- * has no retry mechanism, so it would always be `1`.
+ * and never persisted, so there's nothing to return. No `attempt`: the step row
+ * has one, but this API does not report it yet.
  */
 export interface StepDetail {
 	id: string;
 	nodeId: string;
 	iteration: number;
+	/**
+	 * `graph` for a step of a graph node. `spawned` for a step that runs one
+	 * action of its declaring step, such as one tool call of an agent. A data
+	 * plane older than spawned steps does not send it.
+	 */
+	kind?: StepKind;
+	/** The step that declared the action. `null` for a graph step. */
+	declaringStepId?: string | null;
+	/** The round of the declaring step that declared the action. `null` for a graph step. */
+	round?: number | null;
+	/** The place of the action in its round. `null` for a graph step. */
+	position?: number | null;
+	/** The context of the action, as the declaring step wrote it. `null` for a graph step. */
+	actionContext?: JsonValue | null;
 	status: StepStatus;
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */

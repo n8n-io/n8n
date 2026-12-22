@@ -22,7 +22,7 @@ import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { executeTool } from './utils/executeTool';
 import { convertValueBySchema } from './utils/convertToSchema';
-import { ZodObject } from 'zod';
+import { ZodObject } from 'zod/v3';
 
 export class ToolExecutor implements INodeType {
 	description: INodeTypeDescription = {

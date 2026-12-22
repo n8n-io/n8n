@@ -21,16 +21,14 @@ import { mock } from 'vitest-mock-extended';
 
 import type { TelemetryProxy } from '@n8n/backend-services';
 
-import type { DurableEventLog } from '../../event-bus/durable-event-log';
-import type { InterruptedRunSweeper } from '../../event-bus/interrupted-run-sweeper';
-import type { InstanceAiService } from '../../instance-ai.service';
-import type { InstanceAiEventLogRepository } from '../../repositories/instance-ai-event-log.repository';
+import type { SystemAgentConversationService } from '@/modules/agents/system-agents/system-agent-conversation.service';
 import type { SelfHealingResultRepository } from '../database/self-healing-result.repository';
 import type { WorkflowSuggestionService } from '../../workflow-suggestions/workflow-suggestion.service';
 import type { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
 import type { SelfHealingInvestigationRepository } from '../database/self-healing-investigation.repository';
 import type { SelfHealingResult } from '../database/self-healing-result.entity';
-import type { SelfHealingRunResult } from '../self-healing-agent.service';
+import type { SelfHealingRunResult } from '../self-healing-run';
+import { SelfHealingRunner } from '../self-healing-runner.service';
 import type { SelfHealingExecutionReferenceService } from '../self-healing-execution-reference.service';
 import { SelfHealingInvestigationService } from '../self-healing-investigation.service';
 import type { SelfHealingResultService } from '../self-healing-result.service';
@@ -42,7 +40,10 @@ const input = {
 	backgroundUserId: user.id,
 	executionId: '123',
 };
-const baseline = mock<WorkflowSuggestionBaseline>({ ...input });
+const baseline = mock<WorkflowSuggestionBaseline>({
+	...input,
+	expectedBaseline: mock({ publishedVersionId: 'version' }),
+});
 
 describe('SelfHealingInvestigationService', () => {
 	const investigations = mock<SelfHealingInvestigationRepository>();
@@ -51,10 +52,7 @@ describe('SelfHealingInvestigationService', () => {
 	const resultRepository = mock<SelfHealingResultRepository>();
 	const ownership = mock<SharedWorkflowRepository>();
 	const executions = mock<SelfHealingExecutionReferenceService>();
-	const runtime = mock<InstanceAiService>();
-	const events = mock<InstanceAiEventLogRepository>();
-	const eventLog = mock<DurableEventLog>();
-	const sweeper = mock<InterruptedRunSweeper>();
+	const runtime = mock<SystemAgentConversationService>();
 	const txRunner = mock<TransactionRunner>();
 	const config = mock<InstanceAiConfig>({ workflowSuggestionsEnabled: true });
 	const logger = mock<Logger>();
@@ -77,10 +75,7 @@ describe('SelfHealingInvestigationService', () => {
 		resultRepository,
 		ownership,
 		executions,
-		runtime,
-		events,
-		eventLog,
-		sweeper,
+		new SelfHealingRunner(runtime),
 		txRunner,
 		config,
 		logger,
@@ -91,18 +86,18 @@ describe('SelfHealingInvestigationService', () => {
 	);
 	let investigation: SelfHealingInvestigation;
 	let run: SelfHealingRunResult;
-	let execution: Promise<SelfHealingRunResult> | undefined;
 	let controller: AbortController;
 
 	beforeEach(() => {
 		vi.resetAllMocks();
 		config.workflowSuggestionsEnabled = true;
+		configurationService.isEnabled.mockResolvedValue(true);
+		configurationService.canStartInvestigation.mockResolvedValue(true);
 		configuration.includeSubWorkflows = false;
 		configurations.findForWorkflow.mockResolvedValue(configuration);
 		configurations.findForUpdate.mockResolvedValue(configuration);
 		configurationService.resolveActorOrPause.mockResolvedValue(user);
 		investigations.finishWithoutResult.mockResolvedValue(true);
-		execution = undefined;
 		controller = new AbortController();
 		investigation = mock<SelfHealingInvestigation>({
 			...input,
@@ -138,22 +133,20 @@ describe('SelfHealingInvestigationService', () => {
 		resultRepository.getOpenForWorkflow.mockResolvedValue(null);
 		resultRepository.isInCooldown.mockResolvedValue(false);
 		txRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
-		runtime.startSelfHealingRun.mockImplementation(async (_input, lifecycle) => {
-			execution = (async () => {
-				await lifecycle.onComplete(run, controller.signal);
-				return run;
-			})();
-			return await execution;
-		});
+		investigations.findInvestigation.mockResolvedValue(investigation);
 		results.complete.mockResolvedValue(mock<SelfHealingResult>({ id: 'result' }));
-		events.getRunFinish.mockResolvedValue(null);
-		events.lastFactAt.mockResolvedValue(investigation.createdAt);
 	});
 
 	async function startAndFinish() {
 		const response = await service.start(input);
-		await vi.waitFor(() => expect(execution).toBeDefined());
-		await execution;
+		const [queued] = runtime.startInternalTurn.mock.calls[0];
+		const { lifecycle } = await service.loadClaim({
+			investigationId: String(queued.options.investigationId),
+			threadId: queued.threadId,
+			projectId: queued.projectId,
+			userId: queued.user.id,
+		});
+		await lifecycle.onComplete(run, controller.signal);
 		return response;
 	}
 
@@ -165,7 +158,103 @@ describe('SelfHealingInvestigationService', () => {
 
 		await expect(service.start(input)).rejects.toThrow('Self-healing investigations are disabled.');
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
+	});
+
+	it('does not admit an investigation when self-healing is off', async () => {
+		configurationService.isEnabled.mockResolvedValue(false);
+
+		expect(await service.start(input)).toBeNull();
+		expect(configurations.findForWorkflow).not.toHaveBeenCalled();
+		expect(investigations.createInvestigation).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('does not admit an investigation when the Assistant setup is incomplete', async () => {
+		configurationService.canStartInvestigation.mockResolvedValue(false);
+
+		expect(await service.start(input)).toBeNull();
+		expect(configurations.findForWorkflow).toHaveBeenCalled();
+		expect(investigations.createInvestigation).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('does not read the Assistant setup for a workflow without a configuration', async () => {
+		configurations.findForWorkflow.mockResolvedValue(null);
+
+		expect(await service.start(input)).toBeNull();
+		expect(configurationService.canStartInvestigation).not.toHaveBeenCalled();
+	});
+
+	describe('queued investigations', () => {
+		const scope = {
+			investigationId: 'investigation',
+			threadId: 'private-thread',
+			projectId: 'project',
+			userId: 'actor',
+		};
+		beforeEach(() => {
+			investigations.findInvestigation.mockResolvedValue(investigation);
+			suggestions.captureBaseline.mockResolvedValue({
+				...baseline,
+				projectId: input.projectId,
+				expectedBaseline: mock({ publishedVersionId: 'version' }),
+			});
+		});
+
+		it.each([{ threadId: 'other' }, { projectId: 'other' }, { userId: 'other' }])(
+			'rejects a mismatched scope %j',
+			async (change) => {
+				await expect(service.loadClaim({ ...scope, ...change })).rejects.toThrow(ForbiddenError);
+			},
+		);
+
+		it('rejects an already finished investigation', async () => {
+			investigation.finishedAt = new Date();
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+		});
+
+		it('releases a claim if coverage changes while waiting for the configuration lock', async () => {
+			configurations.findForUpdate.mockImplementationOnce(async () => {
+				configurations.findForWorkflow.mockResolvedValue(null);
+				return configuration;
+			});
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
+		it('releases the claim if the configuration was paused before execution', async () => {
+			configurations.findForUpdate.mockResolvedValueOnce(
+				mock<SelfHealingConfiguration>({ id: 1, enabled: false, enabledById: user.id }),
+			);
+			await expect(service.loadClaim(scope)).rejects.toThrow(ForbiddenError);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
+		it('closes the claim when the hosted turn cannot save its report', async () => {
+			const claim = await service.loadClaim(scope);
+			results.complete.mockRejectedValueOnce(new ConflictError('Stale baseline'));
+			await expect(claim.lifecycle.onComplete(run, controller.signal)).rejects.toThrow(
+				ConflictError,
+			);
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		});
+
+		it('does not investigate a different published version', async () => {
+			investigation.publishedVersionId = 'previous';
+			await expect(service.loadClaim(scope)).rejects.toThrow(ConflictError);
+		});
+
+		it('uses the stored workflow failure and saves the submitted result', async () => {
+			const claim = await service.loadClaim(scope);
+			expect(claim.input.executionId).toBe('123');
+			await claim.lifecycle.onComplete(run, controller.signal);
+			expect(results.complete).toHaveBeenCalledWith(
+				expect.objectContaining({ investigationId: 'investigation', output: run.output }),
+			);
+		});
 	});
 
 	it('uses server references and saves the result directly', async () => {
@@ -173,16 +262,14 @@ describe('SelfHealingInvestigationService', () => {
 			kind: 'investigation',
 			investigationId: investigation.id,
 		});
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledWith(
-			{
-				user,
-				baseline,
-				configurationId: configuration.id,
-				includeSubWorkflows: false,
-				executionId: input.executionId,
-			},
-			expect.objectContaining({ threadId: investigation.threadId, runId: investigation.runId }),
-		);
+		expect(runtime.startInternalTurn).toHaveBeenCalledExactlyOnceWith({
+			agentId: 'self-healing',
+			threadId: 'private-thread',
+			projectId: 'project',
+			user,
+			messageId: 'run',
+			options: { investigationId: 'investigation' },
+		});
 		expect(results.complete).toHaveBeenCalledWith(
 			expect.objectContaining({
 				investigationId: investigation.id,
@@ -196,12 +283,13 @@ describe('SelfHealingInvestigationService', () => {
 	it('passes the sub-workflow setting to the run', async () => {
 		configuration.includeSubWorkflows = true;
 
-		await startAndFinish();
-
-		expect(runtime.startSelfHealingRun).toHaveBeenCalledWith(
-			expect.objectContaining({ includeSubWorkflows: true }),
-			expect.anything(),
-		);
+		const claim = await service.loadClaim({
+			investigationId: investigation.id,
+			threadId: investigation.threadId,
+			projectId: input.projectId,
+			userId: user.id,
+		});
+		expect(claim.input.includeSubWorkflows).toBe(true);
 	});
 
 	it('normalizes final report text before storage', async () => {
@@ -508,7 +596,7 @@ describe('SelfHealingInvestigationService', () => {
 			kind: 'investigation',
 			investigationId: investigation.id,
 		});
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 		expect(executions.validateFailure).not.toHaveBeenCalled();
 		// The first delivery sent the event.
 		expect(telemetry.track).not.toHaveBeenCalled();
@@ -519,7 +607,7 @@ describe('SelfHealingInvestigationService', () => {
 			mock<SelfHealingResult>({ id: 'open-result' }),
 		);
 		expect(await service.start(input)).toEqual({ kind: 'result', resultId: 'open-result' });
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('does not accept output when cancellation arrives during the final baseline check', async () => {
@@ -532,7 +620,7 @@ describe('SelfHealingInvestigationService', () => {
 				await checked.promise;
 				return user;
 			});
-		await service.start(input);
+		const execution = startAndFinish();
 		await checking.promise;
 		controller.abort(new Error('Run cancelled'));
 		checked.resolve();
@@ -549,7 +637,7 @@ describe('SelfHealingInvestigationService', () => {
 			.mockResolvedValueOnce(investigation);
 		await service.start(input);
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('rechecks open results inside the claim transaction', async () => {
@@ -569,7 +657,7 @@ describe('SelfHealingInvestigationService', () => {
 			ctx,
 		);
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('skips a cooldown before capturing a baseline or opening the claim', async () => {
@@ -618,7 +706,7 @@ describe('SelfHealingInvestigationService', () => {
 			ctx,
 		);
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('checks current access before returning existing work', async () => {
@@ -632,7 +720,7 @@ describe('SelfHealingInvestigationService', () => {
 		suggestions.requireCurrentBaseline.mockRejectedValue(new ConflictError('Changed.'));
 		await expect(service.start(input)).rejects.toBeInstanceOf(ConflictError);
 		expect(investigations.createInvestigation).not.toHaveBeenCalled();
-		expect(runtime.startSelfHealingRun).not.toHaveBeenCalled();
+		expect(runtime.startInternalTurn).not.toHaveBeenCalled();
 	});
 
 	it('releases the claim when saving the result fails', async () => {
@@ -643,36 +731,109 @@ describe('SelfHealingInvestigationService', () => {
 		);
 	});
 
-	it('reconciles interrupted work through the Assistant lifecycle', async () => {
-		investigations.listUnfinished.mockResolvedValue([investigation]);
-		events.getRunFinish.mockResolvedValue({ status: 'interrupted', reason: 'crash_interrupted' });
-		await service.reconcile();
-		expect(sweeper.sweepRun).toHaveBeenCalledWith(investigation.threadId, investigation.runId);
-		expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id);
-		expect(results.complete).not.toHaveBeenCalled();
+	it('releases the claim if the queue refuses the turn', async () => {
+		runtime.startInternalTurn.mockRejectedValue(new Error('Unavailable'));
+		await service.start(input);
+		await vi.waitFor(() =>
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id),
+		);
 	});
 
-	it('leaves a live run claimed', async () => {
+	it('keeps the admission decision if both queueing and claim cleanup fail', async () => {
+		const admission = new Error('Queue unavailable');
+		const cleanup = new Error('Database unavailable');
+		runtime.startInternalTurn.mockRejectedValue(admission);
+		investigations.finishWithoutResult.mockRejectedValueOnce(cleanup);
+		await expect(service.start(input)).resolves.toEqual({
+			kind: 'investigation',
+			investigationId: investigation.id,
+		});
+		expect(tracked(SELF_HEALING_EVALUATED_FAILURE)).toEqual([
+			expect.objectContaining({ decision: 'investigate' }),
+		]);
+		for (const error of [admission, cleanup])
+			expect(logger.error).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({ error }),
+			);
+	});
+
+	describe('cancel', () => {
+		it('closes a discarded turn and reports cancellation', async () => {
+			runtime.cancelInternalTurn.mockResolvedValueOnce('discarded');
+
+			await service.cancel(investigation);
+
+			expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+			expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+				expect.objectContaining({
+					investigation_id: investigation.id,
+					termination_reason: 'cancelled',
+				}),
+			]);
+		});
+
+		it.each(['running', 'absent'] as const)(
+			'keeps the claim open when the turn is %s',
+			async (outcome) => {
+				runtime.cancelInternalTurn.mockResolvedValueOnce(outcome);
+
+				await service.cancel(investigation);
+
+				expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
+				expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([]);
+			},
+		);
+	});
+
+	it('expires a live turn after 24 hours even if cancellation fails', async () => {
+		investigation.createdAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
 		investigations.listUnfinished.mockResolvedValue([investigation]);
-		runtime.isRunLive.mockReturnValue(true);
+		runtime.isInternalTurnActive.mockResolvedValue(true);
+		runtime.cancelInternalTurn.mockRejectedValueOnce(new Error('Unavailable'));
 		await service.reconcile();
-		expect(sweeper.sweepRun).not.toHaveBeenCalled();
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
+		expect(runtime.cancelInternalTurn).toHaveBeenCalledExactlyOnceWith(
+			'self-healing',
+			investigation.threadId,
+		);
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([
+			expect.objectContaining({ termination_reason: 'timeout' }),
+		]);
+	});
+
+	it('does not stop an expired turn if another main already finished it', async () => {
+		investigation.createdAt = new Date(0);
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		investigations.finishWithoutResult.mockResolvedValueOnce(false);
+		investigations.findInvestigation.mockResolvedValueOnce(investigation);
+		await service.reconcile();
+		expect(runtime.cancelInternalTurn).not.toHaveBeenCalled();
+		expect(tracked(SELF_HEALING_FINISHED_INVESTIGATION)).toEqual([]);
+	});
+
+	it('releases abandoned claims only after the queue and execution are idle', async () => {
+		investigations.listUnfinished.mockResolvedValue([investigation]);
+		runtime.isInternalTurnActive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		await service.reconcile();
 		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
+		await service.reconcile();
+		expect(runtime.isInternalTurnActive).toHaveBeenCalledWith('self-healing', 'private-thread');
+		expect(investigations.finishWithoutResult).toHaveBeenCalledExactlyOnceWith(investigation.id);
 	});
 
-	it('releases a claim when the process stopped before creating the private thread', async () => {
+	it('keeps the claim if the queue state cannot be read', async () => {
 		investigations.listUnfinished.mockResolvedValue([investigation]);
-		events.lastFactAt.mockResolvedValue(null);
+		runtime.isInternalTurnActive.mockRejectedValueOnce(new Error('Unavailable'));
 		await service.reconcile();
-		expect(investigations.finishWithoutResult).toHaveBeenCalledWith(investigation.id);
-		expect(sweeper.sweepRun).not.toHaveBeenCalled();
+		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
 	});
 
 	it('does not reap a claim while another main can still be starting it', async () => {
 		investigation.createdAt = new Date();
 		investigations.listUnfinished.mockResolvedValue([investigation]);
 		await service.reconcile();
-		expect(sweeper.sweepRun).not.toHaveBeenCalled();
+		expect(runtime.isInternalTurnActive).not.toHaveBeenCalled();
 		expect(investigations.finishWithoutResult).not.toHaveBeenCalled();
 	});
 
@@ -820,7 +981,7 @@ describe('SelfHealingInvestigationService', () => {
 		it('reports a cancelled run when its investigation was deleted', async () => {
 			run.status = 'cancelled';
 			investigations.finishWithoutResult.mockResolvedValue(false);
-			investigations.findInvestigation.mockResolvedValue(null);
+			investigations.findInvestigation.mockResolvedValueOnce(investigation).mockResolvedValue(null);
 
 			await startAndFinish();
 
@@ -831,7 +992,6 @@ describe('SelfHealingInvestigationService', () => {
 
 		it('reports an investigation only when the clean-up task closes it', async () => {
 			investigations.listUnfinished.mockResolvedValue([investigation, investigation]);
-			events.lastFactAt.mockResolvedValue(null);
 			// Another main finished the second investigation first.
 			investigations.finishWithoutResult.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 			investigations.findInvestigation.mockResolvedValue(investigation);

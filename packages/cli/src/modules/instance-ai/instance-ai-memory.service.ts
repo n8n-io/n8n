@@ -15,7 +15,7 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceAiConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { randomUUID } from 'node:crypto';
 import {
 	buildAgentTreeFromEvents,
@@ -279,6 +279,12 @@ function buildLogDerivedSnapshots(
 	return { entries };
 }
 
+/** The user who acts on a thread, also for a self-healing thread, which runs for a user. */
+function threadActorId(resourceId: string): string | undefined {
+	if (!isSelfHealingResourceId(resourceId)) return resourceId;
+	return resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+}
+
 @Service()
 export class InstanceAiMemoryService {
 	private readonly instanceAiConfig: InstanceAiConfig;
@@ -304,10 +310,7 @@ export class InstanceAiMemoryService {
 	/** Resolve the actor for background cleanup without granting thread access. */
 	async getThreadActorId(threadId: string): Promise<string | undefined> {
 		const thread = await this.agentMemory.getThread(threadId);
-		if (!thread) return undefined;
-		if (!isSelfHealingResourceId(thread.resourceId)) return thread.resourceId;
-
-		return thread.resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+		return thread ? threadActorId(thread.resourceId) : undefined;
 	}
 
 	async listThreadHistory(
@@ -385,7 +388,8 @@ export class InstanceAiMemoryService {
 			};
 		}
 
-		const created = await this.agentMemory.saveThreadWithProject(
+		// A concurrent request can create the thread after the check above, so the save says which one did.
+		const { thread, created } = await this.agentMemory.createThreadWithProject(
 			{
 				id: threadId,
 				resourceId: userId,
@@ -400,8 +404,8 @@ export class InstanceAiMemoryService {
 		);
 
 		return {
-			thread: this.toThreadInfo(created),
-			created: true,
+			thread: this.toThreadInfo(thread),
+			created,
 		};
 	}
 
@@ -563,13 +567,18 @@ export class InstanceAiMemoryService {
 		const start = Date.now();
 		let rows;
 		try {
-			const runStarts = await this.eventLogRepository.getRunStarts(threadId);
+			const runStarts = await this.eventLogRepository.getRunStarts(threadId, {});
 			if (runStarts.length === 0) return [];
 
-			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(threadId, pageWindow);
+			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(
+				threadId,
+				pageWindow,
+				{},
+			);
 			rows = await this.eventLogRepository.getForThreadRuns(
 				threadId,
 				expandRunIdsToGroups(windowedRunIds, runStarts),
+				{},
 			);
 		} catch (error) {
 			// Degrade to messages-without-trees rather than failing the page read.
@@ -760,7 +769,7 @@ export class InstanceAiMemoryService {
 	 * before the next thread once `signal` aborts.
 	 */
 	async cleanupExpiredThreads(
-		onThreadDeleted?: (threadId: string) => Promise<void>,
+		onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<number> {
 		const ttlDays = this.instanceAiConfig.threadTtlDays;
@@ -786,7 +795,7 @@ export class InstanceAiMemoryService {
 				if (signal?.aborted) break;
 				if (thread.updatedAt < cutoff) {
 					try {
-						await onThreadDeleted?.(thread.id);
+						await onThreadDeleted?.(thread.id, threadActorId(thread.resourceId));
 						await this.deleteThread(thread.id);
 						deletedCount++;
 						deletedInPage++;

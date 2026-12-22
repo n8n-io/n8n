@@ -88,7 +88,8 @@ export const codeTaskInputSchema = z
 		version: z.literal(CODE_TASK_CONTRACT_VERSION),
 		taskId: z.string().min(1),
 		language: z.literal('javascript'),
-		code: z.string(),
+		code: z.string().min(1),
+		// TODO(CET-760): accept the `runCode` mode.
 		nodeMode: z.enum(CODE_EXECUTION_MODES),
 		continueOnFail: z.boolean(),
 		/** Only for the `runOnceForEachItem` mode. */

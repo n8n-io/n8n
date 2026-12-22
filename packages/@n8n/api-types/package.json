@@ -1,6 +1,6 @@
 {
   "name": "@n8n/api-types",
-  "version": "1.49.0",
+  "version": "2.8.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -19,10 +19,7 @@
   "main": "dist/index.js",
   "module": "src/index.ts",
   "types": "dist/index.d.ts",
-  "sideEffects": [
-    "./src/openapi-extend.ts",
-    "./dist/openapi-extend.js"
-  ],
+  "sideEffects": false,
   "files": [
     "dist/**/*"
   ],

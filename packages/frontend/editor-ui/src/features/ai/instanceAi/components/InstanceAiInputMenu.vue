@@ -31,10 +31,11 @@ const props = withDefaults(
 const emit = defineEmits<{ attachFiles: [] }>();
 const i18n = useI18n();
 const telemetry = useTelemetry();
-const { menuItems, disconnectedConnectionCount, refreshSkills } = useInstanceAiInputMenuItems(
-	() => emit('attachFiles'),
-	() => props.projectId,
-);
+const { menuItems, disconnectedConnectionCount, refreshSkills, handleSubMenuToggle, handleSearch } =
+	useInstanceAiInputMenuItems(
+		() => emit('attachFiles'),
+		() => props.projectId,
+	);
 
 const tooltip = computed(() => {
 	if (props.disabled && props.isStreaming) {
@@ -100,110 +101,127 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 			side="right"
 			align="center"
 			:side-offset="8"
+			hide-when-detached
 			show-arrow
 			:enable-scrolling="false"
 			suppress-auto-focus
-			:z-index="2200"
-			:content-class="$style.coachmark"
+			width="calc(var(--spacing--5xl) + var(--spacing--3xl))"
 		>
 			<template #content>
-				<div data-test-id="instance-ai-local-browser-coachmark">
-					<span :class="$style.coachmarkTitle">{{
+				<div :class="$style.coachmark" data-test-id="instance-ai-local-browser-coachmark">
+					<N8nText bold step="sm" color="text-dark">{{
 						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.title')
-					}}</span>
-					<p :class="$style.coachmarkBody">
-						{{ i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body') }}
-					</p>
+					}}</N8nText>
+					<N8nText step="2xs" color="text-base">{{
+						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body')
+					}}</N8nText>
 					<N8nButton
 						size="small"
-						:label="i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.gotIt')"
-						:class="$style.coachmarkButton"
+						variant="outline"
+						:label="i18n.baseText('generic.gotIt')"
 						data-test-id="instance-ai-local-browser-coachmark-got-it"
 						@click="localBrowserCoachmark.onDismissCoachmark()"
 					/>
 				</div>
 			</template>
 		</N8nPopover>
-		<N8nTooltip :content="tooltip" :content-class="$style.triggerTooltip" placement="top">
-			<N8nDropdownMenu
-				:model-value="isOpen"
-				:items="menuItems"
-				placement="top-start"
-				:disabled="props.disabled"
-				data-test-id="instance-ai-input-menu"
-				@select="handleSelect"
-				@update:model-value="handleUpdateDropdownModelValue"
-			>
-				<template #trigger>
+		<!-- The "Open" submenu can list 40 resources. The same cap as the preview tab picker
+		makes them scroll under the search field. -->
+		<N8nDropdownMenu
+			:model-value="isOpen"
+			:items="menuItems"
+			placement="top-start"
+			sub-menu-max-height="320px"
+			:disabled="props.disabled"
+			data-test-id="instance-ai-input-menu"
+			@select="handleSelect"
+			@search="handleSearch"
+			@submenu:toggle="handleSubMenuToggle"
+			@update:model-value="handleUpdateDropdownModelValue"
+		>
+			<template #trigger>
+				<!-- Keep the explanation available when the dropdown disables its trigger. -->
+				<N8nTooltip
+					as-child
+					:disabled="false"
+					:content-class="$style.triggerTooltip"
+					placement="top"
+				>
+					<template #content>{{ tooltip }}</template>
 					<N8nIconButton
 						icon="plus"
 						variant="ghost"
 						size="medium"
 						icon-size="large"
 						:disabled="props.disabled"
-						:aria-label="tooltip"
+						:focusable-when-disabled="props.isStreaming"
+						:aria-label="
+							props.disabled && props.isStreaming
+								? i18n.baseText('instanceAi.inputMenu.open')
+								: tooltip
+						"
 						:class="[
 							$style.trigger,
 							{ [$style.triggerWithStatus]: disconnectedConnectionCount > 0 },
 						]"
 					/>
-				</template>
+				</N8nTooltip>
+			</template>
 
-				<template #item-leading="{ item, ui }">
-					<N8nNodeIcon
-						v-if="item.data?.toolIcon"
-						:type="item.data.toolIcon.type"
-						:src="item.data.toolIcon.type === 'file' ? item.data.toolIcon.src : undefined"
-						:name="item.data.toolIcon.type === 'icon' ? item.data.toolIcon.name : undefined"
-						:size="16"
-						:class="ui.class"
-					/>
-					<N8nIcon
-						v-else-if="item.icon?.type === 'icon'"
-						:icon="item.icon.value"
-						size="large"
-						:class="ui.class"
-					/>
-				</template>
+			<template #item-leading="{ item, ui }">
+				<N8nNodeIcon
+					v-if="item.data?.toolIcon"
+					:type="item.data.toolIcon.type"
+					:src="item.data.toolIcon.type === 'file' ? item.data.toolIcon.src : undefined"
+					:name="item.data.toolIcon.type === 'icon' ? item.data.toolIcon.name : undefined"
+					:size="16"
+					:class="ui.class"
+				/>
+				<N8nIcon
+					v-else-if="item.icon?.type === 'icon'"
+					:icon="item.icon.value"
+					size="large"
+					:class="ui.class"
+				/>
+			</template>
 
-				<template #item-label="{ item, ui }">
-					<N8nText
-						size="medium"
-						:color="item.disabled ? 'text-xlight' : 'text-dark'"
-						:class="[ui.class, $style.itemLabel, !item.children?.length && $style.itemLabelLeaf]"
+			<template #item-label="{ item, ui }">
+				<N8nText
+					size="medium"
+					:color="item.disabled ? 'text-xlight' : 'text-dark'"
+					:class="[ui.class, $style.itemLabel, !item.children?.length && $style.itemLabelLeaf]"
+				>
+					<span>{{ item.label }}</span>
+					<span
+						v-if="
+							item.data?.status &&
+							item.data.status !== 'none' &&
+							!(item.id === 'tools' && item.data.status === 'connected')
+						"
+						:class="$style.statusIndicator"
+						:aria-label="i18n.baseText(STATUS_LABEL_KEYS[item.data.status])"
 					>
-						<span>{{ item.label }}</span>
+						<N8nSpinner v-if="item.data.status === 'connecting'" size="small" />
+						<N8nIcon
+							v-else-if="item.data.status === 'connected'"
+							icon="check"
+							size="small"
+							:class="[$style.statusIcon, $style.connected]"
+						/>
 						<span
-							v-if="
-								item.data?.status &&
-								item.data.status !== 'none' &&
-								!(item.id === 'tools' && item.data.status === 'connected')
-							"
-							:class="$style.statusIndicator"
-							:aria-label="i18n.baseText(STATUS_LABEL_KEYS[item.data.status])"
-						>
-							<N8nSpinner v-if="item.data.status === 'connecting'" size="small" />
-							<N8nIcon
-								v-else-if="item.data.status === 'connected'"
-								icon="check"
-								size="small"
-								:class="[$style.statusIcon, $style.connected]"
-							/>
-							<span
-								v-else-if="item.id === 'tools'"
-								:class="[$style.statusDot, $style.disconnectedDot]"
-							/>
-							<N8nIcon
-								v-else
-								icon="circle-x"
-								size="small"
-								:class="[$style.statusIcon, $style.disconnected]"
-							/>
-						</span>
-					</N8nText>
-				</template>
-			</N8nDropdownMenu>
-		</N8nTooltip>
+							v-else-if="item.id === 'tools'"
+							:class="[$style.statusDot, $style.disconnectedDot]"
+						/>
+						<N8nIcon
+							v-else
+							icon="circle-x"
+							size="small"
+							:class="[$style.statusIcon, $style.disconnected]"
+						/>
+					</span>
+				</N8nText>
+			</template>
+		</N8nDropdownMenu>
 	</span>
 </template>
 
@@ -212,39 +230,15 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 	display: inline-flex;
 }
 
-// Same look as the canvas and Ask mode coachmarks.
 .coachmark {
-	width: 250px;
-	padding: var(--spacing--xs);
-	background: var(--color--background--shade-2);
-	color: var(--color--foreground--tint-2);
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
 
-	svg {
-		fill: var(--color--background--shade-2);
-		stroke: var(--color--background--shade-2);
-	}
-}
-
-.coachmarkTitle {
-	display: block;
-	padding-bottom: var(--spacing--4xs);
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: 1.45;
-}
-
-.coachmarkBody {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--xl);
-}
-
-.coachmarkButton {
-	margin-top: var(--spacing--2xs);
-	background-color: var(--color--primary);
-
-	&:hover {
-		background-color: var(--color--primary--shade-1);
+	button {
+		margin-top: var(--spacing--3xs);
 	}
 }
 

@@ -1,20 +1,25 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import { BadRequestError, InternalServerError } from '@n8n/errors';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
+import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
+import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import {
+	entityIdOfSegment,
+	PACKAGE_ENTITY_LAYOUT,
+	workflowMetadataFilePath,
+} from '@/modules/n8n-packages/io/manifest-entry';
+import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
-import { writeImportManifest } from './import-manifest-bridge';
+import { isMissingDirectory } from './promotion-working-directory.service';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 
 const selectivePushOptionsSchema = z.object({
@@ -22,6 +27,8 @@ const selectivePushOptionsSchema = z.object({
 	workflowIds: z.array(z.string().min(1)),
 	deletedWorkflowIds: z.array(z.string().min(1)),
 	folderIds: z.array(z.string().min(1)),
+	/** Credentials of the project to write although no selected workflow uses them. */
+	credentialIds: z.array(z.string().min(1)).optional(),
 });
 
 export type SelectivePushOptions = z.infer<typeof selectivePushOptionsSchema>;
@@ -72,8 +79,8 @@ export type ScannedBranch = {
 @Service()
 export class WorkingCopyUpdater {
 	constructor(
-		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
+		private readonly packageImportConfig: PackageImportConfig,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -95,6 +102,10 @@ export class WorkingCopyUpdater {
 		if (new Set(selection.folderIds).size !== selection.folderIds.length) {
 			throw new BadRequestError('folderIds contains duplicates');
 		}
+		const credentialIds = selection.credentialIds ?? [];
+		if (new Set(credentialIds).size !== credentialIds.length) {
+			throw new BadRequestError('credentialIds contains duplicates');
+		}
 
 		const overlap = selection.deletedWorkflowIds.filter((id) => addSet.has(id));
 		if (overlap.length > 0) {
@@ -111,9 +122,11 @@ export class WorkingCopyUpdater {
 		const stagedIds = new Set((staging.workflows ?? []).map((workflow) => workflow.id));
 		const selectedIds = new Set(selection.workflowIds);
 		const stagedFolderIds = new Set((staging.folders ?? []).map((folder) => folder.id));
+		const stagedCredentialIds = new Set((staging.credentials ?? []).map(({ id }) => id));
 		const missing = [
 			...selection.workflowIds.filter((id) => !stagedIds.has(id)),
 			...selection.folderIds.filter((id) => !stagedFolderIds.has(id)),
+			...(selection.credentialIds ?? []).filter((id) => !stagedCredentialIds.has(id)),
 		];
 		const extra = [...stagedIds].filter((id) => !selectedIds.has(id));
 		if (missing.length === 0 && extra.length === 0) return;
@@ -130,6 +143,51 @@ export class WorkingCopyUpdater {
 	 */
 	async readBranchLayout(exportFolder: string): Promise<BranchLayout> {
 		return (await this.scanBranch(exportFolder)).state;
+	}
+
+	/**
+	 * Removes the folders that the branch names for the project ID, whatever the project is
+	 * called now. False when the branch does not hold the project. `beforeWrite` runs just before
+	 * the first removal and can stop it with an error.
+	 */
+	async removeProjectFolder(
+		exportFolder: string,
+		projectId: string,
+		beforeWrite: () => void,
+	): Promise<boolean> {
+		const { directory } = PACKAGE_ENTITY_LAYOUT.projects;
+		const projectsFolder = await this.resolveContained(exportFolder, directory);
+		const entries = await fs
+			.readdir(projectsFolder, { withFileTypes: true })
+			.catch((error: unknown) => {
+				if (isMissingDirectory(error)) return null;
+				throw error;
+			});
+		// A symbolic link stays in the list, so the scan refuses it.
+		const folders = (entries ?? []).filter(
+			(entry) =>
+				(entry.isDirectory() || entry.isSymbolicLink()) &&
+				entityIdOfSegment(entry.name) === projectId,
+		);
+		if (folders.length === 0) return false;
+
+		const { state } = await this.scanBranch(exportFolder);
+		const targets = folders.map(({ name }) => `${directory}/${name}`);
+		const other = state.projects?.find(
+			({ id, target }) =>
+				id !== projectId && targets.some((t) => target === t || isUnder(target, t)),
+		);
+		if (other) {
+			throw new BadRequestError(
+				`"${other.target}" on the branch holds another project. Remove it and retry.`,
+			);
+		}
+
+		beforeWrite();
+		for (const folder of folders) {
+			await fs.rm(path.join(projectsFolder, folder.name), { recursive: true });
+		}
+		return true;
 	}
 
 	private async scanBranch(exportFolder: string): Promise<ScannedBranch> {
@@ -229,9 +287,8 @@ export class WorkingCopyUpdater {
 	}
 
 	/**
-	 * Two dependency files sharing an id in one collection would make the import
-	 * manifest write reject a duplicate late, as an opaque 500. Catch it here as a
-	 * clear bad request, matching the entity check.
+	 * Two dependency files with the same id in one collection make the next read of the
+	 * branch fail. Stop here with a clear bad request, as the entity check does.
 	 */
 	private assertUniqueDependencyIds(dependencies: DependencyRef[]): void {
 		const seen = new Map<string, string>();
@@ -288,6 +345,7 @@ export class WorkingCopyUpdater {
 	): Promise<ScannedBranch> {
 		try {
 			const branch = await this.scanBranch(exportFolder);
+			await this.assertMetadataOfOtherProjects(exportFolder, branch.state, selection.projectId);
 			this.assertDeletionsOnBranch(branch.state, selection);
 			this.assertNoCrossProjectMoves(branch.state, selection);
 			return branch;
@@ -296,6 +354,49 @@ export class WorkingCopyUpdater {
 			this.logger.error('Failed to scan the selective push working copy', { error });
 			throw new InternalServerError(
 				'Failed to apply the selection to the branch. Check the server logs for details.',
+			);
+		}
+	}
+
+	/**
+	 * The derive of the pushed slice checks the metadata file of each workflow of the project,
+	 * after the write. Apply reads the file of every workflow. A damaged file of another project
+	 * would pass this push and fail the next Apply, so check those files before the write. The
+	 * workflows come from the `workflow.json` files of the branch, not from `manifest.json`.
+	 */
+	private async assertMetadataOfOtherProjects(
+		exportFolder: string,
+		branch: BranchLayout,
+		projectId: string,
+	): Promise<void> {
+		const projectTarget = branch.projects?.find((p) => p.id === projectId)?.target;
+		const others = (branch.workflows ?? []).filter(
+			({ target }) => !projectTarget || !isUnder(target, projectTarget),
+		);
+		if (others.length === 0) return;
+
+		const base = await this.resolveContained(exportFolder, '.');
+		const source = { readFile: async (file: string) => await fs.readFile(path.join(base, file)) };
+		for (const { target } of others) {
+			await this.assertWithinEntryLimit(base, workflowMetadataFilePath(target));
+			try {
+				await readWorkflowMetadataFile(source, target);
+			} catch (error) {
+				if (error instanceof UserError) throw new BadRequestError(error.message);
+				throw error;
+			}
+		}
+	}
+
+	/**
+	 * Apply refuses a file above the per-file import limit before it reads it, with this message.
+	 * A missing file passes here, so the metadata read names it as missing.
+	 */
+	private async assertWithinEntryLimit(base: string, entryPath: string): Promise<void> {
+		const stats = await fs.lstat(path.join(base, entryPath)).catch(() => null);
+		if (stats && stats.size > this.packageImportConfig.maxEntryBytes) {
+			throw new BadRequestError(
+				`Package entry "${entryPath}" exceeds the maximum allowed uncompressed size per entry`,
 			);
 		}
 	}
@@ -375,9 +476,7 @@ export class WorkingCopyUpdater {
 	 * Overlay the staging export onto `exportFolder`. Pass `branch` from
 	 * `assertSelectionFitsBranch` for the same folder and selection.
 	 * File work runs on a copy, then the copy replaces the
-	 * export, so a failed write leaves the working copy untouched. After overlay,
-	 * write an import inventory of the remaining files. Delete that write with
-	 * import-manifest-bridge when import walks entity files.
+	 * export, so a failed write leaves the working copy untouched.
 	 */
 	async applySelection(
 		exportFolder: string,
@@ -436,10 +535,9 @@ export class WorkingCopyUpdater {
 					force: true,
 				});
 			}
-			// Drop a renamed dependency's old file so it does not collide on id with
-			// the new one when the import manifest is written. Remove only that file,
-			// not the directory, so a sibling dependency sharing it is not dropped;
-			// remove the directory once it is empty.
+			// Remove the old file of a renamed dependency. Otherwise it has the same id as the new
+			// file in the commit. Remove only that file, because another dependency can use the
+			// same directory. Remove the directory when it is empty.
 			const { renamedInScope, outOfScopeInStaging } = this.partitionChangedDependencies(
 				dependencies,
 				staging,
@@ -455,13 +553,6 @@ export class WorkingCopyUpdater {
 			await this.relocateBranchContainers(workFolder, moves);
 
 			await this.overlayDirectory(stagingFolder, workFolder, outOfScopeInStaging);
-			await writeImportManifest({
-				exportFolder: workFolder,
-				staging,
-				sourceId: this.instanceSettings.instanceId,
-				selectedWorkflowIds: selection.workflowIds,
-				containerMoves: moves,
-			});
 
 			const backupPath = path.join(tempBase, `.${path.basename(exportFolder)}-bak-${randomUUID()}`);
 			await fs.rename(exportFolder, backupPath);
@@ -700,7 +791,7 @@ export class WorkingCopyUpdater {
 
 				const fullPath = path.join(dir, entry.name);
 				const relative = path.relative(src, fullPath).split(path.sep).join('/');
-				if (relative === MANIFEST_FILE || keptFiles.has(relative)) continue;
+				if (keptFiles.has(relative)) continue;
 
 				const destPath = await this.resolveContained(dest, relative, verified);
 				if (entry.isDirectory()) {

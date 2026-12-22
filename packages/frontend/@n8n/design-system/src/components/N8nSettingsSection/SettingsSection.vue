@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, useSlots } from 'vue';
 
-import N8nHeading from '../N8nHeading';
 import N8nText from '../N8nText';
 
 export interface SettingsSectionProps {
@@ -32,9 +31,9 @@ const hasHeader = computed(() =>
 	<section :class="$style.section">
 		<div v-if="hasHeader" :class="$style.header">
 			<slot name="title">
-				<N8nHeading v-if="title" :tag="headingTag" step="md" color="text-dark">
+				<N8nText v-if="title" :tag="headingTag" step="md" color="text-dark">
 					{{ title }}
-				</N8nHeading>
+				</N8nText>
 			</slot>
 			<slot name="description">
 				<N8nText v-if="description" size="small" color="text-base">

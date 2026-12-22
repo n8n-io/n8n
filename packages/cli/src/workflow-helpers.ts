@@ -1,6 +1,5 @@
 import { MAX_PINNED_DATA_SIZE, MAX_WORKFLOW_SIZE, MAX_EXPECTED_REQUEST_SIZE } from '@n8n/api-types';
 import { CredentialsRepository } from '@n8n/db';
-import type { WorkflowEntity, WorkflowHistory } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	collectSubWorkflowOutput,
@@ -276,6 +275,11 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 	workflow: T,
 	projectId: string,
 	cache: ReplaceInvalidCredentialsCache = new Map(),
+	/**
+	 * Credential ids that a package import leaves unresolved. A reference to one of them stays as
+	 * it is when no credential has the id: a credential with the same name is another credential.
+	 */
+	unresolvedIds: ReadonlySet<string> = new Set(),
 ): Promise<T> {
 	const { nodes } = workflow;
 	if (!nodes) return workflow;
@@ -366,6 +370,10 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 					};
 					cache.set(idCacheKey, resolvedCredential);
 					node.credentials[nodeCredentialType] = { ...resolvedCredential };
+					continue;
+				}
+				if (unresolvedIds.has(nodeCredentials.id)) {
+					cache.set(idAndNameCacheKey, { ...nodeCredentials });
 					continue;
 				}
 				// no credentials found for ID, check if some exist for name
@@ -637,31 +645,6 @@ export async function updateParentExecutionWithChildResults(
 	);
 
 	return true;
-}
-
-/**
- * Determines the value to set for a workflow's active version based on the provided parameters.
- * Always updates the active version to the current version for active workflows, clears it when deactivating.
- *
- * @param dbWorkflow - The current workflow entity from the database, before the update
- * @param updatedVersion - The workflow history version of the updated workflow
- * @param updatedActive - Optional boolean indicating if the workflow's active status is being updated
- * @returns The workflow history version to set as active, null if deactivating, or the existing active version if unchanged
- */
-export function getActiveVersionUpdateValue(
-	dbWorkflow: WorkflowEntity,
-	updatedVersion: WorkflowHistory,
-	updatedActive?: boolean,
-) {
-	if (updatedActive) {
-		return updatedVersion;
-	}
-
-	if (updatedActive === false) {
-		return null;
-	}
-
-	return dbWorkflow.activeVersionId ? updatedVersion : null;
 }
 
 /**

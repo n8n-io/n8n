@@ -1,9 +1,14 @@
 import {
+	SKILL_CATALOG,
+	type CatalogSkillFileQueryDto,
 	type AgentSkill,
+	type ConnectPublicSkillSource,
 	type ConnectSkillSourceDto,
+	type DiscoverPublicSkillSource,
 	type DiscoverSkillSourceDto,
 	type DeleteSkillSourceQueryDto,
 	type DiscoveredSkill,
+	type SkillCatalogEntry,
 	type SkillSourceConnectResponse,
 	type SkillSourceDiscovery,
 	type SkillSourceDuplicate,
@@ -11,10 +16,13 @@ import {
 	type SkillSourceReason,
 	type ListSkillSourceCredentialsQueryDto,
 	type ListSkillSourceRepositoriesQueryDto,
+	type ListSkillSourcesQueryDto,
 	type SkillSourceCredentialOption,
 	type SkillSourceRepositoryList,
 	type SkillSourceListItem,
 	type MoveSkillSourceDto,
+	type PublicSkillSourceDiscovery,
+	type PublicSkillSourceImportCheck,
 	type SkillSourceMovePreview,
 	type SkillSourceDeleteBlock,
 	skillNameKey,
@@ -29,10 +37,11 @@ import {
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
-import { ProjectScopeService } from '@n8n/backend-services';
+import { InstanceWriteAccessService, ProjectScopeService } from '@n8n/backend-services';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { v7 as uuidv7, validate as isUuid } from 'uuid';
+import groupBy from 'lodash/groupBy';
 
 import type {
 	SkillSourceConnection,
@@ -53,7 +62,11 @@ import {
 } from '../errors/skill-source-request.error';
 import { SkillSourceClientRegistry } from '../sources/skill-source-client-registry.service';
 import {
+	findBlockingSkillSource,
 	skillSourceIdentityKey,
+	skillSourceFolderKeyPrefix,
+	skillSourceRepositoryKey,
+	skillSourcePathsOverlap,
 	type FetchedSkill,
 	type RemoteSkillRef,
 	type SkillSourceAuth,
@@ -68,6 +81,7 @@ import {
 	type SkillTarget,
 } from '../utils/skill-content';
 import { skillContentHash } from '../utils/skill-content-hash';
+import { SKILL_MD } from '../utils/skill-md';
 import { unreadableSkillHash } from '../utils/skill-unlinked';
 import { skillPreview } from '../utils/skill-preview';
 import { canTakeCredential, skillSourceHealth } from '../utils/skill-source-health';
@@ -78,7 +92,10 @@ import type { ResolvedSkillSourceCredential } from './skill-source-credentials.c
 import { findLosingAgents, isNameTaken, nextFreeName } from './skill.policy';
 import { SkillSecurityScanner } from './skill-security-scanner.service';
 import { SkillService } from './skill.service';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { publicAccessKey, SkillSourceBackoff } from './skill-source-backoff';
+import { SkillSourceToolBudget } from './skill-source-tool-budget';
+import { SkillSyncGate } from './skill-sync-gate';
+import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
 import { SkillUsageProxy } from './skill-usage-proxy.service';
 import {
 	flaggedCodes,
@@ -89,8 +106,14 @@ import {
 
 /** Skills fetched at the same time from one source. */
 const FETCH_CONCURRENCY = 8;
+const catalogByRepositoryBranch = groupBy(
+	SKILL_CATALOG,
+	({ repository, branch }) => `${repository.toLowerCase()}/${branch}`,
+);
 
 type ScopeType = 'global' | 'team' | 'personal';
+type SourceToolSurface = 'assistant' | 'mcp';
+type SourceToolPreview = { revision: string | null; surface: SourceToolSurface };
 
 type MoveAccess = {
 	canReadSource: boolean;
@@ -125,6 +148,7 @@ type ConnectReport = {
 	access: 'public' | 'credential';
 	scope_type: ScopeType;
 	duplicate_result: SkillSourceDuplicate['kind'];
+	surface?: SourceToolSurface;
 };
 
 /** One skill of the source, read and checked against the rules of n8n skills. */
@@ -145,7 +169,7 @@ type ReadSkill = {
 @Service()
 export class SkillSourceService {
 	constructor(
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly skillAccess: SkillAccessService,
 		private readonly skillService: SkillService,
 		private readonly skillRepository: SkillRepository,
@@ -157,7 +181,37 @@ export class SkillSourceService {
 		private readonly credentials: SkillSourceCredentialsProxy,
 		private readonly skillUsage: SkillUsageProxy,
 		private readonly projectScopeService: ProjectScopeService,
+		private readonly toolBudget: SkillSourceToolBudget,
+		private readonly backoff: SkillSourceBackoff,
+		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
+		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
+
+	async readCatalogFile(
+		user: User,
+		{ id, path }: CatalogSkillFileQueryDto,
+		projectId: string | null,
+	): Promise<string> {
+		this.skillSyncGate.assertEnabled();
+		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
+			throw new NotFoundError('Not found');
+		await this.skillAccess.assertCanCreate(user, { projectId });
+		const entry = SKILL_CATALOG.find((item) => item.id === id);
+		if (!entry || (path !== SKILL_MD && !entry.referenceFiles.includes(path))) {
+			throw new NotFoundError('Catalog file not found');
+		}
+		const client = this.clients.get('github');
+		if (!client?.readPublicFile) throw new NotFoundError('Source client unavailable');
+		try {
+			return await client.readPublicFile(
+				entry.url,
+				entry.reviewedRevision,
+				`${entry.location}/${path}`,
+			);
+		} catch (error) {
+			throw toSkillSourceRequestError(error);
+		}
+	}
 
 	/**
 	 * Reads a link and lists its skills for the picker. Writes nothing. The connect funnel
@@ -165,51 +219,106 @@ export class SkillSourceService {
 	 * a failed connect. A discover that succeeds reports nothing: the connect reports it.
 	 */
 	async discover(user: User, payload: DiscoverSkillSourceDto): Promise<SkillSourceDiscovery> {
-		await this.flagGate.assertEnabled(user);
+		const { revision: _revision, ...result } = await this.discoverWith(
+			user,
+			payload,
+			(read, row) => {
+				const preview = read.fetched
+					? skillPreview(read.fetched.content)
+					: { files: [], truncated: false };
+				return {
+					...row,
+					description: read.skill?.description ?? read.fetched?.content.description ?? null,
+					skippedFiles: read.fetched?.skippedFiles ?? [],
+					previewFiles: preview.files,
+					previewTruncated: preview.truncated,
+					error: read.error ? { reason: read.error.reason, message: read.error.message } : null,
+					check: read.check ?? null,
+				};
+			},
+		);
+		return result;
+	}
+
+	async discoverPublic(
+		user: User,
+		{ url, scope, projectId }: DiscoverPublicSkillSource,
+		surface: SourceToolSurface,
+	): Promise<PublicSkillSourceDiscovery> {
+		return await this.discoverWith(
+			user,
+			{ url, scope, projectId },
+			(read, row) => ({
+				...row,
+				verdict: read.check?.verdict ?? null,
+				reason: read.error?.reason ?? null,
+			}),
+			surface,
+		);
+	}
+
+	private async discoverWith<T>(
+		user: User,
+		payload: DiscoverSkillSourceDto,
+		format: (
+			read: ReadSkill,
+			row: Pick<DiscoveredSkill, 'key' | 'location' | 'name' | 'nameTaken' | 'webUrl'>,
+		) => T,
+		surface?: SourceToolSurface,
+	) {
+		this.skillSyncGate.assertEnabled();
 		const { target, scopeType } = await this.resolveScope(user, payload);
-		const report = connectReport(scopeType, payload.credentialId);
+		const report = {
+			...connectReport(scopeType, payload.credentialId, surface),
+			...(await this.skillsTelemetry.experimentContext(user, payload.telemetry)),
+		};
 		try {
-			const source = await this.parse(payload, user, target.projectId);
+			if (surface) this.toolBudget.take(user.id);
+			const source = await this.parse(payload, user, target.projectId, surface !== undefined);
 			report.provider = source.type;
-			const duplicate = await this.duplicateOf(user, source.identityKey, target.projectId);
+			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			const discovered = await this.discoverAll(source);
-			const skills = await this.readAll(source, discovered);
-			const names = await this.skillRepository.findLatestNamesInTarget(target);
-			const nameTaken = (read: ReadSkill) =>
-				read.skill !== undefined && isNameTaken(read.skill.name, names);
 			const { client, locator } = source;
+			const described = {
+				type: source.type,
+				...client.describe(locator),
+				webUrl: client.webUrl(locator),
+			};
+			// Nothing from this repository can be imported, so the answer does not read its skills.
 			if (duplicate.kind === 'blocked') {
 				await this.skillsTelemetry.connectedSource(
 					{ ...report, status: 'failure', reason: 'duplicate_source' },
 					user.id,
 				);
-			} else {
-				// A row with a taken name shows that, and not the verdict.
-				const shown = skills.filter((read) => !nameTaken(read));
-				await this.trackFlagged(user, source.type, shown);
+				return {
+					source: described,
+					duplicate,
+					revision: null,
+					skills: [] as T[],
+					truncated: false,
+				};
 			}
+			const discovered = await this.discoverAll(source);
+			const skills = await this.readAll(source, discovered);
+			const names = await this.skillRepository.findLatestNamesInTarget(target);
+			const nameTaken = (read: ReadSkill) =>
+				read.skill !== undefined && isNameTaken(read.skill.name, names);
+			// A row with a taken name shows that, and not the verdict.
+			const shown = skills.filter((read) => !nameTaken(read));
+			await this.trackFlagged(user, source.type, shown);
 			return {
-				source: { type: source.type, ...client.describe(locator), webUrl: client.webUrl(locator) },
+				source: described,
 				duplicate,
-				skills: skills.map((read): DiscoveredSkill => {
-					const preview = read.fetched
-						? skillPreview(read.fetched.content)
-						: { files: [], truncated: false };
-					return {
+				revision: discovered.revision ?? null,
+				skills: skills.map((read) =>
+					format(read, {
 						key: read.key,
 						location: client.location(read.ref),
 						name: read.skill?.name ?? read.fetched?.content.name ?? null,
-						description: read.skill?.description ?? read.fetched?.content.description ?? null,
-						skippedFiles: read.fetched?.skippedFiles ?? [],
-						previewFiles: preview.files,
-						previewTruncated: preview.truncated,
 						nameTaken: nameTaken(read),
-						error: read.error ? { reason: read.error.reason, message: read.error.message } : null,
-						check: read.check ?? null,
-						webUrl: client.webUrl(locator, read.ref),
-					};
-				}),
+						webUrl: client.webUrl(locator, read.ref, surface ? discovered.revision : undefined),
+					}),
+				),
 				truncated: discovered.truncated,
 				tooDeep: discovered.tooDeep,
 			};
@@ -228,18 +337,105 @@ export class SkillSourceService {
 	 * others come in. If none comes in, nothing is stored. Telemetry reports every attempt.
 	 */
 	async connect(user: User, payload: ConnectSkillSourceDto): Promise<SkillSourceConnectResponse> {
-		await this.flagGate.assertEnabled(user);
+		return await this.connectSelected(user, payload);
+	}
+
+	async connectPublic(
+		user: User,
+		{ url, scope, projectId, skillKeys, revision }: ConnectPublicSkillSource,
+		surface: SourceToolSurface,
+	): Promise<SkillSourceConnectResponse> {
+		return await this.connectSelected(
+			user,
+			{ url, scope, projectId, skillKeys },
+			{ revision, surface },
+		);
+	}
+
+	/**
+	 * Checks an import of the selection with the rules of `connectPublic`, and stores nothing.
+	 * A surface that asks the user first calls it, so the question names what comes in. A
+	 * selection that cannot come in at all fails here as it fails at connect, with the same
+	 * telemetry. A check that succeeds reports nothing: the connect reports it.
+	 */
+	async checkPublicImport(
+		user: User,
+		{ url, scope, projectId, skillKeys, revision }: ConnectPublicSkillSource,
+		surface: SourceToolSurface,
+	): Promise<PublicSkillSourceImportCheck> {
+		this.skillSyncGate.assertEnabled();
+		const payload = { url, scope, projectId };
 		const { target, scopeType } = await this.resolveScope(user, payload);
-		const report = connectReport(scopeType, payload.credentialId);
+		const report = connectReport(scopeType, undefined, surface);
 		try {
-			const source = await this.parse(payload, user, target.projectId);
+			this.toolBudget.take(user.id);
+			const source = await this.parse(payload, user, target.projectId, true);
 			report.provider = source.type;
-			const duplicate = await this.duplicateOf(user, source.identityKey, target.projectId);
+			const duplicate = await this.duplicateOf(user, source, target.projectId);
 			report.duplicate_result = duplicate.kind;
-			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where);
+			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
+			const discovered = await this.discoverAll(source);
+			assertPreviewedRevision(discovered, revision);
+			const { importable: passed, failed } = selectImportable(
+				discovered,
+				await this.readAll(source, discovered),
+				[...new Set(skillKeys)],
+				new Set(),
+			);
+			const names = await this.skillRepository.findLatestNamesInTarget(target);
+			const importable: PublicSkillSourceImportCheck['importable'] = [];
+			// The names that the import gives: a name that this selection took gets a number.
+			const takenKeys = new Set(names.map((taken) => skillNameKey(taken.name)));
+			for (const { key, skill } of passed) {
+				if (!skill) continue;
+				if (isNameTaken(skill.name, names)) {
+					failed.push({ key, name: skill.name, reason: 'name_taken' });
+				} else {
+					const name = nextFreeName(skill.name, takenKeys);
+					takenKeys.add(skillNameKey(name));
+					importable.push({ key, name });
+				}
+			}
+			if (importable.length === 0) throw noImportError(failed);
+			const { client, locator } = source;
+			return {
+				source: { type: source.type, ...client.describe(locator), webUrl: client.webUrl(locator) },
+				importable,
+				failed,
+			};
+		} catch (error) {
+			await this.skillsTelemetry.connectedSource(
+				{ ...report, status: 'failure', reason: telemetryReasonOf(error) },
+				user.id,
+			);
+			throw error;
+		}
+	}
+
+	private async connectSelected(
+		user: User,
+		payload: ConnectSkillSourceDto,
+		preview?: SourceToolPreview,
+	): Promise<SkillSourceConnectResponse> {
+		this.skillSyncGate.assertEnabled();
+		const { target, scopeType } = await this.resolveScope(user, payload);
+		const telemetry = await this.skillsTelemetry.experimentContext(user, payload.telemetry);
+		const report = {
+			...connectReport(scopeType, payload.credentialId, preview?.surface),
+			...telemetry,
+		};
+		try {
+			if (preview) this.toolBudget.take(user.id);
+			const source = await this.parse(payload, user, target.projectId, preview !== undefined);
+			report.provider = source.type;
+			const duplicate = await this.duplicateOf(user, source, target.projectId);
+			report.duplicate_result = duplicate.kind;
+			if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
 			const { response, warning } = await this.importSkills(user, source, target, scopeType, {
 				skillKeys: payload.skillKeys,
 				reviewedSkillKeys: payload.reviewedSkillKeys ?? [],
+				telemetry,
+				preview,
 			});
 			await this.skillsTelemetry.connectedSource(
 				{ ...report, status: 'success', ...(warning ? { reason: warning } : {}) },
@@ -256,39 +452,66 @@ export class SkillSourceService {
 	}
 
 	/** Visible sources and pending update counts for the skills table. */
-	async list(user: User): Promise<SkillSourceListItem[]> {
-		await this.flagGate.assertEnabled(user);
+	async list(
+		user: User,
+		{ includeCatalogSkills }: ListSkillSourcesQueryDto = {},
+	): Promise<SkillSourceListItem[]> {
+		this.skillSyncGate.assertEnabled();
+		const showCatalog =
+			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
+		const writable = !this.instanceWriteAccess.isReadOnly();
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);
 		const shown = sources.flatMap((source) => {
 			const client = this.clients.get(source.type);
-			return client ? [{ source, client }] : [];
+			if (!client) return [];
+			const description = client.describe(source.locator);
+			let entries: SkillCatalogEntry[] = [];
+			if (showCatalog && source.type === 'github') {
+				const { owner, repository } = client.identity(source.locator);
+				const repo = `${owner}/${repository}`.toLowerCase();
+				entries = catalogByRepositoryBranch[`${repo}/${description.ref}`] ?? [];
+			}
+			return [{ source, client, description, entries }];
 		});
-		const [counts, projects, canReview, canImport, canDelete] = await Promise.all([
+		const [counts, projects, canReview, canImport, canDelete, installed] = await Promise.all([
 			this.sourceRepository.countLinksBySource(shown.map(({ source }) => source.id)),
 			this.skillRepository.findProjects(shown.flatMap(({ source }) => source.projectId ?? [])),
 			this.skillAccess.accessCheck(user, 'update'),
 			this.skillAccess.accessCheck(user, 'create'),
 			this.skillAccess.accessCheck(user, 'delete'),
+			showCatalog
+				? this.sourceRepository.findInstalledSkills(
+						shown.flatMap(({ source, entries }) => (entries.length ? [source.id] : [])),
+					)
+				: [],
 		]);
+		const linksBySource = groupBy(installed, 'sourceId');
 		const missingLinks = await this.sourceRepository.findMissingLinks(
 			shown.map(({ source }) => source.id),
 		);
 		const missingNames = await this.skillRepository.findLatestSummaries(
 			missingLinks.map(({ skillId }) => skillId),
 		);
-		return shown.map(({ source, client }) => {
+		return shown.map(({ source, client, description, entries }) => {
 			const project = source.projectId ? projects.get(source.projectId) : undefined;
 			const count = counts.get(source.id) ?? { skills: 0, available: 0, blocked: 0 };
 			return {
 				id: source.id,
 				type: source.type,
-				...client.describe(source.locator),
+				...description,
 				webUrl: client.webUrl(source.locator),
 				projectId: source.projectId,
 				projectName: project?.name ?? null,
 				projectType: project ? (project.type === 'personal' ? 'personal' : 'team') : null,
 				projectIcon: project?.icon ?? null,
+				...(entries.length > 0 && {
+					catalogSkills: (linksBySource[source.id] ?? []).flatMap((link) => {
+						const path = client.location(link.remoteRef);
+						const entry = entries.find((item) => item.location === path);
+						return entry ? [{ id: link.skillId, catalogSkillId: entry.id }] : [];
+					}),
+				}),
 				skillCount: count.skills,
 				updatesAvailable: canReview(source) ? count.available : 0,
 				updatesBlocked: canReview(source) ? count.blocked : 0,
@@ -306,9 +529,9 @@ export class SkillSourceService {
 					.flatMap(({ skillId }) => missingNames.get(skillId)?.name ?? []),
 				canReplaceCredential: canReview(source) && canTakeCredential(source),
 				canReview: canReview(source),
-				canImport: canImport(source),
-				canMove: canDelete(source),
-				canDelete: canDelete(source),
+				canImport: writable && canImport(source),
+				canMove: writable && canDelete(source),
+				canDelete: writable && canDelete(source),
 			};
 		});
 	}
@@ -319,7 +542,7 @@ export class SkillSourceService {
 		sourceId: string,
 		payload: MoveSkillSourceDto,
 	): Promise<SkillSourceMovePreview> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target } = await this.resolveScope(user, payload);
 		const access = await this.moveAccess(user, source, target, payload.credentialId);
@@ -328,7 +551,7 @@ export class SkillSourceService {
 
 	/** Move the source and its current members together. Recheck the preview under locks. */
 	async move(user: User, sourceId: string, payload: MoveSkillSourceDto): Promise<{ ok: true }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = await this.requireMoveSource(user, sourceId, payload.fromProjectId);
 		const { target, scopeType } = await this.resolveScope(user, payload);
 		if (source.projectId === target.projectId) throw new UserError('Choose a different scope.');
@@ -376,6 +599,7 @@ export class SkillSourceService {
 					sourceId,
 					target.projectId,
 					payload.credentialId ?? null,
+					await skillSourceIdentityKey(this.identityOf(locked)),
 					ctx,
 				);
 			});
@@ -521,7 +745,7 @@ export class SkillSourceService {
 		};
 		const duplicate = await this.duplicateOf(
 			user,
-			source.identityKey,
+			source,
 			target.projectId,
 			source.id,
 			ctx,
@@ -593,7 +817,7 @@ export class SkillSourceService {
 		sourceId: string,
 		projectId: string | null,
 	): Promise<{ source: SkillSourceConnection; client: SkillSourceClient }> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		const client = source && this.clients.get(source.type);
 		if (
@@ -619,7 +843,8 @@ export class SkillSourceService {
 		sourceId: string,
 		{ keepSkills = false, onlySkillId }: DeleteSkillSourceQueryDto = {},
 	): Promise<void> {
-		await this.flagGate.assertEnabled(user);
+		this.skillService.assertWritable();
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		if (!source || !(await this.skillAccess.canOnSource(user, source, 'view'))) {
 			throw new NotFoundError('Source not found');
@@ -719,10 +944,19 @@ export class SkillSourceService {
 		source: ParsedSource,
 		target: SkillTarget,
 		scopeType: ScopeType,
-		{ skillKeys, reviewedSkillKeys }: { skillKeys: string[]; reviewedSkillKeys: string[] },
+		{
+			skillKeys,
+			reviewedSkillKeys,
+			telemetry,
+			preview,
+		}: {
+			skillKeys: string[];
+			reviewedSkillKeys: string[];
+			telemetry?: ConnectSkillSourceDto['telemetry'];
+			preview?: SourceToolPreview;
+		},
 	): Promise<{ response: SkillSourceConnectResponse; warning?: SkillSourceReason }> {
 		const keys = [...new Set(skillKeys)];
-		const reviewed = new Set(reviewedSkillKeys);
 		const failed: SkillSourceConnectResponse['failed'] = [];
 		const imported: SkillSourceConnectResponse['imported'] = [];
 		const skippedPaths: string[] = [];
@@ -732,7 +966,9 @@ export class SkillSourceService {
 			const skipped = countSkippedFiles(skippedPaths);
 			await this.skillsTelemetry.importedFromSource(
 				{
+					...telemetry,
 					provider: source.type,
+					...(preview ? { surface: preview.surface } : {}),
 					access,
 					scope_type: scopeType,
 					first_or_more: 'first',
@@ -755,48 +991,24 @@ export class SkillSourceService {
 		let discovered: Discovered;
 		try {
 			discovered = await this.discoverAll(source);
-			const byKey = new Map(discovered.refs.map((ref) => [refKey(ref), ref]));
-			const picked: RemoteSkillRef[] = [];
-			for (const key of keys) {
-				const ref = byKey.get(key);
-				if (ref) picked.push(ref);
-				else failed.push({ key, name: null, reason: 'not_found' });
-			}
+			if (preview) assertPreviewedRevision(discovered, preview.revision);
 			const allReads = await this.readAll(source, discovered);
-			const pickedKeys = new Set(picked.map(refKey));
-			const reads = allReads.filter(({ key }) => pickedKeys.has(key));
-			const importable: ReadSkill[] = [];
-			for (const read of reads) {
-				// The source can change after discover, so connect checks the content it imports.
-				// A SKILL.md that n8n cannot read is also blocked, and the check names the cause.
-				if (read.check?.verdict === 'blocked') {
-					failed.push({
-						key: read.key,
-						name: read.skill?.name ?? read.fetched?.content.name ?? null,
-						reason: 'blocked_by_check',
-					});
-				} else if (read.error) {
-					failed.push({ key: read.key, name: null, reason: read.error.reason });
-				} else if (read.check?.verdict === 'needs_review' && !reviewed.has(read.key)) {
-					// The user reviewed the warnings of the skills that the picker showed, so a skill
-					// that needs review only since discover did not get that review.
-					failed.push({ key: read.key, name: read.skill?.name ?? null, reason: 'review_required' });
-				} else {
-					importable.push(read);
-				}
-			}
+			// The source can change after discover, so connect checks the content it imports.
+			const selection = selectImportable(discovered, allReads, keys, new Set(reviewedSkillKeys));
+			failed.push(...selection.failed);
+			const { importable } = selection;
 
 			await this.txRunner.run({}, async (ctx) => {
 				await this.skillRepository.lockNames(ctx);
 				const duplicate = await this.duplicateOf(
 					user,
-					source.identityKey,
+					source,
 					target.projectId,
 					undefined,
 					ctx,
 					[],
 				);
-				if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where);
+				if (duplicate.kind === 'blocked') throw duplicateError(duplicate.where, duplicate.overlap);
 				try {
 					await this.sourceRepository.insertConnected(
 						{
@@ -863,10 +1075,7 @@ export class SkillSourceService {
 					skippedPaths.push(...fetched.skippedFiles);
 					if (read.check?.verdict === 'needs_review') needsReview += 1;
 				}
-				if (imported.length === 0) {
-					const reason = failed[0]?.reason ?? 'no_skills_found';
-					throw new SkillSourceRequestError(reason, noImportMessage(failed, reason));
-				}
+				if (imported.length === 0) throw noImportError(failed);
 				const importedKeys = new Set(imported.map(({ key }) => key));
 				await this.sourceRepository.saveUnlinkedSkills(
 					sourceId,
@@ -902,7 +1111,7 @@ export class SkillSourceService {
 			imported.map(({ skillId }) => ({ id: skillId, ...target })),
 			source.type,
 			'sync',
-			{ source_provider: source.type, source_access: access },
+			{ source_provider: source.type, source_access: access, ...telemetry },
 		);
 		return { response: { sourceId, imported, failed }, warning: warningOf(discovered) };
 	}
@@ -946,7 +1155,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceCredentialsQueryDto,
 	): Promise<SkillSourceCredentialOption[]> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		return await this.credentials.listUsable(user, target.projectId, this.credentialTypes());
 	}
@@ -956,7 +1165,7 @@ export class SkillSourceService {
 		user: User,
 		query: ListSkillSourceRepositoriesQueryDto,
 	): Promise<SkillSourceRepositoryList> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const { target } = await this.resolveScope(user, query);
 		const credential = await this.resolveCredential(user, query.credentialId, target.projectId);
 		const client = this.clientFor(credential.type);
@@ -1033,6 +1242,7 @@ export class SkillSourceService {
 		payload: { url: string; credentialId?: string },
 		user: User,
 		projectId: string | null,
+		fromTool = false,
 	): Promise<ParsedSource> {
 		const { url, credentialId } = payload;
 		const client = this.allClients().find((candidate) => candidate.handles(url));
@@ -1048,6 +1258,14 @@ export class SkillSourceService {
 				'This is not a GitHub repository link. Use https://github.com/owner/repo.',
 			);
 		}
+		// An AI tool reads with the public access. While the checks wait after a rate limit of
+		// that access, a tool request would spend the budget that the checks need.
+		if (fromTool && this.backoff.isWaiting(publicAccessKey(client.type))) {
+			throw new SkillSourceRequestError(
+				'rate_limited',
+				'The source limits how often n8n can read it. Try again later.',
+			);
+		}
 		const credential = credentialId
 			? await this.resolveCredential(user, credentialId, projectId, client)
 			: undefined;
@@ -1059,7 +1277,7 @@ export class SkillSourceService {
 				// The registry holds only the clients of stored source types.
 				type: client.type as SkillSourceType,
 				locator,
-				identityKey: skillSourceIdentityKey(client.identity(locator)),
+				identityKey: await skillSourceIdentityKey(client.identity(locator)),
 				auth,
 			};
 		} catch (error) {
@@ -1067,40 +1285,65 @@ export class SkillSourceService {
 		}
 	}
 
+	private identityOf(source: Pick<SkillSourceConnection, 'type' | 'locator'>) {
+		const client = this.clients.get(source.type);
+		if (!client) throw new NotFoundError('Source not found');
+		return client.identity(source.locator);
+	}
+
 	/**
-	 * The duplicate rules. A source in Global or in the chosen scope blocks the connect. A
+	 * Overlapping folders in Global or in the chosen scope block the connect. A
 	 * source in another project that the user can see gives a warning. A source in a project
 	 * that the user cannot see changes nothing, so the answer never reveals it.
 	 */
 	private async duplicateOf(
 		user: User,
-		identityKey: string,
+		source: Pick<SkillSourceConnection, 'type' | 'locator'>,
 		projectId: string | null,
 		exceptSourceId?: string,
 		ctx: OperationContext = {},
 		visibleProjectIds?: string[] | 'all',
 	): Promise<SkillSourceDuplicate> {
-		const same = (await this.sourceRepository.findSameSources(identityKey, ctx)).filter(
-			({ id }) => id !== exceptSourceId,
+		const client = this.clients.get(source.type);
+		if (!client) throw new NotFoundError('Source not found');
+		const identity = client.identity(source.locator);
+		const requestedPath = identity.path ?? '';
+		const candidates = await this.sourceRepository.findSourcesInRepository(
+			skillSourceRepositoryKey(identity),
+			await skillSourceFolderKeyPrefix(identity),
+			ctx,
 		);
+		const same = candidates.flatMap((candidate) => {
+			if (candidate.id === exceptSourceId) return [];
+			const path = client.identity(candidate.locator).path ?? '';
+			return skillSourcePathsOverlap(requestedPath, path) ? [{ ...candidate, path }] : [];
+		});
 		if (same.length === 0) return { kind: 'none' };
-		const blocking =
-			same.find((source) => source.projectId === null) ??
-			same.find((source) => source.projectId === projectId);
+		const blocking = findBlockingSkillSource(requestedPath, projectId, same);
 		if (blocking) {
 			const canAdd =
-				blocking.projectId === projectId ||
-				(await this.skillAccess.canOnSource(user, blocking, 'addSkills'));
+				blocking.source.projectId === projectId ||
+				(await this.skillAccess.canOnSource(user, blocking.source, 'addSkills'));
 			return {
 				kind: 'blocked',
-				where: blocking.projectId === null ? 'global' : 'scope',
-				sourceId: canAdd ? blocking.id : null,
+				where: blocking.source.projectId === null ? 'global' : 'scope',
+				sourceId: canAdd ? blocking.source.id : null,
+				...(blocking.overlap
+					? {
+							overlap: true as const,
+							...(canAdd ? { existingSource: client.describe(blocking.source.locator) } : {}),
+						}
+					: {}),
 			};
 		}
 		const visible = visibleProjectIds ?? (await this.skillAccess.visibleSourceProjects(user));
-		const shownIds = same.flatMap(({ projectId: id }) =>
-			id !== null && (visible === 'all' || visible.includes(id)) ? [id] : [],
-		);
+		const shownIds = [
+			...new Set(
+				same.flatMap(({ projectId: id }) =>
+					id !== null && (visible === 'all' || visible.includes(id)) ? [id] : [],
+				),
+			),
+		];
 		if (shownIds.length === 0) return { kind: 'none' };
 		const projects = await this.skillRepository.findProjects(shownIds, ctx);
 		return {
@@ -1197,9 +1440,14 @@ export class SkillSourceService {
 	}
 }
 
-function connectReport(scopeType: ScopeType, credentialId?: string): ConnectReport {
+function connectReport(
+	scopeType: ScopeType,
+	credentialId?: string,
+	surface?: SourceToolSurface,
+): ConnectReport {
 	return {
 		provider: 'github',
+		...(surface ? { surface } : {}),
 		access: credentialId ? 'credential' : 'public',
 		scope_type: scopeType,
 		duplicate_result: 'none',
@@ -1233,6 +1481,64 @@ function refKey(ref: RemoteSkillRef): string {
 	return JSON.stringify(ref);
 }
 
+/**
+ * An import reads the revision that the user saw in the preview, or nothing. A source type
+ * without revisions gives null in the preview, and null matches it.
+ */
+function assertPreviewedRevision(discovered: Discovered, revision: string | null): void {
+	if ((discovered.revision ?? null) === revision) return;
+	throw new SkillSourceRequestError(
+		'stale',
+		'The source changed. Preview it again before importing.',
+	);
+}
+
+/**
+ * Splits the picked skills into those that the import takes and those that it leaves out.
+ * The name rule is not here: it needs the names of the scope, which the import reads in
+ * its transaction.
+ */
+function selectImportable(
+	discovered: Discovered,
+	reads: ReadSkill[],
+	keys: string[],
+	reviewed: Set<string>,
+): { importable: ReadSkill[]; failed: SkillSourceConnectResponse['failed'] } {
+	const failed: SkillSourceConnectResponse['failed'] = [];
+	const known = new Set(discovered.refs.map(refKey));
+	const picked = new Set<string>();
+	for (const key of keys) {
+		if (known.has(key)) picked.add(key);
+		else failed.push({ key, name: null, reason: 'not_found' });
+	}
+	const importable: ReadSkill[] = [];
+	for (const read of reads) {
+		if (!picked.has(read.key)) continue;
+		// A SKILL.md that n8n cannot read is also blocked, and the check names the cause.
+		if (read.check?.verdict === 'blocked') {
+			failed.push({
+				key: read.key,
+				name: read.skill?.name ?? read.fetched?.content.name ?? null,
+				reason: 'blocked_by_check',
+			});
+		} else if (read.error) {
+			failed.push({ key: read.key, name: null, reason: read.error.reason });
+		} else if (read.check?.verdict === 'needs_review' && !reviewed.has(read.key)) {
+			// The user reviewed the warnings of the skills that the picker showed, so a skill
+			// that needs review only since discover did not get that review.
+			failed.push({ key: read.key, name: read.skill?.name ?? null, reason: 'review_required' });
+		} else {
+			importable.push(read);
+		}
+	}
+	return { importable, failed };
+}
+
+function noImportError(failed: SkillSourceConnectResponse['failed']): SkillSourceRequestError {
+	const reason = failed[0]?.reason ?? 'no_skills_found';
+	return new SkillSourceRequestError(reason, noImportMessage(failed, reason));
+}
+
 /** The message names a cause only when every picked skill failed for it. */
 function noImportMessage(
 	failed: SkillSourceConnectResponse['failed'],
@@ -1249,7 +1555,15 @@ function noImportMessage(
 	return 'n8n could not import any of the picked skills.';
 }
 
-function duplicateError(where: 'global' | 'scope'): SkillSourceRequestError {
+function duplicateError(where: 'global' | 'scope', overlap = false): SkillSourceRequestError {
+	if (overlap) {
+		return new SkillSourceRequestError(
+			'duplicate_source',
+			where === 'global'
+				? 'This location overlaps an existing source in Global. Every project can use its skills.'
+				: 'This location overlaps an existing source in this scope.',
+		);
+	}
 	return new SkillSourceRequestError(
 		'duplicate_source',
 		where === 'global'

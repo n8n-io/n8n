@@ -1,4 +1,3 @@
-import type { InstanceSettings } from 'n8n-core';
 import {
 	mkdir,
 	mkdtemp,
@@ -14,6 +13,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
+import { BadRequestError } from '@n8n/errors';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -25,8 +25,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 	};
 });
 
+import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 
 import type { BranchLayout } from '../branch-placement';
@@ -81,6 +81,8 @@ const workflowFile = (id: string, extra: Record<string, unknown> = {}) =>
 		isArchived: false,
 		...extra,
 	});
+// The exporter writes this file next to every `workflow.json`.
+const metadataFile = JSON.stringify({ versionId: 'v1', publishedVersionId: null });
 const credentialFile = (id: string) => JSON.stringify({ id, name: id });
 const dataTableFile = (id: string) => JSON.stringify({ id, name: id });
 const tagFile = (id: string) => JSON.stringify({ id, name: id });
@@ -103,10 +105,9 @@ describe('WorkingCopyUpdater', () => {
 	let root: string;
 	let exportFolder: string;
 	let stagingFolder: string;
-	const updater = new WorkingCopyUpdater(
-		mock<InstanceSettings>({ instanceId: 'inst-1' }),
-		mockLogger(),
-	);
+	const updaterWithEntryLimit = (maxEntryBytes: number) =>
+		new WorkingCopyUpdater(mockLogger(), mock<PackageImportConfig>({ maxEntryBytes }));
+	const updater = updaterWithEntryLimit(5 * 1024 * 1024);
 
 	const writeTree = async (base: string, files: Record<string, string>) => {
 		for (const [filePath, content] of Object.entries(files)) {
@@ -120,8 +121,6 @@ describe('WorkingCopyUpdater', () => {
 		await readFile(path.join(exportFolder, relative), 'utf-8');
 	const expectAbsent = async (relative: string) =>
 		await expect(stat(path.join(exportFolder, relative))).rejects.toThrow();
-	const readWrittenManifest = async () =>
-		packageManifestSchema.parse(JSON.parse(await readExported('manifest.json')));
 
 	const overlaySelection = async (staging: PackageManifest, sel: SelectivePushOptions) => {
 		const scanned = await updater.assertSelectionFitsBranch(exportFolder, sel);
@@ -160,6 +159,12 @@ describe('WorkingCopyUpdater', () => {
 			expect(() => updater.validateSelection(selection())).not.toThrow();
 		});
 
+		it('rejects duplicate credential ids', () => {
+			expect(() => updater.validateSelection(selection({ credentialIds: ['c1', 'c1'] }))).toThrow(
+				'credentialIds contains duplicates',
+			);
+		});
+
 		it('rejects duplicate workflowIds', () => {
 			expect(() => updater.validateSelection(selection({ workflowIds: ['w1', 'w1'] }))).toThrow(
 				'workflowIds contains duplicates',
@@ -187,6 +192,15 @@ describe('WorkingCopyUpdater', () => {
 					selection({ workflowIds: ['w1', 'w2'] }),
 				),
 			).toThrow('The export does not match the selection (missing w2)');
+		});
+
+		it('rejects selected credentials the export did not write', () => {
+			expect(() =>
+				updater.assertStagingMatchesSelection(
+					makeManifest({ workflows: [] }),
+					selection({ credentialIds: ['c1'] }),
+				),
+			).toThrow('The export does not match the selection (missing c1)');
 		});
 
 		it('rejects extra workflows the export wrote', () => {
@@ -375,7 +389,7 @@ describe('WorkingCopyUpdater', () => {
 	});
 
 	describe('applySelection', () => {
-		it('keeps selected and unselected archived workflows in the rebuilt manifest', async () => {
+		it('keeps selected and unselected archived workflows on the branch', async () => {
 			const selected = { ...wf('w1'), isArchived: true };
 			const unselected = { ...wf('w2'), isArchived: true };
 			await apply(
@@ -396,9 +410,14 @@ describe('WorkingCopyUpdater', () => {
 				{ workflowIds: ['w1'] },
 			);
 
-			const written = await readWrittenManifest();
-			expect(written.workflows).toHaveLength(2);
-			expect(written.workflows).toEqual(expect.arrayContaining([selected, unselected]));
+			// The selected workflow is rewritten as archived; the unselected archived
+			// workflow stays on the branch with its archive flag intact.
+			expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+				workflowFile('w1', { isArchived: true }),
+			);
+			expect(await readExported('projects/alpha/workflows/w2/workflow.json')).toBe(
+				workflowFile('w2', { isArchived: true }),
+			);
 		});
 
 		it('rejects a cross-project delete before it writes', async () => {
@@ -420,6 +439,7 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
 				'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 				'projects/beta/workflows/w-other/workflow.json': workflowFile('w-other'),
+				'projects/beta/workflows/w-other/workflow-metadata.json': metadataFile,
 			});
 			const staging = makeManifest({ projects: [alpha] });
 			await writeTree(stagingFolder, { 'manifest.json': manifestFile(staging) });
@@ -471,6 +491,7 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/project.json': projectFile,
 				'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 				'projects/beta/workflows/w-moved/workflow.json': workflowFile('w-moved'),
+				'projects/beta/workflows/w-moved/workflow-metadata.json': metadataFile,
 			});
 			const staging = makeManifest({
 				projects: [alpha],
@@ -488,6 +509,112 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/beta/workflows/w-moved/workflow.json')).toBe(
 				workflowFile('w-moved'),
 			);
+		});
+
+		describe('the metadata file of a workflow in another project', () => {
+			const beta = { id: 'p2', name: 'Beta', target: 'projects/beta' };
+			const betaWorkflow = 'projects/beta/workflows/w-beta';
+			const staging = makeManifest({ projects: [alpha], workflows: [wf('w1')] });
+
+			const writeBranch = async (files: Record<string, string>) => {
+				await writeTree(exportFolder, {
+					'manifest.json': manifestFile(
+						makeManifest({
+							projects: [alpha, beta],
+							workflows: [
+								wf('w1'),
+								{ id: 'w-beta', name: 'WBeta', target: betaWorkflow, isArchived: false },
+							],
+						}),
+					),
+					'projects/alpha/project.json': projectFile,
+					'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
+					'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
+					[`${betaWorkflow}/workflow.json`]: workflowFile('w-beta'),
+					...files,
+				});
+				await writeTree(stagingFolder, {
+					'manifest.json': manifestFile(staging),
+					'projects/alpha/workflows/w1/workflow.json': workflowFile('w1', { v: 2 }),
+				});
+			};
+
+			it.each([
+				[
+					'is missing',
+					undefined,
+					`metadata file is missing at ${betaWorkflow}/workflow-metadata.json`,
+				],
+				[
+					'is not valid JSON',
+					'not json',
+					`metadata file at ${betaWorkflow}/workflow-metadata.json is not valid JSON`,
+				],
+				[
+					'fails the schema',
+					JSON.stringify({ versionId: 1 }),
+					`metadata file at ${betaWorkflow}/workflow-metadata.json failed schema validation`,
+				],
+			])('refuses the push when the file %s', async (_case, content, message) => {
+				await writeBranch(
+					content === undefined ? {} : { [`${betaWorkflow}/workflow-metadata.json`]: content },
+				);
+
+				const error: unknown = await overlaySelection(
+					staging,
+					selection({ workflowIds: ['w1'] }),
+				).catch((caught: unknown) => caught);
+
+				expect(error).toBeInstanceOf(BadRequestError);
+				expect(error).toMatchObject({ message: expect.stringContaining(message) });
+				expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+					workflowFile('w1'),
+				);
+			});
+
+			describe('above the per-file import limit', () => {
+				const metadataPath = `${betaWorkflow}/workflow-metadata.json`;
+				// Not valid JSON, so a read before the size check would fail with another message.
+				const oversized = 'x'.repeat(65);
+
+				it('refuses the push before it reads the file, and names the file', async () => {
+					await writeBranch({ [metadataPath]: oversized });
+
+					const push = updaterWithEntryLimit(64).assertSelectionFitsBranch(
+						exportFolder,
+						selection({ workflowIds: ['w1'] }),
+					);
+
+					await expect(push).rejects.toThrow(BadRequestError);
+					await expect(push).rejects.toThrow(
+						`Package entry "${metadataPath}" exceeds the maximum allowed uncompressed size per entry`,
+					);
+				});
+
+				it('accepts a file at the limit', async () => {
+					await writeBranch({ [metadataPath]: metadataFile });
+
+					await expect(
+						updaterWithEntryLimit(Buffer.byteLength(metadataFile)).assertSelectionFitsBranch(
+							exportFolder,
+							selection({ workflowIds: ['w1'] }),
+						),
+					).resolves.toBeDefined();
+				});
+			});
+
+			it('leaves the files of the pushed project to the check after the write', async () => {
+				await writeBranch({
+					[`${betaWorkflow}/workflow-metadata.json`]: metadataFile,
+					'projects/alpha/workflows/w1/workflow-metadata.json': 'not json',
+				});
+
+				await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
+
+				expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+					workflowFile('w1', { v: 2 }),
+				);
+			});
 		});
 
 		it('keeps Agent folders, skills, and metadata when the project is renamed', async () => {
@@ -531,6 +658,8 @@ describe('WorkingCopyUpdater', () => {
 				},
 			);
 
+			// The rename moves the whole project directory, so the agent folder, the
+			// agent and its metadata, and the project skill all sit under the new path.
 			expect(await readExported('projects/renamed/folders/sales/folder.json')).toBe(agentFolder);
 			expect(await readExported('projects/renamed/folders/sales/agents/a1/agent.json')).toBe(
 				agentFile,
@@ -538,13 +667,9 @@ describe('WorkingCopyUpdater', () => {
 			expect(
 				await readExported('projects/renamed/folders/sales/agents/a1/agent-metadata.json'),
 			).toBe(metadata);
-			expect((await readWrittenManifest()).agents).toEqual([
-				{ id: 'a1', name: 'Agent', target: 'projects/renamed/folders/sales/agents/a1' },
-			]);
 			expect(await readExported('projects/renamed/skills/skill_triage/skill.json')).toBe(skillFile);
-			expect((await readWrittenManifest()).skills).toEqual([
-				{ id: skill.id, name: skill.skill.name, target: 'projects/renamed/skills/skill_triage' },
-			]);
+			// The old project directory is gone; the rename moved it.
+			await expectAbsent('projects/alpha');
 		});
 
 		it('renames the folder on the branch and rides unselected workflows along', async () => {
@@ -593,10 +718,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/alpha/folders/revenue/workflows/w2/workflow.json')).toBe(
 				workflowFile('w2'),
 			);
-			expect((await readWrittenManifest()).workflows?.map((entry) => entry.id).sort()).toEqual([
-				'w1',
-				'w2',
-			]);
 			const branch = await updater.readBranchLayout(exportFolder);
 			expect(branch.folders).toEqual([folder('f1', 'Revenue', 'revenue')]);
 			expect(branch.workflows).toEqual(
@@ -661,12 +782,10 @@ describe('WorkingCopyUpdater', () => {
 			for (const [file, content] of Object.entries(tree)) {
 				expect(await readExported(file), file).toBe(content);
 			}
-			expect((await readWrittenManifest()).workflows?.map((entry) => entry.id).sort()).toEqual([
-				'w1',
-				'w2',
-				'w3',
-				'w4',
-			]);
+			// The swap leaves exactly these four workflows and no stale copies at the
+			// pre-swap paths.
+			await expectAbsent('projects/alpha/folders/a/workflows/w1');
+			await expectAbsent('projects/alpha/folders/b/workflows/w3');
 		});
 
 		it('refuses a rename when a manually changed branch path occupies its target', async () => {
@@ -718,7 +837,7 @@ describe('WorkingCopyUpdater', () => {
 			);
 		});
 
-		it('keeps an unselected variable in the manifest after a project rename moves its file', async () => {
+		it('keeps an unselected variable on the branch after a project rename moves its file', async () => {
 			const renamed = { id: alpha.id, name: 'Renamed', target: 'projects/renamed' };
 			await apply(
 				{
@@ -749,12 +868,12 @@ describe('WorkingCopyUpdater', () => {
 				{ workflowIds: ['w1'] },
 			);
 
+			// The rename moves the unselected variable to the new project path, with its
+			// content unchanged, and leaves nothing at the old path.
 			expect(await readExported('projects/renamed/variables/v1/variable.json')).toBe(
 				variableFile('v1', 'V1'),
 			);
-			expect((await readWrittenManifest()).variables).toEqual([
-				{ id: 'v1', name: 'V1', target: 'projects/renamed/variables/v1' },
-			]);
+			await expectAbsent('projects/alpha/variables/v1');
 		});
 
 		it('refuses to pull a folder out of another project when only a new workflow is selected', async () => {
@@ -781,6 +900,7 @@ describe('WorkingCopyUpdater', () => {
 							'projects/beta/project.json': JSON.stringify({ id: beta.id, name: beta.name }),
 							'projects/beta/folders/f1/folder.json': folderFile('f1', 'F1'),
 							'projects/beta/folders/f1/workflows/w-beta/workflow.json': workflowFile('w-beta'),
+							'projects/beta/folders/f1/workflows/w-beta/workflow-metadata.json': metadataFile,
 						},
 					},
 					{
@@ -815,6 +935,7 @@ describe('WorkingCopyUpdater', () => {
 						files: {
 							'project.json': projectFile,
 							'workflows/w1/workflow.json': workflowFile('w1'),
+							'workflows/w1/workflow-metadata.json': metadataFile,
 						},
 					},
 					{
@@ -831,36 +952,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('project.json')).toBe(projectFile);
 			expect(await readExported('workflows/w1/workflow.json')).toBe(workflowFile('w1'));
 			await expectAbsent('projects/alpha');
-		});
-
-		it('does not write leftover requirements a selected workflow no longer uses', async () => {
-			await apply(
-				{
-					manifest: makeManifest({
-						projects: [alpha],
-						workflows: [wf('w1')],
-						requirements: {
-							tags: [{ id: 't-old', name: 'prod', usedBy: [{ kind: 'workflow', id: 'w1' }] }],
-						},
-					}),
-					files: {
-						'projects/alpha/project.json': projectFile,
-						'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
-					},
-				},
-				{
-					manifest: makeManifest({
-						projects: [alpha],
-						workflows: [wf('w1')],
-					}),
-					files: {
-						'projects/alpha/workflows/w1/workflow.json': workflowFile('w1', { v: 2 }),
-					},
-				},
-				{ workflowIds: ['w1'] },
-			);
-
-			expect((await readWrittenManifest()).requirements?.tags).toBeUndefined();
 		});
 
 		it('leaves an unused credential stub the selection dropped', async () => {
@@ -1014,7 +1105,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
 				workflowFile('w1'),
 			);
-			expect((await readWrittenManifest()).workflows).toEqual([wf('w1')]);
 		});
 
 		it('accepts an export whose ancestor directory is a symbolic link', async () => {
@@ -1090,9 +1180,6 @@ describe('WorkingCopyUpdater', () => {
 				credentialFile('c1'),
 			);
 			await expectAbsent('projects/alpha/credentials/old-c1');
-			expect((await readWrittenManifest()).credentials).toEqual([
-				{ id: 'c1', name: 'c1', target: 'projects/alpha/credentials/new-c1' },
-			]);
 		});
 
 		it('removes the old directories of a renamed data table and tag', async () => {
@@ -1253,13 +1340,14 @@ describe('WorkingCopyUpdater', () => {
 
 			await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
 
-			// Variables dedupe by id, so the stale directory is harmless; full push GCs it.
+			// The overlay keeps the old directory. The check before the commit then refuses the two
+			// files with the same variable id, so the Promote stops. A full push removes the old one.
 			expect(await readExported('projects/alpha/variables/old-v1/variable.json')).toBe(
 				variableFile('v1', 'old'),
 			);
-			expect((await readWrittenManifest()).variables).toEqual([
-				{ id: 'v1', name: 'new', target: 'projects/alpha/variables/new-v1' },
-			]);
+			expect(await readExported('projects/alpha/variables/new-v1/variable.json')).toBe(
+				variableFile('v1', 'new'),
+			);
 		});
 
 		it('leaves the export in place when moving it aside fails', async () => {
@@ -1394,6 +1482,53 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
+	describe('removeProjectFolder', () => {
+		it('refuses a folder named for the project ID that holds another project', async () => {
+			const other = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': other,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(other);
+		});
+
+		it('refuses a folder named for the project ID that holds another project deeper down', async () => {
+			const nested = JSON.stringify({ id: 'p2', name: 'Beta' });
+			await writeTree(exportFolder, {
+				'manifest.json': manifestFile(makeManifest()),
+				'projects/alpha-p1/project.json': projectFile,
+				'projects/alpha-p1/sub/project.json': nested,
+			});
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				'"projects/alpha-p1/sub" on the branch holds another project. Remove it and retry.',
+			);
+			expect(await readExported('projects/alpha-p1/sub/project.json')).toBe(nested);
+		});
+
+		it('removes nothing when the check before the first write fails', async () => {
+			const manifest = manifestFile(
+				makeManifest({ projects: [{ ...alpha, target: 'projects/alpha-p1' }] }),
+			);
+			await writeTree(exportFolder, {
+				'manifest.json': manifest,
+				'projects/alpha-p1/project.json': projectFile,
+			});
+
+			await expect(
+				updater.removeProjectFolder(exportFolder, 'p1', () => {
+					throw new Error('lease lost');
+				}),
+			).rejects.toThrow('lease lost');
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+			expect(await readExported('manifest.json')).toBe(manifest);
+		});
+	});
+
 	describe('symbolic links on the branch', () => {
 		let outside: string;
 
@@ -1428,6 +1563,43 @@ describe('WorkingCopyUpdater', () => {
 			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
 				/"\." on the branch is a symbolic link/,
 			);
+		});
+
+		it('refuses a manifest that is a symbolic link', async () => {
+			await writeTree(outside, { 'manifest.json': manifestFile(makeManifest()) });
+			await writeTree(exportFolder, { 'projects/alpha-p1/project.json': projectFile });
+			await symlink(path.join(outside, 'manifest.json'), path.join(exportFolder, 'manifest.json'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"manifest.json" on the branch is a symbolic link/,
+			);
+			expect(await readFile(path.join(outside, 'manifest.json'), 'utf-8')).toBe(
+				manifestFile(makeManifest()),
+			);
+			expect(await readExported('projects/alpha-p1/project.json')).toBe(projectFile);
+		});
+
+		it('refuses a projects folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'alpha-p1/project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await symlink(outside, path.join(exportFolder, 'projects'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects" on the branch is a symbolic link/,
+			);
+			expect(await readdir(path.join(outside, 'alpha-p1'))).toEqual(['project.json']);
+		});
+
+		it('refuses a project folder that is a symbolic link', async () => {
+			await writeTree(outside, { 'project.json': projectFile });
+			await writeTree(exportFolder, { 'manifest.json': manifestFile(makeManifest()) });
+			await mkdir(path.join(exportFolder, 'projects'));
+			await symlink(outside, path.join(exportFolder, 'projects/alpha-p1'));
+
+			await expect(updater.removeProjectFolder(exportFolder, 'p1', () => {})).rejects.toThrow(
+				/"projects\/alpha-p1" on the branch is a symbolic link/,
+			);
+			expect(await readdir(outside)).toEqual(['project.json']);
 		});
 
 		it('rejects a stale target whose parent is a symbolic link instead of deleting through it', async () => {

@@ -1,0 +1,52 @@
+operationId: updatePromotionSettings
+tags:
+  - Promotions
+summary: 'Beta: Update the promotion settings'
+description: |-
+  **Beta** — breaking changes may still occur without major version bump.
+
+  Changes whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Send only the settings to change. A setting that you leave out keeps its value. When reviewsEnabled is false, every promote pushes to the base branch, whatever the Promote environment and requireApproval say. When reviewsEnabled is true and requireApproval is alwaysRequired, every promote with a gitlab provider pushes a new branch and opens a merge request. A git provider has no reviews, so each Promote environment keeps its own setting. To turn project environments off, delete the project environments first. Otherwise the request returns 409 and saves nothing.
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          reviewsEnabled:
+            type: boolean
+            description: 'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.'
+          requireApproval:
+            type: string
+            enum:
+              - whenConfigured
+              - alwaysRequired
+            description: 'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.'
+          projectEnvironments:
+            type: boolean
+            description: Whether project environments are on for this instance.
+        additionalProperties: false
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

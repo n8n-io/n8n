@@ -72,7 +72,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 	N8nCard: {
 		template: '<div><slot name="header"/><slot/><slot name="footer"/><slot name="append"/></div>',
 	},
-	N8nText: { template: '<span><slot/></span>' },
 	N8nTimeAgo: { props: ['date'], template: '<time :datetime="date">{{ date }}</time>' },
 	N8nIcon: { template: '<i />' },
 }));
@@ -396,5 +395,16 @@ describe('AgentFolderBrowser', () => {
 		await wrapper.setProps({ folderId: null, folders: [] });
 
 		expect(wrapper.vm.breadcrumbs).toEqual([]);
+	});
+
+	it('renders folder titles at the workflow folder heading size', async () => {
+		// AGENT-1816: agent folder card titles must use step="sm" (--font-size--sm) to match workflow FolderCard
+		render();
+		await flushPromises();
+
+		const heading = screen.getByRole('heading', { level: 2, name: 'Triage' });
+
+		expect(heading).toHaveClass('step-sm', 'bold');
+		expect(heading).not.toHaveClass('size-small');
 	});
 });

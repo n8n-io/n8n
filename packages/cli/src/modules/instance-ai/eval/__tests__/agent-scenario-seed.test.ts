@@ -57,6 +57,28 @@ describe('generateAgentScenarioSeed', () => {
 		expect(prompt).toContain('## Date anchors');
 	});
 
+	it('anchors the dates of the seed to the clock the run pins', async () => {
+		extractText.mockReturnValue(validSeedJson);
+
+		await generateAgentScenarioSeed({ ...baseOptions, now: new Date('2027-09-13T07:00:00Z') });
+
+		const prompt = generate.mock.calls[0][0] as string;
+		expect(prompt).toContain('- today: 2027-09-13');
+	});
+
+	it('takes today in the time zone the run pins', async () => {
+		extractText.mockReturnValue(validSeedJson);
+
+		// 20:00 in New York on Sep 12 is already Sep 13 in UTC.
+		await generateAgentScenarioSeed({
+			...baseOptions,
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		expect(generate.mock.calls[0][0]).toContain('- today: 2027-09-12');
+	});
+
 	it('retries once when the first attempt has no usable openingMessage', async () => {
 		extractText
 			.mockReturnValueOnce(JSON.stringify({ globalContext: 'no message here' }))

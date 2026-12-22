@@ -1,7 +1,11 @@
 import '../../../controllers';
 
+import { ApiHidden, ApiResponse, Get } from '@n8n/decorators';
+import type { Controller } from '@n8n/decorators';
 import type { ApiKeyScope } from '@n8n/permissions';
 import { isRecord } from '@n8n/utils/is-record';
+
+import { markPublicApiController } from '@/public-api/__tests__/public-api-controller-test-utils';
 
 import { buildDiscoverResponse, _resetCache } from '../discover.service';
 
@@ -31,9 +35,9 @@ describe('buildDiscoverResponse', () => {
 	it('should include null-scoped endpoints for any caller', async () => {
 		const result = await buildDiscoverResponse([] as ApiKeyScope[]);
 
-		// getCredentialType has no scope middleware - should always be visible
+		// getCredentialSchema has no scope middleware - should always be visible
 		const allEndpoints = Object.values(result.resources).flatMap((r) => r.endpoints);
-		expect(allEndpoints.some((e) => e.operationId === 'getCredentialType')).toBe(true);
+		expect(allEndpoints.some((e) => e.operationId === 'getCredentialSchema')).toBe(true);
 	});
 
 	it('should include caller scopes in response', async () => {
@@ -252,5 +256,27 @@ describe('resource and operation filtering', () => {
 		expect(
 			result.resources.workflow.endpoints.every((e) => e.operationId === 'createWorkflow'),
 		).toBe(true);
+	});
+
+	it('does not list a route marked @ApiHidden', async () => {
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			listWidgets() {}
+
+			@Get('/hidden')
+			@ApiResponse(200)
+			@ApiHidden()
+			getHiddenWidgets() {}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		const result = await buildDiscoverResponse([] as ApiKeyScope[]);
+
+		const operationIds = Object.values(result.resources).flatMap((resource) =>
+			resource.endpoints.map((endpoint) => endpoint.operationId),
+		);
+		expect(operationIds).toContain('listWidgets');
+		expect(operationIds).not.toContain('getHiddenWidgets');
 	});
 });

@@ -21,8 +21,15 @@ import {
 	type McpRegistrySearchResult,
 } from './mcp-registry-search';
 import type { McpRegistryServer } from './mcp-registry.types';
-import { isAiGatewayMcpServer, toEntity, fromEntity } from './mcp-registry.types';
+import {
+	isAiGatewayAction,
+	isAiGatewayMcpServer,
+	toEntity,
+	fromEntity,
+} from './mcp-registry.types';
 import { canLoadMcpRegistryServer, MCP_REGISTRY_PACKAGE_NAME } from '../node-description-transform';
+
+type GatewayActionsOption = { includeGatewayActions?: boolean };
 
 /**
  * Compares a fetched AI Gateway row with its stored row as the database stores
@@ -76,7 +83,7 @@ export class McpRegistryService {
 	}
 
 	async get(slug: string): Promise<McpRegistryServer | undefined> {
-		const entity = await this.repository.findOneBy({ slug });
+		const entity = await this.repository.findBySlug(slug, {});
 		if (!entity) return undefined;
 
 		const server = fromEntity(entity);
@@ -89,7 +96,7 @@ export class McpRegistryService {
 			return [];
 		}
 
-		const entities = await this.repository.findBy(slugs.map((slug) => ({ slug })));
+		const entities = await this.repository.findBySlugs(slugs, {});
 		const servers = entities
 			.map(fromEntity)
 			.filter(({ requiredCapabilities }) => this.capabilities.supports(requiredCapabilities));
@@ -112,7 +119,7 @@ export class McpRegistryService {
 		const partnerSlugs = withAiGatewayPartnerSlugs([...slugs]).filter((slug) => !slugs.has(slug));
 		const partners =
 			partnerSlugs.length > 0
-				? (await this.repository.findBy(partnerSlugs.map((slug) => ({ slug }))))
+				? (await this.repository.findBySlugs(partnerSlugs, {}))
 						.map(fromEntity)
 						.filter(({ requiredCapabilities }) => this.capabilities.supports(requiredCapabilities))
 				: [];
@@ -124,12 +131,26 @@ export class McpRegistryService {
 	 * the config-ready shape used by the agent-builder tools. Centralizes the
 	 * matching + mapping that used to be re-implemented per call site.
 	 */
-	async search(queries: string[]): Promise<McpRegistrySearchResult[]> {
-		return searchMcpRegistryServers(await this.getAll(), queries);
+	async search(
+		queries: string[],
+		options: GatewayActionsOption = {},
+	): Promise<McpRegistrySearchResult[]> {
+		return searchMcpRegistryServers(await this.getDiscoverable(options), queries);
 	}
 
-	async list(limit: number): Promise<McpRegistrySearchResult[]> {
-		return listMcpRegistryServers(await this.getAll()).slice(0, limit);
+	async list(
+		limit: number,
+		options: GatewayActionsOption = {},
+	): Promise<McpRegistrySearchResult[]> {
+		return listMcpRegistryServers(await this.getDiscoverable(options)).slice(0, limit);
+	}
+
+	/** Gateway credits actions are part of an experiment, so discovery leaves them out unless asked. */
+	async getDiscoverable({
+		includeGatewayActions = false,
+	}: GatewayActionsOption): Promise<McpRegistryServer[]> {
+		const servers = await this.getAll();
+		return includeGatewayActions ? servers : servers.filter((server) => !isAiGatewayAction(server));
 	}
 
 	async resolveBySlugs(slugs: string[]): Promise<McpRegistrySearchResult[]> {
@@ -149,7 +170,7 @@ export class McpRegistryService {
 	 * the other one: its error is thrown after the other source's rows are saved.
 	 */
 	async refreshFromApi(signal?: AbortSignal): Promise<void> {
-		const fetchedAt = await this.repository.readDbNow();
+		const fetchedAt = await this.repository.readDbNow({});
 		const results = await Promise.allSettled([
 			this.refreshRegistryServers(signal),
 			this.refreshAiGatewayServers(signal),
@@ -195,8 +216,8 @@ export class McpRegistryService {
 
 	private async getStoredServers(includeDeprecated: boolean): Promise<McpRegistryServer[]> {
 		const entities = includeDeprecated
-			? await this.repository.find()
-			: await this.repository.findBy({ status: 'active' });
+			? await this.repository.findAll({})
+			: await this.repository.findActive({});
 		return entities.map(fromEntity);
 	}
 
@@ -274,7 +295,7 @@ export class McpRegistryService {
 		// we will set its status to 'deprecated' instead.
 		// If a server is removed from the remote API,
 		// it will be marked as deprecated as well.
-		await this.repository.upsertFetchedServers(entities, fetchedAt);
+		await this.repository.upsertFetchedServers(entities, fetchedAt, {});
 	}
 
 	private async saveAndReload(servers: McpRegistryServer[], fetchedAt: Date): Promise<void> {

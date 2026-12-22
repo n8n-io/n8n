@@ -1,5 +1,7 @@
 import { type ContextCueSet, whileSkillLoaded } from '@n8n/agents';
 
+const ERROR_WORKFLOW_OPT_IN_CUE_ID = 'error-workflow-opt-in';
+
 /**
  * Context cues for the `post-build-flow` skill. The build tool tells
  * the agent to load the skill after a direct build, and it stays loaded through verification,
@@ -87,7 +89,7 @@ export const POST_BUILD_FLOW_CUES: ContextCueSet = {
 		// Setup
 		{
 			id: 'setup-required-first-action',
-			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first.',
+			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first. If your earlier reply already covered the build and the test, reply afterwards only about the setup state, in one or two sentences.',
 			appliesWhen: 'The current message contains a workflow-setup-required block.',
 		},
 		{
@@ -136,7 +138,7 @@ export const POST_BUILD_FLOW_CUES: ContextCueSet = {
 			appliesWhen: 'A credential resolution note says Gateway credits are depleted.',
 		},
 		{
-			id: 'error-workflow-opt-in',
+			id: ERROR_WORKFLOW_OPT_IN_CUE_ID,
 			text: 'After a direct new primary workflow is published, load `error-workflows` and ask its explicit opt-in. Do not replace it with a generic "anything else?", publish or test question.',
 			appliesWhen: 'A new primary workflow was just published successfully.',
 		},

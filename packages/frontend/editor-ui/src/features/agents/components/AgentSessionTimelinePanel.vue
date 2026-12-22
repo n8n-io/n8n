@@ -10,6 +10,7 @@ import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import type {
 	AgentExecution,
+	AgentWakeupTimerDto,
 	ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
 import AgentBudgetNoticeCard from '@/features/agents/components/AgentBudgetNoticeCard.vue';
@@ -28,6 +29,11 @@ import {
 import { timelineColors } from '@/features/agents/session-timeline.styles';
 import { useAgentBackgroundJobs } from '@/features/agents/composables/useAgentBackgroundJobs';
 import {
+	getChatAttachmentUrl,
+	type AgentChatChannel,
+} from '@/features/agents/composables/useAgentApi';
+import { AGENT_ATTACHMENT_URL_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import {
 	backgroundTasksToTimelineItems,
 	insertBackgroundTaskTimelineItems,
 } from '@/features/agents/utils/background-task-timeline';
@@ -41,10 +47,20 @@ import type {
 	TimelineStatusFilterKey,
 } from '@/features/agents/session-timeline.types';
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
-import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nInput, type BadgeVariant } from '@n8n/design-system';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useDocumentVisibility } from '@vueuse/core';
 import { useKeybindings } from '@/app/composables/useKeybindings';
 
@@ -55,6 +71,8 @@ const props = defineProps<{
 	threadId: string;
 	increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
+	/** The chat routes of the thread. System agents, such as the Assistant, use 'system'. */
+	channel?: AgentChatChannel;
 }>();
 
 // Hands the loaded thread detail up so an enclosing view (the standalone
@@ -69,12 +87,28 @@ const toast = useToast();
 const agentTelemetry = useAgentTelemetry();
 const sessionsStore = useAgentSessionsStore();
 const pushStore = usePushConnectionStore();
+const rootStore = useRootStore();
 const documentVisibility = useDocumentVisibility();
+
+// Attachments and output files download through the chat routes of the thread.
+// The fallback of the attachment list uses the project routes, which load project agents only.
+provide(AGENT_ATTACHMENT_URL_KEY, (attachmentId) =>
+	getChatAttachmentUrl(
+		rootStore.restApiContext,
+		props.projectId,
+		props.agentId,
+		attachmentId,
+		props.channel ?? 'chat',
+		props.threadId,
+	),
+);
 
 const projectId = computed(() => props.projectId);
 
 const executions = ref<AgentExecution[]>([]);
 const memory = ref<AgentThreadMemoryDto>();
+const pendingWakeupIds = ref<ReadonlySet<string>>(new Set());
+const firedWakeups = ref<AgentWakeupTimerDto[]>([]);
 const loading = ref(true);
 const selectedIndex = ref<number | null>(null);
 const highlightedIndex = ref<number | null>(null);
@@ -93,6 +127,7 @@ const { allJobs, respondToApproval } = useAgentBackgroundJobs({
 	projectId: () => props.projectId,
 	agentId: () => props.agentId,
 	threadId: () => props.threadId,
+	channel: () => props.channel ?? 'chat',
 	active: true,
 });
 
@@ -119,11 +154,22 @@ async function respondToBackgroundApproval(payload: AgentChatResumeDto) {
 	}
 }
 
+const firedWakeupItems = computed<TimelineItem[]>(() =>
+	firedWakeups.value.map((timer) => ({
+		id: `wakeup:${timer.id}`,
+		kind: 'wakeup',
+		executionId: `wakeup:${timer.id}`,
+		timestamp: Date.parse(timer.firedAt ?? timer.wakeAt),
+		content: timer.reason,
+		wakeupTimer: timer,
+	})),
+);
+
 const baseItems = computed<TimelineItem[]>(() =>
-	insertBackgroundTaskTimelineItems(
-		flattenExecutionsToTimelineItems(executions.value),
-		backgroundTasksToTimelineItems(allJobs.value),
-	),
+	insertBackgroundTaskTimelineItems(flattenExecutionsToTimelineItems(executions.value), [
+		...backgroundTasksToTimelineItems(allJobs.value),
+		...firedWakeupItems.value,
+	]),
 );
 
 /** Keep selection on the same item when task data arrives after execution data. */
@@ -232,6 +278,10 @@ function labelForKey(key: string): string {
 			return i18n.baseText('agentSessions.timeline.declined');
 		case 'error':
 			return i18n.baseText('agentSessions.timeline.error');
+		case 'guardrail':
+			return i18n.baseText('agentSessions.timeline.guardrail');
+		case 'wakeup':
+			return i18n.baseText('agentSessions.timeline.wakeup');
 		default:
 			return key;
 	}
@@ -241,9 +291,10 @@ const STATUS_FILTER_OPTIONS = [
 	{ key: 'approved', badgeTheme: 'success' },
 	{ key: 'declined', badgeTheme: 'outline' },
 	{ key: 'error', badgeTheme: 'danger' },
+	{ key: 'guardrail', badgeTheme: 'info' },
 ] satisfies Array<{
 	key: TimelineStatusFilterKey;
-	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger'>;
+	badgeTheme: Extract<BadgeVariant, 'outline' | 'success' | 'danger' | 'info'>;
 }>;
 
 const filterOptions = computed<FilterOption[]>(() => {
@@ -296,10 +347,11 @@ const approvalDisabled = computed(() => pendingApprovalIdentity.value === thread
 
 // The approval suspension parked on the latest execution, if that execution is
 // still awaiting a decision. Independent of the selected row: the card sits
-// inline in the timeline table.
+// inline in the timeline table. Only task runs resume from here; a chat turn,
+// such as an Assistant turn, takes its approval in the chat.
 const openApprovalItem = computed((): TimelineItem | null => {
 	const latest = executions.value.at(-1);
-	if (!latest || latest.status !== 'awaiting') return null;
+	if (!latest || latest.status !== 'awaiting' || latest.source !== 'task') return null;
 	return (
 		items.value.find(
 			(item) =>
@@ -320,7 +372,7 @@ function releasePendingApproval(identity: string) {
 	if (pendingApprovalIdentity.value === identity) pendingApprovalIdentity.value = null;
 }
 
-async function submitSessionApproval(resumeData: ApprovalResume) {
+async function submitSessionApproval(resumeData: ApprovalCardResume) {
 	const toolCallId = openApprovalItem.value?.toolCallId;
 	const identity = threadIdentity();
 	const { projectId, agentId, threadId } = props;
@@ -362,6 +414,8 @@ function loadThreadDetail() {
 	pendingApprovalRunIds.value = new Set();
 	executions.value = [];
 	memory.value = undefined;
+	pendingWakeupIds.value = new Set();
+	firedWakeups.value = [];
 	selectedFilters.value = new Set();
 	searchQuery.value = '';
 	selectTimelineItem(null);
@@ -387,6 +441,7 @@ async function fetchThreadDetail(initial: boolean) {
 			currentProjectId,
 			currentAgentId,
 			currentThreadId,
+			props.channel,
 		);
 		if (requestId !== threadDetailRequestId || identity !== threadIdentity()) {
 			return;
@@ -394,6 +449,8 @@ async function fetchThreadDetail(initial: boolean) {
 		const selectedKey = !initial && selectedItem.value ? timelineItemKey(selectedItem.value) : null;
 		executions.value = result.executions;
 		memory.value = result.memory;
+		pendingWakeupIds.value = new Set((result.pendingWakeups ?? []).map((timer) => timer.id));
+		firedWakeups.value = result.firedWakeups ?? [];
 		if (
 			pendingApprovalIdentity.value === identity &&
 			result.executions.at(-1)?.status !== 'awaiting'
@@ -515,6 +572,7 @@ useKeybindings({
 			:session-end="bounds.end"
 			:visible-kinds="selectedFilters"
 			:selected-index="highlightedIndex"
+			:pending-wakeup-ids="pendingWakeupIds"
 			@select="onChartSelect"
 		/>
 		<div :class="$style.section">
@@ -527,6 +585,7 @@ useKeybindings({
 				:project-id="props.projectId"
 				:agent-id="props.agentId"
 				:thread-id="props.threadId"
+				:channel="props.channel"
 				:items="items"
 				:agent-name="props.agentName"
 				:personalisation="props.personalisation"
@@ -536,6 +595,7 @@ useKeybindings({
 				:notice-index="budgetStop?.index"
 				:respond-to-approval="respondToBackgroundApproval"
 				:pending-approval-run-ids="pendingApprovalRunIds"
+				:pending-wakeup-ids="pendingWakeupIds"
 				:memory="memory"
 				:on-memory-deleted="refreshThreadDetail"
 				:approval-item="openApprovalItem"
@@ -585,7 +645,6 @@ useKeybindings({
 .searchInput {
 	box-shadow: var(--shadow--xs);
 }
-
 .section {
 	display: flex;
 	flex-direction: column;

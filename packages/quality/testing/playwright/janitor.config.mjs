@@ -88,19 +88,22 @@ export default defineConfig({
 				/^pages\/NodeDetailsViewPage\.ts:NodeDetailsViewPage: this\.page\.getByRole\('dialog'\)\.filter\(\{\s*has: this\.page\.getByTestId\('code-editor-fullscreen'\),\s*\}\)$/,
 				// Playwright evaluates this `has` locator relative to each dialog.
 				/^pages\/NodeDetailsViewPage\.ts:NodeDetailsViewPage: this\.page\.getByTestId\('code-editor-fullscreen'\)$/,
-				// The error-workflow list is teleported outside the settings content.
-				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByRole\('listbox'\)\.filter\(\{ visible: true \}\)$/,
+				// The run selector teleports its list outside the NDV.
+				// Callers pass part of the option name, so the match stays inexact.
+				/^pages\/NodeDetailsViewPage\.ts:NodeDetailsViewPage: this\.page\.locator\(`\[id="\$\{listId\}"\]`\)\.getByRole\('option', \{\s*name: value,\s*includeHidden: true,\s*\}\)$/,
+				// The error-workflow list is teleported outside the dialog, which hides it from assistive tech.
+				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByRole\('listbox', \{ includeHidden: true \}\)\.filter\(\{ visible: true \}\)$/,
 				// The save button is in the footer, outside the settings content slot.
-				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByTestId\('workflow-settings-save-button'\)\.getByRole\('button'\)$/,
+				/^pages\/WorkflowSettingsModal\.ts:WorkflowSettingsModal: this\.page\.getByTestId\('workflow-settings-save-button'\)$/,
 				// The sharing select teleports its options to the body.
 				/^pages\/WorkflowSharingModal\.ts:WorkflowSharingModal: this\.page\.locator\('\.el-select-dropdown__item'\)\.filter\(\{ hasText: text \}\)$/,
 				// Dismiss the navigation menu with a click outside it.
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.locator\('body'\)\.click\(\)$/,
 				// This filter intersects with a menu item in the visible portal menu.
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.locator\('\[aria-haspopup="menu"\]'\)$/,
-				// Project links render in the main content header, outside the sidebar.
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByRole\('link', \{ name: 'Workflows' \}\)\.click\(\)$/,
-				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByRole\('link', \{ name: 'Credentials' \}\)\.click\(\)$/,
+				// Project tabs render in the main content header, outside the sidebar.
+				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Workflows' \}\)\.click\(\)$/,
+				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('project-tabs'\)\.getByRole\('tab', \{ name: 'Credentials' \}\)\.click\(\)$/,
 				// The account menu and its help submenu render in portals.
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('main-sidebar-account-menu'\)$/,
 				/^pages\/SidebarPage\.ts:SidebarPage: this\.page\.getByTestId\('main-sidebar-log-out'\)$/,

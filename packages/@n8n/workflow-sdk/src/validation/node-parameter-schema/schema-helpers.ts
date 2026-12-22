@@ -57,7 +57,7 @@ const resourceMapperFieldSchema = z
 		type: z.string().optional(),
 		canBeUsedToMatch: z.boolean().optional(),
 	})
-	.passthrough();
+	.loose();
 
 /**
  * Shared Resource Mapper fields.
@@ -67,7 +67,7 @@ const resourceMapperCommonSchema = z
 		matchingColumns: z.array(z.string()).optional(),
 		cachedResultName: z.string().optional(),
 	})
-	.passthrough();
+	.loose();
 
 /**
  * Resource Mapper Value schema (object format).

@@ -19,12 +19,16 @@ export type ExecutionStatus =
  */
 export const LIVE_EXECUTION_STATUSES = ['running', 'waiting'] as const;
 
+export type LiveExecutionStatus = (typeof LIVE_EXECUTION_STATUSES)[number];
+
 export function isLiveExecutionStatus(status: ExecutionStatus): boolean {
 	return (LIVE_EXECUTION_STATUSES as readonly ExecutionStatus[]).includes(status);
 }
 
 /** Ended for good. Every other status is `queued` or live. */
 export const ENDED_EXECUTION_STATUSES = ['completed', 'failed', 'cancelled'] as const;
+
+export type EndedExecutionStatus = (typeof ENDED_EXECUTION_STATUSES)[number];
 
 export function isEndedExecutionStatus(status: ExecutionStatus): boolean {
 	return (ENDED_EXECUTION_STATUSES as readonly ExecutionStatus[]).includes(status);
@@ -68,6 +72,16 @@ export interface ParentLink {
 }
 
 /**
+ * The failed execution that an error execution reports on. Only
+ * the engine's own error start sets it: a caller over HTTP cannot claim one.
+ * The workflow id is stored too, because the source row can be pruned first.
+ */
+export interface ErrorSourceLink {
+	executionId: string;
+	workflowId: string;
+}
+
+/**
  * Lifecycle status of a single step within an execution. `skipped` is terminal
  * at birth: the step was considered and decided against (no live input), so it
  * never runs. `waiting` is the other extreme: the step ran, but it produced no
@@ -86,9 +100,22 @@ export const STEP_STATUSES = [
 export type StepStatus = (typeof STEP_STATUSES)[number];
 
 /**
- * A settled step has reached a terminal state: its status and outputs are
- * immutable, and it will never produce more data. Planning decisions are made
- * over settled predecessors only, so they hold no matter when they're computed.
+ * Why a step row exists. A `graph` step runs a node of the graph. A `spawned`
+ * step runs an action that its declaring step declared in a round. Only graph
+ * steps follow from the graph, so the completion count, fail-fast and planning
+ * read graph steps only.
+ */
+export const STEP_KINDS = ['graph', 'spawned'] as const;
+
+export type StepKind = (typeof STEP_KINDS)[number];
+
+/**
+ * A settled step has stopped running, and its worker is done with it. Planning
+ * decisions are made over settled predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * Only the orchestrator decides what a `failed` step means for its execution,
+ * when it handles the step's settled event.
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -99,10 +126,30 @@ export function isSettledStatus(status: StepStatus): status is SettledStepStatus
 }
 
 /**
+ * The statuses that count towards completing an execution. For an execution to
+ * complete, all graph steps must eventually end up in one of these states.
+ * Failed graph steps either retry and end in one of these states, or fail the
+ * execution. A failed spawned step goes to its declaring step instead.
+ */
+export const FINISHED_STEP_STATUSES = ['completed', 'skipped'] as const;
+
+/**
+ * The settled statuses that have a `step:settled` message on the orchestration
+ * queue. A `cancelled` step has no message, because its execution already ended.
+ */
+export const ANNOUNCED_STEP_STATUSES = ['completed', 'failed', 'skipped'] as const;
+
+export type AnnouncedStepStatus = (typeof ANNOUNCED_STEP_STATUSES)[number];
+
+export function isAnnouncedStatus(status: StepStatus): status is AnnouncedStepStatus {
+	return (ANNOUNCED_STEP_STATUSES as readonly StepStatus[]).includes(status);
+}
+
+/**
  * A step's data on one side of a connection, indexed by slot: outputs by
  * output slot, inputs by input slot. An edge copies one output slot into one
- * input slot; the engine understands the slot structure and nothing below it —
- * a slot's contents are opaque and step-type-specific.
+ * input slot. A slot's contents are step-type-specific. Several live edges
+ * into one input slot must each deliver a list: the engine concatenates them.
  *
  * `null` marks a slot without data: on outputs, the step didn't fire the slot
  * (a branch not taken); on inputs, nothing arrived (a dead edge). `[]` is not
@@ -111,23 +158,28 @@ export function isSettledStatus(status: StepStatus): status is SettledStepStatus
 export type StepSlots = JsonValue[];
 
 /**
- * Where `itemCount` items of a step's output slot came from: another step's
- * output slot, read from `offset`. A loop node emits items it did not make, so
- * it states their origin in engine terms. The v1 shim translates this into
- * paired items. Every other step type states nothing.
+ * Where `itemCount` consecutive items came from: another step's output slot,
+ * read from `offset`. The v1 shim translates this into paired items.
  */
-export interface StepOutputSource {
+export interface ItemSource {
+	/** The node of the source step. */
 	nodeId: string;
+	/** The output slot of the source step. */
 	outputIndex: number;
 	/** The iteration of the source step. */
 	iteration: number;
 	/** The index of the first item in the source slot. */
 	offset: number;
+	/** How many consecutive items come from this source; 1 for a value that is not a list. */
 	itemCount: number;
 }
 
-/** Per output slot, in item order, the sources that fill it; `null` for a slot the step did not fill. */
-export type StepOutputSources = Array<StepOutputSource[] | null>;
+/**
+ * Per output slot, in item order, the sources that fill it; `null` for a slot
+ * the step did not fill. A loop node emits items it did not make, so it states
+ * their origin in engine terms. Every other step type states nothing.
+ */
+export type StepOutputSources = Array<ItemSource[] | null>;
 
 /**
  * The trigger step's outputs, supplied by whoever starts the execution: one
@@ -169,7 +221,8 @@ export type SeededSteps = Record<string, StepSlots[]>;
  * deadline can end the wait. A resume request can end it. A declaration can
  * name both, and then the first of the two ends it. A deadline comes paired
  * with the slots it emits, because the step is never re-run. The engine writes
- * the third variant itself, when it suspends a step on a sub-execution.
+ * the other variants itself, when it suspends a step on a sub-execution or on
+ * the actions of a round.
  */
 export type WaitDeclaration =
 	| {
@@ -195,13 +248,73 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
+	  }
+	| {
+			/**
+			 * The round whose actions this step waits for. It has no deadline and no
+			 * resume binding, so only the engine ends this wait.
+			 */
+			round: number;
+			subExecutionId?: never;
+			resumeAt?: never;
+			outputsAtDeadline?: never;
+			resumeBinding?: never;
 	  };
 
 /**
- * The waits an executor may declare. A wait on a sub-execution is the
- * engine's own: an executor asks for one with a sub-execution declaration.
+ * The waits an executor may declare. A wait on a sub-execution or on a round is
+ * the engine's own: an executor asks for one with a sub-execution or an actions
+ * declaration.
  */
-export type ExecutorWaitDeclaration = Exclude<WaitDeclaration, { subExecutionId: string }>;
+export type ExecutorWaitDeclaration = Exclude<
+	WaitDeclaration,
+	{ subExecutionId: string } | { round: number }
+>;
+
+/**
+ * One action of a round: a request to run the target node as a spawned step.
+ * The declaring step writes `context` for the spawned step, which gets it as
+ * `actionContext`, and for its own continuation. The engine does not read it.
+ */
+export type ActionDeclaration = {
+	nodeId: string;
+	inputs: ActionInput;
+	context: JsonValue;
+};
+
+/**
+ * The input of a spawned step. `inputItem`: item `itemIndex` of input slot 0
+ * of the declaring step. The engine reads that item and its source when
+ * the spawned step runs, so the round stores no copy of it.
+ */
+export type ActionInput = { kind: 'inputItem'; itemIndex: number };
+
+/**
+ * A step's declaration that it needs actions to run before it continues. The
+ * engine stores it as one round and suspends the step.
+ * Outcomes of actions are later returned in the order of the declared actions.
+ * The payload is passed back to the node in later rounds. Nodes can use it to
+ * store round state that is needed for their continuation. The engine does not
+ * read it.
+ */
+export type ActionsDeclaration = {
+	actions: ActionDeclaration[];
+	payload: Exclude<JsonValue, null>;
+};
+
+/** How one action ended: the outputs of its spawned step, or the error that failed it. */
+export type ActionOutcome =
+	| { status: 'completed'; outputs: StepSlots }
+	| { status: 'failed'; error: StepError };
+
+/** One earlier round: its payload, and each action with its outcome, in declared order. */
+export type ContinuationRound = {
+	payload: ActionsDeclaration['payload'];
+	actions: Array<ActionDeclaration & { outcome: ActionOutcome }>;
+};
+
+/** Every earlier round of a declaring step, in order. */
+export type Continuation = ContinuationRound[];
 
 /** What a resume request for a wait must name (ADR-20260904-a-derived-token-authorizes-a-resume-request). */
 export type ResumeBinding = 'execution' | 'step';
@@ -215,8 +328,8 @@ export type ResumeBinding = 'execution' | 'step';
 export type SubExecutionResult = Array<{ nodeId: string; iteration: number; outputs: StepSlots }>;
 
 /**
- * A sub-execution ended, so its awaiting parent step resumes. Unlike the
- * other causes, this one re-runs the node: the shim answers the node's
+ * A sub-execution ended, so its awaiting parent step resumes. Like a round
+ * resume, this one runs the node again: the shim answers the node's
  * `executeWorkflow` call from `result`, or throws `error`, instead of starting
  * a sub-execution again. A sub-execution that failed carries the error of the step that
  * failed it; a cancelled one carries an error that says so.
@@ -235,12 +348,15 @@ export type SubExecutionOutcome =
  * What ended a step's wait, recorded on the row when it resumed. A deadline
  * carries nothing: the declaration already holds the outputs to emit. A request
  * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code; a sub-execution
- * resume does, see `SubExecutionResumeCause`.
+ * arrived, and the engine emits them unread. Neither runs node code. A
+ * sub-execution resume does, see `SubExecutionResumeCause`. A round resume does
+ * too: every action of `round` settled, and the node runs again with the
+ * continuation.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
 	| { kind: 'request'; outputs: StepSlots }
+	| { kind: 'round'; round: number }
 	| SubExecutionResumeCause;
 
 /**

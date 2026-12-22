@@ -1078,6 +1078,12 @@ describe('InsightsService (Integration)', () => {
 				periodUnit: 'day',
 				periodStart: now.minus({ days: 30 }),
 			});
+			await createCompactedInsightsEvent(workflow1, {
+				type: 'success',
+				value: 3,
+				periodUnit: 'day',
+				periodStart: now.plus({ days: 2 }),
+			});
 
 			const startDate = now.minus({ days: 14 }).startOf('day').toJSDate();
 

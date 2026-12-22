@@ -1,4 +1,3 @@
-import { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import {
@@ -6,7 +5,6 @@ import {
 	type EventService,
 	type RoleService,
 	type CredentialsFinderService,
-	type PostHogClient,
 } from '@n8n/backend-services';
 import type {
 	CredentialsRepository,
@@ -35,7 +33,13 @@ import {
 import type { PolicyCleared } from '@n8n/decorators';
 import type { SecurityContext } from '@n8n/permissions';
 import type { EntityManager } from '@n8n/typeorm';
-import { CREDENTIAL_ERRORS, CredentialDataError, Credentials, type ErrorReporter } from 'n8n-core';
+import {
+	CREDENTIAL_ERRORS,
+	CredentialDataError,
+	Credentials,
+	type ErrorReporter,
+	UnrecognizedCredentialTypeError,
+} from 'n8n-core';
 import { OAuth2Api } from 'n8n-nodes-base/credentials/OAuth2Api.credentials';
 import {
 	CREDENTIAL_BLANKING_VALUE,
@@ -55,6 +59,8 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import type { InstanceCredentialUseRegistry } from '@/credentials/instance-credential-use.registry';
 import * as validation from '@/credentials/validation';
 import type { CredentialsHelper } from '@/credentials-helper';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -116,8 +122,6 @@ describe('CredentialsService', () => {
 	const errorReporter = mock<ErrorReporter>();
 	const credentialTypes = mock<CredentialTypes>();
 	const credentialsRepository = mock<CredentialsRepository>();
-	const postHogClient = mock<PostHogClient>();
-	const credentialDescriptions = new CredentialDescriptionsService(postHogClient);
 	const credentialDependencyService = mock<CredentialDependencyService>();
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
 	const ownershipService = mock<OwnershipService>();
@@ -130,6 +134,7 @@ describe('CredentialsService', () => {
 	const userRepository = mock<UserRepository>();
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	const credentialsHelper = mock<CredentialsHelper>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const externalSecretsConfig = mock<ExternalSecretsConfig>();
 	const externalSecretsProviderAccessCheckService = mock<SecretsProviderAccessCheckService>();
 	const connectionStatusProxy = mock<CredentialConnectionStatusProxy>();
@@ -158,6 +163,7 @@ describe('CredentialsService', () => {
 		userRepository,
 		credentialsFinderService,
 		credentialsHelper,
+		credentialsOverwrites,
 		externalSecretsConfig,
 		externalSecretsProviderAccessCheckService,
 		connectionStatusProxy,
@@ -167,14 +173,13 @@ describe('CredentialsService', () => {
 		eventService,
 		transactionRunner,
 		policyEnforcementService,
-		credentialDescriptions,
 		mock(), // credentialsPermissionChecker
 		credentialRestrictions,
 	);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+		credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 		credentialDependencyService.resolveExternalSecretsStoreDependencyFilter.mockResolvedValue(
 			undefined,
@@ -563,10 +568,9 @@ describe('CredentialsService', () => {
 			},
 		);
 
-		it.each(['disabled', 'invalid', 'missing', 'policy'])(
+		it.each(['invalid', 'missing', 'policy'])(
 			'rejects %s before hooks and writes',
 			async (reason) => {
-				if (reason === 'disabled') postHogClient.getFeatureFlagForInstance.mockResolvedValue(false);
 				if (reason === 'missing')
 					credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
 				if (reason === 'policy')
@@ -715,17 +719,6 @@ describe('CredentialsService', () => {
 			expect(prepared.description).toBe('Read-only key for reporting.');
 		});
 
-		it.each([false, undefined])(
-			'ignores description updates when the flag is %s',
-			async (enabled) => {
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
-				for (const description of [null, 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1)]) {
-					const prepared = await prepare(description);
-					expect(prepared.description).toBeUndefined();
-				}
-			},
-		);
-
 		it.each([
 			['an empty string', ''],
 			['a whitespace-only string', '   '],
@@ -755,7 +748,7 @@ describe('CredentialsService', () => {
 			const notAString = prepare(42 as unknown as string);
 
 			await expect(notAString).rejects.toThrow(BadRequestError);
-			await expect(notAString).rejects.toThrow('Expected string, received number');
+			await expect(notAString).rejects.toThrow('Invalid input: expected string, received number');
 		});
 
 		it('accepts a description that only exceeds the cap before trimming', async () => {
@@ -1450,6 +1443,184 @@ describe('CredentialsService', () => {
 				level: 'error',
 				tags: { credentialType: credentialEntity.type },
 			});
+		});
+	});
+
+	describe('hasNoData', () => {
+		const credential = mock<CredentialsEntity>({ id: 'credential-1', type: 'ollamaApi' });
+		const credentials = mock<Credentials>({ id: credential.id });
+
+		// Required but has a default, like Ollama's base URL; the editor only stores values that
+		// differ from the default, so a credential left untouched is stored as `{}`.
+		const ollamaProperties: INodeProperties[] = [
+			{
+				displayName: 'Base URL',
+				name: 'baseUrl',
+				type: 'string',
+				required: true,
+				default: 'http://localhost:11434',
+			},
+			{
+				displayName: 'API Key',
+				name: 'apiKey',
+				type: 'string',
+				required: false,
+				default: '',
+			},
+		];
+
+		it('does not count a credential left at its type defaults as needing setup', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('still counts a credential as needing setup when only one required field has a default', async () => {
+			// FTP: `port` is required with a default, `host` is required with none. A placeholder
+			// credential with neither set must not look ready just because `port` fills in.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Host', name: 'host', type: 'string', required: true, default: '' },
+				{ displayName: 'Port', name: 'port', type: 'number', required: true, default: 21 },
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('counts a credential as needing setup when a required field is shown by an optional default', async () => {
+			// Azure OpenAI: `endpointType` is optional and not stored at its default `classic`, which
+			// shows the required `resourceName`. A credential with only an API key cannot run.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'key' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Endpoint Type',
+					name: 'endpointType',
+					type: 'options',
+					options: [
+						{ name: 'Classic', value: 'classic' },
+						{ name: 'Microsoft Foundry', value: 'foundry' },
+					],
+					default: 'classic',
+				},
+				{ displayName: 'API Key', name: 'apiKey', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Resource Name',
+					name: 'resourceName',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { endpointType: ['classic'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('does not count a required field that an admin overwrite fills in', async () => {
+			// An OAuth1 admin overwrite for `consumerKey`/`consumerSecret` is never stored in the DB;
+			// the editor strips it before saving, and only a run fills it in, via `applyOverwrite`.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Consumer Key',
+					name: 'consumerKey',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+				{
+					displayName: 'Consumer Secret',
+					name: 'consumerSecret',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+			]);
+			credentialsOverwrites.applyOverwrite.mockReturnValue({
+				consumerKey: 'overwritten-key',
+				consumerSecret: 'overwritten-secret',
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts a credential bound to a removed managed app as needing setup, instead of failing the caller', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ oauthTokenData: 'token' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+			credentialsOverwrites.applyOverwrite.mockImplementation(() => {
+				throw new ManagedAppUnavailableError('Reconnect the credential to continue.');
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('does not count a credential as needing setup for a required field a form would not show', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ resource: 'file' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Resource', name: 'resource', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Folder',
+					name: 'folder',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { resource: ['folder'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts a credential with no required field as needing setup when nothing is stored', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Server',
+					name: 'server',
+					type: 'string',
+					default: 'https://api.github.com',
+				},
+				{ displayName: 'Access Token', name: 'accessToken', type: 'string', default: '' },
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('judges the stored data alone when the credential type is no longer installed', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'secret' });
+			credentialsHelper.getCredentialsProperties.mockImplementation(() => {
+				throw new UnrecognizedCredentialTypeError(credential.type);
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts unreadable data as empty, as the credentials list shows it', async () => {
+			const decryptionError = new CredentialDataError(
+				credentials,
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+			);
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('counts data that is not an object as empty, instead of failing the caller', async () => {
+			// Stored JSON can decrypt to a value that is not an object.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
+				null as unknown as ICredentialDataDecryptedObject,
+			);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('rethrows an error other than unreadable data', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(
+				new Error('connection lost'),
+			);
+
+			await expect(service.hasNoData(credential)).rejects.toThrow('connection lost');
 		});
 	});
 
@@ -2301,7 +2472,7 @@ describe('CredentialsService', () => {
 				});
 			};
 
-			it('persists and returns the description when the flag is enabled', async () => {
+			it('persists and returns the description', async () => {
 				const stored = setUpUpdate();
 				const payload = buildPayload(stored, { description: 'New description' });
 
@@ -2313,10 +2484,9 @@ describe('CredentialsService', () => {
 					expect.anything(),
 				);
 				expect(result?.description).toBe(storedDescription);
-				expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
 			});
 
-			it('keeps a hook-added description when the flag is enabled', async () => {
+			it('keeps a hook-added description', async () => {
 				const stored = setUpUpdate();
 				hookSetsDescription('From hook');
 
@@ -2328,47 +2498,6 @@ describe('CredentialsService', () => {
 					expect.anything(),
 				);
 			});
-
-			it.each([false, undefined])(
-				'keeps the description out of the write and the response when the flag is %s',
-				async (enabled) => {
-					postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
-					const stored = setUpUpdate();
-					let hookInput: ICredentialsDb | undefined;
-					externalHooks.run.mockImplementation(async (_hookName, params) => {
-						hookInput = { ...(params as [ICredentialsDb])[0] };
-					});
-					const payload = buildPayload(stored, { description: 'New description' });
-
-					const result = await service.update(stored.id, payload, ownerActor);
-
-					expect(hookInput).not.toHaveProperty('description');
-					const [, written] = credentialsRepository.updateContent.mock.calls[0];
-					expect(written).not.toHaveProperty('description');
-					expect(result).not.toBeNull();
-					expect(result).not.toHaveProperty('description');
-					expect(stored.description).toBe(storedDescription);
-					expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
-				},
-			);
-
-			it.each([false, undefined])(
-				'keeps a hook-added description out of the write and the response when the flag is %s',
-				async (enabled) => {
-					postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
-					const stored = setUpUpdate();
-					hookSetsDescription('From hook');
-
-					const result = await service.update(stored.id, buildPayload(stored), ownerActor);
-
-					const [, written] = credentialsRepository.updateContent.mock.calls[0];
-					expect(written).not.toHaveProperty('description');
-					expect(result).not.toBeNull();
-					expect(result).not.toHaveProperty('description');
-					expect(stored.description).toBe(storedDescription);
-					expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledOnce();
-				},
-			);
 		});
 	});
 
@@ -3911,26 +4040,6 @@ describe('CredentialsService', () => {
 			},
 		);
 
-		it.each([false, undefined])(
-			'omits descriptions from workflow-scoped lists when the flag is %s',
-			async (enabled) => {
-				postHogClient.getFeatureFlagForInstance.mockResolvedValue(enabled);
-				const credential = Object.assign(new CredentialsEntity(), regularCredential, {
-					description: 'Read-only reporting account',
-				});
-				credentialsFinderService.findCredentialsForUser.mockResolvedValue([credential]);
-				credentialsRepository.findAllCredentialsForWorkflow.mockResolvedValue([credential]);
-
-				const result = await service.getCredentialsAUserCanUseInAWorkflow(user, {
-					workflowId: 'workflow-1',
-				});
-
-				expect(result).toHaveLength(1);
-				expect(result[0]).not.toHaveProperty('description');
-				expect(credential.description).toBe('Read-only reporting account');
-			},
-		);
-
 		it('should return a payload matching the ICredentialsResponse shape', async () => {
 			credentialsFinderService.findCredentialsForUser.mockResolvedValue([regularCredential]);
 			credentialsRepository.findAllCredentialsForWorkflow.mockResolvedValue([regularCredential]);
@@ -4112,6 +4221,102 @@ describe('CredentialsService', () => {
 
 				expect(result).toHaveLength(1);
 				expect(result[0]).toMatchObject({ id: 'cred-personal', sharedRoute: 'personal' });
+			});
+
+			it('returns a personal-route credential and leaves out a project credential without listing all credentials', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				const projectCredential = {
+					...regularCredential,
+					id: 'cred-project',
+					shared: [
+						{ credentialsId: 'cred-project', role: 'credential:owner', projectId: 'team-project' },
+					],
+				} as unknown as CredentialsEntity;
+				const personalAndProjectCredential = {
+					...makePersonalCredential(),
+					id: 'cred-both',
+					shared: [
+						{ credentialsId: 'cred-both', role: 'credential:owner', projectId: personalProject.id },
+						{ credentialsId: 'cred-both', role: 'credential:user', projectId: 'team-project' },
+					],
+				} as unknown as CredentialsEntity;
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: 'team-project' }),
+				]);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(['cred-personal', 'cred-project', 'cred-both']),
+				);
+				credentialsRepository.getManyByIds.mockResolvedValue([
+					makePersonalCredential(),
+					projectCredential,
+					personalAndProjectCredential,
+				]);
+
+				const result = await service.findPersonalRouteCredentials('user-1', 'team-project', [
+					'cred-personal',
+					'cred-project',
+					'cred-both',
+				]);
+
+				expect(result).toEqual([
+					{ id: 'cred-personal', name: 'Personal Credential', type: 'apiKey' },
+				]);
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+					['cred-personal', 'cred-project', 'cred-both'],
+					user,
+					['credential:read'],
+				);
+				expect(credentialsRepository.getManyByIds).toHaveBeenCalledWith(
+					['cred-personal', 'cred-project', 'cred-both'],
+					{ withSharings: true },
+				);
+				expect(credentialsFinderService.findCredentialsForUser).not.toHaveBeenCalled();
+				expect(credentialsRepository.findAllCredentialsForProject).not.toHaveBeenCalled();
+				expect(sharedCredentialsRepository.getAllRelationsForCredentials).not.toHaveBeenCalled();
+			});
+
+			it('excludes global, resolvable, and pending-authorization credentials in findPersonalRouteCredentials', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: 'team-project' }),
+				]);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(['cred-global', 'cred-resolvable', 'cred-pending']),
+				);
+				credentialsRepository.getManyByIds.mockResolvedValue([
+					{ ...makePersonalCredential(), id: 'cred-global', isGlobal: true },
+					{ ...makePersonalCredential(), id: 'cred-resolvable', isResolvable: true },
+					{
+						...makePersonalCredential(),
+						id: 'cred-pending',
+						pendingAuthorizationExpiresAt: new Date('2026-12-31T00:00:00Z'),
+					},
+				] as unknown as CredentialsEntity[]);
+
+				const result = await service.findPersonalRouteCredentials('user-1', 'team-project', [
+					'cred-global',
+					'cred-resolvable',
+					'cred-pending',
+				]);
+
+				expect(result).toEqual([]);
+			});
+
+			it('returns empty in findPersonalRouteCredentials when the user is not in the project or targets their own personal project', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: personalProject.id }),
+				]);
+
+				await expect(
+					service.findPersonalRouteCredentials('user-1', 'other-team-project', ['cred-personal']),
+				).resolves.toEqual([]);
+				await expect(
+					service.findPersonalRouteCredentials('user-1', personalProject.id, ['cred-personal']),
+				).resolves.toEqual([]);
+
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
+				expect(credentialsRepository.getManyByIds).not.toHaveBeenCalled();
 			});
 
 			it('includes a credential shared directly with the user when the user works in the project', async () => {

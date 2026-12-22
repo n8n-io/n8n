@@ -1,0 +1,120 @@
+{
+	"name": "mysql v2.7 update with the Columns resource mapper",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "0b1f6c0e-6f5a-4f3e-9d0a-1c2b3d4e5f60",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [460, 460]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{ "id": "a1", "name": "id", "value": 2, "type": "number" },
+						{ "id": "a2", "name": "qty", "value": "", "type": "string" },
+						{ "id": "a3", "name": "status", "value": "DONE", "type": "string" },
+						{ "id": "a4", "name": "code", "value": "0x10", "type": "string" }
+					]
+				},
+				"options": {}
+			},
+			"id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+			"name": "Edit Fields",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [680, 460]
+		},
+		{
+			"parameters": {
+				"operation": "update",
+				"table": {
+					"__rl": true,
+					"mode": "name",
+					"value": "orders"
+				},
+				"columns": {
+					"mappingMode": "defineBelow",
+					"value": {
+						"id": "={{ $json.id }}",
+						"qty": "={{ $json.qty }}",
+						"status": "={{ $json.status }}",
+						"code": "={{ $json.code }}"
+					},
+					"matchingColumns": ["id"],
+					"schema": [
+						{
+							"id": "id",
+							"displayName": "id",
+							"required": false,
+							"defaultMatch": true,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": true
+						},
+						{
+							"id": "qty",
+							"displayName": "qty",
+							"required": false,
+							"defaultMatch": false,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": true
+						},
+						{
+							"id": "status",
+							"displayName": "status",
+							"required": false,
+							"defaultMatch": false,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": true
+						},
+						{
+							"id": "code",
+							"displayName": "code",
+							"required": false,
+							"defaultMatch": false,
+							"display": true,
+							"type": "string",
+							"canBeUsedToMatch": true
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60",
+			"name": "MySQL Update",
+			"type": "n8n-nodes-base.mySql",
+			"typeVersion": 2.7,
+			"position": [900, 460],
+			"credentials": {
+				"mySql": {
+					"id": "93",
+					"name": "MySQL account"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"MySQL Update": [{ "json": { "success": true } }]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [[{ "node": "Edit Fields", "type": "main", "index": 0 }]]
+		},
+		"Edit Fields": {
+			"main": [[{ "node": "MySQL Update", "type": "main", "index": 0 }]]
+		}
+	},
+	"active": false,
+	"settings": { "executionOrder": "v1" },
+	"versionId": "3e4f5a6b-7c8d-4e9f-0a1b-2c3d4e5f6071",
+	"id": "ColumnsMapperUpdate",
+	"meta": {
+		"instanceId": "b888bd11cd1ddbb95450babf3e199556799d999b896f650de768b8370ee50363"
+	},
+	"tags": []
+}

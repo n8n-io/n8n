@@ -704,6 +704,7 @@ describe('compileWorkflowSource credential resolution', () => {
 		{ type: 'stripeApi', hosts: ['api.stripe.com'] },
 		{ type: 'facebookGraphApi', hosts: ['graph.facebook.com'] },
 		{ type: 'whatsAppApi', hosts: ['graph.facebook.com'] },
+		{ type: 'githubApi', hosts: ['api.github.com'] },
 	];
 
 	function contextWithHosts(overrides = {}) {
@@ -713,7 +714,10 @@ describe('compileWorkflowSource credential resolution', () => {
 		} as unknown as Partial<InstanceAiContext>);
 	}
 
-	function httpWorkflow(parameters: Record<string, unknown>) {
+	function httpWorkflow(
+		parameters: Record<string, unknown>,
+		credentials?: Record<string, { id: string; name: string }>,
+	) {
 		return {
 			name: 'HTTP workflow',
 			nodes: [
@@ -724,17 +728,22 @@ describe('compileWorkflowSource credential resolution', () => {
 					typeVersion: 4.2,
 					position: [0, 0] as [number, number],
 					parameters,
+					...(credentials ? { credentials } : {}),
 				},
 			],
 			connections: {},
 		};
 	}
 
-	async function compileHttp(parameters: Record<string, unknown>, context = contextWithHosts()) {
+	async function compileHttp(
+		parameters: Record<string, unknown>,
+		context = contextWithHosts(),
+		credentials?: Record<string, { id: string; name: string }>,
+	) {
 		const result = await compileWorkflowSource(
 			context,
 			'src/workflows/http.workflow.json',
-			JSON.stringify(httpWorkflow(parameters)),
+			JSON.stringify(httpWorkflow(parameters, credentials)),
 		);
 		if (!result.success) throw new Error('expected compile success');
 		return result.warnings.filter((w) => w.code === 'PREFER_PREDEFINED_CREDENTIAL');
@@ -788,6 +797,50 @@ describe('compileWorkflowSource credential resolution', () => {
 		});
 
 		expect(warnings).toHaveLength(0);
+	});
+
+	describe('with a generic credential bound to the node', () => {
+		const githubHeaderAuth = {
+			authentication: 'genericCredentialType',
+			genericAuthType: 'httpHeaderAuth',
+			url: 'https://api.github.com/repos/n8n-io/n8n/issues',
+		};
+		const contextWithCredentials = () =>
+			contextWithHosts({
+				credentialService: {
+					listHttpCredentialHosts: async () => await Promise.resolve(hosts),
+					list: async () =>
+						await Promise.resolve([
+							{ id: 'gh-header', name: 'GitHub token header', type: 'httpHeaderAuth' },
+						]),
+				},
+			});
+
+		it('reports the finding as informational when the credential exists', async () => {
+			const warnings = await compileHttp(githubHeaderAuth, contextWithCredentials(), {
+				httpHeaderAuth: { id: 'gh-header', name: 'GitHub token header' },
+			});
+
+			expect(warnings).toEqual([
+				expect.objectContaining({ nodeName: 'HTTP Request', severity: 'informational' }),
+			]);
+		});
+
+		it('keeps the finding blocking when the user has no such credential', async () => {
+			const warnings = await compileHttp(githubHeaderAuth, contextWithCredentials(), {
+				httpHeaderAuth: { id: 'unknown-id', name: 'Guessed credential' },
+			});
+
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0].severity).not.toBe('informational');
+		});
+
+		it('keeps the finding blocking for a node without a credential', async () => {
+			const warnings = await compileHttp(githubHeaderAuth, contextWithCredentials());
+
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0].severity).not.toBe('informational');
+		});
 	});
 
 	it('is a no-op when the credential service cannot list hosts', async () => {
@@ -944,5 +997,68 @@ describe('compileWorkflowSource > host SDK validators', () => {
 		);
 
 		expect(warnings).toEqual([]);
+	});
+});
+
+describe('compileWorkflowSource > target engine', () => {
+	const retryWorkflow = (settings?: WorkflowJSON['settings']): WorkflowJSON => ({
+		name: 'Retry workflow',
+		nodes: [
+			{
+				id: 'start',
+				name: 'Start',
+				type: 'n8n-nodes-base.manualTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			},
+			{
+				id: 'fetch',
+				name: 'Fetch',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+				position: [200, 0],
+				parameters: { url: 'https://example.test' },
+				retryOnFail: true,
+			},
+		],
+		connections: { Start: { main: [[{ node: 'Fetch', type: 'main', index: 0 }]] } },
+		...(settings ? { settings } : {}),
+	});
+
+	const compile = async (workflow: WorkflowJSON, engine?: 'v1' | 'v2') => {
+		const sdk = await vi.importActual<typeof import('@n8n/workflow-sdk')>('@n8n/workflow-sdk');
+		vi.mocked(validateWorkflow).mockImplementationOnce(sdk.validateWorkflow);
+		const result = await compileWorkflowSource(
+			makeContext(),
+			'src/workflows/retry.workflow.json',
+			JSON.stringify(workflow),
+			undefined,
+			engine ? { engine } : undefined,
+		);
+		if (!result.success) throw new Error('Expected the compile to succeed');
+		return partitionWarnings(result.warnings).blocking.map((warning) => warning.code);
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('blocks a v2 build with a feature that engine v2 cannot run', async () => {
+		expect(await compile(retryWorkflow(), 'v2')).toContain('ENGINE_V2_RETRY_ON_FAIL');
+	});
+
+	it('does not check engine v2 support when the engine is v1', async () => {
+		expect(await compile(retryWorkflow(), 'v1')).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+	});
+
+	it('does not check engine v2 support when no engine is given', async () => {
+		expect(await compile(retryWorkflow())).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+	});
+
+	it('lets the engineType of the code win over the given engine', async () => {
+		expect(await compile(retryWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
+			'ENGINE_V2_RETRY_ON_FAIL',
+		);
 	});
 });

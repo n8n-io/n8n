@@ -1,5 +1,11 @@
-import type { ExecutionSnapshot, ExecutionStatus, StepDetail, WorkflowDocument } from '@n8n/engine';
-import type { ExecutionStatus as ExecutionStatusV1 } from 'n8n-workflow';
+import type {
+	ExecutionSnapshot,
+	ExecutionStatus,
+	ExecutionProgressSnapshot,
+	StepDetail,
+	WorkflowDocument,
+} from '@n8n/engine';
+import { createRunExecutionData, type ExecutionStatus as ExecutionStatusV1 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
@@ -7,6 +13,7 @@ import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-p
 import {
 	EngineV2ExecutionReader,
 	type EngineV2SearchQuery,
+	withCancellationError,
 } from '../engine-v2-execution-reader.service';
 import type { ExecutionIdV2 } from '../execution-id';
 
@@ -46,9 +53,11 @@ const snapshot = (overrides: Partial<ExecutionSnapshot> = {}): ExecutionSnapshot
 	graph: { nodes: [{ id: 'trigger-id', name: 'Trigger', type: 'trigger' }], edges: [], seeded: [] },
 	workflow: workflowDocument(),
 	parent: null,
+	errorSource: null,
 	createdAt: '2026-08-25T10:00:00.000Z',
 	updatedAt: '2026-08-25T10:00:05.000Z',
 	finishedAt: '2026-08-25T10:00:05.000Z',
+	deadline: null,
 	...overrides,
 });
 
@@ -322,6 +331,92 @@ describe('EngineV2ExecutionReader', () => {
 		});
 	});
 
+	describe('findProgress', () => {
+		const progressSnapshot = (
+			overrides: Partial<ExecutionProgressSnapshot> = {},
+		): ExecutionProgressSnapshot => ({
+			id: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			status: 'running',
+			createdAt: '2026-08-25T10:00:00.000Z',
+			finishedAt: null,
+			steps: [
+				{
+					id: 'step-1',
+					nodeId: 'trigger-id',
+					iteration: 0,
+					status: 'completed',
+					createdAt: '2026-08-25T10:00:00.000Z',
+					updatedAt: '2026-08-25T10:00:00.250Z',
+				},
+				{
+					id: 'step-2',
+					nodeId: 'slow-id',
+					iteration: 0,
+					status: 'running',
+					createdAt: '2026-08-25T10:00:01.000Z',
+					updatedAt: '2026-08-25T10:00:01.000Z',
+				},
+			],
+			subExecutions: [],
+			...overrides,
+		});
+
+		it('returns the v1 status and the runs of each node by node id, with no data', async () => {
+			dataPlane.getExecutionProgress.mockResolvedValue(progressSnapshot());
+
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toEqual({
+				id: EXECUTION_ID,
+				workflowId: WORKFLOW_ID,
+				status: 'running',
+				runsByNodeId: {
+					'trigger-id': [
+						{
+							startTime: Date.parse('2026-08-25T10:00:00.000Z'),
+							executionTime: 250,
+							executionIndex: 0,
+							source: [],
+							executionStatus: 'success',
+						},
+					],
+					'slow-id': [
+						{
+							startTime: Date.parse('2026-08-25T10:00:01.000Z'),
+							executionTime: 0,
+							executionIndex: 1,
+							source: [],
+							executionStatus: 'running',
+						},
+					],
+				},
+			});
+			expect(dataPlane.getExecutionProgress).toHaveBeenCalledWith(EXECUTION_ID);
+		});
+
+		it('maps the status of the execution to its v1 status', async () => {
+			dataPlane.getExecutionProgress.mockResolvedValue(
+				progressSnapshot({ status: 'completed', steps: [] }),
+			);
+
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toMatchObject({
+				status: 'success',
+				runsByNodeId: {},
+			});
+		});
+
+		it('returns undefined for an execution the data plane does not have', async () => {
+			dataPlane.getExecutionProgress.mockResolvedValue(undefined);
+
+			await expect(reader.findProgress(EXECUTION_ID, [WORKFLOW_ID])).resolves.toBeUndefined();
+		});
+
+		it('returns undefined for an execution of a workflow the caller cannot read', async () => {
+			dataPlane.getExecutionProgress.mockResolvedValue(progressSnapshot());
+
+			await expect(reader.findProgress(EXECUTION_ID, ['other-wf'])).resolves.toBeUndefined();
+		});
+	});
+
 	describe('findOne', () => {
 		it('should map the snapshot onto an execution response', async () => {
 			const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
@@ -431,6 +526,30 @@ describe('EngineV2ExecutionReader', () => {
 			expect(result?.mode).toBe('integrated');
 		});
 
+		describe('an error execution', () => {
+			const errorSource = { executionId: 'failed-exec', workflowId: 'failed-wf' };
+
+			beforeEach(() => {
+				dataPlane.getExecution.mockResolvedValue(
+					snapshot({ mode: 'production', hostMode: 'error', errorSource, steps: [step()] }),
+				);
+			});
+
+			it('should report the error mode, as v1 does', async () => {
+				const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+				expect(result?.mode).toBe('error');
+			});
+
+			it('should note the failed execution as the parent on the trigger task', async () => {
+				const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+				expect(result?.data.resultData.runData.Trigger[0].metadata).toEqual({
+					parentExecution: errorSource,
+				});
+			});
+		});
+
 		it('should leave stoppedAt unset while the execution is unfinished', async () => {
 			dataPlane.getExecution.mockResolvedValue(snapshot({ status: 'running', finishedAt: null }));
 
@@ -452,6 +571,51 @@ describe('EngineV2ExecutionReader', () => {
 					}),
 				],
 			});
+		});
+
+		it('should note the parent execution on the trigger task of a sub-execution', async () => {
+			const parentId = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfb';
+			dataPlane.getExecution.mockResolvedValue(
+				snapshot({
+					steps: [step()],
+					parent: { executionId: parentId, stepId: 'step-call', awaited: true },
+					parentWorkflowId: 'wf-parent',
+					subExecutions: [],
+				}),
+			);
+
+			const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+			expect(result?.data.resultData.runData.Trigger[0].metadata).toEqual({
+				parentExecution: { executionId: parentId, workflowId: 'wf-parent' },
+			});
+		});
+
+		it('should note the sub-executions on the steps that started them', async () => {
+			const subId = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfc';
+			dataPlane.getExecution.mockResolvedValue(
+				snapshot({
+					steps: [step()],
+					parentWorkflowId: null,
+					subExecutions: [{ executionId: subId, workflowId: 'wf-sub', stepId: 'step-1' }],
+				}),
+			);
+
+			const result = await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+			expect(result?.data.resultData.runData.Trigger[0].metadata).toEqual({
+				subExecution: { executionId: subId, workflowId: 'wf-sub' },
+				subExecutionsCount: 1,
+			});
+		});
+
+		it('should read the execution once, with its links', async () => {
+			dataPlane.getExecution.mockResolvedValue(snapshot({ steps: [step()] }));
+
+			await reader.findOne(EXECUTION_ID, [WORKFLOW_ID]);
+
+			expect(dataPlane.getExecution).toHaveBeenCalledTimes(1);
+			expect(dataPlane.searchExecutions).not.toHaveBeenCalled();
 		});
 
 		it('should report empty run data when the snapshot carries no steps', async () => {
@@ -566,5 +730,75 @@ describe('EngineV2ExecutionReader', () => {
 				expect(dataPlane.getExecution).toHaveBeenCalledTimes(1);
 			});
 		});
+	});
+
+	describe('findOne with an access check', () => {
+		it('asks the check about the workflow of the execution, then maps the snapshot', async () => {
+			const canRead = vi.fn().mockResolvedValue(true);
+
+			const result = await reader.findOne(EXECUTION_ID, canRead);
+
+			expect(canRead).toHaveBeenCalledWith(WORKFLOW_ID);
+			expect(dataPlane.getExecution).toHaveBeenCalledWith(EXECUTION_ID, { includeSteps: true });
+			expect(result?.id).toBe(EXECUTION_ID);
+			expect(result?.data.resultData.runData).toEqual({});
+		});
+
+		it('returns undefined when the check refuses the workflow', async () => {
+			const canRead = vi.fn().mockResolvedValue(false);
+
+			await expect(reader.findOne(EXECUTION_ID, canRead)).resolves.toBeUndefined();
+			await expect(
+				reader.findOne(EXECUTION_ID, canRead, { includeData: false }),
+			).resolves.toBeUndefined();
+		});
+
+		it('does not run the check when the data plane holds no such execution', async () => {
+			dataPlane.getExecution.mockResolvedValue(undefined);
+			const canRead = vi.fn().mockResolvedValue(true);
+
+			await expect(reader.findOne(EXECUTION_ID, canRead)).resolves.toBeUndefined();
+			expect(canRead).not.toHaveBeenCalled();
+		});
+
+		it('reads the status without the steps', async () => {
+			dataPlane.getExecution.mockResolvedValue(snapshot({ status: 'running', finishedAt: null }));
+
+			const result = await reader.findOne(EXECUTION_ID, async () => true, {
+				includeData: false,
+			});
+
+			expect(dataPlane.getExecution).toHaveBeenCalledWith(EXECUTION_ID, { includeSteps: false });
+			expect(result?.status).toBe('running');
+		});
+	});
+});
+
+describe('withCancellationError', () => {
+	const finishedAt = '2026-08-25T10:00:05.000Z';
+
+	it.each([
+		['at the deadline', 'cancelled', finishedAt, 'TimeoutExecutionCancelledError'],
+		[
+			'after the deadline',
+			'cancelled',
+			'2026-08-25T10:00:04.000Z',
+			'TimeoutExecutionCancelledError',
+		],
+		[
+			'before the deadline',
+			'cancelled',
+			'2026-08-25T10:00:06.000Z',
+			'ManualExecutionCancelledError',
+		],
+		['with no deadline', 'cancelled', null, 'ManualExecutionCancelledError'],
+		['that did not end cancelled', 'completed', finishedAt, undefined],
+	] as const)('reports an execution %s as v1 does', (_name, status, deadline, expected) => {
+		const data = withCancellationError(
+			snapshot({ status, finishedAt, deadline }),
+			createRunExecutionData({ executionData: null }),
+		);
+
+		expect(data.resultData.error?.constructor.name).toBe(expected);
 	});
 });

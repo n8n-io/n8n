@@ -19,6 +19,7 @@ import {
 	isMatchingField,
 	parseResourceMapperFieldName,
 } from '@/app/utils/nodeTypesUtils';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
 import {
 	N8nButton,
@@ -325,6 +326,10 @@ defineExpose({
 			input-name="columns"
 			color="text-dark"
 		>
+			<!-- With auto-map off there is no mode select, so this label carries the tag. -->
+			<template v-if="!showMappingModeSelect" #labelSuffix>
+				<ParameterNewTag :path="path" />
+			</template>
 			<template #options>
 				<div v-if="props.isDataStale && !props.refreshInProgress" :class="$style.staleDataWarning">
 					<N8nTooltip>

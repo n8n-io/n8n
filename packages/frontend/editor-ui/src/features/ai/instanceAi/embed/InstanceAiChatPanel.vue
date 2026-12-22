@@ -2,9 +2,10 @@
 /**
  * Generic embeddable n8n Assistant panel: a chat scoped to one subject (an
  * agent today, a workflow later — see `InstanceAiEmbedSubject`), with its own
- * filtered thread history. It never renders artifact/preview panels — the
- * host's own surface (the agent builder, a future node editor) is the
- * artifact; "open in n8n Assistant" is the escape hatch to the full UI.
+ * filtered thread history. It never renders preview panels — the host's own
+ * surface (the agent builder, a future node editor) is the artifact; "open in
+ * n8n Assistant" is the escape hatch to the full UI. An Assistant agent thread
+ * can show the artifacts panel over the chat.
  *
  * Router-free except for that one hand-off. Provides the thread runtime
  * itself, so `InstanceAiConversation` works unchanged. Its history lives in
@@ -43,6 +44,7 @@ import {
 } from '@/features/agents/composables/useAgentApi';
 import { INSTANCE_AI_AGENT_PREVIEW_VIEW_METADATA_KEY, INSTANCE_AI_THREAD_VIEW } from '../constants';
 import { getThreadDisplayTitle } from '../instanceAi.threadRuntime';
+import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { provideThread, useInstanceAiStore } from '../instanceAi.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import {
@@ -59,6 +61,8 @@ import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh'
 import { useArtifactLinks } from '../artifactLinks';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
 import { useIsAgentWorking } from '../composables/useIsAgentWorking';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import { useArtifactsPanelToggle } from '../composables/useArtifactsLayout';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import {
 	clearPendingThreadHandoff,
@@ -72,6 +76,7 @@ import {
 } from '../composables/useInstanceAiHandoff';
 import InstanceAiViewHeader from '../components/InstanceAiViewHeader.vue';
 import InstanceAiConversation from '../components/InstanceAiConversation.vue';
+import ApprovalModeSelector from '@/features/ai/instanceAi/components/ApprovalModeSelector.vue';
 import type { SuggestionSelectionPayload } from '../components/InstanceAiInput.vue';
 import { useInstanceAiEmbedThreads } from './useInstanceAiEmbedThreads';
 import {
@@ -95,8 +100,10 @@ const props = withDefaults(
 		beforeNewThread?: () => Promise<void>;
 		/** Runs before every message send (e.g. flush a pending autosave). */
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until a new agent thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true, closable: true, showOpenFullAssistant: true },
+	{ visible: true, closable: true, showOpenFullAssistant: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -111,7 +118,7 @@ const emit = defineEmits<{
 const slots = defineSlots<{
 	/** A host's welcome state, rendered by the conversation until the thread has its first message. */
 	empty?: () => unknown;
-	'composer-start'?: () => unknown;
+	'composer-header'?: () => unknown;
 	'composer-footer'?: () => unknown;
 }>();
 
@@ -127,13 +134,9 @@ const subject = computed(() => props.subject);
 const { threads } = useInstanceAiEmbedThreads(subject);
 provide(INSTANCE_AI_EMBED_SUBJECT_KEY, subject);
 
-/** An agent panel lists and opens the Assistant agent threads of its agent. */
+/** An agent panel creates, lists, and opens the Assistant agent threads of its agent. */
 const usesAssistantAgent = computed(
 	() => settingsStore.isAssistantAgentEnabled && props.subject.type === 'agent',
-);
-/** For a user in the rollout, an agent panel starts its new threads on the Assistant agent. */
-const startsAssistantAgentThreads = computed(
-	() => usesAssistantAgent.value && settingsStore.newThreadsUseAssistantAgent,
 );
 /**
  * The Assistant agent threads that this panel created, and if each one is still
@@ -298,10 +301,35 @@ function flushQueuedHandoff(threadId: string) {
 	stashHandoff(threadId, queued);
 }
 
+/** A pre-fill that the host set before the panel had a thread, with the subject it is for. */
+const queuedPrefill = ref<{ draft: PendingComposerDraft; subjectKey: string } | null>(null);
+
+function subjectKeyOf(subject: InstanceAiEmbedSubject): string {
+	return `${subject.type}:${subject.projectId ?? ''}:${subject.id}`;
+}
+
+// A pre-fill for one subject must not reach the thread of the next subject.
+watch(
+	() => subjectKeyOf(props.subject),
+	() => {
+		queuedPrefill.value = null;
+	},
+);
+
+/** The conversation of the thread reads the stash when it mounts. */
+function flushQueuedPrefill(threadId: string) {
+	const queued = queuedPrefill.value;
+	if (!queued) return;
+	queuedPrefill.value = null;
+	if (queued.subjectKey !== subjectKeyOf(props.subject)) return;
+	stashPendingComposerDraft(threadId, queued.draft);
+}
+
 /** Every path that discovers a thread id routes through here so a queued
  * hand-off always lands before the host (and the conversation) see the id. */
 function emitThreadId(threadId: string) {
 	flushQueuedHandoff(threadId);
+	flushQueuedPrefill(threadId);
 	emit('update:threadId', threadId);
 }
 
@@ -336,12 +364,40 @@ function handoff(context: InstanceAiHandoffContext, initialDraft?: PendingCompos
 }
 
 /**
- * Puts n8n-authored text into the mounted conversation's composer without
- * sending it. The host (e.g. the agent builder) owns the wording and the
- * pre-fill tag. A no-op while no thread is mounted yet.
+ * Puts n8n-authored text into the conversation's composer without sending it.
+ * The host (e.g. the agent builder) owns the wording and the pre-fill tag.
+ * Before a conversation mounts, the text waits for the thread that the panel
+ * opens next. When `preserveDirty` is set, refuses to overwrite an existing
+ * user draft and returns `false`.
  */
-function setPrefill(prefill: InstanceAiPrefillPayload) {
-	activeChat.value?.setPrefill(prefill);
+function setPrefill(
+	prefill: InstanceAiPrefillPayload,
+	options?: { preserveDirty?: boolean },
+): boolean {
+	const conversation = activeChat.value;
+	if (conversation) {
+		if (options?.preserveDirty && conversation.isDirty()) {
+			toast.showMessage({
+				title: i18n.baseText('instanceAi.input.finishDraftBeforeHandoff.title'),
+				message: i18n.baseText('instanceAi.input.finishDraftBeforePrefill.message'),
+				type: 'warning',
+			});
+			return false;
+		}
+		conversation.setPrefill(prefill);
+		if (options?.preserveDirty) conversation.focus();
+		return true;
+	}
+	queuedPrefill.value = {
+		draft: {
+			text: prefill.text,
+			prefillType: prefill.prefillType,
+			...(prefill.prefillId ? { prefillId: prefill.prefillId } : {}),
+		},
+		subjectKey: subjectKeyOf(props.subject),
+	};
+	if (activeThreadId.value) flushQueuedPrefill(activeThreadId.value);
+	return true;
 }
 
 /**
@@ -355,7 +411,6 @@ function submitSuggestion(payload: SuggestionSelectionPayload) {
 
 defineExpose({
 	handoff,
-	/** Forwards to the mounted conversation's composer; a no-op while no thread is mounted. */
 	setPrefill,
 	submitSuggestion,
 });
@@ -397,7 +452,7 @@ async function mintThread() {
 			// error — the hook owns its error UI, so just stop here.
 			return;
 		}
-		if (startsAssistantAgentThreads.value) {
+		if (usesAssistantAgent.value) {
 			// The server creates the thread with its first message.
 			if (
 				!mounted ||
@@ -486,6 +541,9 @@ async function resumeOrMintThread() {
  */
 const threadIdVerified = ref(!props.threadId);
 const activeThreadId = computed(() => (threadIdVerified.value ? props.threadId : undefined));
+watch(activeThreadId, (threadId) => {
+	if (threadId) flushQueuedPrefill(threadId);
+});
 /** The verified thread runs on the Assistant agent, not on the current runtime. */
 const isAgentThread = ref(false);
 /** The credit total of the open thread, from the store of its runtime. */
@@ -668,11 +726,35 @@ async function openFullAssistant() {
 	void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId } });
 }
 
+/** The artifacts panel shows over the chat of an Assistant agent thread, on request. */
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
+/** The embed hides the Artifacts section, so files and tasks are the only panel content. */
+const canShowArtifactsPanel = computed(
+	() =>
+		Boolean(activeThreadId.value) &&
+		isAgentThread.value &&
+		props.subject.type === 'agent' &&
+		(sessionFilesEnabled.value || Boolean(agentThreadRef.value?.hasTasks)),
+);
+const {
+	showArtifactsPanel: isArtifactsPanelOpen,
+	artifactsPanelToggleLabel,
+	toggleArtifactsPanel,
+} = useArtifactsPanelToggle({
+	isInLayout: () => false,
+	canShow: () => canShowArtifactsPanel.value,
+	isPreviewVisible: () => false,
+	panelSlot: computed(() => agentThreadRef.value?.artifactsPanelSlot ?? null),
+	toggleSelector: '[data-test-id="instance-ai-embed-artifacts-panel-toggle"]',
+});
+
 const currentThreadTitle = computed<string | undefined>(() => {
 	const threadId = activeThreadId.value;
 	if (!threadId) return undefined;
 	if (isAgentThread.value) {
-		return assistantAgentThreadsStore.threadsById.get(threadId)?.title ?? undefined;
+		const thread = assistantAgentThreadsStore.threadsById.get(threadId);
+		// The generated title, else the first message until the title arrives.
+		return thread ? formatThreadTitle(thread, '') || undefined : undefined;
 	}
 	const summary = store.threads.find((thread) => thread.id === threadId);
 	const runtime = store.getRuntime(threadId);
@@ -700,7 +782,7 @@ const ThreadScope = defineComponent({
 		watch(
 			() => buildingArtifactIds.value.has(props.subject.id),
 			(value) => scopeEmit('update:building', value),
-			{ immediate: true },
+			{ immediate: true, flush: 'sync' },
 		);
 		return () =>
 			h(
@@ -725,8 +807,9 @@ const ThreadScope = defineComponent({
 				},
 				{
 					...(slots.empty ? { empty: slots.empty } : {}),
-					...(slots['composer-start'] ? { 'composer-start': slots['composer-start'] } : {}),
+					...(slots['composer-header'] ? { 'composer-header': slots['composer-header'] } : {}),
 					...(slots['composer-footer'] ? { 'composer-footer': slots['composer-footer'] } : {}),
+					'composer-controls': () => h(ApprovalModeSelector, { threadId: scopeProps.threadId }),
 				},
 			);
 	},
@@ -769,6 +852,24 @@ function handleCloseShortcut(event: KeyboardEvent) {
 		>
 			<template #actions>
 				<N8nTooltip
+					v-if="canShowArtifactsPanel"
+					:content="artifactsPanelToggleLabel"
+					placement="bottom"
+					:show-after="TOOLTIP_DELAY_MS"
+				>
+					<N8nIconButton
+						icon="list"
+						variant="ghost"
+						size="small"
+						icon-size="large"
+						:aria-label="artifactsPanelToggleLabel"
+						:aria-expanded="isArtifactsPanelOpen"
+						data-test-id="instance-ai-embed-artifacts-panel-toggle"
+						@click="toggleArtifactsPanel"
+					/>
+				</N8nTooltip>
+				<N8nTooltip
+					as-child
 					:content="i18n.baseText('instanceAi.thread.new')"
 					placement="bottom"
 					:show-after="TOOLTIP_DELAY_MS"
@@ -779,6 +880,7 @@ function handleCloseShortcut(event: KeyboardEvent) {
 						size="small"
 						icon-size="large"
 						:disabled="building"
+						focusable-when-disabled
 						:aria-label="i18n.baseText('instanceAi.thread.new')"
 						data-test-id="instance-ai-embed-new-thread"
 						@click="onNewThreadRequested"
@@ -831,6 +933,8 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:visible="props.visible"
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
+				:center-empty-state="props.centerEmptyState"
+				:show-artifacts-panel="isArtifactsPanelOpen"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"
@@ -839,8 +943,8 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				@session-created="onAgentSessionCreated"
 			>
 				<template v-if="slots.empty" #empty><slot name="empty" /></template>
-				<template v-if="slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />

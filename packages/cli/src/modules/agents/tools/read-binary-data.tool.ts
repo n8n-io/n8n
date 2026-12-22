@@ -7,12 +7,11 @@ import {
 	MAX_AGENT_CHAT_ATTACHMENT_SIZE_BYTES,
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
-
-export const READ_BINARY_DATA_TOOL_NAME = 'read_binary_data';
+import { READ_BINARY_DATA_TOOL_NAME } from './built-in-tool-names';
 
 // ponytail: a fixed cap keeps one text file inside the tool result budget; page through text if larger files are needed.
 export const MAX_TEXT_FILE_BYTES = 200_000;
@@ -38,7 +37,7 @@ export function createReadBinaryDataTool({
 	attachmentService,
 }: {
 	projectId: string;
-	/** The model provider. It decides which file types the model can see. */
+	/** Provider name or full `provider/model` ID. Decides which file types the model can see. */
 	provider: string;
 	attachmentService: AgentChatAttachmentService;
 }) {

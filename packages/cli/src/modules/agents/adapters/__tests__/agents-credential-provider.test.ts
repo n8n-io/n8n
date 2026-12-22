@@ -6,7 +6,10 @@ import { mock } from 'vitest-mock-extended';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
+import { buildChatModelNodeModel } from '../../json-config/chat-model-node';
 import { AgentsCredentialProvider } from '../agents-credential-provider';
+
+vi.mock('../../json-config/chat-model-node', () => ({ buildChatModelNodeModel: vi.fn() }));
 
 describe('AgentsCredentialProvider', () => {
 	describe('list', () => {
@@ -21,9 +24,106 @@ describe('AgentsCredentialProvider', () => {
 			await expect(provider.list()).resolves.toEqual(readable);
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId: 'proj-1',
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
+		});
+	});
+
+	describe('resolveChatModelNode', () => {
+		it('builds the model in the project from the credential that the user can use', async () => {
+			const credentialsService = mock<CredentialsService>();
+			const credential = { id: 'cred-1', name: 'Vendor', type: 'vendorApi', isResolvable: false };
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+				credential,
+			] as never);
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([credential] as never);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			vi.mocked(buildChatModelNodeModel).mockResolvedValue('built-model');
+			const provider = new AgentsCredentialProvider(credentialsService, 'proj-1', {
+				id: 'user-1',
+			} as User);
+
+			await expect(
+				provider.resolveChatModelNode('community/mistral-small-4', 'cred-1'),
+			).resolves.toBe('built-model');
+			expect(buildChatModelNodeModel).toHaveBeenCalledWith({
+				projectId: 'proj-1',
+				credential: { id: 'cred-1', name: 'Vendor', type: 'vendorApi' },
+				model: 'community/mistral-small-4',
+				actingUserId: 'user-1',
+			});
+		});
+
+		it('refuses a credential that the user cannot use in the project', async () => {
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			const provider = new AgentsCredentialProvider(credentialsService, 'proj-1', {
+				id: 'user-1',
+			} as User);
+
+			await expect(
+				provider.resolveChatModelNode('community/mistral-small-4', 'other-users-credential'),
+			).rejects.toThrow('Credential "other-users-credential" not found or not accessible');
+		});
+
+		it('resolves a project credential the publisher cannot read', async () => {
+			const credentialsService = mock<CredentialsService>();
+			const credential = { id: 'cred-1', name: 'Shared', type: 'vendorApi', isResolvable: false };
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([credential] as never);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			vi.mocked(buildChatModelNodeModel).mockResolvedValue('built-model');
+			const provider = new AgentsCredentialProvider(
+				credentialsService,
+				'proj-1',
+				undefined,
+				'agent-1',
+				{},
+				'publisher-1',
+			);
+
+			await expect(provider.resolveChatModelNode('community/m', 'cred-1')).resolves.toBe(
+				'built-model',
+			);
+			expect(credentialsService.findPersonalRouteCredentials).not.toHaveBeenCalled();
+			expect(buildChatModelNodeModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					credential: { id: 'cred-1', name: 'Shared', type: 'vendorApi' },
+					actingUserId: 'publisher-1',
+				}),
+			);
+		});
+
+		it('resolves the publisher personal-route credential when the project does not carry it', async () => {
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal', type: 'vendorApi' },
+			]);
+			vi.mocked(buildChatModelNodeModel).mockResolvedValue('built-model');
+			const provider = new AgentsCredentialProvider(
+				credentialsService,
+				'proj-1',
+				undefined,
+				'agent-1',
+				{},
+				'publisher-1',
+			);
+
+			await expect(provider.resolveChatModelNode('community/m', 'cred-1')).resolves.toBe(
+				'built-model',
+			);
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'proj-1',
+				['cred-1'],
+			);
+			expect(buildChatModelNodeModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					credential: { id: 'cred-1', name: 'Personal', type: 'vendorApi' },
+					actingUserId: 'publisher-1',
+				}),
+			);
 		});
 	});
 

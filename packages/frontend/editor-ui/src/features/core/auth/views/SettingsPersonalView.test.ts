@@ -38,7 +38,10 @@ let uiStore: ReturnType<typeof useUIStore>;
 let cloudPlanStore: ReturnType<typeof useCloudPlanStore>;
 let server: ReturnType<typeof setupServer>;
 
-const renderComponent = createComponentRenderer(SettingsPersonalView);
+// The saved logins section has its own tests. It needs the router, which these tests leave out.
+const renderComponent = createComponentRenderer(SettingsPersonalView, {
+	global: { stubs: { SavedLoginsSettingsSection: true } },
+});
 
 const currentUser = {
 	id: '1',
@@ -631,7 +634,12 @@ describe('SettingsPersonalView', () => {
 	test.each([
 		['Default', ROLE.Default, false, 'Default role for new users'],
 		['Member', ROLE.Member, false, 'Create and manage own workflows and credentials'],
-		['Admin', ROLE.Admin, false, 'Full access to manage workflows'],
+		[
+			'Admin',
+			ROLE.Admin,
+			false,
+			'Full access to manage workflows, tags, credentials, projects, users and more',
+		],
 		['Owner', ROLE.Owner, false, 'Manage everything'],
 		['Owner', ROLE.Owner, true, 'Manage everything and access the Cloud console'],
 	])(

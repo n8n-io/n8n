@@ -32,6 +32,11 @@ import { pipeline, type Readable, Transform } from 'node:stream';
 import type { Dispatcher } from 'undici';
 import { OperationalError } from '@n8n/errors';
 
+import {
+	assertHeaderByteStrings,
+	rethrowCredentialHeaderTypeError,
+} from '../model-discovery/request';
+
 /**
  * Options for configuring HTTP agent timeouts.
  * These timeouts are passed to the underlying undici agents to override default 5-minute timeouts.
@@ -168,6 +173,11 @@ export interface ProxyFetchOptions {
 	egressFilter: EgressFilter;
 }
 
+function assertOutgoingFetchHeaders(input: RequestInfo | URL, init?: RequestInit): void {
+	assertHeaderByteStrings(init?.headers);
+	if (isRequest(input)) assertHeaderByteStrings(input.headers);
+}
+
 /**
  * Make a fetch() request with a dispatcher that has configured timeouts.
  * If proxy environment variables are set, the dispatcher routes through the proxy.
@@ -178,32 +188,71 @@ export async function proxyFetch({
 	timeoutOptions,
 	egressFilter,
 }: ProxyFetchOptions): Promise<Response> {
-	// Two Request classes exist at runtime (the global one and this package's
-	// undici), so detect a Request by exclusion instead of `instanceof`.
-	const isRequest = typeof input !== 'string' && !(input instanceof URL);
-	const targetUrl = isRequest ? input.url : input.toString();
-	const dispatcher = getProxyAgent(targetUrl, timeoutOptions, egressFilter);
+	const dispatcher = getProxyAgent(urlOf(input), timeoutOptions, egressFilter);
+	return await fetchThrough(dispatcher, input, init);
+}
 
+/**
+ * A fetch for the requests to one endpoint, such as the base URL of a model.
+ * It builds its dispatcher once, so the requests share a connection pool. The
+ * proxy applies as it does to `targetUrl`.
+ */
+export function createProxyFetch({
+	targetUrl,
+	timeoutOptions,
+	egressFilter,
+}: Omit<ProxyFetchOptions, 'input' | 'init'> & { targetUrl: string }) {
+	const dispatcher = getProxyAgent(targetUrl, timeoutOptions, egressFilter);
+	return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+		await fetchThrough(dispatcher, input, init);
+}
+
+// Two Request classes exist at runtime (the global one and this package's
+// undici), so a Request is detected by exclusion instead of `instanceof`.
+function isRequest(input: RequestInfo | URL): input is Request {
+	return typeof input !== 'string' && !(input instanceof URL);
+}
+
+function urlOf(input: RequestInfo | URL): string {
+	return isRequest(input) ? input.url : input.toString();
+}
+
+async function fetchThrough(
+	dispatcher: Dispatcher,
+	input: RequestInfo | URL,
+	init?: RequestInit,
+): Promise<Response> {
 	// `dispatchedFetch` runs the fetch of the undici the dispatcher was built
 	// from: the global fetch on Node >= 26 rejects a foreign dispatcher. That
 	// fetch only recognizes its own Request class and stringifies any other, so
 	// a Request (the Mistral SDK builds one with the global class) is passed
 	// as url + init instead.
-	if (!isRequest) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
+	assertOutgoingFetchHeaders(input, init);
+	try {
+		if (!isRequest(input)) return await dispatchedFetch(dispatcher, input, init, responseSizeLimit);
 
-	return await dispatchedFetch(
-		dispatcher,
-		targetUrl,
-		{
-			method: input.method,
-			headers: [...input.headers],
-			body: input.body === null ? undefined : await input.arrayBuffer(),
-			signal: input.signal,
-			redirect: input.redirect,
-			...init,
-		},
-		responseSizeLimit,
-	);
+		return await dispatchedFetch(
+			dispatcher,
+			input.url,
+			{
+				method: input.method,
+				headers: [...input.headers],
+				body: input.body === null ? undefined : await input.arrayBuffer(),
+				signal: input.signal,
+				redirect: input.redirect,
+				...init,
+			},
+			responseSizeLimit,
+		);
+	} catch (error) {
+		rethrowCredentialHeaderTypeError(error);
+		throw error;
+	}
+}
+
+/** Apply the AI response limit without changing the request transport. */
+export function limitAiResponseBody(response: Response): Response {
+	return limitResponseBody(response, responseSizeLimit);
 }
 
 /**
@@ -214,7 +263,13 @@ export async function proxyFetch({
  * the global undici still see the request.
  */
 export async function aiClientFetch(...args: Parameters<typeof fetch>): Promise<Response> {
-	return limitResponseBody(await fetch(...args), responseSizeLimit);
+	assertOutgoingFetchHeaders(args[0], args[1]);
+	try {
+		return limitAiResponseBody(await fetch(...args));
+	} catch (error) {
+		rethrowCredentialHeaderTypeError(error);
+		throw error;
+	}
 }
 
 /**

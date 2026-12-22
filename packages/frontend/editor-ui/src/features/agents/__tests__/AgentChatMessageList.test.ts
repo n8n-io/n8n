@@ -1,7 +1,9 @@
+import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { computed, h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type {
 	AgentsChatHostEvent,
@@ -9,12 +11,15 @@ import type {
 	ToolCall,
 } from '@/features/ai/shared/agentsChat/types';
 import { planMessage, planTask, planView } from './fixtures/agent-plan';
-import { computed } from 'vue';
 import { AGENTS_CHAT_INTERACTION_EXTENSIONS } from '@/features/ai/shared/agentsChat/interactionRegistry';
+import { createStoppedMessage } from '@/features/ai/shared/agentsChat/messageMappers';
+import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
 import {
+	TEST_EXTENSION_KEY,
 	TEST_HOST_EVENT,
 	TEST_RESULT_TOOL_NAME,
 	testHostEventExtensions,
+	testToolFooterExtension,
 	testToolResultExtension,
 } from '@/features/ai/shared/agentsChat/__tests__/fixtures/testInteractionExtension';
 
@@ -26,7 +31,8 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	},
 }));
 
-vi.mock('@n8n/design-system', () => ({
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/design-system')>()),
 	N8nAiActivityStep: {
 		props: ['label', 'loading'],
 		data: () => ({ open: false }),
@@ -41,7 +47,11 @@ vi.mock('@n8n/design-system', () => ({
 			'<section data-testid="chat-message-shell" :data-role="role"><div data-testid="shell-content"><slot /></div><div data-testid="shell-actions"><slot name="actions" /></div><div data-testid="shell-after-actions"><slot name="after-actions" /></div></section>',
 	},
 	N8nChatActions: {
-		props: ['content'],
+		props: {
+			content: { type: String, default: '' },
+			showCopy: { type: Boolean, default: true },
+			showReadAloud: { type: Boolean, default: true },
+		},
 		setup: function setup(props: { content: string }) {
 			function copyContent() {
 				return copySpy(props.content);
@@ -49,12 +59,13 @@ vi.mock('@n8n/design-system', () => ({
 			return { copyContent };
 		},
 		template: `<div v-bind="$attrs">
-			<button data-test-id="agent-chat-message-copy" @click="copyContent" />
-			<button data-test-id="agent-chat-message-read-aloud" />
+			<button v-if="showCopy" data-test-id="agent-chat-message-copy" @click="copyContent" />
+			<button v-if="showReadAloud" data-test-id="agent-chat-message-read-aloud" />
 			<slot />
 		</div>`,
 	},
 	N8nIcon: { template: '<i />' },
+	N8nChatToken: { props: ['label', 'icon'], template: '<span v-bind="$attrs">{{ label }}</span>' },
 	N8nSpinner: { template: '<span />' },
 	N8nLink: { props: ['to', 'theme', 'size', 'underline'], template: '<a :href="to"><slot /></a>' },
 	N8nIconButton: {
@@ -90,41 +101,60 @@ vi.mock('@/features/agents/components/AgentMarkdownChunk.vue', () => ({
 	},
 }));
 
-vi.mock('@/features/ai/shared/components/AiThinkingBlock.vue', () => ({
-	default: {
-		name: 'AiThinkingBlock',
-		template:
-			'<section data-test-id="shared-thinking-block" :data-active="active ? \'true\' : \'false\'" :data-duration="durationSec"><slot /></section>',
-		props: ['segments', 'active', 'durationSec'],
-	},
-}));
-
-vi.mock('@/features/ai/shared/components/AiReasoningBlock.vue', () => ({
-	default: {
-		name: 'AiReasoningBlock',
-		template: '<div data-test-id="shared-reasoning-block">{{ entry.content }}</div>',
-		props: ['entry', 'streaming'],
-	},
-}));
-
-vi.mock('@/features/agents/components/AgentChatToolSteps.vue', () => ({
-	default: {
-		name: 'AgentChatToolSteps',
-		template: `<button
-			data-test-id="tool-steps-fix-stub"
-			@click="$emit('fixWithAssistant', [{
-				toolCallId: 'tc-1',
-				toolName: 'http_request',
-				toolDisplayName: 'HTTP request',
-				error: 'boom',
-				startedAt: 1000,
-				endedAt: 1250
-			}])"
-		/>`,
-		props: ['toolCalls', 'projectId', 'canFixWithAssistant', 'executionId', 'hostEvents'],
-		emits: ['fixWithAssistant'],
-	},
-}));
+/**
+ * Renders the `thinking` prop as the old thinking block did, so the tests can
+ * check the label, state, duration, and host events of the thinking step.
+ */
+vi.mock('@/features/agents/components/AgentChatActivity.vue', async () => {
+	const { default: AgentChatHostEvents } = await vi.importActual<
+		typeof import('@/features/agents/components/AgentChatHostEvents.vue')
+	>('@/features/agents/components/AgentChatHostEvents.vue');
+	return {
+		default: {
+			name: 'AgentChatActivity',
+			components: { AgentChatHostEvents },
+			template: `<div
+				data-test-id="activity-stub"
+				:data-collapsed="String(Boolean(collapsed))"
+				:data-parts="(parts ?? []).map((part) => part.type === 'text' ? 'text:' + part.text : part.type).join('|')"
+			>
+				<AgentChatHostEvents v-if="thinking?.hostEvents?.length" :items="thinking.hostEvents" />
+				<section
+					v-if="thinking?.segments.length"
+					data-test-id="shared-thinking-block"
+					:data-active="thinking.active ? 'true' : 'false'"
+					:data-idle-label="thinking.idleLabel"
+				>
+					<div v-for="segment in thinking.segments" :key="segment.id" data-test-id="shared-reasoning-block">{{ segment.content }}</div>
+				</section>
+				<button
+					data-test-id="tool-steps-fix-stub"
+					@click="$emit('fixWithAssistant', [{
+						toolCallId: 'tc-1',
+						toolName: 'http_request',
+						toolDisplayName: 'HTTP request',
+						error: 'boom',
+						startedAt: 1000,
+						endedAt: 1250
+					}])"
+				/>
+			</div>`,
+			props: [
+				'toolCalls',
+				'thinking',
+				'projectId',
+				'agentId',
+				'canFixWithAssistant',
+				'executionId',
+				'hostEvents',
+				'parts',
+				'collapsed',
+				'workDurationSec',
+			],
+			emits: ['fixWithAssistant'],
+		},
+	};
+});
 
 vi.mock('@/features/agents/components/interactive/InteractiveCard.vue', () => ({
 	default: {
@@ -157,7 +187,27 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('AgentChatMessageList', () => {
+	it('shows the active model check stage', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: [], messagingState: 'checkingInput' },
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingInput',
+		);
+
+		await wrapper.setProps({ messagingState: 'checkingOutput' });
+		expect(wrapper.get('[data-testid="agent-chat-model-check-status"]').text()).toContain(
+			'agents.chat.guardrails.checkingOutput',
+		);
+
+		await wrapper.setProps({ messagingState: 'idle' });
+		expect(wrapper.find('[data-testid="agent-chat-model-check-status"]').exists()).toBe(false);
+	});
+
 	it('shows the reply files as chips on the assistant message', () => {
 		const message: ChatMessage = {
 			id: 'reply',
@@ -247,7 +297,7 @@ describe('AgentChatMessageList', () => {
 		expect(summary().get('[role="status"]').text()).toBe('agents.chat.tasks.summary.preparing');
 		expect(summary().get('a').attributes('href')).toBe('/trace');
 		expect(wrapper.find('[data-testid="agent-chat-background-job-signal"]').exists()).toBe(false);
-		expect(wrapper.findComponent({ name: 'AgentTypingIndicator' }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AiTypingIndicator' }).exists()).toBe(false);
 
 		await wrapper.setProps({ messages: [{ ...message, content: 'Found 12 unresolved threads.' }] });
 
@@ -343,7 +393,7 @@ describe('AgentChatMessageList', () => {
 			'agents.chat.tasks.summary.preparing',
 		);
 		expect(wrapper.find('a[href="/trace"]').exists()).toBe(true);
-		expect(wrapper.findComponent({ name: 'AgentTypingIndicator' }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AiTypingIndicator' }).exists()).toBe(false);
 
 		wrapper.unmount();
 	});
@@ -471,7 +521,7 @@ describe('AgentChatMessageList', () => {
 		expect(wrapper.get('[data-testid="agent-chat-stop-reply"]').text()).toContain(
 			'agents.chat.tasks.inline.reportFailed',
 		);
-		expect(wrapper.findComponent({ name: 'AgentTypingIndicator' }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AiTypingIndicator' }).exists()).toBe(false);
 		expect(wrapper.find('a').exists()).toBe(false);
 
 		wrapper.unmount();
@@ -494,6 +544,122 @@ describe('AgentChatMessageList', () => {
 		wrapper.unmount();
 	});
 
+	it('renders the references of a user message in its attachment group, above the bubble', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{ id: 'u-1', role: 'user', content: 'Explain it', references: [{ type: 'workflow' }] },
+				],
+				messagingState: 'idle',
+				projectId: 'p1',
+				agentId: 'a1',
+			},
+			slots: { 'user-message-references': '<span data-testid="reference">Orders</span>' },
+			global: {
+				stubs: {
+					AgentChatMessageAttachments: {
+						template: '<div data-testid="message-attachments"><slot /></div>',
+					},
+				},
+			},
+		});
+
+		const group = wrapper.get('[data-testid="message-attachments"]').element;
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]').element;
+		expect(group.contains(wrapper.get('[data-testid="reference"]').element)).toBe(true);
+		expect(bubble.contains(group)).toBe(false);
+		expect(group.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+		wrapper.unmount();
+	});
+
+	it('shows the inline tokens of a user message as chips in place', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Do x with [@Foo](n8n-resource://workflow/1) and y with [@Bar](n8n-resource://agent/2)',
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const tokens = wrapper.findAll('[data-testid="agent-chat-message-token"]');
+		expect(tokens.map((token) => token.text())).toEqual(['Foo', 'Bar']);
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
+		// The whole text in order, so a token drawn away from its place fails.
+		expect(bubble.text().replace(/\s+/g, ' ')).toContain('Do x with Foo and y with Bar');
+		expect(bubble.text()).not.toContain('n8n-resource://');
+
+		wrapper.unmount();
+	});
+
+	it('shows inline thumbnails in image order and keeps unmatched markers as text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			global: {
+				provide: { [AGENT_ATTACHMENT_URL_KEY as symbol]: (id: string) => `/files/${id}` },
+			},
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Compare [Image 2] to [Image 1] for [@Foo](n8n-resource://workflow/1) [Image 3]',
+						attachments: [
+							{ fileId: 'a', fileName: 'a.png', mimeType: 'image/png', sizeBytes: 10 },
+							{ fileId: 'b', fileName: 'b.txt', mimeType: 'text/plain', sizeBytes: 20 },
+							{ fileId: 'c', fileName: 'c.jpg', mimeType: 'image/jpeg', sizeBytes: 30 },
+						],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const bubble = wrapper.get('[data-testid="chat-message-shell"]');
+		expect(bubble.text()).toContain(
+			'Compare agents.chat.attachments.image 2 to agents.chat.attachments.image 1 for Foo [Image 3]',
+		);
+		expect(bubble.findAll('[thumbnail]').map((token) => token.attributes('thumbnail'))).toEqual([
+			'/files/c',
+			'/files/a',
+		]);
+		wrapper.unmount();
+	});
+
+	it('shows a local thumbnail before upload and releases it on unmount', ({ onTestFinished }) => {
+		const file = new File(['image'], 'local.png', { type: 'image/png' });
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:local', revokeObjectURL });
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content: 'See [Image 1]',
+						attachments: [{ file, fileName: file.name, mimeType: file.type }],
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-testid="agent-chat-message-token"]').attributes('thumbnail')).toBe(
+			'blob:local',
+		);
+		wrapper.unmount();
+		expect(revokeObjectURL).toHaveBeenCalledWith('blob:local');
+	});
+
 	it('uses shared message shells without merging consecutive assistant output', () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
@@ -513,12 +679,7 @@ describe('AgentChatMessageList', () => {
 		});
 
 		const shells = wrapper.findAll('[data-testid="chat-message-shell"]');
-		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual([
-			'user',
-			'assistant',
-			'assistant',
-		]);
-		expect(shells.map((shell) => shell.text())).toEqual(['Question', 'Searching.', 'Answer']);
+		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual(['user', 'assistant']);
 		expect(wrapper.findAll('[data-test-id="agent-chat-message-actions"]')).toHaveLength(1);
 		wrapper.unmount();
 	});
@@ -645,7 +806,7 @@ describe('AgentChatMessageList', () => {
 		expect(wrapper.emitted('increase-budget')).toEqual([
 			[{ field: 'sessionCostCapUsd', amount: 10 }],
 		]);
-		expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 		wrapper.unmount();
 	});
 
@@ -665,16 +826,21 @@ describe('AgentChatMessageList', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: { messages: [previous, progress], messagingState: 'receiving' },
 			});
-			expect(wrapper.findAll('[data-test-id="agent-typing-indicator"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-test-id="ai-typing-indicator"]')).toHaveLength(1);
 
 			const finalMessage: ChatMessage = { id: 'final', role: 'assistant', content: '', status };
-			await wrapper.setProps({ messages: [previous, progress, finalMessage] });
-			expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(false);
+			/** A settled step keeps the dots while the run still receives, so a finished run goes idle. */
+			await wrapper.setProps({
+				messages: [previous, progress, finalMessage],
+				messagingState: status === 'success' ? 'idle' : 'receiving',
+			});
+			expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 
 			await wrapper.setProps({
 				messages: [previous, progress, { ...finalMessage, status: 'streaming' }],
+				messagingState: 'receiving',
 			});
-			expect(wrapper.findAll('[data-test-id="agent-typing-indicator"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-test-id="ai-typing-indicator"]')).toHaveLength(1);
 
 			await wrapper.setProps({
 				messages: [
@@ -683,7 +849,7 @@ describe('AgentChatMessageList', () => {
 					{ ...finalMessage, status: 'streaming', content: 'Found candidates.' },
 				],
 			});
-			expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 			wrapper.unmount();
 		},
 	);
@@ -707,10 +873,10 @@ describe('AgentChatMessageList', () => {
 		});
 		const calls = () =>
 			wrapper
-				.findAllComponents({ name: 'AgentChatToolSteps' })
+				.findAllComponents({ name: 'AgentChatActivity' })
 				.flatMap((steps) => steps.props('toolCalls') as ToolCall[]);
 		expect(calls().map((call) => call.tool)).toEqual(['create_plan']);
-		expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(true);
 		const completed: ChatMessage = {
 			...pending,
 			status: 'success',
@@ -720,7 +886,7 @@ describe('AgentChatMessageList', () => {
 		};
 		await wrapper.setProps({ messages: [previous, completed], messagingState: 'idle' });
 		expect(calls().map((call) => call.tool)).toEqual(['create_plan']);
-		expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 		expect(wrapper.findAll('[data-testid="markdown-chunk"]')).toHaveLength(1);
 		await wrapper.setProps({
 			messages: [previous, { ...completed, content: 'Found candidates.' }],
@@ -969,10 +1135,75 @@ describe('AgentChatMessageList', () => {
 		expect(wrapper.find('[data-test-id="shared-reasoning-block"]').text()).toBe(
 			'Inspect the request. Then answer.',
 		);
-		expect(wrapper.find('[data-test-id="agent-typing-indicator"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="ai-typing-indicator"]').exists()).toBe(false);
 	});
 
-	it('renders thinking below standalone assistant output', () => {
+	describe('thinking label', () => {
+		const streamingMessage = {
+			id: 'assistant-reasoning',
+			role: 'assistant',
+			content: '',
+			thinkingSegments: [{ id: 'reasoning-1', content: 'Inspect the request.' }],
+			status: 'streaming',
+		} satisfies ChatMessage;
+		const toolRunMessage = {
+			id: 'assistant-tool',
+			role: 'assistant',
+			content: '',
+			thinkingSegments: [{ id: 'reasoning-1', content: 'Choose a tool.' }],
+			toolCalls: [{ tool: 'lookup', toolCallId: 'tool-1', state: 'running' }],
+			status: 'streaming',
+		} satisfies ChatMessage;
+
+		it.each([
+			['a message', streamingMessage],
+			['a tool run', toolRunMessage],
+		])('gives the thinking block of %s the label of the host', (_name, message) => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [message],
+					messagingState: 'receiving',
+					thinkingLabel: 'Joining the dots',
+				},
+			});
+
+			expect(
+				wrapper.find('[data-test-id="shared-thinking-block"]').attributes('data-idle-label'),
+			).toBe('Joining the dots');
+		});
+
+		it('gives the thinking block no label when the host sets none', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: { messages: [streamingMessage], messagingState: 'receiving' },
+			});
+
+			expect(
+				wrapper.find('[data-test-id="shared-thinking-block"]').attributes('data-idle-label'),
+			).toBeUndefined();
+		});
+	});
+
+	it.each([
+		['the generic label', undefined, 'agentSessions.stopped'],
+		['the label of the host', 'You stopped this run', 'You stopped this run'],
+	])('shows a stopped turn as a status line with %s', (_name, stoppedLabel, expected) => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{ id: 'answer', executionId: 'exec-1', role: 'assistant', content: 'Partial answer' },
+					createStoppedMessage('exec-1'),
+				],
+				messagingState: 'idle',
+				stoppedLabel,
+			},
+		});
+
+		expect(
+			wrapper.findAll('[data-testid="agent-chat-stopped"]').map((line) => line.text()),
+		).toEqual([expected]);
+	});
+
+	it('renders thinking in the activity above standalone assistant output', () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
@@ -996,22 +1227,22 @@ describe('AgentChatMessageList', () => {
 		const renderOrder = wrapper
 			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
 			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
-		expect(renderOrder).toEqual(['markdown-chunk', 'shared-thinking-block']);
-		expect(
-			wrapper
-				.get('[data-testid="shell-after-actions"]')
-				.find('[data-test-id="shared-thinking-block"]')
-				.exists(),
-		).toBe(true);
+		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk']);
 		expect(
 			wrapper
 				.get('[data-testid="shell-content"]')
 				.find('[data-test-id="shared-thinking-block"]')
 				.exists(),
+		).toBe(true);
+		expect(
+			wrapper
+				.get('[data-testid="shell-after-actions"]')
+				.find('[data-test-id="shared-thinking-block"]')
+				.exists(),
 		).toBe(false);
 	});
 
-	it('keeps aggregated thinking below the final output in a tool run', () => {
+	it('keeps aggregated thinking above the final output in a tool run', () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
@@ -1044,10 +1275,10 @@ describe('AgentChatMessageList', () => {
 		const renderOrder = wrapper
 			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
 			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
-		expect(renderOrder).toEqual(['markdown-chunk', 'shared-thinking-block']);
+		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk']);
 	});
 
-	it('moves narrated tool-step reasoning below the later final output', () => {
+	it('keeps the reasoning of a run at the top of the turn', () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
@@ -1074,38 +1305,42 @@ describe('AgentChatMessageList', () => {
 		const renderOrder = wrapper
 			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
 			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
-		expect(renderOrder).toEqual(['markdown-chunk', 'markdown-chunk', 'shared-thinking-block']);
+		expect(renderOrder).toEqual(['shared-thinking-block', 'markdown-chunk']);
 		expect(
 			wrapper.findAll('[data-test-id="shared-reasoning-block"]').map((element) => element.text()),
 		).toEqual(['Choose a query.', 'Compose the answer.']);
 	});
 
-	it('passes persisted reasoning duration to the shared thinking block', () => {
+	it('keeps the reasoning at the top of a run live while a later step streams', () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: {
 				messages: [
 					{
-						id: 'assistant-reasoning',
+						id: 'assistant-narration',
 						role: 'assistant',
-						content: 'Done',
-						thinkingSegments: [
-							{
-								id: 'reasoning-1',
-								content: 'Inspect the request.',
-								startTime: 1_000,
-								endTime: 6_000,
-							},
-						],
+						content: 'I will search first.',
+						thinkingSegments: [{ id: 'reasoning-1', content: 'Choose a query.' }],
+						toolCalls: [{ tool: 'search', toolCallId: 'tool-1', state: 'done' }],
 						status: 'success',
 					} satisfies ChatMessage,
+					{
+						id: 'assistant-next-step',
+						role: 'assistant',
+						content: '',
+						thinkingSegments: [{ id: 'reasoning-2', content: 'Read the results.' }],
+						status: 'streaming',
+					} satisfies ChatMessage,
 				],
-				messagingState: 'idle',
+				messagingState: 'receiving',
 			},
 		});
 
-		expect(wrapper.find('[data-test-id="shared-thinking-block"]').attributes('data-duration')).toBe(
-			'5',
-		);
+		const renderOrder = wrapper
+			.findAll('[data-testid="markdown-chunk"], [data-test-id="shared-thinking-block"]')
+			.map((element) => element.attributes('data-testid') ?? element.attributes('data-test-id'));
+		expect(renderOrder).toEqual(['shared-thinking-block']);
+		const blocks = wrapper.findAll('[data-test-id="shared-thinking-block"]');
+		expect(blocks.map((block) => block.attributes('data-active'))).toEqual(['true']);
 	});
 
 	it('shows copy and read-aloud actions for assistant text messages', () => {
@@ -1184,7 +1419,7 @@ describe('AgentChatMessageList', () => {
 			},
 		});
 
-		const toolSteps = wrapper.findComponent({ name: 'AgentChatToolSteps' });
+		const toolSteps = wrapper.findComponent({ name: 'AgentChatActivity' });
 		expect(toolSteps.props('canFixWithAssistant')).toBe(true);
 		expect(toolSteps.props('executionId')).toBe('exec-turn-1');
 
@@ -1279,6 +1514,60 @@ describe('AgentChatMessageList', () => {
 			expect(actions[0].attributes('data-execution-id')).toBe('exec-2');
 		});
 
+		it('renders the slot without Copy when a run ends with only narration', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'a-1',
+							role: 'assistant',
+							content: 'Sending the email now.',
+							status: 'success',
+							executionId: 'exec-1',
+							renderParts: [
+								{ type: 'text', text: 'Sending the email now.' },
+								{ type: 'tool-call', toolCallId: 'tc-1' },
+							],
+							toolCalls: [{ tool: 'send_email', toolCallId: 'tc-1', state: 'done', output: {} }],
+						},
+					] satisfies ChatMessage[],
+					messagingState: 'idle',
+				},
+				slots: { 'message-actions': messageActionsSlot },
+			});
+
+			const actions = wrapper.findAll('[data-test-id="host-message-action"]');
+			expect(actions).toHaveLength(1);
+			expect(actions[0].attributes('data-message-id')).toBe('a-1');
+			expect(wrapper.find('[data-test-id="agent-chat-message-copy"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
+		});
+
+		it('hides the toolbar when a run without response text gets no host action', () => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'a-1',
+							role: 'assistant',
+							content: 'Sending the email now.',
+							status: 'success',
+							executionId: 'exec-1',
+							renderParts: [
+								{ type: 'text', text: 'Sending the email now.' },
+								{ type: 'tool-call', toolCallId: 'tc-1' },
+							],
+							toolCalls: [{ tool: 'send_email', toolCallId: 'tc-1', state: 'done', output: {} }],
+						},
+					] satisfies ChatMessage[],
+					messagingState: 'idle',
+				},
+				slots: { 'message-actions': () => null },
+			});
+
+			expect(wrapper.find('[data-test-id="agent-chat-message-actions"]').exists()).toBe(false);
+		});
+
 		it('does not render the slot while the reply streams', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
@@ -1311,6 +1600,49 @@ describe('AgentChatMessageList', () => {
 
 		expect(wrapper.find('[data-test-id="agent-chat-message-actions"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test-id="agent-chat-message-read-aloud"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailStopCode: 'guardrail.pii.pii_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.chat.modelGuardrailStop.label');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.pii');
+		expect(wrapper.find('[data-testid="agent-budget-notice-card"]').exists()).toBe(false);
+	});
+
+	it('renders the model guardrail callout when the stopped turn has no text', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-stop',
+						role: 'assistant',
+						content: '',
+						status: 'success',
+						guardrailStopCode: 'guardrail.keywords.kw_1',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
 	});
 
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {
@@ -1365,6 +1697,53 @@ describe('AgentChatMessageList', () => {
 			.findAll('[data-testid="agent-budget-notice-card"]')
 			.map((card) => card.attributes('data-code'));
 		expect(codes).toEqual(['budget.alert', 'budget.session']);
+	});
+
+	it('renders the review-failed callout when the run had only tool calls', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-tools',
+						role: 'assistant',
+						content: '',
+						toolCalls: [{ tool: 'search', toolCallId: 'tc-1', state: 'done' }],
+						status: 'success',
+						guardrailNotices: [{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'no_trigger' }],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const callouts = wrapper.findAll('[data-testid="agent-chat-guardrail-review-failed"]');
+		expect(callouts).toHaveLength(1);
+		expect(callouts[0].attributes('data-reason')).toBe('no_trigger');
+	});
+
+	it('renders review-failed callouts of a text message, one for each reason', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-final',
+						role: 'assistant',
+						content: 'done',
+						status: 'success',
+						guardrailNotices: [
+							{ id: 'g1', code: 'guardrail.keywords.g1', reason: 'review_disabled' },
+							{ id: 'g2', code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' },
+						],
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const reasons = wrapper
+			.findAll('[data-testid="agent-chat-guardrail-review-failed"]')
+			.map((callout) => callout.attributes('data-reason'));
+		expect(reasons).toEqual(['review_disabled', 'workflow_unavailable']);
 	});
 
 	it('forwards the increase-budget event from a folded stop card', async () => {
@@ -1764,6 +2143,44 @@ describe('AgentChatMessageList', () => {
 		},
 	);
 
+	it.each(['', 'A few questions.'])('leaves the docked card to the composer: %s', (content) => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'assistant-docked',
+						role: 'assistant',
+						content,
+						toolCalls: [{ tool: 'ask_host', toolCallId: 'tc-docked', state: 'suspended' }],
+						interactives: [
+							{
+								toolName: INTERACTION_EXTENSION_TOOL_NAME,
+								extensionKey: TEST_EXTENSION_KEY,
+								toolCallId: 'tc-docked',
+								runId: 'run-active',
+								input: { question: 'Continue?' },
+							},
+							{
+								toolName: 'chat_action',
+								toolCallId: 'tc-inline',
+								runId: 'run-active',
+								input: {
+									card: { components: [{ type: 'button', label: 'Approve', value: 'approve' }] },
+								},
+							},
+						],
+						status: 'awaitingUser',
+					} satisfies ChatMessage,
+				],
+				messagingState: 'idle',
+				dockedToolCallId: 'tc-docked',
+			},
+		});
+
+		const cards = wrapper.findAll('[data-testid="interactive-card-stub"]');
+		expect(cards.map((card) => card.attributes('data-tool-call-id'))).toEqual(['tc-inline']);
+	});
+
 	it('does not render external-wait notice for suspended chat_action tool (toolRun path)', () => {
 		// isGroupable: role=assistant, toolCalls.length>0, content is empty → toolRun group
 		const wrapper = mount(AgentChatMessageList, {
@@ -1884,7 +2301,7 @@ describe('AgentChatMessageList', () => {
 	describe('timestamp dividers', () => {
 		const T0 = Date.parse('2026-04-26T10:00:00Z');
 
-		it('renders a divider above the first user message', () => {
+		it('does not render a divider above the first user message', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -1894,10 +2311,10 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(1);
+			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(0);
 		});
 
-		it('renders a divider again only once the gap exceeds the window', () => {
+		it('renders a divider only when the gap since the previous user message exceeds the window', () => {
 			const wrapper = mount(AgentChatMessageList, {
 				props: {
 					messages: [
@@ -1921,7 +2338,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Later');
 		});
 
 		it('renders a divider across midnight even inside the window', () => {
@@ -1944,7 +2363,9 @@ describe('AgentChatMessageList', () => {
 				},
 			});
 
-			expect(wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]')).toHaveLength(2);
+			const dividers = wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
+			expect(dividers).toHaveLength(1);
+			expect(dividers[0].element.nextElementSibling?.textContent).toContain('Again');
 		});
 
 		it('renders no divider at all when createdAt is absent', () => {
@@ -1995,7 +2416,7 @@ describe('AgentChatMessageList', () => {
 
 		function stepToolCallIds(wrapper: ReturnType<typeof mountList>): string[] {
 			return wrapper
-				.findAllComponents({ name: 'AgentChatToolSteps' })
+				.findAllComponents({ name: 'AgentChatActivity' })
 				.flatMap((steps) => (steps.props('toolCalls') as ToolCall[]).map((tc) => tc.toolCallId));
 		}
 
@@ -2013,11 +2434,35 @@ describe('AgentChatMessageList', () => {
 			wrapper.unmount();
 		});
 
+		it.each([
+			[
+				'keeps the default step and renders a host footer after the steps',
+				[testToolFooterExtension],
+				['tc-http', 'tc-note'],
+				1,
+			],
+			[
+				'renders a host footer for a call that a host result replaces',
+				[testToolResultExtension, testToolFooterExtension],
+				['tc-http'],
+				2,
+			],
+		])('%s', (_, extensions, steps, hostComponents) => {
+			const wrapper = mount(AgentChatMessageList, {
+				props: { messages: [assistantMessage([httpCall, savedNote])], messagingState: 'idle' },
+				global: { provide: { [AGENTS_CHAT_INTERACTION_EXTENSIONS]: computed(() => extensions) } },
+			});
+
+			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(hostComponents);
+			expect(stepToolCallIds(wrapper)).toEqual(steps);
+			wrapper.unmount();
+		});
+
 		it('hides the tool steps when the host renders every call', () => {
 			const wrapper = mountList([assistantMessage([savedNote])]);
 
 			expect(wrapper.findAll('[data-testid="test-tool-result"]')).toHaveLength(1);
-			expect(wrapper.findComponent({ name: 'AgentChatToolSteps' }).exists()).toBe(false);
+			expect(wrapper.findComponent({ name: 'AgentChatActivity' }).exists()).toBe(false);
 			wrapper.unmount();
 		});
 
@@ -2062,7 +2507,7 @@ describe('AgentChatMessageList', () => {
 			const results = wrapper.findAll('[data-testid="test-tool-result"]');
 			expect(results).toHaveLength(1);
 			expect(results[0].text()).toContain('{"saved":true}');
-			expect(stepToolCallIds(wrapper)).toEqual(['tc-note']);
+			expect(stepToolCallIds(wrapper)).toEqual([]);
 			wrapper.unmount();
 		});
 
@@ -2252,7 +2697,7 @@ describe('AgentChatMessageList', () => {
 				]);
 
 				const hostEvents = wrapper
-					.findComponent({ name: 'AgentChatToolSteps' })
+					.findComponent({ name: 'AgentChatActivity' })
 					.props('hostEvents') as Map<string, Array<{ event: AgentsChatHostEvent }>>;
 				expect([...hostEvents.keys()]).toEqual(['tc-1']);
 				expect(hostEvents.get('tc-1')?.map(({ event }) => event.id)).toEqual(['approval']);
@@ -2271,30 +2716,30 @@ describe('AgentChatMessageList', () => {
 			]);
 
 			const content = wrapper.find('[data-testid="agent-chat-host-event"]').element.parentElement;
-			const steps = wrapper.findComponent({ name: 'AgentChatToolSteps' });
+			const steps = wrapper.findComponent({ name: 'AgentChatActivity' });
 			expect(steps.exists()).toBe(true);
 			expect(content?.firstElementChild?.getAttribute('data-placement')).toBe('start');
 			expect(renderOrder(wrapper)).toEqual(['start:s', 'text']);
 			wrapper.unmount();
 		});
 
-		it('renders thinking events in the thinking block, before the reasoning', () => {
+		it('renders thinking events in the activity, before the reasoning', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')], {
 					thinkingSegments: [{ id: 'reasoning-1', content: 'Plan the reply.' }],
 				}),
 			]);
 
-			const block = wrapper.find('[data-test-id="shared-thinking-block"]');
-			const children = block
+			const activity = wrapper.find('[data-test-id="activity-stub"]');
+			const children = activity
 				.findAll('[data-testid="agent-chat-host-event"], [data-test-id="shared-reasoning-block"]')
 				.map((element) => element.attributes('data-placement') ?? 'reasoning');
 			expect(children).toEqual(['thinking', 'reasoning']);
-			expect(renderOrder(wrapper)).toEqual(['text', 'thinking:context']);
+			expect(renderOrder(wrapper)).toEqual(['thinking:context', 'text']);
 			wrapper.unmount();
 		});
 
-		it('renders thinking events in the thinking block of a tool run', () => {
+		it('renders thinking events in the activity of a tool run', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')], {
 					content: '',
@@ -2304,21 +2749,26 @@ describe('AgentChatMessageList', () => {
 				{ id: 'assistant-2', role: 'assistant', content: 'Found it', status: 'success' },
 			]);
 
-			const block = wrapper.find('[data-test-id="shared-thinking-block"]');
-			expect(block.find('[data-testid="agent-chat-host-event"]').attributes('data-placement')).toBe(
-				'thinking',
-			);
-			expect(renderOrder(wrapper)).toEqual(['text', 'thinking:context']);
+			const activity = wrapper.find('[data-test-id="activity-stub"]');
+			expect(
+				activity.find('[data-testid="agent-chat-host-event"]').attributes('data-placement'),
+			).toBe('thinking');
+			expect(renderOrder(wrapper)).toEqual(['thinking:context', 'text']);
 			wrapper.unmount();
 		});
 
-		it('renders thinking events at the start when the message has no thinking block', () => {
+		it('renders thinking events in the activity before the reasoning arrives', () => {
 			const wrapper = mountList([
 				assistantMessage([hostEvent(TEST_HOST_EVENT.THINKING, 'context')]),
 			]);
 
 			expect(wrapper.find('[data-test-id="shared-thinking-block"]').exists()).toBe(false);
-			expect(renderOrder(wrapper)).toEqual(['start:context', 'text']);
+			expect(
+				wrapper
+					.find('[data-test-id="activity-stub"] [data-testid="agent-chat-host-event"]')
+					.exists(),
+			).toBe(true);
+			expect(renderOrder(wrapper)).toEqual(['thinking:context', 'text']);
 			wrapper.unmount();
 		});
 
@@ -2345,6 +2795,73 @@ describe('AgentChatMessageList', () => {
 
 			expect(renderOrder(wrapper)).toEqual(['text']);
 			wrapper.unmount();
+		});
+
+		it('keeps transient events from settled steps until their ordered run finishes', async () => {
+			const previous = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'previous')], {
+				id: 'previous',
+				executionId: 'previous-run',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'previous-search', state: 'done' }],
+			});
+			const first = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'working')], {
+				executionId: 'run',
+				content: '',
+				toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			});
+			const last: ChatMessage = {
+				id: 'tail',
+				role: 'assistant',
+				content: '',
+				executionId: 'run',
+				status: 'streaming',
+				toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'running' }],
+			};
+			const wrapper = mountList([previous, first, last]);
+			onTestFinished(() => wrapper.unmount());
+
+			expect(renderOrder(wrapper)).toEqual(['transient:working']);
+
+			await wrapper.setProps({
+				messagingState: 'receiving',
+				messages: [
+					previous,
+					first,
+					{
+						...last,
+						status: 'success',
+						toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'done' }],
+					},
+				],
+			});
+			expect(renderOrder(wrapper)).toEqual(['transient:working']);
+
+			await wrapper.setProps({ messagingState: 'idle' });
+			expect(renderOrder(wrapper)).toEqual([]);
+		});
+
+		it('shows transient events of a tool-only step after narration in the same run', () => {
+			const narration = assistantMessage([], {
+				id: 'narration',
+				executionId: 'run',
+				content: "I'll search",
+				renderParts: [
+					{ type: 'text', text: "I'll search" },
+					{ type: 'tool-call', toolCallId: 'search' },
+				],
+				toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			});
+			const step = assistantMessage([hostEvent(TEST_HOST_EVENT.TRANSIENT, 'connecting')], {
+				id: 'step',
+				executionId: 'run',
+				content: '',
+				status: 'streaming',
+				toolCalls: [{ tool: 'read', toolCallId: 'read', state: 'running' }],
+			});
+			const wrapper = mountList([narration, step]);
+			onTestFinished(() => wrapper.unmount());
+
+			expect(renderOrder(wrapper)).toContain('transient:connecting');
 		});
 
 		it('hides transient events when a tool run finishes without text', async () => {
@@ -2477,5 +2994,282 @@ describe('AgentChatMessageList', () => {
 			withEvents.unmount();
 			withoutEvents.unmount();
 		});
+	});
+});
+
+describe('AgentChatMessageList ordered trace', () => {
+	const run: ChatMessage[] = [
+		{ id: 'user', role: 'user', content: 'Question' },
+		{
+			id: 'narration',
+			role: 'assistant',
+			content: 'Searching.',
+			renderParts: [{ type: 'text', text: 'Searching.' }],
+		},
+		{
+			id: 'tools',
+			role: 'assistant',
+			content: '',
+			toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+			renderParts: [{ type: 'tool-call', toolCallId: 'search' }],
+		},
+		{
+			id: 'answer',
+			role: 'assistant',
+			content: 'Answer',
+			status: 'success',
+			renderParts: [{ type: 'text', text: 'Answer' }],
+		},
+	];
+
+	it('shows a finished run in one shell, with the narration in the collapsed work', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: { messages: run, messagingState: 'idle' },
+		});
+
+		const shells = wrapper.findAll('[data-testid="chat-message-shell"]');
+		expect(shells.map((shell) => shell.attributes('data-role'))).toEqual(['user', 'assistant']);
+		const activity = shells[1].get('[data-test-id="activity-stub"]');
+		expect(activity.attributes('data-parts')).toBe('text:Searching.|tool-call');
+		expect(activity.attributes('data-collapsed')).toBe('true');
+		expect(wrapper.findAll('[data-testid="markdown-chunk"]').map((chunk) => chunk.text())).toEqual([
+			'Answer',
+		]);
+		wrapper.unmount();
+	});
+
+	it('hides the footer while a later step of the run still streams', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{ id: 'user', role: 'user', content: 'Question' },
+					{
+						id: 'narration',
+						role: 'assistant',
+						content: 'I will search first.',
+						status: 'success',
+						toolCalls: [{ tool: 'search', toolCallId: 'search', state: 'done' }],
+					},
+					{
+						id: 'tools',
+						role: 'assistant',
+						content: '',
+						status: 'streaming',
+						toolCalls: [{ tool: 'fetch', toolCallId: 'fetch', state: 'done' }],
+					},
+				],
+				messagingState: 'receiving',
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-chat-message-copy"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it('shows each reply file once across the steps of an ordered run', () => {
+		const report = {
+			fileId: 'report',
+			fileName: 'report.pdf',
+			mimeType: 'application/pdf',
+			sizeBytes: 42,
+		};
+		const chart = { ...report, fileId: 'chart', fileName: 'chart.pdf' };
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'report-step',
+						role: 'assistant',
+						content: 'Here is the report.',
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'send-report', state: 'done' }],
+						attachments: [report],
+					},
+					{
+						id: 'chart-step',
+						role: 'assistant',
+						content: 'Here is the chart.',
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'send-chart', state: 'done' }],
+						attachments: [chart, { ...report }],
+					},
+				],
+				messagingState: 'idle',
+				projectId: 'p1',
+				agentId: 'a1',
+			},
+		});
+
+		expect(wrapper.findAll('a[download]').map((link) => link.attributes('download'))).toEqual([
+			'report.pdf',
+			'chart.pdf',
+		]);
+		wrapper.unmount();
+	});
+
+	it('shows the question before its card outside the collapsed trace', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					...run.slice(0, 3),
+					{
+						id: 'question',
+						role: 'assistant',
+						content: 'Which channel should I use?',
+						status: 'awaitingUser',
+						renderParts: [
+							{ type: 'text', text: 'Which channel should I use?' },
+							{ type: 'tool-call', toolCallId: 'ask' },
+							{ type: 'interactive', toolCallId: 'ask' },
+						],
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'ask', state: 'suspended' }],
+						interactive: {
+							toolName: 'chat_action',
+							toolCallId: 'ask',
+							runId: 'execution',
+							input: { card: { components: [{ type: 'button', label: 'Slack', value: 'slack' }] } },
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const activity = wrapper.get('[data-test-id="activity-stub"]');
+		expect(activity.attributes('data-collapsed')).toBe('true');
+		expect(activity.attributes('data-parts')).toBe('text:Searching.|tool-call|tool-call');
+		const question = wrapper.get('[data-testid="markdown-chunk"]');
+		expect(question.text()).toBe('Which channel should I use?');
+		const card = wrapper.get('[data-testid="interactive-card-stub"]');
+		expect(question.element.compareDocumentPosition(card.element)).toBe(
+			Node.DOCUMENT_POSITION_FOLLOWING,
+		);
+		wrapper.unmount();
+	});
+
+	it('shows and copies only the response in a single-message task summary', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'summary',
+						role: 'assistant',
+						content: 'Checking the results. Found 12 threads.',
+						status: 'success',
+						thinkingSegments: [{ id: 'review', content: 'Review results.' }],
+						renderParts: [
+							{ type: 'text', text: 'Checking the results.' },
+							{ type: 'reasoning', segmentId: 'review' },
+							{ type: 'text', text: 'Found 12 threads.' },
+						],
+						backgroundJobSignal: {
+							isFinal: true,
+							tasks: [{ id: 'job', title: 'Research', kind: 'subagent', status: 'completed' }],
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-parts')).toBe(
+			'text:Checking the results.|reasoning',
+		);
+		const summary = wrapper.get('[data-testid="agent-chat-task-summary"]');
+		expect(summary.text()).toContain('Found 12 threads.');
+		expect(summary.text()).not.toContain('Checking the results.');
+		await wrapper.get('[data-test-id="agent-chat-message-copy"]').trigger('click');
+		expect(copySpy).toHaveBeenLastCalledWith('Found 12 threads.');
+		wrapper.unmount();
+	});
+
+	it('keeps the work of a run open while it streams', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: run.map((message) =>
+					message.id === 'answer' ? { ...message, status: 'streaming' as const } : message,
+				),
+				messagingState: 'receiving',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
+		wrapper.unmount();
+	});
+
+	it('copies the text above a rendered card with the text after it', async () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					{
+						id: 'results',
+						role: 'assistant',
+						content: 'Here are the results\n\nTotal: 12',
+						status: 'success',
+						renderParts: [
+							{ type: 'text', text: 'Here are the results' },
+							{ type: 'tool-call', toolCallId: 'card' },
+							{ type: 'interactive', toolCallId: 'card' },
+							{ type: 'text', text: 'Total: 12' },
+						],
+						toolCalls: [{ tool: 'chat_action', toolCallId: 'card', state: 'done' }],
+						interactive: {
+							toolName: 'chat_action',
+							toolCallId: 'card',
+							resolvedAt: 1,
+							input: {
+								card: {
+									components: [{ type: 'fields', fields: [{ label: 'Rows', value: '12' }] }],
+								},
+							},
+						},
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+		onTestFinished(() => wrapper.unmount());
+
+		await wrapper.get('[data-test-id="agent-chat-message-copy"]').trigger('click');
+		expect(copySpy).toHaveBeenLastCalledWith('Here are the results\n\nTotal: 12');
+	});
+
+	it('keeps the work open when an error notice follows a finished tool step', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: [
+					...run.slice(0, 3).map((message) => ({ ...message, status: 'success' as const })),
+					{
+						id: 'notice',
+						role: 'assistant',
+						content: 'The model call failed.',
+						status: 'error',
+						errorNotice: true,
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+		onTestFinished(() => wrapper.unmount());
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
+	});
+
+	it('keeps the work of a failed run open', () => {
+		const wrapper = mount(AgentChatMessageList, {
+			props: {
+				messages: run.map((message) =>
+					message.id === 'answer' ? { ...message, status: 'error' as const } : message,
+				),
+				messagingState: 'idle',
+			},
+		});
+
+		expect(wrapper.get('[data-test-id="activity-stub"]').attributes('data-collapsed')).toBe(
+			'false',
+		);
+		wrapper.unmount();
 	});
 });

@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { isInboxRoute } from '@n8n/frontend-module-inbox';
 
 /**

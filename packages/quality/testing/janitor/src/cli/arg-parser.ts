@@ -14,7 +14,6 @@ export type Command =
 	| 'baseline'
 	| 'rules'
 	| 'discover'
-	| 'distribute'
 	| 'affected-packages'
 	| 'lockfile-impact'
 	| 'test-run'
@@ -52,10 +51,6 @@ export interface CliOptions {
 	// Inventory-specific options
 	summary: boolean;
 	category?: string;
-	// Orchestration-specific options
-	shards?: number;
-	shardIndex?: number;
-	impact: boolean;
 	// Affected-packages / scope options
 	changedFiles?: string;
 	packageDir?: string;
@@ -71,10 +66,6 @@ export interface CliOptions {
 	mapSha?: string;
 	mapFile?: string;
 	allSpecsFile?: string;
-	/** Path to a newline-separated allowlist of spec paths (distribute). */
-	includeSpecsFile?: string;
-	/** Path to a JSON object mapping spec paths to resolved fixture pools. */
-	groupsFile?: string;
 }
 
 const SUBCOMMANDS: Record<string, Command> = {
@@ -85,7 +76,6 @@ const SUBCOMMANDS: Record<string, Command> = {
 	baseline: 'baseline',
 	rules: 'rules',
 	discover: 'discover',
-	distribute: 'distribute',
 	'affected-packages': 'affected-packages',
 	'lockfile-impact': 'lockfile-impact',
 	'test-run': 'test-run',
@@ -146,9 +136,6 @@ const FLAG_HANDLERS: Record<string, FlagHandler> = {
 	'-s': (opts) => {
 		opts.summary = true;
 	},
-	'--impact': (opts) => {
-		opts.impact = true;
-	},
 };
 
 const VALUE_FLAG_HANDLERS: Record<string, (options: CliOptions, value: string) => void> = {
@@ -188,12 +175,6 @@ const VALUE_FLAG_HANDLERS: Record<string, (options: CliOptions, value: string) =
 	'--category=': (opts, value) => {
 		opts.category = value;
 	},
-	'--shards=': (opts, value) => {
-		opts.shards = Number.parseInt(value, 10);
-	},
-	'--shard-index=': (opts, value) => {
-		opts.shardIndex = Number.parseInt(value, 10);
-	},
 	'--changed-files=': (opts, value) => {
 		opts.changedFiles = value;
 	},
@@ -221,12 +202,6 @@ const VALUE_FLAG_HANDLERS: Record<string, (options: CliOptions, value: string) =
 	'--all-specs=': (opts, value) => {
 		opts.allSpecsFile = value;
 	},
-	'--include-specs-file=': (opts, value) => {
-		opts.includeSpecsFile = value;
-	},
-	'--groups-file=': (opts, value) => {
-		opts.groupsFile = value;
-	},
 };
 
 function createDefaultOptions(): CliOptions {
@@ -252,9 +227,6 @@ function createDefaultOptions(): CliOptions {
 		ignoreBaseline: false,
 		summary: false,
 		category: undefined,
-		shards: undefined,
-		shardIndex: undefined,
-		impact: false,
 		changedFiles: undefined,
 		packageDir: undefined,
 		passthroughArgs: [],

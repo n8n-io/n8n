@@ -1,4 +1,4 @@
-import { HttpsUrl, trustedSourceConfigSchemaFor } from '@n8n/inbound-auth';
+import { apiTrustedSourceConfigSchema, HttpsUrl } from '@n8n/inbound-auth';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
@@ -6,8 +6,8 @@ import { Z } from '../../zod-class';
 export const trustedSourceNameSchema = z.string().trim().min(1).max(128);
 // Discovery fetches the issuer's metadata and refuses http, so the DTO refuses it up front.
 export const trustedSourceIssuerSchema = HttpsUrl;
-// Admin rows only: the system row has no write route.
-const adminConfigSchema = trustedSourceConfigSchemaFor('admin');
+// Admin rows only: the system row has no write route, and the SSO fields have their own.
+const adminConfigSchema = apiTrustedSourceConfigSchema;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -40,13 +40,13 @@ function droppedKey(
 export const adminTrustedSourceConfigSchema = z.unknown().transform((input, ctx) => {
 	const result = adminConfigSchema.safeParse(input);
 	if (!result.success) {
-		for (const issue of result.error.issues) ctx.addIssue(issue);
+		for (const issue of result.error.issues) ctx.addIssue({ ...issue });
 		return z.NEVER;
 	}
 	const dropped = droppedKey(input, result.data);
 	if (dropped) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.unrecognized_keys,
+			code: 'unrecognized_keys',
 			keys: [dropped.key],
 			path: dropped.path,
 			message: `Unrecognized key in object: '${dropped.key}'`,

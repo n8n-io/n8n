@@ -7,10 +7,13 @@
 			"n8n-containers",
 			"n8n-core",
 			"n8n-editor-ui",
-			"n8n-node-dev",
 			"n8n-nodes-base",
 			"n8n-playwright",
-			"n8n-workflow"
+			"n8n-workflow",
+			"typescript",
+			"@typescript/typescript-linux-x64",
+			"@typescript/typescript-linux-arm64",
+			"@typescript/typescript-win32-x64"
 		]
 	}
 }

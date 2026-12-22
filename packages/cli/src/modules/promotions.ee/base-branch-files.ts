@@ -4,6 +4,8 @@ import {
 	type ManifestEntityCollection,
 } from '../n8n-packages/io/manifest-entry';
 
+import { PACKAGE_SUBFOLDER } from './constants';
+
 const BASE_BRANCH_ENTITIES = {
 	projects: { ...PACKAGE_ENTITY_LAYOUT.projects, type: 'project', includeRoot: true },
 	folders: { ...PACKAGE_ENTITY_LAYOUT.folders, type: 'folder', includeRoot: false },
@@ -13,7 +15,7 @@ const BASE_BRANCH_ENTITIES = {
 	variables: { ...PACKAGE_ENTITY_LAYOUT.variables, type: 'variable', includeRoot: true },
 	tags: { ...PACKAGE_ENTITY_LAYOUT.tags, type: 'tag', includeRoot: true },
 } as const satisfies Record<
-	Exclude<ManifestEntityCollection, 'agents' | 'skills'>,
+	Exclude<ManifestEntityCollection, 'agents' | 'skills' | 'preferences'>,
 	{ type: string; includeRoot: boolean }
 >;
 
@@ -29,36 +31,66 @@ export type PackageFile = Readonly<{
 	type: BaseBranchEntity['type'];
 }>;
 
-export const BASE_BRANCH_DIRECTORIES: string[] = Object.values(BASE_BRANCH_ENTITIES)
+const BASE_BRANCH_DIRECTORIES: string[] = Object.values(BASE_BRANCH_ENTITIES)
 	.filter(({ includeRoot }) => includeRoot)
 	.map(({ directory }) => directory);
+
+/** Pathspecs that match every entity file of a package. A tree that lists one holds a package. */
+export const PACKAGE_ENTITY_PATHSPECS = BASE_BRANCH_DIRECTORIES.map(
+	(directory) => `${PACKAGE_SUBFOLDER}/${directory}/`,
+);
 
 const ENTITIES_BY_DIRECTORY = new Map<string, BaseBranchEntity>(
 	Object.values(BASE_BRANCH_ENTITIES).map((entity) => [entity.directory, entity]),
 );
 
+const SYMLINK_MODE = '120000';
+
+/** The blobs of `git ls-tree -z` output, with their modes and repository paths. */
+function treeBlobs(lsTreeOutput: string): Array<{ path: string; blobSha: string; mode: string }> {
+	return lsTreeOutput.split('\0').flatMap((record) => {
+		const tabIndex = record.indexOf('\t');
+		if (tabIndex === -1) return [];
+		const [mode, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
+		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha, mode }] : [];
+	});
+}
+
+/**
+ * The repository paths of the regular files in `git ls-tree -z` output. A symlink is a blob with
+ * mode 120000. A promotion never writes one, so the index leaves it out. The slice read refuses it.
+ */
+export function repositoryPathsOf(lsTreeOutput: string): string[] {
+	return treeBlobs(lsTreeOutput).flatMap(({ path, mode }) => (mode === SYMLINK_MODE ? [] : [path]));
+}
+
 export function parseBaseBranchFiles(
 	lsTreeOutput: string,
 	options: { exportRoot: string; projectId: string },
 ): PackageFile[] {
-	const files = lsTreeOutput.split('\0').flatMap((record) => {
-		const tabIndex = record.indexOf('\t');
-		if (tabIndex === -1) return [];
-		const [, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
-		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha }] : [];
-	});
-	return parsePackageFiles(files, {
+	return parsePackageFiles(treeBlobs(lsTreeOutput), {
 		exportRoot: options.exportRoot,
 		projectIds: [options.projectId],
 	});
 }
 
+/**
+ * Whether a path in the package belongs to the slice of one project: the directory of the
+ * project, and every path outside `projects/`.
+ */
+export function isInProjectSlice(packagePath: string, projectId: string): boolean {
+	const [first, second] = packagePath.split('/');
+	if (first !== BASE_BRANCH_ENTITIES.projects.directory || second === undefined) return true;
+	return entityIdOfSegment(second) === projectId;
+}
+
+/** Without `projectIds`, it keeps the files of every project. */
 export function parsePackageFiles(
-	packageFiles: Array<{ path: string; blobSha: string }>,
-	{ exportRoot, projectIds }: { exportRoot: string; projectIds: readonly string[] },
+	packageFiles: Iterable<{ path: string; blobSha: string }>,
+	{ exportRoot, projectIds }: { exportRoot: string; projectIds?: readonly string[] },
 ): PackageFile[] {
 	const { projects, folders } = BASE_BRANCH_ENTITIES;
-	const wanted = new Set(projectIds);
+	const wanted = projectIds && new Set(projectIds);
 	const files: PackageFile[] = [];
 	const rootPrefix = `${exportRoot}/`;
 
@@ -70,7 +102,7 @@ export function parsePackageFiles(
 
 		const projectId = segments[0] === projects.directory ? entityIdOfSegment(segments[1]) : null;
 		if (projectId !== null) {
-			if (!wanted.has(projectId)) continue;
+			if (wanted && !wanted.has(projectId)) continue;
 		} else if (!BASE_BRANCH_DIRECTORIES.includes(segments[0])) {
 			continue;
 		}

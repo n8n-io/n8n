@@ -1,4 +1,14 @@
-import { ref, reactive, computed, watch, onScopeDispose, shallowRef, toRaw, type Ref } from 'vue';
+import {
+	ref,
+	reactive,
+	computed,
+	readonly,
+	watch,
+	onScopeDispose,
+	shallowRef,
+	toRaw,
+	type Ref,
+} from 'vue';
 import { useDocumentVisibility } from '@vueuse/core';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import { TIME } from '@/app/constants/durations';
@@ -8,17 +18,20 @@ import { isRecord } from '@n8n/utils/is-record';
 import type {
 	AgentBuilderOpenSuspension,
 	AgentChatMessagesResponse,
+	AgentChatMode,
 	AgentChatQueueItem,
 	AgentPersistedMessageDto,
 	AgentSseEvent,
 	AgentTokenUsage,
 	CancellationResumeData,
+	GuardrailRouteFailureReason,
 } from '@n8n/api-types';
 import {
 	AGENT_CHAT_ERROR_CODES,
 	applyForwardedChildChunk,
 	APPROVAL_TOOL_NAME,
 	emptyChildTrace,
+	toolCallSimulationSchema,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { convertFileToBinaryData, resolveFileMimeType } from '@/app/utils/fileUtils';
@@ -53,15 +66,30 @@ import {
 } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { getMessageThinkingSegments } from '@/features/ai/shared/agentsChat/thinking';
-import type { ChatMessage, ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
+import type {
+	ChatMessage,
+	ChatMessageRenderPart,
+	ThinkingSegment,
+	ToolCall,
+} from '@/features/ai/shared/agentsChat/types';
 import { CHAT_MESSAGE_ROLE, CHAT_MESSAGE_STATUS, TOOL_CALL_STATE } from '../constants';
 import { summariseToolCall } from '@/features/ai/shared/agentsChat/interactiveSummary';
+import {
+	isToolInputValidationError,
+	settleRejectedToolInputs,
+} from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
+import { approvalDecisionOf } from '@/features/ai/shared/agentsChat/approvalDecision';
+import {
+	readStreamedToolCatalogTarget,
+	resolveToolCatalogCall,
+} from '@/features/ai/shared/agentsChat/toolCatalogCall';
 import { addReplyAttachments } from '@/features/ai/shared/agentsChat/replyFiles';
 import { isBudgetStopCode, type BudgetNoticeCode } from '../utils/budget-config';
+import { parseModelGuardrailStop } from '../utils/guardrail-stop';
 import { isFailedDelegateOutput } from '../utils/delegate-tool';
 import { useAgentExecutionUpdates } from './useAgentExecutionUpdates';
-import type { AgentUsageUpdate } from '../types';
+import type { AgentScheduleTest, AgentUsageUpdate } from '../types';
 
 export interface FatalAgentError {
 	message: string;
@@ -91,17 +119,31 @@ export interface UseAgentChatStreamParams {
 	 * between channels.
 	 */
 	channel?: Ref<AgentChatChannel>;
+	/**
+	 * Preview chat execution mode when safe testing is enabled (`'test'` runs
+	 * simulated; `'live'` runs against real services). Omitted when safe testing
+	 * is disabled so the request body stays unchanged.
+	 */
+	chatMode?: Ref<AgentChatMode | undefined>;
 	onHistoryLoaded?: (count: number) => void;
 	onSessionCreated?: (sessionId: string) => void;
 	onUsageUpdated?: (update: AgentUsageUpdate) => void;
 	/** The agent is no longer available in n8n Chat (unpublished before send, or mid-run/resume). */
 	onAgentUnavailable?: () => void;
-	/** Builder preview shows the budget stop and alert cards. Other chats ignore them. */
+	/**
+	 * Builder preview shows the budget stop and alert cards, and the callout of a
+	 * guardrail review that did not reach a reviewer. Other chats ignore them.
+	 */
 	budgetCards?: boolean;
 	/** Card types of the chat host. The stream maps suspended tool calls with them. */
 	interactionExtensions?: readonly AgentsChatInteractionExtension[];
 	/** Called with each event of the chat stream, as received. */
 	onStreamEvent?: (event: AgentSseEvent) => void;
+	/**
+	 * The `references` of a sent message, from the client context that it sends.
+	 * The history gives the same references after a reload.
+	 */
+	messageReferences?: (clientContext: Record<string, unknown> | undefined) => unknown[];
 }
 
 type ResumePayload =
@@ -122,11 +164,6 @@ const STOP_ACCEPTANCE_TIMEOUT_MS = 30 * TIME.SECOND;
 const HISTORY_PAGE_SIZE = 20;
 const MAX_WAITING_STREAMS = 2;
 const MAX_START_VALIDATION_ATTEMPTS = 3;
-
-function getApprovalDecision(value: unknown): boolean | undefined {
-	if (!isRecord(value) || typeof value.approved !== 'boolean') return undefined;
-	return value.approved;
-}
 
 function warningKey(warning: AgentChatWarning): string {
 	return JSON.stringify([warning.code ?? '', warning.server ?? '', warning.message]);
@@ -179,6 +216,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		string,
 		Map<string, { notices: NonNullable<ChatMessage['budgetNotices']>; source: ChatMessage }>
 	>();
+	/**
+	 * Model-guardrail stops from streams that just ended, bucketed by target,
+	 * then keyed by execution id (or message id before `done`). History stores
+	 * the code on the turn, so a refresh carries only this bucket. It must not
+	 * copy a stop from an older turn that the newest page no longer holds.
+	 */
+	const pendingGuardrailStops = new Map<
+		string,
+		Map<string, { code: string; source: ChatMessage }>
+	>();
 	let queueVersion = 0;
 	let submissionVersion = 0;
 	const activeExecutionId = ref<string | null>(null);
@@ -203,6 +250,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const isLoadingHistory = ref(false);
 	/** Cursor of the next older page of the thread. `null` when no older turns exist. */
 	const olderMessagesCursor = ref<string | null>(null);
+	/** The task that this session tests. A schedule test runs once and takes no further messages. */
+	const sessionTestTaskId = ref<string>();
 	/** Whether `messages` starts with turns from older pages, which a refresh must keep. */
 	let hasLoadedOlderPages = false;
 	/** Stops a second load of the same page while one runs. */
@@ -233,6 +282,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		acknowledgedSessionId = sessionId;
 		params.onSessionCreated?.(sessionId);
 	}
+	/** The server creates a client-minted session with its first message. Before that, any read gets a 404. */
+	function isUncreatedNewSession(): boolean {
+		const sessionId = params.continueSessionId?.value;
+		return params.newSession?.value === true && !!sessionId && sessionId !== acknowledgedSessionId;
+	}
 	/**
 	 * Set when the backend rejects the stream because the agent itself is
 	 * misconfigured (missing instructions / model / credential). Cleared when the
@@ -247,8 +301,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 */
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
+	const modelCheckStage = ref<'input' | 'output' | null>(null);
 
-	const messagingState = computed<'idle' | 'waitingFirstChunk' | 'receiving'>(() => {
+	const messagingState = computed<
+		'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput'
+	>(() => {
+		if (modelCheckStage.value === 'input') return 'checkingInput';
+		if (modelCheckStage.value === 'output') return 'checkingOutput';
 		if (!isStreaming.value && !earlySend.value) return 'idle';
 		const lastMsg = messages.value[messages.value.length - 1];
 		if (!lastMsg || lastMsg.role === CHAT_MESSAGE_ROLE.USER) return 'waitingFirstChunk';
@@ -274,6 +333,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			let openSuspensions: AgentBuilderOpenSuspension[] = [];
 			let runningExecutionId: string | null | undefined;
 			let nextCursor: string | null = null;
+			let testTaskId: string | undefined;
 			if (continueId) {
 				const envelope = await getChatMessages(
 					rootStore.restApiContext,
@@ -287,6 +347,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				openSuspensions = envelope.openSuspensions;
 				runningExecutionId = envelope.activeExecutionId;
 				nextCursor = envelope.nextCursor ?? null;
+				testTaskId = envelope.testTaskId;
 			} else if (!capabilities.value.previewHistory) {
 				// A fresh n8n Chat has no default thread to fall back to (unlike the
 				// builder's single test chat) — nothing to load until the first
@@ -305,14 +366,20 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			}
 			if (!isCurrent()) return false;
 			if (continueId) acknowledgeSessionCreation(continueId);
+			// A session never stops being a schedule test. The target watcher clears the mark.
+			if (testTaskId) sessionTestTaskId.value = testTaskId;
 			retryCount = 0;
 			clearTimeout(retryTimer);
 			if (!isStreamOpen.value && streamAtStart === streamVersion) {
-				const history = restoreBudgetNotices(
-					applyOpenSuspensions(
-						convertDbMessages(dbMessages, extensions),
-						openSuspensions,
-						extensions,
+				const history = restoreGuardrailStops(
+					restoreBudgetNotices(
+						restoreGuardrailNotices(
+							applyOpenSuspensions(
+								convertDbMessages(dbMessages, extensions),
+								openSuspensions,
+								extensions,
+							),
+						),
 					),
 				);
 				// A new session's history holds its first message only after its run starts.
@@ -425,6 +492,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			const wasLoadingHistory = isLoadingHistory.value;
 			isLoadingHistory.value = true;
 			messages.value = [...older, ...messages.value];
+			// The older page was settled alone. A retry on a newer page can make its rejected calls quiet.
+			settleRejectedToolInputs(messages.value);
 			isLoadingHistory.value = wasLoadingHistory;
 			olderMessagesCursor.value = envelope.nextCursor ?? null;
 			hasLoadedOlderPages = true;
@@ -459,6 +528,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	async function loadHistory(): Promise<void> {
 		if (historyLoaded.value) return;
+		if (isUncreatedNewSession()) {
+			historyLoaded.value = true;
+			params.onHistoryLoaded?.(0);
+			return;
+		}
 		isLoadingHistory.value = true;
 		isRecovering.value = true;
 		const queue = refreshQueue();
@@ -674,6 +748,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	function refresh() {
 		retryCount = 0;
 		clearTimeout(retryTimer);
+		// Push updates still refresh: they prove that the session exists.
+		if (isUncreatedNewSession()) {
+			isRecovering.value = false;
+			return;
+		}
 		refreshHistoryFromPush();
 	}
 	watch(
@@ -706,6 +785,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		queueVersion++;
 		activeExecutionId.value = null;
 		acceptedSessionId.value = undefined;
+		sessionTestTaskId.value = undefined;
 		isRecovering.value = true;
 		isCancelling.value = false;
 		stopTargetId = undefined;
@@ -721,7 +801,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		clearTimeout(retryTimer);
 	});
 
-	async function clearHistory(): Promise<void> {
+	/** Returns false when the request failed, so the chat did not change. */
+	async function clearHistory(): Promise<boolean> {
 		try {
 			await clearTestChatMessages(
 				rootStore.restApiContext,
@@ -730,8 +811,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 			messages.value = [];
 			resetOlderMessages();
+			return true;
 		} catch (error) {
 			showError(error, locale.baseText('agents.chat.clearHistory.error'));
+			return false;
 		}
 	}
 
@@ -772,6 +855,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		minted: Set<ChatMessage>;
 		reasoningStartedAt: Map<string, number>;
 		openReasoning: Map<string, ThinkingSegment>;
+		/** The streamed input of each call_tool call, until it names the tool that the call runs. */
+		toolCatalogInputPrefixes: Map<string, string>;
+		/** Epoch ms when the execution started. The minted messages carry it as the turn start. */
+		startedAt?: number;
 	}
 
 	/**
@@ -789,6 +876,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			toolCalls: [],
 			status: CHAT_MESSAGE_STATUS.STREAMING,
 			executionId: session.executionId,
+			turnStartedAt: (session.startedAt ??= Date.now()),
 			...(session.stopReport ? { stopReport: true } : {}),
 		});
 		messages.value.push(msg);
@@ -835,6 +923,67 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			});
 		}
 		forTarget.set(key, entry);
+	}
+
+	/**
+	 * The last assistant message of the running turn: the cursor, or else the
+	 * last assistant message after the most recent user message. Undefined when
+	 * the turn has no assistant message yet.
+	 */
+	function findLastAssistantOfTurn(session: StreamSession): ChatMessage | undefined {
+		if (session.current) return session.current;
+		for (let index = messages.value.length - 1; index >= 0; index--) {
+			const message = messages.value[index];
+			if (message.role === CHAT_MESSAGE_ROLE.USER) return undefined;
+			if (message.role === CHAT_MESSAGE_ROLE.ASSISTANT) return message;
+		}
+		return undefined;
+	}
+
+	function attachGuardrailNotice(
+		session: StreamSession,
+		code: string,
+		reason: GuardrailRouteFailureReason,
+	): void {
+		// The notice arrives while a tool runs, after `finish-step` cleared the cursor.
+		// Minting a bubble here would split the tool run and the final answer.
+		const msg = findLastAssistantOfTurn(session) ?? ensureCurrent(session);
+		const notices = msg.guardrailNotices ?? [];
+		if (notices.some((notice) => notice.code === code && notice.reason === reason)) return;
+		msg.guardrailNotices = [...notices, { id: crypto.randomUUID(), code, reason }];
+	}
+
+	/**
+	 * Review-failed callouts are live-stream only, like budget cards, and a
+	 * history read replaces the transcript. Carry them from the messages being
+	 * replaced onto the persisted message of the same execution. A callout whose
+	 * turn has no persisted assistant message yet is dropped.
+	 */
+	function restoreGuardrailNotices(next: ChatMessage[]): ChatMessage[] {
+		const byExecution = new Map<string, NonNullable<ChatMessage['guardrailNotices']>>();
+		for (const message of messages.value) {
+			if (!message.guardrailNotices?.length || message.executionId === undefined) continue;
+			const merged = byExecution.get(message.executionId) ?? [];
+			for (const notice of message.guardrailNotices) {
+				if (!merged.some((item) => item.code === notice.code && item.reason === notice.reason)) {
+					merged.push(notice);
+				}
+			}
+			byExecution.set(message.executionId, merged);
+		}
+		if (byExecution.size === 0) return next;
+
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined)
+				continue;
+			const notices = byExecution.get(message.executionId);
+			if (!notices) continue;
+			message.guardrailNotices = notices;
+			byExecution.delete(message.executionId);
+		}
+		return restored;
 	}
 
 	/**
@@ -901,6 +1050,61 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	/**
+	 * Record a model-guardrail stop from the live stream. The next history
+	 * read for this target consumes it.
+	 */
+	function rememberGuardrailStop(session: StreamSession, message: ChatMessage, code: string): void {
+		const key = session.executionId ?? message.id;
+		let forTarget = pendingGuardrailStops.get(session.target);
+		if (!forTarget) {
+			forTarget = new Map();
+			pendingGuardrailStops.set(session.target, forTarget);
+		}
+		forTarget.set(key, { code, source: message });
+	}
+
+	/**
+	 * A model-guardrail stop is attached to the live bubble, then history
+	 * replaces the transcript. Carry that live code onto the replacement turn,
+	 * or keep the live bubble when the turn persisted no assistant text yet.
+	 * A code already on the replacement (from history) wins. Stops that history
+	 * already returned stay on their own turns. This read does not copy them.
+	 */
+	function restoreGuardrailStops(next: ChatMessage[]): ChatMessage[] {
+		const forTarget = pendingGuardrailStops.get(targetKey());
+		if (!forTarget || forTarget.size === 0) return next;
+		// Consume this target's bucket once. A later refresh must not insert
+		// the stop after newer turns push it off the newest page.
+		pendingGuardrailStops.delete(targetKey());
+
+		const pending = new Map(forTarget);
+		const restored = next.map((message) => ({ ...message }));
+		for (let index = restored.length - 1; index >= 0; index--) {
+			const message = restored[index];
+			if (message.role !== CHAT_MESSAGE_ROLE.ASSISTANT || message.executionId === undefined) {
+				continue;
+			}
+			const entry = pending.get(message.executionId);
+			if (!entry) continue;
+			if (!message.guardrailStopCode) message.guardrailStopCode = entry.code;
+			pending.delete(message.executionId);
+		}
+
+		for (const entry of pending.values()) {
+			const source = entry.source;
+			const anchor =
+				source.executionId === undefined
+					? -1
+					: restored.findLastIndex((message) => message.executionId === source.executionId);
+			restored.splice(anchor === -1 ? restored.length : anchor + 1, 0, {
+				...source,
+				guardrailStopCode: entry.code,
+			});
+		}
+		return restored;
+	}
+
+	/**
 	 * Drops the given notice codes from the live messages AND from the current
 	 * target's pending bucket. Both copies must go: the bucket is consumed by
 	 * the next history refresh and would otherwise re-attach a notice already
@@ -929,6 +1133,22 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		if (forTarget.size === 0) pendingBudgetNotices.delete(targetKey());
 	}
 
+	/** Keeps the parts of a message in the order the agent made them. Adjacent text joins one part. */
+	function appendRenderPart(msg: ChatMessage, part: ChatMessageRenderPart): void {
+		const parts = (msg.renderParts ??= []);
+		const last = parts.at(-1);
+		if (part.type === 'text' && last?.type === 'text') {
+			last.text += part.text;
+			return;
+		}
+		parts.push(part);
+	}
+
+	/** Marks the end of the turn on the messages of the stream. */
+	function stopTurn(session: StreamSession, stoppedAt = Date.now()): void {
+		for (const msg of session.minted) msg.turnStoppedAt ??= stoppedAt;
+	}
+
 	function ensureReasoningSegment(session: StreamSession, id: string): ThinkingSegment {
 		const existing = session.openReasoning.get(id);
 		if (existing) return existing;
@@ -940,6 +1160,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			startTime: session.reasoningStartedAt.get(id) ?? Date.now(),
 		});
 		msg.thinkingSegments = [...(msg.thinkingSegments ?? []), segment];
+		appendRenderPart(msg, { type: 'reasoning', segmentId: id });
 		session.openReasoning.set(id, segment);
 		return segment;
 	}
@@ -963,6 +1184,24 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * iterations after the tool-call message has been closed by `finish-step`,
 	 * so we cannot rely on the cursor — only the natural id.
 	 */
+	function nameStreamedToolCatalogCall(
+		session: StreamSession,
+		toolCallId: string,
+		delta: string,
+	): void {
+		const found = findToolCallById(toolCallId);
+		if (!found) return;
+		const prefixes = session.toolCatalogInputPrefixes;
+		const prefix = (prefixes.get(toolCallId) ?? '') + delta;
+		const target = readStreamedToolCatalogTarget(found.tc.tool, prefix);
+		if (target === undefined) {
+			prefixes.set(toolCallId, prefix);
+			return;
+		}
+		prefixes.delete(toolCallId);
+		if (target) found.tc.tool = target;
+	}
+
 	function findToolCallById(toolCallId: string): { msg: ChatMessage; tc: ToolCall } | null {
 		for (let i = messages.value.length - 1; i >= 0; i--) {
 			const m = messages.value[i];
@@ -1066,7 +1305,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			!msg.content &&
 			(msg.toolCalls?.length ?? 0) === 0 &&
 			getMessageThinkingSegments(msg).length === 0 &&
-			!msg.budgetNotices?.length
+			!msg.budgetNotices?.length &&
+			!msg.guardrailNotices?.length
 		);
 	}
 
@@ -1103,6 +1343,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				getMessageInteractives(msg).filter((interactive) => interactive.resolvedAt !== undefined),
 			);
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	/**
@@ -1142,9 +1383,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		}
 		if (!messages.value.some((message) => message.id === event.message.id)) {
 			settleOpenReasoning(session);
+			const steeredAt = Date.now();
+			stopTurn(session, steeredAt);
+			session.startedAt = steeredAt;
 			if (session.current) markMessageSuccessIfSettled(session.current);
 			session.current = undefined;
-			messages.value.push(...convertDbMessages([event.message], extensions));
+			messages.value.push(
+				...convertDbMessages([event.message], extensions).map((message) =>
+					message.role === 'user' ? { ...message, continuesRun: true } : message,
+				),
+			);
 		}
 	}
 
@@ -1197,9 +1445,11 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 				abortController.value = session.controller;
 				isStreamOpen.value = true;
+				session.startedAt ??= Date.now();
 				streamVersion++;
 				fatalError.value = null;
 				warnings.value = [];
+				modelCheckStage.value = null;
 				if (session.userMessage) {
 					const started = messages.value.some(
 						(message) =>
@@ -1245,6 +1495,18 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					session.current = undefined;
 				}
 				break;
+			case 'model-input-check-start':
+				modelCheckStage.value = 'input';
+				break;
+			case 'model-input-check-end':
+				if (modelCheckStage.value === 'input') modelCheckStage.value = null;
+				break;
+			case 'model-output-check-start':
+				modelCheckStage.value = 'output';
+				break;
+			case 'model-output-check-end':
+				if (modelCheckStage.value === 'output') modelCheckStage.value = null;
+				break;
 			case 'text-start':
 			case 'text-end':
 				break;
@@ -1254,6 +1516,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			case 'text-delta': {
 				const msg = ensureCurrent(session);
 				msg.content += event.delta;
+				appendRenderPart(msg, { type: 'text', text: event.delta });
 				break;
 			}
 			case 'reasoning-delta': {
@@ -1277,29 +1540,36 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 						toolCallId: event.toolCallId,
 						state: TOOL_CALL_STATE.PENDING,
 					});
+					appendRenderPart(msg, { type: 'tool-call', toolCallId: event.toolCallId });
 				}
 				break;
 			}
 			case 'tool-input-delta':
 				// Streaming tool input isn't rendered incrementally; the full
-				// input arrives on `tool-call`. No ToolCall state mutation here.
+				// input arrives on `tool-call`. Only a call_tool call reads it, for its tool name.
+				nameStreamedToolCatalogCall(session, event.toolCallId, event.delta);
 				break;
 			case 'tool-call': {
 				// LLM finalized the call. Update input on the existing entry,
 				// or push one if `tool-input-start` was missing.
 				const msg = ensureCurrent(session);
 				msg.toolCalls = msg.toolCalls ?? [];
+				// `tool-input-start` names a tool catalog call `call_tool`. The full input names the real tool.
+				session.toolCatalogInputPrefixes.delete(event.toolCallId);
+				const call = resolveToolCatalogCall(event.toolName, event.input);
 				const existing = msg.toolCalls.find((t) => t.toolCallId === event.toolCallId);
 				if (!existing) {
 					msg.toolCalls.push({
-						tool: event.toolName,
+						tool: call.tool,
 						toolCallId: event.toolCallId,
-						input: event.input,
+						input: call.input,
 						state: TOOL_CALL_STATE.PENDING,
-						displaySummary: summariseToolCall(event.toolName, undefined, event.input),
+						displaySummary: summariseToolCall(call.tool, undefined, call.input),
 					});
+					appendRenderPart(msg, { type: 'tool-call', toolCallId: event.toolCallId });
 				} else {
-					existing.input = event.input;
+					existing.tool = call.tool;
+					existing.input = call.input;
 					existing.displaySummary = summariseToolCall(
 						existing.tool,
 						existing.output,
@@ -1355,8 +1625,12 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (found) {
 					const toolResultEvent = event as typeof event & { canceled?: boolean };
 					found.tc.output = event.output;
+					// A schema rejection goes back to the model, which can retry: a failed attempt, not a failure.
+					const inputRejected =
+						event.isError === true && isToolInputValidationError(found.tc.tool, event.output);
+					if (inputRejected) found.tc.inputRejected = true;
 					const failed =
-						event.isError ||
+						(event.isError && !inputRejected) ||
 						isFailedDelegateOutput(found.tc.tool, event.output) ||
 						isPolicyRefusedToolOutput(event.output);
 					found.tc.state = failed
@@ -1365,6 +1639,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							? TOOL_CALL_STATE.CANCELLED
 							: TOOL_CALL_STATE.DONE;
 					found.tc.canceled = toolResultEvent.canceled === true;
+					if (event.simulation !== undefined) {
+						const parsedSimulation = toolCallSimulationSchema.safeParse(event.simulation);
+						if (parsedSimulation.success) {
+							found.tc.simulation = parsedSimulation.data;
+						}
+					}
+					settleRejectedToolInputs(messages.value);
 					found.tc.displaySummary = summariseToolCall(found.tc.tool, event.output, found.tc.input);
 					addReplyAttachments(found.msg, found.tc);
 					const currentInteractive = getMessageInteractive(found.msg, event.toolCallId);
@@ -1462,14 +1743,27 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					const notice = createStoppedMessage(session.executionId);
 					if (!messages.value.some(({ id }) => id === notice.id)) messages.value.push(notice);
 				}
-				if (!params.budgetCards || event.finishReason !== 'guardrail') break;
+				if (event.finishReason !== 'guardrail') break;
 				const code = event.guardrail?.code;
-				if (code !== undefined && isBudgetStopCode(code)) attachBudgetNotice(session, code);
+				if (code !== undefined && parseModelGuardrailStop(code)) {
+					// A stop before any text still needs a bubble so the callout has a place.
+					const message = ensureCurrent(session);
+					message.guardrailStopCode = code;
+					rememberGuardrailStop(session, message, code);
+				} else if (params.budgetCards && code !== undefined && isBudgetStopCode(code)) {
+					attachBudgetNotice(session, code);
+				}
 				break;
 			}
 			case 'budget-notice': {
 				if (params.budgetCards) {
 					attachBudgetNotice(session, event.code, event.agentId);
+				}
+				break;
+			}
+			case 'guardrail-notice': {
+				if (params.budgetCards) {
+					attachGuardrailNotice(session, event.code, event.reason);
 				}
 				break;
 			}
@@ -1506,6 +1800,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
 
 				settleOpenReasoning(session);
+				stopTurn(session);
 				dropOrphanMintedBubbles(session);
 				markInFlightStateFailed(session);
 				if (event.errorCode === AGENT_CHAT_ERROR_CODES.agentMisconfigured) {
@@ -1522,6 +1817,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							content: event.message,
 							toolCalls: [],
 							status: CHAT_MESSAGE_STATUS.ERROR,
+							errorNotice: true,
 						}),
 					);
 				}
@@ -1534,6 +1830,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.stopReport && session.minted.size === 0) ensureCurrent(session);
 				if (event.executionId === activeExecutionId.value) activeExecutionId.value = null;
 				settleOpenReasoning(session);
+				stopTurn(session);
 				if (event.executionId) {
 					for (const msg of session.minted) {
 						msg.executionId = event.executionId;
@@ -1547,6 +1844,16 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 							if (!entry) continue;
 							forTarget.delete(msg.id);
 							forTarget.set(event.executionId, entry);
+						}
+					}
+					// Stops attached before `accepted` are keyed by message id.
+					const guardrailStops = pendingGuardrailStops.get(session.target);
+					if (guardrailStops) {
+						for (const msg of session.minted) {
+							const entry = guardrailStops.get(msg.id);
+							if (!entry) continue;
+							guardrailStops.delete(msg.id);
+							guardrailStops.set(event.executionId, entry);
 						}
 					}
 				}
@@ -1654,7 +1961,9 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	function finalizeStream(session: StreamSession): void {
+		if (abortController.value === session.controller) modelCheckStage.value = null;
 		settleOpenReasoning(session);
+		stopTurn(session);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
 			// Defensive: if the stream completed (`done`) while tool calls are
@@ -1668,6 +1977,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				}
 			}
 		}
+		settleRejectedToolInputs(messages.value);
 	}
 
 	type StreamOutcome = 'completed' | 'failed' | 'aborted' | 'busy' | 'detached';
@@ -1691,6 +2001,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			minted: new Set(),
 			reasoningStartedAt: new Map(),
 			openReasoning: new Map(),
+			toolCatalogInputPrefixes: new Map(),
 		};
 		streams.set(controller, session);
 
@@ -1797,6 +2108,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		onAccepted?: (queueId?: string) => void,
 		userMessage?: ChatMessage,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	) {
 		const target = targetKey();
 		const baseUrl = agentChatBaseUrl(
@@ -1814,10 +2126,24 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			channel.value === 'system' && (!sessionId || newSession)
 				? `${baseUrl}?projectId=${encodeURIComponent(params.projectId.value)}`
 				: baseUrl;
+		let accepted = onAccepted;
 		if (sessionId) {
 			body.sessionId = sessionId;
 			body.messageId = userMessage?.id;
 			if (newSession) body.newSession = true;
+			// The server accepts a task test only as the first message of a new session.
+			if (newSession && scheduleTest) {
+				body.testTaskId = scheduleTest.taskId;
+				// Lock the session only once the server takes the test. The pending
+				// prompt is consumed at the same time, so it cannot move to a new session.
+				accepted = (queueId) => {
+					if (target === targetKey()) sessionTestTaskId.value = scheduleTest.taskId;
+					onAccepted?.(queueId);
+				};
+			}
+		}
+		if (channel.value === 'chat' && params.chatMode?.value) {
+			body.mode = params.chatMode.value;
 		}
 		if (clientContext) body.clientContext = clientContext;
 		if (files?.length) {
@@ -1835,7 +2161,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 		}
 		if (disposed || target !== targetKey()) return { outcome: 'aborted' };
-		const result = await postAndConsume(url, body, onAccepted, userMessage);
+		const result = await postAndConsume(url, body, accepted, userMessage);
 		if (
 			newSession &&
 			params.newSession?.value === true &&
@@ -1858,7 +2184,14 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 * the resume fails, falling back to the previous card state if history is unavailable.
 	 */
 	async function resume(payload: ResumePayload, onAccepted?: () => void): Promise<'sent' | 'busy'> {
-		if (isStreaming.value || isCancelling.value) return 'busy';
+		// A card shows when its tool suspends, a moment before the server ends the
+		// response of that turn. An answer in that moment waits for the response to end.
+		const controller = abortController.value;
+		const endedTurn =
+			controller && streams.get(controller)?.terminalEventReceived
+				? streamSettlements.get(controller)
+				: undefined;
+		if ((isStreaming.value && !endedTurn) || isCancelling.value) return 'busy';
 
 		const isCancellation = 'cancelled' in payload;
 		const text = isCancellation ? payload.text.trim() : '';
@@ -1903,7 +2236,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				);
 				const updated = rebuildInteractiveFromHistory(found.tc, extensions);
 				if (updated?.toolName === APPROVAL_TOOL_NAME) {
-					const approved = getApprovalDecision(payload.resumeData);
+					const approved = approvalDecisionOf(payload.resumeData);
 					if (approved !== undefined) updated.resolvedValue = { approved };
 				}
 				if (updated) upsertMessageInteractive(found.msg, updated);
@@ -1926,16 +2259,30 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				role: 'user',
 				content: text,
 				status: 'success',
+				continuesRun: true,
 				createdAt: Date.now(),
 			});
 		}
 
+		let taken = false;
+		if (endedTurn) {
+			const target = targetKey();
+			await endedTurn;
+			if (disposed || target !== targetKey()) return 'busy';
+			// Another answer or a stop can take the turn during the wait.
+			taken = isStreaming.value || isCancelling.value;
+		}
+
 		const url = `${agentChatBaseUrl(rootStore.restApiContext, params.projectId.value, params.agentId.value, channel.value)}/resume`;
-		const { outcome } = await postAndConsume(
-			url,
-			{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
-			onAccepted,
-		);
+		const outcome = taken
+			? 'busy'
+			: (
+					await postAndConsume(
+						url,
+						{ runId: payload.runId, toolCallId: payload.toolCallId, resumeData },
+						onAccepted,
+					)
+				).outcome;
 		let reconciled = false;
 		if (outcome === 'failed' || outcome === 'busy') {
 			reconciled = await refreshHistory();
@@ -1989,19 +2336,22 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	/**
 	 * `clientContext` is per-message context that a system agent's provider reads.
-	 * The request body carries it only when it is set.
+	 * The request body carries it only when it is set. `scheduleTest` makes the first
+	 * message of a new Preview session a test of that schedule.
 	 */
 	async function sendMessage(
 		text: string,
 		files?: File[],
 		onAccepted?: (queueId?: string) => void,
 		clientContext?: Record<string, unknown>,
+		scheduleTest?: AgentScheduleTest,
 	): Promise<'sent' | 'busy'> {
 		const trimmed = text.trim();
 		if ((!trimmed && !files?.length) || isSubmitting.value || isLoadingHistory.value) return 'busy';
 		isSubmitting.value = true;
 		const submission = ++submissionVersion;
 		const target = targetKey();
+		const references = params.messageReferences?.(clientContext);
 		const userMessage: ChatMessage = {
 			id: crypto.randomUUID(),
 			role: 'user',
@@ -2014,6 +2364,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				sizeBytes: file.size,
 				file,
 			})),
+			...(references?.length ? { references } : {}),
 		};
 		// Nothing waits ahead of the first message of a new session, so its run starts
 		// right away. The message shows now, not when the run starts.
@@ -2039,6 +2390,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				},
 				userMessage,
 				clientContext,
+				scheduleTest,
 			)
 				.then(({ outcome }) => {
 					detached = outcome === 'detached';
@@ -2179,6 +2531,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	return {
 		capabilities,
+		sessionTestTaskId: readonly(sessionTestTaskId),
 		queuedMessages,
 		canSteer,
 		steeringQueueIds,

@@ -120,18 +120,23 @@ so one value serves every reader:
 - `AI_PREFERENCE_CONTENT_MAX_LENGTH` is 2,000 characters for one preference. The request
   DTO validates it through `aiPreferenceContentSchema`, and the settings modal reads the
   same constant.
-- `AI_PREFERENCE_MAX_PER_SCOPE` is 50 preferences for one scope. The service is its only
-  reader: `create()` counts the target scope, and `update()` counts it again when the write
-  moves a row to another scope. A full scope refuses with `AiPreferenceScopeFullError`,
-  whose `meta` carries the limit and the count, so the `save_user_preference` tool can
-  return both numbers to the model instead of the message alone.
+- `AI_PREFERENCE_MAX_PER_SCOPE` is 50 preferences for one scope. Creation and moves count
+  the destination rows before the write. These checks do not serialize concurrent writes.
+  A full scope refuses with `AiPreferenceScopeFullError`. Its `meta` carries the limit
+  and the count.
+  The `save_user_preference` tool returns both numbers to the model.
 
 The `describe()` text on `aiPreferenceContentSchema` states both limits for a model, and
 the `save_user_preference` tool reuses that schema for its content field.
 
-The caps apply on the write, never on the read. A read that dropped a row would hide a
-colleague's preference with no way to tell. A write can refuse the text while the person
-who wrote it is still looking at it.
+The caps apply on the write, never on the read. Reads return every saved Preference.
+
+Updates and deletes compare the saved timestamp, content, and scope in the write query.
+This rejects a row that changed after the service checked its permissions.
+If it changed, the edit returns HTTP 409 with `meta.reason: 'stale'`.
+MCP and Settings classify this refusal as `failed`, not `duplicate`.
+The MCP save review returns `saved: null` without a preference snapshot and asks the
+client to read the current preferences again.
 
 Nothing bounds the rendered block itself, and that is the number to watch. One scope at the
 cap renders about 100,000 characters, and the block adds a group for every project the
@@ -225,3 +230,30 @@ The feature shipped behind the PostHog flag `111_context_preferences`. The flag 
 100% and the code no longer reads it. Every surface that reads preferences is on for every
 user, and `McpProtectedResource.getGrantableScopes` offers `aiPreference:read` and
 `aiPreference:write` to every user.
+
+### Package transfers and protected environments
+
+`PreferenceImporter` loads the destination rows in one batch and decides which
+changes the import policy permits. `checkSharedChanges` checks permissions and
+the final scope contents during planning and again before package writes. Each
+check resolves access once per action and destination. `applySharedChanges` repeats
+validation and writes each item separately, as workflow imports do. A later failure keeps
+earlier writes and reports the completed Preference outcomes. New UUIDs use inserts,
+so another import cannot turn a creation into a replacement. Ordinary creation still
+uses its own ID. Scope limits and duplicate text are checked before writes. Concurrent
+writes to different rows can still pass these checks together.
+
+New imported rows use `import` and the destination actor. Updates keep the source
+and creator. Explicit exports can include the caller's user Preferences. Personal
+imports belong to the destination caller and check that user's scope limit and
+duplicate text. Project Preferences can belong to team or personal projects.
+Standalone project Preferences use the requested destination project. Promotions
+excludes user Preferences and personal projects.
+
+`InstanceWriteAccessService` blocks ordinary shared writes in a protected
+environment. This guard covers creation, edits, moves, and deletion in the shared
+service. Personal writes keep their current behavior.
+
+The settings and Assistant editors send `expectedUpdatedAt` from the row they loaded.
+The service rejects a stale version with HTTP 409. The conditional write also rejects
+changes that occur after this check. The draft stays open on failure.

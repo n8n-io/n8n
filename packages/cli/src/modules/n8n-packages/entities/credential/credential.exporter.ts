@@ -1,21 +1,16 @@
-import type { SerializedCredentialData } from '@n8n/api-types';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ForbiddenError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import isEqual from 'lodash/isEqual';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
-import { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 
-import {
-	findDisplayControllers,
-	isConfirmedControllerValue,
-	resolveCredentialProperties,
-} from './credential-display-controllers';
+import { shapeCredentialFile } from './credential-file-shape';
 import { selectCredentialDataForExport } from './credential-export-policy';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
@@ -35,8 +30,20 @@ export interface CredentialExportRequest {
 	requirements: CredentialRequirement[];
 	writer: PackageWriter;
 	credentialExportPolicy: CredentialExportPolicy;
+	/** An internal promotion transfers data without returning it to the caller. */
+	allowCredentialValueTransfer?: boolean;
 	/** Target directory of each exported project (`projects/<slug>-<id>`), keyed by project id. */
 	projectTargetsById?: Map<string, string>;
+	/**
+	 * Credentials to write although no workflow of the package requires them. They get a file and a
+	 * manifest entry but no requirement row. An id that a requirement already covers is skipped.
+	 */
+	additionalCredentialIds?: string[];
+	/**
+	 * Writes a required credential only when a project of `projectTargetsById` owns it. Another
+	 * required credential keeps its requirement row and gets no file.
+	 */
+	omitCredentialsOutsideExportedProjects?: boolean;
 }
 
 export interface CredentialExportResult {
@@ -50,17 +57,18 @@ export class CredentialExporter {
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly credentialSerializer: CredentialSerializer,
 		private readonly credentialTypes: CredentialTypes,
-		private readonly credentialDescriptions: CredentialDescriptionsService,
 	) {}
 
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
-		const includeDescription = await this.credentialDescriptions.isEnabled();
+		const grouped = this.groupByCredentialId(request.requirements);
+		const idsWithValues = await this.findIdsWithValues(request, [
+			...grouped.keys(),
+			...(request.additionalCredentialIds ?? []),
+		]);
 
-		for (const [credentialId, { fallback, usedBy }] of this.groupByCredentialId(
-			request.requirements,
-		)) {
+		for (const [credentialId, { fallback, usedBy }] of grouped) {
 			const credential = await this.credentialsFinder.findCredentialForUser(
 				credentialId,
 				request.user,
@@ -74,37 +82,8 @@ export class CredentialExporter {
 				type: fallback.credentialType,
 			};
 
-			if (credential) {
-				let decryptedData: ICredentialDataDecryptedObject | undefined;
-				const expressionData = await selectCredentialDataForExport(
-					request.credentialExportPolicy,
-					async () => {
-						decryptedData = await new Credentials(
-							{ id: credential.id, name: credential.name },
-							credential.type,
-							credential.data,
-						).getData();
-						return decryptedData;
-					},
-				);
-				const data = this.withDisplayControllers(credential.type, expressionData, decryptedData);
-				entries.push(
-					await writeManifestEntry(
-						request.writer,
-						'credentials',
-						projectScopedDirectory(
-							'credentials',
-							this.ownerProjectId(credential),
-							request.projectTargetsById,
-						),
-						{ id: credential.id, name: credential.name },
-						this.credentialSerializer.serialize(credential, {
-							data,
-							includeDescription,
-							...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
-						}),
-					),
-				);
+			if (credential && this.isWritten(credential, request)) {
+				entries.push(await this.writeCredential(credential, request, idsWithValues));
 			}
 
 			requirements.push({
@@ -115,31 +94,81 @@ export class CredentialExporter {
 			});
 		}
 
+		const required = new Set(requirements.map(({ id }) => id));
+		for (const credentialId of new Set(request.additionalCredentialIds)) {
+			if (required.has(credentialId)) continue;
+			const credential = await this.credentialsFinder.findCredentialForUser(
+				credentialId,
+				request.user,
+				['credential:read'],
+			);
+			// A selected credential must not drop out of the package without a trace. A missing credential
+			// looks the same as an unreadable one, so the response does not reveal that it exists.
+			if (!credential) {
+				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
+			}
+			entries.push(await this.writeCredential(credential, request, idsWithValues));
+		}
+
 		return { entries, requirements };
 	}
 
-	/**
-	 * An imported expression in a hidden field is lost when the destination shows another field set.
-	 * Add the plain values that decide which fields show, so the destination shows the same ones.
-	 * A secret never qualifies, and an unknown credential type adds nothing.
-	 */
-	private withDisplayControllers(
-		type: string,
-		expressionData: SerializedCredentialData | undefined,
-		decryptedData: ICredentialDataDecryptedObject | undefined,
-	): SerializedCredentialData | undefined {
-		if (expressionData === undefined || decryptedData === undefined) return expressionData;
-
-		const properties = resolveCredentialProperties(this.credentialTypes, type);
-		if (properties === undefined) return expressionData;
-
-		const exported: SerializedCredentialData = { ...expressionData };
-		for (const name of findDisplayControllers(properties, Object.keys(expressionData))) {
-			const value = decryptedData[name];
-			if (name in exported || !isConfirmedControllerValue(properties, name, value)) continue;
-			exported[name] = value;
+	/** Promote can transfer values for each credential that passes the read and ownership checks. */
+	private async findIdsWithValues(
+		request: CredentialExportRequest,
+		credentialIds: string[],
+	): Promise<Set<string>> {
+		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
+			return new Set();
 		}
-		return exported;
+		if (request.allowCredentialValueTransfer) return new Set(credentialIds);
+
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
+			[...new Set(credentialIds)],
+			request.user,
+			['credential:read', 'credential:update'],
+		);
+	}
+
+	private async writeCredential(
+		credential: CredentialsEntity,
+		request: CredentialExportRequest,
+		idsWithValues: Set<string>,
+	): Promise<ManifestEntry> {
+		const policy = idsWithValues.has(credential.id) ? request.credentialExportPolicy : 'no-values';
+		let decryptedData: ICredentialDataDecryptedObject | undefined;
+		const expressionData = await selectCredentialDataForExport(policy, async () => {
+			decryptedData = await new Credentials(
+				{ id: credential.id, name: credential.name },
+				credential.type,
+				credential.data,
+			).getData();
+			return decryptedData;
+		});
+		const shape = shapeCredentialFile(policy, {
+			credentialId: credential.id,
+			expressionData,
+			decryptedData,
+			properties: resolveCredentialProperties(this.credentialTypes, credential.type),
+		});
+		return await writeManifestEntry(
+			request.writer,
+			'credentials',
+			projectScopedDirectory(
+				'credentials',
+				this.ownerProjectId(credential),
+				request.projectTargetsById,
+			),
+			{ id: credential.id, name: credential.name },
+			this.credentialSerializer.serialize(credential, shape),
+		);
+	}
+
+	/** A promotion carries a credential only inside the project that owns it. */
+	private isWritten(credential: CredentialsEntity, request: CredentialExportRequest): boolean {
+		if (!request.omitCredentialsOutsideExportedProjects) return true;
+		const ownerProjectId = this.ownerProjectId(credential);
+		return ownerProjectId !== undefined && !!request.projectTargetsById?.has(ownerProjectId);
 	}
 
 	/** A credential has no owner column: its owner is the project on the `credential:owner` sharing. */

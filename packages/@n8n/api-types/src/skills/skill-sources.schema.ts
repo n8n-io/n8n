@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { optionalSkillTelemetry } from './skill-telemetry.schema';
 
-import { Z } from '../zod-class';
+import { Z, type DtoParseParams } from '../zod-class';
 import { booleanFromString } from '../schemas/boolean-from-string';
 import type { ProjectIcon } from '../schemas/project.schema';
 
@@ -33,6 +34,15 @@ export const SKILL_SOURCE_REASONS = [
 
 export type SkillSourceReason = (typeof SKILL_SOURCE_REASONS)[number];
 
+export class CatalogSkillFileQueryDto extends Z.class({
+	id: z.string().min(1).max(256),
+	path: z.string().min(1).max(512),
+}) {}
+
+export class ListSkillSourcesQueryDto extends Z.class({
+	includeCatalogSkills: booleanFromString.optional(),
+}) {}
+
 /** Where a source puts its skills: Global (`instance`), or a team or personal project. */
 export const skillSourceScopeSchema = z.enum(['instance', 'project']);
 
@@ -43,6 +53,7 @@ const skillSourceScope = {
 };
 
 const skillSourceTarget = {
+	telemetry: optionalSkillTelemetry,
 	/** A link to a repository, a folder, or one SKILL.md. */
 	url: z.string().trim().min(1).max(2048),
 	...skillSourceScope,
@@ -71,6 +82,29 @@ export class ConnectSkillSourceDto extends Z.class({
 	reviewedSkillKeys: z.array(z.string().min(1).max(2048)).max(SKILL_SOURCE_MAX_SKILLS).optional(),
 }) {}
 
+export const discoverPublicSkillSourceSchema = DiscoverSkillSourceDto.schema
+	.pick({ url: true, scope: true, projectId: true })
+	.extend({
+		url: skillSourceTarget.url.describe('A public GitHub repository, folder, or SKILL.md URL'),
+		scope: skillSourceScopeSchema.describe('Global (instance) or one project (project)'),
+		projectId: skillSourceScope.projectId.describe('Required when scope is project'),
+	});
+
+export const connectPublicSkillSourceSchema = discoverPublicSkillSourceSchema.extend({
+	skillKeys: ConnectSkillSourceDto.schema.shape.skillKeys.describe(
+		'The keys of the selected skills that passed the check',
+	),
+	revision: z
+		.string()
+		.min(1)
+		.max(128)
+		.nullable()
+		.describe('The revision returned by discovery. Null when discovery returned null'),
+});
+
+export type DiscoverPublicSkillSource = z.infer<typeof discoverPublicSkillSourceSchema>;
+export type ConnectPublicSkillSource = z.infer<typeof connectPublicSkillSourceSchema>;
+
 /** Checks or moves a source without reading its remote repository. */
 export class MoveSkillSourceDto extends Z.class({
 	...skillSourceScope,
@@ -93,6 +127,16 @@ const skillSourceDuplicateSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('blocked'),
 		where: z.enum(['global', 'scope']),
 		sourceId: z.string().nullable(),
+		/** True when the blocking source covers a different folder in the same repository. */
+		overlap: z.literal(true).optional(),
+		/** Display summary of the blocking source when it differs and the user can access it. */
+		existingSource: z
+			.object({
+				label: z.string(),
+				ref: z.string().nullable(),
+				path: z.string(),
+			})
+			.optional(),
 	}),
 	z.object({
 		kind: z.literal('warning'),
@@ -129,7 +173,7 @@ export type SkillSourceMovePreview = z.infer<typeof skillSourceMovePreviewSchema
 /** The source that a link points to. */
 export type SkillSourceSummary = {
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -151,6 +195,10 @@ export const SKILL_SCAN_RULES = [
 	'over_limit',
 	'file_skipped',
 	'file_unstorable',
+	'file_too_large',
+	'file_over_skill_limit',
+	'script_file',
+	'binary_file',
 	'hidden_unicode',
 	'new_url',
 	'risky_url',
@@ -189,13 +237,32 @@ export type SkillScanLocation = {
 	end: number;
 };
 
+/** The part of a skill that a size limit applies to. */
+export const SKILL_SCAN_LIMIT_FIELDS = [
+	'name',
+	'description',
+	'instructions',
+	'frontmatter',
+	'referenceCount',
+	'referencePath',
+	'referenceContent',
+	'referencesTotal',
+] as const;
+
+export type SkillScanLimitField = (typeof SKILL_SCAN_LIMIT_FIELDS)[number];
+
+/** A size limit and the size that the skill has. `referenceCount` counts files, each other field counts characters. */
+export type SkillScanLimit = { field: SkillScanLimitField; max: number; current: number };
+
 export type SkillScanFinding = {
 	rule: SkillScanRule;
 	severity: SkillScanSeverity;
 	/** `SKILL.md`, or the path of a file in the skill folder. */
 	file?: string;
-	/** English text for logs and for a reviewer. Telemetry sends only the rule. */
+	/** English text for logs. The UI shows it only where no field of the finding gives the reason. */
 	detail: string;
+	/** Set for an `over_limit` finding, so the UI can write the reason in its language. */
+	limit?: SkillScanLimit;
 	/** The linked domain of a `new_url` or `risky_url` finding. */
 	domain?: string;
 	/** Set for a `risky_url` finding. */
@@ -216,6 +283,7 @@ export type SkillPreviewFile = {
 	 * line. Each hidden character shows as a marker such as `⟦U+200B⟧`.
 	 */
 	text: string;
+	isBinary?: boolean;
 };
 
 /** One skill in the picker. */
@@ -227,7 +295,7 @@ export type DiscoveredSkill = {
 	/** Null when n8n cannot read the skill. `error` then says why. */
 	name: string | null;
 	description: string | null;
-	/** Files that the import leaves out, such as scripts. */
+	/** Files that the import leaves out. */
 	skippedFiles: string[];
 	/** The files that the import keeps, for the review. Empty when n8n cannot read the skill. */
 	previewFiles: SkillPreviewFile[];
@@ -251,6 +319,28 @@ export type SkillSourceDiscovery = {
 	tooDeep?: number;
 };
 
+export type PublicSkillSourceDiscovery = Omit<SkillSourceDiscovery, 'skills'> & {
+	revision: string | null;
+	skills: Array<
+		Pick<DiscoveredSkill, 'key' | 'location' | 'name' | 'nameTaken' | 'webUrl'> & {
+			verdict: SkillScanVerdict | null;
+			reason: SkillSourceReason | null;
+		}
+	>;
+};
+
+/**
+ * What an import of the selection does at the previewed revision, before anything is
+ * stored. n8n Assistant shows it on the approval card.
+ */
+export type PublicSkillSourceImportCheck = {
+	source: SkillSourceSummary;
+	/** Selected skills that the import takes. */
+	importable: Array<{ key: string; name: string }>;
+	/** Selected skills that the import leaves out. */
+	failed: SkillSourceConnectResponse['failed'];
+};
+
 export type SkillSourceConnectResponse = {
 	sourceId: string;
 	imported: Array<{ key: string; skillId: string; name: string }>;
@@ -270,7 +360,7 @@ export type SkillSyncState =
 
 /** The answer of Check now. */
 export type SkillSourceCheckResponse = {
-	/** The source, such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** Skills of the source with an update that waits for review, after the check. */
 	updatesFound: number;
@@ -285,7 +375,7 @@ export type SkillSourceCheckResponse = {
 export type SkillSyncedFrom = {
 	sourceId: string;
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -348,7 +438,7 @@ export type SkillSourceHealth = 'connected' | 'credential_issue' | 'source_unava
 export type SkillSourceListItem = {
 	id: string;
 	type: 'github';
-	/** Such as `owner/repository`. */
+	/** Display name, including the folder for a folder source. */
 	label: string;
 	/** The branch, or null for a source type without branches. */
 	ref: string | null;
@@ -360,6 +450,8 @@ export type SkillSourceListItem = {
 	projectName: string | null;
 	projectType: 'personal' | 'team' | null;
 	projectIcon: ProjectIcon | null;
+	/** Catalog entries installed from this source. */
+	catalogSkills?: Array<{ id: string; catalogSkillId: string }>;
 	/** Synced skills of the source. */
 	skillCount: number;
 	/** Updates that wait for review and that the security check did not block. */
@@ -403,12 +495,12 @@ const acceptSkillSourceUpdatesShape = {
 	newSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
+		.prefault([]),
 	skippedNewSkills: z
 		.array(z.object({ key: z.string().min(1).max(2048), contentHash: reviewedUpdate.contentHash }))
 		.max(SKILL_SOURCE_MAX_SKILLS)
-		.default([]),
-	reviewedWarnings: z.boolean().default(false),
+		.prefault([]),
+	reviewedWarnings: z.boolean().prefault(false),
 };
 const acceptSkillSourceUpdatesSchema = z.object(acceptSkillSourceUpdatesShape).refine((value) => {
 	const keys = [...value.newSkills, ...value.skippedNewSkills].map(({ key }) => key);
@@ -423,8 +515,8 @@ export class AcceptSkillSourceUpdatesDto extends Z.class(acceptSkillSourceUpdate
 	constructor(data: z.infer<typeof acceptSkillSourceUpdatesSchema>) {
 		super(acceptSkillSourceUpdatesSchema.parse(data));
 	}
-	static override safeParse(data: unknown) {
-		return acceptSkillSourceUpdatesSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return acceptSkillSourceUpdatesSchema.safeParse(data, params);
 	}
 	static override parse(data: unknown) {
 		return acceptSkillSourceUpdatesSchema.parse(data);
@@ -477,7 +569,10 @@ export type SkillUpdateFile = {
 	path: string;
 	before: string;
 	after: string;
-	status?: 'added' | 'removed';
+	beforeIsBinary?: true;
+	afterIsBinary?: true;
+	/** Modified indicates a change to bytes or encoding that a text diff cannot show. */
+	status?: 'added' | 'removed' | 'modified';
 };
 
 /** Names are limited to agents the user can read. */
@@ -486,7 +581,11 @@ export type SkillUpdateAgents = {
 	hiddenAgentCount: number;
 };
 
-export type SkillUpdateReview = SkillUpdateAgents & { files: SkillUpdateFile[] };
+export type SkillUpdateReview = SkillUpdateAgents & {
+	files: SkillUpdateFile[];
+	/** Use a bounded preview when blocked content is too large for the diff viewer. */
+	preview?: Pick<DiscoveredSkill, 'previewFiles' | 'previewTruncated'>;
+};
 export type SkillSourceAcceptResponse = SkillUpdateAgents & {
 	updatedCount: number;
 	importedCount?: number;

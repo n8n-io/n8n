@@ -1,95 +1,91 @@
 <script setup lang="ts">
-import { useI18n } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, onMounted, useTemplateRef } from 'vue';
 
-import InstancePolicyTable, { type InstancePolicyTableRow } from './InstancePolicyTable.vue';
-import { FALLBACK_NODE_TYPE_ICON, nodeTypeIcon } from './nodeTypeIcon';
-import { setTypeAccess } from './setTypeAccess';
 import { useInstancePolicy } from './useInstancePolicy';
 import { useInstanceTypeAccess } from './useInstanceTypeAccess';
 import { useAppliedTheme } from '../composables/useAppliedTheme';
-import { fetchNodeTypeSummaries, type NodeTypeSummary } from '../type-availability-policies.api';
+import { catalogNodeIcon, catalogNodeOf } from '../policy-access/communityNode';
+import { useBulkSelection } from '../policy-access/useBulkSelection';
+import TypeAccessTable, { type TypeAccessTableRow } from '../policy-access/TypeAccessTable.vue';
+import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 
-const i18n = useI18n();
-const rootStore = useRootStore();
-const theme = useAppliedTheme();
+const emit = defineEmits<{ open: [name: string]; openProjects: [name: string, label: string] }>();
+
 const instancePolicy = useInstancePolicy();
-const { types, loading, changeAccess } = useInstanceTypeAccess('node', setTypeAccess);
+const theme = useAppliedTheme();
+const { canManageProjectPolicies } = instancePolicy;
+const { types, loading, changeAccess, changeAccessMany } = useInstanceTypeAccess('node');
+const { selection, bulkBusy, bulkChange } = useBulkSelection(changeAccessMany);
+const { ready, decorationOf, load: loadDecorations } = useTypeDecorations('node');
 
-// `null` until the summaries load. Until then the tab cannot tell hidden node types from rows.
-const typeSummaries = shallowRef<ReadonlyMap<string, NodeTypeSummary> | null>(null);
-
-// Kept apart from the rows, so that a change of access does not resolve every icon again.
-const decorations = computed(() => {
-	const byName = new Map<string, Pick<InstancePolicyTableRow, 'displayName' | 'icon'>>();
-	for (const [name, summary] of typeSummaries.value ?? []) {
-		byName.set(name, {
-			displayName: summary.displayName,
-			icon: nodeTypeIcon(summary, theme.value, rootStore.baseUrl),
+// Changes only with a new read of the access, not with each change of access.
+const catalogDecorations = computed(() => {
+	const byName = new Map<string, Pick<TypeAccessTableRow, 'displayName' | 'icon'>>();
+	for (const type of instancePolicy.typeAccess.node?.types.values() ?? []) {
+		const catalogNode = catalogNodeOf(type);
+		if (!catalogNode) continue;
+		byName.set(type.name, {
+			displayName: catalogNode.displayName,
+			icon: catalogNodeIcon(catalogNode, theme.value),
 		});
 	}
 	return byName;
 });
 
-// The access list reloads after a save, so it can name a rule that the policy no longer has. Only
-// a known broader rule hides a row, so such a rule keeps the row until the reload.
-const broaderRuleIds = computed(
-	() =>
-		new Set(
-			(instancePolicy.policies.node?.rules ?? []).flatMap((rule) =>
-				rule.selector.kind === 'name' ? [] : [rule.id],
-			),
-		),
+// Empty until the summaries load, so that the rows do not show type names first. An unknown type
+// shows its name, as the Credential types tab does.
+const rows = computed<TypeAccessTableRow[]>(() =>
+	ready.value
+		? types.value.map((type) => {
+				const catalogDecoration = catalogDecorations.value.get(type.name);
+				// A node that is not installed has no usage of its own to count, and no project lists.
+				if (catalogDecoration) {
+					return { ...type, ...catalogDecoration, usage: null, restrictedBy: null };
+				}
+
+				return {
+					...type,
+					...decorationOf(type.name),
+					usage: instancePolicy.usageOf('node', type.name),
+					restrictedBy: instancePolicy.restrictedByOf('node', type.name, type.access),
+				};
+			})
+		: [],
 );
 
-const rows = computed<InstancePolicyTableRow[]>(() => {
-	const summaries = typeSummaries.value;
-	if (!summaries) return [];
-
-	// A hidden node type gets no row, unless a `name` rule decides it: the admin must see that rule
-	// to undo it. The default action or a broader rule, such as one for its package, keeps it hidden.
-	return (
-		types.value
-			.filter(
-				(type) =>
-					!summaries.get(type.name)?.hidden ||
-					(type.matchedRuleId !== null && !broaderRuleIds.value.has(type.matchedRuleId)),
-			)
-			// An unknown one shows its name, as the Credential types tab does.
-			.map((type) => ({
-				...type,
-				...(decorations.value.get(type.name) ?? {
-					displayName: type.name,
-					icon: FALLBACK_NODE_TYPE_ICON,
-				}),
-				// No route counts the node type usage yet, so the usage cells show no value.
-				usage: null,
-			}))
-	);
-});
-
 onMounted(async () => {
-	try {
-		typeSummaries.value = await fetchNodeTypeSummaries(rootStore.baseUrl);
-	} catch {
-		// The rows show the type names and a generic icon instead. Without the summaries the tab
-		// cannot tell which types are hidden, so it shows them too.
-		typeSummaries.value = new Map();
-	}
+	await Promise.all([
+		loadDecorations(),
+		instancePolicy.loadUsage('node'),
+		// Read on each visit, so a project policy that changed elsewhere shows.
+		instancePolicy.loadProjectPolicies('node'),
+	]);
 });
+
+const table = useTemplateRef<InstanceType<typeof TypeAccessTable>>('table');
+
+defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFocus(name) });
 </script>
 
 <template>
-	<InstancePolicyTable
+	<TypeAccessTable
+		ref="table"
+		v-model:selection="selection"
 		:rows="rows"
-		:loading="loading || typeSummaries === null"
-		:search-placeholder="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.search.node')"
+		kind="node"
+		:bulk-busy="bulkBusy"
+		:loading="loading || !ready"
+		show-source
+		:show-project-policies="canManageProjectPolicies"
+		:project-count="instancePolicy.projectCountOf('node')"
 		data-test-id="node-types-tab"
 		@change="changeAccess"
+		@bulk-change="bulkChange"
+		@open="(name) => emit('open', name)"
+		@open-projects="(name, label) => emit('openProjects', name, label)"
 	>
 		<template #toolbar-start>
 			<slot name="toolbar-start" />
 		</template>
-	</InstancePolicyTable>
+	</TypeAccessTable>
 </template>

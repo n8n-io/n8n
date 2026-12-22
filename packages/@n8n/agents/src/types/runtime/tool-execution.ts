@@ -13,6 +13,7 @@ import type {
 	PendingToolCall,
 	ToolSuspendOptions,
 	ToolApprovalContext,
+	ToolCallInterceptor,
 } from '../index';
 import type { AgentPersistenceOptions, ToolResultEntry } from '../sdk/agent';
 import type { AgentMessage } from '../sdk/message';
@@ -47,6 +48,19 @@ export type ToolCallOutcome =
 			payload: unknown;
 			resumeSchema: JSONSchema7;
 			continuation?: JSONValue;
+			/**
+			 * The input the tool actually received, after any before-stage
+			 * guardrail redaction. The executor persists it with the
+			 * suspension when a redaction rewrote it, so a resumed call keeps
+			 * the redacted input instead of the original.
+			 */
+			input: JSONValue;
+			/**
+			 * A before-stage guardrail rewrote `input`, so the value is
+			 * already schema-validated and must not be re-validated on
+			 * resume — the mask can legitimately break the input schema.
+			 */
+			inputRedacted: boolean;
 	  }
 	| {
 			outcome: 'cancelled';
@@ -110,6 +124,7 @@ export interface ToolBatchContext {
 	executionCounter?: AgentExecutionCounter;
 	guardrails?: GuardrailsOptions;
 	approvalContext?: ToolApprovalContext;
+	hostContext?: unknown;
 	abortSignal: AbortSignal;
 	isAborted: () => boolean;
 }
@@ -129,11 +144,14 @@ export interface ProcessToolCallParams extends ToolCallIdentity {
 	executionCounter?: AgentExecutionCounter;
 	guardrails?: GuardrailsOptions;
 	approvalContext?: ToolApprovalContext;
+	hostContext?: unknown;
 	abortSignal?: AbortSignal;
 	/** Whether this counts as a new tool-call invocation. Default `true`; `false` on resume. */
 	countToolCall?: boolean;
 	/** The call already suspended, so `beforeTool` already ran. */
 	previouslySuspended?: boolean;
+	/** The checkpointed input was validated before a guardrail redacted it, so validation is skipped. */
+	inputRedacted?: boolean;
 	/** Checkpointed suspend payload of the tool call being resumed. */
 	suspendPayload?: unknown;
 	/** Checkpointed private continuation of the tool call being resumed. */
@@ -151,4 +169,5 @@ export interface ToolCallExecutorDeps {
 	onCancelled: () => void;
 	tokenCounter: TokenCounter;
 	workspaceFilesystem?: WorkspaceFilesystem;
+	toolCallInterceptor?: ToolCallInterceptor;
 }

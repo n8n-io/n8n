@@ -1,13 +1,8 @@
-import type {
-	ICredentialsBase,
-	IExecutionBase,
-	IExecutionDb,
-	ITagBase,
-	IWorkflowDb,
-} from '@n8n/db';
+import type { ExecutionRunBy } from '@n8n/api-types';
+import type { ICredentialsBase, IExecutionBase, IExecutionDb, IWorkflowDb } from '@n8n/db';
 import type { AssignableGlobalRole } from '@n8n/permissions';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { Application, Response } from 'express';
+import type { Response } from 'express';
 import type {
 	ExecutionError,
 	ICredentialDataDecryptedObject,
@@ -16,23 +11,18 @@ import type {
 	IRun,
 	ITelemetryTrackProperties,
 	IWorkflowBase,
-	CredentialLoadingDetails,
 	WorkflowExecuteMode,
 	ExecutionStatus,
 	ExecutionSummary,
 	IWorkflowExecutionDataProcess,
 	IExecutionContext,
+	WorkflowExecutionCaller,
 	WorkflowExecutionSource,
 	ExecutionStorageLocation,
 } from 'n8n-workflow';
 import type PCancelable from 'p-cancelable';
 
-import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { ExternalHooks } from '@/external-hooks';
-
-export interface ICredentialsTypeData {
-	[key: string]: CredentialLoadingDetails;
-}
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsOverwrite {
 	[key: string]: ICredentialDataDecryptedObject;
@@ -60,21 +50,8 @@ export interface ParsedCredentialsOverwrites {
 }
 
 // ----------------------------------
-//               tags
-// ----------------------------------
-
-export interface ITagToImport extends ITagBase {
-	createdAt?: string;
-	updatedAt?: string;
-}
-
-// ----------------------------------
 //            workflows
 // ----------------------------------
-
-export interface IWorkflowResponse extends IWorkflowBase {
-	id: string;
-}
 
 export interface IWorkflowVersionMetadata {
 	versionMetadata?: {
@@ -113,8 +90,6 @@ export type ICredentialsDecryptedDb = ICredentialsBase & ICredentialsDecrypted;
 
 export type ICredentialsDecryptedResponse = ICredentialsDecryptedDb;
 
-export type SaveExecutionDataType = 'all' | 'none';
-
 /** Payload for updating an execution. */
 export type UpdateExecutionPayload = Omit<IExecutionDb, 'id' | 'createdAt' | 'storedAt'>;
 
@@ -130,20 +105,19 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/**
+	 * Who started this execution. `null` when no account started it. The controller
+	 * always sets it, so a missing value means a response from another endpoint.
+	 */
+	runBy?: ExecutionRunBy | null;
+	/** The account that started this execution. The controller replaces it with `runBy`. */
+	startedById?: string | null;
 }
 
 export interface IExecutionsListResponse {
 	count: number;
 	results: ExecutionSummary[];
 	estimated: boolean;
-}
-
-export interface ExecutionStopResult {
-	finished?: boolean;
-	mode: WorkflowExecuteMode;
-	startedAt: Date;
-	stoppedAt?: Date;
-	status: ExecutionStatus;
 }
 
 export interface IExecutionsCurrentSummary {
@@ -196,14 +170,6 @@ export interface IExecutingWorkflowData {
 	isQueueJob?: boolean;
 }
 
-export interface IActiveDirectorySettings {
-	enabled: boolean;
-}
-
-export interface IPackageVersions {
-	cli: string;
-}
-
 export interface IWorkflowErrorData {
 	[key: string]: any;
 	execution?: {
@@ -211,7 +177,8 @@ export interface IWorkflowErrorData {
 		url?: string;
 		retryOf?: string;
 		error: ExecutionError;
-		lastNodeExecuted: string;
+		/** Absent when the failed run has no failed node. */
+		lastNodeExecuted?: string;
 		mode: WorkflowExecuteMode;
 		executionContext?: IExecutionContext;
 	};
@@ -250,6 +217,15 @@ export interface IExecutionTrackProperties extends ITelemetryTrackProperties {
 	mock_data_sources?: string;
 	/** Number of credentials the run uses only through the acting user's own access. */
 	personal_credentials_count?: number;
+	/** Mode that started the run, for example `webhook`. Absent when the run has no run data. */
+	execution_mode?: WorkflowExecuteMode;
+	/** Recorded trigger type. Absent when the execution starts without a trigger or has no record. */
+	trigger_node_type?: string;
+	/**
+	 * The agent, parent workflow, public API call or Instance AI that started the run. Absent when
+	 * none did.
+	 */
+	execution_caller?: WorkflowExecutionCaller;
 }
 
 // ----------------------------------
@@ -271,7 +247,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {
@@ -281,11 +257,4 @@ export interface ILicensePostResponse extends ILicenseReadResponse {
 export interface Invitation {
 	email: string;
 	role: AssignableGlobalRole;
-}
-
-export interface N8nApp {
-	app: Application;
-	restEndpoint: string;
-	externalHooks: ExternalHooks;
-	activeWorkflowManager: ActiveWorkflowManager;
 }

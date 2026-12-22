@@ -24,6 +24,11 @@ test.describe(
 			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(name);
 			await n8n.ndv.clickCreateNewCredential();
 			await expect(n8n.canvas.credentialModal.getText(label, { exact: true })).toBeVisible();
+			// The type label shows before the form defaults load. The "not connected" confirm needs
+			// the OAuth grant type from those defaults, and the redirect URL shows only after they load.
+			await expect(
+				n8n.canvas.credentialModal.getText('OAuth Redirect URL', { exact: true }),
+			).toBeVisible();
 			await n8n.canvas.credentialModal.close();
 			await new MessageBox(n8n.page).buttonByText('Close').click();
 			await expect(n8n.canvas.credentialModal.getModal()).toBeHidden();
@@ -38,6 +43,9 @@ test.describe(
 			await expect(n8n.credentials.getCredentialTypeOptions()).toHaveText([label]);
 			await n8n.credentials.selectCredentialType(label);
 			await expect(n8n.credentials.credentialModal.getText(label, { exact: true })).toBeVisible();
+			await expect(
+				n8n.credentials.credentialModal.getText('OAuth Redirect URL', { exact: true }),
+			).toBeVisible();
 			await n8n.credentials.credentialModal.close();
 			await new MessageBox(n8n.page).buttonByText('Close').click();
 			await expect(n8n.credentials.credentialModal.getModal()).toBeHidden();
@@ -71,17 +79,17 @@ test.describe(
 
 		test('composer: createFromApi creates credential (then NDV picks it up)', async ({ n8n }) => {
 			const name = `credential-${nanoid()}`;
-			const projectId = await n8n.start.fromNewProjectBlankCanvas();
-			await n8n.credentialsComposer.createFromApi({
+			const userN8n = await n8n.start.withNewUser();
+			await userN8n.credentialsComposer.createFromApi({
 				name,
 				type: 'notionApi',
 				data: { apiKey: '1234567890' },
-				projectId,
 			});
 
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Notion', { action: 'Append a block' });
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(name);
+			await userN8n.start.fromBlankCanvas();
+			await userN8n.canvas.addNode('Manual Trigger');
+			await userN8n.canvas.addNode('Notion', { action: 'Append a block' });
+			await expect(userN8n.ndv.getCredentialSelect()).toHaveValue(name);
 		});
 
 		test('create a new credential from empty state using the credential chooser list', async ({
@@ -122,20 +130,20 @@ test.describe(
 
 		test('add an existing credential from the NDV', async ({ n8n }) => {
 			const uniqueCredentialName = `credential-${nanoid()}`;
-			const projectId = await n8n.start.fromNewProjectBlankCanvas();
+			const userN8n = await n8n.start.withNewUser();
 
-			await n8n.api.credentials.createCredential({
+			await userN8n.api.credentials.createCredential({
 				name: uniqueCredentialName,
 				type: 'notionApi',
 				data: {
 					apiKey: '1234567890',
 				},
-				projectId,
 			});
 
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Notion', { action: 'Append a block' });
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(uniqueCredentialName);
+			await userN8n.start.fromBlankCanvas();
+			await userN8n.canvas.addNode('Manual Trigger');
+			await userN8n.canvas.addNode('Notion', { action: 'Append a block' });
+			await expect(userN8n.ndv.getCredentialSelect()).toHaveValue(uniqueCredentialName);
 		});
 	},
 );

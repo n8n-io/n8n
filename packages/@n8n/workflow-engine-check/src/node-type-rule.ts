@@ -1,31 +1,42 @@
 import type { INode } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
 
-import { NODE_TYPE_DENYLIST, type NodeTypeDenylistEntry } from './node-type-denylist';
+import { findSubNodeDenial } from './ai-sub-node-denylist';
+import { CORE_NODE_PACKAGES, NODE_TYPE_DENYLIST } from './node-type-denylist';
 import { makeReason } from './reason';
 import type { EngineV2Reason, EngineV2ReasonCode } from './types';
 
-/**
- * The packages that n8n loads as its own nodes. Every other package is a community
- * or custom package. CET-785 removes this rule.
- */
-const CORE_NODE_PACKAGES = ['n8n-nodes-base.', '@n8n/n8n-nodes-langchain.'];
-
-function matchesEntry(node: INode, entry: NodeTypeDenylistEntry): boolean {
-	return entry.type.endsWith('.') ? node.type.startsWith(entry.type) : node.type === entry.type;
-}
-
-function findDenialCode(node: INode): EngineV2ReasonCode | undefined {
-	const entry = NODE_TYPE_DENYLIST.find((candidate) => matchesEntry(node, candidate));
+function findDenialCode(nodeType: string): EngineV2ReasonCode | undefined {
+	const entry = NODE_TYPE_DENYLIST.find((candidate) => candidate.type === nodeType);
 	if (entry) return entry.code;
-	if (!CORE_NODE_PACKAGES.some((prefix) => node.type.startsWith(prefix))) return 'COMMUNITY_NODE';
+	if (!CORE_NODE_PACKAGES.some((prefix) => nodeType.startsWith(prefix))) return 'COMMUNITY_NODE';
 	return undefined;
 }
 
-/** Engine v2 skips disabled nodes, so only enabled nodes count. */
+/**
+ * Reports whether engine v2 can run a node of this type. The editor asks this before the
+ * node exists, for example in the node creator. Checks that look at the node version or
+ * the node settings happen later.
+ *
+ * `connectionType` is the output the node connects with. Give it for a sub-node, for
+ * example the `ai_tool` slot that the node creator was opened from: the sub-node
+ * denylist then decides. Without it, or with `main`, the node-type rule decides.
+ */
+export function isNodeTypeSupported(nodeType: string, connectionType?: string): boolean {
+	if (connectionType !== undefined && connectionType !== NodeConnectionTypes.Main) {
+		return findSubNodeDenial(nodeType, connectionType) === undefined;
+	}
+	return findDenialCode(nodeType) === undefined;
+}
+
+/**
+ * Engine v2 skips disabled nodes, so only enabled nodes count. Give only the nodes in the
+ * main flow: the sub-node rules check the sub-nodes.
+ */
 export function findNodeTypeReasons(nodes: INode[]): EngineV2Reason[] {
 	return nodes.flatMap((node) => {
 		if (node.disabled === true) return [];
-		const code = findDenialCode(node);
+		const code = findDenialCode(node.type);
 		if (!code) return [];
 		const problem =
 			code === 'COMMUNITY_NODE'

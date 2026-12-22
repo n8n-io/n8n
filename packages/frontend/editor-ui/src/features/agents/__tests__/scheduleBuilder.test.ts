@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCron, parseCron, type ScheduleParts } from '../utils/scheduleBuilder';
+import {
+	buildCron,
+	formatScheduleInterval,
+	formatTimeOfDay,
+	parseCron,
+	summarizeSchedule,
+	weekdayLabel,
+	type ScheduleParts,
+} from '../utils/scheduleBuilder';
 
 const base: ScheduleParts = {
 	frequency: 'daily',
@@ -56,5 +64,65 @@ describe('scheduleBuilder', () => {
 			expect(parseCron('not a cron')).toBeNull();
 			expect(parseCron('0 9 1 * 1')).toBeNull(); // both dom and dow set
 		});
+	});
+});
+
+describe('summarizeSchedule', () => {
+	const time = formatTimeOfDay(9, 30);
+
+	it.each([
+		{ cron: '0 * * * *', expected: { key: 'agents.builder.triggers.schedule.hourly' } },
+		{
+			cron: '15 * * * *',
+			expected: {
+				key: 'agents.builder.triggers.schedule.hourlyAtMinute',
+				values: { minute: '15' },
+			},
+		},
+		{
+			cron: '30 9 * * *',
+			expected: { key: 'agents.builder.triggers.schedule.daily', values: { time } },
+		},
+		{
+			cron: '30 9 * * 1',
+			expected: {
+				key: 'agents.builder.triggers.schedule.weekly',
+				values: { day: weekdayLabel(1), time },
+			},
+		},
+		{
+			cron: '30 9 5 * *',
+			expected: {
+				key: 'agents.builder.triggers.schedule.monthly',
+				values: { day: '5', time },
+			},
+		},
+	])('summarizes $cron', ({ cron, expected }) => {
+		expect(summarizeSchedule(cron)).toEqual(expected);
+	});
+
+	it('returns null for a custom cron', () => {
+		expect(summarizeSchedule('*/5 9-17 * * 1-5')).toBeNull();
+	});
+});
+
+describe('formatScheduleInterval', () => {
+	const i18n = {
+		baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
+			options?.interpolate ? `${key}:${JSON.stringify(options.interpolate)}` : key,
+	};
+
+	it('uses the schedule template for builder-supported crons', () => {
+		expect(formatScheduleInterval('0 * * * *', i18n)).toBe(
+			'agents.builder.triggers.schedule.hourly',
+		);
+		expect(formatScheduleInterval('30 9 * * *', i18n)).toBe(
+			`agents.builder.triggers.schedule.daily:{"time":"${formatTimeOfDay(9, 30)}"}`,
+		);
+	});
+
+	it('describes custom crons and returns null for invalid crons', () => {
+		expect(formatScheduleInterval('*/15 * * * *', i18n)).toBe('Every 15 minutes');
+		expect(formatScheduleInterval('not a cron', i18n)).toBeNull();
 	});
 });

@@ -399,6 +399,7 @@ describe('Hubspot Node', () => {
 				.reply(200, ticket)
 				.put('/crm-objects/v1/objects/tickets/176602', [
 					{ name: 'subject', value: 'Printer issue' },
+					{ name: 'closed_date', value: 1791892800000 },
 				])
 				.reply(200, ticket)
 				.delete('/crm-objects/v1/objects/tickets/176602')
@@ -438,6 +439,8 @@ describe('Hubspot Node', () => {
 				.reply(200, ticket)
 				.put('/crm-objects/v1/objects/tickets/176603', [
 					{ name: 'subject', value: 'Printer issue' },
+					{ name: 'closed_date', value: 1791892800000 },
+					{ name: 'createdate', value: 1790856000000 },
 				])
 				.reply(200, ticket)
 				.delete('/crm-objects/v1/objects/tickets/176603')

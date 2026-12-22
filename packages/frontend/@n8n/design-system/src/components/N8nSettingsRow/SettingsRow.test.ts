@@ -40,14 +40,17 @@ describe('N8nSettingsRow', () => {
 		expect(screen.getByTestId('custom-content')).toBeInTheDocument();
 	});
 
+	/** The row maps its action-width props to CSS variables on the N8nItem root. */
+	const itemStyle = (container: Element) =>
+		(container.querySelector('[data-orientation]') as HTMLElement).style;
+
 	it('caps the action width at 50% by default in the horizontal layout', () => {
 		const { container } = render(N8nSettingsRow, {
 			props: { title: 'Title' },
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.style.maxWidth).toBe('50%');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-max-width')).toBe('50%');
 	});
 
 	it('allows overriding the action max-width', () => {
@@ -56,8 +59,7 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.style.maxWidth).toBe('12rem');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-max-width')).toBe('12rem');
 	});
 
 	it('removes the action max-width cap when actionMaxWidth is false', () => {
@@ -66,8 +68,7 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.style.maxWidth).toBe('');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-max-width')).toBe('none');
 	});
 
 	it('does not apply the action max-width in the vertical layout', () => {
@@ -76,8 +77,7 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.style.maxWidth).toBe('');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-max-width')).toBe('');
 	});
 
 	it('lets the action fill its width in the horizontal layout when actionFill is set', () => {
@@ -86,8 +86,17 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.className).toContain('actionFill');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('40%');
+	});
+
+	it('keeps the custom max-width as the cap of a filled action', () => {
+		const { container } = render(N8nSettingsRow, {
+			props: { title: 'Title', actionFill: true, actionMaxWidth: '12rem' },
+			slots: { action: '<button>Do</button>' },
+		});
+
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('40%');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-max-width')).toBe('12rem');
 	});
 
 	it('hugs the action (no fill) by default', () => {
@@ -96,8 +105,7 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.className).not.toContain('actionFill');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('auto');
 	});
 
 	it('does not apply actionFill outside the horizontal layout', () => {
@@ -106,8 +114,7 @@ describe('N8nSettingsRow', () => {
 			slots: { action: '<button>Do</button>' },
 		});
 
-		const action = container.querySelector('[class*="action"]') as HTMLElement;
-		expect(action.className).not.toContain('actionFill');
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('');
 	});
 
 	it('shows the visual slot when provided', () => {
@@ -134,6 +141,19 @@ describe('N8nSettingsRow', () => {
 		expect(container.querySelector('[data-test-id="settings-row-divider"]')).toBeInTheDocument();
 	});
 
+	it.each([
+		['clickable', { clickable: true }, true],
+		['hoverable', { hoverable: true }, true],
+		['plain', {}, false],
+	])(
+		'marks a %s row for the group to hide the dividers next to its hover state',
+		(_kind, props, marked) => {
+			const { container } = render(N8nSettingsRow, { props: { title: 'Title', ...props } });
+
+			expect(container.firstElementChild?.hasAttribute('data-hoverable')).toBe(marked);
+		},
+	);
+
 	it('does not render the divider when show-divider is false', () => {
 		const { container } = render(N8nSettingsRow, {
 			props: { title: 'Title', showDivider: false },
@@ -149,8 +169,8 @@ describe('N8nSettingsRow', () => {
 			props: { title: 'Title', description: 'Long text', maxDescriptionLines: 8 },
 		});
 
-		const description = container.querySelector('[class*="description"]') as HTMLElement;
-		expect(description.style.getPropertyValue('--settings-row--description-lines')).toBe('3');
+		const description = container.querySelector('[data-test-id="item-description"]') as HTMLElement;
+		expect(description.style.getPropertyValue('--item--description-lines')).toBe('3');
 	});
 
 	it('uses the configured description line count below the clamp', () => {
@@ -158,8 +178,8 @@ describe('N8nSettingsRow', () => {
 			props: { title: 'Title', description: 'Long text', maxDescriptionLines: 2 },
 		});
 
-		const description = container.querySelector('[class*="description"]') as HTMLElement;
-		expect(description.style.getPropertyValue('--settings-row--description-lines')).toBe('2');
+		const description = container.querySelector('[data-test-id="item-description"]') as HTMLElement;
+		expect(description.style.getPropertyValue('--item--description-lines')).toBe('2');
 	});
 
 	it('renders custom info slot content over the title/description', () => {
@@ -170,6 +190,22 @@ describe('N8nSettingsRow', () => {
 
 		expect(screen.getByTestId('custom-info')).toBeInTheDocument();
 		expect(screen.queryByText('Default title')).not.toBeInTheDocument();
+	});
+
+	it('keeps links in the info slot as ordinary links, not the row target', () => {
+		render(N8nSettingsRow, {
+			props: { title: 'Title' },
+			slots: { info: '<span>Text with a <a href="https://n8n.io">link</a></span>' },
+		});
+
+		expect(screen.getByRole('link', { name: 'link' }).closest('[data-item-title]')).toBeNull();
+	});
+
+	it('renders the title and the description at the same text size', () => {
+		render(N8nSettingsRow, { props: { title: 'Title', description: 'Description' } });
+
+		expect(screen.getByText('Title').closest('.n8n-text')).toHaveClass('step-sm');
+		expect(screen.getByText('Description').closest('.n8n-text')).toHaveClass('step-sm');
 	});
 
 	it('applies the hoverable class when hoverable is set', () => {
@@ -269,6 +305,52 @@ describe('N8nSettingsRow', () => {
 			await fireEvent.click(row);
 
 			expect(emitted().click).toBeUndefined();
+		});
+	});
+
+	describe('disabled', () => {
+		it('marks a disabled clickable row with aria-disabled and blocks pointer and keyboard activation', async () => {
+			const { emitted } = render(N8nSettingsRow, {
+				props: { title: 'GitHub', clickable: true, disabled: true },
+			});
+
+			const row = screen.getByRole('button', { name: 'GitHub' });
+			expect(row).toHaveAttribute('aria-disabled', 'true');
+			expect(row).toHaveAttribute('data-disabled', '');
+			expect(row).not.toHaveAttribute('tabindex');
+			expect(row).not.toHaveAttribute('data-hoverable');
+
+			await fireEvent.click(row);
+			await fireEvent.keyDown(row, { key: 'Enter' });
+			await fireEvent.keyDown(row, { key: ' ' });
+
+			expect(emitted().click).toBeUndefined();
+		});
+
+		it('omits button and aria-disabled attributes on a non-clickable disabled row', () => {
+			const { container } = render(N8nSettingsRow, {
+				props: { title: 'Passkey', hoverable: true, disabled: true },
+			});
+
+			const row = container.querySelector('[data-layout]') as HTMLElement;
+			expect(row).toHaveAttribute('data-disabled', '');
+			expect(row).not.toHaveAttribute('role');
+			expect(row).not.toHaveAttribute('aria-disabled');
+			expect(row).not.toHaveAttribute('data-hoverable');
+		});
+
+		it('disables the built-in disclosure trigger on an expandable disabled row', async () => {
+			const { emitted } = render(N8nSettingsRow, {
+				props: { title: 'Advanced', expandable: true, disabled: true },
+			});
+
+			const trigger = screen.getByRole('button', { name: 'Toggle Advanced' });
+			expect(trigger).toBeDisabled();
+
+			await fireEvent.click(trigger);
+
+			expect(emitted()['update:modelValue']).toBeUndefined();
+			expect(screen.getByRole('region')).toHaveAttribute('data-expanded', 'false');
 		});
 	});
 
@@ -447,8 +529,8 @@ describe('N8nSettingsRow', () => {
 				slots: { action: '<button>Log out</button>' },
 			});
 
-			const action = container.querySelector('[class*="action"]') as HTMLElement;
-			expect(action.className).toContain('revealActions');
+			const actions = container.querySelector('[data-test-id="item-actions"]') as HTMLElement;
+			expect(actions).toHaveAttribute('data-visibility', 'hover');
 		});
 
 		it('does not bubble a revealed action click to a clickable row', async () => {

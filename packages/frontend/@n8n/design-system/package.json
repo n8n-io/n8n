@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@n8n/design-system",
-  "version": "2.48.0",
+  "version": "3.8.0",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,6 +14,14 @@
       "types": "./dist/icons/lucide/index.d.ts",
       "import": "./dist/icons/lucide/index.js"
     },
+    "./charts": {
+      "types": "./dist/charts/index.d.ts",
+      "import": "./dist/charts/index.js"
+    },
+    "./legacy": {
+      "types": "./dist/legacy.d.ts",
+      "import": "./dist/legacy.js"
+    },
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "import": "./dist/plugin.js"
@@ -21,6 +29,7 @@
     "./style.css": "./dist/style.css",
     "./theme.css": "./dist/theme.css",
     "./css/*": "./dist/css/*",
+    "./node-icons/*": "./dist/node-icons/*",
     "./package.json": "./package.json"
   },
   "sideEffects": [
@@ -37,8 +46,7 @@
     "clean": "rimraf dist .turbo",
     "build": "vite build",
     "build:unchecked": "pnpm run build",
-    "typecheck": "vue-tsc --noEmit",
-    "typecheck:watch": "vue-tsc --watch --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -51,6 +59,7 @@
   },
   "devDependencies": {
     "@iconify/json": "catalog:",
+    "@internationalized/date": "catalog:frontend",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/playwright-janitor": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
@@ -61,10 +70,10 @@
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/user-event": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
-    "@types/dateformat": "^3.0.0",
+    "@types/dateformat": "catalog:frontend",
     "@types/lodash": "catalog:",
     "@types/markdown-it": "catalog:",
-    "@types/markdown-it-emoji": "^2.0.2",
+    "@types/markdown-it-emoji": "catalog:",
     "@types/markdown-it-link-attributes": "catalog:",
     "@types/sanitize-html": "catalog:",
     "@vitejs/plugin-vue": "catalog:frontend",
@@ -89,11 +98,9 @@
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "dependencies": {
-    "@internationalized/date": "catalog:frontend",
     "@n8n/composables": "workspace:*",
     "@n8n/frontend-utils": "workspace:*",
     "@n8n/utils": "workspace:*",
@@ -113,21 +120,23 @@
     "@tiptap/starter-kit": "catalog:",
     "@tiptap/vue-3": "catalog:",
     "@vueuse/core": "catalog:frontend",
+    "chart.js": "catalog:frontend",
     "clsx": "^2.1.1",
-    "dateformat": "^3.0.3",
+    "dateformat": "catalog:frontend",
     "element-plus": "catalog:frontend",
     "highlight.js": "catalog:frontend",
     "is-emoji-supported": "^0.0.5",
     "lodash": "catalog:",
     "markdown-it": "catalog:",
-    "markdown-it-emoji": "^2.0.2",
+    "markdown-it-emoji": "catalog:",
     "markdown-it-link-attributes": "catalog:",
     "markdown-it-task-lists": "^2.1.1",
     "parse-diff": "^0.11.1",
-    "reka-ui": "^2.5.0",
+    "reka-ui": "catalog:frontend",
     "sanitize-html": "catalog:",
     "timeago.js": "^4.0.2",
     "vue-boring-avatars": "^1.3.0",
+    "vue-chartjs": "catalog:frontend",
     "xss": "catalog:"
   },
   "peerDependencies": {
