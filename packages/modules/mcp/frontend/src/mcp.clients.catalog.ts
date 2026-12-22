@@ -4,7 +4,7 @@ import {
 	type McpClientSetup as SharedMcpClientSetup,
 	type McpSetupCategory,
 } from '@n8n/frontend-utils/mcpClients';
-import { markRaw, type Component } from 'vue';
+import { h, markRaw, type Component } from 'vue';
 
 import AntigravityIcon from './assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from './assets/client-icons/claude.svg?component';
@@ -13,8 +13,12 @@ import CursorIcon from './assets/client-icons/cursor.svg?component';
 import DevinIcon from './assets/client-icons/devin.svg?component';
 import GeminiIcon from './assets/client-icons/gemini.svg?component';
 import MistralIcon from './assets/client-icons/mistral.svg?component';
+import nodIcon from './assets/client-icons/nod.png';
 import OpenAiIcon from './assets/client-icons/openai.svg?component';
 import VsCodeIcon from './assets/client-icons/vscode.svg?component';
+import WerkIcon from './assets/client-icons/werk.svg?component';
+
+const NodIcon: Component = () => h('img', { src: nodIcon, alt: '' });
 
 /**
  * Brand marks the decorative empty-state cards cycle through, interleaved so consecutive
@@ -43,6 +47,8 @@ export interface McpClientCategoryGroup {
 }
 
 const CLIENT_ICONS: Record<McpClientId, Component | null> = {
+	'n8n-werk': WerkIcon,
+	nod: NodIcon,
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,

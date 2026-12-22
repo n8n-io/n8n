@@ -1,5 +1,8 @@
 import type { CredentialProvider, FetchFn, ModelConfig, ResolvedCredential } from '@n8n/agents';
 
+import type { AiGatewayMcpCredentialResolver } from './json-config/mcp-client-factory';
+import type { AiGatewaySearchCredentialResolver } from './json-config/web-search-credential';
+
 /**
  * A `CredentialProvider` that can also mint the n8n Connect (AI Gateway)
  * synthetic credential for a model slot, keyed by the model's provider prefix
@@ -18,4 +21,6 @@ export interface ChatModelNodeResolver {
 
 export type AgentCredentialProvider = CredentialProvider &
 	Partial<AiGatewayModelCredentialResolver> &
-	Partial<ChatModelNodeResolver>;
+	Partial<ChatModelNodeResolver> &
+	Partial<AiGatewayMcpCredentialResolver> &
+	Partial<AiGatewaySearchCredentialResolver>;

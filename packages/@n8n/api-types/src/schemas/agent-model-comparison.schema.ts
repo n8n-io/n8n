@@ -17,6 +17,8 @@ export interface GoldCaseRecord {
 	state: GoldCaseState;
 	/** The first user message of the session, cut to 140 characters. */
 	firstUserMessage: string;
+	/** What the user wanted. `null` until the first comparison finds it. */
+	goal: string | null;
 }
 
 export class GoldCaseStateDto extends Z.class({
@@ -56,6 +58,12 @@ export class StartModelComparisonDto extends Z.class({
 	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
+/** Runs the tried models of a finished comparison again, on some of its examples. */
+export class ReplayModelComparisonDto extends Z.class({
+	/** Empty or missing: every example of the comparison. */
+	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+}) {}
+
 export const modelComparisonStatusSchema = z.enum([
 	'queued',
 	'running',
@@ -64,6 +72,10 @@ export const modelComparisonStatusSchema = z.enum([
 	'cancelled',
 ]);
 export type ModelComparisonStatus = z.infer<typeof modelComparisonStatusSchema>;
+
+/** `manual`: a user started the comparison. `schedule`: a scheduled quality check started it. */
+export const modelComparisonTriggerSchema = z.enum(['manual', 'schedule']);
+export type ModelComparisonTrigger = z.infer<typeof modelComparisonTriggerSchema>;
 
 export const modelComparisonRunStatusSchema = z.enum([
 	'queued',
@@ -143,13 +155,26 @@ export interface ModelComparisonCaseRun {
 	repeatIndex: number;
 	status: ModelComparisonRunStatus;
 	verdict: ModelComparisonRunVerdict | null;
-	/** The replayed session, for the link to its transcript. */
+	/**
+	 * The replayed session, for the link to its transcript. It is set when the run starts, so the
+	 * editor can read the session while the run goes on.
+	 */
 	sessionId: string | null;
+	/** Why the goal check gave the verdict. Empty when the user cannot read the original session. */
+	verdictReason: string | null;
+	/** What the replay cost. `null` when a model of the session has no price, or the run has no usage. */
+	costUsd: number | null;
+	/** The time of the model in the replay, without the time inside tool calls. `null` when unknown. */
+	latencyMs: number | null;
 }
 
 export interface ModelComparisonCaseRow {
+	/** The gold case, to replay the example. `null` when the session is no longer a gold case. */
+	goldCaseId: string | null;
 	originalThreadId: string;
 	caseTitle: string;
+	/** What the user wanted in the original session. `null` when unknown or not readable by the user. */
+	goal: string | null;
 	byModel: Record<string, ModelComparisonCaseRun[]>;
 }
 
@@ -157,6 +182,7 @@ export interface ModelComparisonReport {
 	id: string;
 	agentId: string;
 	status: ModelComparisonStatus;
+	trigger: ModelComparisonTrigger;
 	baselineModelKey: string;
 	repeats: number;
 	totalRuns: number;
@@ -177,12 +203,58 @@ export interface ModelComparisonReport {
 export interface ModelComparisonSummary {
 	id: string;
 	status: ModelComparisonStatus;
+	trigger: ModelComparisonTrigger;
 	createdAt: string;
 	baselineModelKey: string;
 	/** The candidate models, in the order of the request. */
 	modelKeys: string[];
+	/** The candidate models with at least one completed or failed run, in the order of the request. */
+	modelKeysWithRuns: string[];
+	/** A user replays the comparison now. A replay of a scheduled check is not a new check. */
+	replaying: boolean;
 	repeats: number;
 	totalRuns: number;
 	/** Completed, failed and cancelled runs. */
 	finishedRuns: number;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled quality checks
+// ---------------------------------------------------------------------------
+
+/** Unattended checks spend credits, so every schedule has a cap. This is the highest cap. */
+export const QUALITY_CHECK_MAX_SPEND_CAP_USD = 100;
+
+/** `disabled` keeps the settings of the schedule and runs no check. */
+export const qualityCheckCadenceSchema = z.enum(['disabled', 'weekly', 'monthly']);
+export type QualityCheckCadence = z.infer<typeof qualityCheckCadenceSchema>;
+
+export class SaveQualityCheckScheduleDto extends Z.class({
+	cadence: qualityCheckCadenceSchema,
+	spendCapUsd: z.number().positive().max(QUALITY_CHECK_MAX_SPEND_CAP_USD),
+}) {}
+
+/** What the last due check did: it started, or why it did not start. */
+export type QualityCheckOutcome =
+	| 'started'
+	| 'skipped-unpublished'
+	| 'skipped-no-user'
+	| 'skipped-flag'
+	| 'skipped-no-models'
+	| 'skipped-over-cap'
+	| 'skipped-busy'
+	| 'skipped-unavailable';
+
+export interface QualityCheckSchedule {
+	agentId: string;
+	cadence: QualityCheckCadence;
+	spendCapUsd: number;
+	/** The user who saved the schedule. The checks run as this user. */
+	runAsUserId: string | null;
+	/** `null` when the schedule is disabled or the scheduler is off. */
+	nextRunAt: string | null;
+	lastRunAt: string | null;
+	lastOutcome: QualityCheckOutcome | null;
+	lastError: string | null;
+	lastComparisonId: string | null;
 }

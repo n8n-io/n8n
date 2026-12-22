@@ -40,6 +40,7 @@ import { DeprecationService } from '@/deprecation/deprecation.service';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { Push } from '@/push';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -338,6 +339,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 
@@ -408,13 +412,24 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	/**
-	 * Ensures the multi-main license entitlement is present. Followers retry with
-	 * exponential backoff because the leader may not have written the cert to the
-	 * database yet when the follower starts up.
+	 * Ensures the multi-main license entitlement is present. An expired cert is
+	 * allowed when expiry is its only fault and an active entitlement grants
+	 * multi-main. Followers retry with exponential backoff because the leader may
+	 * not have written the cert to the database yet when the follower starts up.
 	 */
 	private async ensureMultiMainLicensed() {
 		// oxlint-disable-next-line typescript/no-deprecated
 		if (this.license.isMultiMainLicensed()) return;
+
+		if (
+			this.license.isCertOnlyExpired() &&
+			this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES)
+		) {
+			this.logger.error(
+				`Starting in multi-main on a license cert that expired at ${this.license.getExpiryDate()?.toISOString() ?? 'unknown'}. Renewal is retried in the background; paid features other than multi-main are off until it succeeds.`,
+			);
+			return;
+		}
 
 		if (!this.instanceSettings.isLeader) {
 			const maxRetries = 5;
@@ -444,6 +459,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				cert: {
 					exists: (await this.license.loadCertStr()).length > 0,
 					isValid: this.license.isCertValid(),
+					invalidReasons: this.license.getInvalidReasons(),
 					hasMultiMain: this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES),
 					expiresAt: this.license.getExpiryDate()?.toISOString() ?? null,
 					terminatesAt: this.license.getTerminationDate()?.toISOString() ?? null,
@@ -451,6 +467,20 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				},
 			},
 		});
+	}
+
+	private async loadLeasedTriggerWiring() {
+		if (!this.globalConfig.workflows.useWorkflowPublicationService) return undefined;
+		if (!this.moduleRegistry.isActive('durable-leases')) {
+			if (this.globalConfig.workflows.leasedTriggerNodeTypes.length > 0) {
+				this.logger.warn(
+					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+				);
+			}
+			return undefined;
+		}
+		const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
+		return Container.get(LeasedTriggerWiring);
 	}
 
 	async run() {
@@ -472,6 +502,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 		}
 
+		// Before the server starts, because a publish request can drain the outbox at once.
+		const leasedTriggerWiring = await this.loadLeasedTriggerWiring();
+		leasedTriggerWiring?.useLeaseRegistrar();
+
 		await this.server.start();
 
 		// The runner provisions the durable system task jobs, so it must finish
@@ -491,6 +525,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// Start to get active workflows and run their triggers
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// After crash-loop recovery, because a claimed lease can arm a trigger and start executions.
+			leasedTriggerWiring?.registerLeaseKind();
+
 			const { WorkflowPublicationOutboxConsumer } = await import(
 				'@/workflows/publication/workflow-publication-outbox-consumer.js'
 			);

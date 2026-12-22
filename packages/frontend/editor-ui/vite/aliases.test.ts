@@ -89,7 +89,11 @@ describe('editor-ui vite aliases', () => {
 		const pathed = [...editorUiPaths.keys()]
 			// This is the browser stub of editor-ui. It is not a package that the frontend reads from
 			// source.
-			.filter((name) => name !== '@n8n/expression-runtime');
+			.filter((name) => name !== '@n8n/expression-runtime')
+			// This entry points `vize check` at the built declaration files, and not at source. The
+			// bundle reads source through `transitiveWorkspaceAliases`, which
+			// `resolves @n8n/tournament from source` tests.
+			.filter((name) => name !== '@n8n/tournament');
 
 		expect(pathed.filter((name) => !aliased.has(name))).toEqual([]);
 	});
@@ -147,8 +151,8 @@ describe('editor-ui vite aliases', () => {
 	});
 
 	it('resolves @n8n/tournament from source', () => {
-		// `n8n-workflow` brings in this package. It has no `paths` entry in `tsconfig.json`, so it is
-		// not in `sourcePackages`. Its `dist` is CJS. The dev server gives a parse error for a named
+		// `n8n-workflow` brings in this package. Its `paths` entries in `tsconfig.json` point at its
+		// `dist` declaration files, so it is not in `sourcePackages`. Its `dist` is CJS. The dev server gives a parse error for a named
 		// export. The build loses tree-shaking and adds approximately 397 kB.
 		expect(resolveSpecifier('@n8n/tournament', aliases)).toBe(
 			'packages/@n8n/tournament/src/index.ts',

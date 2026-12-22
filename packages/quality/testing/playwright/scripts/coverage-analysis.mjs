@@ -20,9 +20,11 @@
  *
  * Environment:
  *   CODECOV_API_TOKEN   Required in CI. Rate limits are strict without it.
+ *   GITHUB_SHA          In Actions, require direct uploads for this commit.
  *
  * JSON schema (for AI agents):
- *   Top-level: { generatedAt, config, results[] }
+ *   Top-level: { generatedAt, sha, config, results[], unavailable[] }
+ *   Each unavailable entry: { domain, reason }
  *   Each result: { domain, totalGapFiles, gaps[], hotPath[] }
  *   Each gap entry:
  *     domain         — "frontend" | "nodes"
@@ -40,6 +42,8 @@
  * This assumes the two layers cover non-overlapping lines, so it is an upper bound.
  * Real combined coverage may be lower if both layers cover the same lines.
  */
+
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const BASE_URL = 'https://codecov.io/api/v2/github/n8n-io/repos/n8n';
 const CODECOV_FILE_BASE = 'https://app.codecov.io/github/n8n-io/n8n/blob/master';
@@ -129,93 +133,93 @@ export function inferType(filePath) {
 
 // ── Fetch ──────────────────────────────────────────────────────────────────────
 
-/**
- * Fetch with exponential backoff retry — handles 429 rate limits, transient
- * 5xx (Codecov in particular serves 503 for ~60-90s post-upload while it
- * indexes a fresh flag report), and network-level failures (socket reset,
- * DNS hiccup, connection close) that Node's fetch throws as
- * `TypeError: fetch failed`. Delay is capped to 30s so the total retry
- * budget stays under ~3 minutes even at the max attempt count.
- */
-async function fetchJson(url, retries = 10) {
-	const backoff = (attempt) => Math.min(Math.pow(2, attempt) * 1000, 30_000) + Math.random() * 500;
+const DEADLINE_MS = 90_000;
 
-	for (let attempt = 0; attempt <= retries; attempt++) {
-		let res;
-		try {
-			res = await fetch(url, { headers });
-		} catch (error) {
-			if (attempt < retries) {
-				const delay = backoff(attempt);
-				process.stderr.write(
-					`  [network] ${String(error)} — retrying in ${Math.round(delay / 1000)}s...\n`,
-				);
-				await new Promise((r) => setTimeout(r, delay));
-				continue;
-			}
-			throw new Error(`Network failure after ${retries + 1} attempts  ${url}\n${String(error)}`);
-		}
-
-		if (res.ok) return res.json();
-
-		// Retry on rate limit or transient server error
-		if ((res.status === 429 || res.status >= 500) && attempt < retries) {
-			const delay = backoff(attempt);
-			process.stderr.write(`  [${res.status}] retrying in ${Math.round(delay / 1000)}s...\n`);
-			await new Promise((r) => setTimeout(r, delay));
-			continue;
-		}
-
-		const body = await res.text();
-		throw new Error(`HTTP ${res.status}  ${url}\n${body.slice(0, 200)}`);
+async function poll(signal, check) {
+	for (let attempt = 0; ; attempt++) {
+		signal.throwIfAborted();
+		const result = await check(attempt);
+		if (result !== null) return result;
+		const delay = Math.min(1000 * 2 ** attempt, 10_000);
+		await sleep(delay, undefined, { signal }).catch(() => signal.throwIfAborted());
 	}
 }
 
-/**
- * Returns Map<fileName, { lines, hits, pct }> for a given Codecov flag.
- * Warns if the flag returns no files — likely a propagation delay after upload.
- */
-async function fetchFlagMap(flag) {
-	const map = new Map();
-	let url = `${BASE_URL}/report/?flag=${flag}&page_size=100`;
-	let page = 1;
-
-	process.stderr.write(`  ${flag}:`);
-	while (url) {
-		process.stderr.write(` p${page}`);
-		let data;
-		try {
-			data = await fetchJson(url);
-		} catch (error) {
-			// A flag that was never uploaded (e.g. a per-layer flag since folded
-			// into nightly-full) 404s. Treat as "no data" rather than failing the
-			// whole gap report — the other flags still produce a useful analysis.
-			if (String(error).includes('HTTP 404')) {
-				process.stderr.write(' → flag not found (skipped)\n');
-				return map;
-			}
-			throw error;
+async function fetchJson(url, signal = AbortSignal.timeout(DEADLINE_MS)) {
+	return await poll(signal, async () => {
+		const res = await fetch(url, { headers, signal }).catch(() => null);
+		signal.throwIfAborted();
+		if (!res || res.status === 202 || res.status === 429 || res.status >= 500) {
+			console.error(`Codecov: ${res?.status ?? 'network error'}. Retrying.`);
+			await res?.body?.cancel();
+			return null;
 		}
-		for (const f of data.files ?? []) {
-			const t = f.totals ?? {};
-			const lines = Number(t.lines) || 0;
-			const hits = Number(t.hits) || 0;
-			if (lines === 0) continue; // skip files with no tracked lines
-			map.set(f.name, { lines, hits, pct: (hits / lines) * 100 });
-		}
-		url = data.next ?? null;
-		page++;
-	}
-	process.stderr.write(` → ${map.size} files\n`);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		const data = await res.json().catch(() => null);
+		signal.throwIfAborted();
+		if (!data) throw new Error('invalid Codecov response');
+		return data;
+	});
+}
 
-	if (map.size === 0) {
-		process.stderr.write(
-			`  WARNING: flag "${flag}" returned 0 files. Codecov may still be indexing the upload.\n` +
-				`           Results for this flag will be empty. Re-run in a few minutes if this looks wrong.\n`,
+// Codecov can carry older flags forward even on a report for the requested SHA.
+async function fetchUploads(sha, signal) {
+	const uploads = [];
+	for (let page = 1; ; page++) {
+		const data = await fetchJson(
+			`${BASE_URL}/commits/${sha}/uploads/?page_size=100&page=${page}`,
+			signal,
 		);
+		if (!Array.isArray(data.results)) throw new Error('invalid upload list');
+		uploads.push(...data.results);
+		if (!data.next) return uploads;
 	}
+}
 
-	return map;
+function uploadReady(uploads, flag) {
+	const matching = uploads.filter((upload) => upload.flags?.includes(flag));
+	if (!matching.length) throw new Error(`${flag}: missing upload`);
+	const direct = matching.filter((upload) => upload.upload_type === 'uploaded');
+	if (!direct.length) throw new Error(`${flag}: stale upload`);
+	if (direct.some(({ state }) => state === 'uploaded' || state === 'processed')) return false;
+	if (direct.some(({ state }) => state === 'error')) throw new Error(`${flag}: upload failed`);
+	if (!direct.some(({ state }) => state === 'merged'))
+		throw new Error(`${flag}: upload not merged`);
+	return true;
+}
+
+async function fetchFlagMap(flag, sha, signal) {
+	try {
+		// The totals endpoint returns all files without the per-line data.
+		const url = new URL(`${BASE_URL}/totals/`);
+		url.searchParams.set('flag', flag);
+		if (sha) url.searchParams.set('sha', sha);
+		const data = await fetchJson(url, signal);
+		if (sha && !data.commit_file_url?.includes(`/commit/${sha}/`)) {
+			throw new Error('stale or unverified report');
+		}
+		const map = new Map();
+		for (const file of data.files ?? []) {
+			const { lines, hits } = file.totals ?? {};
+			if (lines === 0) continue;
+			if (
+				typeof file.name !== 'string' ||
+				!file.name ||
+				!Number.isInteger(lines) ||
+				lines < 0 ||
+				!Number.isInteger(hits) ||
+				hits < 0 ||
+				hits > lines
+			) {
+				throw new Error('invalid file totals');
+			}
+			map.set(file.name, { lines, hits, pct: (hits / lines) * 100 });
+		}
+		if (!map.size) throw new Error('no tracked files');
+		return map;
+	} catch (error) {
+		throw new Error(`${flag}: ${error.message}`);
+	}
 }
 
 async function fetchLineData(filePath, flag) {
@@ -339,13 +343,17 @@ export function mdEscape(str) {
 	return str.replace(/\|/g, '\\|').replace(/"/g, '&quot;');
 }
 
-function renderMarkdown(results, date) {
+function renderMarkdown(results, date, unavailable) {
 	const lines = [];
 	lines.push('## Coverage Gap Report');
 	lines.push(
 		`_${date} · gap threshold <${GAP_THRESHOLD}% · min ${MIN_LINES} lines · [Full report on Codecov](https://app.codecov.io/github/n8n-io/n8n)_`,
 	);
 	lines.push('');
+	for (const { domain, reason } of unavailable) {
+		lines.push(`**${domain} unavailable:** ${reason}`, '');
+	}
+	if (!results.length) return lines.join('\n');
 	lines.push('> Files ranked by uncovered lines — highest ROI targets for new tests.');
 	lines.push('');
 
@@ -441,30 +449,63 @@ async function deepDive(filePath) {
 
 // ── Main ───────────────────────────────────────────────────────────────────────
 
+async function analyseDomain([domainKey, domain], sha, uploads, signal) {
+	if (uploads) {
+		await poll(signal, async (attempt) => {
+			const current = await (attempt === 0 ? uploads : fetchUploads(sha, signal));
+			const unitReady = uploadReady(current, domain.unitFlag);
+			const e2eReady = !domain.e2eFlag || uploadReady(current, domain.e2eFlag);
+			return unitReady && e2eReady ? true : null;
+		});
+	}
+	const [unitMap, e2eMap] = await Promise.all([
+		fetchFlagMap(domain.unitFlag, sha, signal),
+		domain.e2eFlag ? fetchFlagMap(domain.e2eFlag, sha, signal) : null,
+	]);
+	const { gaps, totalGapFiles } = findGaps(unitMap, e2eMap, domainKey);
+	const hotPath = findHotPath(unitMap, e2eMap);
+	return { domainKey, domain, gaps, hotPath, hasE2E: !!domain.e2eFlag, totalGapFiles };
+}
+
+export async function analyseCoverage(sha) {
+	const controller = new AbortController();
+	const { signal } = controller;
+	const timeout = setTimeout(() => controller.abort(new Error('timed out')), DEADLINE_MS);
+	const uploads = sha ? fetchUploads(sha, signal) : null;
+	const reports = await Promise.allSettled(
+		activeDomains.map((domain) => analyseDomain(domain, sha, uploads, signal)),
+	);
+	clearTimeout(timeout);
+	controller.abort(); // Stop any request left after its other layer failed.
+
+	const results = [];
+	const unavailable = [];
+	for (const [index, report] of reports.entries()) {
+		if (report.status === 'fulfilled') results.push(report.value);
+		else unavailable.push({ domain: activeDomains[index][0], reason: report.reason.message });
+	}
+	return { results, unavailable };
+}
+
 async function main() {
 	if (DEEP_FILE) {
 		await deepDive(DEEP_FILE);
 		return;
 	}
 
-	const results = [];
-
-	for (const [domainKey, domain] of activeDomains) {
-		process.stderr.write(`\nFetching ${domain.label}...\n`);
-		const [unitMap, e2eMap] = await Promise.all([
-			fetchFlagMap(domain.unitFlag),
-			domain.e2eFlag ? fetchFlagMap(domain.e2eFlag) : Promise.resolve(null),
-		]);
-
-		const { gaps, totalGapFiles } = findGaps(unitMap, e2eMap, domainKey);
-		const hotPath = domain.e2eFlag ? findHotPath(unitMap, e2eMap) : [];
-		results.push({ domainKey, domain, gaps, hotPath, hasE2E: !!domain.e2eFlag, totalGapFiles });
+	const sha = process.env.GITHUB_SHA;
+	const { results, unavailable } = await analyseCoverage(sha);
+	console.error(`Usable coverage reports: ${results.length}/${activeDomains.length}`);
+	for (const { domain, reason } of unavailable) {
+		console.error(`${domain} unavailable: ${reason}`);
 	}
 
 	const date = new Date().toISOString().split('T')[0];
 
 	const jsonPayload = {
 		generatedAt: date,
+		sha,
+		unavailable,
 		config: { gapThreshold: GAP_THRESHOLD, minLines: MIN_LINES, top: TOP },
 		results: results.map(({ domainKey, gaps, hotPath, totalGapFiles }) => ({
 			domain: domainKey,
@@ -487,7 +528,7 @@ async function main() {
 	}
 
 	if (OUTPUT_MD) {
-		console.log(renderMarkdown(results, date));
+		console.log(renderMarkdown(results, date, unavailable));
 		return;
 	}
 

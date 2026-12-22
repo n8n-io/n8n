@@ -1,7 +1,9 @@
 import type { OidcConfigDto } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import type { OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import {
 	migrateToLatest,
 	trustedSourceConfigSchemaFor,
@@ -15,17 +17,22 @@ import omitBy from 'lodash/omitBy';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import {
-	TrustedSourceDbStore,
+	type SaveSsoLoginInput,
 	type SsoLoginSourceChange,
+	type SsoLoginWrite,
+	TrustedSourceDbStore,
 } from '@/modules/inbound-auth-core/trusted-source.store';
 
 import { OIDC_TRUSTED_SOURCE_NAME } from './constants';
 import type { InvalidOidcSettingsCode, StoredOidcSettings } from './oidc-settings';
-import { fromOidcSettings } from './oidc-trusted-source';
+import { fromOidcSettings, toOidcSettings } from './oidc-trusted-source';
 
 export type StartupSyncSources = {
-	/** The settings row, with the client secret decrypted. */
-	readSettings: () => Promise<StoredOidcSettings>;
+	/**
+	 * The settings row, with the client secret decrypted. With `ctx`, it reads the row in the
+	 * transaction of `ctx`.
+	 */
+	readSettings: (ctx?: OperationContext) => Promise<StoredOidcSettings>;
 	/** The issuer the provider names in its discovery document. Makes a network call. */
 	discoverIssuer: (settings: OidcConfigDto) => Promise<string>;
 };
@@ -39,9 +46,12 @@ export type OidcTrustedSourceSyncFailureReason =
 /** What the check knows when it fails, for the failure event. */
 type FailureContext = { hadSource: boolean | null; loginEnabled: boolean | null };
 
-/** What the startup check did. `undefined` when no OIDC settings are saved. */
+/**
+ * What the startup check did. `removed`: no OIDC settings name a provider, so the login left the
+ * trusted sources. `undefined` when no OIDC settings are saved and no source holds the login.
+ */
 type StartupOutcome =
-	| { status: 'created' | 'updated' | 'unchanged' | 'skipped' | 'superseded' }
+	| { status: 'created' | 'updated' | 'unchanged' | 'removed' | 'skipped' | 'superseded' }
 	| { status: 'failed'; reason: OidcTrustedSourceSyncFailureReason }
 	| undefined;
 
@@ -57,8 +67,9 @@ const holdsSameOidcLogin = (holder: TrustedSource, config: TrustedSourceConfigLa
 	);
 
 /**
- * Writes the OIDC settings to the trusted source for the provider. The login still reads the
- * settings row, so no failure here stops a save, a start or a login.
+ * Writes the OIDC settings to the trusted source for the provider. A settings save writes the
+ * source in the same transaction as the settings row, so a failed source write fails the save. The
+ * startup check never stops a start: it logs and reports its failures.
  */
 @Service()
 export class OidcTrustedSourceSyncService {
@@ -68,38 +79,57 @@ export class OidcTrustedSourceSyncService {
 		private readonly eventService: EventService,
 	) {}
 
-	/** The store, or `undefined` when the inbound-auth-core module is not active. */
-	storeForWrite(): TrustedSourceDbStore | undefined {
+	/**
+	 * The store for a settings save. The save also writes the source, so it cannot run without the
+	 * inbound-auth-core module.
+	 * @throws {UserError} when the inbound-auth-core module is not active
+	 */
+	storeForSave(): TrustedSourceDbStore {
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
-			this.logger.warn(
-				'The OIDC settings are not stored as a trusted source: the inbound-auth-core module is not active',
+			throw new UserError(
+				'Cannot save the OIDC settings: the inbound-auth-core module must be active.',
 			);
-			return undefined;
 		}
 		return Container.get(TrustedSourceDbStore);
 	}
 
-	/** Copies the settings to the source. `false` when it fails, a write lock timeout included. */
-	async store(
+	/**
+	 * Writes the settings to the source in the transaction of `ctx`. It takes the trusted source
+	 * write lock, so call it first in that transaction. After the commit, call `invalidateCache`
+	 * of the result, then `reportSaved`.
+	 */
+	async storeInTransaction(
 		store: TrustedSourceDbStore,
 		issuer: string,
 		settings: OidcConfigDto,
-	): Promise<boolean> {
-		try {
-			this.reportChanges(await this.write(store, issuer, settings), 'sso-settings');
-			return true;
-		} catch (error) {
-			this.logger.error('Could not store the OIDC settings as a trusted source', { issuer, error });
-			return false;
-		}
+		ctx: OperationContext,
+	): Promise<SsoLoginWrite> {
+		return await store.saveSsoLoginInTransaction(this.saveInput(issuer, settings), ctx);
+	}
+
+	/** Reports each source that a settings save changed. Call it after the commit. */
+	reportSaved({ changes }: SsoLoginWrite) {
+		this.reportChanges(changes, 'sso-settings');
+	}
+
+	/**
+	 * The settings of the source that holds the OIDC login, with the client secret in plain text.
+	 * `undefined` when no source holds the login, or the inbound-auth-core module is not active.
+	 */
+	async readFromSource(): Promise<OidcConfigDto | undefined> {
+		if (!this.moduleRegistry.isActive('inbound-auth-core')) return undefined;
+		const holder = await Container.get(TrustedSourceDbStore).findSsoLoginHolder('oidc');
+		return holder && toOidcSettings(holder.config);
 	}
 
 	/**
 	 * Brings the trusted source of the OIDC login in line with the saved OIDC settings, so
-	 * settings saved before the upgrade, or a save whose source write failed, end up on the source.
-	 * Runs on each start. When the source already matches, it costs two reads and no network call.
-	 * It never rejects, and it never writes the settings row. It reports the outcome when OIDC
-	 * settings are saved.
+	 * settings saved before the upgrade, or written to the row by the environment loader, end up on
+	 * the source. Settings that name no provider remove the OIDC login from the sources, as the
+	 * environment variables write them when OIDC is off. Runs on each start. When the source already
+	 * matches, it costs two reads and no network call. It never rejects, and it never writes the
+	 * settings row. It reports the outcome when OIDC settings are saved, when a source still holds
+	 * the login while no settings name a provider, and when the step fails.
 	 */
 	async syncOnStartup(sources: StartupSyncSources): Promise<void> {
 		const context: FailureContext = { hadSource: null, loginEnabled: null };
@@ -124,10 +154,11 @@ export class OidcTrustedSourceSyncService {
 		context: FailureContext,
 	): Promise<StartupOutcome> {
 		const stored = await readSettings();
-		if (stored.kind === 'none') return undefined;
 		if (stored.kind === 'settings') context.loginEnabled = stored.settings.loginEnabled;
 
 		if (!this.moduleRegistry.isActive('inbound-auth-core')) {
+			// Without settings there is nothing to store, so there is nothing to warn about.
+			if (stored.kind === 'none') return undefined;
 			this.logger.warn(
 				'The OIDC settings are not checked against the trusted sources: the inbound-auth-core module is not active',
 			);
@@ -137,6 +168,12 @@ export class OidcTrustedSourceSyncService {
 		const store = Container.get(TrustedSourceDbStore);
 		const holder = await store.findSsoLoginHolder('oidc');
 		context.hadSource = holder !== undefined;
+
+		if (stored.kind === 'none') {
+			if (!holder) return undefined;
+			context.loginEnabled = false;
+			return await this.removeAtStartup(store, readSettings, context);
+		}
 
 		if (stored.kind === 'invalid') {
 			return await this.reportInvalid(store, holder, stored.code, stored.reason, context);
@@ -204,6 +241,43 @@ export class OidcTrustedSourceSyncService {
 		return { status: holder ? 'updated' : 'created' };
 	}
 
+	/**
+	 * No settings name a provider, but a source still holds the OIDC login. This is the state after
+	 * the environment variables turn OIDC off, because they replace the settings with
+	 * `{ loginEnabled: false }`. The login leaves the sources, as the SAML login does for settings
+	 * that name no identity provider, so no source allows a login that the settings do not have.
+	 */
+	private async removeAtStartup(
+		store: TrustedSourceDbStore,
+		readSettings: StartupSyncSources['readSettings'],
+		context: FailureContext,
+	): Promise<StartupOutcome> {
+		let removed: SsoLoginSourceChange[] | undefined;
+		try {
+			// A save on another main can commit settings during the start, and that save writes the
+			// source. The save writes under the same lock, so the read under the lock sees it.
+			removed = await store.removeSsoLoginIf(
+				'oidc',
+				async (ctx) => (await readSettings(ctx)).kind === 'none',
+			);
+		} catch (error) {
+			this.logger.error('Could not remove the OIDC login from the trusted sources', { error });
+			return this.reportFailure('write_failed', context);
+		}
+		if (!removed) {
+			this.logger.info(
+				'The OIDC settings changed during the start, so the startup check leaves the trusted source to that save',
+			);
+			return { status: 'superseded' };
+		}
+		this.reportChanges(removed, 'startup');
+		if (removed.length === 0) return { status: 'unchanged' };
+		this.logger.info(
+			'Removed the OIDC login from the trusted sources at startup: the OIDC settings name no provider',
+		);
+		return { status: 'removed' };
+	}
+
 	private async reportInvalid(
 		store: TrustedSourceDbStore,
 		holder: TrustedSource | undefined,
@@ -241,13 +315,17 @@ export class OidcTrustedSourceSyncService {
 		issuer: string,
 		settings: OidcConfigDto,
 	): Promise<SsoLoginSourceChange[]> {
-		const { changes } = await store.saveSsoLogin({
+		const { changes } = await store.saveSsoLogin(this.saveInput(issuer, settings));
+		return changes;
+	}
+
+	private saveInput(issuer: string, settings: OidcConfigDto): SaveSsoLoginInput {
+		return {
 			name: OIDC_TRUSTED_SOURCE_NAME,
 			issuer,
 			protocol: 'oidc',
 			config: fromOidcSettings(settings),
-		});
-		return changes;
+		};
 	}
 
 	private reportChanges(

@@ -1,6 +1,7 @@
 // services/api-helper.ts
 import type {
 	ClusterInfoResponse,
+	FrontendSettings,
 	InstanceAiEnsureThreadResponse,
 	InstanceAiPermissions,
 	InstanceAiAdminSettingsUpdateRequest,
@@ -196,6 +197,12 @@ export class ApiHelpers {
 			data: { feature: `quota:${quotaName}`, value },
 			failOnStatusCode: true,
 		});
+	}
+
+	async getWorkerSettings(): Promise<{ queueMode: boolean; workerView: boolean }> {
+		const response = await this.request.get('/rest/settings', { failOnStatusCode: true });
+		const { data }: { data: FrontendSettings } = await response.json();
+		return { queueMode: data.executionMode === 'queue', workerView: data.enterprise.workerView };
 	}
 
 	async setQueueMode(enabled: boolean): Promise<void> {
@@ -508,17 +515,6 @@ export class ApiHelpers {
 		if (!response.ok()) {
 			throw new TestError(
 				`POST /rest/instance-ai/chat/${threadId}/tasks/${taskId}/cancel failed (${response.status()}): ${await response.text()}`,
-			);
-		}
-	}
-
-	async runInstanceAiLivenessSweep(now?: number): Promise<void> {
-		const response = await this.request.post('/rest/instance-ai/test/liveness-sweep', {
-			data: { ...(now !== undefined ? { now } : {}) },
-		});
-		if (!response.ok()) {
-			throw new TestError(
-				`POST /rest/instance-ai/test/liveness-sweep failed (${response.status()}): ${await response.text()}`,
 			);
 		}
 	}

@@ -163,6 +163,9 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 	it('redacts PII, tokens, headers, and URL secrets in emitted error envelopes', async () => {
 		const reporter = await initSentry(0);
 		const events = collectErrorEvents();
+		const threadId = 'thread@example.com';
+		const context = { source: 'instance-ai', threadId, runId: 'run-1' };
+		const tags = { component: 'instance-ai-run', ...context };
 
 		getIsolationScope().clearBreadcrumbs();
 		getIsolationScope().setSDKProcessingMetadata({
@@ -202,11 +205,21 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 					},
 				},
 			),
+			{ tags, extra: context },
 		);
 		await flush(1000);
 
 		expect(events).toHaveLength(1);
 		const [event] = events;
+		expect(JSON.stringify(event)).not.toContain(threadId);
+		expect(event.tags).toMatchObject({
+			component: 'instance-ai-run',
+			threadId: '[REDACTED]',
+			runId: 'run-1',
+		});
+		expect(tags.threadId).toBe(threadId);
+		expect(context.threadId).toBe(threadId);
+
 		// Exclude stacktrace source-context lines (which quote this test file's own source).
 		const serializedWithoutContextLines = JSON.stringify({
 			...event,
@@ -249,6 +262,9 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		);
 		expect(event.request?.headers).toBeUndefined();
 		expect(event.extra).toEqual({
+			source: 'instance-ai',
+			threadId: '[REDACTED]',
+			runId: 'run-1',
 			headers: {
 				Authorization: '[REDACTED]',
 				Cookie: '[REDACTED]',
@@ -331,7 +347,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		reporter.error(
 			new UnexpectedError('Failed to persist workflow execution', {
 				extra: { workflowId, executionUrl, statusCode: 500 },
-				tags: { component: 'runner' },
+				tags: { component: 'runner', credentialType: 'googleOAuth2Api' },
 			}),
 		);
 		await flush(1000);
@@ -343,6 +359,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(event.request?.url).toBe(`https://app.example.com/rest/workflows/${workflowId}/run`);
 		expect(event.tags).toMatchObject({
 			component: 'runner',
+			credentialType: 'googleOAuth2Api',
 			packageName: 'core',
 			server_type: 'main',
 		});
@@ -374,13 +391,31 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		}
 
 		// Genuine 500 error must be sent and not dropped by beforeSend
-		reporter.error(new InternalServerError('Database crash'));
+		reporter.error(new InternalServerError('Database crash'), {
+			tags: {
+				component: 'instance-ai-run',
+				source: 'instance-ai',
+				threadId: 'thread-1',
+				runId: 'run-1',
+			},
+			shouldIsolate: true,
+		});
 
 		await flush(1000);
 
 		const beforeSendDrops = droppedSpy.mock.calls.filter(([reason]) => reason === 'before_send');
 		expect(beforeSendDrops).toHaveLength(0);
 		expect(capturedEvents).toHaveLength(2);
+		const reports = capturedEvents.filter(
+			(event) => event.exception?.values?.[0]?.value === 'Database crash',
+		);
+		expect(reports).toHaveLength(1);
+		expect(reports[0].tags).toMatchObject({
+			component: 'instance-ai-run',
+			source: 'instance-ai',
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
 	});
 
 	it('allows a subsequent error with the same stack when beforeSendFilter drops the first one', async () => {

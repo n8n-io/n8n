@@ -421,7 +421,6 @@
 
 	// Switch (Activation, boolean)
 	--switch--color--background: var(--color--neutral-400);
-	--switch--color--background--active: var(--background--brand);
 	--switch--border-color: transparent;
 	--switch--toggle--color: var(--color--neutral-white);
 
@@ -1032,7 +1031,6 @@
 	// Switch (Activation, boolean)
 	// Lighter than the page so the unchecked track stands out on dark surfaces
 	--switch--color--background: var(--color--neutral-700);
-	--switch--color--background--active: var(--background--brand--active);
 	--switch--border-color: transparent;
 	--switch--toggle--color: var(--color--neutral-125);
 

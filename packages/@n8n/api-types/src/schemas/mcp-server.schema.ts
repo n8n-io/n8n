@@ -306,9 +306,23 @@ export const MCP_SERVER_CONSENT_TYPE = 'mcp-server';
  * - `not_member`: the person has no role in the project of the server.
  * - `no_connect_scope`: the role of the person in the project cannot connect.
  * - `blocked`: a builder blocked the person on this server.
+ * - `no_preview_access`: the role of the person cannot use the test URL (the preview).
  */
-export const mcpServerConnectRefusalSchema = z.enum(['not_member', 'no_connect_scope', 'blocked']);
+export const mcpServerConnectRefusalSchema = z.enum([
+	'not_member',
+	'no_connect_scope',
+	'blocked',
+	'no_preview_access',
+]);
 export type McpServerConnectRefusal = z.infer<typeof mcpServerConnectRefusalSchema>;
+
+/**
+ * The URL of a server that a client uses:
+ * - `published`: the server URL (the UI calls it "Production URL"). It serves the published version.
+ * - `preview`: `<server URL>/preview` (the UI calls it "Test URL"). It serves the draft.
+ */
+export const mcpServerUrlTargetSchema = z.enum(['published', 'preview']);
+export type McpServerUrlTarget = z.infer<typeof mcpServerUrlTargetSchema>;
 
 /**
  * The id of a server version. A write sends the draft version id that the client last saw, and
@@ -705,6 +719,7 @@ export const mcpServerPersonSchema = z.object({
 export type McpServerPerson = z.infer<typeof mcpServerPersonSchema>;
 
 export const mcpServerConnectionSchema = mcpServerPersonSchema.extend({
+	target: mcpServerUrlTargetSchema,
 	oauthClientId: z.string(),
 	clientName: z.string(),
 	firstUsedAt: isoDateTime(),
@@ -718,7 +733,11 @@ export const mcpServerBlockSchema = mcpServerPersonSchema.extend({
 });
 export type McpServerBlockResponse = z.infer<typeof mcpServerBlockSchema>;
 
+export const mcpServerPreviewAccessSchema = z.enum(['editors', 'members']);
+export type McpServerPreviewAccess = z.infer<typeof mcpServerPreviewAccessSchema>;
+
 export const mcpServerConnectionsResponseSchema = z.object({
+	previewAccess: mcpServerPreviewAccessSchema,
 	connections: z.array(mcpServerConnectionSchema),
 	blocks: z.array(mcpServerBlockSchema),
 });
@@ -742,6 +761,9 @@ export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSor
 /** One logged tool call on a custom MCP server. */
 export const mcpServerToolCallSchema = z.object({
 	id: z.number().int(),
+	isPreview: z.boolean(),
+	/** Null for test calls and calls before the server had versions. */
+	versionNumber: z.number().int().positive().nullable(),
 	toolId: z.guid().nullable(),
 	toolName: z.string(),
 	toolKind: mcpServerToolKindSchema,
@@ -777,6 +799,8 @@ export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
 
 /** Client IDs shown on the share page and Connect modal setup picker. */
 export const MCP_SERVER_SHARE_CLICK_CLIENTS = [
+	'n8n-werk',
+	'nod',
 	'claude-code',
 	'codex',
 	'gemini-cli',
@@ -899,6 +923,8 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	restoreVersion: 'mcpServer:update',
 	nameVersion: 'mcpServer:update',
 	publish: 'mcpServer:publish',
+	unpublish: 'mcpServer:publish',
+	revert: 'mcpServer:publish',
 	// The workflow picker and every tool change are a change of the server.
 	toolCandidates: 'mcpServer:update',
 	readTool: 'mcpServer:read',
@@ -915,6 +941,7 @@ export const MCP_SERVER_ACTION_SCOPES = {
 	uploadFiles: 'mcpServer:update',
 	deleteFile: 'mcpServer:update',
 	listConnections: 'mcpServer:read',
+	updatePreviewAccess: 'mcpServer:update',
 	listToolCalls: 'mcpServer:read',
 	// Block, restore access, and remove change who can use the server.
 	blockPerson: 'mcpServer:update',

@@ -209,6 +209,13 @@ the base branch, as before.
 - The PR has the `force-full-ci` label. The script reads the label from the
   API, so a "Re-run all jobs" after you add the label tests the whole PR.
 
+### Type checks
+
+`Install & Build` uses its Git history to ask Turbo which packages need type checks.
+`Typecheck` runs the selected checks in one Turbo invocation with six workers on
+an 8-vCPU runner. Turbo reuses cached builds and checks. If no checks apply,
+the job reports success on `ubuntu-slim` without a checkout or install.
+
 ### Draft PRs and stacked PRs
 
 Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
@@ -218,7 +225,7 @@ upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
 
-- **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`, `3.x`,
+- **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`,
   `1.x`, `2.x`, `release/*`, `release-candidate/*`, or `bundle/*`): all jobs in
   `ci-pull-requests.yml` (including `Required Checks`) are skipped. Add the
   `run-ci` label to opt in while still in draft. CI runs automatically once the
@@ -558,10 +565,12 @@ compares the screenshots of the design-system stories with the base branch tip.
 The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
 runs. It is not in `Required Checks` yet.
 
-1. The `Render screenshots` job renders the base in a Git worktree, with the
-   base's own install, then renders the head (`compare-visual.mjs`). A base
-   render failure never fails the job: what the base cannot render shows as
-   new.
+1. The `Render screenshots` job gets the base screenshots, then renders the
+   head (`compare-visual.mjs`). It downloads the stored `master` baseline for
+   the base's visual inputs when one exists (see **Stored baseline** below).
+   Otherwise it renders the base in a Git worktree, with the base's own
+   install. A base render failure never fails the job: what the base cannot
+   render shows as new.
 2. It sorts each screenshot into changed, new or error, and writes the list to
    the job summary. The `visual-test-diffs` artifact has `base.png`,
    `head.png` and `diff.png` for each screenshot (14 days). An error fails the
@@ -616,6 +625,33 @@ i18n plugin, and the design system reads its own locale. The filter includes
 design-system file starts to import one of them. The `Render screenshots` job
 runs it, so it runs on each PR that changes the design system.
 
+**Stored baseline:** `test-visual-baseline.yml` stores the `master` screenshots
+as the `visual-baseline-v1-<hash>` artifact (14 days), so a PR job does not
+have to render its base.
+
+- The hash covers the Git object IDs of the visual inputs
+  (`visual/visual-inputs-hash.mjs`). Commits with the same inputs share one
+  baseline. The input list, the workflow's `paths:` and the package paths of
+  the `visual` filter must be equal. `visual/visual-inputs-hash.test.mjs` fails
+  when they differ.
+- It runs on a push to `master` that changes an input, every Monday and by
+  hand. A push skips the render when a baseline for the same hash exists. The
+  Monday and manual runs always store a new copy, so a baseline does not expire
+  between two Monday runs.
+- It uploads a baseline only when every story rendered. Otherwise it uploads
+  nothing and warns, and PR jobs render their base.
+- A PR job accepts only an artifact from a `push`, `schedule` or
+  `workflow_dispatch` run of this workflow on `master` of `n8n-io/n8n`
+  (`visual/find-visual-baseline.mjs`). A PR or a fork cannot supply one.
+- A missing, incomplete or unreadable baseline, or an error in the lookup or
+  the download, only costs time: the job warns and renders the base. The job
+  summary says which base it used: "Baseline: `master` run <link>" or
+  "Baseline: rendered in this run".
+- To replace a wrong baseline, run `Test: Visual baseline` by hand on
+  `master`. A PR job uses the newest copy. To stop the reuse, disable the
+  workflow and delete the `visual-baseline-v1-*` artifacts. PR jobs then
+  render their base.
+
 ### Other Manual Workflows
 
 | Workflow                    | Purpose                                                 |
@@ -653,8 +689,8 @@ ci-master.yml
 
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
-    │                                 └──────────▶  security-trivy-scan-callable.yml
-    ├──────────────────────────▶  test-release-smoke.yml
+    │                                 ├──────────▶  security-trivy-scan-callable.yml
+    │                                 └──────────▶  test-release-smoke.yml
     ├──────────────────────────▶  release-build-volumes-reusable.yml
     │                                 └──────────▶  release-build-volume-reusable.yml
     ├──────────────────────────▶  release-upload-volumes-reusable.yml
@@ -710,10 +746,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  ├─ publish-to-docker-hub ────────▶ docker-build-push.yml                  │
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
-│  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                │
-│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
-│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
+│  │   └─ Merge manifests, then run in parallel:                             │
+│  │       ├─ Provenance, SBOM generation and security scans                 │
+│  │       └─ Compose and cloud-runtime smoke tests by digest                │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │
@@ -758,28 +793,6 @@ applies to patch, minor, and experimental releases that call this workflow.
 For older release refs without the verifier package, the verification job emits a
 notice and skips dependency verification, even in blocking mode. Release PR creation
 can continue without that check.
-
-### First normal v3 release
-
-1. Record the current `master` SHA and the `stable` and `beta` tag targets. Keep the
-   v2 beta version for the v2 maintenance handoff.
-2. Finish the final sync and stop the old sync workflow. Check for open PRs that
-   target `3.x` and retarget or close them. Merge `3.x` into `master` with the
-   `n8n@3.4.1` tag in its history.
-3. Verify the published `3.4.1` n8n and runner images and smoke-test the installer.
-   Dispatch **Release: Create Minor Release PR** on `master`. If the cadence guard
-   reports a minor release in the same UTC week, dispatch with `force: true` for
-   this planned cutover.
-4. Verify that the Git `beta` and `stable` tags point to the same commits as
-   `n8n@3.5.0` and `n8n@3.4.1`, respectively. Check `beta`/`next` and
-   `stable`/`latest` in both image registries. Check GitHub Releases, the Cloud
-   release record, and the Public API schema. Do not rebuild `3.4.1` to promote it.
-5. Before the first external dispatch, run **Release: Update pointer tag** on
-   `2.x` with track `v2` and the v2 beta version tag recorded in step 1. Verify
-   that `v2` points to that release commit and that pending v2 fixes are on `2.x`.
-
-The old standalone prerelease mode is no longer available. Experimental releases
-still use **Release: Create Experiment PR**.
 
 ### Major releases
 
@@ -889,6 +902,7 @@ Push to master
 | Weekdays 09:00            | `util-close-stale-draft-prs.yml`  | Close stale internal draft PRs |
 | Monday 00:00              | `util-update-node-popularity.yml` | Node usage stats         |
 | Monday 02:00              | `test-e2e-coverage-weekly.yml`    | Weekly E2E coverage      |
+| Monday 05:00              | `test-visual-baseline.yml`        | Store the `master` visual baseline again before it expires |
 | Monday 06:00              | `test-link-check-weekly.yml`      | Broken links in `packages/` |
 | Wednesday 04:00           | `util-update-get-n8n-versions.yml` | get-n8n stable versions |
 | Saturday 22:00            | `test-evals-ai.yml`               | AI workflow evals        |
@@ -1015,7 +1029,7 @@ Workflows with `workflow_call` trigger:
 | `test-linting-reusable.yml`        | `ref`, `nodeVersion`, `affectedBase`          | Lint (affected packages when `affectedBase` is set) |
 | `test-e2e-reusable.yml`            | `branch`, `test-mode`, `shards`, `runner`     | Core E2E executor     |
 | `test-workflows-callable.yml`      | `git_ref`, `compare_schemas`                  | Workflow tests        |
-| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `date_tag`, `create_attestations` | Docker build |
+| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `smoke_channel`, `create_attestations` | Docker build |
 | `sec-ci-reusable.yml`              | `ref`                                         | Security orchestrator |
 | `sec-poutine-reusable.yml`         | `ref`                                         | Poutine scanner       |
 | `sec-sync-retarget-prs.yml`        | none                                          | Move bundle PRs back onto `bundle/*` |
@@ -1051,12 +1065,13 @@ Scripts in `.github/scripts/`:
 | Script                  | Purpose           | Called By              |
 |-------------------------|-------------------|------------------------|
 | `docker/docker-config.mjs`| Build context   | `docker-build-push.yml`|
-| `docker/docker-tags.mjs`  | Image tags      | `docker-build-push.yml`|
+| `docker/docker-tags.mjs`  | Image tags      | `docker-build-push.yml`, `merge-manifests.mjs` |
+| `docker/bake.mjs` | Build platform images | `docker-build-push.yml` |
 | `docker/kafka-native-smoke-check.mjs`| Verify librdkafka binary loads in built image | `docker-build-smoke.yml`|
 | `docker/edit-image-native-smoke-check.mjs`| Verify the Edit Image v2 bindings load and draw text with the image's Arial font | `docker-build-smoke.yml`|
 | `docker/native-addons-smoke-check.mjs`| Verify isolated-vm and sqlite3 work in the built image, and that it has no build toolchain | `docker-build-smoke.yml`|
 | `docker/assert-manifest-format.mjs`| Assert a merged manifest is an OCI image index with the expected platforms | `docker-build-push.yml`|
-| `docker/get-manifest-digests.mjs`| Resolve multi-arch manifest digests for attestation and pinned deployment cells | `docker-build-push.yml`, `test-deployment-cells.yml`|
+| `docker/get-manifest-digests.mjs`| Resolve multi-arch manifest digests for attestation and pinned deployment cells | `test-release-smoke.yml`, `test-sbom-nightly.yml`, `test-deployment-cells.yml`|
 | `docker/should-smoke-build.mjs`| Narrow the `pnpm-workspace.yaml` smoke trigger to native dependency pins | `docker-build-smoke.yml`|
 | `docker/base-smoke-check.sh`| Check both OS bases before adding Node (tools, package inventory, fonts and libraries) on amd64 and arm64 | `build-base-image.yml`|
 | `docker/global-npm-smoke-check.mjs`| Check the Node executable and global npm modules in the final images | `docker-build-smoke.yml`|
@@ -1090,7 +1105,10 @@ Scripts in `.github/scripts/`:
 | `resolve-affected-base.mjs` | Resolve base, head, and lockfile-base commits for `turbo --affected` across `merge_group`, incremental PR, and full PR runs | `ci-pull-requests.yml` |
 | `glob.mjs`              | Builtin-only glob matcher for changed-file paths (`**`, `*`, dot segments) | `quality/check-pr-size.mjs` |
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
-| `visual/compare-visual.mjs` | Render base and head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/compare-visual.mjs` | Use the stored baseline or render the base, render the head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
+| `visual/visual-inputs-hash.mjs` | Key of the stored visual baseline: a hash of the visual inputs of a commit | `visual/find-visual-baseline.mjs` |
+| `visual/find-visual-baseline.mjs` | Find the newest valid stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
+| `visual/render-visual-baseline.mjs` | Render the `master` visual baseline, and say whether every story rendered | `test-visual-baseline.yml` |
 | `visual/check-visual-approval.mjs` | Check the `visual:approved` label of the head commit | `test-visual-reusable.yml`, `quality/handle-visual-approval-label.mjs` |
 | `quality/handle-visual-approval-label.mjs` | Re-run `Visual tests`, or remove an invalid or outdated `visual:approved` label | `ci-pr-quality.yml` |
 | `cancel-destroyed-merge-group.mjs` | Cancel active `merge_group` runs when GitHub invalidates or dequeues a merge group | `util-cancel-destroyed-merge-group.yml` |
@@ -1112,13 +1130,12 @@ report has one, a phase line never does.
 
 ### Branch Replay Scripts
 
-Both keep a long-lived branch that is "base + its own commits" in sync by rebasing those
-commits onto the base and force-pushing, sharing the merge-tree content guard that makes the
-rewrite safe.
+Keeps a long-lived bundle branch in sync with its public base by merging the base in,
+using the merge-tree content guard to verify the resulting tree before pushing.
 
 | Script                     | Purpose                                                              | Called By                          |
 |----------------------------|----------------------------------------------------------------------|------------------------------------|
-| `branch-replay.mjs`        | Shared primitives: merge-tree, tree guard, marker scan               | the two scripts below              |
+| `branch-replay.mjs`        | Shared primitives: merge-tree, tree guard, marker scan               | `sync-bundle-branch.mjs`           |
 | `sync-bundle-branch.mjs`   | base → `bundle/*` in n8n-private, merged; skips while the base is unpublished; fail-loud, never resolves conflicts | `sec-sync-bundle-branches.yml`   |
 
 ### Slack Scripts
@@ -1275,7 +1292,8 @@ PR number.
 | `ubuntu-slim`                       | 1    | Gate jobs (required-checks) |
 | `ubuntu-latest`                     | 2    | Simple jobs, fork PR E2E    |
 | `blacksmith-2vcpu-ubuntu-2204`      | 2    | Standard builds, E2E shards |
-| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, typecheck, lint |
+| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, lint            |
+| `blacksmith-8vcpu-bmi-n8n`          | 8    | PR builds and type checks   |
 | `blacksmith-8vcpu-ubuntu-2204`      | 8    | Heavy parallel workloads    |
 | `blacksmith-8vcpu-ubuntu-2204-arm`  | 8    | ARM64 Docker builds         |
 
@@ -1287,7 +1305,7 @@ PR number.
 
 **`blacksmith-2vcpu-ubuntu-2204`** - Initial build/install (benefits from Blacksmith caching), database integration tests (I/O bound), Storybook builds
 
-**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), typechecking (CPU-intensive), E2E test shards
+**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), E2E test shards
 
 **`blacksmith-8vcpu-ubuntu-2204`** - Heavy parallel workloads. The PR `install-and-build` job uses an 8 vCPU BMI runner. Most PR jobs wait for that job, and a cold build keeps all 4 vCPUs of a smaller runner busy.
 
@@ -1320,7 +1338,7 @@ Supply chain security ensures artifacts haven't been tampered with. We provide t
 **How they relate:**
 - **SBOM** is the ingredients list - input for both license checks AND security scanning
 - **VEX** is the security triage output - "we investigated CVE-X, here's our assessment"
-- **Provenance** proves the SBOM and VEX came from our CI, not an attacker
+- **Provenance** links an image digest to a build. SBOM and VEX attestations have separate signatures.
 
 ---
 
@@ -1333,7 +1351,7 @@ Supply chain security ensures artifacts haven't been tampered with. We provide t
 ### Trivy (Container)
 
 - **Runs on:** stable/nightly/rc Docker builds
-- **Scans:** n8n image, runners image
+- **Scans:** all release variants except `runners-distroless`
 - **Output:** GitHub Actions step summary (`$GITHUB_STEP_SUMMARY`) and run logs
 
 ### SBOM
@@ -1342,7 +1360,7 @@ There are two, with different subjects and different consumers. They are not dup
 
 | | Release SBOM | Image SBOM |
 |---|---|---|
-| **Job** | `generate-and-attach-sbom` (`sbom-generation-callable.yml`) | `sbom-attestation` (`docker-build-push.yml`) |
+| **Job** | `generate-and-attach-sbom` (`sbom-generation-callable.yml`) | `generate-sbom` (`docker-build-push.yml`), then `sbom-attestation` (`docker-evidence.yml`) |
 | **Scans** | the deployed npm closure in `compiled/` (`cdxgen -t pnpm`) | each pushed image, by digest (`syft`) |
 | **Covers** | npm only | OS packages **and** npm, as laid down in the image |
 | **Signing** | GitHub Attestation API, subject `./package.json` | `cosign attest`, subject = image digest |
@@ -1392,32 +1410,38 @@ build and validates each image SBOM. The validation uses the same enrichment and
 as a release. It does not publish, attest, or upload an artifact. A failure reports to the
 Developer Platform Slack channel.
 
-### SLSA L3 Provenance
+### Release provenance
 
-SLSA (Supply-chain Levels for Software Artifacts) Level 3 provides cryptographic proof of build integrity.
+For stable and RC releases, `release-publish.yml` calls `docker-build-push.yml` after a merge to a protected
+`release/*` branch. The checkout must match the merge commit. Ref overrides are not permitted.
+Scheduled and manual Docker builds do not sign release images.
 
-| Artifact | Generator | Level |
-|----------|-----------|-------|
-| Docker images | `slsa-framework/slsa-github-generator` | L3 |
-| npm packages | `NPM_CONFIG_PROVENANCE=true` | L3 |
+Blacksmith builds amd64 and arm64 separately with the protected Docker cache. Release builds use only
+local Turbo outputs. After the index merge, `actions/attest` runs on GitHub-hosted runners in the `release`
+environment. It signs each GHCR index, not the individual platform images.
 
-**Docker provenance** uses the SLSA GitHub Generator as a reusable workflow (not an action). This is required for L3 because provenance must be generated in an isolated environment the build can't tamper with.
+| GHCR repository | Release tags |
+|---|---|
+| `ghcr.io/n8n-io/n8n` | `VERSION`, `VERSION-pc`, `VERSION-debian` |
+| `ghcr.io/n8n-io/runners` | `VERSION`, `VERSION-distroless`, `VERSION-debian` |
 
-```yaml
-# IMPORTANT: Must use semantic version tags (@vX.Y.Z), NOT commit SHAs.
-# The slsa-verifier requires tagged versions to verify authenticity.
-uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
-```
+To check one index, set `IMAGE` to the GHCR repository above and `DIGEST` to its full `sha256:...` digest.
+Use the expected merge commit for `SHA` and the full release ref for `REF` (for example, `refs/heads/release/3.6`).
 
-**Verify provenance:**
 ```bash
-# Docker
-slsa-verifier verify-image ghcr.io/n8n-io/n8n:VERSION \
-  --source-uri github.com/n8n-io/n8n
-
-# npm
-npm audit signatures n8n@VERSION
+args=("oci://$IMAGE@$DIGEST" --repo n8n-io/n8n --deny-self-hosted-runners
+  --signer-workflow n8n-io/n8n/.github/workflows/docker-build-push.yml
+  --signer-digest "$SHA" --source-digest "$SHA" --source-ref "$REF"
+  --predicate-type https://slsa.dev/provenance/v1)
+gh attestation verify "${args[@]}" && gh attestation verify "${args[@]}" --bundle-from-oci
 ```
+
+Both GitHub and GHCR must return valid provenance for all six digests before the workflow publishes
+image SBOM and VEX attestations. If a check fails, compare the digest, signer and source with the release run.
+The workflow does not verify Docker Hub attestations or roll back published images.
+
+npm publishes separately on GitHub-hosted runners with `NPM_CONFIG_PROVENANCE=true`. Neither path alone
+establishes SLSA Build L3.
 
 ### VEX (Vulnerability Exploitability eXchange)
 
@@ -1472,8 +1496,7 @@ commits when judging "ahead". A skipped branch, or a hard failure, is reported t
 [`util-backport-bundle.yml`](workflows/util-backport-bundle.yml) opens backport PRs to
 `bundle/2.x` and `bundle/1.x` only when a PR merges into `bundle/3.x`. A merge into
 `bundle/2.x` does not trigger a backport. For a manual run, use the number of a PR
-merged into `bundle/3.x`. Remove the old backport workflow from public `2.x` and
-sync both bundles from their public bases before merging backports.
+merged into `bundle/3.x`.
 
 Once a bundle branch merges into its private base as a `chore: Bundle/*` PR,
 `sec-publish-fix.yml` (or `sec-publish-fix-1x.yml` for `1.x`) cherry-picks that commit

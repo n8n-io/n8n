@@ -120,6 +120,18 @@ describe('ODataErrorHandler', () => {
 			throw new Error('handleApiError did not throw');
 		};
 
+		it.each([
+			[412, 'ETag Mismatch'],
+			[428, 'ETag Required'],
+		])('points a %i on a write to Options > ETag', (status, title) => {
+			const error = Object.assign(new Error(`Request failed with status code ${status}`), {
+				httpCode: String(status),
+			});
+			const thrown = thrownBy(error, { operation: 'PATCH', resource: "Customers('C1')" });
+			expect(thrown.message).toContain(title);
+			expect(String(thrown.description)).toContain('Options > ETag');
+		});
+
 		it('names the missing entity when its key property ends in Key', () => {
 			const error = Object.assign(new Error('Request failed with status code 404'), {
 				httpCode: '404',

@@ -36,11 +36,13 @@ import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -124,6 +126,8 @@ function makeReconstructionService(
 		agentWorkspaceService?: AgentWorkspaceService;
 		knowledgeRetriever?: KnowledgeRetrievalService;
 		knowledgeAvailabilityService?: KnowledgeAvailabilityService;
+		knowledgeStorageUsage?: KnowledgeStorageUsageService;
+		knowledgeUsageTracker?: AgentKnowledgeUsageTracker;
 		agentSandboxFilesService?: AgentSandboxFilesService;
 	} = {},
 ): AgentRuntimeReconstructionService {
@@ -159,10 +163,11 @@ function makeReconstructionService(
 		mock<WorkflowFinderService>(),
 		mock<AgentChatAttachmentService>(),
 		mock<CredentialsService>(),
-		mock<AgentKnowledgeUsageTracker>(),
+		overrides.knowledgeUsageTracker ?? mock<AgentKnowledgeUsageTracker>(),
 		overrides.knowledgeAvailabilityService ?? makeKnowledgeAvailabilityService(),
 		overrides.agentSandboxFilesService ?? mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+		overrides.knowledgeStorageUsage ?? mock<KnowledgeStorageUsageService>(),
 	);
 }
 
@@ -476,6 +481,98 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 			principalHash,
 		);
 		expect(getInjectedToolNames()).not.toContain('find_file');
+	});
+
+	describe('knowledge tools and the storage limit', () => {
+		const overLimitMessage = 'Knowledge is off: this agent is over its 1 MB storage limit.';
+		const setUp = (overLimit: boolean) => {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(true);
+			knowledgeRetriever.findFiles.mockResolvedValue({
+				files: [],
+				limit: 20,
+				offset: 0,
+				hasMore: false,
+			});
+			const knowledgeStorageUsage = mock<KnowledgeStorageUsageService>();
+			knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(
+				overLimit ? overLimitMessage : undefined,
+			);
+			const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
+			knowledgeUsageTracker.startToolCall.mockReturnValue(vi.fn());
+			const service = makeReconstructionService({
+				agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
+				knowledgeRetriever,
+				knowledgeStorageUsage,
+				knowledgeUsageTracker,
+			});
+			return { service, knowledgeRetriever, knowledgeStorageUsage };
+		};
+
+		const reconstruct = async (
+			service: AgentRuntimeReconstructionService,
+			runType: 'test' | 'production',
+		) =>
+			await service.reconstructFromAgentEntity(
+				storedRunSource(makeAgentEntity()),
+				mock<CredentialProvider>(),
+				runType,
+				undefined,
+				undefined,
+				undefined,
+				'manual',
+				principalHash,
+			);
+
+		const runFindFile = async () => {
+			const builders = builtAgent.tool.mock.calls.flatMap(([tools]) =>
+				Array.isArray(tools) ? tools : [tools],
+			) as { name?: string; build?: () => BuiltTool }[];
+			const tool = builders
+				.map((builder) => builder.build?.() ?? (builder as BuiltTool))
+				.find((t) => t.name === 'find_file');
+			return await tool!.handler!({ pattern: '*' }, {});
+		};
+
+		it('returns an error for a draft runtime that is over its limit, and does not search', async () => {
+			const { service, knowledgeRetriever } = setUp(true);
+			await reconstruct(service, 'test');
+
+			await expect(runFindFile()).resolves.toEqual({
+				error: overLimitMessage,
+				errorType: 'KnowledgeUnavailable',
+			});
+			expect(knowledgeRetriever.findFiles).not.toHaveBeenCalled();
+		});
+
+		it('checks at each call, so a draft runtime recovers when the user makes room', async () => {
+			const { service, knowledgeRetriever, knowledgeStorageUsage } = setUp(true);
+			await reconstruct(service, 'test');
+			await runFindFile();
+
+			knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledTimes(2);
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('runs the tools of a draft runtime that is under its limit', async () => {
+			const { service, knowledgeRetriever } = setUp(false);
+			await reconstruct(service, 'test');
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not check the limit for a production runtime', async () => {
+			const { service, knowledgeRetriever, knowledgeStorageUsage } = setUp(true);
+			await reconstruct(service, 'production');
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it.each([true, false])(
@@ -1354,6 +1451,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(AgentPlanService, mock<AgentPlanService>());
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 		Container.set(AgentWakeService, wakeService);
 	});
@@ -1499,6 +1597,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		builtAgent.tool.mockClear();
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 	});
 

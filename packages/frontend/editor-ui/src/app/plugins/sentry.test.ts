@@ -1,4 +1,5 @@
 import type { App } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import * as Sentry from '@sentry/vue';
 import {
 	beforeBreadcrumb,
@@ -152,6 +153,62 @@ describe('SentryPlugin.install', () => {
 				exception: { values: [{ type: 'ResponseError', value: `${prefix}[REDACTED]` }] },
 			},
 		]);
+	});
+
+	describe('area tag', () => {
+		const component = { render: () => null };
+		const createTestRouter = () =>
+			createRouter({
+				history: createMemoryHistory(),
+				routes: [
+					{ path: '/', name: 'Homepage', component },
+					{
+						path: '/settings',
+						name: 'Settings',
+						component,
+						children: [
+							{ path: 'users', name: 'SettingsUsersView', component },
+							{ path: 'unnamed', component },
+						],
+					},
+					{ path: '/no-name', component },
+					{ path: '/blocked', name: 'Blocked', component, beforeEnter: () => false },
+				],
+			});
+
+		it('sets the area tag to the name of the current route after each navigation', async () => {
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+			});
+			const router = createTestRouter();
+			SentryPlugin.install?.(app, { router });
+
+			await router.push('/settings/users');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'SettingsUsersView');
+
+			// A child route without a name uses the closest named parent
+			await router.push('/settings/unnamed');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'Settings');
+
+			// A route without any name clears the tag of the page before
+			await router.push('/no-name');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', undefined);
+		});
+
+		it('keeps the area tag of the current page when a guard stops the navigation', async () => {
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+			});
+			const router = createTestRouter();
+			SentryPlugin.install?.(app, { router });
+			await router.push('/settings/users');
+
+			await router.push('/blocked');
+
+			expect(router.currentRoute.value.name).toBe('SettingsUsersView');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'SettingsUsersView');
+			expect(Sentry.setTag).not.toHaveBeenCalledWith('area', 'Blocked');
+		});
 	});
 
 	it('should not set server_name tag or user when serverName is omitted', () => {
@@ -614,6 +671,30 @@ describe('beforeSend', () => {
 			expect(beforeSend(event, hint)).toEqual(event);
 		},
 	);
+
+	it('should scrub query names consistently when reporting a 500 response', () => {
+		const eventWithQuery = (query: string) =>
+			createErrorEvent({
+				request: { url: `https://app.n8n.cloud/workflows${query}` },
+				breadcrumbs: [
+					{ category: 'navigation', data: { from: `/home${query}`, to: `/workflows${query}` } },
+					{ category: 'fetch', data: { url: `/rest/workflows${query}` } },
+					{ category: 'xhr', data: { url: `/rest/executions${query}` } },
+				],
+			});
+		const hint = {
+			originalException: new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+		};
+
+		const event = eventWithQuery('?alice@example.com=1&bob%40example.com=2&page=3');
+		const result = beforeSend(event, hint);
+
+		const expected = eventWithQuery(
+			'?%5BREDACTED%5D=REDACTED&%5BREDACTED%5D=REDACTED&page=REDACTED',
+		);
+		expect(result).toEqual(expected);
+		expect(result && beforeSend(result, hint)).toEqual(expected);
+	});
 
 	it('should report ResponseError with httpStatusCode below 400', () => {
 		const event = createErrorEvent();

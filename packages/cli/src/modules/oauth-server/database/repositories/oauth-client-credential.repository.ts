@@ -1,6 +1,6 @@
 import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { Brackets, DataSource, IsNull, MoreThan } from '@n8n/typeorm';
+import { Brackets, DataSource, In, IsNull, MoreThan, Not } from '@n8n/typeorm';
 
 import {
 	OAuthClientCredential,
@@ -62,6 +62,24 @@ export class OAuthClientCredentialRepository {
 				{ clientId, revokedAt: IsNull(), expiresAt: MoreThan(now) },
 			],
 		});
+	}
+
+	/** The last login with any credential of each client, by client ID. A client without a login is absent. */
+	async findLastUsedAtByClientIds(
+		clientIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, Date>> {
+		if (clientIds.length === 0) return new Map();
+		const used = await this.table.managerFor(ctx).find(OAuthClientCredential, {
+			select: { clientId: true, lastUsedAt: true },
+			where: { clientId: In(clientIds), lastUsedAt: Not(IsNull()) },
+		});
+		const lastUsedAt = new Map<string, Date>();
+		for (const { clientId, lastUsedAt: at } of used) {
+			const previous = lastUsedAt.get(clientId);
+			if (at && (!previous || at > previous)) lastUsedAt.set(clientId, at);
+		}
+		return lastUsedAt;
 	}
 
 	/** The credential with this ID, only if it belongs to the client. */
