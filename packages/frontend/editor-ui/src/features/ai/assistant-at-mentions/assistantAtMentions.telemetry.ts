@@ -9,6 +9,7 @@ import { toValue, type MaybeRefOrGetter } from 'vue';
 import type {
 	AssistantMentionCloseInfo,
 	AssistantMentionKind,
+	AssistantMentionPickMetrics,
 	AssistantMentionPickerOpenMetrics,
 	AssistantMentionSelection,
 	AssistantMentionTriggerSource,
@@ -103,6 +104,19 @@ export function useAssistantAtMentionsTelemetry(options: {
 		});
 	}
 
+	function trackGatewayActionSelected(metrics: AssistantMentionPickMetrics): void {
+		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION, {
+			thread_id: threadId(),
+			kind: 'gateway_action',
+			mode: metrics.mode,
+			source: 'gateway_actions',
+			result_position: metrics.resultPosition,
+			query_length: metrics.queryLength,
+			already_artifact: false,
+			artifact_origin: null,
+		});
+	}
+
 	function trackMentionRemoved(kind: AssistantMentionKind): void {
 		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION, {
 			thread_id: threadId(),
@@ -115,6 +129,7 @@ export function useAssistantAtMentionsTelemetry(options: {
 		trackPickerDismissed,
 		trackEmptySearch,
 		trackMentionSelected,
+		trackGatewayActionSelected,
 		trackMentionRemoved,
 	};
 }

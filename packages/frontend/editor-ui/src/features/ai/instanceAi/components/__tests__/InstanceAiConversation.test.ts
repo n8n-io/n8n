@@ -140,6 +140,7 @@ describe('InstanceAiConversation', () => {
 				node: 0,
 				group: 0,
 				agent: 0,
+				gateway_action: 0,
 			},
 			['wf-1'],
 		);
@@ -319,6 +320,7 @@ describe('InstanceAiConversation', () => {
 					node: 0,
 					group: 0,
 					agent: 0,
+					gateway_action: 0,
 				},
 				mentionedWorkflowIds: ['wf-1'],
 			}),
