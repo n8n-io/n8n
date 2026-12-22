@@ -1,5 +1,12 @@
 import { chmodSync, linkSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
 
+export function dockerBuildTargets(target) {
+	if (target === undefined) return { app: true, runners: true };
+	if (target === 'n8n') return { app: true, runners: false };
+	if (target === 'runners') return { app: false, runners: true };
+	throw new Error('DOCKER_BUILD_TARGET must be n8n or runners');
+}
+
 export const linuxBindingTargets = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];
 const store = 'node_modules/.pnpm/';
 // pnpm can truncate the injected file: path before +packages+ in long worktrees.

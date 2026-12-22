@@ -12,7 +12,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import { stripProductionFiles, verifyProductionFiles } from './production-closure.mjs';
+import {
+	dockerBuildTargets,
+	stripProductionFiles,
+	verifyProductionFiles,
+} from './production-closure.mjs';
+
+await test('builds both deployments by default but only the selected deployment in CI', () => {
+	assert.deepEqual(dockerBuildTargets(), { app: true, runners: true });
+	assert.deepEqual(dockerBuildTargets('n8n'), { app: true, runners: false });
+	assert.deepEqual(dockerBuildTargets('runners'), { app: false, runners: true });
+	assert.throws(() => dockerBuildTargets('unknown'), /DOCKER_BUILD_TARGET/);
+});
 
 await test('remove example and test directories only from the intended pnpm packages', (t) => {
 	const app = mkdtempSync(join(tmpdir(), 'n8n-closure-'));
