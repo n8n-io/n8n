@@ -1,10 +1,12 @@
 import { chmodSync, linkSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
 
-export function dockerBuildTargets(target) {
-	if (target === undefined) return { app: true, runners: true };
-	if (target === 'n8n') return { app: true, runners: false };
-	if (target === 'runners') return { app: false, runners: true };
-	throw new Error('DOCKER_BUILD_TARGET must be n8n or runners');
+export function dockerBuildTargets(target, withDebian = false) {
+	if (target !== undefined && target !== 'n8n' && target !== 'runners') {
+		throw new Error('DOCKER_BUILD_TARGET must be n8n or runners');
+	}
+	const app = target !== 'runners';
+	// Both Debian images copy the npm runtime from the deployed app dependencies.
+	return { app, runners: target !== 'n8n', deployApp: app || withDebian };
 }
 
 export const linuxBindingTargets = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];

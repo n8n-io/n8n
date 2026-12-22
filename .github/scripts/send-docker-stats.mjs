@@ -26,7 +26,7 @@ function parseSizeToMB(val) {
 	if (!match) return null;
 	const num = parseFloat(match[1]);
 	const suffix = match[2].toUpperCase();
-	const toMB = { '': 1 / (1024 * 1024), 'K': 1 / 1024, 'M': 1, 'G': 1024, 'T': 1024 * 1024 };
+	const toMB = { '': 1 / (1024 * 1024), K: 1 / 1024, M: 1, G: 1024, T: 1024 * 1024 };
 	return Math.round(num * (toMB[suffix] ?? 1) * 100) / 100;
 }
 
@@ -67,15 +67,16 @@ if (dockerManifest) {
 		const imageName = image.imageName ?? image.name ?? 'unknown';
 		const shortName = imageName.replace(/^n8nio\//, '').replace(/:.*$/, '');
 		if (imageSizeMB != null) {
-			metrics.push(
-				metric(`docker-image-size-${shortName}`, imageSizeMB, 'MB', { platform }),
-			);
+			metrics.push(metric(`docker-image-size-${shortName}`, imageSizeMB, 'MB', { platform }));
 		}
 	}
 
 	if (dockerManifest.buildDurationMs != null) {
 		metrics.push(
-			metric('docker-build-duration', dockerManifest.buildDurationMs / 1000, 's', { platform }),
+			metric('docker-build-duration', dockerManifest.buildDurationMs / 1000, 's', {
+				platform,
+				image: process.env.DOCKER_BUILD_TARGET ?? 'combined',
+			}),
 		);
 	}
 }

@@ -49,7 +49,7 @@ runs:
       id: cache-check
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v3-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
+        key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v4-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
         path: /tmp/n8n-images/${{ inputs.target }}
         lookup-only: ${{ inputs.load != 'true' }}
 
@@ -67,7 +67,11 @@ runs:
           pnpm-lock.yaml
           ${{ inputs.target == 'runners' && inputs.load != 'true' && 'packages/@n8n/task-runner/package.json' || '' }}
         # setup-nodejs only sets this flag for an unfiltered install.
-        build-command: env N8N_BUILD_DEPS_INSTALLED=true pnpm ${{ inputs.build-variant == 'coverage' && 'build:docker:coverage' || 'build:docker' }}
+        build-command: >-
+          ${{ inputs.target == 'n8n' && inputs.build-variant == 'standard' &&
+          'bash .github/actions/build-n8n-docker/build-app.sh' ||
+          inputs.build-variant == 'coverage' && 'env N8N_BUILD_DEPS_INSTALLED=true pnpm build:docker:coverage' ||
+          'env N8N_BUILD_DEPS_INSTALLED=true pnpm build:docker' }}
         enable-docker-cache: true
         docker-cache-key: n8n-io/n8n
       env:
@@ -76,19 +80,17 @@ runs:
         DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images/${{ inputs.target }}
         DOCKER_BUILD_PC: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' }}
 
-    # Load a new app image once for both template generation and local tests.
+    # Only PC needs the image on the builder for native checks and migrations.
     - name: Load image into Docker
-      if: inputs.load == 'true' || (inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage')
+      if: inputs.load == 'true' || (inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc')
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
         ARCHIVE: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' && 'n8n-pc' || inputs.target }}
       run: docker load -i "/tmp/n8n-images/$TARGET/$ARCHIVE.tar"
 
-    # Migrate once per image, not once per stack on each shard. Keep the
-    # coverage variant on the regular path so it still exercises migrations.
-    - name: Prepare stack database templates
-      if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage'
+    - name: Prepare stack database templates with the PC image
+      if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
       shell: bash
       env:
         N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/n8n/stack-templates

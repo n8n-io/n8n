@@ -36,4 +36,16 @@ runs:
 
     - name: Use stack templates from the image cache
       shell: bash
-      run: echo 'N8N_STACK_TEMPLATE_DIR=/tmp/n8n-images/n8n/stack-templates' >> "$GITHUB_ENV"
+      if: inputs.build-variant != 'coverage'
+      env:
+        VARIANT: ${{ inputs.build-variant }}
+      run: |
+        root=/tmp/n8n-images/n8n/stack-templates
+        # Standard builds export the image without loading it. Bind the bundled
+        # templates to the immutable ID here, not to the mutable local tag.
+        if [[ "$VARIANT" == standard ]]; then
+          id=$(docker image inspect --format '{{.Id}}' n8nio/n8n:local)
+          mkdir -p "$root/${id#sha256:}"
+          cp /tmp/n8n-images/n8n/templates/{sqlite.tar,postgres.sql} "$root/${id#sha256:}/"
+        fi
+        echo "N8N_STACK_TEMPLATE_DIR=$root" >> "$GITHUB_ENV"

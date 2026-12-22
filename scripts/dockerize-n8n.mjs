@@ -36,13 +36,13 @@ useGitBashPaths();
 
 const BAKE_FILE = path.join(rootDir, 'docker/docker-bake.hcl');
 
-const { app, runners } = dockerBuildTargets(process.env.DOCKER_BUILD_TARGET);
 const noCache = process.env.DOCKER_BUILD_NO_CACHE === 'true';
 const withBaseImage = process.env.DOCKER_BUILD_BASE_IMAGE === 'true';
 // Opt-in: only cloud deploys the distroless runners image, so local builds skip it.
 const withDistroless = process.env.DOCKER_BUILD_DISTROLESS === 'true';
 // Opt-in: also build the Debian (glibc) n8n and runners images, tagged with a -debian suffix.
 const withDebian = process.env.DOCKER_BUILD_DEBIAN === 'true';
+const { app, runners, deployApp } = dockerBuildTargets(process.env.DOCKER_BUILD_TARGET, withDebian);
 // Build n8n on the pointer-compressed bases. The pins live in the bake file.
 const pointerCompressed = process.env.DOCKER_BUILD_PC === 'true';
 
@@ -53,7 +53,7 @@ const imageTag = process.env.IMAGE_TAG || 'local';
 // Push directly when the name has a registry host. This avoids the slow
 // --load export and import.
 const hasRegistryHost = (name) => name.split('/').length > 2;
-const shouldPush = hasRegistryHost(imageBaseName);
+const shouldPush = hasRegistryHost(app ? imageBaseName : runnersImageBaseName);
 // CI needs a tarball, not images in the daemon. BuildKit writes it directly.
 // This removes the dockerd import and the `docker save` that follows it.
 const tarballDir = process.env.DOCKER_BUILD_TARBALL_DIR;
@@ -136,7 +136,7 @@ async function getImageSize(imageName) {
 }
 
 async function checkPrerequisites() {
-	if (app && !(await fs.pathExists(compiledAppDir))) {
+	if (deployApp && !(await fs.pathExists(compiledAppDir))) {
 		echo(chalk.red(`Error: Compiled app directory not found at ${compiledAppDir}`));
 		echo(chalk.yellow('Please run build-n8n.mjs first!'));
 		process.exit(1);
@@ -296,7 +296,7 @@ async function main() {
 	// --push applies to every target in the bake call. If only the n8n name
 	// carries a registry, the runners target would push to its Docker Hub
 	// default instead - a 401 at best, a tag in the official repo at worst.
-	if (shouldPush && !hasRegistryHost(runnersImageBaseName)) {
+	if (app && runners && shouldPush && !hasRegistryHost(runnersImageBaseName)) {
 		echo(
 			chalk.red(
 				`Error: IMAGE_BASE_NAME (${imageBaseName}) has a registry host but ` +

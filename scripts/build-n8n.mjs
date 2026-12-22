@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Prepare the production deployments for Docker. Set DOCKER_BUILD_TARGET to
- * n8n or runners to clean and deploy only that image. By default, deploy both.
+ * n8n or runners to prepare only the required deployments. By default, deploy both.
  */
 
 import { $, echo, fs, chalk } from 'zx';
@@ -36,7 +36,10 @@ const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
 useGitBashPaths();
 
 // #region ===== Configuration =====
-const { app, runners } = dockerBuildTargets(process.env.DOCKER_BUILD_TARGET);
+const { deployApp, runners } = dockerBuildTargets(
+	process.env.DOCKER_BUILD_TARGET,
+	process.env.DOCKER_BUILD_DEBIAN === 'true',
+);
 const config = {
 	compiledAppDir: path.join(rootDir, 'compiled'),
 	compiledTaskRunnerDir: path.join(rootDir, 'dist', 'task-runner-javascript'),
@@ -87,7 +90,7 @@ startTimer('total_build');
 
 // 0. Clean Previous Build Output
 await Promise.all([
-	app && fs.remove(config.compiledAppDir),
+	deployApp && fs.remove(config.compiledAppDir),
 	runners && fs.remove(config.compiledTaskRunnerDir),
 ]);
 printDivider();
@@ -107,7 +110,7 @@ try {
 
 	// Include the closure verifier and its runtime dependencies on a clean checkout.
 	const filters = ['--filter=@n8n/code-health'];
-	if (app) filters.push('--filter=n8n');
+	if (deployApp) filters.push('--filter=n8n');
 	if (runners) filters.push('--filter=@n8n/task-runner');
 	const buildProcess = $`cd ${config.rootDir} && pnpm turbo run build ${filters} --summarize`;
 	buildProcess.pipe(process.stdout);
@@ -128,7 +131,7 @@ printDivider();
 async function deploy() {
 	startTimer('package_deploy');
 
-	if (app) await fs.ensureDir(config.compiledAppDir);
+	if (deployApp) await fs.ensureDir(config.compiledAppDir);
 
 	// The release SBOM is built by cdxgen inventorying the top-level node_modules of this
 	// deployed closure. Since #32569 dropped shamefully-hoist, only direct deps surface at
@@ -137,7 +140,7 @@ async function deploy() {
 	// layout, since regular builds leave N8N_GENERATE_LICENSES unset.
 	// `PNPM_CONFIG_*` and not `npm_config_*`: pnpm no longer reads npm-style env config,
 	// so an `npm_config_` name here is silently ignored and the SBOM comes out incomplete.
-	const generateLicenses = app && process.env.N8N_GENERATE_LICENSES === 'true';
+	const generateLicenses = deployApp && process.env.N8N_GENERATE_LICENSES === 'true';
 	if (generateLicenses) {
 		process.env.PNPM_CONFIG_SHAMEFULLY_HOIST = 'true';
 	}
@@ -187,7 +190,7 @@ async function deploy() {
 		await removePnpmDeployFiles(dir);
 	}
 
-	if (app) {
+	if (deployApp) {
 		// Only the CLI manifest changes. Restore it even if pnpm fails.
 		const cliPackagePath = path.join(config.cliDir, 'package.json');
 		const original = excludeTestController ? await fs.readFile(cliPackagePath, 'utf8') : undefined;
@@ -211,12 +214,12 @@ async function deploy() {
 	}
 
 	const [closureBytes] = await Promise.all([
-		app && prepareApplication(),
+		deployApp && prepareApplication(),
 		runners && deployPackage('@n8n/task-runner', config.compiledTaskRunnerDir).then(prepareRunner),
 	]);
 	await verifyClosures();
 	const packageDeployTime = getElapsedTime('package_deploy');
-	if (app) await generateSbom(generateLicenses);
+	if (deployApp) await generateSbom(generateLicenses);
 	return { closureBytes, packageDeployTime };
 }
 
@@ -390,7 +393,7 @@ async function verifyClosures() {
 	};
 
 	await Promise.all([
-		app && verifySingleInstance('the production closure', config.compiledAppDir),
+		deployApp && verifySingleInstance('the production closure', config.compiledAppDir),
 		runners &&
 			verifySingleInstance('the JavaScript task runner closure', config.compiledTaskRunnerDir),
 	]);
@@ -455,7 +458,7 @@ async function writeManifest(dir, bytes) {
 }
 
 printHeader('Build summary');
-if (app) {
+if (deployApp) {
 	const licenses = path.join(config.cliDir, 'THIRD_PARTY_LICENSES.md');
 	if (await fs.pathExists(licenses)) {
 		await fs.copy(licenses, path.join(config.compiledAppDir, 'THIRD_PARTY_LICENSES.md'));
