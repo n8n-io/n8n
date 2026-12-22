@@ -14,7 +14,7 @@ export const BUILT_IN_MICRO_SURVEY_TRIGGERS = [
 	'n8n_opened',
 ] as const;
 
-/** Fires once per page load, when a signed-in user opens n8n. For announcements. */
+/** Fires once per page load, when a signed-in user opens n8n. */
 export const N8N_OPENED_TRIGGER = 'n8n_opened';
 
 /** The team that sends a survey. The opt-out stops only that sender. */
@@ -149,7 +149,7 @@ const linkStepSchema = z
 	})
 	.strict();
 
-// A union, not a discriminated union: the refined step schemas are no plain objects.
+// A union, not a discriminated union: the refined step schemas are not plain objects.
 const stepSchema = z.union([
 	scaleStepSchema,
 	textStepSchema,
@@ -186,15 +186,6 @@ function toTime(value: string, edge: 'start' | 'end'): number {
 	return Date.parse(edge === 'start' ? `${value}T00:00:00Z` : `${value}T23:59:59.999Z`);
 }
 
-/** Survey keys that older payloads can still have. They no longer do anything. */
-const RETIRED_SURVEY_KEYS = ['teaser'];
-
-function withoutRetiredKeys(entry: Record<string, unknown>): Record<string, unknown> {
-	return Object.fromEntries(
-		Object.entries(entry).filter(([key]) => !RETIRED_SURVEY_KEYS.includes(key)),
-	);
-}
-
 export type MicroSurveyStep = z.infer<typeof stepSchema>;
 export type MicroSurveyStepType = MicroSurveyStep['type'];
 
@@ -219,7 +210,7 @@ const surveySchema = z
 		/**
 		 * A test send: the survey shows only on these n8n instances (the Instance ID
 		 * in Help > About n8n). A test does not use or start the sender's cooldown, and
-		 * it skips the Enterprise and experienced-user rules, so the tester always sees it.
+		 * it skips the audience rules, so the tester always sees it.
 		 */
 		testInstances: z.array(z.string().min(1).max(100)).min(1).max(20).optional(),
 		/** Only users with one of these global roles. Without it, every role. */
@@ -261,7 +252,7 @@ const surveySchema = z
 		 */
 		experiencedUsersOnly: z.boolean().default(true),
 		delayMs: z.number().int().min(0).max(30_000).default(DEFAULT_DELAY_MS),
-		/** Shown one at a time, in this order. Any mix of scales, open questions and calls. */
+		/** Shown one at a time, in this order. Any mix of the step types above. */
 		steps: z.array(stepSchema).min(1).max(MAX_STEPS),
 	})
 	// An older n8n must skip a survey with a setting it does not know. If it ignored
@@ -383,46 +374,6 @@ export type MicroSurveysConfig = {
 };
 
 /**
- * Converts the first payload format (one question plus a `followUp`) to steps,
- * so surveys saved in that format keep working.
- */
-function toStepsFormat(input: unknown): unknown {
-	if (!isRecord(input)) return input;
-	// The strict schema rejects unknown keys, so drop the retired ones first.
-	const entry = withoutRetiredKeys(input);
-	if ('steps' in entry || typeof entry.question !== 'string') return entry;
-
-	const { question, scale, lowLabel, highLabel, followUp, ...rest } = entry;
-	const steps: unknown[] = [{ type: 'scale', question, scale, lowLabel, highLabel }];
-
-	if (isRecord(followUp)) {
-		// The first format did not check the scores, so keep only those the scale has.
-		const highest = typeof scale === 'number' ? scale : DEFAULT_SCALE;
-		const scores = Array.isArray(followUp.scores)
-			? followUp.scores.filter((score) => Number.isInteger(score) && score >= 1 && score <= highest)
-			: [];
-		const showIf = scores.length > 0 ? { step: 1, scores } : undefined;
-		steps.push({
-			type: 'text',
-			question: followUp.message,
-			placeholder: followUp.feedbackPlaceholder,
-			showIf,
-		});
-		if (followUp.url) {
-			steps.push({
-				type: 'call',
-				question: followUp.bookingMessage,
-				buttonLabel: followUp.linkLabel,
-				url: followUp.url,
-				showIf,
-			});
-		}
-	}
-
-	return { ...rest, steps };
-}
-
-/**
  * Parses the flag payload. Each survey is parsed on its own, so one bad entry
  * does not disable the others.
  */
@@ -443,7 +394,7 @@ export function parseMicroSurveysConfig(payload: unknown): MicroSurveysConfig {
 	if (!Array.isArray(payload.surveys)) return config;
 
 	for (const entry of payload.surveys) {
-		const result = surveySchema.safeParse(toStepsFormat(entry));
+		const result = surveySchema.safeParse(entry);
 		if (result.success) config.surveys.push(result.data);
 	}
 

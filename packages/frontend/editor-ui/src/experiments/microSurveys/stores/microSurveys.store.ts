@@ -40,7 +40,7 @@ import {
 
 /**
  * PostHog flag that carries the micro survey definitions in its payload.
- * Researchers edit the payload in PostHog. A change needs no release.
+ * The survey builder writes the payload. A new survey needs no release.
  */
 const MICRO_SURVEYS_FLAG = MICRO_SURVEYS_EXPERIMENT.name;
 
@@ -268,8 +268,6 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		// Test mode reads an empty history, so opt-outs, the cooldown and "already shown" never apply.
 		const testMode = isTestMode();
 		const history: MicroSurveyHistory = testMode ? { shown: {} } : readHistory();
-		// The first version had one opt-out for everything.
-		if (history.optedOutAt) return 'the user opted out of all micro surveys';
 
 		const forTrigger = config.surveys.filter(
 			(survey) => survey.trigger === trigger && matchesTriggerProperties(survey, properties),
@@ -364,7 +362,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			});
 		}
 
-		// The first question shows straight away: a closed prompt gets far fewer answers.
+		// The first question shows straight away, with no extra click before it.
 		activeSurvey.value = survey;
 		stage.value = 'step';
 		stepIndex.value = 0;

@@ -20,12 +20,10 @@ export const microSurveysStateSchema = z.object({
 		.record(z.string().min(1).max(100), timestampSchema)
 		.refine((shown) => Object.keys(shown).length <= 200, 'Too many surveys')
 		.optional(),
-	lastShownAt: timestampSchema.optional(),
 	lastShownBy: z
 		.record(z.string().min(1).max(50), timestampSchema)
 		.refine((senders) => Object.keys(senders).length <= 20, 'Too many senders')
 		.optional(),
-	optedOutAt: timestampSchema.optional(),
 	optedOutBy: z
 		.record(z.string().min(1).max(50), timestampSchema)
 		.refine((senders) => Object.keys(senders).length <= 20, 'Too many senders')

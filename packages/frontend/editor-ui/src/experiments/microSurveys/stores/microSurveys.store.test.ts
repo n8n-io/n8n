@@ -517,14 +517,6 @@ describe('useMicroSurveysStore', () => {
 		expect(store.activeSurvey).toBeNull();
 	});
 
-	it('ignores the cooldown of the first version, which covered all senders', () => {
-		usersState.currentUser.settings = { microSurveys: { lastShownAt: 1_800_000_000_000 } };
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-
-		expect(store.activeSurvey?.id).toBe('publish-ease-1');
-	});
-
 	it('saves the history in the user settings on the server', async () => {
 		store.trigger('workflow_published');
 		await vi.advanceTimersByTimeAsync(1000);
@@ -883,7 +875,7 @@ describe('useMicroSurveysStore', () => {
 	});
 
 	it('respects an opt-out saved in another browser', () => {
-		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
+		usersState.currentUser.settings = { microSurveys: { optedOutBy: { research: 1 } } };
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(5000);
 
@@ -944,16 +936,6 @@ describe('useMicroSurveysStore', () => {
 		store.trigger('workflow_published');
 		vi.advanceTimersByTime(1000);
 		expect(store.activeSurvey?.id).toBe('cs-1');
-	});
-
-	it('treats an opt-out from the first version as an opt-out from every sender', () => {
-		posthogState.payload = { surveys: [{ ...survey, sender: 'cs' }] };
-		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
-
-		store.trigger('workflow_published');
-		vi.advanceTimersByTime(1000);
-
-		expect(store.activeSurvey).toBeNull();
 	});
 
 	it('shows a survey only to users who have its audience flag', () => {
@@ -1095,7 +1077,7 @@ describe('useMicroSurveysStore', () => {
 
 	it('shows a survey every time in test mode, and saves nothing', () => {
 		posthogState.payload = { testMode: true, surveys: [survey] };
-		usersState.currentUser.settings = { microSurveys: { optedOutAt: 1 } };
+		usersState.currentUser.settings = { microSurveys: { optedOutBy: { research: 1 } } };
 
 		for (let run = 0; run < 3; run++) {
 			store.trigger('workflow_published');
@@ -1103,7 +1085,9 @@ describe('useMicroSurveysStore', () => {
 			expect(store.activeSurvey?.id).toBe('publish-ease-1');
 			store.dismiss();
 		}
-		expect(usersState.currentUser.settings).toEqual({ microSurveys: { optedOutAt: 1 } });
+		expect(usersState.currentUser.settings).toEqual({
+			microSurveys: { optedOutBy: { research: 1 } },
+		});
 		expect(updateUserSettings).not.toHaveBeenCalled();
 	});
 

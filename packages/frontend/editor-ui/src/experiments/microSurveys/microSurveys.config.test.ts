@@ -241,32 +241,6 @@ describe('parseMicroSurveysConfig', () => {
 		).toEqual([]);
 	});
 
-	it('still reads surveys that have the retired teaser key', () => {
-		const config = parseMicroSurveysConfig({
-			surveys: [
-				{ ...validSurvey, teaser: 'Quick question?' },
-				{ id: 'legacy', trigger: 'workflow_published', question: 'Easy?', teaser: 'Hi' },
-			],
-		});
-
-		expect(config.surveys.map((survey) => survey.id)).toEqual(['publish-ease-1', 'legacy']);
-	});
-
-	it('keeps only valid scores in a survey of the first format', () => {
-		const [survey] = parseMicroSurveysConfig({
-			surveys: [
-				{
-					id: 'legacy',
-					trigger: 'workflow_published',
-					question: 'Easy?',
-					followUp: { message: 'Why?', scores: [0, 1, 2, 9] },
-				},
-			],
-		}).surveys;
-
-		expect(survey.steps[1].showIf).toEqual({ step: 1, scores: [1, 2] });
-	});
-
 	it('rejects options that do not fit on one line, and new-user filters on experienced users', () => {
 		const ids = (surveys: Array<Record<string, unknown>>) =>
 			parseMicroSurveysConfig({ surveys }).surveys.map((survey) => survey.id);
@@ -329,47 +303,6 @@ describe('parseMicroSurveysConfig', () => {
 				{ ...validSurvey, id: 'reversed', startsAt: '2026-12-10', endsAt: '2026-12-01' },
 			]),
 		).toEqual(['day', 'utc', 'offset']);
-	});
-
-	it('converts a survey in the first format to steps', () => {
-		const config = parseMicroSurveysConfig({
-			surveys: [
-				{
-					id: 'legacy',
-					trigger: 'workflow_published',
-					question: 'How easy was it?',
-					scale: 6,
-					lowLabel: 'Hard',
-					followUp: {
-						message: 'Want to tell us more?',
-						feedbackPlaceholder: 'What made it hard?',
-						bookingMessage: 'Want to talk?',
-						linkLabel: 'Book a call',
-						url: 'https://example.com/book',
-						scores: [1, 2],
-					},
-				},
-			],
-		});
-
-		const showIf = { step: 1, scores: [1, 2] };
-		expect(config.surveys[0].steps).toEqual([
-			{ type: 'scale', question: 'How easy was it?', start: 1, scale: 6, lowLabel: 'Hard' },
-			{
-				type: 'text',
-				question: 'Want to tell us more?',
-				placeholder: 'What made it hard?',
-				required: false,
-				showIf,
-			},
-			{
-				type: 'call',
-				question: 'Want to talk?',
-				buttonLabel: 'Book a call',
-				url: 'https://example.com/book',
-				showIf,
-			},
-		]);
 	});
 });
 

@@ -49,15 +49,15 @@ describe('UserSelfSettingsUpdateRequestDto', () => {
 			const data = {
 				microSurveys: {
 					shown: { 'publish-difficulty': 1_700_000_000_000 },
-					lastShownAt: 1_700_000_000_000,
 					lastShownBy: { research: 1_700_000_000_000 },
-					optedOutAt: 1_700_000_000_000,
+					optedOutBy: { cs: 1_700_000_000_000 },
 				},
 			};
 
 			const result = UserSelfSettingsUpdateRequestDto.safeParse(data);
 
 			expect(result.success).toBe(true);
+			expect(result.data?.microSurveys).toEqual(data.microSurveys);
 		});
 
 		it('should pass validation with mcpJsonNudge', () => {
@@ -73,7 +73,7 @@ describe('UserSelfSettingsUpdateRequestDto', () => {
 
 	describe('invalid payloads', () => {
 		it('should fail validation with a negative microSurveys timestamp', () => {
-			const data = { microSurveys: { optedOutAt: -1 } };
+			const data = { microSurveys: { optedOutBy: { research: -1 } } };
 
 			const result = UserSelfSettingsUpdateRequestDto.safeParse(data);
 
