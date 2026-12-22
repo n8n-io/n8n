@@ -4006,17 +4006,32 @@ describe('SourceControlImportService', () => {
 				expect(workflowService.delete).not.toHaveBeenCalled();
 			});
 
-			it('reports a server error once and keeps workflow details in the thrown message', async () => {
-				workflowService.delete.mockRejectedValueOnce(new InternalServerError('Cannot delete wf-1'));
+			it.each(['deactivateWorkflow', 'delete'] as const)(
+				'reports a server error from %s once with its own stack frames',
+				async (method) => {
+					const failure = new InternalServerError(
+						'Cannot delete wf-1\n    at My workflow',
+						new Error('wf-1'),
+					);
+					const frames = `    at WorkflowService.${method} (workflow.service.ts:10:2)\n    at pull (pull.ts:20:3)`;
+					failure.stack = `${failure.name}: ${failure.message}\n${frames}\nCaused by: wf-1`;
+					workflowService[method].mockRejectedValueOnce(failure);
 
-				await expect(service.deleteWorkflowsNotInWorkfolder(user, [candidate])).rejects.toThrow(
-					'Failed to delete workflow(s) "My workflow" (wf-1) while pulling from source control: Cannot delete wf-1',
-				);
-				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
-					'Failed to delete resources while pulling from source control',
-					{ extra: { resourceType: 'workflow', resourceCount: 1 } },
-				);
-			});
+					await expect(service.deleteWorkflowsNotInWorkfolder(user, [candidate])).rejects.toThrow(
+						'Failed to delete workflow(s) "My workflow" (wf-1) while pulling from source control: Cannot delete wf-1\n    at My workflow',
+					);
+					expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+						extra: { resourceType: 'workflow', resourceCount: 1 },
+					});
+					const [reported] = errorReporter.error.mock.calls[0];
+					const summary = 'Failed to delete resources while pulling from source control';
+					expect(reported).toMatchObject({
+						message: summary,
+						stack: `Error: ${summary}\n${frames}`,
+					});
+					expect(reported).not.toHaveProperty('cause');
+				},
+			);
 		});
 
 		describe('deleteCredentialsNotInWorkfolder', () => {
@@ -4053,7 +4068,9 @@ describe('SourceControlImportService', () => {
 				const candidates = Array.from({ length: 12 }, (_, i) =>
 					mock<SourceControlledFile>({ id: `project-${i}`, name: `Project ${i}` }),
 				);
-				sharedWorkflowRepository.find.mockRejectedValueOnce(new Error('boom'));
+				const failure = new Error('boom');
+				failure.stack = 'Project 9 (project-9)';
+				sharedWorkflowRepository.find.mockRejectedValueOnce(failure);
 
 				await expect(
 					service.deleteTeamProjectsNotInWorkfolder(user, candidates, []),
@@ -4061,7 +4078,10 @@ describe('SourceControlImportService', () => {
 					'"Project 9" (project-9) and 2 more while pulling from source control: boom',
 				);
 				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
-					'Failed to delete resources while pulling from source control',
+					expect.objectContaining({
+						message: 'Failed to delete resources while pulling from source control',
+						stack: undefined,
+					}),
 					{ extra: { resourceType: 'project', resourceCount: 12 } },
 				);
 			});
@@ -4231,7 +4251,9 @@ describe('SourceControlImportService', () => {
 					'Failed to delete folder(s) "My folder" (folder1) while pulling from source control: statement timeout',
 				);
 				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
-					'Failed to delete resources while pulling from source control',
+					expect.objectContaining({
+						message: 'Failed to delete resources while pulling from source control',
+					}),
 					{ extra: { resourceType: 'folder', resourceCount: 1 } },
 				);
 

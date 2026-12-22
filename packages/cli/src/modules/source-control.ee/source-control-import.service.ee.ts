@@ -36,6 +36,7 @@ import { Service } from '@n8n/di';
 import { PROJECT_ADMIN_ROLE_SLUG } from '@n8n/permissions';
 import { In, type DataSourceOptions, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { redactText } from '@n8n/utils/redaction/redact-text';
 import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import isEqual from 'lodash/isEqual';
@@ -2375,11 +2376,23 @@ export class SourceControlImportService {
 			.join(', ');
 		const overflow =
 			candidates.length > maxListed ? ` and ${candidates.length - maxListed} more` : '';
-		const message = `Failed to delete ${type}(s) ${resources}${overflow} while pulling from source control: ${ensureError(error).message}`;
+		const original = ensureError(error);
+		const message = `Failed to delete ${type}(s) ${resources}${overflow} while pulling from source control: ${original.message}`;
 
 		// Check the original error before the controller converts the failure to a 4xx.
 		if (shouldReportError(error)) {
-			this.errorReporter.error('Failed to delete resources while pulling from source control', {
+			const diagnostic = new Error('Failed to delete resources while pulling from source control');
+			// The reporter uses frames to identify duplicates. Exclude the full message and any appended cause.
+			const header = Error.prototype.toString.call(original);
+			const { stack } = original;
+			const frames =
+				typeof stack === 'string' && stack.startsWith(header)
+					? /^(?:\n    at .+)+/.exec(stack.slice(header.length))?.[0]
+					: undefined;
+			diagnostic.stack = frames
+				? `${diagnostic.toString()}${redactText(frames, { detect: ['email', 'url'] }).text}`
+				: undefined;
+			this.errorReporter.error(diagnostic, {
 				extra: { resourceType: type, resourceCount: candidates.length },
 			});
 		}
