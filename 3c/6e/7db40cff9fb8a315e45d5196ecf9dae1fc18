@@ -1,0 +1,21 @@
+packages/cli/test/integration/modules/runtime-credentials.integration.test.ts
+  s_55ae21fc630a18::t_bf7265f96259e0 18-19,36,39-41,367-425
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/authenticate-context.test.ts
+  s_55ae21fc630a18::t_e8ea7b2fa43126 47-56,91-100,132-180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c6e7db40cff9fb8a315e45d5196ecf9dae1fc18",
+  "prompts": {},
+  "sessions": {
+    "s_55ae21fc630a18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d679524-0b6a-4261-b536-61d715bef3c6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}
