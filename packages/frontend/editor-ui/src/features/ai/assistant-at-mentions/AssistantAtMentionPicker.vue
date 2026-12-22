@@ -58,7 +58,6 @@ const RETRY_SOURCES_ITEM_ID = 'retry-sources';
 const ERROR_ITEM_PREFIX = 'error:';
 const LOADING_ITEM_PREFIX = 'loading:';
 const GATEWAY_SECTION_ID = 'gateway-credits';
-const SOURCES_LOADING_ITEM_ID = 'state:sources-loading';
 const GATEWAY_ACTION_ITEM_PREFIX = 'gateway-action:';
 
 type MentionMenuItem = DropdownMenuItemProps<string, MentionMenuData>;
@@ -76,7 +75,7 @@ const props = withDefaults(
 		/** The element the menu opens over, at its width, or a place such as the typed `@`. */
 		reference?: HTMLElement | { getBoundingClientRect: () => DOMRect } | null;
 		disabled?: boolean;
-		/** Gateway credits actions to offer. */
+		/** Gateway credits actions to offer, after the resources of the instance. */
 		gatewayActions?: readonly GatewayActionChip[];
 	}>(),
 	{
@@ -270,11 +269,10 @@ const isSourcesLoading = computed(
 
 /** Browse: one section row with the actions as its sub-menu. Search: the matching actions. */
 const gatewayMenuItems = computed<MentionMenuItem[]>(() => {
-	if (props.gatewayActions.length === 0) return [];
+	// Keep the spinner until mentions can take the initial keyboard highlight.
+	if (props.gatewayActions.length === 0 || isSourcesLoading.value) return [];
 	const query = props.query.trim();
 	if (query) {
-		// Keep the spinner until mentions can take the initial keyboard highlight.
-		if (isSourcesLoading.value) return [];
 		return props.gatewayActions
 			.filter((action) => matchesGatewayActionQuery(action, query))
 			.map((action) => toGatewayActionMenuItem(action, true));
@@ -330,32 +328,21 @@ const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
 });
 
 /**
- * The menu shows its loading and empty states only while it is empty, and the
- * Gateway credits section keeps it from being empty, so these states need rows.
+ * The menu shows its empty state only while it is empty, and the Gateway credits
+ * section keeps it from being empty, so this state needs a row.
  */
-const sourcesStateMenuItems = computed<MentionMenuItem[]>(() => {
+const sourcesEmptyMenuItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim() || gatewayMenuItems.value.length === 0) return [];
-	if (isSourcesLoading.value) {
-		return [
-			{
-				id: SOURCES_LOADING_ITEM_ID,
-				label: i18n.baseText('generic.loadingEllipsis'),
-				disabled: true,
-			},
-		];
-	}
 	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size > 0) return [];
 	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
 });
 
-const menuItems = computed<MentionMenuItem[]>(() => {
-	const mentions = mentionMenuItems.value;
-	const gateway = gatewayMenuItems.value;
-	const rows = props.query.trim() ? [...mentions, ...gateway] : [...gateway, ...mentions];
-	return [...rows, ...sourcesErrorMenuItems.value, ...sourcesStateMenuItems.value];
-});
-
-const isLoading = computed(() => gatewayMenuItems.value.length === 0 && isSourcesLoading.value);
+const menuItems = computed<MentionMenuItem[]>(() => [
+	...mentionMenuItems.value,
+	...sourcesEmptyMenuItems.value,
+	...gatewayMenuItems.value,
+	...sourcesErrorMenuItems.value,
+]);
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
@@ -467,7 +454,7 @@ const isEmptySearchShown = computed(
 	() =>
 		props.modelValue &&
 		props.query.trim().length > 0 &&
-		!isLoading.value &&
+		!isSourcesLoading.value &&
 		menuItems.value.length === 0 &&
 		sources.providerErrors.value.size === 0,
 );
@@ -615,7 +602,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		:width="menuWidth"
 		:extra-popper-class="$style.menuContent"
 		:disabled="disabled"
-		:loading="isLoading"
+		:loading="isSourcesLoading"
 		:empty-text="emptyText"
 		:search-placeholder="searchPlaceholder"
 		placement="top-start"
@@ -657,7 +644,6 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		</template>
 		<template #item-leading="{ item, ui }">
 			<N8nIcon v-if="item.id === GATEWAY_SECTION_ID" icon="wallet" size="large" :class="ui.class" />
-			<N8nSpinner v-else-if="item.id === SOURCES_LOADING_ITEM_ID" size="small" :class="ui.class" />
 			<NodeIcon
 				v-else-if="item.data?.gatewayAction"
 				:node-type="item.data.nodeType"

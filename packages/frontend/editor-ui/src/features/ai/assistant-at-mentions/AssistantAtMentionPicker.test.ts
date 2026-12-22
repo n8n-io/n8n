@@ -582,13 +582,13 @@ describe('AssistantAtMentionPicker', () => {
 			});
 		}
 
-		it('lists the actions in a Gateway credits actions section at the top, with the wallet icon', async () => {
+		it('lists the actions in a Gateway credits actions section after the mentions, with the wallet icon', async () => {
 			const { findByText, getAllByRole } = renderWithActions('');
 
 			const section = (await findByText('Gateway credits actions')).closest('[role="menuitem"]');
 			await findByText('Orders');
 
-			expect(getAllByRole('menuitem')[0]).toBe(section);
+			expect(getAllByRole('menuitem').at(-1)).toBe(section);
 			expect(section?.querySelector('[data-icon="wallet"]')).not.toBeNull();
 		});
 
@@ -648,27 +648,35 @@ describe('AssistantAtMentionPicker', () => {
 			expect(selection).toMatchObject({ telemetry: { resultPosition: 1 } });
 		});
 
-		it('shows a loading row under the section while the other rows load', async () => {
+		// The section is the first row while the workflows load, so Enter would open it.
+		it('shows the section only when the other rows are loaded, and highlights a workflow', async () => {
+			const input = document.createElement('textarea');
+			document.body.append(input);
 			setActivePinia(createTestingPinia());
 			const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');
-			vi.mocked(useRecentWorkflowsStore().resolveRecentWorkflows).mockReturnValue(
-				new Promise(() => {}),
-			);
-			const { findByText, getAllByRole } = renderComponent({
+			const response = deferred<IWorkflowDb[]>();
+			vi.mocked(useRecentWorkflowsStore().resolveRecentWorkflows).mockReturnValue(response.promise);
+			const { findByText, queryByText } = renderComponent({
 				props: {
 					modelValue: true,
 					query: '',
 					projectId: 'project-1',
+					inputElement: input,
 					gatewayActions: [readWebPage],
 				},
 			});
 
+			await waitFor(() => expect(document.querySelector('.n8n-spinner')).toBeVisible());
+			expect(queryByText('Gateway credits actions')).toBeNull();
+
+			response.resolve([{ id: 'w1', name: 'Orders' } as IWorkflowDb]);
 			expect(await findByText('Gateway credits actions')).toBeVisible();
-			expect(await findByText('Loading...')).toBeVisible();
-			expect(getAllByRole('menuitem')).toHaveLength(2);
+			const row = (await findByText('Orders')).closest('[role="menuitem"]');
+			await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(row?.id));
+			input.remove();
 		});
 
-		it('shows the empty text under the section when there are no other rows', async () => {
+		it('shows the empty text above the section when there are no other rows', async () => {
 			const { findByText } = renderComponent({
 				props: { modelValue: true, query: '', gatewayActions: [readWebPage] },
 			});
