@@ -305,7 +305,7 @@ function onHeightTransitionEnd(event: TransitionEvent) {
 		background: transparent !important;
 		color: var(--text-color);
 		display: block;
-		padding: 1em;
+		padding: var(--spacing--sm);
 	}
 }
 .isExpanded {
