@@ -1,0 +1,20 @@
+packages/quality/testing/playwright/tests/e2e/credentials/crud.spec.ts
+  s_d5347f9c6ade57::t_2c808e0c3cc5f6 409-412
+  s_d5347f9c6ade57::t_3c6cea29a4dd07 342-408,413-443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "880d94c146a975fa4faed658c4507e79c368c636",
+  "prompts": {},
+  "sessions": {
+    "s_d5347f9c6ade57": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29cba-ff0a-7e00-8394-16422de19cc7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

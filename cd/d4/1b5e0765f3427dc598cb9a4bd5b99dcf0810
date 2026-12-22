@@ -1,0 +1,46 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasRunWorkflowButton.vue
+  s_e772d4b619cae4::t_81e6a617e9cc3d 19-24,174-178,182-185,187-242
+  s_e772d4b619cae4::t_d9a2dd2f71158f 162,173,243,258-261
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_e772d4b619cae4::t_1e772ebd8e8200 18,1044,1087,1132,1144
+  s_e772d4b619cae4::t_73e6a99710d519 1251-1252
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsView.vue
+  s_e772d4b619cae4::t_60be8133412268 16,163,178,197,257,321-322
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/ButtonGroup.vue
+  s_e772d4b619cae4::t_2c82cd6a8c7ce4 60
+packages/frontend/editor-ui/src/features/agents/components/AgentPublishButton.vue
+  s_e772d4b619cae4::t_d76b9415486df5 4
+  s_e772d4b619cae4::t_81e6a617e9cc3d 221-225,227-264,266-267
+  s_e772d4b619cae4::t_6d86e15ecc584c 219-220,268,282-284
+  s_e772d4b619cae4::t_22c8532528dd23 285-286
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectCreateResource.vue
+  s_e772d4b619cae4::t_2a9807987a99c8 65
+  s_e772d4b619cae4::t_f165f3136d6904 7,40,60
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/SplitButton.vue
+  s_e772d4b619cae4::t_29dbf3771c06ad 2,33,59,72-73
+packages/frontend/editor-ui/src/features/agents/components/AgentTestButton.vue
+  s_e772d4b619cae4::t_01ee90958392df 4,105,121,144
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/WebFetchApprovalMessage.vue
+  s_e772d4b619cae4::t_9777036065103c 77,103,153
+  s_e772d4b619cae4::t_81e6a617e9cc3d 4-10
+packages/frontend/editor-ui/src/features/settings/migrationReport/components/SplitButton.vue
+  s_e772d4b619cae4::t_a79c906b84aff8 6,46,70
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/__snapshots__/CanvasRunWorkflowButton.test.ts.snap
+  s_e772d4b619cae4::t_e817dc1de9cff7 6-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cdd41b5e0765f3427dc598cb9a4bd5b99dcf0810",
+  "prompts": {},
+  "sessions": {
+    "s_e772d4b619cae4": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a29d29-8cab-75a0-a68f-02dbdc871404",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
