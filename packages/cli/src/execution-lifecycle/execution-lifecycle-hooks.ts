@@ -41,7 +41,6 @@ import { saveExecutionProgress } from './save-execution-progress';
 import {
 	determineFinalExecutionStatus,
 	prepareExecutionDataForDbUpdate,
-	retryOutcomeWhileDatabaseUnreachable,
 	retryWhileDatabaseUnreachable,
 	saveExecutionOutcome,
 	updateExistingExecutionMetadata,
@@ -772,9 +771,8 @@ function hookFunctionsSave(
 				if (!(await unsavedManualExecutionService.keep(this.executionId))) {
 					// The final status goes in the same write, so a crash sweep cannot finish the run again.
 					markEnded(
-						await retryOutcomeWhileDatabaseUnreachable(
+						await retryWhileDatabaseUnreachable(
 							this.executionId,
-							finalState,
 							async () =>
 								await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
 						),
@@ -830,9 +828,8 @@ function hookFunctionsSave(
 				}
 
 				markEnded(
-					await retryOutcomeWhileDatabaseUnreachable(
+					await retryWhileDatabaseUnreachable(
 						this.executionId,
-						finalState,
 						async () =>
 							await executionPersistence.deleteInFlightExecution(
 								{

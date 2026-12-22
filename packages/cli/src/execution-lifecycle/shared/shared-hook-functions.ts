@@ -21,14 +21,14 @@ const DATABASE_RETRY_MAX_DELAY_MS = 30 * Time.seconds.toMilliseconds;
 
 export async function retryWhileDatabaseUnreachable<T>(
 	executionId: string,
-	write: (isRetry: boolean) => Promise<T>,
+	write: () => Promise<T>,
 ): Promise<T> {
 	const logger = Container.get(Logger);
 	const giveUpAt = Date.now() + DATABASE_RETRY_WINDOW_MS;
 
 	for (let attempt = 1; ; attempt++) {
 		try {
-			return await write(attempt > 1);
+			return await write();
 		} catch (error) {
 			if (!isDatabaseConnectionError(error)) throw error;
 
@@ -53,21 +53,6 @@ export async function retryWhileDatabaseUnreachable<T>(
 			await sleep(delayMs);
 		}
 	}
-}
-
-export async function retryOutcomeWhileDatabaseUnreachable<T extends { ended: boolean }>(
-	executionId: string,
-	outcome: Pick<Partial<IExecutionDb>, 'status' | 'stoppedAt'>,
-	write: () => Promise<T>,
-): Promise<T> {
-	const executionPersistence = Container.get(ExecutionPersistence);
-
-	return await retryWhileDatabaseUnreachable(executionId, async (isRetry) => {
-		const endedByEarlierAttempt =
-			isRetry && (await executionPersistence.isEndedWith(executionId, outcome));
-		const result = await write();
-		return endedByEarlierAttempt ? { ...result, ended: true } : result;
-	});
 }
 
 export function determineFinalExecutionStatus(runData: IRun): ExecutionStatus {
@@ -170,9 +155,8 @@ export async function saveExecutionOutcome(parameters: {
 	});
 
 	const executionPersistence = Container.get(ExecutionPersistence);
-	const result = await retryOutcomeWhileDatabaseUnreachable(
+	const result = await retryWhileDatabaseUnreachable(
 		executionId,
-		executionData,
 		async () =>
 			await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions),
 	);
