@@ -7726,6 +7726,8 @@
 	"workflowExtraction.modal.title": "Convert to sub-workflow",
 	"workflowExtraction.modal.description": "Convert {nodeCount} node to a new sub-workflow | Convert {nodeCount} nodes to a new sub-workflow",
 	"workflowHelpers.showMessage.title": "Problem saving workflow",
+	"workflowHelpers.showMessage.conflictingWebhook.title": "Conflicting webhook path",
+	"workflowHelpers.showMessage.conflictingWebhook.message": "Workflow set to inactive: Live webhook in another workflow uses same path as node '{nodeName}'.",
 	"workflowOpen.created": "Created",
 	"workflowOpen.filterWorkflows": "Filter by tags",
 	"workflowOpen.name": "@:_reusableBaseText.name",
