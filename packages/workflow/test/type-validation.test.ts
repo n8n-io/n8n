@@ -318,6 +318,41 @@ describe('Type Validation', () => {
 				});
 			});
 		});
+
+		describe('defaultZone', () => {
+			const parse = (value: string, defaultZone: string) => {
+				const result = validateFieldType('date', value, 'dateTime', { defaultZone });
+				if (!result.valid) throw new Error(result.errorMessage);
+				const newValue: unknown = result.newValue;
+				if (!DateTime.isDateTime(newValue)) throw new Error('Expected a DateTime');
+				return newValue.toUTC().toISO();
+			};
+
+			it('should read a date without an offset in the given zone', () => {
+				const previousZone = Settings.defaultZone;
+				Settings.defaultZone = 'Asia/Tokyo';
+				try {
+					expect(parse('2026-02-01 09:00', 'America/New_York')).toBe('2026-02-01T14:00:00.000Z');
+				} finally {
+					Settings.defaultZone = previousZone;
+				}
+			});
+
+			it('should keep the instant of a date with an explicit offset', () => {
+				const previousZone = Settings.defaultZone;
+				Settings.defaultZone = 'Asia/Tokyo';
+				try {
+					expect(parse('2026-02-01T09:00:00Z', 'America/New_York')).toBe(
+						'2026-02-01T09:00:00.000Z',
+					);
+					expect(parse('2026-02-01T09:00:00+02:00', 'America/New_York')).toBe(
+						'2026-02-01T07:00:00.000Z',
+					);
+				} finally {
+					Settings.defaultZone = previousZone;
+				}
+			});
+		});
 	});
 	describe('getValueDescription util function', () => {
 		it('should return correct description', () => {
