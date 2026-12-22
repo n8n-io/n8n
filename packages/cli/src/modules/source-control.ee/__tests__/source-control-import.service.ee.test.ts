@@ -59,7 +59,6 @@ import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 import { type ProjectService, TeamProjectOverQuotaError } from '@/services/project.service.ee';
 import type { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
-import type { OwnershipService } from '@/services/ownership.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 import type {
 	ProjectMutationHooksProxy,
@@ -121,7 +120,6 @@ describe('SourceControlImportService', () => {
 	const executionPersistence = mock<ExecutionPersistence>();
 	const credentialsService = mock<CredentialsService>();
 	const projectService = mock<ProjectService>();
-	const ownershipService = mock<OwnershipService>();
 	const transactionManager = mock<EntityManager>();
 	const cascadeManager = mock<EntityManager>();
 
