@@ -210,6 +210,39 @@ describe('TagsDropdown - combobox input', () => {
 		expect(createTag).not.toHaveBeenCalled();
 	});
 
+	it('closes the menu when Manage tags is chosen', async () => {
+		const { container, emitted } = renderComponent(TagsDropdown, {
+			pinia: createTestingPinia(),
+			props: {
+				placeholder: 'pick tags',
+				modelValue: [],
+				eventBus: null,
+				allTags: ALL_TAGS,
+				isLoading: false,
+				tagsById: { '1': ALL_TAGS[0], '2': ALL_TAGS[1] },
+				manageEnabled: true,
+			},
+		});
+		await flush();
+
+		const input = container.querySelector<HTMLInputElement>('input')!;
+		await userEvent.click(input);
+		await waitFor(() => {
+			expect(document.querySelector('[role="listbox"]')?.textContent).toContain('Manage tags');
+		});
+
+		const manageOption = [...document.querySelectorAll('[role="option"]')].find((option) =>
+			option.textContent?.includes('Manage tags'),
+		);
+		expect(manageOption).toBeInstanceOf(HTMLElement);
+		await userEvent.click(manageOption as HTMLElement);
+
+		await waitFor(() => {
+			expect(emitted()['manage-tags']).toBeTruthy();
+			expect(document.querySelector('[role="listbox"][data-state="open"]')).toBeNull();
+		});
+	});
+
 	it('keeps the applied tag name on the chip while searching', async () => {
 		const { container, getByTestId } = renderComponent(TagsDropdown, {
 			pinia: createTestingPinia(),

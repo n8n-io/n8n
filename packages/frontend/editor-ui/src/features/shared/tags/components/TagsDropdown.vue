@@ -63,6 +63,7 @@ const lookupGeneration = ref(0);
 
 const filter = ref('');
 const focused = ref(false);
+const dropdownOpen = ref(false);
 const preventUpdate = ref(false);
 
 const container = ref<HTMLDivElement>();
@@ -163,9 +164,7 @@ const tagItems = computed(() => {
 			icon: { type: 'icon', value: 'cog' },
 			onSelect: (event: Event) => {
 				event.preventDefault();
-				filter.value = '';
-				emit('manage-tags');
-				emit('blur');
+				openManageTags();
 			},
 		});
 	}
@@ -267,13 +266,18 @@ function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 }
 
+function openManageTags() {
+	filter.value = '';
+	dropdownOpen.value = false;
+	emit('manage-tags');
+	emit('blur');
+}
+
 function onTagsUpdated(value: unknown) {
 	if (!isStringArray(value)) return;
 
 	if (value.includes(MANAGE_KEY)) {
-		filter.value = '';
-		emit('manage-tags');
-		emit('blur');
+		openManageTags();
 		return;
 	}
 	if (value.includes(CREATE_KEY)) {
@@ -314,6 +318,7 @@ function focusOnInput() {
 }
 
 function onOpenChange(open: boolean) {
+	dropdownOpen.value = open;
 	if (!open) {
 		filter.value = '';
 		focused.value = false;
@@ -337,6 +342,7 @@ onClickOutside(
 		<N8nCombobox
 			:key="lookupGeneration"
 			ref="selectRef"
+			:open="dropdownOpen"
 			:model-value="appliedTags"
 			:items="tagItems"
 			multiple
