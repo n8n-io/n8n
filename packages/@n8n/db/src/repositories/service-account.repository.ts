@@ -1,9 +1,10 @@
 import { Service } from '@n8n/di';
 import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource, Not } from '@n8n/typeorm';
+import { DataSource, In, Not, Raw } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
+import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import {
 	Project,
 	ProjectRelation,
@@ -57,6 +58,19 @@ export class ServiceAccountRepository {
 		});
 	}
 
+	/** The ID and name of each service account in `ids`. */
+	async findNamesByIds(
+		ids: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ id: string; name: string }>> {
+		if (ids.length === 0) return [];
+		const accounts = await this.table.managerFor(ctx).find(ServiceAccount, {
+			where: { id: In(ids) },
+			relations: { details: true },
+		});
+		return accounts.map((account) => ({ id: account.id, name: account.details.name }));
+	}
+
 	/** The account with its role, so that a caller can build its principal. */
 	async findWithRoleById(id: string, ctx: OperationContext = {}): Promise<ServiceAccount | null> {
 		return await this.table.managerFor(ctx).findOne(ServiceAccount, {
@@ -93,14 +107,23 @@ export class ServiceAccountRepository {
 
 	/**
 	 * A page of the standalone accounts, newest first, with their role and
-	 * creator, and the total count.
+	 * creator, and the total count. `search` matches part of the name, in any case.
 	 */
 	async findStandaloneAccountsAndCount(
-		{ skip, take }: { skip: number; take: number },
+		{ skip, take, search }: { skip: number; take: number; search?: string },
 		ctx: OperationContext = {},
 	): Promise<[ServiceAccount[], number]> {
 		return await this.table.managerFor(ctx).findAndCount(ServiceAccount, {
-			where: standaloneAccount,
+			where: search
+				? {
+						...standaloneAccount,
+						details: {
+							name: Raw((column) => `LOWER(${column}) LIKE LOWER(:search) ${LIKE_ESCAPE_CLAUSE}`, {
+								search: `%${escapeLike(search)}%`,
+							}),
+						},
+					}
+				: standaloneAccount,
 			relations: { details: { createdBy: true }, role: true },
 			order: { createdAt: 'DESC', id: 'ASC' },
 			skip,

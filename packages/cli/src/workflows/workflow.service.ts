@@ -1,6 +1,7 @@
 import { parseExecutionBlockCauses, UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
 import type {
 	CallableSubworkflowsResponse,
+	CustomFieldValuesInput,
 	ListCallableSubworkflowsQueryDto,
 	WorkflowExecutionBlockCause,
 	WorkflowExecutionBlockCounts,
@@ -91,8 +92,12 @@ import {
 	getRequiredRedactionScopes,
 	getWorkflowProjectDetailsSafe,
 } from './utils';
+import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { WorkflowFinderService } from './workflow-finder.service';
-import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
+import {
+	savesDisposableVersions,
+	WorkflowHistoryService,
+} from './workflow-history/workflow-history.service';
 
 import { WorkflowValidationService } from './workflow-validation.service';
 
@@ -144,6 +149,7 @@ export type GetManyOptions = {
 	onlySharedWithMe?: boolean;
 	/** Attach the list publication badge; only the workflow list UI wants this. */
 	includePublicationStatus?: boolean;
+	includeCustomFields?: boolean;
 	requiredScopes?: Scope[];
 };
 
@@ -199,6 +205,8 @@ type WorkflowUpdateOptions = {
 	allowMissingCredentialIds?: ReadonlySet<string>;
 	/** The version-scoped settings of a restored version, such as its engine. */
 	restoredVersionSettings?: VersionedWorkflowSettings;
+	/** Written in the transaction of the workflow write. Does not change `versionId`. */
+	customFields?: CustomFieldValuesInput;
 };
 
 type ActivateWorkflowOptions = {
@@ -272,6 +280,7 @@ export class WorkflowService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly WorkflowVersionedSettingsService: WorkflowVersionedSettingsService,
+		private readonly workflowCustomFields: WorkflowCustomFieldsService,
 	) {}
 
 	/**
@@ -354,6 +363,7 @@ export class WorkflowService {
 			includeFolders = false,
 			onlySharedWithMe = false,
 			includePublicationStatus = false,
+			includeCustomFields = false,
 			requiredScopes = ['workflow:read'],
 		}: GetManyOptions = {},
 	) {
@@ -453,6 +463,10 @@ export class WorkflowService {
 		}
 
 		this.cleanupSharedField(workflows);
+
+		if (includeCustomFields) {
+			workflows = await this.workflowCustomFields.addTo<(typeof workflows)[number]>(workflows);
+		}
 
 		// Kicked off before the folder merge — `workflows` holds only workflow rows
 		// here — and awaited last, so it overlaps the resolvable-credentials lookup.
@@ -682,7 +696,12 @@ export class WorkflowService {
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity> {
 		const prepared = await this.prepareUpdate(user, workflowUpdateData, workflowId, options, ctx);
-		const saved = await this.savePreparedUpdate(prepared);
+		const saved = options.customFields
+			? await this.workflowRepository.runInTransaction(
+					ctx,
+					async (_trx, trxCtx) => await this.savePreparedUpdate(prepared, trxCtx),
+				)
+			: await this.savePreparedUpdate(prepared);
 		return await this.finishUpdate(prepared, saved);
 	}
 
@@ -713,6 +732,7 @@ export class WorkflowService {
 			readOnlyNodeEdits = 'restore',
 			unsentNodeFields = [],
 			allowMissingCredentialIds,
+			customFields,
 		} = options;
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
 			'workflow:update',
@@ -979,6 +999,7 @@ export class WorkflowService {
 				aiBuilderAssisted,
 				versionName,
 				versionDescription,
+				customFields,
 			},
 		};
 	}
@@ -1095,7 +1116,8 @@ export class WorkflowService {
 	) {
 		const { user, updatePayload, cleared, saveNewVersion } = prepared;
 		const workflowId = prepared.workflow.id;
-		const { tagIds, autosaved, source, versionName, versionDescription } = prepared.options;
+		const { tagIds, autosaved, source, versionName, versionDescription, customFields } =
+			prepared.options;
 		if (saveNewVersion) {
 			const versionMetadata =
 				versionName || versionDescription
@@ -1119,6 +1141,9 @@ export class WorkflowService {
 		});
 		if (tagIds) {
 			await this.workflowTagMappingRepository.overwriteTaggings(workflowId, tagIds, ctx);
+		}
+		if (customFields) {
+			await this.workflowCustomFields.write(workflowId, customFields, ctx);
 		}
 		const savedWorkflow = await this.workflowRepository.get(
 			{ id: workflowId },
@@ -1654,11 +1679,10 @@ export class WorkflowService {
 			const updateFields: UpdateWorkflowHistoryVersionDto = {};
 			if (options.name !== undefined) updateFields.name = options.name;
 			if (options.description !== undefined) updateFields.description = options.description;
-			await this.workflowHistoryService.updateVersion(
-				workflowId,
-				versionIdToActivate,
-				updateFields,
-			);
+			await this.workflowHistoryService.updateVersion(workflowId, versionIdToActivate, {
+				...updateFields,
+				...(savesDisposableVersions(source) ? {} : { isDisposable: false }),
+			});
 		}
 
 		// Fetch workflow again with workflowPublishHistory after activation to include the new entry

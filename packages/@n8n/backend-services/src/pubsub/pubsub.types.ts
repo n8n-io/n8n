@@ -105,8 +105,10 @@ export namespace PubSub {
 		export type AgentChatLeaderChannelResult = ToCommand<'agent-chat-leader-channel-result'>;
 		export type AgentConfigChanged = ToCommand<'agent-config-changed'>;
 		export type AgentTasksChanged = ToCommand<'agent-tasks-changed'>;
+		export type AgentWakeupChanged = ToCommand<'agent-wakeup-changed'>;
 		export type RedactionFloorChanged = ToCommand<'redaction-floor-changed'>;
 		export type ReloadTypeAvailabilityPolicies = ToCommand<'reload-type-availability-policies'>;
+		export type ReloadSoftExcludedNodes = ToCommand<'reload-soft-excluded-nodes'>;
 		export type ReloadExecutionLimits = ToCommand<'reload-execution-limits'>;
 		export type PromotionEnvironmentChanged = ToCommand<'promotion-environment-changed'>;
 	}
@@ -174,8 +176,10 @@ export namespace PubSub {
 		| Commands.AgentChatLeaderChannelResult
 		| Commands.AgentConfigChanged
 		| Commands.AgentTasksChanged
+		| Commands.AgentWakeupChanged
 		| Commands.RedactionFloorChanged
 		| Commands.ReloadTypeAvailabilityPolicies
+		| Commands.ReloadSoftExcludedNodes
 		| Commands.ReloadExecutionLimits
 		| Commands.PromotionEnvironmentChanged;
 

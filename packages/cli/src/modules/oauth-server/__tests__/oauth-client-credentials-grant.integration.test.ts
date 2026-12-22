@@ -4,13 +4,14 @@ import { testDb } from '@n8n/backend-test-utils';
 import { type ServiceAccount, UserRepository } from '@n8n/db';
 import type { ModuleInterface } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { LocalAuthorizationServer } from '@n8n/inbound-auth';
+import { ClaimMappingSchema, LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { decode, type JwtPayload } from 'jsonwebtoken';
 import { createHash } from 'node:crypto';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
+import { translateClaims } from '@/modules/inbound-auth-core/identity/external-identity';
 import { PublicApiProtectedResource } from '@/modules/inbound-auth-core/public-api-protected-resource';
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
@@ -258,6 +259,8 @@ describe('with the feature flag on', () => {
 					client_id: client.id,
 					aud: resource,
 					jti: expect.any(String),
+					// The subject is not the client id, so this claim tells a resource server that no person is behind the token.
+					gty: 'client-credentials',
 				});
 				// The stored expiry follows the `exp` claim. The two read the clock one after the other.
 				const stored = await accessTokens.findOneByOrFail({ token: response.body.access_token });
@@ -284,6 +287,23 @@ describe('with the feature flag on', () => {
 			expect(response.statusCode).toBe(200);
 			expect(response.body).not.toHaveProperty('refresh_token');
 			expect(await refreshTokens.count()).toBe(0);
+		});
+
+		test('gets a token that a trusted source reads as the token of a service', async () => {
+			const response = await login(client.id, SECRET);
+
+			// The default claim mapping, with the kind read, as for a source with the feature on.
+			const identity = await translateClaims(
+				claimsOf(response.body.access_token),
+				ClaimMappingSchema.parse({}),
+				Container.get(Logger),
+				true,
+			);
+
+			expect(identity).toMatchObject({
+				ok: true,
+				value: { kind: 'service', subject: account.id, clientId: client.id },
+			});
 		});
 
 		test('gets a new token id for each login', async () => {
@@ -747,6 +767,51 @@ describe('with the feature flag on', () => {
 				expect(firstLogin).toBe(claimsOf(first).jti);
 				expect(secondLogin).toBe(claimsOf(second).jti);
 				expect(firstLogin).not.toBe(secondLogin);
+			});
+		});
+
+		describe('of a request that a surface admits', () => {
+			const ACCEPTED = 'service-account-request-accepted';
+
+			test.each<
+				[surface: string, resourceOf: () => string, probe: typeof probePublicApi, status: number]
+			>([
+				['public-api', () => publicApi.getResourceUrl(), probePublicApi, 200],
+				['instance-mcp', () => mcp.getResourceUrl(), probeMcp, 405],
+			])(
+				'name the service account and the surface %s',
+				async (surface, resourceOf, probe, status) => {
+					const { body } = await login(client.id, SECRET, { resource: resourceOf() });
+
+					expect((await probe(body.access_token)).statusCode).toBe(status);
+
+					expect(emitted(ACCEPTED)).toEqual([{ serviceAccountId: account.id, surface }]);
+				},
+			);
+
+			test('record nothing for the surface that refuses the token', async () => {
+				const { body } = await login(client.id, SECRET, { resource: publicApi.getResourceUrl() });
+
+				expect((await probeMcp(body.access_token)).statusCode).toBe(401);
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// One event only: the MCP server refused the token, the Public API admitted it.
+				expect(emitted(ACCEPTED)).toEqual([
+					{ serviceAccountId: account.id, surface: 'public-api' },
+				]);
+			});
+
+			test('name the caller as a service account on the Public API call event', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// The event fires after the response is sent.
+				await vi.waitFor(() =>
+					expect(emitted('public-api-invoked')).toEqual([
+						expect.objectContaining({ userId: account.id, userKind: 'service' }),
+					]),
+				);
 			});
 		});
 

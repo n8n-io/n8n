@@ -1,4 +1,6 @@
 import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
 	AGENTS_N8N_CHAT_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
@@ -169,10 +171,6 @@ export const INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT = createExperiment(
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 );
 
-export const SURFACE_ASSISTANT_ON_WORKFLOW_ERROR_EXPERIMENT = createExperiment(
-	'119_surface_assistant_on_workflow_error',
-);
-
 export const WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT = createExperiment(
 	'124_workflow_previews_above_assistant',
 );
@@ -224,6 +222,12 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 );
 
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
+
+/** A/B test. The `test` arm runs agent test chats safely: sends and changes are held. */
+export const AGENT_SAFE_TESTING_EXPERIMENT = createExperiment(AGENT_SAFE_TESTING_FLAG, {
+	control: 'control',
+	test: AGENT_SAFE_TESTING_TEST_VARIANT,
+});
 
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
 
@@ -318,6 +322,16 @@ export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
  */
 export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
 
+// Experiment cleanup (169_clarify_publishing)
+export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publishing', {
+	control: 'control',
+	variantA: 'variant-a',
+	variantB: 'variant-b',
+});
+// EOF Experiment cleanup
+
+export const FORCE_FIRST_WORKFLOW_EXPERIMENT = createExperiment('151_force_first_workflow');
+
 export const EXPERIMENTS_TO_TRACK = [
 	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
@@ -325,6 +339,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
 	AGENT_CAPABILITIES_SUBSECTIONS_EXPERIMENT.name,
 	CUSTOM_MCP_SERVERS_EXPERIMENT.name,
+	FORCE_FIRST_WORKFLOW_EXPERIMENT.name,
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT.name,
 	// EOF Experiment cleanup
@@ -374,6 +389,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
+	AGENT_SAFE_TESTING_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -383,4 +399,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
 	// EOF Experiment cleanup
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];
