@@ -4,6 +4,9 @@ import {
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT,
 	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	MCP_TRIAL_EXPERIMENT,
+	// EOF Experiment cleanup
 	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
 	// EOF Experiment cleanup
@@ -21,6 +24,12 @@ export const registerExperimentTracking = () => {
 
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	rules[MCP_DISCOVERY_EXPERIMENT.name] = {
+		requiresEligibility: 'participationAndExposure',
+		reportsLiveVariant: true,
+	};
+	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	rules[MCP_TRIAL_EXPERIMENT.name] = {
 		requiresEligibility: 'participationAndExposure',
 		reportsLiveVariant: true,
 	};

@@ -1,3 +1,4 @@
+import { MCP_TRIAL_EXPERIMENT } from '@/app/constants/experiments';
 import type { McpDiscoveryState } from './mcpDiscovery.schema';
 import { createPinia, disposePinia, getActivePinia, setActivePinia } from 'pinia';
 import { effectScope, nextTick, reactive } from 'vue';
@@ -15,7 +16,10 @@ const mocks = vi.hoisted(() => ({
 	},
 	track: vi.fn(),
 	ui: { sidebarMenuCollapsed: true },
-	flags: { variant: undefined as string | boolean | undefined },
+	flags: {
+		v2: undefined as string | undefined,
+		variant: undefined as string | boolean | undefined,
+	},
 	users: { isInstanceOwner: true, currentUser: { id: 'member' } as { id: string } | undefined },
 	settings: { isCloudDeployment: true, moduleSettings: { mcp: { mcpAccessEnabled: true } } },
 }));
@@ -36,7 +40,8 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track: 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
 		setExperimentEligible: vi.fn(),
-		getVariant: () => reactive(mocks.flags).variant,
+		getVariant: (flag: string) =>
+			flag === MCP_TRIAL_EXPERIMENT.name ? reactive(mocks.flags).v2 : reactive(mocks.flags).variant,
 	}),
 }));
 
@@ -56,6 +61,7 @@ describe('MCP discovery enrollment polling', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		mocks.flags.v2 = undefined;
 		localStorage.removeItem('N8N_MCP_DISCOVERY_SIDEBAR_EXPANDED');
 		mocks.ui.sidebarMenuCollapsed = true;
 		mocks.users.isInstanceOwner = true;
@@ -85,6 +91,15 @@ describe('MCP discovery enrollment polling', () => {
 		scope.run(useMcpDiscoveryEnrollment);
 		await vi.advanceTimersByTimeAsync(0);
 	}
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it.each(['control', 'variant'])('skips the V1 survey and visit for V2 %s', async (arm) => {
+		mocks.flags.v2 = arm;
+		await start();
+		expect(mocks.request).not.toHaveBeenCalled();
+		expect(mocks.cloud.fetchUserCloudAccount).not.toHaveBeenCalled();
+	});
+	// EOF Experiment cleanup
 
 	it.each(['control', 'variant'])(
 		'expands the sidebar once for eligible %s users',

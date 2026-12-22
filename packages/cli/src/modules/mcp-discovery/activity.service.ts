@@ -1,4 +1,4 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import { getMcpClientBrand } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
@@ -13,6 +13,25 @@ export const isClaudeMcpClient = (name: string | undefined): boolean =>
 
 export const discoveryUserKey = (userId: string, field: string) =>
 	`experiment.mcpDiscovery.${userId}.${field}`;
+
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+export const connectionKeyV2 = (userId: string, type: 'oauth' | 'api_key', id: string) =>
+	discoveryUserKey(userId, `v2.${type}.${id}`);
+
+export async function readActivityV2(settings: SettingsRepository, userId: string) {
+	const key = discoveryUserKey(userId, 'v2.eligibleAt');
+	// The original completion key records workflow writes from every MCP client.
+	const usedKey = discoveryUserKey(userId, 'claudeMcpUsedAt');
+	const rows = await settings.findByKeys([key, usedKey]);
+	const eligibleAt = Number(rows.find((row) => row.key === key)?.value);
+	const usedAt = Number(rows.find((row) => row.key === usedKey)?.value);
+	return {
+		key,
+		eligibleAt: Number.isFinite(eligibleAt) && eligibleAt > 0 ? eligibleAt : undefined,
+		hasUsedMcp: Number.isFinite(usedAt) && usedAt > 0,
+	};
+}
+// EOF Experiment cleanup
 
 const connectionField = (caller?: McpCallerAuth): string | undefined =>
 	caller?.authType === 'oauth'
@@ -39,6 +58,23 @@ export class McpDiscoveryActivityService {
 		if (!field) return;
 		await this.settings.claimKey(discoveryUserKey(userId, field), String(Date.now()));
 	}
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	async recordConnectionV2(userId: string, caller: McpCallerAuth, canUsePrompt: boolean) {
+		const id = caller.authType === 'oauth' ? caller.clientId : caller.apiKeyId;
+		if (!id || this.config.deployment.type !== 'cloud') return;
+		const connectedAt = Date.now();
+		const { eligibleAt, hasUsedMcp } = await readActivityV2(this.settings, userId);
+		if (eligibleAt === undefined || hasUsedMcp) return;
+		// A renewed grant can change the tools available to the same client.
+		await this.settings.upsertByKey(
+			connectionKeyV2(userId, caller.authType, id),
+			JSON.stringify({ connectedAt, canUsePrompt }),
+			false,
+			{},
+		);
+	}
+	// EOF Experiment cleanup
 
 	async recordFirstLogin(userId: string, loggedInAt: number): Promise<void> {
 		if (this.config.deployment.type !== 'cloud') return;

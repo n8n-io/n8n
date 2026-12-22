@@ -68,7 +68,7 @@ export class ModuleRegistry {
 		// service-accounts follows oauth-server: it registers the client of each account
 		// at the OAuth server and checks that that module is active.
 		'service-accounts',
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		'mcp-discovery',
 		// EOF Experiment cleanup
 		'provisioning',

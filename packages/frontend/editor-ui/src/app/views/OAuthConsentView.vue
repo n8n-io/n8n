@@ -22,6 +22,10 @@ import { MCP_SCOPE_GROUPS } from '@n8n/frontend-module-mcp';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ScopesSelector } from '@n8n/frontend-module-api-keys';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import McpFirstPrompt from '@/experiments/surfaceMcpToTrialUsers/McpFirstPrompt.vue';
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 
 const consentStore = useConsentStore();
 const usersStore = useUsersStore();
@@ -125,6 +129,25 @@ const firstPartyResourceType = computed(() =>
 );
 const availableScopes = computed(() => clientDetails.value?.scopes ?? []);
 const hasScopes = computed(() => availableScopes.value.length > 0);
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const trial = useMcpTrialStore();
+const showFirstPrompt = computed(() => {
+	const details = clientDetails.value;
+	if (
+		!trial.shouldShowConsentPrompt ||
+		details?.uiHints?.consentType !== 'instance-mcp' ||
+		details.isFirstParty
+	) {
+		return false;
+	}
+
+	// The server omits tools that the instance cannot offer, even for a full grant.
+	const tools = new Set(selectedScopes.value.flatMap((scope) => details.scopeTools?.[scope] ?? []));
+	return ['create_workflow_from_code', 'test_workflow', 'publish_workflow'].every((tool) =>
+		tools.has(tool),
+	);
+});
+// EOF Experiment cleanup
 const trustRequired = computed(
 	() => !!clientDetails.value?.redirectUri && !clientDetails.value?.isFirstParty,
 );
@@ -449,6 +472,9 @@ watch(
 						<li>{{ i18n.baseText('oauth.consentView.action.createDataTables') }}</li>
 						<li>{{ i18n.baseText('oauth.consentView.action.searchProjectsAndFolders') }}</li>
 					</ul>
+					<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2) -->
+					<McpFirstPrompt v-if="showFirstPrompt" source="consent" />
+					<!-- EOF Experiment cleanup -->
 				</div>
 			</div>
 			<footer

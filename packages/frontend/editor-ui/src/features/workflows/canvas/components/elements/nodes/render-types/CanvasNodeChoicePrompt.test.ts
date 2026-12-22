@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import userEvent from '@testing-library/user-event';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import CanvasNodeChoicePrompt from './CanvasNodeChoicePrompt.vue';
@@ -7,6 +8,10 @@ import { mockedStore } from '@/__tests__/utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EditorEnabledFeaturesKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { InstanceAiEditorCapabilityKey } from '@/app/composables/useInstanceAiEditorCapability';
+
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 
 // Experiment cleanup (158_build_manually_by_default)
 const { instanceAiOverride, buildManuallyStore, instanceAiReady } = vi.hoisted(() => ({
@@ -112,6 +117,30 @@ describe('CanvasNodeChoicePrompt', () => {
 			getByTestId('canvas-build-with-ai-button').querySelector('[data-icon="sparkles"]'),
 		).toBeInTheDocument();
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it('keeps manual creation and replaces Build with AI until the first workflow write', async () => {
+		const pinia = setupStores({ isAiBuilderEnabled: true });
+		const trial = mockedStore(useMcpTrialStore);
+		trial.shouldShowEntryPoints = true;
+		const { getByRole, getByTestId, queryByTestId, findByRole, findByTestId, queryByRole } =
+			renderComponent({ pinia });
+
+		expect(getByTestId('canvas-add-first-step-button')).toBeInTheDocument();
+		expect(queryByTestId('canvas-build-with-ai-button')).not.toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'Connect your AI' }));
+		expect(trial.openEntry).toHaveBeenCalledWith('canvas');
+
+		trial.hasConnectedClient = true;
+		await userEvent.click(await findByRole('button', { name: 'View first prompt' }));
+		expect(trial.openEntry).toHaveBeenCalledTimes(2);
+		expect(trial.openEntry).toHaveBeenLastCalledWith('canvas');
+
+		trial.shouldShowEntryPoints = false;
+		expect(await findByTestId('canvas-build-with-ai-button')).toBeInTheDocument();
+		expect(queryByRole('button', { name: 'View first prompt' })).not.toBeInTheDocument();
+	});
+	// EOF Experiment cleanup
 
 	// Experiment cleanup (158_build_manually_by_default)
 	describe('build manually by default composer arm', () => {

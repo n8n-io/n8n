@@ -1,11 +1,12 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import { mock } from 'vitest-mock-extended';
 import type { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import { createListTagsTool } from '../tools/list-tags.tool';
 // EOF Experiment cleanup
 
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore `type McpServer`; keep createMcpHandler.
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+// Restore `type McpServer` and keep createMcpHandler when both retire.
 import { createMcpHandler, InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { LicenseState, ModuleRegistry, type Logger } from '@n8n/backend-common';
 import {
@@ -26,7 +27,7 @@ import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { EndpointsConfig, ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
 	GLOBAL_MEMBER_ROLE,
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 	GLOBAL_OWNER_ROLE,
 	type UserRepository,
 	// EOF Experiment cleanup
@@ -1061,7 +1062,7 @@ describe('McpService', () => {
 			});
 		});
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		it.each([
 			{ authType: 'oauth', clientId: 'claude-client' },
 			{ authType: 'api_key', apiKeyId: 'claude-key' },
@@ -1076,6 +1077,19 @@ describe('McpService', () => {
 				);
 			},
 		);
+		// EOF Experiment cleanup
+
+		// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+		it('keeps a read-only client connected without granting prompt access', () => {
+			const caller = { authType: 'oauth', clientId: 'cursor' } as const;
+			mcpService.recordDiscoveryConnection('owner', undefined, caller, false);
+			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('experiment-mcp-client-connected', {
+				userId: 'owner',
+				clientName: undefined,
+				caller,
+				canUsePrompt: false,
+			});
+		});
 		// EOF Experiment cleanup
 
 		const mcpUser = () =>
@@ -1217,7 +1231,7 @@ describe('McpService', () => {
 			});
 		});
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		it.each(['search_workflows', 'get_workflow_history', 'execute_workflow'])(
 			'skips discovery bookkeeping for %s',
 			async (toolName) => {

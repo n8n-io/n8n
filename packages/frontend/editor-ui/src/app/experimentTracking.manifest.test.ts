@@ -20,6 +20,9 @@ import {
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	MCP_DISCOVERY_EXPERIMENT,
 	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	MCP_TRIAL_EXPERIMENT,
+	// EOF Experiment cleanup
 } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 
@@ -98,10 +101,14 @@ describe('registerExperimentTracking', () => {
 			);
 		});
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		describe('MCP discovery eligibility', () => {
-			const key = MCP_DISCOVERY_EXPERIMENT.name;
-
+		describe.each([
+			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+			MCP_DISCOVERY_EXPERIMENT.name,
+			// EOF Experiment cleanup
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+			MCP_TRIAL_EXPERIMENT.name,
+			// EOF Experiment cleanup
+		])('MCP discovery eligibility for %s', (key) => {
 			it('makes the live flag available but does not track it before eligibility', () => {
 				const posthog = usePostHog();
 				posthog.init({ [key]: 'variant' });
@@ -159,8 +166,6 @@ describe('registerExperimentTracking', () => {
 				expect(window.posthog?.capture).not.toHaveBeenCalled();
 			});
 		});
-		// EOF Experiment cleanup
-
 		// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 		describe('taxonomy inspiration eligibility', () => {
 			const key = INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name;

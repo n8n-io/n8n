@@ -65,6 +65,9 @@ export const STORES = {
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	EXPERIMENT_MCP_DISCOVERY: 'surfaceMcpToClaudeTrialUsers',
 	// EOF Experiment cleanup
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	EXPERIMENT_MCP_TRIAL: 'surfaceMcpToTrialUsers',
+	// EOF Experiment cleanup
 	EXPERIMENT_TRIAL_INTRO_MODAL: 'trialIntroModal',
 	EXPERIMENT_INSTANCE_AI_FREE_NUDGE: 'instanceAiFreeNudge',
 	EXPERIMENT_OPEN_WORKFLOW_IN_ASSISTANT: 'openWorkflowInAssistant',

@@ -3,6 +3,10 @@
 import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
 import { useMcpDiscovery } from '@/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery';
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import McpTrialEntry from '@/experiments/surfaceMcpToTrialUsers/components/McpTrialEntry.vue';
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 // Experiment cleanup (158_build_manually_by_default)
 import { useBuildManuallyByDefaultStore } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
@@ -30,6 +34,9 @@ import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEd
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 const { showMcpDiscovery } = useMcpDiscovery();
+// EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = useMcpTrialStore();
 // EOF Experiment cleanup
 const nodeCreatorStore = useNodeCreatorStore();
 const chatPanelStore = useChatPanelStore();
@@ -139,17 +146,19 @@ async function onClickTemplatesLink() {
 			</p>
 		</div>
 
-		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
-		<template v-if="showMcpDiscovery">
+		<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2): remove the trial condition and component. -->
+		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the trial tile and divider. -->
+		<template v-if="mcpTrial.shouldShowEntryPoints || showMcpDiscovery">
 			<div :class="$style.orDivider">
 				<span :class="$style.orText">{{ i18n.baseText('generic.or') }}</span>
 			</div>
 			<div :class="$style.option">
-				<ClaudeEntryPoint placement="canvas" />
+				<McpTrialEntry v-if="mcpTrial.shouldShowEntryPoints" surface="canvas" />
+				<ClaudeEntryPoint v-else placement="canvas" />
 			</div>
 		</template>
 		<!-- EOF Experiment cleanup -->
-		<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore v-if on the existing Build with AI option. -->
+		<!-- Restore v-if on Build with AI when both MCP experiments end. -->
 		<template v-else-if="showInstanceAiBuildWithAi || showLegacyBuildWithAi">
 			<!-- Or Divider -->
 			<div :class="$style.orDivider">

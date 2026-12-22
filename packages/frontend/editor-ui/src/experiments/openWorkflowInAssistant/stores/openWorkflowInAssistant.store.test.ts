@@ -8,6 +8,9 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mockedStore } from '@/__tests__/utils';
 import { OPEN_WORKFLOW_IN_ASSISTANT_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
@@ -131,6 +134,20 @@ describe('openWorkflowInAssistant.store', () => {
 	});
 
 	describe('handleRedirectLanding', () => {
+		// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+		it.each(['control', 'variant'] as const)('keeps the MCP trial sidebar open for %s', (arm) => {
+			setVariant('variant');
+			mockedStore(useMcpTrialStore).arm = arm;
+			uiStore.sidebarMenuCollapsed = false;
+			instanceAiStore.getThreadMetadata.mockReturnValue({
+				source: 'workflow_list_auto',
+				sourceContext: { workflowId: 'wf1' },
+			} as never);
+			useOpenWorkflowInAssistantStore().handleRedirectLanding('thread-1');
+			expect(uiStore.sidebarMenuCollapsed).toBe(false);
+		});
+		// EOF Experiment cleanup
+
 		it('collapses the sidebar and arms the notification for an auto-launched thread', () => {
 			setVariant('variant');
 			instanceAiStore.getThreadMetadata.mockReturnValue({

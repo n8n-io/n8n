@@ -3,6 +3,10 @@ import { TelemetryProxy } from '@n8n/backend-services';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
+import { getAllowedToolNames } from './mcp-scopes';
+// EOF Experiment cleanup
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 import { ErrorReporter } from 'n8n-core';
@@ -34,6 +38,26 @@ const getAuthMiddleware = () => Container.get(McpServerMiddlewareService).getAut
 const getEnabledMiddleware = () => Container.get(McpServerMiddlewareService).getEnabledMiddleware();
 
 const mcpConfig = Container.get(McpConfig);
+
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+/** Only a local credential can be matched to the owner's current grants. */
+function promptAccess(req: McpAuthenticatedRequest): boolean | undefined {
+	if (req.user.role?.slug !== 'global:owner' || !req.mcpCaller) return undefined;
+	if (req.mcpCaller.authType === 'api_key') {
+		if (!req.mcpCaller.apiKeyId) return undefined;
+		// An unscoped MCP key exposes all enabled tools.
+		if (req.mcpScopes === undefined) return true;
+	} else if (req.ctx?.security?.subjectClaim?.sourceId !== SYSTEM_TRUSTED_SOURCE_ID) {
+		return undefined;
+	}
+	const tools = getAllowedToolNames(req.mcpScopes ?? []);
+	return Boolean(
+		tools?.has('create_workflow_from_code') &&
+			tools.has('test_workflow') &&
+			tools.has('publish_workflow'),
+	);
+}
+// EOF Experiment cleanup
 
 @RootLevelController('/mcp-server')
 export class McpController {
@@ -167,12 +191,15 @@ export class McpController {
 				// otherwise count as connected.
 				const unservableDiscover = isDiscoverHandshake && !telemetryPayload.protocol_version;
 				const failed = res.statusCode >= 400 || unservableDiscover;
-				// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+				// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 				if (!failed && !transportError)
 					this.mcpService.recordDiscoveryConnection(
 						req.user.id,
 						clientInfo?.name,
 						(req as McpAuthenticatedRequest).mcpCaller,
+						// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+						promptAccess(req),
+						// EOF Experiment cleanup
 					);
 				// EOF Experiment cleanup
 				this.trackConnectionEvent({

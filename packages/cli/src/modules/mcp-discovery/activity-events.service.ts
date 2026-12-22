@@ -1,4 +1,4 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
@@ -30,8 +30,14 @@ export class McpDiscoveryActivityEvents {
 		);
 		this.on(
 			'experiment-mcp-client-connected',
-			async ({ userId, clientName, caller }) =>
-				await this.activity.recordClaudeConnection(userId, clientName, caller),
+			async ({ userId, clientName, caller, canUsePrompt }) => {
+				await this.activity.recordClaudeConnection(userId, clientName, caller);
+				// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+				if (caller && canUsePrompt !== undefined) {
+					await this.activity.recordConnectionV2(userId, caller, canUsePrompt);
+				}
+				// EOF Experiment cleanup
+			},
 		);
 		this.on('experiment-mcp-workflow-write-completed', async (event) => {
 			const content = event.structuredContent;

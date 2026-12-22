@@ -96,7 +96,7 @@ export class McpServerApiKeyService {
 				// between them is not surfaced to telemetry or log streaming.
 				caller: {
 					authType: 'api_key',
-					// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+					// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 					...(tokenGrant.apiKeyId ? { apiKeyId: tokenGrant.apiKeyId } : {}),
 					// EOF Experiment cleanup
 				},

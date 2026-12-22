@@ -216,7 +216,7 @@ describe('eligibleModules', () => {
 			'mcp',
 			'mcp-servers',
 			'service-accounts',
-			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+			// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 			'mcp-discovery',
 			// EOF Experiment cleanup
 			'provisioning',
@@ -271,7 +271,7 @@ describe('eligibleModules', () => {
 			'mcp',
 			'mcp-servers',
 			'service-accounts',
-			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+			// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 			'mcp-discovery',
 			// EOF Experiment cleanup
 			'provisioning',

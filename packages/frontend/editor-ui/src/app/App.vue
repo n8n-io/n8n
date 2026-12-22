@@ -18,6 +18,9 @@ import { useModulePushDispatcher } from '@/app/composables/useModulePushDispatch
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { useMcpDiscoveryEnrollment } from '@/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery';
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import McpTrialEnrollment from '@/experiments/surfaceMcpToTrialUsers/McpTrialEnrollment.vue';
+// EOF Experiment cleanup
 import { useTrialIntroModalAutoOpen } from '@/experiments/trialIntroModal/useTrialIntroModalAutoOpen';
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { useUnpublishedWorkflowsReminderAutoOpen } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderAutoOpen';
@@ -153,6 +156,9 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 
 <template>
 	<N8nTooltipProvider>
+		<!-- Experiment cleanup (175_surface_mcp_to_trial_users_v2) -->
+		<McpTrialEnrollment />
+		<!-- EOF Experiment cleanup -->
 		<LoadingView v-if="loading" />
 		<BaseLayout v-else id="n8n-app" :class="$style.app">
 			<template v-if="!isStandaloneAgentChat" #banners>

@@ -7,6 +7,7 @@ import {
 	type User,
 } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
+import { SYSTEM_TRUSTED_SOURCE_ID } from '@n8n/inbound-auth';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Request } from 'express';
@@ -104,7 +105,7 @@ describe('McpController', () => {
 	const mcpService = {
 		getServer: vi.fn(),
 		resolveFeatureFlags: vi.fn(),
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 		recordDiscoveryConnection: vi.fn().mockResolvedValue(undefined),
 		// EOF Experiment cleanup
 	} as unknown as McpService;
@@ -192,11 +193,16 @@ describe('McpController', () => {
 			res,
 		);
 
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith('user-1', 'Claude', {
-			authType: 'oauth',
-			clientId: 'client-abc',
-		});
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+		expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith(
+			'user-1',
+			'Claude',
+			{
+				authType: 'oauth',
+				clientId: 'client-abc',
+			},
+			undefined,
+		);
 		// EOF Experiment cleanup
 		expect(telemetry.track).toHaveBeenCalledWith('User connected to MCP server', {
 			user_id: 'user-1',
@@ -208,6 +214,68 @@ describe('McpController', () => {
 			'$feature/166_minified_mcp_server_instructions': 'variant',
 		});
 	});
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	test.each([
+		{ apiKeyId: 'key', scopes: undefined, allowed: true },
+		{ apiKeyId: 'key', scopes: ['workflow:read'], allowed: false },
+		{ apiKeyId: undefined, scopes: undefined, allowed: undefined },
+	])('checks MCP key $apiKeyId with scopes $scopes', async ({ apiKeyId, scopes, allowed }) => {
+		const caller = { authType: 'api_key', apiKeyId } as const;
+		await controller.build(
+			createReq({
+				user: mock<User>({ id: 'owner', role: { slug: 'global:owner' } }),
+				mcpCaller: caller,
+				mcpScopes: scopes,
+				body: { jsonrpc: '2.0', method: 'initialize', params: {} },
+			}),
+			createRes(),
+		);
+		expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith(
+			'owner',
+			undefined,
+			caller,
+			allowed,
+		);
+	});
+
+	test.each([
+		{ scopes: ['workflow:write', 'workflow:execute'], allowed: true },
+		{ scopes: ['workflow:write'], allowed: false },
+		{ scopes: ['workflow:execute'], allowed: false },
+		{ scopes: [], allowed: false },
+		{ scopes: ['workflow:write', 'workflow:execute'], source: 'external', allowed: undefined },
+	])(
+		'checks the local grant for the first prompt with $scopes ($source)',
+		async ({ scopes, source, allowed }) => {
+			const caller = { authType: 'oauth', clientId: 'cursor' } as const;
+			await controller.build(
+				createReq({
+					user: mock<User>({ id: 'owner', role: { slug: 'global:owner' } }),
+					ctx: {
+						security: mock<SecurityContext>({
+							subjectClaim: { sourceId: source ?? SYSTEM_TRUSTED_SOURCE_ID },
+						}),
+					},
+					mcpCaller: caller,
+					mcpScopes: scopes,
+					body: {
+						jsonrpc: '2.0',
+						method: 'initialize',
+						params: { clientInfo: { name: 'Cursor' } },
+					},
+				}),
+				createRes(),
+			);
+			expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith(
+				'owner',
+				'Cursor',
+				caller,
+				allowed,
+			);
+		},
+	);
+	// EOF Experiment cleanup
 
 	test.each(['service', 'person'] as const)(
 		'tracks the connection of a %s caller with the kind of the caller',
@@ -318,6 +386,7 @@ describe('McpController', () => {
 				http_status: 400,
 			}),
 		);
+		expect(mcpService.recordDiscoveryConnection).not.toHaveBeenCalled();
 	});
 
 	// `server/discover` exists only on the modern leg. Without a protocol version

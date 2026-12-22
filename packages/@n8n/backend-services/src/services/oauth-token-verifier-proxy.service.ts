@@ -33,7 +33,8 @@ export type McpResolvedAuthType = Exclude<Mcpauth_type, 'unknown'>;
  */
 export type McpCallerAuth =
 	| { authType: 'oauth'; clientId: string }
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove only apiKeyId from the API-key branch; keep McpCallerAuth.
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+	// Remove only apiKeyId from the API-key branch when both retire.
 	| { authType: 'api_key'; clientId?: never; apiKeyId?: string };
 
 export type TelemetryAuthContext = {

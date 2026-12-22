@@ -1,4 +1,5 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+// Keep this module and its shared event listeners until both experiments retire.
 import { GlobalConfig } from '@n8n/config';
 import { BackendModule } from '@n8n/decorators';
 import type { ModuleInterface } from '@n8n/decorators';

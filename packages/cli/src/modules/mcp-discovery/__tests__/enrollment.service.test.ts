@@ -1,5 +1,7 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import type { GlobalConfig } from '@n8n/config';
+import { InstanceWriteAccessService } from '@n8n/backend-services';
+import { ProtectedResourceRegistry, type ProtectedResource } from '@n8n/backend-services/auth';
 import type { ApiKey, ApiKeyRepository, Settings, SettingsRepository, User, Role } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -19,7 +21,13 @@ vi.mock('@/modules/oauth-server/database/repositories/oauth-user-consent.reposit
 
 describe('MCP discovery enrollment', () => {
 	const settings = mock<SettingsRepository>();
-	const config = mock<GlobalConfig>({ deployment: { type: 'cloud' } });
+	const config = mock<GlobalConfig>({
+		deployment: { type: 'cloud' },
+		endpoints: { mcpBuilderEnabled: true },
+	});
+	const resources = new ProtectedResourceRegistry(mock());
+	const available = vi.fn<() => Promise<boolean>>();
+	const writeAccess = new InstanceWriteAccessService();
 	const consents = mock<UserConsentRepository>();
 	const apiKeys = mock<ApiKeyRepository>();
 	const activityEvents = mock<McpDiscoveryActivityEvents>();
@@ -33,6 +41,11 @@ describe('MCP discovery enrollment', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		config.deployment.type = 'cloud';
+		config.endpoints.mcpBuilderEnabled = true;
+		available.mockResolvedValue(true);
+		resources.register(mock<ProtectedResource>({ id: 'instance-mcp', isAvailable: available }));
+		writeAccess.setReadOnly(false);
 		vi.useFakeTimers();
 		vi.setSystemTime(start);
 		rows.clear();
@@ -48,7 +61,13 @@ describe('MCP discovery enrollment', () => {
 			const value = rows.get(key);
 			return value === undefined ? null : mock<Settings>({ key, value });
 		});
+		settings.findByKeys.mockImplementation(async (keys) =>
+			keys
+				.filter((key) => rows.has(key))
+				.map((key) => mock<Settings>({ key, value: rows.get(key) })),
+		);
 		consents.findConnectedClients.mockResolvedValue({ rows: [], total: 0 });
+		consents.find.mockResolvedValue([]);
 		apiKeys.find.mockResolvedValue([]);
 		service = new McpDiscoveryEnrollmentService(
 			settings,
@@ -56,10 +75,122 @@ describe('MCP discovery enrollment', () => {
 			consents,
 			apiKeys,
 			activityEvents,
+			resources,
+			writeAccess,
 		);
 	});
 
 	afterEach(() => vi.useRealTimers());
+
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	it('enrolls a trial owner in V2 without login, survey, or Assistant checks', async () => {
+		rows.set(discoveryUserKey('new', 'assistantMutationAt'), String(start - 1000));
+		const result = await service.visitV2(owner('new'), { isTrial: true });
+		expect(result).toEqual({
+			status: 'assigned',
+			eligibleAt: start,
+			hasConnectedClient: false,
+			canUsePrompt: false,
+			hasUsedMcp: false,
+		});
+		vi.setSystemTime(start + 1000);
+		expect(await service.visitV2(owner('new'))).toEqual(result);
+		expect(rows.has(discoveryUserKey('new', 'eligibleAt'))).toBe(false);
+	});
+
+	it.each([
+		['default', 'global:owner', true, 'inactive'],
+		['cloud', 'global:member', true, 'inactive'],
+		['cloud', 'global:admin', true, 'inactive'],
+		['cloud', 'global:owner', undefined, 'unknown'],
+		['cloud', 'global:owner', false, 'excluded'],
+	] as const)(
+		'keeps V1 eligibility separate for %s %s with trial=%s',
+		async (deployment, slug, isTrial, status) => {
+			config.deployment.type = deployment;
+			rows.set(discoveryUserKey('owner', 'eligibleAt'), String(start));
+			const user = mock<User>({ id: 'owner', role: mock<Role>({ slug }) });
+			expect(await service.visitV2(user, { isTrial })).toEqual({ status });
+			expect(rows.has(discoveryUserKey('owner', 'v2.eligibleAt'))).toBe(false);
+		},
+	);
+
+	it('keeps V2 eligible when a pending workflow write completes for this owner', async () => {
+		rows.set(discoveryUserKey('other', 'claudeMcpUsedAt'), String(start));
+		expect(await service.visitV2(owner('owner'), { isTrial: true })).toMatchObject({
+			hasUsedMcp: false,
+		});
+		activityEvents.flush.mockImplementationOnce(async () => {
+			rows.set(discoveryUserKey('owner', 'claudeMcpUsedAt'), String(start + 1000));
+		});
+		expect(await service.visitV2(owner('owner'), { isTrial: false })).toMatchObject({
+			status: 'assigned',
+			eligibleAt: start,
+			hasUsedMcp: true,
+		});
+	});
+
+	it('requires a successful handshake for the current OAuth grant even after reconsent', async () => {
+		const visitV2 = async () => await service.visitV2(owner('owner'), { isTrial: true });
+		const grant = mock<UserConsent>({ clientId: 'cursor', grantedAt: start });
+		consents.find.mockResolvedValue([grant]);
+		const disconnected = { hasConnectedClient: false, canUsePrompt: false };
+		rows.set(
+			discoveryUserKey('other', 'v2.oauth.cursor'),
+			JSON.stringify({ connectedAt: start, canUsePrompt: true }),
+		);
+		expect(await visitV2()).toMatchObject(disconnected);
+		rows.set(
+			discoveryUserKey('owner', 'v2.oauth.cursor'),
+			JSON.stringify({ connectedAt: start, canUsePrompt: true }),
+		);
+		expect(await visitV2()).toMatchObject({ hasConnectedClient: true, canUsePrompt: true });
+		consents.find.mockResolvedValue([]);
+		expect(await visitV2()).toMatchObject(disconnected);
+		grant.grantedAt = start + 1;
+		consents.find.mockResolvedValue([grant]);
+		expect(await visitV2()).toMatchObject(disconnected);
+	});
+
+	it('requires a new handshake when an MCP key rotates and hides the prompt on disabled instances', async () => {
+		const visitV2 = async () => await service.visitV2(owner('owner'), { isTrial: true });
+		const disconnected = { hasConnectedClient: false, canUsePrompt: false };
+		apiKeys.find.mockResolvedValue([mock<ApiKey>({ id: 'old-key' })]);
+		expect(await visitV2()).toMatchObject(disconnected);
+		rows.set(
+			discoveryUserKey('owner', 'v2.api_key.old-key'),
+			JSON.stringify({ connectedAt: start, canUsePrompt: true }),
+		);
+		expect(await visitV2()).toMatchObject({ hasConnectedClient: true, canUsePrompt: true });
+		available.mockResolvedValueOnce(false);
+		expect(await visitV2()).toMatchObject(disconnected);
+		apiKeys.find.mockResolvedValue([mock<ApiKey>({ id: 'new-key' })]);
+		expect(await visitV2()).toMatchObject(disconnected);
+	});
+
+	it.each([
+		{ allowed: false, builder: true, readOnly: false },
+		{ allowed: true, builder: false, readOnly: false },
+		{ allowed: true, builder: true, readOnly: true },
+	])(
+		'shows connected without a prompt when allowed=$allowed, builder=$builder, readOnly=$readOnly',
+		async ({ allowed, builder, readOnly }) => {
+			config.endpoints.mcpBuilderEnabled = builder;
+			writeAccess.setReadOnly(readOnly);
+			consents.find.mockResolvedValue([
+				mock<UserConsent>({ clientId: 'chatgpt', grantedAt: start }),
+			]);
+			rows.set(
+				discoveryUserKey('owner', 'v2.oauth.chatgpt'),
+				JSON.stringify({ connectedAt: start, canUsePrompt: allowed }),
+			);
+			expect(await service.visitV2(owner('owner'), { isTrial: true })).toMatchObject({
+				hasConnectedClient: true,
+				canUsePrompt: false,
+			});
+		},
+	);
+	// EOF Experiment cleanup
 
 	it.each(['global:admin', 'global:member'])(
 		'does not enroll %s even with a Claude answer or saved eligibility',

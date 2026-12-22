@@ -1,10 +1,13 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import type { McpCallerAuth } from '@n8n/backend-services/auth';
 
 interface McpConnection {
 	userId: string;
 	clientName?: string;
 	caller?: McpCallerAuth;
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	canUsePrompt?: boolean;
+	// EOF Experiment cleanup
 }
 
 // These internal events do not forward credential identifiers to telemetry.

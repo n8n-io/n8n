@@ -68,6 +68,10 @@ export class McpProtectedResource implements ProtectedResource {
 
 	readonly surface = 'instance-mcp' as const;
 
+	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+	readonly uiHints = { consentType: this.surface };
+	// EOF Experiment cleanup
+
 	/**
 	 * Fallback audience for token requests without an RFC 8707 resource
 	 * indicator — the instance MCP server predates resource indicators, so

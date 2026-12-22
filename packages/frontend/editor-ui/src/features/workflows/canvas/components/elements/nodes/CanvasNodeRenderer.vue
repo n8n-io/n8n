@@ -3,6 +3,9 @@ import { h, inject } from 'vue';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { useMcpDiscovery } from '@/experiments/surfaceMcpToClaudeTrialUsers/useMcpDiscovery';
 // EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+import { useMcpTrialStore } from '@/experiments/surfaceMcpToTrialUsers/stores/mcpTrial.store';
+// EOF Experiment cleanup
 import CanvasNodeDefault from './render-types/CanvasNodeDefault.vue';
 import CanvasNodeStickyNote from './render-types/CanvasNodeStickyNote.vue';
 import CanvasNodeAddNodes from './render-types/CanvasNodeAddNodes.vue';
@@ -13,6 +16,9 @@ import { CanvasNodeRenderType } from '../../../canvas.types';
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 const { showMcpDiscovery } = useMcpDiscovery();
+// EOF Experiment cleanup
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = useMcpTrialStore();
 // EOF Experiment cleanup
 const node = inject(CanvasNodeKey);
 
@@ -25,8 +31,12 @@ const Render = () => {
 			Component = CanvasNodeStickyNote;
 			break;
 		case CanvasNodeRenderType.AddNodes:
-			// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore Component = CanvasNodeAddNodes.
-			Component = showMcpDiscovery.value ? CanvasNodeChoicePrompt : CanvasNodeAddNodes;
+			// Experiment cleanup (175_surface_mcp_to_trial_users_v2): remove the trial condition.
+			// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove showMcpDiscovery.
+			Component =
+				mcpTrial.shouldShowEntryPoints || showMcpDiscovery.value
+					? CanvasNodeChoicePrompt
+					: CanvasNodeAddNodes;
 			break;
 		case CanvasNodeRenderType.ChoicePrompt:
 			Component = CanvasNodeChoicePrompt;

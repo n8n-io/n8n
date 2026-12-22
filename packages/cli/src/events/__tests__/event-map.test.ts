@@ -1,4 +1,4 @@
-// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
 import type { McpDiscoveryEventMap } from '@/modules/mcp-discovery/events';
 // EOF Experiment cleanup
 import type { CodeSandboxMetricsEventMap } from '@n8n/backend-module-code-sandbox';
@@ -25,7 +25,8 @@ import type { WorkflowPublicationMetricsEventMap } from '../maps/workflow-public
 
 describe('CLI event map', () => {
 	it('registers all existing event payloads on the shared service', () => {
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove only McpDiscoveryEventMap from the intersection; keep CliEventMap.
+		// Experiment cleanup (123_surface_mcp_to_claude_trial_users, 175_surface_mcp_to_trial_users_v2)
+		// Remove only McpDiscoveryEventMap from the intersection when both retire.
 		type CliEventMap = McpDiscoveryEventMap &
 			RelayEventMap &
 			QueueMetricsEventMap &
