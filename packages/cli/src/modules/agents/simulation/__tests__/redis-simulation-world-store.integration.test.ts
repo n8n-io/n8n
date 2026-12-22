@@ -222,4 +222,14 @@ describe.skipIf(!REDIS_HOST || !REDIS_PORT)('RedisSimulationWorldStore (real Red
 
 		await expect(store.claimAction('chat', 'tc-2', TTL)).resolves.toEqual(expect.any(String));
 	});
+
+	it('gives the mark of a dropped save to one main, once', async () => {
+		const onMainB = new RedisSimulationWorldStore(other, prefix, mock<ILockService>());
+		await expect(store.takeSaveLost('chat')).resolves.toBe(false);
+
+		await store.markSaveLost('chat', TTL);
+
+		await expect(onMainB.takeSaveLost('chat')).resolves.toBe(true);
+		await expect(store.takeSaveLost('chat')).resolves.toBe(false);
+	});
 });

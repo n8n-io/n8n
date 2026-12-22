@@ -61,6 +61,7 @@ import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
 	LOST_WORLD_DETAILS,
+	SAVE_LOST_DETAIL,
 	SimulationSessionService,
 	TEST_CHAT_BUSY,
 	type WorldStoreLimits,
@@ -207,6 +208,8 @@ function delegateTo(
 		claimAction: async (...args) => await connection.claimAction(...args),
 		releaseAction: async (...args) => await connection.releaseAction(...args),
 		withChatLock: async (...args) => await connection.withChatLock(...args),
+		markSaveLost: async (...args) => await connection.markSaveLost(...args),
+		takeSaveLost: async (...args) => await connection.takeSaveLost(...args),
 		...overrides,
 	};
 }
@@ -1203,6 +1206,8 @@ export function describeTestChatAcrossMains(
 					claimAction: down,
 					releaseAction: down,
 					withChatLock: down,
+					markSaveLost: down,
+					takeSaveLost: down,
 				};
 			};
 
@@ -1520,6 +1525,8 @@ export function describeTestChatAcrossMains(
 				projectId: 'project-1',
 				testChatId,
 			});
+			const detailOf = (session: SimulationSession, toolCallId: string) =>
+				session.takeDecision(toolCallId)?.detail;
 			const countOf = (items: INodeExecutionData[]) =>
 				messageTexts(items).filter((text) => text === MESSAGE).length;
 
@@ -1617,6 +1624,37 @@ export function describeTestChatAcrossMains(
 				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
 					results: [{ actionId: first.toolCallId, status: 'done' }],
 				});
+			});
+
+			it('tells the user once on the next turn when a main dropped its save', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				// A turn without the lock, as when the store did not answer for the lock.
+				const second = await startTurn(mainA, testChatId);
+				await commitOn(mainB, testChatId, [first.toolCallId]);
+				await callTool(second, 'Send_Slack');
+				await second.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				expect(detailOf(after.session, after.toolCallId)).toBeUndefined();
+			});
+
+			it('does not tell the user about a save that a reset dropped', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const during = await startTurn(mainA, testChatId);
+				await callTool(during, 'Send_Slack');
+				await reset(testChatId, [mainB]);
+				await during.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).not.toBe(SAVE_LOST_DETAIL);
 			});
 		});
 	});

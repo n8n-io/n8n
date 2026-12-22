@@ -75,6 +75,15 @@ export interface SimulationWorldStore {
 		fn: () => Promise<T>,
 		options: { waitTimeoutMs: number; leaseTtlMs: number },
 	): Promise<T>;
+
+	/**
+	 * Records that a main dropped its save of the chat, for `ttlMs`. The next turn of the
+	 * chat, on any main, takes the mark and tells the user.
+	 */
+	markSaveLost(key: string, ttlMs: number): Promise<void>;
+
+	/** Removes the mark of a dropped save. Returns `true` when the mark was there. */
+	takeSaveLost(key: string): Promise<boolean>;
 }
 
 /**
@@ -91,6 +100,8 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 	private readonly claims = new Map<string, { token: string; until: number }>();
 
 	private readonly generations = new Map<string, { value: number; expiresAt: number }>();
+
+	private readonly lostSaves = new Map<string, number>();
 
 	private lastRevision = 0;
 
@@ -174,6 +185,16 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		options: { waitTimeoutMs: number; leaseTtlMs: number },
 	): Promise<T> {
 		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
+	}
+
+	async markSaveLost(key: string, ttlMs: number): Promise<void> {
+		this.lostSaves.set(key, this.now() + ttlMs);
+	}
+
+	async takeSaveLost(key: string): Promise<boolean> {
+		const until = this.lostSaves.get(key);
+		this.lostSaves.delete(key);
+		return until !== undefined && until > this.now();
 	}
 
 	private live(key: string) {

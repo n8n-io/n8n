@@ -266,6 +266,11 @@ export class SimulationSession {
 		}
 	}
 
+	/** The next tool call tells the user. A message that already waits stays. */
+	noteLostWorld(detail: string): void {
+		this.lostWorldDetail ??= detail;
+	}
+
 	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
 	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
 		const lost = this.lostWorldDetail;

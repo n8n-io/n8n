@@ -95,6 +95,10 @@ const TEST_CHAT_MAX_HOLD_MS = 30 * Time.minutes.toMilliseconds;
 export const TEST_CHAT_BUSY =
 	'Another reply or Run is in progress in this test chat. Try again when it ends.';
 
+/** Shown on the first tool call after a main dropped the save of an earlier turn or Run. */
+export const SAVE_LOST_DETAIL =
+	'The test world of this chat could not keep the changes of an earlier reply or Run, because another request changed the chat at the same time. Those changes and their held actions are gone.';
+
 /** The claim of a held action replay. `token` is absent when the mains share no store. */
 export interface HeldActionClaim {
 	token?: string;
@@ -214,6 +218,12 @@ export class SimulationSessionService {
 		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
 	}
 
+	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
+		const session = await this.openSession(input);
+		if (session) await this.tellLostSave(input, session);
+		return session;
+	}
+
 	/**
 	 * Holds the lock of the test chat for a turn or a Run of held actions, so that only one of
 	 * them works on the saved world at a time. Returns the function that gives the lock back.
@@ -258,7 +268,36 @@ export class SimulationSessionService {
 		};
 	}
 
-	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
+	private async markSaveLost(
+		store: SimulationWorldStore,
+		key: string,
+		generation: number,
+		ttlMs: number,
+	): Promise<void> {
+		try {
+			if ((await store.generation(key)) === generation) await store.markSaveLost(key, ttlMs);
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/** Tells the user when a main dropped the save of an earlier turn or Run. Never fails the turn. */
+	private async tellLostSave(owner: SessionOwner, session: SimulationSession): Promise<void> {
+		if (!this.worldStore || session.worldId === undefined) return;
+		try {
+			if (await this.worldStore.takeSaveLost(sessionKey(owner))) {
+				session.noteLostWorld(SAVE_LOST_DETAIL);
+			}
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to read the lost save mark of a test chat', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	private async openSession(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const key = sessionKey(input);
 		await this.dropIfStale(key);
 		// Such a world belongs to the connections of the draft, so each turn checks them again.
@@ -834,6 +873,9 @@ export class SimulationSessionService {
 					'[SafeTesting] Another main saved the test chat world first, or the chat was reset. This main drops its copy.',
 					{ worldId },
 				);
+				// The changes of this turn or Run are gone, so the next turn on any main tells the
+				// user. Not after a reset: the user asked for a new world.
+				await this.markSaveLost(store, key, generation, ttlMs);
 				// Its revision is old, so each later save would fail too. Not `dropSession`: the
 				// saved world is newer, or the reset already cleared it.
 				if (this.sessions.get(key) === entry) {
