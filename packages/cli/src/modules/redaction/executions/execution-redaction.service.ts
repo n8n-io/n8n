@@ -10,12 +10,17 @@ import { isEntityNotFoundError, type Project, WorkflowRepository, type User } fr
 import { Service } from '@n8n/di';
 import {
 	channelsToPolicy,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	type INode,
+	type IRunData,
 	mergeRedactionChannels,
 	policyToChannels,
 	runDataUsedCredentialIds,
 	runDataUsedDynamicCredentials,
 	WorkflowExecuteMode,
 	WorkflowSettings,
+	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
+	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from 'n8n-workflow';
 
 import { ForbiddenError, ScopeForbiddenError } from '@n8n/errors';
@@ -55,6 +60,12 @@ const DELETED_CREDENTIAL_REVEAL_SCOPE: Scope = 'credential:share';
  * Policy evaluation and permission checks live here.
  * Data transformation lives in the strategies.
  */
+const SUB_WORKFLOW_CALLER_NODE_TYPES = new Set([
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
+	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
+]);
+
 @Service()
 export class ExecutionRedactionService implements ExecutionRedaction {
 	constructor(
@@ -384,7 +395,9 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * One exception follows the run check: in a workflow of their own personal
 	 * project, a viewer with an instance-wide `credential:use` may run any
 	 * credential, so its own nodes' credentials are checked with that scope.
-	 * Credentials that sub-workflows reported still need the viewer's own access.
+	 * Credentials that sub-workflows reported still need the viewer's own access,
+	 * unless a team project owns them and only a call of a stored sub-workflow
+	 * reported them: the sub-workflow decides what data it returns.
 	 *
 	 * Deleted credentials are returned apart, in `deleted`: nobody can use them,
 	 * so the viewer's access cannot decide who sees the data.
@@ -400,9 +413,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		const deleted = new Set<RedactableExecution>();
 		const credentialIdsByExecution = new Map<
 			RedactableExecution,
-			{ own: string[]; reported: string[] }
+			{ own: string[]; reported: string[]; fromStoredSubWorkflows: Set<string> }
 		>();
 		for (const execution of executions) {
+			const runData = execution.data.resultData?.runData;
 			const own = [
 				...new Set(
 					this.credentialsPermissionChecker.getCredentialIdsForNodes(execution.workflowData.nodes),
@@ -411,18 +425,34 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			// What sub-workflows reported onto the calling nodes' tasks: their output is embedded here.
 			// A credential that an own node also uses follows the own-node rule: the viewer already
 			// sees its data in that node, so the same credential in a sub-workflow adds no access.
-			const reported = [
-				...new Set(runDataUsedCredentialIds(execution.data.resultData?.runData)),
-			].filter((id) => !own.includes(id));
+			const reported = [...new Set(runDataUsedCredentialIds(runData))].filter(
+				(id) => !own.includes(id),
+			);
 			if (own.length === 0 && reported.length === 0) continue;
-			credentialIdsByExecution.set(execution, { own, reported });
+			const fromStoredSubWorkflows =
+				reported.length > 0
+					? this.storedSubWorkflowCredentialIds(execution.workflowData.nodes, runData)
+					: new Set<string>();
+			credentialIdsByExecution.set(execution, { own, reported, fromStoredSubWorkflows });
 		}
 		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted };
 
-		const ownWorkflowIds = await this.findWorkflowsUsingAnyCredential(
-			[...credentialIdsByExecution.keys()],
-			user,
-		);
+		const candidateIds = [
+			...new Set(
+				[...credentialIdsByExecution.values()].flatMap(({ reported, fromStoredSubWorkflows }) =>
+					reported.filter((id) => fromStoredSubWorkflows.has(id)),
+				),
+			),
+		];
+		const [ownWorkflowIds, teamOwnedIds] = await Promise.all([
+			this.findWorkflowsUsingAnyCredential([...credentialIdsByExecution.keys()], user),
+			this.credentialsPermissionChecker.findTeamOwnedCredentialIds(candidateIds),
+		]);
+		for (const ids of credentialIdsByExecution.values()) {
+			ids.reported = ids.reported.filter(
+				(id) => !(ids.fromStoredSubWorkflows.has(id) && teamOwnedIds.has(id)),
+			);
+		}
 
 		const ownAccessIds = new Set<string>();
 		const globalUseIds = new Set<string>();
@@ -604,6 +634,30 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			(policy === 'non-manual' && MANUAL_MODES.has(mode)) ||
 			(policy === 'manual-only' && !MANUAL_MODES.has(mode))
 		);
+	}
+
+	/**
+	 * The credentials that calls of stored sub-workflows reported, and no call with
+	 * another `source` (an inline workflow or an expression) also reported. A node
+	 * without `source`, such as an AI Agent, only repeats what its tools reported.
+	 */
+	private storedSubWorkflowCredentialIds(
+		nodes: INode[],
+		runData: IRunData | undefined,
+	): Set<string> {
+		const stored = new Set<string>();
+		const other = new Set<string>();
+		for (const node of nodes) {
+			const tasks = runData?.[node.name];
+			if (!tasks) continue;
+			const source = node.parameters?.source;
+			const isStoredCall =
+				SUB_WORKFLOW_CALLER_NODE_TYPES.has(node.type) && (source ?? 'database') === 'database';
+			if (!isStoredCall && source === undefined) continue;
+			const target = isStoredCall ? stored : other;
+			for (const id of runDataUsedCredentialIds({ [node.name]: tasks })) target.add(id);
+		}
+		return new Set([...stored].filter((id) => !other.has(id)));
 	}
 
 	/**
