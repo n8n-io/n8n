@@ -297,7 +297,7 @@ const projectFilterItems = computed(() => {
 		{
 			value: globalOption.value,
 			label: globalOption.label,
-			icon: { type: 'icon', value: 'database' },
+			icon: globalOption.icon,
 		},
 		{ type: 'separator' as const },
 		...projects.map((option) => ({
