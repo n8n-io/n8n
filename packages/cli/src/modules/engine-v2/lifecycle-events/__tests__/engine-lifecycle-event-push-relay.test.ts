@@ -8,6 +8,7 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 
 import { EngineLifecycleEventPushRelay } from '../engine-lifecycle-event-push-relay';
+import { EngineV2RunMessages } from '../engine-v2-run-messages';
 
 const EXECUTION_ID = 'exec-1';
 const PUSH_REF = 'push-1';
@@ -95,6 +96,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 		relay = new EngineLifecycleEventPushRelay(
 			registry,
 			push,
+			new EngineV2RunMessages(push),
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(logger) }),
 		);
 	});

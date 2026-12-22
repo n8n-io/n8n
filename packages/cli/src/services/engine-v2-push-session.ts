@@ -1,5 +1,6 @@
 import type {
 	INodeExecutionData,
+	ISourceData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
@@ -13,6 +14,8 @@ export class EngineV2StepRun {
 	settled = false;
 	/** Whether the step is reported as waiting and has not resumed since. */
 	waiting = false;
+	/** The source of the run. TODO(CAT-4265): add input lineage for graph steps. */
+	source: ISourceData[] = [];
 
 	constructor(
 		/** Pairs this run's `nodeExecuteAfter` with its `nodeExecuteAfterData`. */
@@ -34,9 +37,9 @@ export type EngineV2RunStart = {
 /** State needed to relay one execution's lifecycle events to the editor. */
 export class EngineV2PushSession {
 	/** Ordering counter for `nodeExecuteBefore`/`nodeExecuteAfter`; starts at 0. */
-	sequenceNumber = 0;
+	private sequenceNumber = 0;
 	/** Next `ITaskData.executionIndex` to hand out. */
-	nextExecutionIndex = 0;
+	private nextExecutionIndex = 0;
 	/** Step runs keyed by the engine's step id. */
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** When the last lifecycle event for this execution arrived. */
@@ -56,4 +59,20 @@ export class EngineV2PushSession {
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
 	) {}
+
+	nextSequenceNumber(): number {
+		return this.sequenceNumber++;
+	}
+
+	/** A run that no step tracks, such as the trigger's run. */
+	openRun(startTime: number): EngineV2StepRun {
+		return new EngineV2StepRun(this.nextExecutionIndex++, startTime);
+	}
+
+	/** A run of a step, tracked under its step id. */
+	openStepRun(step: { stepId: string }, startTime: number): EngineV2StepRun {
+		const run = this.openRun(startTime);
+		this.steps.set(step.stepId, run);
+		return run;
+	}
 }

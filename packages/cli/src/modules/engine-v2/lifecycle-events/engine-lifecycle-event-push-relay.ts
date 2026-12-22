@@ -6,9 +6,9 @@ import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflo
 
 import { Push } from '@/push';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
-import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
-import { EngineV2StepRun } from '@/services/engine-v2-push-session';
-import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
+import type { EngineV2PushSession, EngineV2StepRun } from '@/services/engine-v2-push-session';
+
+import { EngineV2RunMessages } from './engine-v2-run-messages';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -37,6 +37,7 @@ export class EngineLifecycleEventPushRelay {
 	constructor(
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
+		private readonly messages: EngineV2RunMessages,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
@@ -48,16 +49,20 @@ export class EngineLifecycleEventPushRelay {
 			// No session means nothing is watching this run — safe to drop.
 			if (!session) continue;
 
-			try {
-				this.relayOne(update, session);
-			} catch (error) {
-				// Isolate failures so one bad event doesn't drop the rest of the batch.
-				this.logger.error('Failed to relay engine lifecycle event to the editor', {
-					executionId: update.executionId,
-					type: update.type,
-					error,
-				});
-			}
+			this.isolate(update, () => this.relayOne(update, session));
+		}
+	}
+
+	/** Isolates failures so one bad event doesn't drop the rest of the batch. */
+	private isolate(update: LifecycleEvent, relay: () => void): void {
+		try {
+			relay();
+		} catch (error) {
+			this.logger.error('Failed to relay engine lifecycle event to the editor', {
+				executionId: update.executionId,
+				type: update.type,
+				error,
+			});
 		}
 	}
 
@@ -132,10 +137,10 @@ export class EngineLifecycleEventPushRelay {
 		if (!trigger) return;
 
 		// The trigger has no step id, so it isn't tracked in `steps`.
-		const run = new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(at));
+		const run = session.openRun(Date.parse(at));
 
-		this.sendNodeExecuteBefore(executionId, trigger.nodeName, run, session);
-		this.sendNodeExecuteAfter(executionId, trigger.nodeName, run, session, {
+		this.messages.sendNodeExecuteBefore(session, executionId, trigger.nodeName, run);
+		this.sendReport(executionId, trigger.nodeName, run, session, {
 			executionTime: 0,
 			report: { status: 'success', outputs: trigger.outputs },
 		});
@@ -147,16 +152,14 @@ export class EngineLifecycleEventPushRelay {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
 			// start that matches an existing run, and would keep a newer one as a
 			// stale "running" row.
-			this.sendNodeExecuteBefore(update.executionId, update.nodeName, known, session);
+			this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, known);
 			known.waiting = false;
 			return;
 		}
 		if (known) return;
 
-		const run = new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(update.at));
-		session.steps.set(update.stepId, run);
-
-		this.sendNodeExecuteBefore(update.executionId, update.nodeName, run, session);
+		const run = session.openStepRun(update, Date.parse(update.at));
+		this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, run);
 	}
 
 	private onStepSettled(
@@ -168,7 +171,7 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled) return;
 
 		const run = this.runFor(update, session);
-		this.sendNodeExecuteAfter(update.executionId, update.nodeName, run, session, {
+		this.sendReport(update.executionId, update.nodeName, run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report: outcome,
 		});
@@ -185,7 +188,7 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled || started?.waiting) return;
 
 		const run = this.runFor(update, session);
-		this.sendNodeExecuteAfter(update.executionId, update.nodeName, run, session, {
+		this.sendReport(update.executionId, update.nodeName, run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report: { status: 'waiting' },
 		});
@@ -195,11 +198,7 @@ export class EngineLifecycleEventPushRelay {
 
 	/** The run `step:started` opened, or a new one so a lost start loses nothing else. */
 	private runFor(update: StepUpdate, session: EngineV2PushSession): EngineV2StepRun {
-		const run =
-			session.steps.get(update.stepId) ??
-			new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(update.at));
-		session.steps.set(update.stepId, run);
-		return run;
+		return session.steps.get(update.stepId) ?? session.openStepRun(update, Date.parse(update.at));
 	}
 
 	private executionTimeOf(update: StepUpdate, run: EngineV2StepRun): number {
@@ -223,29 +222,8 @@ export class EngineLifecycleEventPushRelay {
 		this.registry.release(executionId);
 	}
 
-	private sendNodeExecuteBefore(
-		executionId: string,
-		nodeName: string,
-		run: EngineV2StepRun,
-		session: EngineV2PushSession,
-	): void {
-		this.push.send(
-			{
-				type: 'nodeExecuteBefore',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: session.sequenceNumber++,
-					// No input lineage to report, so `source` is empty. See CAT-4265.
-					data: { startTime: run.startTime, executionIndex: run.executionIndex, source: [] },
-				},
-			},
-			session.pushRef,
-			session.userId,
-		);
-	}
-
-	private sendNodeExecuteAfter(
+	/** Reports the outcome or the wait of a run as v1 task data. */
+	private sendReport(
 		executionId: string,
 		nodeName: string,
 		run: EngineV2StepRun,
@@ -254,17 +232,15 @@ export class EngineLifecycleEventPushRelay {
 	): void {
 		const { executionTime, report } = result;
 		const outputs = report.status === 'success' ? report.outputs : undefined;
-		// Every output slot is `main`: no other connection type exists here.
-		const data = outputs ? { main: outputs } : undefined;
 
 		const taskData: ITaskData = {
 			startTime: run.startTime,
 			executionIndex: run.executionIndex,
-			// No input lineage to report, so `source` is empty. See CAT-4265.
-			source: [],
+			source: run.source,
 			executionTime,
 			executionStatus: report.status,
-			data,
+			// Every output slot is `main`: no other connection type exists here.
+			data: outputs ? { main: outputs } : undefined,
 			...(report.status === 'error'
 				? {
 						error: fromV1ErrorDetails(
@@ -276,40 +252,6 @@ export class EngineLifecycleEventPushRelay {
 				: {}),
 		};
 
-		const itemCountByConnectionType = getItemCountByConnectionType(data);
-		const { data: _withheld, ...trimmed } = taskData;
-
-		this.push.send(
-			{
-				type: 'nodeExecuteAfter',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: session.sequenceNumber++,
-					data: trimmed,
-					itemCountByConnectionType,
-				},
-			},
-			session.pushRef,
-			session.userId,
-		);
-
-		// No data, no second message: the step failed, waits, or its outputs were withheld.
-		if (!data) return;
-
-		// TODO(CAT-2878 follow-up): redact this before sending; needs a resolved
-		// user, which isn't available here yet.
-
-		// Binary avoids a copy: the editor hands it straight to a worker.
-		const asBinary = true;
-		this.push.send(
-			{
-				type: 'nodeExecuteAfterData',
-				data: { executionId, nodeName, data: taskData, itemCountByConnectionType },
-			},
-			session.pushRef,
-			session.userId,
-			asBinary,
-		);
+		this.messages.sendNodeExecuteAfter(session, executionId, nodeName, taskData);
 	}
 }
