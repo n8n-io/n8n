@@ -710,7 +710,7 @@ export const SearchableRoot: Story = {
 };
 
 export const SearchableWithAction: Story = {
-	args: { items: [] },
+	args: { items: [], searchable: true },
 	parameters: {
 		docs: {
 			description: {
@@ -719,7 +719,7 @@ export const SearchableWithAction: Story = {
 			},
 		},
 	},
-	render: () => ({
+	render: (args) => ({
 		components: { DropdownMenu, DropdownMenuItem, N8nButton },
 		setup() {
 			const agents: Array<DropdownMenuItemProps<string>> = [
@@ -734,14 +734,16 @@ export const SearchableWithAction: Story = {
 			const handleSelect = (id: string) => console.log('Open agent:', id);
 			const handleCreate = () => console.log('Create agent');
 
-			return { filteredItems, handleSearch, handleSelect, handleCreate };
+			return { args, filteredItems, handleSearch, handleSelect, handleCreate };
 		},
 		template: `
 		<div>
 			<DropdownMenu
 				:items="filteredItems"
 				placement="bottom-start"
-				searchable
+				:searchable="args.searchable"
+				:max-height="args.maxHeight"
+				:model-value="args.modelValue"
 				search-placeholder="Search agents"
 				@search="handleSearch"
 				@select="handleSelect"
@@ -761,6 +763,20 @@ export const SearchableWithAction: Story = {
 		</div>
 		`,
 	}),
+};
+
+export const SearchableWithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: true, modelValue: true, maxHeight: 160 },
+};
+
+export const WithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: false, modelValue: true, maxHeight: 160 },
 };
 
 export const ExternalSearch: Story = {

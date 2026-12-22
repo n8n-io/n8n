@@ -128,7 +128,6 @@ const contentContainerStyle = computed(() => {
 	const maxHeightStyle = props.maxHeight
 		? {
 				maxHeight: typeof props.maxHeight === 'number' ? `${props.maxHeight}px` : props.maxHeight,
-				overflowY: 'auto',
 			}
 		: {};
 
@@ -645,9 +644,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								<slot name="item-trailing" v-bind="slotProps" />
 							</template>
 						</DropdownMenuItems>
-						<div v-if="slots.footer" :class="$style.footer">
-							<slot name="footer" />
-						</div>
+					</div>
+					<div v-if="!searchable && slots.footer" :class="$style.footer">
+						<slot name="footer" />
 					</div>
 				</template>
 			</DropdownMenuContent>
