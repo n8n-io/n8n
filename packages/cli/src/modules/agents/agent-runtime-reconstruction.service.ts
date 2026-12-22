@@ -2062,16 +2062,21 @@ export class AgentRuntimeReconstructionService {
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
-			const { AgentWakeupTimerService } = await import(
-				'./scheduling/agent-wakeup-timer.service.js'
-			);
+			const evalWakeupTimers = instrumentation?.wakeupTimers;
 			const { createWakeupTimersTool } = await import('./scheduling/wakeup-timer-tools.js');
+			const wakeupTimerService =
+				evalWakeupTimers?.service ??
+				Container.get(
+					(await import('./scheduling/agent-wakeup-timer.service.js')).AgentWakeupTimerService,
+				);
 			throwIfAborted(params.abortSignal);
 			agent.tool(
 				createWakeupTimersTool({
 					agentId,
 					projectId,
-					wakeupTimerService: Container.get(AgentWakeupTimerService),
+					wakeupTimerService,
+					...(evalWakeupTimers?.now !== undefined ? { now: evalWakeupTimers.now } : {}),
+					...(evalWakeupTimers !== undefined ? { allowEvalResourceId: true } : {}),
 				}),
 			);
 		}

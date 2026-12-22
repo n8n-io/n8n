@@ -444,6 +444,40 @@ describe('AgentEvaluationService', () => {
 		);
 	});
 
+	it('shares one eval wakeup timer store across turns and binds it to the pinned clock', async () => {
+		const { service, reconstruction } = setup();
+		const result = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!result.preparation) throw new Error('Expected evaluation preparation');
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		await result.preparation.buildRuntime({ pinnedClock });
+		await result.preparation.buildRuntime({ pinnedClock });
+
+		const firstWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[0][5]?.wakeupTimers;
+		const secondWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[1][5]?.wakeupTimers;
+		expect(firstWakeup?.now?.()).toEqual(new Date('2027-09-13T09:00:00+02:00'));
+
+		const scheduled = await firstWakeup!.service.scheduleWakeup({
+			threadId: 'eval-thread-1',
+			agentId: 'agent-1',
+			projectId: 'proj-1',
+			resourceId: 'eval-user-1',
+			principalHash: null,
+			executionId: null,
+			wakeAt: new Date('2027-09-14T09:00:00+02:00'),
+			reason: 'Follow up tomorrow morning',
+			mode: 'same_session',
+		});
+
+		const listed = await secondWakeup!.service.listPendingForThread('eval-thread-1');
+		expect(listed).toEqual([scheduled]);
+	});
+
 	it.each(['queue', 'disabled', 'denied'])(
 		'rechecks access before runtime construction: %s',
 		async (failure) => {
