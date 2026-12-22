@@ -175,6 +175,7 @@ watch(
 			>
 				<N8nScrollArea
 					v-if="enableScrolling"
+					:class="$style.scrollArea"
 					:max-height="maxHeight"
 					:type="scrollType"
 					:enable-vertical-scroll="true"
@@ -216,6 +217,18 @@ watch(
 
 	&[data-state='closed'] {
 		display: none;
+	}
+}
+
+// Keep the focus ring inside the viewport without changing the size of the content.
+.popoverContent > .scrollArea {
+	overflow: visible;
+
+	> :global([data-reka-scroll-area-viewport]) {
+		box-sizing: content-box;
+		margin: calc(var(--focus--border-width) * -1);
+		padding: var(--focus--border-width);
+		scroll-padding-block: var(--focus--border-width);
 	}
 }
 

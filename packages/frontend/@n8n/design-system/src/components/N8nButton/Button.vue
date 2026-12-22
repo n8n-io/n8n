@@ -221,6 +221,8 @@ const disabledActivationListeners = computed(() =>
 	&:focus-visible {
 		@include focus.focus-ring;
 		--button--border-color: var(--focus--border-color) !important;
+		--button--border-color--hover: var(--focus--border-color) !important;
+		--button--border-color--active: var(--focus--border-color) !important;
 	}
 
 	&.xsmall {

@@ -331,7 +331,8 @@ defineExpose<N8nSelectExposed>({
 @use '../../css/mixins/input' as input-mixin;
 
 .xlarge {
-	--input--font-size: var(--font-size--md);
+	@include input-mixin.size-variables('xlarge');
+
 	input {
 		height: 48px;
 	}

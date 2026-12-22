@@ -3,8 +3,11 @@ import { action } from 'storybook/actions';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import N8nSelect from './Select.vue';
+import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
+import N8nInput from '../N8nInput';
 import N8nOption from '../N8nOption';
+import N8nPopover from '../N8nPopover';
 
 export default {
 	title: 'Core/Select',
@@ -74,6 +77,48 @@ Default.parameters = {
 	visual: {
 		states: [{ name: 'focus', action: 'focus', selector: 'input' }],
 	},
+};
+
+export const InFilterPopover: StoryFn = () => ({
+	components: { N8nPopover, N8nButton, N8nInput, N8nSelect, N8nOption },
+	template: `
+		<N8nPopover open :teleported="false" width="304px" content-class="p-s">
+			<template #trigger>
+				<N8nButton class="m-s" variant="outline">Filters</N8nButton>
+			</template>
+			<template #content>
+				<div style="display: grid; gap: var(--spacing--xs)">
+					<N8nInput size="xlarge" placeholder="Search" />
+					<N8nSelect size="xlarge" placeholder="Status">
+						<N8nOption value="active" label="Active" />
+					</N8nSelect>
+				</div>
+			</template>
+		</N8nPopover>
+	`,
+});
+InFilterPopover.parameters = {
+	visual: {
+		target: 'viewport',
+		states: [
+			{ name: 'button', action: 'focus', selector: 'button' },
+			{ name: 'input', action: 'focus', selector: 'input' },
+		],
+	},
+};
+InFilterPopover.play = async ({ canvasElement }) => {
+	const select = await within(canvasElement).findByRole('combobox');
+	select.focus();
+	const viewport = select.closest('[data-reka-scroll-area-viewport]');
+	if (!viewport) throw new Error('Expected a scrollable popover');
+	const bounds = viewport.getBoundingClientRect();
+	const control = select.getBoundingClientRect();
+	const style = getComputedStyle(select);
+	const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+	await expect(outline).toBeGreaterThan(0);
+	await expect(control.left - outline).toBeGreaterThanOrEqual(bounds.left);
+	await expect(control.right + outline).toBeLessThanOrEqual(bounds.right);
+	await expect(control.bottom + outline).toBeLessThanOrEqual(bounds.bottom);
 };
 
 export const Disabled = Template.bind({});
