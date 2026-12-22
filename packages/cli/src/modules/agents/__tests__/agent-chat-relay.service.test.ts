@@ -10,6 +10,7 @@ import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
 import type { FlushableResponse } from '../agent-sse-stream';
 import type { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
+import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
 
 import { sendStreamToResponse } from '@/response-helper';
 
@@ -54,7 +55,112 @@ describe('AgentChatRelayService', () => {
 		mock<AgentMessageQueueService>(),
 		mock<AgentQueuedTestStreamService>(),
 		attachmentService,
+		mock<AgentTurnGate>(),
 	);
+
+	describe('relayQueuedMessage', () => {
+		const input = {
+			agentId: 'agent',
+			projectId: 'project',
+			threadId: 'thread',
+			sessionMode: 'new' as const,
+			source: 'chat',
+			payload: { kind: 'preview' as const, message: 'hi', userId: 'user', resourceId: 'r' },
+		};
+
+		function setup(mayOpenStream: boolean, intakeFree = true, queueFull = false) {
+			const closeStream = vi.fn();
+			const leaveIntake = vi.fn();
+			const streams = mock<AgentQueuedTestStreamService>();
+			const subscription = {
+				accepted: vi.fn(),
+				close: vi.fn(),
+				done: Promise.resolve(),
+			};
+			streams.subscribe.mockReturnValue(subscription);
+			const messageQueue = mock<AgentMessageQueueService>();
+			messageQueue.enqueue.mockImplementation(async (_input, onInserted) => {
+				onInserted?.('7');
+				return { status: 'accepted', item: { id: '7' } } as Awaited<
+					ReturnType<AgentMessageQueueService['enqueue']>
+				>;
+			});
+			const service = new AgentChatRelayService(
+				messageQueue,
+				streams,
+				mock<AgentChatAttachmentService>(),
+				mock<AgentTurnGate>({
+					enterIntake: async () => (intakeFree ? leaveIntake : undefined),
+					openStream: () => (mayOpenStream ? closeStream : undefined),
+					waiting: () => (queueFull ? Number.MAX_SAFE_INTEGER : 0),
+					retryAfterSeconds: () => 42,
+				}),
+			);
+			return { service, streams, subscription, messageQueue, closeStream, leaveIntake };
+		}
+
+		it('subscribes the browser stream to the queued message', async () => {
+			const { service, streams, subscription, closeStream, leaveIntake } = setup(true);
+			const writes: string[] = [];
+			const res = makeSseResponse(writes);
+			await service.relayQueuedMessage(res as unknown as FlushableResponse, async () => input);
+
+			expect(streams.subscribe).toHaveBeenCalledWith('7', expect.anything());
+			expect(subscription.accepted).toHaveBeenCalledOnce();
+			expect(leaveIntake).toHaveBeenCalled();
+			expect(closeStream).toHaveBeenCalledOnce();
+		});
+
+		it('rejects the message without running accept when no intake place is free', async () => {
+			const { service, messageQueue } = setup(true, false);
+			const writes: string[] = [];
+			const res = makeSseResponse(writes);
+			const accept = vi.fn(async () => input);
+			await service.relayQueuedMessage(res as unknown as FlushableResponse, accept);
+
+			expect(accept).not.toHaveBeenCalled();
+			expect(messageQueue.enqueue).not.toHaveBeenCalled();
+			expect(sentEvents(writes)).toEqual([
+				expect.objectContaining({ type: 'error', errorCode: 'main_busy', retryAfterSeconds: 42 }),
+			]);
+			expect(res.end).toHaveBeenCalledOnce();
+		});
+
+		it('rejects the message with queue_full when too many turns wait', async () => {
+			const { service, messageQueue } = setup(true, true, true);
+			const writes: string[] = [];
+			const res = makeSseResponse(writes);
+			await service.relayQueuedMessage(res as unknown as FlushableResponse, async () => input);
+
+			expect(messageQueue.enqueue).not.toHaveBeenCalled();
+			expect(sentEvents(writes)).toEqual([
+				expect.objectContaining({ type: 'error', errorCode: 'queue_full', retryAfterSeconds: 42 }),
+			]);
+		});
+
+		it('frees the intake place when accept fails', async () => {
+			const { service, leaveIntake } = setup(true);
+			const res = makeSseResponse([]);
+			await service.relayQueuedMessage(res as unknown as FlushableResponse, async () => {
+				throw new UserError('nope');
+			});
+
+			expect(leaveIntake).toHaveBeenCalled();
+		});
+
+		it('accepts the message without a live stream when the main may not open one', async () => {
+			const { service, streams } = setup(false);
+			const writes: string[] = [];
+			const res = makeSseResponse(writes);
+			await service.relayQueuedMessage(res as unknown as FlushableResponse, async () => input);
+
+			expect(streams.subscribe).not.toHaveBeenCalled();
+			expect(sentEvents(writes)).toEqual([
+				{ type: 'message-queued', queueId: '7', sessionId: 'thread' },
+			]);
+			expect(res.end).toHaveBeenCalledOnce();
+		});
+	});
 
 	describe('relayQueuedStop', () => {
 		it('subscribes before acceptance and keeps the stream open for the report', async () => {
@@ -72,6 +178,7 @@ describe('AgentChatRelayService', () => {
 				mock<AgentMessageQueueService>(),
 				streams,
 				mock<AgentChatAttachmentService>(),
+				mock<AgentTurnGate>(),
 			);
 			const writes: string[] = [];
 			const res = makeSseResponse(writes);
