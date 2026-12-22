@@ -327,7 +327,7 @@ export class MicrosoftSql implements INodeType {
 						continue;
 					}
 					await pool.close();
-					throw error;
+					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}
 			}
 
@@ -403,7 +403,7 @@ export class MicrosoftSql implements INodeType {
 				responseData = items;
 			} else {
 				await pool.close();
-				throw error;
+				throw new NodeOperationError(this.getNode(), error);
 			}
 		}
 

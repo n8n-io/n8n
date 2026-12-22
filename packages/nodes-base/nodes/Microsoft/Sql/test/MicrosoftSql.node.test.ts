@@ -416,6 +416,47 @@ describe('MicrosoftSql Node', () => {
 		expect(mockRequest.query).not.toHaveBeenCalled();
 	});
 
+	test.each([
+		{ operation: 'executeQuery', typeVersion: 1.1 },
+		{ operation: 'executeQuery', typeVersion: 1 },
+		{ operation: 'delete', typeVersion: 1.1 },
+	])(
+		'throws a query error from $operation on v$typeVersion as a node error',
+		async ({ operation, typeVersion }) => {
+			const driverError = Object.assign(new Error("Invalid object name 'users'."), {
+				name: 'RequestError',
+				code: 'EREQUEST',
+			});
+			const close = vi.fn();
+			const mockRequest = { query: vi.fn().mockRejectedValue(driverError), input: vi.fn() };
+			mockedConnectionPool.mockImplementation(function () {
+				return mock<mssql.ConnectionPool>({
+					connect: vi.fn().mockResolvedValue(undefined),
+					close,
+					request: vi.fn().mockReturnValue(mockRequest),
+				});
+			});
+
+			const node = new MicrosoftSql();
+			const context = getMockedExecuteFunctions({
+				continueOnFail: vi.fn().mockReturnValue(false),
+				getNode: vi.fn().mockReturnValue({ typeVersion, parameters: {} }),
+				getNodeParameter: vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'operation') return operation;
+					if (paramName === 'query') return 'SELECT * FROM users';
+					if (paramName === 'table') return 'users';
+					if (paramName === 'deleteKey') return 'id';
+					return undefined;
+				}),
+			});
+			const error: unknown = await node.execute.call(context).catch((e: unknown) => e);
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect(error).toMatchObject({ message: "Invalid object name 'users'." });
+			expect(close).toHaveBeenCalled();
+		},
+	);
+
 	test('does not mistake a dollar amount inside a quoted string for a placeholder', async () => {
 		const mockRequest = { query: vi.fn().mockResolvedValue({ recordsets: [[]] }), input: vi.fn() };
 		const mockPool = mock<mssql.ConnectionPool>({
