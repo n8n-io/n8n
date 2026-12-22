@@ -786,19 +786,15 @@ describe('PUT /workflows/:workflowId/transfer with the publication service', () 
 		vi.mocked(Container.get(PolicyEnforcementService).enforceWorkflowPublish).mockResolvedValue(
 			mock<PolicyCleared<'workflowPublish'>>(),
 		);
-		fixture.failuresLeft = TRIGGER_ACTIVATION_MAX_ATTEMPTS;
+		fixture.failuresLeft = 1;
 
 		await move(workflow.id).expect(200);
 		const retryNoteAfterMove = await retryStateRepository.findOneBy({ workflowId: workflow.id });
 		await drain();
 		const delayAfterFailure = (await retryStateRepository.findOneBy({ workflowId: workflow.id }))
 			?.retryDelaySeconds;
-		await retryStateRepository
-			.createQueryBuilder()
-			.update()
-			.set({ updatedAt: LONG_AGO })
-			.where({ workflowId: workflow.id })
-			.execute();
+		expect(armed(workflow.id)).toEqual({});
+		await makeRetryDue(workflow.id);
 		await Container.get(WorkflowPublicationReconciler).reconcile('reconcile');
 
 		expect({ retryNoteAfterMove, delayAfterFailure, armed: armed(workflow.id) }).toEqual({

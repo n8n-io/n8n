@@ -324,29 +324,50 @@ describe('moving a published workflow into a project that requires reviews', () 
 		]);
 	});
 
-	test('asks the publication service to remove the triggers when it is on', async () => {
-		const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
-		await requireProjectApproval();
-		workflowsConfig.useWorkflowPublicationService = true;
-		vi.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain').mockImplementation(
-			() => {},
-		);
+	test.each([
+		['review', { reviewRequired: true }],
+		[
+			'policy and review',
+			{ unpublishReasons: [expect.objectContaining({ checkId: PUBLISH_CHECK_ID })] },
+		],
+	] as const)(
+		'asks the publication service to remove the triggers for a %s refusal',
+		async (reason, expected) => {
+			const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
+			await requireProjectApproval();
+			if (reason === 'policy and review') publishRefusingProjectIds.add(teamProject.id);
+			workflowsConfig.useWorkflowPublicationService = true;
+			vi.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain').mockImplementation(
+				() => {},
+			);
 
-		try {
-			await moveWorkflow(ownerAgent, workflow.id, {
-				destinationProjectId: teamProject.id,
-			}).expect(200);
-		} finally {
-			workflowsConfig.useWorkflowPublicationService = false;
-		}
+			try {
+				const response = await moveWorkflow(ownerAgent, workflow.id, {
+					destinationProjectId: teamProject.id,
+				}).expect(200);
+				expect(response.body.data).toEqual(expected);
+			} finally {
+				workflowsConfig.useWorkflowPublicationService = false;
+			}
 
-		expect(
-			await Container.get(WorkflowPublicationOutboxRepository).findInFlightByWorkflowId(
-				workflow.id,
-			),
-		).toMatchObject({ publishedVersionId: liveVersionId, reason: 'publish' });
-		expect(await publishedVersionOf(workflow.id)).toBeNull();
-	});
+			expect(
+				await Container.get(WorkflowPublicationOutboxRepository).findInFlightByWorkflowId(
+					workflow.id,
+				),
+			).toMatchObject({ publishedVersionId: liveVersionId, reason: 'publish' });
+			expect(await publishedVersionOf(workflow.id)).toBeNull();
+			expect(deactivatedEvents).toHaveLength(1);
+			if (reason === 'review') {
+				expect(deactivatedEvents[0]).toMatchObject({
+					deactivatedVersionId: liveVersionId,
+					reason: 'review-required',
+					projectId: teamProject.id,
+				});
+			} else {
+				expect(deactivatedEvents[0]).not.toHaveProperty('reason');
+			}
+		},
+	);
 });
 
 describe('moving a folder into a project that requires reviews', () => {
