@@ -149,6 +149,18 @@ export abstract class BaseCommand extends Command {
 	 * Signal success. In JSON mode, outputs structured data instead of a human message.
 	 * Pass `data` to provide machine-readable fields (e.g. { id, deleted: true }).
 	 */
+	/** Prints each warning on stderr. Returns them for the JSON output, which keeps them. */
+	protected printWarnings(
+		warnings: Array<{ message: string }> | undefined,
+		flags: { quiet?: boolean; format?: string; json?: boolean; jq?: string },
+	): { warnings?: Array<{ message: string }> } {
+		if (!warnings?.length) return {};
+		if (!flags.quiet && !this.isJsonMode(flags)) {
+			for (const warning of warnings) this.logToStderr(`Warning: ${warning.message}`);
+		}
+		return { warnings };
+	}
+
 	protected succeed(
 		message: string,
 		flags: { quiet?: boolean; format?: string; json?: boolean; jq?: string },

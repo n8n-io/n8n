@@ -376,10 +376,13 @@ Key points:
   the link fails and nothing is saved. Other Git errors are those of a `promote`.
   Open reviews of the default Promote environment that hold the project stop
   the link. Another operation on the project environment also stops it.
-- `remove-project` changes nothing in Git. The repository of the project
-  environment keeps its last content. n8n refuses the unlink while project
-  environments are off, and when you cannot update the project. A project that
-  is linked to another environment of that direction stops the unlink. Open
+- `remove-project` and `delete` with a Promote environment first remove the
+  project from the base branch of its repository with a commit. When that
+  commit fails, n8n still unlinks the project or deletes the environment and
+  prints a warning on stderr: the repository still holds the project, so remove
+  it there by hand. With an Apply environment they change nothing in Git.
+  n8n refuses the unlink while project environments are off, and when you
+  cannot update the project. A project that is linked to another environment of that direction stops the unlink. Open
   reviews of a Promote environment that hold the project stop the unlink and the
   delete of the environment. Another operation on a Promote environment also
   stops its unlink (try again later).

@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentDelete extends BaseCommand {
 	static override description =
-		'Delete a promotion environment with its project links and local checkout. Its provider is kept. Open promotion reviews of a Promote environment that hold a linked project stop the delete.';
+		'Delete a promotion environment with its project links and local checkout. Its provider is kept. For a Promote environment with a linked project, n8n first removes the project from the base branch of its repository with a commit. When that commit fails, n8n still deletes the environment and prints a warning: the repository still holds the project, so remove it there by hand. Open promotion reviews of a Promote environment that hold a linked project stop the delete.';
 
 	static override examples = ['<%= config.bin %> promotion-environment delete env-1'];
 
@@ -15,10 +15,12 @@ export default class PromotionEnvironmentDelete extends BaseCommand {
 	async run() {
 		const { args, flags } = await this.parse(PromotionEnvironmentDelete);
 		await this.execute(async () => {
-			await this.getClient(flags).deletePromotionEnvironment(args.id);
+			const result = await this.getClient(flags).deletePromotionEnvironment(args.id);
+			const warnings = this.printWarnings(result?.warnings, flags);
 			this.succeed(`Promotion environment ${args.id} deleted.`, flags, {
 				id: args.id,
 				deleted: true,
+				...warnings,
 			});
 		});
 	}
