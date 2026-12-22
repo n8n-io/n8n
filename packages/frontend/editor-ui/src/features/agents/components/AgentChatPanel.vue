@@ -368,6 +368,11 @@ defineSlots<{
 		complete: boolean;
 		streaming: boolean;
 	}) => unknown;
+	/**
+	 * Content under the latest agent reply, for example feedback on the chat. `failed` is true when
+	 * the last run of the chat failed.
+	 */
+	'reply-end'?: (props: { streaming: boolean; failed: boolean }) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -1463,6 +1468,10 @@ const displayedMessages = computed(() =>
 	isPreviewingFirstMessage.value && firstMessagePreview.value
 		? [firstMessagePreview.value]
 		: messages.value,
+);
+/** The last run of the chat failed: its last agent message has the error status. */
+const lastRunFailed = computed(
+	() => messages.value.findLast((message) => message.role === 'assistant')?.status === 'error',
 );
 const displayedMessagingState = computed(() =>
 	isPreviewingFirstMessage.value ? 'waitingFirstChunk' : messagingState.value,
@@ -2752,12 +2761,18 @@ onBeforeUnmount(() => {
 					/>
 					<slot name="inline-offers" />
 				</template>
-				<template v-if="lowBalanceCard" #reply-end>
+				<template v-if="lowBalanceCard || $slots['reply-end']" #reply-end>
 					<LowBalanceChatCard
+						v-if="lowBalanceCard"
 						:nudge="lowBalanceCard"
 						subject="agent"
 						source="agent_chat"
 						@dismiss="lowBalanceNudge.dismiss"
+					/>
+					<slot
+						name="reply-end"
+						:streaming="isReplyStarting || isStreaming"
+						:failed="lastRunFailed"
 					/>
 				</template>
 			</AgentChatMessageList>

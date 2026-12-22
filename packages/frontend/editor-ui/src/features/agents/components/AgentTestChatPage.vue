@@ -4,6 +4,7 @@ import { withoutImageMarkers } from '@n8n/utils/chat-tokens';
 import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 
 import { deriveAgentStatus } from '@/features/agents/composables/agentTelemetry.utils';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { canGenerateTestScenarios } from '@/features/agents/composables/useAgentTestScenarios';
 import type {
 	AgentContinueLoadedEvent,
@@ -15,6 +16,7 @@ import type {
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
 import AgentChatPanel from './AgentChatPanel.vue';
+import AgentTestChatFeedback from './AgentTestChatFeedback.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
 
@@ -48,6 +50,8 @@ const props = withDefaults(
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
 		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
 		chatMode?: AgentChatMode;
+		/** Thumbs up and down under the last reply. Off for a viewer who cannot change the agent. */
+		feedback?: boolean;
 	}>(),
 	{
 		visible: true,
@@ -59,6 +63,7 @@ const props = withDefaults(
 		budgetCards: false,
 		increaseBudget: undefined,
 		chatMode: undefined,
+		feedback: false,
 	},
 );
 
@@ -88,6 +93,10 @@ watch(
 		if (count) inputDraft.value = withoutImageMarkers(inputDraft.value, count);
 	},
 );
+
+// Examples come with model comparison, so the thumbs share its flag.
+const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
+const showFeedback = computed(() => props.feedback && isComparisonFlagEnabled.value);
 
 const canShowTestScenarios = computed(
 	() => props.showTestScenarios && canGenerateTestScenarios(props.localConfig),
@@ -195,6 +204,17 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
 					<slot name="after-reply" v-bind="replyProps" />
+				</template>
+				<template v-if="showFeedback" #reply-end="{ streaming, failed }">
+					<AgentTestChatFeedback
+						v-if="!streaming"
+						:project-id="projectId"
+						:agent-id="agentId"
+						:session-id="effectiveSessionId"
+						:failed="failed"
+						:can-send-to-assistant="canSendToAssistant"
+						@send-to-assistant="emit('send-to-assistant')"
+					/>
 				</template>
 				<template v-if="$slots['above-input']" #above-input>
 					<slot name="above-input" />

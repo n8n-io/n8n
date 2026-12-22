@@ -3944,6 +3944,7 @@ useKeybindings({
 					budget-cards
 					:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
 					:chat-mode="panelChatMode"
+					:feedback="effectiveCanEditAgent"
 					@continue-loaded="onContinueLoaded"
 					@session-created="markSessionCreated"
 					@new-session="startNewPreviewSession"
@@ -4137,6 +4138,7 @@ useKeybindings({
 							budget-cards
 							:increase-budget="effectiveCanEditAgent ? onPreviewIncreaseBudget : undefined"
 							:chat-mode="panelChatMode"
+							:feedback="effectiveCanEditAgent"
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"

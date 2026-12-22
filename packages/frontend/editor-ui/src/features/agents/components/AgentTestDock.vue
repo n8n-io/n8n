@@ -76,6 +76,8 @@ const props = withDefaults(
 		increaseBudget?: (payload: { field: BudgetAmountField; amount: number }) => Promise<boolean>;
 		/** Safe-testing execution mode (`'test'` or `'live'`). Omitted when safe testing is off. */
 		chatMode?: AgentChatMode;
+		/** Thumbs up and down under the last reply. */
+		feedback?: boolean;
 	}>(),
 	{
 		newSession: false,
@@ -382,6 +384,7 @@ defineExpose({ clearBudgetStops });
 				:budget-cards="props.budgetCards"
 				:increase-budget="props.increaseBudget"
 				:chat-mode="props.chatMode"
+				:feedback="props.feedback"
 				@continue-loaded="emit('continue-loaded', $event)"
 				@usage-updated="onUsageUpdated"
 				@session-created="emit('session-created', $event)"
