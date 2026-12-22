@@ -43,6 +43,7 @@ function toFilter(value: unknown) {
 			:model-value="project ?? ALL"
 			:items="projectItems"
 			size="small"
+			variant="ghost"
 			:class="$style.select"
 			:aria-label="i18n.baseText('inbox.findings.filter.allProjects')"
 			data-test-id="inbox-filter-project"
@@ -52,6 +53,7 @@ function toFilter(value: unknown) {
 			:model-value="source ?? ALL"
 			:items="sourceItems"
 			size="small"
+			variant="ghost"
 			:class="$style.select"
 			:aria-label="i18n.baseText('inbox.findings.filter.allSources')"
 			data-test-id="inbox-filter-source"
@@ -63,12 +65,18 @@ function toFilter(value: unknown) {
 <style module lang="scss">
 .filters {
 	display: flex;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--3xs);
 	min-width: 0;
-	margin: 0 var(--spacing--md) var(--spacing--sm) 0;
+	margin: 0 var(--spacing--md) var(--spacing--2xs) 0;
+}
+/* Each select sizes to its value, so the two fit in one row. */
+.filters > * {
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 0;
 }
 .select {
-	flex: 1 1 0;
-	min-width: 0;
+	width: auto;
+	max-width: 100%;
 }
 </style>

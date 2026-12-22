@@ -27,10 +27,12 @@ watch(preferences, savePreferences, { deep: true });
 const followedOptions = [
 	{ value: 'every', label: i18n.baseText('inbox.findings.preferences.followed.every') },
 	{ value: 'digest', label: i18n.baseText('inbox.findings.preferences.followed.digest') },
+	{ value: 'weekly', label: i18n.baseText('inbox.findings.preferences.followed.weekly') },
 ];
 
 function onFollowedChange(value: string | boolean) {
-	if (value === 'every' || value === 'digest') preferences.value.followed = value;
+	if (value === 'every' || value === 'digest' || value === 'weekly')
+		preferences.value.followed = value;
 }
 </script>
 

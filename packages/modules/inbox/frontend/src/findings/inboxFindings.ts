@@ -245,7 +245,8 @@ export function reasonOf(
 export type NotificationPreferences = {
 	email: boolean;
 	slackConnected: boolean;
-	followed: 'every' | 'digest';
+	/** `digest` is the daily digest. */
+	followed: 'every' | 'digest' | 'weekly';
 };
 
 const PREFERENCES_STORAGE_KEY = 'N8N_DEV_INBOX_FINDINGS_PREFERENCES';

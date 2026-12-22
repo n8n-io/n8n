@@ -13,8 +13,8 @@ import {
 	N8nSelect2,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
-	N8nSwitch,
 	N8nText,
+	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref, watch } from 'vue';
@@ -72,9 +72,11 @@ const periodOptions = computed(() => [
 	{ value: 'week', label: i18n.baseText('selfHealing.findings.budget.week') },
 	{ value: 'month', label: i18n.baseText('selfHealing.findings.budget.month') },
 ]);
+// "Apply automatically" is planned, so it shows as a disabled third option.
 const modeOptions = computed(() => [
 	{ value: 'notify', label: i18n.baseText('selfHealing.findings.mode.notify') },
 	{ value: 'suggest', label: i18n.baseText('selfHealing.findings.mode.suggest') },
+	{ value: 'auto', label: i18n.baseText('selfHealing.findings.mode.auto'), disabled: true },
 ]);
 // Mock spend, so the row shows how the limit reads in use.
 const used = computed(() => Math.round(behavior.value.limit * 0.75));
@@ -133,7 +135,18 @@ function onLimit(value: number | null | undefined) {
 						size="small"
 						data-test-id="self-healing-behavior-failures"
 						@update:model-value="onMode('failures', $event)"
-					/>
+					>
+						<template #option="option">
+							<N8nTooltip
+								v-if="option.disabled"
+								:content="i18n.baseText('selfHealing.findings.mode.auto.later')"
+								placement="top"
+							>
+								<span :class="$style.later">{{ option.label }}</span>
+							</N8nTooltip>
+							<template v-else>{{ option.label }}</template>
+						</template>
+					</N8nSegmentControl>
 				</template>
 			</N8nSettingsRow>
 			<N8nSettingsRow
@@ -147,19 +160,18 @@ function onLimit(value: number | null | undefined) {
 						size="small"
 						data-test-id="self-healing-behavior-improvements"
 						@update:model-value="onMode('improvements', $event)"
-					/>
-				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				:title="i18n.baseText('selfHealing.findings.autoApply')"
-				:description="i18n.baseText('selfHealing.findings.autoApply.description')"
-			>
-				<template #action>
-					<N8nSwitch
-						:model-value="false"
-						disabled
-						:aria-label="i18n.baseText('selfHealing.findings.autoApply')"
-					/>
+					>
+						<template #option="option">
+							<N8nTooltip
+								v-if="option.disabled"
+								:content="i18n.baseText('selfHealing.findings.mode.auto.later')"
+								placement="top"
+							>
+								<span :class="$style.later">{{ option.label }}</span>
+							</N8nTooltip>
+							<template v-else>{{ option.label }}</template>
+						</template>
+					</N8nSegmentControl>
 				</template>
 			</N8nSettingsRow>
 			<N8nSettingsRow
@@ -207,11 +219,17 @@ function onLimit(value: number | null | undefined) {
 <style module lang="scss">
 .section {
 	min-width: 0;
+	margin-top: var(--spacing--lg);
 }
 .heading {
 	display: flex;
 	align-items: baseline;
 	gap: var(--spacing--2xs);
+	margin-bottom: var(--spacing--sm);
+}
+/* A disabled option does not get pointer events, so the label carries the tooltip target. */
+.later {
+	pointer-events: auto;
 }
 .reviewers {
 	width: 16rem;

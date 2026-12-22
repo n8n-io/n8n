@@ -4,6 +4,7 @@ import {
 	N8nAssistantAvatar,
 	N8nBadge,
 	N8nCard,
+	N8nIcon,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
@@ -34,6 +35,18 @@ const fromAssistant = computed(
 const badgeLabel = computed(
 	() => props.finding.source?.name ?? i18n.baseText(`inbox.findings.kind.${props.finding.kind}`),
 );
+/** Workflows and agents show whether you review or follow them. Other kinds show nothing. */
+const relation = computed(() => {
+	if (!props.finding.source) return undefined;
+	if (props.finding.reason === 'reviewer')
+		return {
+			icon: 'user-check' as const,
+			label: i18n.baseText('inbox.findings.relation.reviewer'),
+		};
+	if (props.finding.reason === 'follower')
+		return { icon: 'eye' as const, label: i18n.baseText('inbox.findings.relation.follower') };
+	return undefined;
+});
 const statusClass = computed(() => {
 	if (props.finding.state === 'closed') return 'closed';
 	return props.finding.kind === 'spend_alert' && props.finding.percent === 100
@@ -77,13 +90,22 @@ const statusClass = computed(() => {
 					:title="badgeLabel"
 					>{{ badgeLabel }}</N8nBadge
 				>
-				<N8nText :class="$style.time" size="xsmall" color="text-light">
-					<N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale" />
-				</N8nText>
+				<div :class="$style.trailing">
+					<N8nTooltip v-if="relation" :content="relation.label" :show-after="300">
+						<span
+							:class="$style.relation"
+							role="img"
+							:aria-label="relation.label"
+							:data-test-id="`inbox-row-relation-${finding.reason}`"
+						>
+							<N8nIcon :icon="relation.icon" size="medium" color="text-light" />
+						</span>
+					</N8nTooltip>
+					<N8nText :class="$style.time" size="xsmall" color="text-light">
+						<N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale" />
+					</N8nText>
+				</div>
 			</div>
-			<N8nText size="xsmall" color="text-light" data-test-id="inbox-row-reason">{{
-				i18n.baseText(`inbox.findings.reason.${finding.reason}`)
-			}}</N8nText>
 		</div>
 	</N8nCard>
 </template>
@@ -152,8 +174,17 @@ const statusClass = computed(() => {
 		max-width: 100%;
 	}
 }
-.time {
+.trailing {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
 	margin-left: auto;
+	color: var(--color--text--tint-1);
+}
+.relation {
+	display: inline-flex;
+}
+.time {
 	white-space: nowrap;
 }
 .statusDot {
