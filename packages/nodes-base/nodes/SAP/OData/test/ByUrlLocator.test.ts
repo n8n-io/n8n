@@ -348,3 +348,22 @@ describe('"By URL" with a path in the credential host', () => {
 		else expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
 	});
 });
+
+describe('"By URL" when the credentials cannot be loaded', () => {
+	// The entity set is read before anything loads the credentials
+	it('still refuses an entity set URL of another service', async () => {
+		const { ctx } = context(
+			{
+				operation: 'getAll',
+				entitySet: { mode: 'url', value: `${HOST}/sap/opu/odata/sap/ZZ_OTHER_SRV/Customers` },
+			},
+			true,
+		);
+		(ctx.getCredentials as Mock).mockRejectedValue(new Error('No credentials'));
+		const [items] = await new SapOData().execute.call(ctx);
+		expect(request).not.toHaveBeenCalled();
+		expect(String(items[0].json.error)).toContain(
+			`The entity URL names service /sap/opu/odata/sap/ZZ_OTHER_SRV, but Service is ${SERVICE}`,
+		);
+	});
+});
