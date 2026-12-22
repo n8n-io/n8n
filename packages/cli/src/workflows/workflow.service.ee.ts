@@ -74,7 +74,6 @@ import {
 import { findPolicyViolations } from '@/policy/policy-violation.error';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
-import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
 
