@@ -212,7 +212,8 @@ export class TaskBroker {
 
 	/** Reports only what the broker can observe when the request expires. */
 	private toExpiryReason(request: TaskRequest): RequestExpiredReason {
-		if (this.isCappedByShutdown(request)) return 'draining';
+		// Runners reject all tasks during the drain, so the shutdown is the cause also when the timeout was not capped.
+		if (this.isDraining || this.isCappedByShutdown(request)) return 'draining';
 
 		const runners = this.getReachableRunners(request.taskType);
 

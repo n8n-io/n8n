@@ -2623,6 +2623,36 @@ describe('TaskBroker', () => {
 				});
 			});
 
+			it('reports `draining` for a request whose own timeout is due before the deadline while draining', async () => {
+				vi.useFakeTimers();
+
+				const requesterId = 'requester1';
+				const requesterCallback = vi.fn();
+				taskBroker.registerRequester(requesterId, requesterCallback);
+
+				const request: TaskRequest = {
+					requestId: 'request1',
+					requesterId,
+					taskType: 'taskType1',
+					timeout: taskBroker['createRequestTimeout']('request1'),
+				};
+				taskBroker.taskRequested(request);
+
+				vi.advanceTimersByTime(30_000);
+
+				taskBroker.capTaskTimeoutsForShutdown(Date.now() + 120_000);
+				taskBroker.startDraining();
+
+				vi.advanceTimersByTime(30_000);
+				await Promise.resolve();
+
+				expect(requesterCallback).toHaveBeenCalledWith({
+					type: 'broker:requestexpired',
+					requestId: 'request1',
+					reason: 'draining',
+				});
+			});
+
 			it('still expires a refreshed request no later than the deadline', async () => {
 				vi.useFakeTimers();
 
