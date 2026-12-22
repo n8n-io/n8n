@@ -20,13 +20,13 @@ import {
 
 const AI_NODE_SDK_PACKAGE = '@n8n/ai-node-sdk';
 
-/** Members that only a trigger node has */
 const TRIGGER_MEMBERS = ['trigger', 'poll', 'webhookMethods'];
+
+type NodeKind = 'regular' | 'trigger' | 'ai' | 'unknown';
 
 type NodeFileSignals = {
 	usesAiNodeSdk: boolean;
-	/** The node implements `trigger()` or `poll()`, or has `webhookMethods` */
-	hasTriggerMembers: boolean;
+	hasTriggerNodeClass: boolean;
 };
 
 function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
@@ -37,7 +37,22 @@ function isAiNodeSdkRequire(node: TSESTree.CallExpression): boolean {
 	);
 }
 
-/** The field a constructor statement like `this.description = {}` assigns, which is how a class field compiles */
+function importsAiNodeSdk(node: TSESTree.Node): boolean {
+	switch (node.type) {
+		case AST_NODE_TYPES.ImportDeclaration:
+		case AST_NODE_TYPES.ExportAllDeclaration:
+		case AST_NODE_TYPES.ExportNamedDeclaration:
+			return node.source?.value === AI_NODE_SDK_PACKAGE;
+		case AST_NODE_TYPES.ImportExpression:
+			return getStringLiteralValue(node.source) === AI_NODE_SDK_PACKAGE;
+		case AST_NODE_TYPES.CallExpression:
+			return isAiNodeSdkRequire(node);
+		default:
+			return false;
+	}
+}
+
+/** A class field compiles to an assignment like `this.description = {}` in the constructor */
 function thisAssignmentName(statement: TSESTree.Statement): string | null {
 	const expression =
 		statement.type === AST_NODE_TYPES.ExpressionStatement ? statement.expression : null;
@@ -50,7 +65,6 @@ function thisAssignmentName(statement: TSESTree.Statement): string | null {
 		: null;
 }
 
-/** The members of a class, including the fields its constructor assigns */
 function classMemberNames(body: TSESTree.ClassBody): ReadonlySet<string | null> {
 	return new Set(
 		body.body.flatMap((member) => {
@@ -69,50 +83,28 @@ function classMemberNames(body: TSESTree.ClassBody): ReadonlySet<string | null> 
 	);
 }
 
-/**
- * Whether a node file imports `@n8n/ai-node-sdk`, in TypeScript or compiled to
- * `require()`, and whether its node class, the one with a `description`, has
- * the members of a trigger node. These come from the code, so a mention in a
- * comment or a string, or a `poll()` of a helper class, does not count. Returns
- * null when the file cannot be read or parsed
- */
+function isTriggerNodeClass(body: TSESTree.ClassBody): boolean {
+	const members = classMemberNames(body);
+	return members.has('description') && TRIGGER_MEMBERS.some((name) => members.has(name));
+}
+
 function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
 	const program = parseNodeFile(nodeFile);
 	if (!program) {
 		return null;
 	}
 
-	const signals: NodeFileSignals = { usesAiNodeSdk: false, hasTriggerMembers: false };
+	const signals: NodeFileSignals = { usesAiNodeSdk: false, hasTriggerNodeClass: false };
 	simpleTraverse(program, {
 		enter(node) {
-			switch (node.type) {
-				case AST_NODE_TYPES.ImportDeclaration:
-				case AST_NODE_TYPES.ExportAllDeclaration:
-				case AST_NODE_TYPES.ExportNamedDeclaration:
-					signals.usesAiNodeSdk ||= node.source?.value === AI_NODE_SDK_PACKAGE;
-					break;
-				case AST_NODE_TYPES.ImportExpression:
-					signals.usesAiNodeSdk ||= getStringLiteralValue(node.source) === AI_NODE_SDK_PACKAGE;
-					break;
-				case AST_NODE_TYPES.CallExpression:
-					signals.usesAiNodeSdk ||= isAiNodeSdkRequire(node);
-					break;
-				case AST_NODE_TYPES.ClassBody: {
-					const members = classMemberNames(node);
-					signals.hasTriggerMembers ||=
-						members.has('description') && TRIGGER_MEMBERS.some((name) => members.has(name));
-					break;
-				}
-			}
+			signals.usesAiNodeSdk ||= importsAiNodeSdk(node);
+			signals.hasTriggerNodeClass ||=
+				node.type === AST_NODE_TYPES.ClassBody && isTriggerNodeClass(node);
 		},
 	});
 	return signals;
 }
 
-/**
- * Whether a description is a trigger node's: it is in the `trigger` group, or
- * it receives webhooks or polls
- */
 function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
 	const groups = findArrayLiteralProperty(description, 'group')?.elements ?? [];
 	const polling = findObjectProperty(description, 'polling')?.value ?? null;
@@ -123,30 +115,33 @@ function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
 	);
 }
 
-/**
- * Whether a registered node file is a regular node, which is neither a trigger
- * nor an AI node. A trigger is named like `SlackTrigger.node.ts`, is described
- * as one, or implements `trigger()`, `poll()` or `webhookMethods`. An AI node
- * imports `@n8n/ai-node-sdk`, or has no inputs and a non-main output. Returns
- * null when the file cannot be read or has no node description to classify
- */
-function isRegularNode(nodeFile: string): boolean | null {
-	if (path.basename(nodeFile, path.extname(nodeFile)).endsWith('Trigger.node')) {
-		return false;
+function isNamedLikeTrigger(nodeFile: string): boolean {
+	return path.basename(nodeFile, path.extname(nodeFile)).endsWith('Trigger.node');
+}
+
+function classifyDescription(description: TSESTree.ObjectExpression): NodeKind {
+	if (isTriggerDescription(description)) {
+		return 'trigger';
+	}
+	return isAiOnlyNode(description) ? 'ai' : 'regular';
+}
+
+function classifyNode(nodeFile: string): NodeKind {
+	if (isNamedLikeTrigger(nodeFile)) {
+		return 'trigger';
 	}
 
 	const signals = readNodeFileSignals(nodeFile);
 	if (!signals) {
-		return null;
+		return 'unknown';
 	}
-	if (signals.usesAiNodeSdk || signals.hasTriggerMembers) {
-		return false;
+	if (signals.hasTriggerNodeClass) {
+		return 'trigger';
 	}
-
-	return readFromNodeDescription(
-		nodeFile,
-		(description) => !isTriggerDescription(description) && !isAiOnlyNode(description),
-	);
+	if (signals.usesAiNodeSdk) {
+		return 'ai';
+	}
+	return readFromNodeDescription(nodeFile, classifyDescription) ?? 'unknown';
 }
 
 export const SingleRegularNodeRule = createRule({
@@ -186,7 +181,7 @@ export const SingleRegularNodeRule = createRule({
 				const registeredNodes = new Set(readPackageJsonN8n(context.filename).nodes ?? []);
 				const count = readPackageJsonRegisteredFiles(context.filename).filter(
 					({ registeredPath, filePath }) =>
-						registeredNodes.has(registeredPath) && isRegularNode(filePath) === true,
+						registeredNodes.has(registeredPath) && classifyNode(filePath) === 'regular',
 				).length;
 
 				if (count > 1) {

@@ -191,6 +191,28 @@ exports.Model = Model;
 			}),
 		},
 		{
+			name: 'a regular node and an AI node that re-exports from the AI node SDK',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Model')]: nodeSource(
+					'Model',
+					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
+					"export { supplyModel } from '@n8n/ai-node-sdk';",
+				),
+			}),
+		},
+		{
+			name: 'a regular node and an AI node that loads the AI node SDK with import()',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Model')]: nodeSource(
+					'Model',
+					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
+					"const loadSdk = async () => await import('@n8n/ai-node-sdk');",
+				),
+			}),
+		},
+		{
 			name: 'a regular node and an AI node with only non-main outputs',
 			...createPackage({
 				[node('Slack')]: regular('Slack'),
@@ -216,6 +238,13 @@ exports.Model = Model;
 			...createPackage({
 				[node('Slack')]: regular('Slack'),
 				[node('Odd')]: 'export class Odd {}\n',
+			}),
+		},
+		{
+			name: 'a node file that cannot be parsed is not counted',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Broken')]: `${regular('Broken')}\nexport class {`,
 			}),
 		},
 		(() => {
