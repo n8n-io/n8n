@@ -35,18 +35,17 @@ import type { PreWriteBlobMetadata } from '../types';
 const MAX_REPORTED_DELETE_ERRORS = 5;
 
 /**
- * Replace the CRC32 checksum that the AWS SDK (`@aws-sdk/client-s3` v3.729.0 and later)
- * adds to `DeleteObjects` with `Content-MD5`,
- * which some S3-compatible stores (e.g. Dell ECS, Scality) require for this request.
- * The middleware goes on the command, not the client: commands without a checksum
- * trait have no `flexibleChecksumsMiddleware` to anchor to, so they would fail.
+ * Send `Content-MD5` instead of the CRC32 checksum that the AWS SDK adds by default.
+ * Some S3-compatible stores (e.g. Dell ECS, Scality) reject `DeleteObjects` without it.
+ * Do not add this middleware to the client: commands without
+ * `flexibleChecksumsMiddleware` (e.g. `HeadBucket`) then fail.
  * See https://github.com/aws/aws-sdk-js-v3/blob/main/supplemental-docs/MD5_FALLBACK.md
  */
 function withContentMd5(command: DeleteObjectsCommand) {
 	const contentMd5: BuildMiddleware<DeleteObjectsCommandInput, DeleteObjectsCommandOutput> =
 		(next) => async (args) => {
 			const { request } = args;
-			// Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: narrows `unknown`, the SDK always sends headers and a string body
+			// Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: narrows `unknown`, `DeleteObjects` has headers and a string body
 			if (!isRecord(request) || !isRecord(request.headers) || typeof request.body !== 'string') {
 				return await next(args);
 			}
@@ -62,7 +61,7 @@ function withContentMd5(command: DeleteObjectsCommand) {
 	command.middlewareStack.addRelativeTo(contentMd5, {
 		relation: 'after',
 		toMiddleware: 'flexibleChecksumsMiddleware',
-		// Stryker disable next-line StringLiteral: the name only labels the entry in the stack
+		// Stryker disable next-line StringLiteral: the name does not change the request
 		name: 'contentMd5Fallback',
 	});
 
