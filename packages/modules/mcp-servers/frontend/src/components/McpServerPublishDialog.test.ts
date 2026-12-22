@@ -150,6 +150,21 @@ describe('McpServerPublishDialog', () => {
 		expect(descriptionInput()).toHaveValue('Added: post_to_slack, brand_voice');
 	});
 
+	it('summarizes and publishes a draft with only app changes', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				capabilities: [],
+				appChanges: [{ id: 'leads', name: 'Lead board', change: 'changed' }],
+			}),
+		);
+		const { emitted } = await render();
+
+		await waitForFields('Change Lead board (app)');
+		expect(descriptionInput()).toHaveValue('Changed: Lead board (app)');
+		await userEvent.click(submitButton());
+		expect(emitted('published')).toEqual([[published]]);
+	});
+
 	it('moves the focus to the version name when the changes load', async () => {
 		let resolveChangeset: (value: McpServerChangeset) => void = () => {};
 		api.getMcpServerChangeset.mockReturnValue(
@@ -233,6 +248,55 @@ describe('McpServerPublishDialog', () => {
 			`/projects/${PROJECT_ID}/agents/agent-1`,
 		);
 		expect(submitButton()).toBeDisabled();
+	});
+
+	it('blocks an app that calls a tool it cannot use', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				blockers: [
+					{
+						kind: 'app',
+						reason: 'unavailable_tool',
+						appId: 'queue',
+						appName: 'Ticket queue',
+						toolName: 'old_name',
+					},
+				],
+			}),
+		);
+		await render();
+		expect(await screen.findByTestId('mcp-server-publish-blocker')).toHaveTextContent(
+			"Ticket queue: the app calls old_name, but apps can't use this tool.",
+		);
+		expect(submitButton()).toBeDisabled();
+	});
+
+	it('says which tools the model loses and where the apps load images from', async () => {
+		const access = { entry: [], shared: [], appOnly: ['close_ticket'] };
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				modelVisibility: { hidden: ['close_ticket'], shown: [] },
+				appChanges: [
+					{
+						id: 'queue',
+						name: 'Ticket queue',
+						change: 'changed',
+						before: { ...access, imageDomains: ['a.example.com'] },
+						after: { ...access, imageDomains: ['a.example.com', 'b.example.com'] },
+					},
+				],
+			}),
+		);
+		await render();
+		const effects = await screen.findByTestId('mcp-server-publish-app-effects');
+		expect(
+			within(effects)
+				.getAllByRole('listitem')
+				.map((item) => item.textContent),
+		).toEqual([
+			"Only apps can call these tools after you publish. The model can't: close_ticket",
+			'Ticket queue can load images from b.example.com',
+		]);
 	});
 
 	it('fills in the fields again and says so when the draft moved (409)', async () => {

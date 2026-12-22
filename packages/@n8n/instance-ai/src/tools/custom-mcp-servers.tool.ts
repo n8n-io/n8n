@@ -5,18 +5,26 @@ import {
 	MCP_SERVER_SKILLS_MAX_COUNT,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	PublishMcpServerDto,
+	applyMcpServerAppPatch,
+	mcpServerAppForReading,
+	mcpServerAppPatchNeedsReview,
+	mcpServerAppPatchSchema,
+	mcpServerAppSummary,
 	mcpServerNameSchema,
 	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
 	mcpServerSlugSchema,
 	mcpServerToolNameSchema,
 	type McpServerAgentToolCandidate,
+	type McpServerApp,
+	type McpServerAppPatch,
 	type McpServerChangeset,
 	type McpServerNodeTool,
 	type McpServerResponse,
 	type McpServerToolResponse,
 } from '@n8n/api-types';
 import { nanoid } from 'nanoid';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
@@ -72,9 +80,21 @@ const getAction = z.object({
 	action: z
 		.literal('get')
 		.describe(
-			'Read the draft, tools, publishState, pending changes and blockers (changeset), Test URL (previewUrl), and Production URL (serverUrl)',
+			'Read the draft, all tools, MCP Apps (server.apps, without their HTML and samples), publishState, pending changes and blockers (changeset), Test URL (previewUrl), and Production URL (serverUrl)',
 		),
 	...serverRefShape,
+	appId: mcpServerAppPatchSchema.shape.id
+		.optional()
+		.describe(
+			'Also read the HTML and samples of this app from server.apps, as `app`. A placeholder replaces each long base64 run',
+		),
+	toolIds: z
+		.array(z.guid())
+		.max(10)
+		.optional()
+		.describe(
+			'Also read the inputs and output fields of these tools[].id, as `toolDetails`. The output fields come from the last successful run of a workflow tool. null: no run that you can read',
+		),
 });
 
 const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
@@ -124,11 +144,20 @@ const updateAction = z.object({
 	action: z
 		.literal('update')
 		.describe(
-			`Change the name or the description of a server. The URL does not change. ${DRAFT_NOTE}`,
+			`Change the name or description of a server, or one of its MCP Apps. The URL does not change. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	name: mcpServerNameSchema.optional(),
 	description: descriptionField,
+	app: mcpServerAppPatchSchema
+		.optional()
+		.describe(
+			'Load mcp-app-builder first. Create, change, or remove one MCP App. Send only what changes: n8n keeps the other fields and the other apps. ' +
+				'htmlEdits: replacements in the HTML from get with appId, in order. Do not send the full html for a change. ' +
+				'entryToolIds, appOnlyToolIds, sharedToolIds: tools[].id. Each replaces its list. ' +
+				'samples: by toolName. Each entry replaces the sample of that tool, and null removes it. Give sample data for each entry tool: the preview in n8n shows it. ' +
+				'imageDomains: domains for remote images, such as cdn.example.com.',
+		),
 });
 
 const deleteAction = z.object({
@@ -351,6 +380,7 @@ const DESCRIPTION =
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
 	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. To change a node tool, use get-node-tool and update-node-tool. ' +
 	'A server can also hold skills: read skill-candidates, then add-skills. ' +
+	'For an MCP App inside a client, load mcp-app-builder. Add ordinary server tools, then create the app with update and sample data for the preview. To change an app, read it with get and appId, then send only the change with update. Show every tool and its visibility and review changeset.appChanges. ' +
 	`For edits: ${DRAFT_NOTE} Use get to review the changeset and both URLs. Always get separate approval to publish, unpublish, or revert. ` +
 	'A workflow without a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) cannot be a tool. Fix it with the workflow tools first. ' +
 	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
@@ -406,7 +436,18 @@ function sessionGrantKey(action: WriteAction): string {
 const BLOCKED_RESULT = { success: false, denied: true, reason: 'Action blocked by admin' };
 
 type Refusal = { success: false; refused: true; reason: string };
-type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
+interface ServerToolContext extends ConfirmationToolContext {
+	continuation?: unknown;
+	suspend: (
+		payload: ConfirmationSuspendPayload,
+		options?: { continuation: string },
+	) => Promise<never>;
+}
+
+type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'> & {
+	/** The draft that the card describes. The tool gets it again after the approval. */
+	draftVersionId?: string;
+};
 
 /**
  * Every write asks first, unless the user allowed this action for the conversation. `delete`
@@ -415,28 +456,35 @@ type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
  */
 async function withApproval<T extends object>(
 	context: InstanceAiContext,
-	ctx: ConfirmationToolContext,
+	ctx: ServerToolContext,
 	action: WriteAction,
 	/** The project of the change. Without it, the project of this conversation or the personal one. */
 	projectId: string | undefined,
-	request: () => Promise<ApprovalCard | Refusal>,
+	describe: () => Promise<ApprovalCard | Refusal>,
 	run: () => Promise<T>,
+	/** `true` for a change that needs its own approval each time, also with a session grant. */
+	alwaysAsk = false,
 ) {
 	const permission = action === 'delete' ? context.permissions?.deleteMcpServer : undefined;
 	if (permission === 'blocked') return BLOCKED_RESULT;
 
 	const { resumeData } = ctx;
-	const grantable = SESSION_GRANT_ACTIONS.has(action);
+	const grantable = SESSION_GRANT_ACTIONS.has(action) && !alwaysAsk;
 	const granted =
 		permission === 'always_allow' ||
 		(grantable && context.sessionApprovedToolKeys?.has(sessionGrantKey(action)) === true);
 	if (!granted && !resumeData) {
 		// No card for a change that the user cannot make: the write would only fail after the approval.
 		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
-		const card = await request();
+		const card = await describe();
 		if ('refused' in card) return card;
-		const message = action === 'delete' ? card.message : `${card.message} ${DRAFT_NOTE}`;
-		return await ctx.suspend({ requestId: nanoid(), ...card, message });
+		const { draftVersionId, ...payload } = card;
+		const separator = card.message.includes('\n') ? '\n' : ' ';
+		const message = action === 'delete' ? card.message : `${card.message}${separator}${DRAFT_NOTE}`;
+		const request = { requestId: nanoid(), ...payload, message };
+		return draftVersionId
+			? await ctx.suspend(request, { continuation: draftVersionId })
+			: await ctx.suspend(request);
 	}
 	if (resumeData && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
@@ -519,15 +567,31 @@ async function reportServerArtifact(
 	});
 }
 
-interface ServerToolContext extends ConfirmationToolContext {
-	continuation?: unknown;
-	suspend: (
-		payload: ConfirmationSuspendPayload,
-		options?: { continuation: string },
-	) => Promise<never>;
+const APP_VISIBILITY_NOTE =
+	'Visibility applies to the whole server. It does not change permissions. Entry and shared tools are visible to the model and all apps. Entry tools open the app. App-only tools are hidden from the model. Tools outside all apps are visible only to the model.';
+
+function appContentChanges(sourceChanged = false, samplesChanged = false) {
+	if (sourceChanged && samplesChanged) return ' — HTML and samples changed';
+	if (sourceChanged) return ' — HTML changed';
+	return samplesChanged ? ' — Samples changed' : '';
 }
 
-function changesetLines({ name, slug, description, capabilities }: McpServerChangeset) {
+function appToolNames({
+	entry,
+	appOnly,
+	shared,
+	imageDomains,
+}: {
+	entry: string[];
+	appOnly: string[];
+	shared: string[];
+	imageDomains?: string[];
+}) {
+	const images = imageDomains?.length ? `; Images from: ${imageDomains.join(', ')}` : '';
+	return `Entry: ${entry.join(', ') || 'none'}; App only: ${appOnly.join(', ') || 'none'}; Shared: ${shared.join(', ') || 'none'}${images}`;
+}
+
+function changesetLines({ name, slug, description, capabilities, appChanges }: McpServerChangeset) {
 	const lines: string[] = [];
 	if (name.published !== null && name.published !== name.draft) {
 		lines.push(`Server name: ${name.published} → ${name.draft}`);
@@ -548,6 +612,18 @@ function changesetLines({ name, slug, description, capabilities }: McpServerChan
 					: item.name,
 			);
 		if (names.length) lines.push(`${labels[change]}: ${names.join(', ')}`);
+	}
+	if (appChanges?.length) lines.push(APP_VISIBILITY_NOTE);
+	for (const app of appChanges ?? []) {
+		const { before, after } = app;
+		const edits = appContentChanges(app.sourceChanged, app.samplesChanged);
+		lines.push(`${labels[app.change]} app "${app.name}"${edits}`);
+		if (before && isDeepStrictEqual(before, after)) {
+			lines.push(appToolNames(before));
+			continue;
+		}
+		if (before) lines.push(`Before: ${appToolNames(before)}`);
+		if (after) lines.push(`After: ${appToolNames(after)}`);
 	}
 	return lines;
 }
@@ -577,7 +653,7 @@ async function handleLifecycle(
 				success: false,
 				refused: true,
 				reason:
-					'Check the blockers. Name each workflow or agent to publish first or explain why it cannot run.',
+					'Check the blockers. Name each workflow or agent to publish first or explain why it cannot run. For kind "app", correct the tool name in the HTML, or give apps access to the tool.',
 				blockers: changeset.blockers,
 				previewUrl,
 			};
@@ -629,35 +705,168 @@ async function handleLifecycle(
 	};
 }
 
+/** What each app can use. An update that keeps it changes only names, HTML, or samples. */
+function appLinks(apps: McpServerApp[]) {
+	return apps
+		.map(({ id, entryToolIds, appOnlyToolIds, sharedToolIds, imageDomains = [] }) => ({
+			id,
+			entryToolIds,
+			appOnlyToolIds,
+			sharedToolIds,
+			imageDomains,
+		}))
+		.sort((a, b) => a.id.localeCompare(b.id, 'en'));
+}
+
+/** One line for each app that the update changes, without the contents of the app. */
+function describeAppEdits(apps: McpServerApp[], previous: McpServerApp[]) {
+	return apps.flatMap((app) => {
+		const before = previous.find(({ id }) => id === app.id);
+		if (!before || isDeepStrictEqual(before, app)) return [];
+		const edits = appContentChanges(
+			before.html !== app.html,
+			!isDeepStrictEqual(before.samples, app.samples),
+		);
+		return [`"${app.name}" (${app.id})${edits}`];
+	});
+}
+
+function describeApps(
+	apps: McpServerApp[],
+	tools: McpServerToolResponse[],
+	previous?: McpServerApp[],
+) {
+	const names = new Map(tools.map(({ id, toolName }) => [id, toolName]));
+	const resolve = (id: string) => names.get(id) ?? id;
+	if (apps.length === 0) return 'none';
+	const lines = apps.map((app) => {
+		const visibility = appToolNames({
+			entry: app.entryToolIds.map(resolve),
+			appOnly: app.appOnlyToolIds.map(resolve),
+			shared: app.sharedToolIds.map(resolve),
+			imageDomains: app.imageDomains,
+		});
+		const before = previous?.find(({ id }) => id === app.id);
+		const edits = before
+			? appContentChanges(before.html !== app.html, !isDeepStrictEqual(before.samples, app.samples))
+			: '';
+		return `"${app.name}" (${app.id})${edits}: ${visibility}`;
+	});
+	return lines.join('\n');
+}
+
 async function handleUpdate(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
 	input: ActionInput<'update'>,
-	ctx: ConfirmationToolContext,
+	ctx: ServerToolContext,
 ) {
-	const changes = { name: input.name, description: input.description };
-	if (changes.name === undefined && changes.description === undefined) {
-		return { success: false, refused: true, reason: 'Pass a name or a description to change.' };
+	const { name, description, app } = input;
+	const changes = { name, description };
+	if (name === undefined && description === undefined && app === undefined) {
+		return {
+			success: false,
+			refused: true,
+			reason: 'Pass a name, description, or app to change.',
+		};
 	}
+	// The patch applies to the draft of this moment, so it keeps an edit that the user made since
+	// the last read. The save fails when the draft changes between this read and the save.
+	const patchedApps = async (patch: McpServerAppPatch) => {
+		const server = await service.get(toRef(input));
+		return { server, patched: applyMcpServerAppPatch(server.apps ?? [], patch) };
+	};
 	return await withApproval(
 		context,
 		ctx,
 		'update',
 		input.projectId,
-		async () => ({
-			message: changesMessage(
+		async () => {
+			const message = changesMessage(
 				changes,
 				(name) => `Rename the server to "${name}".`,
 				'Change the description of the server. AI clients get it as the server instructions.',
-			),
-			resourceName: (await service.getServer(toRef(input))).name,
-			severity: 'info',
-		}),
+			);
+			if (app === undefined) {
+				return {
+					message,
+					resourceName: (await service.getServer(toRef(input))).name,
+					severity: 'info',
+				};
+			}
+			const { server, patched } = await patchedApps(app);
+			if ('error' in patched) return { success: false, refused: true, reason: patched.error };
+			const previous = server.apps ?? [];
+			const { draftVersionId } = server.changeset;
+			if (app.remove) {
+				const removed = previous.find(({ id }) => id === app.id);
+				return {
+					resourceName: server.name,
+					draftVersionId,
+					severity: 'destructive',
+					message: [
+						message,
+						`Remove the app "${removed?.name ?? app.id}" from the server. Its tools stay on the server.`,
+						APP_VISIBILITY_NOTE,
+						`Before: ${describeApps(previous, server.tools)}`,
+						`After: ${describeApps(patched.apps, server.tools)}`,
+					]
+						.filter(Boolean)
+						.join('\n'),
+				};
+			}
+			// A change of the look or the sample data needs no review of the tools again.
+			if (isDeepStrictEqual(appLinks(previous), appLinks(patched.apps))) {
+				return {
+					resourceName: server.name,
+					draftVersionId,
+					severity: 'info',
+					message: [
+						message,
+						'Change the MCP Apps of the server. The tools of each app and their visibility stay the same.',
+						...describeAppEdits(patched.apps, previous),
+					]
+						.filter(Boolean)
+						.join('\n'),
+				};
+			}
+			return {
+				resourceName: server.name,
+				draftVersionId,
+				severity: 'warning',
+				message: [
+					message,
+					'Change the MCP Apps of the server. The server keeps its tools.',
+					APP_VISIBILITY_NOTE,
+					`Before: ${describeApps(previous, server.tools)}`,
+					`After: ${describeApps(patched.apps, server.tools, previous)}`,
+				]
+					.filter(Boolean)
+					.join('\n'),
+			};
+		},
 		async () => {
-			const server = await service.update(toRef(input), changes);
+			let appChanges = {};
+			if (app !== undefined) {
+				const { server, patched } = await patchedApps(app);
+				const { draftVersionId } = server.changeset;
+				// The approval is for the draft on the card, not for a later one.
+				if (typeof ctx.continuation === 'string' && ctx.continuation !== draftVersionId) {
+					return {
+						success: false,
+						refused: true,
+						reason:
+							'The draft changed while the approval was open. Read the server again, then ask for the change again.',
+					};
+				}
+				if ('error' in patched) return { success: false, refused: true, reason: patched.error };
+				appChanges = { apps: patched.apps, draftVersionId };
+			}
+			const server = await service.update(toRef(input), { ...changes, ...appChanges });
 			await reportServerArtifact(context, server);
 			return { server: summary(server) };
 		},
+		mcpServerAppPatchNeedsReview(app),
 	);
 }
 
@@ -1174,10 +1383,38 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 						const server = await service.get(toRef(input));
 						const { tools, toolDraftsAvailable, publishState, serverUrl, previewUrl, changeset } =
 							server;
+						const apps = server.apps ?? [];
+						const app = apps.find(({ id }) => id === input.appId);
+						if (input.appId !== undefined && !app) {
+							return {
+								success: false,
+								refused: true,
+								reason: `The server has no app "${input.appId}".`,
+							};
+						}
+						const toolDetails = await Promise.all(
+							(input.toolIds ?? []).map(async (toolId) => {
+								// Only the names and types of the fields, not the values of the last run.
+								const { id, toolName, inputs, outputs } = await service.getToolDetail(
+									toRef(input),
+									toolId,
+								);
+								return { id, toolName, inputs, outputs };
+							}),
+						);
 						return {
-							server: { ...summary(server), publishState, serverUrl, previewUrl, changeset },
+							...(app && { app: mcpServerAppForReading(app) }),
+							...(toolDetails.length > 0 && { toolDetails }),
 							tools: tools.map(toolSummary),
 							generateAvailable: toolDraftsAvailable,
+							server: {
+								...summary(server),
+								publishState,
+								serverUrl,
+								previewUrl,
+								changeset,
+								apps: apps.map(mcpServerAppSummary),
+							},
 						};
 					}
 					case 'create': {

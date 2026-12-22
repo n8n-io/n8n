@@ -1,4 +1,5 @@
 import {
+	mcpServerAppsSchema,
 	mcpServerDescriptionSchema,
 	mcpServerNameSchema,
 	mcpServerPreviewAccessSchema,
@@ -9,6 +10,7 @@ import { Z } from '../../zod-class';
 
 export class UpdateMcpServerDto extends Z.class(
 	{
+		apps: mcpServerAppsSchema.optional(),
 		name: mcpServerNameSchema.optional(),
 		description: mcpServerDescriptionSchema.optional(),
 		slug: mcpServerSlugSchema.optional(),

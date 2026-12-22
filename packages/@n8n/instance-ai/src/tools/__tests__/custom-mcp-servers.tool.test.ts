@@ -49,6 +49,16 @@ const tool: McpServerToolResponse = {
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
 
+const app = {
+	id: 'stats',
+	name: 'Stats',
+	html: '<output>Campaign</output>',
+	entryToolIds: [TOOL_ID],
+	appOnlyToolIds: [],
+	sharedToolIds: [],
+	samples: { get_campaign_stats: { data: [{ impressions: 7 }] } },
+};
+
 const agentTool: McpServerToolResponse = {
 	...tool,
 	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
@@ -210,7 +220,8 @@ describe('custom-mcp-servers tool', () => {
 		});
 	});
 
-	it('reads one server with its tools, and says whether "Generate" works', async () => {
+	it('reads the draft apps and tools, and says whether "Generate" works', async () => {
+		service.get.mockResolvedValue({ ...detail, apps: [app] });
 		const tool = createCustomMcpServersTool(createContext(service));
 
 		const result = await executeTool(tool, {
@@ -232,6 +243,18 @@ describe('custom-mcp-servers tool', () => {
 				serverUrl: 'https://n8n.test/mcp-servers/old-tools',
 				previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
 				changeset,
+				// The overview has no HTML and no sample data: one app can use 100,000 characters.
+				apps: [
+					{
+						id: 'stats',
+						name: 'Stats',
+						entryToolIds: [TOOL_ID],
+						appOnlyToolIds: [],
+						sharedToolIds: [],
+						sampleToolNames: ['get_campaign_stats'],
+						htmlLength: app.html.length,
+					},
+				],
 			},
 			tools: [
 				{
@@ -245,6 +268,30 @@ describe('custom-mcp-servers tool', () => {
 			],
 			generateAvailable: true,
 		});
+	});
+
+	it('reads the HTML and samples of one app with appId, without its inline base64 data', async () => {
+		const photo = 'iVBORw0KGgo'.repeat(40);
+		service.get.mockResolvedValue({
+			...detail,
+			apps: [{ ...app, html: `<img src="data:image/png;base64,${photo}">` }],
+		});
+		const tool = createCustomMcpServersTool(createContext(service));
+
+		const result = await executeTool(tool, { action: 'get', serverId: SERVER_ID, appId: 'stats' });
+
+		expect(result).toMatchObject({
+			app: {
+				id: 'stats',
+				html: expect.stringMatching(
+					/^<img src="data:image\/png;base64,\[base64 [0-9a-f]{8}, 440 characters omitted\]">$/,
+				),
+				samples: app.samples,
+			},
+		});
+		expect(
+			await executeTool(tool, { action: 'get', serverId: SERVER_ID, appId: 'support' }),
+		).toEqual({ success: false, refused: true, reason: 'The server has no app "support".' });
 	});
 
 	it.each(['publish', 'unpublish', 'revert'] as const)(
@@ -285,6 +332,58 @@ describe('custom-mcp-servers tool', () => {
 			}
 		},
 	);
+
+	it('shows app visibility changes by tool name before publishing', async () => {
+		const appChanges = [
+			{
+				id: 'stats',
+				name: 'Stats',
+				change: 'changed',
+				before: { entry: ['get_campaign_stats'], appOnly: [], shared: ['send_slack_message'] },
+				after: { entry: ['get_campaign_stats'], appOnly: ['send_slack_message'], shared: [] },
+			},
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, appChanges } });
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'Adjust visibility' },
+			suspendCtx(suspend),
+		);
+		const [{ message }] = suspend.mock.calls[0];
+		expect(message).toContain('Changed app "Stats"');
+		expect(message).toContain(
+			'Before: Entry: get_campaign_stats; App only: none; Shared: send_slack_message',
+		);
+		expect(message).toContain(
+			'After: Entry: get_campaign_stats; App only: send_slack_message; Shared: none',
+		);
+	});
+
+	it('summarizes HTML and sample changes without repeating unchanged tools at publish', async () => {
+		const access = { entry: ['get_campaign_stats'], appOnly: [], shared: [] };
+		const appChanges: McpServerChangeset['appChanges'] = [
+			{
+				id: 'stats',
+				name: 'Stats',
+				change: 'changed',
+				before: access,
+				after: { ...access },
+				sourceChanged: true,
+				samplesChanged: true,
+			},
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, appChanges } });
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'New layout' },
+			suspendCtx(suspend),
+		);
+		const [{ message }] = suspend.mock.calls[0];
+		expect(message).toContain('Changed app "Stats" — HTML and samples changed');
+		expect(message.match(/Entry: get_campaign_stats/g)).toHaveLength(1);
+	});
 
 	it('returns the names of blocking dependencies instead of asking to publish', async () => {
 		const blockers = [
@@ -584,6 +683,199 @@ describe('custom-mcp-servers tool', () => {
 			{ serverId: SERVER_ID, projectId: undefined },
 			{ name: 'Campaign Tools' },
 		);
+	});
+
+	it('refuses before approval when an HTML edit of an app does not apply', async () => {
+		service.get.mockResolvedValue({ ...detail, apps: [app] });
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{
+				action: 'update',
+				serverId: SERVER_ID,
+				app: { id: 'stats', htmlEdits: [{ oldString: 'Leads', newString: 'Reach' }] },
+			},
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({
+			refused: true,
+			reason: expect.stringContaining('does not contain "Leads"'),
+		});
+		expect(suspend).not.toHaveBeenCalled();
+		expect(service.update).not.toHaveBeenCalled();
+	});
+
+	it('changes only the sent part of one app, and names the edit without showing its contents', async () => {
+		const support = {
+			...app,
+			id: 'support',
+			name: 'Support',
+			entryToolIds: [agentTool.id],
+			samples: { support_agent: { data: 'Example reply' } },
+		};
+		service.get.mockResolvedValue({ ...detail, tools: [tool, agentTool], apps: [app, support] });
+		const mcp = createCustomMcpServersTool(createContext(service));
+		const input = {
+			action: 'update',
+			serverId: SERVER_ID,
+			app: { id: 'stats', htmlEdits: [{ oldString: 'Campaign', newString: 'New view' }] },
+		};
+		const suspend = vi.fn();
+		await executeTool(mcp, input, suspendCtx(suspend));
+		const [{ message, severity }] = suspend.mock.calls[0];
+		expect(message).toContain('"Stats" (stats) — HTML changed');
+		expect(message).not.toMatch(/Support|New view|Campaign|Example reply/);
+		// The tools of the apps did not change, so the card does not list them again.
+		expect(message).not.toMatch(/Entry:|Visibility applies/);
+		expect(severity).toBe('info');
+
+		await executeTool(mcp, input, resumeCtx(true));
+		// The save names the draft that the patch read, so a change in between fails the save.
+		expect(service.update).toHaveBeenCalledWith(
+			{ serverId: SERVER_ID, projectId: undefined },
+			{
+				apps: [{ ...app, html: '<output>New view</output>' }, support],
+				draftVersionId: DRAFT_VERSION_ID,
+			},
+		);
+	});
+
+	it('does not apply an approval to a draft that the card did not show', async () => {
+		const before = { ...detail, tools: [tool, nodeTool], apps: [app] };
+		service.get.mockResolvedValue(before);
+		const mcp = createCustomMcpServersTool(createContext(service));
+		const input = { action: 'update', serverId: SERVER_ID, app: { id: 'stats', remove: true } };
+		const suspend = vi.fn();
+		await executeTool(mcp, input, suspendCtx(suspend));
+		const [, options] = suspend.mock.calls[0];
+		expect(options).toEqual({ continuation: DRAFT_VERSION_ID });
+
+		// An editor changes the draft while the card is open.
+		service.get.mockResolvedValue({
+			...before,
+			apps: [{ ...app, appOnlyToolIds: [nodeTool.id] }],
+			changeset: { ...before.changeset, draftVersionId: 'a-newer-draft' },
+		});
+		const result = await executeTool(mcp, input, {
+			resumeData: { approved: true },
+			suspend: vi.fn(),
+			...options,
+		} as never);
+		expect(result).toMatchObject({
+			success: false,
+			refused: true,
+			reason: expect.stringContaining('The draft changed while the approval was open'),
+		});
+		expect(service.update).not.toHaveBeenCalled();
+	});
+
+	it('shows the visibility of the tools by name when an app gets other tools', async () => {
+		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });
+		const links = { appOnlyToolIds: [nodeTool.id], sharedToolIds: [agentTool.id] };
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'update', serverId: SERVER_ID, app: { id: 'stats', ...links } },
+			suspendCtx(suspend),
+		);
+		expect(suspend).toHaveBeenCalledWith(
+			expect.objectContaining({
+				message: expect.stringContaining(
+					'Entry: get_campaign_stats; App only: send_slack_message; Shared: support_agent',
+				),
+				severity: 'warning',
+			}),
+			{ continuation: DRAFT_VERSION_ID },
+		);
+		expect(suspend.mock.calls[0][0].message).toContain(
+			'\nThe change goes to the draft. Publish the server to make it live.',
+		);
+	});
+
+	it.each([
+		['a removal', { remove: true }, 'destructive', 'Remove the app "Stats"'],
+		['a change of the tools', { appOnlyToolIds: [nodeTool.id] }, 'warning', 'send_slack_message'],
+		['new image domains', { imageDomains: ['cdn.example.com'] }, 'warning', 'cdn.example.com'],
+	])('asks for %s also with a session grant', async (_, change, severity, text) => {
+		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool], apps: [app] });
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(
+				createContext(service, {
+					sessionApprovedToolKeys: new Set(['custom-mcp-servers:update']),
+				}),
+			),
+			{ action: 'update', serverId: SERVER_ID, app: { id: 'stats', ...change } },
+			suspendCtx(suspend),
+		);
+		expect(suspend).toHaveBeenCalledWith(
+			expect.objectContaining({ severity, message: expect.stringContaining(text) }),
+			{ continuation: DRAFT_VERSION_ID },
+		);
+		expect(service.update).not.toHaveBeenCalled();
+	});
+
+	it('reads the fields of a tool without the data of the last run', async () => {
+		service.get.mockResolvedValue({ ...detail, apps: [app] });
+		service.getToolDetail.mockResolvedValue({
+			...tool,
+			sourceName: 'Stats',
+			inputs: [],
+			outputs: [{ name: 'clicks', type: 'number' }],
+			lastResult: { data: [{ clicks: 98765 }] },
+		});
+		const result = await executeTool(createCustomMcpServersTool(createContext(service)), {
+			action: 'get',
+			serverId: SERVER_ID,
+			toolIds: [tool.id],
+		});
+		expect(result).toMatchObject({
+			toolDetails: [{ id: tool.id, inputs: [], outputs: [{ name: 'clicks', type: 'number' }] }],
+		});
+		expect(JSON.stringify(result)).not.toContain('98765');
+	});
+
+	it('lets a session grant cover edits of the look of an app', async () => {
+		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });
+		const grantSessionToolApproval = vi.fn();
+		const mcp = createCustomMcpServersTool(
+			createContext(service, {
+				grantSessionToolApproval,
+			}),
+		);
+		const apps = [{ ...app, name: 'Numbers' }];
+		const input = {
+			action: 'update',
+			serverId: SERVER_ID,
+			app: { id: 'stats', name: 'Numbers' },
+		};
+		const suspend = vi.fn();
+
+		await executeTool(mcp, input, suspendCtx(suspend));
+		expect(suspend).toHaveBeenCalledOnce();
+		expect(service.update).not.toHaveBeenCalled();
+
+		const parsed = parseToolInput(mcp, input);
+		if (!parsed.success) throw parsed.error;
+		const result = await executeTool(mcp, parsed.data, resumeCtx(true, 'session'));
+		expect(service.update).toHaveBeenCalledWith(
+			{ serverId: SERVER_ID },
+			{ apps, draftVersionId: DRAFT_VERSION_ID },
+		);
+		expect(result).toMatchObject({ success: true, serverMutated: true });
+		expect(grantSessionToolApproval).toHaveBeenCalledWith('custom-mcp-servers:update');
+		expect(service.publish).not.toHaveBeenCalled();
+
+		// A later app edit in the same session skips the approval card.
+		suspend.mockClear();
+		const grantedMcp = createCustomMcpServersTool(
+			createContext(service, {
+				sessionApprovedToolKeys: new Set(['custom-mcp-servers:update']),
+			}),
+		);
+		const second = await executeTool(grantedMcp, input, suspendCtx(suspend));
+		expect(suspend).not.toHaveBeenCalled();
+		expect(second).toMatchObject({ success: true, serverMutated: true });
 	});
 
 	it('marks its output as untrusted data', () => {

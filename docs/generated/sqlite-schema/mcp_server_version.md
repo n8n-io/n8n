@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "number" integer, "name" varchar(128) NOT NULL, "slug" varchar(128) NOT NULL, "description" text NOT NULL DEFAULT (''), "labelName" varchar(128), "labelDescription" text, "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_f63f440a3a0f6a0dac1ee254a56" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_5966b3294bda8c8ae7aaba6934e" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId" varchar NOT NULL, "number" integer, "name" varchar(128) NOT NULL, "slug" varchar(128) NOT NULL, "description" text NOT NULL DEFAULT (''), "labelName" varchar(128), "labelDescription" text, "createdById" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "apps" TEXT, CONSTRAINT "FK_f63f440a3a0f6a0dac1ee254a56" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_5966b3294bda8c8ae7aaba6934e" FOREIGN KEY ("createdById") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -15,6 +15,7 @@ CREATE TABLE "mcp_server_version" ("id" varchar PRIMARY KEY NOT NULL, "serverId"
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| apps | TEXT |  | true |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | createdById | varchar |  | true |  | [user](user.md) |  |
 | description | TEXT | '' | false |  |  |  |
@@ -56,6 +57,7 @@ erDiagram
 "mcp_server_version" }o--|| "mcp_server" : "FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "mcp_server_version" {
+  TEXT apps
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description
@@ -112,6 +114,7 @@ erDiagram
   varchar versionId FK
 }
 "mcp_server_tool_call" {
+  VARCHAR_16_ appEvent
   varchar_255_ clientName
   INTEGER durationMs
   TEXT errorMessage

@@ -1,6 +1,6 @@
 import type { InstanceAiElementAttachment } from '@n8n/api-types';
 
-import { stagedElementAppId, toElementComposerAttachment } from '../assistantElementAttachments';
+import { stagedElement, toElementComposerAttachment } from '../assistantElementAttachments';
 
 const element: InstanceAiElementAttachment = {
 	type: 'element',
@@ -24,20 +24,17 @@ describe('assistantElementAttachments', () => {
 		expect(second.chip.id).toBe(first.chip.id);
 	});
 
-	it('finds the app of the staged element', () => {
+	it('finds the staged element among other chips', () => {
 		const staged = [{ chip: { id: 'nodes:wf-1' } }, toElementComposerAttachment(element)];
 
-		expect(stagedElementAppId(staged)).toBe('app-1');
-		expect(stagedElementAppId([toElementComposerAttachment({ ...element, appId: 'app-2' })])).toBe(
-			'app-2',
-		);
+		expect(stagedElement(staged)).toEqual(element);
 	});
 
-	it('finds no app without an element chip, or when the chip carries no valid element', () => {
-		expect(stagedElementAppId([{ chip: { id: 'nodes:wf-1' } }])).toBeNull();
-		expect(stagedElementAppId([])).toBeNull();
+	it('returns null without a valid element chip', () => {
+		expect(stagedElement([{ chip: { id: 'nodes:wf-1' } }])).toBeNull();
+		expect(stagedElement([])).toBeNull();
 		expect(
-			stagedElementAppId([{ chip: { id: 'element' }, clientContextPatch: { attachments: [{}] } }]),
+			stagedElement([{ chip: { id: 'element' }, clientContextPatch: { attachments: [{}] } }]),
 		).toBeNull();
 	});
 });

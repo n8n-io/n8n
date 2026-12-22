@@ -330,6 +330,67 @@ export type McpServerUrlTarget = z.infer<typeof mcpServerUrlTargetSchema>;
  */
 export const mcpServerDraftVersionIdSchema = z.guid();
 
+const appToolIds = z.array(z.guid()).max(100);
+/** A host name, such as `cdn.example.com` or `*.example.com`. It goes into the CSP of the app. */
+const imageDomainSchema = z
+	.string()
+	.max(253)
+	.regex(
+		/^(\*\.)?([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/,
+		'Use a lowercase domain without https:// or a path, such as cdn.example.com or *.example.com.',
+	);
+export const MCP_SERVER_APP_HTML_MAX_LENGTH = 100_000;
+export const mcpServerAppSchema = z.strictObject({
+	id: mcpServerSlugSchema,
+	name: mcpServerNameSchema,
+	html: z.string().trim().min(1).max(MCP_SERVER_APP_HTML_MAX_LENGTH),
+	entryToolIds: appToolIds.min(1),
+	appOnlyToolIds: appToolIds,
+	sharedToolIds: appToolIds,
+	samples: z.record(mcpServerToolNameSchema, z.record(z.string(), z.unknown())),
+	/** The domains that the app can load images from, over HTTPS. All other network access is blocked. */
+	imageDomains: z.array(imageDomainSchema).max(10).optional(),
+});
+export type McpServerApp = z.infer<typeof mcpServerAppSchema>;
+
+// A tool can open only one view. Its visibility is the same for all apps on the server.
+export const mcpServerAppsSchema = z
+	.array(mcpServerAppSchema)
+	.max(20)
+	.refine((apps) => {
+		const entries = apps.flatMap((app) => app.entryToolIds);
+		const model = new Set([...entries, ...apps.flatMap((app) => app.sharedToolIds)]);
+		return (
+			new Set(apps.map((app) => app.id)).size === apps.length &&
+			new Set(entries).size === entries.length &&
+			apps.every((app) => {
+				const ids = [...app.entryToolIds, ...app.appOnlyToolIds, ...app.sharedToolIds];
+				return new Set(ids).size === ids.length && !app.appOnlyToolIds.some((id) => model.has(id));
+			})
+		);
+	}, 'Use unique app IDs, one app per entry tool, and consistent tool visibility.')
+	.refine(
+		(apps) => !jsonSizeExceeds(apps, 512_000),
+		'The apps of one server can use at most 512,000 bytes.',
+	);
+
+const appAccess = z.object({
+	entry: z.array(z.string()),
+	appOnly: z.array(z.string()),
+	shared: z.array(z.string()),
+	imageDomains: z.array(z.string()).optional(),
+});
+const mcpServerAppChangeSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	change: z.enum(['added', 'changed', 'removed']),
+	sourceChanged: z.boolean().optional(),
+	samplesChanged: z.boolean().optional(),
+	before: appAccess.optional(),
+	after: appAccess.optional(),
+});
+export type McpServerAppChange = z.infer<typeof mcpServerAppChangeSchema>;
+
 export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
 export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
 
@@ -483,7 +544,7 @@ export type McpServerChangesetCapability = z.infer<typeof mcpServerChangesetCapa
  * A workflow or an agent of a draft tool that blocks the publish. `not_published`: it has no
  * published version. `cannot_be_called`: another reason makes the tool broken.
  */
-export const mcpServerPublishBlockerSchema = z.object({
+const mcpServerToolBlockerSchema = z.object({
 	toolKey: z.guid(),
 	toolName: z.string(),
 	kind: z.enum(['workflow', 'agent']),
@@ -492,6 +553,21 @@ export const mcpServerPublishBlockerSchema = z.object({
 	reason: z.enum(['not_published', 'cannot_be_called']),
 	brokenReason: mcpServerToolBrokenReasonSchema,
 });
+export type McpServerToolBlocker = z.infer<typeof mcpServerToolBlockerSchema>;
+
+/** An app that calls a tool that the server does not have, or that apps cannot use. */
+const mcpServerAppBlockerSchema = z.object({
+	kind: z.literal('app'),
+	reason: z.literal('unavailable_tool'),
+	appId: z.string(),
+	appName: z.string(),
+	toolName: z.string(),
+});
+
+export const mcpServerPublishBlockerSchema = z.discriminatedUnion('kind', [
+	mcpServerToolBlockerSchema,
+	mcpServerAppBlockerSchema,
+]);
 export type McpServerPublishBlocker = z.infer<typeof mcpServerPublishBlockerSchema>;
 
 /**
@@ -499,6 +575,9 @@ export type McpServerPublishBlocker = z.infer<typeof mcpServerPublishBlockerSche
  * the list. Before the first publish, every capability of the draft is `added`.
  */
 export const mcpServerChangesetSchema = z.object({
+	appChanges: z.array(mcpServerAppChangeSchema).optional(),
+	/** The names of the tools that the publish hides from the model, or shows to it again. */
+	modelVisibility: z.object({ hidden: z.array(z.string()), shown: z.array(z.string()) }).optional(),
 	draftVersionId: mcpServerDraftVersionIdSchema,
 	publishedVersionNumber: z.number().int().positive().nullable(),
 	name: mcpServerChangesetFieldSchema,
@@ -629,6 +708,11 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
+	/**
+	 * The first rows of the last successful run, in the shape that an app gets. Only for a workflow
+	 * tool, and only when the user can see the data of that run.
+	 */
+	lastResult: z.record(z.string(), z.unknown()).optional(),
 	/** Only for a skill that the server can serve. */
 	skill: mcpServerSkillContentSchema.optional(),
 	node: mcpServerNodeToolSchema.nullable().optional(),
@@ -636,6 +720,7 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
 export const mcpServerDetailSchema = mcpServerSchema.extend({
+	apps: mcpServerAppsSchema.optional(),
 	tools: z.array(mcpServerToolSchema),
 	/**
 	 * Whether the n8n Assistant can write tool drafts for the user. Without it, the tool keeps the
@@ -758,6 +843,13 @@ export type McpServerToolCallSortBy = z.infer<typeof mcpServerToolCallSortBySche
 export const mcpServerToolCallSortDirectionSchema = z.enum(['asc', 'desc']);
 export type McpServerToolCallSortDirection = z.infer<typeof mcpServerToolCallSortDirectionSchema>;
 
+/**
+ * How a tool call relates to an MCP App. `opened`: the model called an entry tool in a client that
+ * shows apps. `called`: an open app made the call.
+ */
+export const mcpServerAppEventSchema = z.enum(['opened', 'called']);
+export type McpServerAppEvent = z.infer<typeof mcpServerAppEventSchema>;
+
 /** One logged tool call on a custom MCP server. */
 export const mcpServerToolCallSchema = z.object({
 	id: z.number().int(),
@@ -777,6 +869,8 @@ export const mcpServerToolCallSchema = z.object({
 	executionId: z.string().nullable(),
 	/** Safe error summary returned to the client on failure. `null` on success. */
 	errorMessage: z.string().nullable(),
+	/** `null` when the call has no link to an app. */
+	appEvent: mcpServerAppEventSchema.nullable(),
 	startedAt: isoDateTime(),
 });
 export type McpServerToolCallResponse = z.infer<typeof mcpServerToolCallSchema>;

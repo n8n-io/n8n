@@ -454,6 +454,93 @@ describe('McpServerContentsTab', () => {
 		});
 	});
 
+	describe('apps', () => {
+		const app = {
+			id: 'campaign',
+			name: 'Campaign dashboard',
+			html: '<p>Campaign</p>',
+			entryToolIds: [tool().id],
+			appOnlyToolIds: ['edit', 'list'],
+			sharedToolIds: [],
+			samples: { get_campaign_numbers: { clicks: 5 } },
+		};
+		const other = {
+			...app,
+			id: 'analysis',
+			name: 'Analysis',
+			entryToolIds: ['report'],
+			appOnlyToolIds: [],
+			sharedToolIds: ['list'],
+			samples: {},
+		};
+		const detail = {
+			...server([
+				tool(),
+				tool({ id: 'edit', kind: 'node', toolName: 'edit', description: 'Update a row.' }),
+				tool({ id: 'report', toolName: 'show_report' }),
+				tool({ id: 'list', toolName: 'list_rows' }),
+				tool({ id: 'sum', toolName: 'sum_rows' }),
+			]),
+			apps: [app, other],
+		};
+
+		beforeEach(() => {
+			api.getMcpServer.mockResolvedValue(detail);
+		});
+
+		it.each([
+			['no tools', []],
+			['tools', [tool()]],
+		])('offers to build the first app with the Assistant on a server with %s', async (_, tools) => {
+			api.getMcpServer.mockResolvedValue(server(tools));
+			const { emitted } = await render({ props: { assistantAvailable: true } });
+			expect(await screen.findByTestId('mcp-server-apps-empty')).toHaveTextContent(
+				'No apps yet. Ask the Assistant to build one that uses the tools of this server.',
+			);
+			await userEvent.click(screen.getByRole('button', { name: 'Build app with Assistant' }));
+			expect(emitted('build-with-assistant')).toEqual([
+				[
+					'Look at the tools of this MCP server and suggest three apps that people can use in their AI client. For each app, say what people see and do in it. Then ask me which one to build.',
+				],
+			]);
+		});
+
+		it('shows the empty apps section without the Assistant when it is not available', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			await render();
+			const empty = await screen.findByTestId('mcp-server-apps-empty');
+			expect(empty).toHaveTextContent('No apps yet');
+			expect(empty).not.toHaveTextContent('Assistant');
+			expect(
+				screen.queryByRole('button', { name: 'Build app with Assistant' }),
+			).not.toBeInTheDocument();
+		});
+
+		it('lists each app with the tool that opens it, and opens the page of an app', async () => {
+			const { emitted } = await render();
+			const rows = await screen.findAllByTestId('mcp-server-app-row');
+			expect(rows).toHaveLength(2);
+			expect(rows[0]).toHaveTextContent('Campaign dashboard');
+			expect(rows[0]).toHaveTextContent('Opens when an AI client calls get_campaign_numbers');
+			expect(rows[1]).toHaveTextContent('Opens when an AI client calls show_report');
+			// The page of the app replaces the dialog, so the server page has no app editor.
+			await userEvent.click(rows[1]);
+			expect(emitted('open-app')).toEqual([[other.id]]);
+			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+		});
+
+		it('links each app to its page when it has one', async () => {
+			const appRoute = vi.fn((appId: string) => `/apps/${appId}`);
+			const { emitted } = await render({ props: { appRoute } });
+			const rows = await screen.findAllByTestId('mcp-server-app-row');
+			expect(rows[1].tagName).toBe('A');
+			expect(appRoute).toHaveBeenCalledWith(other.id);
+			await userEvent.click(rows[1]);
+			expect(emitted('open-app')).toBeUndefined();
+		});
+	});
+
 	describe('server URL panel', () => {
 		const urlValue = async (findByTestId: (id: string) => Promise<HTMLElement>) =>
 			within(await findByTestId('mcp-server-url-value')).getByRole('textbox');

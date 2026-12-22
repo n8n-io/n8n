@@ -6,7 +6,8 @@ import {
 } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
 
-type Change = McpServerChangesetCapability['change'];
+type SummaryItem = Pick<McpServerChangesetCapability, 'change' | 'name' | 'previousName'>;
+type Change = SummaryItem['change'];
 
 /** The order also breaks a tie between two groups of the same size. */
 const CHANGE_ORDER: Change[] = ['added', 'removed', 'changed'];
@@ -24,12 +25,19 @@ const DESCRIPTION_KEYS = {
 } as const;
 
 function groupByChange(changeset: McpServerChangeset) {
-	const groups: Record<Change, McpServerChangesetCapability[]> = {
+	const groups: Record<Change, SummaryItem[]> = {
 		added: [],
 		removed: [],
 		changed: [],
 	};
 	for (const capability of changeset.capabilities) groups[capability.change].push(capability);
+	for (const { name, change } of changeset.appChanges ?? []) {
+		groups[change].push({
+			name: i18n.baseText('mcpServers.publish.name.app', { interpolate: { name } }),
+			change,
+			previousName: null,
+		});
+	}
 	return groups;
 }
 
@@ -87,7 +95,7 @@ export function suggestVersionName(changeset: McpServerChangeset): string {
 	return name.slice(0, MCP_SERVER_VERSION_NAME_MAX_LENGTH);
 }
 
-function describeCapability(capability: McpServerChangesetCapability) {
+function describeCapability(capability: SummaryItem) {
 	if (
 		capability.change === 'changed' &&
 		capability.previousName !== null &&

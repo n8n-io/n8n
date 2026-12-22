@@ -1,6 +1,7 @@
 import type {
 	CustomMcpWorkflowTriggerKind,
 	McpServerActionSource,
+	McpServerAppEvent,
 	McpServerOAuthOutcome,
 	McpServerOAuthStep,
 	McpServerRequestOutcome,
@@ -173,6 +174,9 @@ export interface McpServerEventMap {
 		refusalReason?: McpServerToolRefusalReason;
 		durationMs: number;
 		resultBytes?: number;
+		/** The MCP App that the call opened, or that made the call. Absent for other calls. */
+		appId?: string;
+		appEvent?: McpServerAppEvent;
 	};
 	/** An AI client read the `SKILL.md` of a skill of the server. */
 	'mcp-server-skill-read': {

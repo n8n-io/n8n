@@ -31,6 +31,8 @@ export const SKILLS = {
 	suggestAutomations: 'suggest-automations',
 	v3Migration: 'v3-migration',
 	appBuilder: 'app-builder',
+	mcpAppBuilder: 'mcp-app-builder',
+	mcpAppStarters: 'mcp-app-starters',
 } as const;
 
 export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
@@ -45,6 +47,7 @@ export interface InstanceAiSkillScope {
 	 */
 	agentBuildingEnabled: boolean;
 	appBuildingEnabled: boolean;
+	customMcpServersEnabled: boolean;
 }
 
 export interface InstanceAiRunSkills extends HubRunSkills {
@@ -53,10 +56,10 @@ export interface InstanceAiRunSkills extends HubRunSkills {
 }
 
 /** The gated skills, and when each gate is open. A skill that no gate lists is always active. */
-const SKILL_GATES: ReadonlyArray<{
+const SKILL_GATES: readonly {
 	skills: SkillId[];
 	isOpen: (scope: InstanceAiSkillScope) => boolean;
-}> = [
+}[] = [
 	{
 		// The playbook is a `workflow-builder` reference next to `config-evals`, not
 		// inside it, so the flag must hide it separately.
@@ -75,6 +78,11 @@ const SKILL_GATES: ReadonlyArray<{
 	{
 		skills: [SKILLS.appBuilder],
 		isOpen: ({ appBuildingEnabled }) => appBuildingEnabled,
+	},
+	{
+		// The starters are a reference of the builder skill, so the gate must hide them too.
+		skills: [SKILLS.mcpAppBuilder, SKILLS.mcpAppStarters],
+		isOpen: ({ customMcpServersEnabled }) => customMcpServersEnabled,
 	},
 	{
 		skills: [SKILLS.v3Migration],

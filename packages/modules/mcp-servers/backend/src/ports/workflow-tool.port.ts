@@ -118,6 +118,8 @@ export interface WorkflowToolInspection {
 	sourceName: string | null;
 	inputs: McpServerToolField[];
 	outputs: McpServerToolField[] | null;
+	/** The first rows of that execution, in the shape that an app gets. Absent when the user cannot see them. */
+	lastResult?: { data: unknown[] };
 }
 
 export abstract class WorkflowToolPort {

@@ -1110,6 +1110,28 @@ describe('AuthService', () => {
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
+		it('loads the static MCP app frame by navigation but still checks other requests', async () => {
+			personRepository.findByIdWithRole.mockResolvedValue(person);
+			const baseUrl = '/rest/projects/abc/mcp-servers/def';
+			const frame = mock<AuthenticatedRequest>({
+				method: 'GET',
+				baseUrl,
+				browserId: undefined,
+				route: { path: '/apps/sandbox' },
+			});
+			await expect(authService.resolveJwt(validToken, frame, res)).resolves.toEqual([
+				person,
+				{ usedMfa: false },
+			]);
+			const call = mock<AuthenticatedRequest>({
+				method: 'POST',
+				baseUrl,
+				browserId: undefined,
+				route: { path: '/tools' },
+			});
+			await expect(authService.resolveJwt(validToken, call, res)).rejects.toThrow('Unauthorized');
+		});
+
 		it('should skip browserId check for n8n Chat attachment GET requests', async () => {
 			personRepository.findByIdWithRole.mockResolvedValue(person);
 			const req = mock<AuthenticatedRequest>({

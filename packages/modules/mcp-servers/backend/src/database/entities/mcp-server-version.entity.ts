@@ -1,11 +1,12 @@
-import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
+import type { McpServerApp } from '@n8n/api-types';
+import { DateTimeColumn, dbTxNowLiteral, dbType, JsonColumn } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
 // The migration has the same default. Without it on the entity, TypeORM inserts NULL on SQLite.
 const DB_NOW = dbTxNowLiteral(dbType === 'postgresdb');
 
 /**
- * One state of a server: its name, its URL slug, its description, and its tools. Each save writes
+ * One state of a server: its name, URL slug, description, tools, and apps. Each save writes
  * a new version. The draft is the newest version with no number. A publish gives the draft the
  * next number. A row never changes after the insert, except `number` and the label.
  */
@@ -32,6 +33,9 @@ export class McpServerVersion extends BaseEntity {
 
 	@Column({ type: 'text', default: '' })
 	description: string;
+
+	@JsonColumn({ nullable: true })
+	apps: McpServerApp[] | null;
 
 	@Column({ type: 'varchar', length: 128, nullable: true })
 	labelName: string | null;

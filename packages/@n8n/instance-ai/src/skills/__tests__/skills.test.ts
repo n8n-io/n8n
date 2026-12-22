@@ -157,6 +157,7 @@ describe('Instance AI skills', () => {
 			'debugging-executions',
 			'instance-awareness',
 			'intent-recognition',
+			'mcp-app-builder',
 			'n8n-docs-assistant',
 			'suggest-automations',
 			'v3-migration',

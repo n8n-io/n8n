@@ -7,6 +7,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
 
 import {
+	MCP_SERVER_APP_VIEW,
 	MCP_SERVER_CONNECTIONS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_SHARE_VIEW,
@@ -54,6 +55,7 @@ function createTestRouter() {
 					route(MCP_SERVER_VIEW),
 					route(MCP_SERVER_CONNECTIONS_VIEW),
 					route(MCP_SERVER_LOGS_VIEW),
+					route(MCP_SERVER_APP_VIEW),
 					...redirectRoutes,
 					{ path: 'workflows', name: VIEWS.PROJECTS_WORKFLOWS, component: stub },
 				],
@@ -242,6 +244,7 @@ describe('McpServersModule', () => {
 			['/projects/project-1/mcp-servers/server-1', MCP_SERVER_VIEW],
 			['/projects/project-1/mcp-servers/server-1/access', MCP_SERVER_CONNECTIONS_VIEW],
 			['/projects/project-1/mcp-servers/server-1/logs', MCP_SERVER_LOGS_VIEW],
+			['/projects/project-1/mcp-servers/server-1/apps/report', MCP_SERVER_APP_VIEW],
 		])('opens %s for a person who can read servers', async (path, name) => {
 			setUp({ scopes: ['mcpServer:read'] });
 			const router = createTestRouter();
@@ -272,13 +275,16 @@ describe('McpServersModule', () => {
 			expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
 		});
 
-		it('redirects the server page to the workflows when the person cannot read servers', async () => {
-			setUp({ scopes: ['mcpServer:list'] });
-			const router = createTestRouter();
+		it.each(['', '/apps/report'])(
+			'redirects the server page%s to the workflows when the person cannot read servers',
+			async (page) => {
+				setUp({ scopes: ['mcpServer:list'] });
+				const router = createTestRouter();
 
-			await router.push('/projects/project-1/mcp-servers/server-1');
+				await router.push(`/projects/project-1/mcp-servers/server-1${page}`);
 
-			expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
-		});
+				expect(router.currentRoute.value.name).toBe(VIEWS.PROJECTS_WORKFLOWS);
+			},
+		);
 	});
 });

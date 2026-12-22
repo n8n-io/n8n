@@ -170,7 +170,7 @@ import { assistantSharedFilesExtension } from './assistantSharedFiles';
 import { provideAssistantArtifactCards } from './assistantArtifactCards';
 import { assistantToolResultTableExtension } from './assistantToolResultTables';
 import { useAssistantAgentThreadsStore } from './assistantAgentThreads.store';
-import { stagedElementAppId, toElementComposerAttachment } from './assistantElementAttachments';
+import { stagedElement, toElementComposerAttachment } from './assistantElementAttachments';
 import {
 	mentionChipId,
 	readChipAttachments,
@@ -1184,8 +1184,9 @@ watch(
 );
 
 watch(
-	() => stagedElementAppId(panel.value?.composerAttachments ?? []),
-	(appId) => instanceAiStore.setComposerElementAppId(appId),
+	() => stagedElement(panel.value?.composerAttachments ?? []),
+	(element) =>
+		instanceAiStore.setComposerElementAppId(element?.appId ?? null, element?.mcpServerId),
 	{ immediate: true },
 );
 onBeforeUnmount(() => instanceAiStore.setComposerElementAppId(null));

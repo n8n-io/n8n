@@ -4,6 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| apps | json |  | true |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | createdById | uuid |  | true |  | [public.user](public.user.md) | Who saved the version. NULL after the user is deleted |
 | description | text | ''::text | false |  |  | Clients get it as the MCP instructions |
@@ -50,6 +51,7 @@ erDiagram
 "public.mcp_server_version" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 
 "public.mcp_server_version" {
+  json apps
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description
@@ -106,6 +108,7 @@ erDiagram
   uuid versionId FK
 }
 "public.mcp_server_tool_call" {
+  varchar_16_ appEvent
   varchar_255_ clientName
   integer durationMs
   text errorMessage

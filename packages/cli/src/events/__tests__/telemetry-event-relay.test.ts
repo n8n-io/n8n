@@ -8157,6 +8157,8 @@ describe('TelemetryEventRelay', () => {
 				refusalReason: 'not_published',
 				durationMs: 1200,
 				resultBytes: 94,
+				appId: 'orders',
+				appEvent: 'opened',
 			});
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
@@ -8178,6 +8180,8 @@ describe('TelemetryEventRelay', () => {
 					refusal_reason: 'not_published',
 					duration_ms: 1200,
 					result_bytes: 94,
+					app_id: 'orders',
+					app_event: 'opened',
 				},
 			);
 		});

@@ -2757,6 +2757,33 @@ describe('AssistantAgentThreadView', () => {
 			expect(store.hasComposerElementFor('app-2')).toBe(true);
 		});
 
+		it('tracks an MCP app by server even when the app ID does not change', async () => {
+			await renderThread();
+			const store = useInstanceAiStore();
+			const first = '11111111-1111-4111-8111-111111111111';
+			const second = '22222222-2222-4222-8222-222222222222';
+			store.stageElement(element());
+			await flushPromises();
+
+			store.stageElement(element({ mcpServerId: first }));
+			await flushPromises();
+			expect(store.hasComposerElementFor('app-1')).toBe(false);
+			expect(store.composerElementAppIdFor(first)).toBe('app-1');
+
+			store.stageElement(element({ mcpServerId: second }));
+			await flushPromises();
+			expect(store.composerElementAppIdFor(first)).toBeNull();
+			expect(store.composerElementAppIdFor(second)).toBe('app-1');
+			expect(composerAttachments.value).toHaveLength(1);
+			expect(composerAttachments.value[0].clientContextPatch).toEqual({
+				attachments: [element({ mcpServerId: second })],
+			});
+
+			composerAttachments.value = [];
+			await flushPromises();
+			expect(store.composerElementAppIdFor(second)).toBeNull();
+		});
+
 		it('tells the store which app has an element in the composer, until the chip is gone', async () => {
 			await renderThread();
 			const store = useInstanceAiStore();

@@ -791,19 +791,29 @@ describe('InstanceAiInput — staged element attachment', () => {
 		expect(queryAllByTestId('attachment-preview-element')).toHaveLength(1);
 	});
 
-	it('sends the element with the message', async () => {
+	it('sends only the latest element and clears its selection across apps with the same ID', async () => {
 		const { emitted, findByTestId, getByRole } = renderComponent();
 		const store = useInstanceAiStore();
 		store.stageElement(element());
 		await findByTestId('attachment-preview-element');
-		await userEvent.type(getByRole('textbox'), 'remove this');
 
+		store.stageElement(element({ mcpServerId: 'srv-1' }));
+		await waitFor(() => expect(store.composerElementAppIdFor('srv-1')).toBe('app-1'));
+		expect(store.hasComposerElementFor('app-1')).toBe(false);
+
+		store.stageElement(element({ mcpServerId: 'srv-2' }));
+		await waitFor(() => expect(store.composerElementAppIdFor('srv-2')).toBe('app-1'));
+		expect(store.composerElementAppIdFor('srv-1')).toBeNull();
+		await userEvent.type(getByRole('textbox'), 'remove this');
 		await userEvent.click(await findByTestId('instance-ai-send-button'));
 
-		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		await waitFor(() => expect(emitted().submit).toHaveLength(1));
 		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
 		expect(message).toBe('remove this');
-		expect(attachments).toEqual([expect.objectContaining({ type: 'element', appId: 'app-1' })]);
+		expect(attachments).toEqual([
+			{ type: 'element', appId: 'app-1', mcpServerId: 'srv-2', tagName: 'button', text: 'Save' },
+		]);
+		expect(store.composerElementAppIdFor('srv-2')).toBeNull();
 	});
 });
 

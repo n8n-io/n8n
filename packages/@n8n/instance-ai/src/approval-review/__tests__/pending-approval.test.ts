@@ -171,6 +171,17 @@ describe('routeApproval', () => {
 		},
 	);
 
+	it('routes custom MCP server draft updates, including apps, to the judge', () => {
+		const update = { toolName: 'custom-mcp-servers', args: { action: 'update', name: 'Stats' } };
+		expect(routeApproval(update)).toBe('judge');
+		expect(routeApproval({ ...update, args: { ...update.args, apps: [] } })).toBe('judge');
+		const app = { id: 'stats', name: 'Stats' };
+		expect(routeApproval({ ...update, args: { ...update.args, app } })).toBe('judge');
+		expect(
+			routeApproval({ ...update, args: { ...update.args, app: { ...app, remove: true } } }),
+		).toBe('always-ask');
+	});
+
 	it('always asks before a custom MCP server or one of its tools is removed, and lets the judge decide other changes', () => {
 		expect(
 			routeApproval({ toolName: 'custom-mcp-servers', args: { action: 'delete', serverId: 's1' } }),

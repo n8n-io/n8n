@@ -35,7 +35,7 @@ describe('McpServersController route access scopes', () => {
 
 describe('McpServerToolsController route access scopes', () => {
 	// Reading one tool needs `read`; the picker and every write route need `update`.
-	const READ_HANDLERS = new Set(['get']);
+	const READ_HANDLERS = new Set(['get', 'appSandbox']);
 
 	it.each(routesOf(McpServerToolsController))(
 		'$handlerName is gated by its expected project-scoped mcpServer:* check',

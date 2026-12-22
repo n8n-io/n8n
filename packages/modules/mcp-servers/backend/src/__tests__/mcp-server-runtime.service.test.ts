@@ -1,11 +1,13 @@
+import { createMcpHandler } from '@modelcontextprotocol/server';
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
+import type { CacheService, EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
 	type ResourceAdmission,
 } from '@n8n/inbound-auth';
 import type { Principal, SecurityContext } from '@n8n/permissions';
+import { setImmediate } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
@@ -20,6 +22,7 @@ import {
 	PREVIEW_READ_ONLY_MESSAGE,
 } from '../services/mcp-server-runtime.service';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
+import { appUri } from '../utils/mcp-server-app-runtime';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
@@ -34,6 +37,7 @@ function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
 		versionNumber: 3,
 		projectId: 'project-1',
 		name: 'Sales tools',
+		apps: null,
 		slug: 'sales-tools',
 		description: '',
 		createdById: 'creator-1',
@@ -72,6 +76,7 @@ function setup() {
 	ports.clients.getName.mockResolvedValue('Claude Code');
 	tools.listByVersionAndKind.mockResolvedValue([]);
 
+	const cache = mock<CacheService>();
 	const service = new McpServerRuntimeService(
 		resources,
 		admission,
@@ -88,8 +93,18 @@ function setup() {
 		ports.clientUsage,
 		ports.files,
 		instanceWriteAccess,
+		cache,
 	);
-	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess };
+	return {
+		cache,
+		service,
+		tools,
+		toolCalls,
+		runCap,
+		events,
+		ports,
+		instanceWriteAccess,
+	};
 }
 
 async function callViaServer(
@@ -101,15 +116,23 @@ async function callViaServer(
 	target: 'published' | 'preview' = 'published',
 ) {
 	const mcp = await service.createServer({ server, target }, caller);
+	return await requestViaServer(mcp, 'tools/call', { name: toolName, arguments: args });
+}
+
+async function requestViaServer(
+	mcp: Awaited<ReturnType<McpServerRuntimeService['createServer']>>,
+	method: string,
+	params: Record<string, unknown>,
+	envelope?: Record<string, unknown>,
+) {
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
 		}
 	)._requestHandlers;
-	const callHandler = handlers.get('tools/call')!;
-	return await callHandler(
-		{ method: 'tools/call', params: { name: toolName, arguments: args } },
-		{ mcpReq: { envelope: {}, requestState: () => undefined } },
+	return await handlers.get(method)!(
+		{ method, params },
+		{ mcpReq: { envelope, requestState: () => undefined } },
 	);
 }
 
@@ -144,6 +167,221 @@ describe('parseInitializeParams', () => {
 
 	it('returns null for non-initialize requests', () => {
 		expect(parseInitializeParams({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toBeNull();
+	});
+});
+
+const app = {
+	id: 'sales',
+	name: 'Sales',
+	html: '<h1>Sales</h1>',
+	entryToolIds: [TOOL_ID],
+	sharedToolIds: [],
+	appOnlyToolIds: ['refresh'],
+	samples: {},
+	imageDomains: [],
+};
+
+describe('McpServerRuntimeService apps', () => {
+	const capabilities = {
+		extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+	};
+
+	it('serves the current app for each URI of it, without external domains', async () => {
+		const { service } = setup();
+		const mcp = await service.createServer(
+			{ server: makeServer({ apps: [app] }), target: 'published' },
+			{ userId: 'creator-1' },
+		);
+		const uri = appUri(app);
+		const resource = {
+			uri,
+			mimeType: 'text/html;profile=mcp-app',
+			_meta: {
+				ui: {
+					csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
+				},
+			},
+		};
+		expect(await requestViaServer(mcp, 'resources/list', {})).toEqual({
+			resources: [{ ...resource, name: 'Sales' }],
+		});
+		await expect(
+			requestViaServer(mcp, 'resources/read', { uri: 'ui://n8n-mcp/abc/other.html' }),
+		).rejects.toThrow('Resource not found');
+		// A client can keep the URI from before a publish.
+		for (const known of [uri, 'ui://n8n-mcp/older/sales.html']) {
+			expect(await requestViaServer(mcp, 'resources/read', { uri: known })).toEqual({
+				contents: [{ ...resource, uri: known, text: expect.stringContaining('<h1>Sales</h1>') }],
+			});
+		}
+	});
+
+	it('lists app-only tools only for supported hosts and marks file tools as model-only', async () => {
+		const { service, tools, ports } = setup();
+		tools.listByVersion.mockResolvedValue([
+			makeTool({ kind: 'agent' }),
+			makeTool({ key: 'refresh', toolName: 'refresh', kind: 'agent' }),
+		]);
+		ports.files.isAvailable.mockReturnValue(true);
+		ports.files.list.mockResolvedValue([mock()]);
+		const mcp = await service.createServer(
+			{ server: makeServer({ apps: [app] }), target: 'published' },
+			{ userId: 'creator-1' },
+		);
+		const entry = {
+			name: 'run_report',
+			_meta: { ui: { resourceUri: expect.stringMatching(/^ui:\/\//) } },
+		};
+		const files = [
+			{ name: 'list_resources', _meta: { ui: { visibility: ['model'] } } },
+			{ name: 'read_resource', _meta: { ui: { visibility: ['model'] } } },
+		];
+		expect(await requestViaServer(mcp, 'tools/list', {})).toMatchObject({
+			tools: [entry, ...files],
+		});
+		const envelope = { 'io.modelcontextprotocol/clientCapabilities': capabilities };
+		expect(await requestViaServer(mcp, 'tools/list', {}, envelope)).toMatchObject({
+			tools: [entry, { name: 'refresh', _meta: { ui: { visibility: ['app'] } } }, ...files],
+		});
+	});
+
+	it('stores legacy support for that client before sending the initialize result', async () => {
+		const { service, cache, tools } = setup();
+		const values = new Map<string, unknown>();
+		cache.set.mockImplementation(async (key, value) => {
+			await setImmediate();
+			values.set(key, value);
+		});
+		cache.get.mockImplementation(async (key) => values.get(key));
+		tools.listByVersion.mockResolvedValue([
+			makeTool({ kind: 'agent', key: 'refresh', toolName: 'refresh' }),
+		]);
+		const served = { server: makeServer({ apps: [app] }), target: 'preview' as const };
+		const caller = { userId: 'editor-1', clientId: 'client-1' };
+		const handler = createMcpHandler(async () => await service.createServer(served, caller), {
+			legacy: 'stateless',
+		});
+		const response = await handler.fetch(
+			new Request('http://localhost/mcp-servers/sales-tools/preview', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Accept: 'application/json, text/event-stream',
+				},
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: {
+						capabilities,
+						protocolVersion: '2025-11-25',
+						clientInfo: { name: 'app-test', version: '1' },
+					},
+				}),
+			}),
+		);
+		expect(await response.text()).toContain('"protocolVersion":"2025-11-25"');
+		expect([...values.values()]).toEqual([true]);
+		await handler.close();
+		const mcp = await service.createServer(served, caller);
+		expect(await requestViaServer(mcp, 'tools/list', {})).toMatchObject({
+			tools: [{ name: 'refresh' }],
+		});
+		const partial = { 'io.modelcontextprotocol/clientInfo': { name: 'app-test', version: '1' } };
+		expect(await requestViaServer(mcp, 'tools/list', {}, partial)).toMatchObject({
+			tools: [{ name: 'refresh' }],
+		});
+		const other = await service.createServer(served, { ...caller, clientId: 'client-2' });
+		expect(await requestViaServer(other, 'tools/list', {})).toEqual({ tools: [] });
+		const envelope = { 'io.modelcontextprotocol/clientCapabilities': {} };
+		expect(await requestViaServer(mcp, 'tools/list', {}, envelope)).toEqual({ tools: [] });
+	});
+
+	it('keeps a legacy app callable after the discovery hint expires', async () => {
+		const { service, cache, tools, ports, events, toolCalls } = setup();
+		cache.get.mockResolvedValue(undefined);
+		const tool = makeTool({ key: 'refresh', toolName: 'refresh' });
+		tools.findByName.mockResolvedValue(tool);
+		tools.listByVersion.mockResolvedValue([tool]);
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			output: [42],
+			finished: Promise.resolve(),
+		});
+		const mcp = await service.createServer(
+			{ server: makeServer({ apps: [app] }), target: 'published' },
+			{ userId: 'creator-1', clientId: 'client-1' },
+		);
+		expect(await requestViaServer(mcp, 'tools/list', {})).toEqual({ tools: [] });
+		const params = { name: 'refresh' };
+		expect(await requestViaServer(mcp, 'tools/call', params)).toMatchObject({
+			structuredContent: { data: [42] },
+		});
+		// Only an app can call this tool, so the log and the telemetry name the app.
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ appId: 'sales', appEvent: 'called' }),
+		);
+		expect(
+			Object.values(toolCalls).flatMap((fn) => vi.mocked(fn).mock?.calls ?? []),
+		).toContainEqual(expect.arrayContaining([expect.objectContaining({ appEvent: 'called' })]));
+		const envelope = { 'io.modelcontextprotocol/clientCapabilities': {} };
+		await expect(requestViaServer(mcp, 'tools/call', params, envelope)).rejects.toThrow(
+			'Unknown tool: refresh',
+		);
+		expect(ports.workflows.run).toHaveBeenCalledOnce();
+	});
+
+	it('returns null for a successful node call without output', async () => {
+		const { service, tools, ports } = setup();
+		const node = {
+			name: 'Post',
+			nodeType: 'n8n-nodes-base.slackTool',
+			nodeTypeVersion: 2.3,
+			nodeParameters: {},
+		};
+		const tool = makeTool({ kind: 'node', targetId: null });
+		tool.toolData = { node };
+		tools.findByName.mockResolvedValue(tool);
+		ports.nodes.run.mockResolvedValue({
+			status: 'success',
+			output: undefined,
+			finished: Promise.resolve(),
+		});
+		const result = await callViaServer(
+			service,
+			makeServer({ apps: [app] }),
+			{ userId: 'creator-1' },
+			'run_report',
+		);
+		expect(result).toEqual({
+			content: [{ type: 'text', text: 'null' }],
+			structuredContent: { data: null },
+		});
+	});
+
+	it('returns the output as data and keeps the same text for other clients', async () => {
+		const { service, tools, ports } = setup();
+		tools.findByName.mockResolvedValue(makeTool({ id: 'row-1' }));
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			output: [{ count: 42 }],
+			finished: Promise.resolve(),
+		});
+
+		const result = await callViaServer(
+			service,
+			makeServer({ apps: [app] }),
+			{ userId: 'creator-1' },
+			'run_report',
+		);
+
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"count":42}]' }],
+			structuredContent: { data: [{ count: 42 }] },
+		});
 	});
 });
 

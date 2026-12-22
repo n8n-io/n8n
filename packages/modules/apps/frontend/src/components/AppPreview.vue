@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import {
-	APP_INSPECTOR_MESSAGE_SOURCE,
 	APP_PREVIEW_FRAME_PARAM,
-	appInspectorEventSchema,
 	type AppPreviewElement,
 	type AppResponse,
 	type AppVersionResponse,
 } from '@n8n/api-types';
+import { useAppPreviewInspector } from '@n8n/composables/useAppPreviewInspector';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -22,7 +21,7 @@ import {
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 
 import { createAppPreview } from '../apps.api';
 import { getAppPermissions } from '../apps.permissions';
@@ -90,7 +89,6 @@ const granting = ref(false);
 const grantFailed = ref(false);
 const screenSize = ref<ScreenSize>('desktop');
 const theme = ref<PreviewTheme>(editorTheme());
-const inspecting = ref(false);
 const frame = useTemplateRef<HTMLIFrameElement>('frame');
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -191,18 +189,12 @@ async function openInNewTab() {
 	}
 }
 
-function postInspectCommand(type: 'inspect:enable' | 'inspect:disable' | 'inspect:clear') {
-	if (!previewOrigin.value) return;
-	frame.value?.contentWindow?.postMessage(
-		{ source: APP_INSPECTOR_MESSAGE_SOURCE, type },
-		previewOrigin.value,
-	);
-}
-
-function setInspecting(value: boolean) {
-	inspecting.value = value;
-	postInspectCommand(value ? 'inspect:enable' : 'inspect:disable');
-}
+const { inspecting, setInspecting } = useAppPreviewInspector({
+	frame,
+	origin: () => previewOrigin.value,
+	elementSelected: () => props.elementSelected,
+	onSelect: (element) => emit('element-selected', element),
+});
 
 function onFrameLoad() {
 	// The first load only prepares the sign-in. The editor opens the sign-in itself, because a
@@ -211,41 +203,14 @@ function onFrameLoad() {
 		frameSrc.value = preview.value.authorizeUrl;
 		return;
 	}
-	if (inspecting.value) postInspectCommand('inspect:enable');
+	if (inspecting.value) setInspecting(true);
 }
-
-function onMessage(event: MessageEvent<unknown>) {
-	if (!inspecting.value) return;
-	if (event.source !== frame.value?.contentWindow || event.origin !== previewOrigin.value) return;
-	const parsed = appInspectorEventSchema.safeParse(event.data);
-	if (!parsed.success) return;
-	inspecting.value = false;
-	if (parsed.data.type === 'inspect:selected') emit('element-selected', parsed.data.element);
-}
-
-function onKeyDown(event: KeyboardEvent) {
-	if (event.key === 'Escape' && inspecting.value) setInspecting(false);
-}
-
-watch(
-	() => props.elementSelected,
-	(selected, wasSelected) => {
-		if (wasSelected && !selected) postInspectCommand('inspect:clear');
-	},
-);
-
-onMounted(() => {
-	window.addEventListener('message', onMessage);
-	window.addEventListener('keydown', onKeyDown);
-});
 
 watch([() => latestBuilt.value?.id, awaitingRun], async () => await show(), {
 	immediate: true,
 });
 
 onBeforeUnmount(() => {
-	window.removeEventListener('message', onMessage);
-	window.removeEventListener('keydown', onKeyDown);
 	clearTimeout(refreshTimer);
 	latestFetch.invalidate();
 });

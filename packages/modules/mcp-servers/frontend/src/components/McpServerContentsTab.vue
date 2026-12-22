@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
 	McpServerAgentToolCandidate,
+	McpServerApp,
 	McpServerDetailResponse,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -12,7 +13,7 @@ import type {
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
@@ -22,7 +23,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 import {
 	addSkills,
@@ -37,6 +38,7 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { appTools } from '../utils/app-tools';
 import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpAgentAddModal from './McpAgentAddModal.vue';
@@ -61,15 +63,19 @@ const props = defineProps<{
 	assistantAvailable?: boolean;
 	/** A new value loads the server again, after the Assistant changed it. */
 	refreshKey?: number;
+	/** The page of an app. Without it, an app opens in place with `open-app`. */
+	appRoute?: (appId: string) => RouteLocationRaw;
 }>();
 
 const emit = defineEmits<{
-	'build-with-assistant': [];
+	'build-with-assistant': [prompt?: string];
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
 	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
 	'draft-changed': [];
+	/** The user picked an app, and there is no `appRoute` to link to. */
+	'open-app': [appId: string];
 }>();
 
 const i18n = useI18n();
@@ -479,6 +485,8 @@ async function refreshUnpublishedChanges() {
 		if (!isLatest() || !server.value) return;
 		// The publish state decides the default URL: a draft with changes shows the Test URL.
 		server.value.publishState = next.publishState;
+		server.value.draftVersionId = next.draftVersionId;
+		server.value.apps = next.apps;
 		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
 		server.value.tools = server.value.tools.map((tool) => {
 			const change = changes.get(tool.id);
@@ -593,6 +601,8 @@ async function onDescription(description: string) {
 			};
 		}
 		emit('server-updated', updated);
+		// A description save moves the draft but does not return its apps.
+		if (server.value?.apps?.length) await reload();
 	} catch (error) {
 		if (seq !== descriptionSaveSeq) return;
 		descriptionRevision.value++;
@@ -758,6 +768,16 @@ async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
 	}
 }
 
+/** The tools that open an app, for the line under its name. */
+function appSummary(app: McpServerApp) {
+	const entries = appTools(app, server.value?.tools ?? [])
+		.filter(({ entry }) => entry)
+		.map(({ name }) => name);
+	return entries.length
+		? i18n.baseText('mcpServers.apps.opensFrom', { interpolate: { tools: entries.join(', ') } })
+		: i18n.baseText('mcpServers.apps.noEntry');
+}
+
 async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
 	if (savingToolId.value === tool.id) return;
 	savingToolId.value = tool.id;
@@ -855,6 +875,54 @@ onBeforeUnmount(() => {
 				:saving="savingDescription"
 				@update:model-value="onDescription"
 			/>
+
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.apps.title')"
+				:description="i18n.baseText('mcpServers.apps.description')"
+				data-test-id="mcp-server-apps-panel"
+			>
+				<template v-if="canBuildWithAssistant" #header-actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						icon="n8n-assistant"
+						:label="i18n.baseText('mcpServers.apps.build')"
+						@click="emit('build-with-assistant', i18n.baseText('mcpServers.apps.prompt'))"
+					/>
+				</template>
+				<ul v-if="server.apps?.length" :class="$style.apps" data-test-id="mcp-server-apps">
+					<li v-for="app in server.apps" :key="app.id">
+						<component
+							:is="appRoute ? RouterLink : 'button'"
+							v-bind="appRoute ? { to: appRoute(app.id) } : { type: 'button' }"
+							:class="$style.app"
+							data-test-id="mcp-server-app-row"
+							data-attr="mcp-server-app-row"
+							v-on="appRoute ? {} : { click: () => emit('open-app', app.id) }"
+						>
+							<span :class="$style.appIcon" aria-hidden="true">
+								<N8nIcon icon="app-window" size="large" />
+							</span>
+							<span :class="$style.appCopy">
+								<N8nText size="small" bold color="text-dark" :class="$style.appText">
+									{{ app.name }}
+								</N8nText>
+								<N8nText size="small" color="text-light" :class="$style.appText">
+									{{ appSummary(app) }}
+								</N8nText>
+							</span>
+							<N8nIcon icon="chevron-right" :class="$style.appChevron" />
+						</component>
+					</li>
+				</ul>
+				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-apps-empty">
+					{{
+						i18n.baseText(
+							canBuildWithAssistant ? 'mcpServers.apps.empty.assistant' : 'mcpServers.apps.empty',
+						)
+					}}
+				</N8nText>
+			</McpServerPanel>
 
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
@@ -1063,6 +1131,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/utils';
+
 .contents {
 	display: flex;
 	flex: 0 0 auto;
@@ -1070,6 +1141,68 @@ onBeforeUnmount(() => {
 	gap: var(--spacing--lg);
 	width: 100%;
 	padding-bottom: var(--spacing--2xl);
+}
+
+.apps {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.app {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	width: 100%;
+	padding: var(--spacing--xs) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background: light-dark(var(--background--surface), var(--background--subtle));
+	color: inherit;
+	font-family: inherit;
+	text-align: start;
+	text-decoration: none;
+	cursor: pointer;
+
+	&:hover {
+		background-color: var(--background--hover);
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
+}
+
+.appIcon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: var(--height--xl);
+	height: var(--height--xl);
+	border-radius: var(--radius);
+	background-color: var(--background--subtle);
+	color: var(--text-color);
+}
+
+.appCopy {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	flex: 1;
+	min-width: 0;
+}
+
+.appText {
+	@include utils.utils-ellipsis;
+}
+
+.appChevron {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
 }
 
 .toastToolName {

@@ -6,11 +6,26 @@ import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import svgLoader from 'vite-svg-loader';
 
+import { inlineMcpAppBridge } from './bridge-plugin.mts';
 import { MCP_APPS, type McpAppId } from './src/apps-manifest';
 
 const appsRoot = resolve(__dirname, 'src/apps');
 
 export default defineConfig(({ mode }) => {
+	if (mode === 'builder') {
+		return {
+			plugins: [inlineMcpAppBridge()],
+			build: {
+				outDir: resolve(__dirname, 'dist/builder'),
+				lib: {
+					entry: resolve(__dirname, 'src/builder/index.ts'),
+					formats: ['es', 'cjs'],
+					fileName: (format) => (format === 'es' ? 'index.mjs' : 'index.cjs'),
+				},
+			},
+		};
+	}
+
 	const app = MCP_APPS[mode as McpAppId];
 
 	if (!app) {

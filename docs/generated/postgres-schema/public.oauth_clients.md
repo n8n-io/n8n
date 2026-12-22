@@ -76,6 +76,7 @@ erDiagram
   uuid userId FK
 }
 "public.mcp_server_tool_call" {
+  varchar_16_ appEvent
   varchar_255_ clientName
   integer durationMs
   text errorMessage

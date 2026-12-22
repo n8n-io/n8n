@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 
 import { APP_INSPECTOR_MESSAGE_SOURCE, appInspectorEventSchema } from '@n8n/api-types';
-import { buildInspectorScript, injectInspectorScript } from '../inspector-script';
+import { buildInspectorScript, injectInspectorScript } from '@n8n/utils/app-inspector';
 
 const EDITOR_ORIGIN = 'https://n8n.example.net';
 

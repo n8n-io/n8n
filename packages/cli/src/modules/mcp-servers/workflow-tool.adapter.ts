@@ -22,6 +22,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { jsonSizeExceeds } from '@n8n/utils/json/json-size-exceeds';
 import type { INodeExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -96,6 +97,17 @@ function inferOutputFields(items: INodeExecutionData[]): McpServerToolField[] | 
 		name,
 		type: type === 'unknown' ? 'any' : type,
 	}));
+}
+
+const LAST_RESULT_MAX_ROWS = 20;
+const LAST_RESULT_MAX_BYTES = 50_000;
+
+/** The first rows of a run that fit in the sample data of an app. */
+function lastResultOf(items: INodeExecutionData[]): { data: unknown[] } | undefined {
+	if (items.some((item) => item.redaction?.redacted === true)) return undefined;
+	const data = items.slice(0, LAST_RESULT_MAX_ROWS).map((item) => item.json);
+	while (jsonSizeExceeds(data, LAST_RESULT_MAX_BYTES)) data.pop();
+	return data.length > 0 ? { data } : undefined;
 }
 
 /** Workflow tools of custom MCP servers. They run through the shared runner, as the server's project. */
@@ -203,11 +215,11 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 			return { sourceName: null, inputs: [], outputs: null };
 		}
 
-		const [inputs, outputs] = await Promise.all([
+		const [inputs, lastRun] = await Promise.all([
 			this.listInputs(projectId, workflowId),
-			this.inspectOutputs(workflowId, user),
+			this.inspectLastRun(workflowId, user),
 		]);
-		return { sourceName: workflow.name, inputs, outputs };
+		return { sourceName: workflow.name, inputs, ...lastRun };
 	}
 
 	async listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]> {
@@ -240,14 +252,14 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		}));
 	}
 
-	private async inspectOutputs(
+	private async inspectLastRun(
 		workflowId: string,
 		user: User,
-	): Promise<McpServerToolField[] | null> {
+	): Promise<Pick<WorkflowToolInspection, 'outputs' | 'lastResult'>> {
 		// ExecutionService enforces `execution:read` on `workflowId` and applies redaction for `user`.
 		const execution = await this.executionService.getLastSuccessfulExecution(workflowId, user);
 		if (!execution || execution.dataTooLargeToDisplay || !execution.data?.resultData?.runData) {
-			return null;
+			return { outputs: null };
 		}
 		const { runData, lastNodeExecuted } = execution.data.resultData;
 		const source =
@@ -255,7 +267,8 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 				? { [lastNodeExecuted]: runData[lastNodeExecuted] }
 				: runData;
 		const items = Object.values(collectResultItems(source, false))[0] ?? [];
-		return inferOutputFields(items);
+		const lastResult = lastResultOf(items);
+		return { outputs: inferOutputFields(items), ...(lastResult && { lastResult }) };
 	}
 
 	async run(

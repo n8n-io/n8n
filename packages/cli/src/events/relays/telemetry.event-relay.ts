@@ -927,6 +927,8 @@ export class TelemetryEventRelay extends EventRelay {
 		refusalReason,
 		durationMs,
 		resultBytes,
+		appId,
+		appEvent,
 	}: RelayEventMap['mcp-server-tool-called']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CALLED_CUSTOM_MCP_SERVER_TOOL, {
 			server_id: serverId,
@@ -945,6 +947,8 @@ export class TelemetryEventRelay extends EventRelay {
 			refusal_reason: refusalReason,
 			duration_ms: durationMs,
 			result_bytes: resultBytes,
+			app_id: appId,
+			app_event: appEvent,
 		});
 	}
 

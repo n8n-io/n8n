@@ -11,6 +11,10 @@ helpers used by `packages/cli` to register them as MCP resources and tools.
 
 - **Server helpers** (`@n8n/mcp-apps/server`) for registering MCP App tools
   and the static HTML resources that back them.
+- **HTML builder** (`@n8n/mcp-apps/builder`) for custom MCP servers. Call
+  `buildMcpAppHtml(html)` in Node.js or the editor. It returns a complete
+  document with the supplied body fragment. Render it only in an MCP host
+  sandbox. The fragment can contain inline scripts and styles.
 - **Vue UI apps** under `src/apps/*`, built with Vite as standalone, fully
   inlined HTML files (CSS + JS in a single document) so they can be served
   directly as MCP resources.
@@ -64,6 +68,18 @@ lockstep and there is no separate list to maintain.
 The Vite build (`pnpm build:ui`) emits one inlined HTML file per app into
 `dist/apps/<app>.html`. The TypeScript build (`pnpm build:server`) emits the
 server helpers into `dist/server/`. Both run as part of `pnpm build`.
+
+## Custom app runtime
+
+Vite bundles the SDK and `src/builder/bridge.ts` into the builder at package
+build time. The builder adds this script before the body. It does not compile
+or run the supplied HTML. The host must isolate the document and authorize
+all tool calls. The document policy blocks external resources and frames.
+
+- `window.mcpApp.onResult(handler)` passes the full entry tool result to
+  `handler`. A late subscriber receives the latest result immediately.
+- `await window.mcpApp.callTool(name, args)` waits for the host connection
+  and returns the full tool result. Check `isError` before you use the data.
 
 ## UI runtime
 

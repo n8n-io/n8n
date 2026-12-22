@@ -1,4 +1,4 @@
-import type { McpServerPreviewAccess, ProjectType } from '@n8n/api-types';
+import type { McpServerApp, McpServerPreviewAccess, ProjectType } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -9,6 +9,7 @@ import {
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, type EntityManager } from '@n8n/typeorm';
+import { isDeepStrictEqual } from 'node:util';
 import { v7 as uuidv7 } from 'uuid';
 
 import { McpServerDraftChangedError } from '../../errors/mcp-server-draft-changed.error';
@@ -50,6 +51,8 @@ export type McpServerRecord = {
 	name: string;
 	slug: string;
 	description: string;
+	/** Server lists omit the app HTML and samples. */
+	apps?: McpServerApp[] | null;
 	/** The slug of the published version, which the server URL uses. `null` when not published. */
 	publishedSlug: string | null;
 };
@@ -292,7 +295,7 @@ export class McpServerRepository {
 			},
 			order: { updatedAt: 'DESC', id: 'ASC' },
 		});
-		return await this.toRecords(servers, 'draft', ctx);
+		return await this.toRecords(servers, 'draft', ctx, { includeApps: false });
 	}
 
 	async withProjects(
@@ -491,6 +494,7 @@ export class McpServerRepository {
 		servers: McpServer[],
 		pointer: McpServerPointer,
 		ctx: OperationContext = {},
+		{ includeApps = true } = {},
 	): Promise<McpServerRecord[]> {
 		const versionIds = servers.flatMap((server) => pointerOf(server, pointer) ?? []);
 		if (versionIds.length === 0) return [];
@@ -508,12 +512,14 @@ export class McpServerRepository {
 			if (!version) return [];
 			const published = byId.get(server.publishedVersionId ?? '');
 			const record = toRecord(server, pointer, version, published);
+			if (includeApps) record.apps = version.apps;
 			if (
 				published &&
 				version.id !== published.id &&
 				version.slug === published.slug &&
 				version.name === published.name &&
-				version.description === published.description
+				version.description === published.description &&
+				isDeepStrictEqual(version.apps ?? [], published.apps ?? [])
 			) {
 				compare.push({ draft: record, published });
 			}

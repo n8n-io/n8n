@@ -171,6 +171,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 					durationMs: 45,
 					executionId: null,
 					errorMessage: 'The workflow of this tool no longer exists.',
+					appEvent: null,
 					startedAt: '2026-11-25T12:00:00.000Z',
 				},
 				{
@@ -192,6 +193,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 					durationMs: 180,
 					executionId: 'exec-10',
 					errorMessage: null,
+					appEvent: null,
 					startedAt: '2026-11-24T10:00:00.000Z',
 				},
 			],

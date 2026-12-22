@@ -20,6 +20,23 @@ import { UpdateMcpServerToolDto } from '../update-mcp-server-tool.dto';
 import { UpdateMcpServerDto } from '../update-mcp-server.dto';
 
 describe('MCP server DTOs', () => {
+	it('accepts app drafts but rejects ambiguous entry tools and duplicate app IDs', () => {
+		const id = '018e1234-1234-7000-8000-123456789abc';
+		const app = {
+			id: 'tasks',
+			name: 'Tasks',
+			html: '<p>Tasks</p>',
+			entryToolIds: [id],
+			appOnlyToolIds: [],
+			sharedToolIds: [],
+			samples: {},
+		};
+		const update = { draftVersionId: id, apps: [app] };
+		expect(UpdateMcpServerDto.parse(update)).toEqual(update);
+		for (const other of [app, { ...app, id: 'reports' }]) {
+			expect(UpdateMcpServerDto.safeParse({ ...update, apps: [app, other] }).success).toBe(false);
+		}
+	});
 	it('trims the name and the slug, and gives an empty description by default', () => {
 		expect(CreateMcpServerDto.parse({ name: ' Sales tools ', slug: ' sales-tools ' })).toEqual({
 			name: 'Sales tools',

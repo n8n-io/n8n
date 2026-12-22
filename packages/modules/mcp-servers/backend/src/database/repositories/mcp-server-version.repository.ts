@@ -1,3 +1,4 @@
+import type { McpServerApp } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull } from '@n8n/typeorm';
@@ -18,7 +19,8 @@ class McpServerVersionTable extends BaseRepository<McpServerVersion> {
 export type NewMcpServerVersion = Pick<
 	McpServerVersion,
 	'serverId' | 'name' | 'slug' | 'description' | 'createdById'
->;
+> &
+	Partial<Pick<McpServerVersion, 'apps'>>;
 
 /** The label of a version: the version name and the description of the publish dialog. */
 export type McpServerVersionLabel = { labelName: string; labelDescription: string | null };
@@ -36,6 +38,7 @@ export class McpServerVersionRepository {
 	async insert(row: NewMcpServerVersion, ctx: OperationContext = {}): Promise<McpServerVersion> {
 		const manager = this.table.managerFor(ctx);
 		const id = uuidv7();
+		// App samples contain free-form JSON that QueryDeepPartialEntity cannot express.
 		await manager.insert(McpServerVersion, {
 			...row,
 			id,
@@ -43,8 +46,15 @@ export class McpServerVersionRepository {
 			number: null,
 			labelName: null,
 			labelDescription: null,
-		});
+		} as QueryDeepPartialEntity<McpServerVersion>);
 		return await manager.findOneByOrFail(McpServerVersion, { id });
+	}
+
+	/** Changes the apps of a new draft, in the transaction that inserted it. */
+	async setApps(versionId: string, apps: McpServerApp[], ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).update(McpServerVersion, { id: versionId }, {
+			apps,
+		} as QueryDeepPartialEntity<McpServerVersion>);
 	}
 
 	async findInServer(
@@ -124,6 +134,14 @@ export class McpServerVersionRepository {
 	async versionPage(serverId: string, draftVersionId: string, offset: number) {
 		const [items, total] = await this.table.manager
 			.createQueryBuilder(McpServerVersion, 'version')
+			.select([
+				'version.id',
+				'version.number',
+				'version.labelName',
+				'version.labelDescription',
+				'version.createdById',
+				'version.createdAt',
+			])
 			.where('version.serverId = :serverId', { serverId })
 			.orderBy('CASE WHEN version.id = :draftVersionId THEN 0 ELSE 1 END')
 			.setParameter('draftVersionId', draftVersionId)

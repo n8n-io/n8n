@@ -11,6 +11,11 @@ import { computed, defineComponent } from 'vue';
 
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import {
+	requestMcpServerAppFocus,
+	takeMcpServerAppFocus,
+} from '../composables/useMcpServerAppFocus';
+import {
+	MCP_SERVER_APP_VIEW,
 	MCP_SERVER_CONNECTIONS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
@@ -64,6 +69,34 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
+// The page of an app loads the server and runs the app. Its own test covers it.
+/** What the stub of the app page sends when the user saves sample data. */
+const savedApp = vi.hoisted(() => ({ server: {}, apps: [] as unknown[] }));
+vi.mock('../components/McpServerAppPage.vue', async () => {
+	const { defineComponent: define } = await import('vue');
+	return {
+		default: define({
+			props: ['appId', 'assistantAvailable', 'artifactMode'],
+			emits: ['back', 'edit-with-assistant', 'server-updated'],
+			setup: () => ({ savedApp }),
+			template: `<div data-test-id="mcp-server-app-page" :data-app-id="appId">
+				<button data-test-id="stub-app-back" type="button" @click="$emit('back')" />
+				<button
+					data-test-id="stub-app-save"
+					type="button"
+					@click="$emit('server-updated', savedApp.server, savedApp.apps)"
+				/>
+				<button
+					v-if="assistantAvailable"
+					data-test-id="stub-app-assistant"
+					type="button"
+					@click="$emit('edit-with-assistant', { id: appId, name: 'Sales report' })"
+				/>
+			</div>`,
+		}),
+	};
+});
+
 const server: McpServerDetailResponse = {
 	id: '0190a8d6-4a2e-7000-8000-000000000001',
 	projectId: 'project-1',
@@ -113,9 +146,14 @@ const RUNNER: Scope[] = [...VIEWER, 'workflow:execute'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
-	props: ['assistantAvailable', 'refreshKey'],
-	emits: ['build-with-assistant', 'tools-changed', 'draft-changed'],
-	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
+	props: ['assistantAvailable', 'refreshKey', 'appRoute'],
+	emits: ['build-with-assistant', 'tools-changed', 'draft-changed', 'open-app'],
+	template: `<div
+		data-test-id="mcp-server-contents"
+		:data-refresh-key="refreshKey"
+		:data-app-route="appRoute && JSON.stringify(appRoute('report'))"
+	>
+		<button data-test-id="stub-open-app" type="button" @click="$emit('open-app', 'report')" />
 		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
 		<button data-test-id="stub-draft-changed" type="button" @click="$emit('draft-changed')" />
 		<button
@@ -1952,6 +1990,216 @@ describe('McpServerView', () => {
 				'data-state',
 				'changes',
 			);
+		});
+	});
+
+	describe('apps', () => {
+		const app = {
+			id: 'report',
+			name: 'Sales report',
+			html: '<h1>Report</h1>',
+			entryToolIds: [server.tools[0].id],
+			appOnlyToolIds: [],
+			sharedToolIds: [],
+			samples: { get_pipeline: { data: [] } },
+		};
+		/** The params of the route now. Another test can replace the object. */
+		const params = () => route.params as Record<string, string>;
+
+		afterEach(() => {
+			delete params().appId;
+		});
+
+		it('links an app to a page with its own URL', async () => {
+			await renderPage();
+			const { appRoute } = screen.getByTestId('mcp-server-contents').dataset;
+			expect(JSON.parse(appRoute!)).toEqual({
+				name: MCP_SERVER_APP_VIEW,
+				params: { projectId: 'project-1', serverId: server.id, appId: 'report' },
+			});
+		});
+
+		it('shows the page of the app in place of the server, and goes back to the server', async () => {
+			route.name = MCP_SERVER_APP_VIEW;
+			params().appId = 'report';
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			renderComponent();
+
+			expect(await screen.findByTestId('mcp-server-app-page')).toHaveAttribute(
+				'data-app-id',
+				'report',
+			);
+			expect(screen.queryByTestId('mcp-server-tabs')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-contents')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-server-name')).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByTestId('stub-app-back'));
+			expect(push).toHaveBeenCalledWith({
+				name: MCP_SERVER_VIEW,
+				params: { projectId: 'project-1', serverId: server.id },
+			});
+		});
+
+		it('shows the top of the page of an app that opens from a scrolled server page', async () => {
+			await renderPage();
+			const scroller = screen.getByTestId('mcp-server-scroll-area');
+			scroller.scrollTop = 480;
+
+			liveRoute.current!.name = MCP_SERVER_APP_VIEW;
+			liveRoute.current!.params = { ...liveRoute.current!.params, appId: 'report' } as never;
+
+			await screen.findByTestId('mcp-server-app-page');
+			expect(scroller.scrollTop).toBe(0);
+		});
+
+		it('opens the Assistant with a request to change the app', async () => {
+			provideAssistant();
+			openServer.mockResolvedValue(true);
+			route.name = MCP_SERVER_APP_VIEW;
+			params().appId = 'report';
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			renderComponent();
+
+			await userEvent.click(await screen.findByTestId('stub-app-assistant'));
+			expect(openServer).toHaveBeenCalledWith({
+				serverId: server.id,
+				projectId: 'project-1',
+				serverName: 'Sales tools',
+				prefill: {
+					text: 'Change the app "Sales report": ',
+					prefillType: 'mcp_server_build_prompt',
+				},
+			});
+			// The page of the server next to the chat opens on this app.
+			expect(takeMcpServerAppFocus(server.id)).toBe('report');
+		});
+
+		it('does not keep the app for a later chat when the Assistant did not open', async () => {
+			provideAssistant();
+			openServer.mockResolvedValue(false);
+			route.name = MCP_SERVER_APP_VIEW;
+			params().appId = 'report';
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: () => BUILDER,
+				isReadOnly: () => false,
+			});
+			renderComponent();
+
+			await userEvent.click(await screen.findByTestId('stub-app-assistant'));
+			await waitFor(() => expect(openServer).toHaveBeenCalled());
+			expect(takeMcpServerAppFocus(server.id)).toBeNull();
+		});
+
+		describe('next to the Assistant chat', () => {
+			const routeParams = { ...route.params };
+
+			beforeEach(() => {
+				route.name = 'InstanceAiThread';
+				liveRoute.current!.params = { threadId: 'thread-1' } as unknown as typeof route.params;
+				capabilityRegistry.provide(capabilities.projectPermissions, {
+					scopesFor: () => BUILDER,
+					isReadOnly: () => false,
+				});
+			});
+
+			afterEach(() => {
+				liveRoute.current!.params = { ...routeParams };
+			});
+
+			function renderNextToChat() {
+				const Host = defineComponent({
+					components: { McpServerView },
+					template: `<div>
+						<McpServerView
+							ref="view"
+							artifact-mode
+							artifact-project-id="project-1"
+							artifact-server-id="${server.id}"
+						/>
+						<button data-test-id="trigger-refresh" type="button" @click="$refs.view.refresh()" />
+					</div>`,
+				});
+				createComponentRenderer(Host, {
+					global: { stubs: { McpServerContentsTab: McpServerContentsTabStub } },
+				})();
+			}
+
+			it('shows the app that the Assistant added or changed, and the server after a removal', async () => {
+				renderNextToChat();
+				await screen.findByTestId('mcp-server-contents');
+				expect(screen.queryByTestId('mcp-server-app-page')).not.toBeInTheDocument();
+
+				// The Assistant built an app: the preview of the app shows at once.
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [app] });
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				expect(await screen.findByTestId('mcp-server-app-page')).toHaveAttribute(
+					'data-app-id',
+					'report',
+				);
+
+				// The user goes back to the server. A change of another thing keeps the user there.
+				await userEvent.click(screen.getByTestId('stub-app-back'));
+				api.getMcpServer.mockResolvedValue({ ...server, name: 'Revenue tools', apps: [app] });
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				await waitFor(() =>
+					expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Revenue tools'),
+				);
+				expect(screen.queryByTestId('mcp-server-app-page')).not.toBeInTheDocument();
+
+				// A change of the app shows its page again.
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [{ ...app, html: '<h1>New</h1>' }] });
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				await screen.findByTestId('mcp-server-app-page');
+
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [] });
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				await screen.findByTestId('mcp-server-contents');
+				expect(screen.queryByTestId('mcp-server-app-page')).not.toBeInTheDocument();
+				// The chat is next to the page, so no route changes.
+				expect(push).not.toHaveBeenCalled();
+			});
+
+			it('shows the app that the Assistant changed after the user saved sample data of another app', async () => {
+				const other = { ...app, id: 'orders', name: 'Orders' };
+				const saved = { ...app, samples: { get_pipeline: { data: [{ total: 1 }] } } };
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [app, other] });
+				requestMcpServerAppFocus(server.id, 'report');
+				renderNextToChat();
+				await screen.findByTestId('mcp-server-app-page');
+
+				Object.assign(savedApp, { server, apps: [saved, other] });
+				await userEvent.click(screen.getByTestId('stub-app-save'));
+
+				api.getMcpServer.mockResolvedValue({
+					...server,
+					apps: [saved, { ...other, html: '<h1>New</h1>' }],
+				});
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				await waitFor(() =>
+					expect(screen.getByTestId('mcp-server-app-page')).toHaveAttribute(
+						'data-app-id',
+						'orders',
+					),
+				);
+			});
+
+			it('opens on the app that the user sent to the Assistant', async () => {
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [app] });
+				requestMcpServerAppFocus(server.id, 'report');
+				renderNextToChat();
+				expect(await screen.findByTestId('mcp-server-app-page')).toHaveAttribute(
+					'data-app-id',
+					'report',
+				);
+				// The request applies one time. A later tab of the server opens on the server.
+				expect(takeMcpServerAppFocus(server.id)).toBeNull();
+			});
 		});
 	});
 });

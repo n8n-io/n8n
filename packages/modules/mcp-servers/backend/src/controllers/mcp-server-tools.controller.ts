@@ -30,6 +30,7 @@ import type { Response } from 'express';
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServerDraftsService } from '../services/mcp-server-drafts.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
+import { previewPolicy, previewSandbox } from '../utils/mcp-app-preview-sandbox';
 import { setDraftVersionHeader } from './draft-version-header';
 
 type ToolsRequest = AuthenticatedRequest<{ projectId: string; serverId: string }>;
@@ -47,6 +48,15 @@ export class McpServerToolsController {
 		private readonly toolsService: McpServerToolsService,
 		private readonly drafts: McpServerDraftsService,
 	) {}
+
+	@Get('/apps/sandbox', { usesTemplates: true })
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.read)
+	async appSandbox(_req: ToolsRequest, res: Response) {
+		await this.gate.assertEnabled();
+		res.setHeader('Content-Security-Policy', previewPolicy);
+		res.setHeader('Cache-Control', 'no-store');
+		res.type('html').send(previewSandbox);
+	}
 
 	/**
 	 * Runs a write and sends the new draft version id in the `ETag` header. The client sends it

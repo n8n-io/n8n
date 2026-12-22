@@ -143,8 +143,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [mcp_server_publish_event](mcp_server_publish_event.md) | 7 |  | table |
 | [mcp_server_reserved_slug](mcp_server_reserved_slug.md) | 3 |  | table |
 | [mcp_server_tool](mcp_server_tool.md) | 13 |  | table |
-| [mcp_server_tool_call](mcp_server_tool_call.md) | 16 |  | table |
-| [mcp_server_version](mcp_server_version.md) | 10 |  | table |
+| [mcp_server_tool_call](mcp_server_tool_call.md) | 17 |  | table |
+| [mcp_server_version](mcp_server_version.md) | 11 |  | table |
 | [migration_finding](migration_finding.md) | 10 |  | table |
 | [migration_finding_sync](migration_finding_sync.md) | 3 |  | table |
 | [migration_workflow_owner](migration_workflow_owner.md) | 7 |  | table |
@@ -2051,6 +2051,7 @@ erDiagram
   varchar versionId FK
 }
 "mcp_server_tool_call" {
+  VARCHAR_16_ appEvent
   varchar_255_ clientName
   INTEGER durationMs
   TEXT errorMessage
@@ -2069,6 +2070,7 @@ erDiagram
   varchar versionId FK
 }
 "mcp_server_version" {
+  TEXT apps
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description

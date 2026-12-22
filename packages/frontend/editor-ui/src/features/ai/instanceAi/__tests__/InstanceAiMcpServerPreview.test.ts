@@ -1,9 +1,11 @@
+import { createTestingPinia } from '@pinia/testing';
 import { render } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { defineComponent, h, reactive } from 'vue';
 import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
 
 const { refresh, mounted, threadRef } = vi.hoisted(() => ({
 	refresh: vi.fn(),
@@ -20,8 +22,8 @@ interface TestThread {
 
 let thread: TestThread;
 
-vi.mock('@/features/ai/instanceAi/instanceAi.store', () => ({
-	useThread: () => threadRef.current,
+vi.mock('@/features/ai/instanceAi/artifactThread', () => ({
+	useArtifactThread: () => threadRef.current,
 }));
 
 vi.mock('@n8n/frontend-module-mcp-servers', () => ({
@@ -31,8 +33,9 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 				artifactMode: Boolean,
 				artifactProjectId: String,
 				artifactServerId: String,
+				selectedElementAppId: String,
 			},
-			emits: ['deleted', 'nameChange'],
+			emits: ['deleted', 'nameChange', 'element-selected'],
 			setup(props, { expose, emit }) {
 				mounted(props.artifactServerId);
 				expose({ refresh });
@@ -41,6 +44,12 @@ vi.mock('@n8n/frontend-module-mcp-servers', () => ({
 						h('span', { 'data-test-id': 'artifact-mode' }, String(props.artifactMode)),
 						h('span', { 'data-test-id': 'server-id' }, props.artifactServerId),
 						h('span', { 'data-test-id': 'project-id' }, props.artifactProjectId),
+						h('span', { 'data-test-id': 'selection' }, props.selectedElementAppId),
+						h('button', {
+							'data-test-id': 'pick',
+							onClick: () =>
+								emit('element-selected', 'orders', { tagName: 'button', text: 'Save' }),
+						}),
 						h('button', {
 							'data-test-id': 'delete-btn',
 							onClick: () => emit('deleted', props.artifactServerId),
@@ -64,6 +73,7 @@ const renderPreview = (
 	render(InstanceAiMcpServerPreview, {
 		props,
 		global: {
+			plugins: [createTestingPinia({ stubActions: false })],
 			stubs: {
 				AgentBuildingIndicator: { template: '<div data-test-id="building-indicator" />' },
 			},
@@ -132,6 +142,45 @@ describe('InstanceAiMcpServerPreview', () => {
 
 		expect(emitted('deleted')).toEqual([['srv-1']]);
 		expect(emitted('nameChange')).toEqual([['Renamed server']]);
+	});
+
+	it('stages the selected element with both IDs and requests focus for the composer', async () => {
+		const { findByTestId } = renderPreview();
+		const store = useInstanceAiStore();
+		const focusRequests = store.composerFocusRequest;
+
+		await userEvent.click(await findByTestId('pick'));
+
+		expect(store.pendingComposerAttachments).toEqual([
+			{ type: 'element', appId: 'orders', mcpServerId: 'srv-1', tagName: 'button', text: 'Save' },
+		]);
+		expect(store.composerFocusRequest).toBe(focusRequests + 1);
+	});
+
+	it('shows the selected app only on its own server until the composer clears it', async () => {
+		const { findByTestId } = renderPreview();
+		const store = useInstanceAiStore();
+		const selection = await findByTestId('selection');
+
+		store.setComposerElementAppId('orders', 'srv-1');
+		await flushPromises();
+		expect(selection).toHaveTextContent('orders');
+		expect(store.hasComposerElementFor('orders')).toBe(false);
+
+		store.setComposerElementAppId('orders', 'srv-2');
+		await flushPromises();
+		expect(selection).toBeEmptyDOMElement();
+
+		store.setComposerElementAppId('orders');
+		await flushPromises();
+		expect(selection).toBeEmptyDOMElement();
+
+		store.setComposerElementAppId('orders', 'srv-1');
+		await flushPromises();
+		expect(selection).toHaveTextContent('orders');
+		store.setComposerElementAppId(null);
+		await flushPromises();
+		expect(selection).toBeEmptyDOMElement();
 	});
 
 	it('shows no building wave while the Assistant is idle', async () => {
