@@ -359,7 +359,7 @@ export class CanvasPage extends BasePage {
 	}
 
 	async openTagsDropdownInModal(): Promise<void> {
-		await this.getWorkflowTagsDropdown().click();
+		await this.getWorkflowTagsDropdown().getByRole('combobox').click();
 	}
 
 	async saveDescriptionAndTagsModal(): Promise<void> {
@@ -387,7 +387,7 @@ export class CanvasPage extends BasePage {
 
 	async openTagManagerModal(): Promise<void> {
 		await this.clickCreateTagButton();
-		await this.page.locator('.manage-tags').click();
+		await this.getVisibleDropdown().getByRole('option', { name: 'Manage tags' }).click();
 	}
 
 	async pressEnterToCreateTag(): Promise<void> {

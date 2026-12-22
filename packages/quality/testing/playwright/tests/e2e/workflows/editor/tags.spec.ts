@@ -222,9 +222,9 @@ test.describe('Workflow tags - Tag operations', () => {
 		await n8n.canvas.clickCreateTagButton();
 		await n8n.canvas.typeInTagInput(nonExisting);
 
-		const dropdownItems = n8n.canvas.getTagDropdownItems();
-
-		await expect(dropdownItems).toHaveCount(2);
-		await expect(n8n.canvas.getTagItemsInDropdown()).toHaveCount(0);
+		await expect(n8n.canvas.getTagItemInDropdownByName(nonExisting)).toHaveCount(0);
+		await expect(
+			n8n.canvas.getTagDropdownItems().filter({ hasText: `Create tag "${nonExisting}"` }),
+		).toBeVisible();
 	});
 });
