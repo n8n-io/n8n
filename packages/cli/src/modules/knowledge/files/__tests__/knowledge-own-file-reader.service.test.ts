@@ -135,4 +135,24 @@ describe('KnowledgeOwnFileReaderService', () => {
 			collectionFileReference,
 		]);
 	});
+
+	it('gives the mirror only the file of the private collection when both places have its name', async () => {
+		const { reader, fileRepository, collectionRepository, collectionFileRepository, logger } =
+			makeReader();
+		fileRepository.findByAgentId.mockResolvedValue([agentFile]);
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+		collectionFileRepository.findByCollectionId.mockResolvedValue([
+			makeCollectionFile('file-1', 'notes.md'),
+		]);
+
+		const references = await reader.references(scope);
+
+		expect(references.map(({ file, fileId }) => ({ file, fileId }))).toEqual([
+			{ file: 'notes.md', fileId: 'file-1' },
+		]);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Skipped an agent knowledge file whose name is also in the private collection',
+			{ agentId: 'agent-1', fileId: 'agent-file-1' },
+		);
+	});
 });

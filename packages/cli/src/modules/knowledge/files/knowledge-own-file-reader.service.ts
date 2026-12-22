@@ -41,7 +41,12 @@ export class KnowledgeOwnFileReaderService {
 		return await this.collectionFileRepository.existsByCollectionId(collection.id, {});
 	}
 
-	/** The files as the sandbox mirror reads them, all at the root of the mirror. */
+	/**
+	 * The files as the sandbox mirror reads them, all at the root of the mirror. The uploads
+	 * refuse a name that the agent already has, but two uploads during a change of the
+	 * collections flag can store the same name in both places. The mirror needs unique paths,
+	 * so it then gets only the file of the private collection.
+	 */
 	async references({ agentId }: KnowledgeConsumerScope): Promise<KnowledgeFileReference[]> {
 		const agentFiles = await this.fileRepository.findByAgentId(agentId, {});
 		const references = this.toReferences(
@@ -55,7 +60,20 @@ export class KnowledgeOwnFileReaderService {
 		}
 
 		const files = await this.collectionFileRepository.findByCollectionId(collection.id, {});
-		return [...references, ...this.toReferences(agentId, files)];
+		const collectionReferences = this.toReferences(agentId, files);
+		const collectionPaths = new Set(collectionReferences.map(({ file }) => file));
+		const uniqueReferences = references.filter(({ file, fileId }) => {
+			if (!collectionPaths.has(file)) {
+				return true;
+			}
+
+			this.logger.warn(
+				'Skipped an agent knowledge file whose name is also in the private collection',
+				{ agentId, fileId },
+			);
+			return false;
+		});
+		return [...uniqueReferences, ...collectionReferences];
 	}
 
 	/** Skips a file whose name cannot be a file name, with a warning. */
