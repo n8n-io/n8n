@@ -87,7 +87,20 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
         ARCHIVE: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' && 'n8n-pc' || inputs.target }}
-      run: docker load -i "/tmp/n8n-images/$TARGET/$ARCHIVE.tar"
+      run: |
+        archive="/tmp/n8n-images/$TARGET/$ARCHIVE.tar"
+        # A warm Blacksmith daemon can have another commit's :local tag.
+        # Classic Docker uses the config digest as the image ID. Fall back to
+        # loading the archive for an absent tag or an unknown archive format.
+        if [[ "$TARGET" == runners ]] && id=$(docker image inspect --format '{{.Id}}' n8nio/runners:local 2>/dev/null); then
+          if tar -xOf "$archive" manifest.json | jq -e --arg id "$id" '
+            length == 1 and (.[0].Config == ("blobs/sha256/" + ($id | ltrimstr("sha256:"))))
+          ' >/dev/null; then
+            echo "Reusing n8nio/runners:local ($id)"
+            exit 0
+          fi
+        fi
+        docker load -i "$archive"
 
     - name: Prepare stack database templates with the PC image
       if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'

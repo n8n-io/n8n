@@ -8,8 +8,8 @@ import { $, echo, fs, chalk } from 'zx';
 import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import {
+	deploymentBindings,
 	dockerBuildTargets,
-	linuxBindingTargets,
 	stripProductionFiles,
 	verifyProductionFiles,
 } from './production-closure.mjs';
@@ -40,6 +40,7 @@ const { deployApp, runners } = dockerBuildTargets(
 	process.env.DOCKER_BUILD_TARGET,
 	process.env.DOCKER_BUILD_DEBIAN === 'true',
 );
+const bindingTargets = deploymentBindings(process.env, process.arch);
 const config = {
 	compiledAppDir: path.join(rootDir, 'compiled'),
 	compiledTaskRunnerDir: path.join(rootDir, 'dist', 'task-runner-javascript'),
@@ -263,8 +264,7 @@ async function prepareNativePackages() {
 	);
 
 	// `--no-optional` drops the napi-rs bindings. npm rejects regular dependencies
-	// for a different host. Add both Linux architectures and C libraries here so
-	// the wrappers and the release SBOM can find them in top-level node_modules.
+	// for a different host. Add the required packages to top-level node_modules.
 	echo(chalk.yellow('INFO: Adding Linux bindings for @napi-rs/canvas and @napi-rs/image...'));
 	// pnpm-lock.yaml holds two documents: pnpm's own install, then the workspace.
 	const lockfilePackages = Object.assign(
@@ -276,7 +276,7 @@ async function prepareNativePackages() {
 
 	async function addLinuxBindings(name) {
 		const { optionalDependencies } = await fs.readJson(path.join(packageDir(name), 'package.json'));
-		const bindings = linuxBindingTargets.map((target) => {
+		const bindings = bindingTargets.map((target) => {
 			const binding = `${name}-linux-${target}`;
 			const version = optionalDependencies[binding];
 			if (!version) throw new Error(`${name} does not list ${binding}`);
@@ -321,7 +321,7 @@ async function prepareApplication() {
 	echo(chalk.yellow('INFO: Stripping production files and verifying runtime assets...'));
 	stripProductionFiles(config.compiledAppDir);
 	const sizeAfter = measureKb(config.compiledAppDir);
-	const closureFiles = verifyProductionFiles(config.compiledAppDir);
+	const closureFiles = verifyProductionFiles(config.compiledAppDir, bindingTargets);
 	echo(chalk.green('✅ Runtime assets intact'));
 
 	// Reported, not enforced. A hard budget fails CI on ordinary dependency growth,
