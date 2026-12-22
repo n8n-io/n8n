@@ -126,7 +126,10 @@ const updateServerInput = {
 				'Example: configure a Data Table Get rows node or workflow as list_tasks. Use samples: {"list_tasks":{"data":[{"title":"Plan"}]}}. ' +
 				'Send samples with a new app: the preview in n8n shows them and runs no tool. Each value is fictional structuredContent in the real result shape. A sample for each entry tool is required. Add one for each tool the app calls. The user can edit samples, so send only the sample that changes. For a request for other preview data, change only samples. ' +
 				'Initial result: <pre id="rows"></pre><script>window.mcpApp.onResult(r => document.querySelector("#rows").textContent = JSON.stringify(r.structuredContent?.data))</script>. ' +
-				'On user action, await window.mcpApp.callTool(toolName, args). Both give the full CallToolResult. Check isError. Use toolName for calls and samples.',
+				'On user action, await window.mcpApp.callTool(toolName, args). Both give the full CallToolResult. Check isError. Use toolName for calls and samples. Write the name in the call, so n8n can update it when the tool gets a new name. Save a form from the onclick of a type="button" button: the sandbox blocks onsubmit. ' +
+				'For the chat: sendMessage(text), updateContext(text), openLink(url) give true or false; setDisplayMode("fullscreen") gives the mode; await supports("message" | "context" | "links" | "fullscreen") before you show a control. ' +
+				'Plain HTML elements follow the client theme. Classes: stack, row, card, badge, muted, primary, danger. Colors: var(--app-text), --app-muted, --app-subtle, --app-border, --app-info. ' +
+				'Remote images need imageDomains. Read the fields of a tool with get_custom_mcp_server (toolId). Do not invent fields or filter values.',
 		),
 	description: mcpServerDescriptionSchema
 		.optional()

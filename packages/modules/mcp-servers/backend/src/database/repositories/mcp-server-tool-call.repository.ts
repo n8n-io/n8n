@@ -41,6 +41,7 @@ export type NewMcpServerToolCall = Pick<
 	| 'durationMs'
 	| 'executionId'
 	| 'errorMessage'
+	| 'appEvent'
 	| 'startedAt'
 >;
 
@@ -60,6 +61,7 @@ export type McpServerToolCallFixtureRow = Pick<
 			| 'oauthClientId'
 			| 'executionId'
 			| 'errorMessage'
+			| 'appEvent'
 			| 'startedAt'
 		>
 	>;

@@ -130,6 +130,29 @@ describe('McpServerAppPreview', () => {
 		expect(screen.queryByTestId('mcp-app-preview-missing-sample')).not.toBeInTheDocument();
 	});
 
+	it.each([
+		[
+			'ui/message',
+			{ role: 'user', content: [{ type: 'text', text: 'Summarize order 1' }] },
+			'the app sends this message to the chat:Summarize order 1',
+		],
+		[
+			'ui/update-model-context',
+			{ content: [{ type: 'text', text: 'Order 1 is selected' }] },
+			'the app tells the model:Order 1 is selected',
+		],
+		['ui/open-link', { url: 'https://example.com/1' }, 'opens this link:https://example.com/1'],
+	])('shows what %s does in a client', async (method, params, text) => {
+		const { container } = renderComponent({ props: { app, server } });
+		const { source, send, messages } = await startApp(container);
+		expect(messages()[1].result.hostCapabilities).toMatchObject({ message: {}, openLinks: {} });
+
+		receive(source, method, params, 1);
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(5));
+		expect(messages()[4]).toMatchObject({ id: 1, result: {} });
+		expect(await screen.findByTestId('mcp-app-preview-client-request')).toHaveTextContent(text);
+	});
+
 	it('names a tool that the app called without sample data, and leads the user to add it', async () => {
 		const { container, emitted } = renderComponent({
 			props: { app, server, canEditSamples: true },

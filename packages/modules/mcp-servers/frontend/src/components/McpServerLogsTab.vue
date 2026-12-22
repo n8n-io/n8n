@@ -314,6 +314,14 @@ defineExpose({ reload: () => logs.load() });
 						{{ item.toolName }}
 					</N8nText>
 				</N8nTooltip>
+				<N8nText
+					v-if="item.appEvent"
+					size="xsmall"
+					color="text-light"
+					data-test-id="mcp-server-log-app-event"
+				>
+					{{ i18n.baseText(`mcpServers.logs.app.${item.appEvent}`) }}
+				</N8nText>
 			</template>
 			<template #[`item.caller`]="{ item }">
 				<div :class="$style.person" data-test-id="mcp-server-log-person">

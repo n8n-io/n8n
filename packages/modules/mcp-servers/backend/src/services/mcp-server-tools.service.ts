@@ -6,7 +6,7 @@ import {
 	mcpServerSchema,
 	type McpServerAgentToolCandidate,
 	type McpServerNodeTool,
-	type McpServerPublishBlocker,
+	type McpServerToolBlocker,
 	type McpServerSkillCandidatesResponse,
 	type McpServerToolBrokenReason,
 	type McpServerToolCandidate,
@@ -323,7 +323,7 @@ export class McpServerToolsService {
 		projectId: string,
 		versionId: string,
 		ctx: OperationContext = {},
-	): Promise<McpServerPublishBlocker[]> {
+	): Promise<McpServerToolBlocker[]> {
 		const tools = (await this.tools.listByVersion(versionId, ctx)).filter(
 			(tool): tool is McpServerTool & { kind: 'workflow' | 'agent'; targetId: string } =>
 				(tool.kind === 'workflow' || tool.kind === 'agent') && tool.targetId !== null,

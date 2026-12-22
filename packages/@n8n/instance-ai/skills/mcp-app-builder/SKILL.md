@@ -22,9 +22,14 @@ server. Use `list` and `get` first. Create a server only if needed. Do not use
    `add-agent-tool`. Fix the resource, operation, credentials and limits on
    the server. Expose only the necessary arguments. Validate them in the tool.
    A write needs a clear user action. Do not write on load.
-3. Run `get` again. Use `tools[].id` in the three lists below, not a node name,
-   workflow ID, or tool name. Do not bind skills. Use the exact `toolName` for
-   calls and samples. Update both if a tool name changes.
+3. Run `get` again, with the tool IDs in `toolIds`. Use `tools[].id` in the
+   three lists below, not a node name, workflow ID, or tool name. Do not bind
+   skills. Use the exact `toolName` for calls and samples. Write the name in
+   the call, such as `callTool('list_tasks')`: then n8n changes the call and
+   the sample when a tool name changes, and finds a wrong name.
+4. `toolDetails` gives the inputs and the output fields of each tool. Use only
+   these fields. Do not invent fields or values. Make filter options from the
+   rows, not from a fixed list, unless the user gives the list.
 
 | Field | Who sees the tool |
 | --- | --- |
@@ -34,7 +39,9 @@ server. Use `list` and `get` first. Create a server only if needed. Do not use
 | None of these lists on any app | Model only. |
 
 Visibility applies to the whole server. All its apps can see app-visible tools.
-This is not authorization. Do not put a tool in conflicting roles. Removing
+This is not authorization. Do not put a tool in conflicting roles. A tool can
+open only one app. If a new app needs the entry tool of another app, ask the
+user: change that app, or add another tool. Do not remove an app for it. Removing
 an app does not remove its tools. Check which tools would become model-only.
 
 ## Example: show tasks from a Data Table
@@ -49,8 +56,13 @@ Confirm the real input and result shapes. The UI never calls a Data Table API.
 
 Use this body fragment as `html` (at most 100,000 characters). Use inline
 styles and scripts only. No network requests, external assets, imports or
-secrets. n8n supplies `window.mcpApp`. Both `onResult` on initial load and
-`callTool` return the full tool result to your code. Treat data as text.
+secrets, except images from `imageDomains`. n8n supplies `window.mcpApp`. Both
+`onResult` on initial load and `callTool` return the full tool result to your
+code. Treat data as text. Save a form from the `onclick` of a `type="button"`
+button: the sandbox blocks form submission, so `onsubmit` never runs.
+
+For a table, form, chart, or approval, load the `mcp-app-starters` reference
+and start from it.
 
 ```html
 <style>pre { white-space: pre-wrap; }</style>
@@ -79,6 +91,46 @@ To create the app, send `update` with `serverId`, `projectId` and `app`. Replace
 the placeholders below. Keep the app ID stable (a lowercase slug of 1–64
 characters). n8n keeps the other apps of the server.
 
+## Look
+
+n8n styles the plain HTML elements for the light and dark theme of the client:
+headings, buttons, fields, tables, and links. Start with these and add little
+CSS. Your own rules always win.
+
+- Classes: `stack` (vertical), `row` (horizontal), `card`, `badge`, `muted`,
+  `primary` and `danger` for buttons, and `info`, `success`, `warning`, `error`
+  for text.
+- Colors: `--app-text`, `--app-muted`, `--app-surface`, `--app-subtle`,
+  `--app-border`, `--app-accent`, `--app-on-accent`, `--app-info`,
+  `--app-success`, `--app-warning`, `--app-danger`. Do not hard-code a
+  background or text color without its dark value.
+- Use one `primary` button at most. Show the loading, empty, and error states.
+  The view is often about 600px wide or less.
+
+## Use the chat
+
+These functions wait for the client. The client can lack a feature or refuse
+it, so check the result.
+
+| Function | Use |
+| --- | --- |
+| `sendMessage(text)` | Sends a message as the user, for example to summarize a row. Only after a click. |
+| `updateContext(text)` | Tells the model what the user selected or changed. Replaces the last text. |
+| `openLink(url)` | Opens a page outside the app. A normal link does not work in the sandbox. |
+| `setDisplayMode('fullscreen')` | Asks for more space, or `'inline'`. Gives the mode that the client set. |
+| `supports(feature)` | `message`, `context`, `links`, or `fullscreen`. Hide a control that is not supported. |
+
+The first three give `true` or `false`. For a call to a server tool, use
+`callTool`. Do not put secrets in a message or in the context.
+
+## Images
+
+Small icons can be inline SVG. For remote images, such as photos from the tool
+result, send `imageDomains` with each domain: `cdn.example.com`, or
+`*.example.com` for its subdomains. Only HTTPS images load. Each URL that the
+app loads goes to that domain, so use only domains that the user names or that
+are in the tool data, and tell the user which ones. Do not inline photos.
+
 ## Sample data for the preview
 
 The user reviews the app in a preview in n8n, next to this chat. The preview
@@ -92,8 +144,10 @@ runs no tool. Each call gets the sample of that tool, so **always** send
   preview.
 - Use fictional data that looks real: some rows with different values, so the
   user sees each state of the view. Do not copy real records.
-- The user can edit the samples on the app page. Send only the sample of the
-  tool that changes. n8n keeps the other samples.
+- The preview filters rows when an argument has the name of a field, such as
+  `status`. For a filter tool, send two or more rows, with rows for each value.
+- The user can edit the samples on the app page, and fill them from the last
+  run. Send only the sample of the tool that changes. n8n keeps the others.
 - If the user asks for other preview data, send only `samples`.
 
 ```json
@@ -106,7 +160,12 @@ runs no tool. Each call gets the sample of that tool, so **always** send
   "sharedToolIds": [],
   "samples": {
     "list_tasks": { "data": [{ "title": "Review plan", "status": "open" }] },
-    "filter_tasks": { "data": [{ "title": "Review plan", "status": "open" }] }
+    "filter_tasks": {
+      "data": [
+        { "title": "Review plan", "status": "open" },
+        { "title": "Send invoice", "status": "done" }
+      ]
+    }
   }
 }
 ```
@@ -124,7 +183,10 @@ send the full `html` again for an edit.
      occur one time. Use `replaceAll` to replace each occurrence.
    - `name`, `entryToolIds`, `appOnlyToolIds`, `sharedToolIds`: the new value.
    - `samples`: the tools whose sample changes. `null` removes a sample.
+   - `imageDomains`: the new list. Empty removes all.
    - `remove: true` removes the app. Its tools stay on the server.
+   The user approves each change of the tool lists, `imageDomains`, and `remove`.
+   Send these only when they change.
 3. If n8n refuses an edit, read the app again and correct the edit.
 
 ```json

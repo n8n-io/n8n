@@ -14,7 +14,8 @@ import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerPublishBlockedError } from '../errors/mcp-server-publish-blocked.error';
 import { McpServerPublishStaleError } from '../errors/mcp-server-publish-stale.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
-import { diffApps, diffCapabilities } from '../utils/mcp-server-changeset';
+import { unavailableAppTools } from '../utils/mcp-server-app-runtime';
+import { diffApps, diffCapabilities, diffModelVisibility } from '../utils/mcp-server-changeset';
 import type { McpServerActor } from '../utils/mcp-server-events';
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
@@ -44,21 +45,32 @@ export class McpServerPublishService {
 			published ? this.tools.listByVersion(published.versionId) : null,
 			this.toolsService.publishBlockers(projectId, draft.draftVersionId),
 		]);
-		const appChanges = diffApps(
-			draft.apps ?? [],
+		const apps = draft.apps ?? [];
+		const publishedApps = published?.apps ?? [];
+		const appChanges = diffApps(apps, draftTools, publishedApps, publishedTools ?? []);
+		const modelVisibility = diffModelVisibility(
+			apps,
 			draftTools,
-			published?.apps ?? [],
+			publishedApps,
 			publishedTools ?? [],
 		);
 		return {
 			...(appChanges.length > 0 && { appChanges }),
+			...(modelVisibility && { modelVisibility }),
 			draftVersionId: draft.draftVersionId,
 			publishedVersionNumber: published?.versionNumber ?? null,
 			name: { published: published?.name ?? null, draft: draft.name },
 			slug: { published: published?.slug ?? null, draft: draft.slug },
 			description: { published: published?.description ?? null, draft: draft.description },
 			capabilities: diffCapabilities(draftTools, publishedTools),
-			blockers,
+			blockers: [
+				...blockers,
+				...unavailableAppTools(apps, draftTools).map((call) => ({
+					kind: 'app' as const,
+					reason: 'unavailable_tool' as const,
+					...call,
+				})),
+			],
 		};
 	}
 

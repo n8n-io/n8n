@@ -198,6 +198,17 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);
 	});
 
+	it('offers a session grant for the look of an MCP app, not for its tools, images, or removal', () => {
+		const keys = (app: object) =>
+			buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update', app: { id: 'a', ...app } });
+		expect(keys({ htmlEdits: [{ oldString: 'a', newString: 'b' }] })).toEqual([
+			'custom-mcp-servers:update',
+		]);
+		expect(keys({ remove: true })).toEqual([]);
+		expect(keys({ sharedToolIds: [] })).toEqual([]);
+		expect(keys({ imageDomains: ['cdn.example.com'] })).toEqual([]);
+	});
+
 	it.each(['publish', 'unpublish', 'revert'])(
 		'never offers Always allow for the custom MCP server %s action',
 		(action) => {

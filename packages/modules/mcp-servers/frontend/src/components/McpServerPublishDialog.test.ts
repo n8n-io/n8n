@@ -250,6 +250,55 @@ describe('McpServerPublishDialog', () => {
 		expect(submitButton()).toBeDisabled();
 	});
 
+	it('blocks an app that calls a tool it cannot use', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				blockers: [
+					{
+						kind: 'app',
+						reason: 'unavailable_tool',
+						appId: 'queue',
+						appName: 'Ticket queue',
+						toolName: 'old_name',
+					},
+				],
+			}),
+		);
+		await render();
+		expect(await screen.findByTestId('mcp-server-publish-blocker')).toHaveTextContent(
+			"Ticket queue: the app calls old_name, but apps can't use this tool.",
+		);
+		expect(submitButton()).toBeDisabled();
+	});
+
+	it('says which tools the model loses and where the apps load images from', async () => {
+		const access = { entry: [], shared: [], appOnly: ['close_ticket'] };
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				modelVisibility: { hidden: ['close_ticket'], shown: [] },
+				appChanges: [
+					{
+						id: 'queue',
+						name: 'Ticket queue',
+						change: 'changed',
+						before: { ...access, imageDomains: ['a.example.com'] },
+						after: { ...access, imageDomains: ['a.example.com', 'b.example.com'] },
+					},
+				],
+			}),
+		);
+		await render();
+		const effects = await screen.findByTestId('mcp-server-publish-app-effects');
+		expect(
+			within(effects)
+				.getAllByRole('listitem')
+				.map((item) => item.textContent),
+		).toEqual([
+			"Only apps can call these tools after you publish. The model can't: close_ticket",
+			'Ticket queue can load images from b.example.com',
+		]);
+	});
+
 	it('fills in the fields again and says so when the draft moved (409)', async () => {
 		const moved = changeset({
 			draftVersionId: NEW_DRAFT_VERSION_ID,

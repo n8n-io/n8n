@@ -22,7 +22,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useTemplateRef, watch } from 'vue';
 
-import { getMcpServer, updateMcpServer } from '../mcp-servers.api';
+import { getMcpServer, getToolDetail, updateMcpServer } from '../mcp-servers.api';
 import { appTools } from '../utils/app-tools';
 import McpServerAppPreview from './McpServerAppPreview.vue';
 import McpServerAppSamples from './McpServerAppSamples.vue';
@@ -154,6 +154,27 @@ async function saveSamples(samples: McpServerApp['samples']) {
 	}
 }
 
+async function loadLastRun(toolId: string) {
+	try {
+		const { lastResult } = await getToolDetail(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			toolId,
+		);
+		if (!lastResult) {
+			toast.showMessage({
+				type: 'info',
+				title: i18n.baseText('mcpServers.apps.samples.lastRun.none'),
+			});
+		}
+		return lastResult;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.apps.samples.lastRun.error'));
+		return undefined;
+	}
+}
+
 async function remove() {
 	const current = app.value;
 	if (!current || !server.value?.apps) return;
@@ -213,6 +234,19 @@ async function remove() {
 						<N8nText size="small" color="text-light" :class="$style.name">
 							{{ subtitle }}
 						</N8nText>
+						<N8nText
+							v-if="app.imageDomains?.length"
+							size="small"
+							color="text-light"
+							:class="$style.name"
+							data-test-id="mcp-server-app-image-domains"
+						>
+							{{
+								i18n.baseText('mcpServers.apps.imageDomains', {
+									interpolate: { domains: app.imageDomains.join(', ') },
+								})
+							}}
+						</N8nText>
 					</div>
 				</div>
 				<div :class="$style.actions">
@@ -266,6 +300,7 @@ async function remove() {
 				:samples="app.samples"
 				:can-update="canUpdate"
 				:saving="saving"
+				:load-last-run="loadLastRun"
 				@edit="editedSamples = $event"
 				@save="saveSamples"
 			/>

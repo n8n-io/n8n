@@ -32,6 +32,7 @@ export const SKILLS = {
 	v3Migration: 'v3-migration',
 	appBuilder: 'app-builder',
 	mcpAppBuilder: 'mcp-app-builder',
+	mcpAppStarters: 'mcp-app-starters',
 } as const;
 
 export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
@@ -79,7 +80,8 @@ const SKILL_GATES: readonly {
 		isOpen: ({ appBuildingEnabled }) => appBuildingEnabled,
 	},
 	{
-		skills: [SKILLS.mcpAppBuilder],
+		// The starters are a reference of the builder skill, so the gate must hide them too.
+		skills: [SKILLS.mcpAppBuilder, SKILLS.mcpAppStarters],
 		isOpen: ({ customMcpServersEnabled }) => customMcpServersEnabled,
 	},
 	{

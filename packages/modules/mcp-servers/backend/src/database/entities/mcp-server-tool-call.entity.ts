@@ -1,4 +1,4 @@
-import type { McpServerToolCallStatus, McpServerToolKind } from '@n8n/api-types';
+import type { McpServerAppEvent, McpServerToolCallStatus, McpServerToolKind } from '@n8n/api-types';
 import { DateTimeColumn, dbTxNowLiteral, dbType } from '@n8n/db';
 import { BaseEntity, Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
@@ -64,6 +64,10 @@ export class McpServerToolCall extends BaseEntity {
 
 	@Column({ type: 'text', nullable: true })
 	errorMessage: string | null;
+
+	/** `null` for a call that has no link to an app. */
+	@Column({ type: 'varchar', length: 16, nullable: true })
+	appEvent: McpServerAppEvent | null;
 
 	@DateTimeColumn({ precision: 3, default: () => DB_NOW })
 	startedAt: Date;

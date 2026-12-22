@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { McpServerApp } from '@n8n/api-types';
-import { N8nButton, N8nInput, N8nText } from '@n8n/design-system';
+import type { McpServerApp, McpServerToolKind } from '@n8n/api-types';
+import { N8nButton, N8nInput, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { computed, ref, useId, watch } from 'vue';
@@ -14,11 +14,13 @@ type Focusable = { focus: () => void };
 // edits at once. Only Save writes them to the draft.
 const props = defineProps<{
 	/** The tools of the app, the entry tools first. */
-	tools: Array<{ name: string; entry: boolean }>;
+	tools: Array<{ id: string; name: string; kind: McpServerToolKind; entry: boolean }>;
 	/** The saved sample data, by tool name. */
 	samples: Samples;
 	canUpdate: boolean;
 	saving: boolean;
+	/** Reads the result of the last successful run of a workflow tool. `undefined` when there is none. */
+	loadLastRun: (toolId: string) => Promise<Samples[string] | undefined>;
 }>();
 
 const emit = defineEmits<{
@@ -90,6 +92,19 @@ watch([edited, dirty], ([samples, isDirty]) => {
 	else if (samples) emit('edit', samples);
 });
 
+const loadingTool = ref<string | null>(null);
+
+/** Puts the result of the last run in the field. Only Save writes it to the draft. */
+async function fillFromLastRun({ id, name }: { id: string; name: string }) {
+	loadingTool.value = name;
+	try {
+		const sample = await props.loadLastRun(id);
+		if (sample) texts.value[name] = format(sample);
+	} finally {
+		loadingTool.value = null;
+	}
+}
+
 function save() {
 	if (canSave.value && edited.value) emit('save', edited.value);
 }
@@ -126,6 +141,22 @@ defineExpose({
 						)
 					}}
 				</N8nText>
+				<N8nTooltip
+					v-if="canUpdate && tool.kind === 'workflow'"
+					:content="i18n.baseText('mcpServers.apps.samples.lastRun.hint')"
+				>
+					<N8nButton
+						variant="ghost"
+						size="xsmall"
+						icon="history"
+						:label="i18n.baseText('mcpServers.apps.samples.lastRun')"
+						:loading="loadingTool === tool.name"
+						:disabled="saving || loadingTool !== null"
+						:class="$style.lastRun"
+						:data-test-id="`mcp-app-sample-last-run-${tool.name}`"
+						@click="fillFromLastRun(tool)"
+					/>
+				</N8nTooltip>
 			</div>
 			<N8nInput
 				:ref="(input: unknown) => setInput(tool.name, input)"
@@ -201,6 +232,10 @@ defineExpose({
 .code textarea {
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--xs);
+}
+
+.lastRun {
+	margin-inline-start: auto;
 }
 
 .footer {

@@ -1,8 +1,9 @@
 import { APP_INSPECTOR_MESSAGE_SOURCE } from '@n8n/api-types';
 
 // The editor's nonce policy does not apply to this document. Its child inherits this policy.
+// Images allow each HTTPS host here. The policy in the app document allows only its own domains.
 export const previewPolicy =
-	"sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+	"sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:";
 export const previewSandbox = `<!doctype html>
 <html>
 <head>
@@ -25,6 +26,10 @@ export const previewSandbox = `<!doctype html>
 		'ui/notifications/initialized',
 		'ui/notifications/size-changed',
 		'tools/call',
+		'ui/message',
+		'ui/open-link',
+		'ui/update-model-context',
+		'ui/request-display-mode',
 	]);
 	addEventListener('message', ({ source, origin, data }) => {
 		if (source === parent && parent !== window) {

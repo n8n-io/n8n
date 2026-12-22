@@ -22,6 +22,7 @@ import {
 	PREVIEW_READ_ONLY_MESSAGE,
 } from '../services/mcp-server-runtime.service';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
+import { appUri } from '../utils/mcp-server-app-runtime';
 import { mockMcpServerPorts } from './test-utils/ports';
 
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
@@ -177,6 +178,7 @@ const app = {
 	sharedToolIds: [],
 	appOnlyToolIds: ['refresh'],
 	samples: {},
+	imageDomains: [],
 };
 
 describe('McpServerRuntimeService apps', () => {
@@ -184,13 +186,13 @@ describe('McpServerRuntimeService apps', () => {
 		extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
 	};
 
-	it('serves only the app of the requested version, without external domains', async () => {
+	it('serves the current app for each URI of it, without external domains', async () => {
 		const { service } = setup();
 		const mcp = await service.createServer(
 			{ server: makeServer({ apps: [app] }), target: 'published' },
 			{ userId: 'creator-1' },
 		);
-		const uri = `ui://n8n-mcp/${PUBLISHED_VERSION_ID}/sales.html`;
+		const uri = appUri(app);
 		const resource = {
 			uri,
 			mimeType: 'text/html;profile=mcp-app',
@@ -204,11 +206,14 @@ describe('McpServerRuntimeService apps', () => {
 			resources: [{ ...resource, name: 'Sales' }],
 		});
 		await expect(
-			requestViaServer(mcp, 'resources/read', { uri: 'ui://n8n-mcp/other/sales.html' }),
+			requestViaServer(mcp, 'resources/read', { uri: 'ui://n8n-mcp/abc/other.html' }),
 		).rejects.toThrow('Resource not found');
-		expect(await requestViaServer(mcp, 'resources/read', { uri })).toEqual({
-			contents: [{ ...resource, text: expect.stringContaining('<h1>Sales</h1>') }],
-		});
+		// A client can keep the URI from before a publish.
+		for (const known of [uri, 'ui://n8n-mcp/older/sales.html']) {
+			expect(await requestViaServer(mcp, 'resources/read', { uri: known })).toEqual({
+				contents: [{ ...resource, uri: known, text: expect.stringContaining('<h1>Sales</h1>') }],
+			});
+		}
 	});
 
 	it('lists app-only tools only for supported hosts and marks file tools as model-only', async () => {
@@ -293,7 +298,7 @@ describe('McpServerRuntimeService apps', () => {
 	});
 
 	it('keeps a legacy app callable after the discovery hint expires', async () => {
-		const { service, cache, tools, ports } = setup();
+		const { service, cache, tools, ports, events, toolCalls } = setup();
 		cache.get.mockResolvedValue(undefined);
 		const tool = makeTool({ key: 'refresh', toolName: 'refresh' });
 		tools.findByName.mockResolvedValue(tool);
@@ -313,6 +318,14 @@ describe('McpServerRuntimeService apps', () => {
 		expect(await requestViaServer(mcp, 'tools/call', params)).toMatchObject({
 			structuredContent: { data: [42] },
 		});
+		// Only an app can call this tool, so the log and the telemetry name the app.
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({ appId: 'sales', appEvent: 'called' }),
+		);
+		expect(
+			Object.values(toolCalls).flatMap((fn) => vi.mocked(fn).mock?.calls ?? []),
+		).toContainEqual(expect.arrayContaining([expect.objectContaining({ appEvent: 'called' })]));
 		const envelope = { 'io.modelcontextprotocol/clientCapabilities': {} };
 		await expect(requestViaServer(mcp, 'tools/call', params, envelope)).rejects.toThrow(
 			'Unknown tool: refresh',

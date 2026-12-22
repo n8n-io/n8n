@@ -2,6 +2,7 @@ import type { McpServerApp } from '@n8n/api-types';
 import type { TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
+import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServerVersion } from '../database/entities/mcp-server-version.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
@@ -39,7 +40,7 @@ function setup() {
 	servers.findInProject.mockResolvedValue({ ...draft, apps: [app] });
 	servers.moveDraft.mockResolvedValue(true);
 	versions.insert.mockResolvedValue(mock<McpServerVersion>({ id: 'new' }));
-	return { drafts, draft, servers, versions };
+	return { drafts, draft, servers, versions, tools };
 }
 
 describe('McpServerDraftsService', () => {
@@ -53,6 +54,30 @@ describe('McpServerDraftsService', () => {
 		await drafts.save('project', 'server', { userId: 'user', changes });
 
 		expect(versions.insert).toHaveBeenCalledWith(expect.objectContaining({ apps: expected }), {});
+	});
+
+	it('moves the apps to the new name of a tool in the same save', async () => {
+		const { drafts, versions, tools } = setup();
+		const calls = { ...app, html: "<script>mcpApp.callTool('sales')</script>" };
+		// A plain object, because a mock also wraps the apps.
+		versions.insert.mockResolvedValue({ id: 'new', apps: [calls] } as McpServerVersion);
+		tools.listByVersion.mockImplementation(async (versionId) => [
+			mock<McpServerTool>({ key: 'sales', toolName: versionId === 'new' ? 'revenue' : 'sales' }),
+		]);
+
+		await drafts.save('project', 'server', { userId: 'user' }, async () => {});
+
+		expect(versions.setApps).toHaveBeenCalledWith(
+			'new',
+			[
+				{
+					...calls,
+					html: "<script>mcpApp.callTool('revenue')</script>",
+					samples: { revenue: { total: 42 } },
+				},
+			],
+			{},
+		);
 	});
 
 	it('uses the live apps on revert, not the apps of the current draft', async () => {

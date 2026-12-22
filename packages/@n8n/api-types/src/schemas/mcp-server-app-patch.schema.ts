@@ -2,6 +2,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { z } from 'zod';
 
 import {
+	MCP_SERVER_APP_HTML_MAX_LENGTH,
 	mcpServerAppSchema,
 	mcpServerAppsSchema,
 	mcpServerNameSchema,
@@ -59,8 +60,29 @@ export const mcpServerAppPatchSchema = z.strictObject({
 			'Sample data by tool name. Each entry replaces the sample of that tool, and null removes it. The samples of the other tools stay',
 		)
 		.optional(),
+	imageDomains: mcpServerAppSchema.shape.imageDomains
+		.unwrap()
+		.describe(
+			'Replaces the list. Domains that the app can load images from over HTTPS, such as cdn.example.com or *.example.com. Empty removes all',
+		)
+		.optional(),
 });
 export type McpServerAppPatch = z.infer<typeof mcpServerAppPatchSchema>;
+
+/**
+ * Whether a person must review the change each time. An edit of the HTML, the name, or the samples
+ * can take a session approval. A removal, a change of the tools, or new image domains cannot.
+ */
+export function mcpServerAppPatchNeedsReview(patch: unknown): boolean {
+	if (!isRecord(patch)) return false;
+	return (
+		patch.remove === true ||
+		patch.entryToolIds !== undefined ||
+		patch.appOnlyToolIds !== undefined ||
+		patch.sharedToolIds !== undefined ||
+		patch.imageDomains !== undefined
+	);
+}
 
 /** Inline images and fonts. An AI builder cannot use the data, and copies it with errors. */
 const BASE64_RUN = /[A-Za-z0-9+/]{256,}={0,2}/g;
@@ -164,6 +186,13 @@ export function applyMcpServerAppPatch(
 				error: `htmlEdits: the HTML contains ${shortened(oldString)} ${parts.length - 1} times. Add the text around it to oldString, or set replaceAll.`,
 			};
 		}
+		// Before the join: a few edits that repeat text can make a string that does not fit in memory.
+		const growth = (parts.length - 1) * (newString.length - oldString.length);
+		if (html.length + growth > MCP_SERVER_APP_HTML_MAX_LENGTH) {
+			return {
+				error: `htmlEdits: the HTML would have more than ${MCP_SERVER_APP_HTML_MAX_LENGTH} characters after the change of ${shortened(oldString)}.`,
+			};
+		}
 		html = parts.join(newString);
 	}
 	const samples: McpServerApp['samples'] = {};
@@ -171,6 +200,7 @@ export function applyMcpServerAppPatch(
 		if (sample !== null) samples[toolName] = sample;
 	}
 
+	const imageDomains = patch.imageDomains ?? existing?.imageDomains;
 	const app = {
 		id: patch.id,
 		name,
@@ -179,6 +209,7 @@ export function applyMcpServerAppPatch(
 		appOnlyToolIds: patch.appOnlyToolIds ?? existing?.appOnlyToolIds ?? [],
 		sharedToolIds: patch.sharedToolIds ?? existing?.sharedToolIds ?? [],
 		samples,
+		...(imageDomains?.length && { imageDomains }),
 	};
 	const apps = mcpServerAppsSchema.safeParse(
 		existing ? current.map((other) => (other === existing ? app : other)) : [...current, app],

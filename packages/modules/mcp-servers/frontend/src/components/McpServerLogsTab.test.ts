@@ -67,6 +67,7 @@ function makeCall(overrides: Partial<McpServerToolCallResponse> = {}): McpServer
 		durationMs: 250,
 		executionId: 'exec-123',
 		errorMessage: null,
+		appEvent: null,
 		startedAt: '2026-11-24T10:00:00.000Z',
 		...overrides,
 	};

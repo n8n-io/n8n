@@ -7,6 +7,7 @@ import {
 	PublishMcpServerDto,
 	applyMcpServerAppPatch,
 	mcpServerAppForReading,
+	mcpServerAppPatchNeedsReview,
 	mcpServerAppPatchSchema,
 	mcpServerAppSummary,
 	mcpServerNameSchema,
@@ -87,6 +88,13 @@ const getAction = z.object({
 		.describe(
 			'Also read the HTML and samples of this app from server.apps, as `app`. A placeholder replaces each long base64 run',
 		),
+	toolIds: z
+		.array(z.guid())
+		.max(10)
+		.optional()
+		.describe(
+			'Also read the inputs and output fields of these tools[].id, as `toolDetails`. The output fields come from the last successful run of a workflow tool. null: no run that you can read',
+		),
 });
 
 const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
@@ -147,7 +155,8 @@ const updateAction = z.object({
 			'Load mcp-app-builder first. Create, change, or remove one MCP App. Send only what changes: n8n keeps the other fields and the other apps. ' +
 				'htmlEdits: replacements in the HTML from get with appId, in order. Do not send the full html for a change. ' +
 				'entryToolIds, appOnlyToolIds, sharedToolIds: tools[].id. Each replaces its list. ' +
-				'samples: by toolName. Each entry replaces the sample of that tool, and null removes it. Give sample data for each entry tool: the preview in n8n shows it.',
+				'samples: by toolName. Each entry replaces the sample of that tool, and null removes it. Give sample data for each entry tool: the preview in n8n shows it. ' +
+				'imageDomains: domains for remote images, such as cdn.example.com.',
 		),
 });
 
@@ -442,12 +451,14 @@ async function withApproval<T extends object>(
 	projectId: string | undefined,
 	request: () => Promise<ApprovalCard | Refusal>,
 	run: () => Promise<T>,
+	/** `true` for a change that needs its own approval each time, also with a session grant. */
+	alwaysAsk = false,
 ) {
 	const permission = action === 'delete' ? context.permissions?.deleteMcpServer : undefined;
 	if (permission === 'blocked') return BLOCKED_RESULT;
 
 	const { resumeData } = ctx;
-	const grantable = SESSION_GRANT_ACTIONS.has(action);
+	const grantable = SESSION_GRANT_ACTIONS.has(action) && !alwaysAsk;
 	const granted =
 		permission === 'always_allow' ||
 		(grantable && context.sessionApprovedToolKeys?.has(sessionGrantKey(action)) === true);
@@ -562,12 +573,15 @@ function appToolNames({
 	entry,
 	appOnly,
 	shared,
+	imageDomains,
 }: {
 	entry: string[];
 	appOnly: string[];
 	shared: string[];
+	imageDomains?: string[];
 }) {
-	return `Entry: ${entry.join(', ') || 'none'}; App only: ${appOnly.join(', ') || 'none'}; Shared: ${shared.join(', ') || 'none'}`;
+	const images = imageDomains?.length ? `; Images from: ${imageDomains.join(', ')}` : '';
+	return `Entry: ${entry.join(', ') || 'none'}; App only: ${appOnly.join(', ') || 'none'}; Shared: ${shared.join(', ') || 'none'}${images}`;
 }
 
 function changesetLines({ name, slug, description, capabilities, appChanges }: McpServerChangeset) {
@@ -632,7 +646,7 @@ async function handleLifecycle(
 				success: false,
 				refused: true,
 				reason:
-					'Check the blockers. Name each workflow or agent to publish first or explain why it cannot run.',
+					'Check the blockers. Name each workflow or agent to publish first or explain why it cannot run. For kind "app", correct the tool name in the HTML, or give apps access to the tool.',
 				blockers: changeset.blockers,
 				previewUrl,
 			};
@@ -684,14 +698,15 @@ async function handleLifecycle(
 	};
 }
 
-/** The apps and the tools of each app. An update that keeps them changes only names, HTML, or samples. */
+/** What each app can use. An update that keeps it changes only names, HTML, or samples. */
 function appLinks(apps: McpServerApp[]) {
 	return apps
-		.map(({ id, entryToolIds, appOnlyToolIds, sharedToolIds }) => ({
+		.map(({ id, entryToolIds, appOnlyToolIds, sharedToolIds, imageDomains = [] }) => ({
 			id,
 			entryToolIds,
 			appOnlyToolIds,
 			sharedToolIds,
+			imageDomains,
 		}))
 		.sort((a, b) => a.id.localeCompare(b.id, 'en'));
 }
@@ -722,6 +737,7 @@ function describeApps(
 			entry: app.entryToolIds.map(resolve),
 			appOnly: app.appOnlyToolIds.map(resolve),
 			shared: app.sharedToolIds.map(resolve),
+			imageDomains: app.imageDomains,
 		});
 		const before = previous?.find(({ id }) => id === app.id);
 		const edits = before
@@ -774,6 +790,22 @@ async function handleUpdate(
 			const { server, patched } = await patchedApps(app);
 			if ('error' in patched) return { success: false, refused: true, reason: patched.error };
 			const previous = server.apps ?? [];
+			if (app.remove) {
+				const removed = previous.find(({ id }) => id === app.id);
+				return {
+					resourceName: server.name,
+					severity: 'destructive',
+					message: [
+						message,
+						`Remove the app "${removed?.name ?? app.id}" from the server. Its tools stay on the server.`,
+						APP_VISIBILITY_NOTE,
+						`Before: ${describeApps(previous, server.tools)}`,
+						`After: ${describeApps(patched.apps, server.tools)}`,
+					]
+						.filter(Boolean)
+						.join('\n'),
+				};
+			}
 			// A change of the look or the sample data needs no review of the tools again.
 			if (isDeepStrictEqual(appLinks(previous), appLinks(patched.apps))) {
 				return {
@@ -813,6 +845,7 @@ async function handleUpdate(
 			await reportServerArtifact(context, server);
 			return { server: summary(server) };
 		},
+		mcpServerAppPatchNeedsReview(app),
 	);
 }
 
@@ -1338,8 +1371,19 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 								reason: `The server has no app "${input.appId}".`,
 							};
 						}
+						const toolDetails = await Promise.all(
+							(input.toolIds ?? []).map(async (toolId) => {
+								// Only the names and types of the fields, not the values of the last run.
+								const { id, toolName, inputs, outputs } = await service.getToolDetail(
+									toRef(input),
+									toolId,
+								);
+								return { id, toolName, inputs, outputs };
+							}),
+						);
 						return {
 							...(app && { app: mcpServerAppForReading(app) }),
+							...(toolDetails.length > 0 && { toolDetails }),
 							tools: tools.map(toolSummary),
 							generateAvailable: toolDraftsAvailable,
 							server: {

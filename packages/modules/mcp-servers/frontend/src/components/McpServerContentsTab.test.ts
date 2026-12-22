@@ -500,7 +500,7 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(screen.getByRole('button', { name: 'Build app with Assistant' }));
 			expect(emitted('build-with-assistant')).toEqual([
 				[
-					'Build an app for this MCP server that shows [what people see and do in the app].\n\nUse the tools of the server, and add sample data for the preview.',
+					'Look at the tools of this MCP server and suggest three apps that people can use in their AI client. For each app, say what people see and do in it. Then ask me which one to build.',
 				],
 			]);
 		});

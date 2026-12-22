@@ -61,7 +61,7 @@ const sandboxUrl = computed(
 	() =>
 		`${rootStore.restUrl}/projects/${props.server.projectId}/mcp-servers/${props.server.id}/apps/sandbox`,
 );
-const { entries, entryId, session, missingSamples, sampleRevision, restart } =
+const { entries, entryId, session, missingSamples, fixedSamples, sampleRevision, restart } =
 	useMcpServerAppPreview(props);
 
 const entrySelectId = useId();
@@ -69,6 +69,15 @@ const frame = useTemplateRef<HTMLIFrameElement>('frame');
 const height = ref(DEFAULT_HEIGHT);
 const status = ref<'loading' | 'ready' | 'failed'>('loading');
 const bridge = shallowRef<AppBridge | null>(null);
+type DisplayMode = 'inline' | 'fullscreen';
+const displayMode = ref<DisplayMode>('inline');
+/** The last request of the app to the chat. The preview has no chat, so it shows the request. */
+const clientRequest = ref<{ kind: 'message' | 'context' | 'link'; text: string } | null>(null);
+const clientRequestLabels = {
+	message: 'mcpServers.apps.preview.request.message',
+	context: 'mcpServers.apps.preview.request.context',
+	link: 'mcpServers.apps.preview.request.link',
+} as const;
 const { inspecting, setInspecting } = useAppPreviewInspector({
 	frame,
 	origin: () => (props.inspectable && status.value === 'ready' ? 'null' : undefined),
@@ -105,12 +114,17 @@ onBeforeUnmount(() => {
 function hostContext(toolName: string) {
 	return {
 		theme: theme.value,
-		displayMode: 'inline' as const,
+		displayMode: displayMode.value,
+		availableDisplayModes: ['inline' as const, 'fullscreen' as const],
 		toolInfo: { tool: { name: toolName, inputSchema: { type: 'object' as const } } },
 	};
 }
 
-watch(theme, () => {
+function textOf(content: Array<{ type: string; text?: string }> = []) {
+	return content.flatMap(({ text }) => text ?? []).join('\n');
+}
+
+watch([theme, displayMode], () => {
 	if (session.value) bridge.value?.setHostContext(hostContext(session.value.entry));
 });
 
@@ -132,7 +146,7 @@ function connect() {
 	const host = new AppBridge(
 		null,
 		{ name: 'n8n', version: '1' },
-		{ serverTools: {} },
+		{ serverTools: {}, message: { text: {} }, updateModelContext: { text: {} }, openLinks: {} },
 		{ hostContext: hostContext(active.entry) },
 	);
 	bridge.value = host;
@@ -143,7 +157,7 @@ function connect() {
 	};
 
 	host.onsandboxready = () => {
-		const html = buildMcpAppHtml(props.app.html);
+		const html = buildMcpAppHtml(props.app);
 		void host
 			.sendSandboxResourceReady({
 				html: props.inspectable ? injectInspectorScript(html, 'null') : html,
@@ -164,9 +178,25 @@ function connect() {
 			.then(async () => await host.sendToolResult(active.call({ name: active.entry })))
 			.catch(fail);
 	};
-	host.oncalltool = async ({ name }) => {
+	host.oncalltool = async (params) => {
 		if (status.value !== 'ready') throw new Error(i18n.baseText('mcpServers.apps.preview.loading'));
-		return active.call({ name });
+		return active.call(params);
+	};
+	host.onmessage = async ({ content }) => {
+		clientRequest.value = { kind: 'message', text: textOf(content) };
+		return {};
+	};
+	host.onupdatemodelcontext = async ({ content }) => {
+		clientRequest.value = { kind: 'context', text: textOf(content) };
+		return {};
+	};
+	host.onopenlink = async ({ url }) => {
+		clientRequest.value = { kind: 'link', text: url };
+		return {};
+	};
+	host.onrequestdisplaymode = async ({ mode }) => {
+		if (mode !== 'pip') displayMode.value = mode;
+		return { mode: displayMode.value };
 	};
 	// Check the source window, not just the origin. All opaque origins report "null".
 	void host.connect(new PostMessageTransport(proxy, proxy)).catch(fail);
@@ -177,6 +207,8 @@ function connect() {
 watch(session, () => {
 	bridge.value = null;
 	status.value = 'loading';
+	displayMode.value = 'inline';
+	clientRequest.value = null;
 });
 watch(
 	() => props.app.id,
@@ -330,7 +362,7 @@ onBeforeUnmount(() => disconnect?.());
 					:title="
 						i18n.baseText('mcpServers.apps.preview.frame', { interpolate: { name: app.name } })
 					"
-					:height="height"
+					:height="displayMode === 'fullscreen' ? MAX_HEIGHT : height"
 					sandbox="allow-scripts"
 					referrerpolicy="no-referrer"
 					:src="sandboxUrl"
@@ -339,6 +371,30 @@ onBeforeUnmount(() => disconnect?.());
 			</template>
 		</div>
 
+		<div
+			v-if="clientRequest"
+			:class="$style.note"
+			role="status"
+			data-test-id="mcp-app-preview-client-request"
+		>
+			<N8nText size="small" color="text-light">
+				{{ i18n.baseText(clientRequestLabels[clientRequest.kind]) }}
+			</N8nText>
+			<N8nText size="small" :class="$style.requestText">{{ clientRequest.text }}</N8nText>
+		</div>
+		<div
+			v-if="fixedSamples.length"
+			:class="$style.note"
+			data-test-id="mcp-app-preview-fixed-sample"
+		>
+			<N8nText size="small" color="text-light">
+				{{
+					i18n.baseText('mcpServers.apps.preview.fixedSample', {
+						interpolate: { tools: fixedSamples.join(', ') },
+					})
+				}}
+			</N8nText>
+		</div>
 		<N8nCallout
 			v-if="missingSamples.length"
 			theme="warning"
@@ -457,6 +513,19 @@ onBeforeUnmount(() => disconnect?.());
 	min-height: var(--spacing--5xl);
 	padding: var(--spacing--lg);
 	overflow-wrap: anywhere;
+}
+
+.note {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding: 0 var(--spacing--sm) var(--spacing--sm);
+	background-color: var(--background--subtle);
+}
+
+.requestText {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
 }
 
 .missing {

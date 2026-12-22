@@ -63,6 +63,37 @@ const description = ref('');
 const nameInput = useTemplateRef<{ focus: () => void; select: () => void }>('nameInput');
 
 const blockers = computed(() => changeset.value?.blockers ?? []);
+/** What the publish changes for the model and for the network access of the apps. */
+const appEffects = computed(() => {
+	const { modelVisibility, appChanges = [] } = changeset.value ?? {};
+	const effects: string[] = [];
+	if (modelVisibility?.hidden.length) {
+		effects.push(
+			i18n.baseText('mcpServers.publish.dialog.apps.hidden', {
+				interpolate: { tools: modelVisibility.hidden.join(', ') },
+			}),
+		);
+	}
+	if (modelVisibility?.shown.length) {
+		effects.push(
+			i18n.baseText('mcpServers.publish.dialog.apps.shown', {
+				interpolate: { tools: modelVisibility.shown.join(', ') },
+			}),
+		);
+	}
+	for (const { name, before, after } of appChanges) {
+		const added = (after?.imageDomains ?? []).filter(
+			(domain) => !before?.imageDomains?.includes(domain),
+		);
+		if (added.length === 0) continue;
+		effects.push(
+			i18n.baseText('mcpServers.publish.dialog.apps.images', {
+				interpolate: { app: name, domains: added.join(', ') },
+			}),
+		);
+	}
+	return effects;
+});
 const trimmedName = computed(() => versionName.value.trim());
 const canSubmit = computed(
 	() =>
@@ -125,6 +156,7 @@ watch(
 );
 
 function blockerHref(blocker: McpServerPublishBlocker) {
+	if (blocker.kind === 'app') return null;
 	if (blocker.kind === 'workflow') {
 		return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId: blocker.targetId } }).href;
 	}
@@ -136,6 +168,11 @@ function blockerHref(blocker: McpServerPublishBlocker) {
 }
 
 function blockerText(blocker: McpServerPublishBlocker) {
+	if (blocker.kind === 'app') {
+		return i18n.baseText('mcpServers.publish.dialog.blockers.unavailable_tool', {
+			interpolate: { app: blocker.appName, tool: blocker.toolName },
+		});
+	}
 	return i18n.baseText(`mcpServers.publish.dialog.blockers.${blocker.reason}`, {
 		interpolate: {
 			tool: blocker.toolName,
@@ -241,13 +278,15 @@ function onOpenAutoFocus(event: Event) {
 					<ul :class="$style.blockers">
 						<li
 							v-for="blocker in blockers"
-							:key="blocker.toolKey"
+							:key="
+								blocker.kind === 'app' ? `${blocker.appId}:${blocker.toolName}` : blocker.toolKey
+							"
 							:class="$style.blocker"
 							data-test-id="mcp-server-publish-blocker"
 						>
 							<N8nText size="small">{{ blockerText(blocker) }}</N8nText>
 							<N8nLink
-								v-if="blockerHref(blocker)"
+								v-if="blocker.kind !== 'app' && blockerHref(blocker)"
 								:to="blockerHref(blocker)!"
 								new-window
 								size="small"
@@ -256,6 +295,18 @@ function onOpenAutoFocus(event: Event) {
 								{{ i18n.baseText(`mcpServers.publish.dialog.blockers.open.${blocker.kind}`) }}
 								<N8nIcon icon="external-link" size="xsmall" />
 							</N8nLink>
+						</li>
+					</ul>
+				</N8nCallout>
+
+				<N8nCallout
+					v-if="appEffects.length > 0"
+					theme="info"
+					data-test-id="mcp-server-publish-app-effects"
+				>
+					<ul :class="$style.effects">
+						<li v-for="effect in appEffects" :key="effect">
+							<N8nText size="small">{{ effect }}</N8nText>
 						</li>
 					</ul>
 				</N8nCallout>
@@ -375,6 +426,16 @@ function onOpenAutoFocus(event: Event) {
 	margin: var(--spacing--2xs) 0 0;
 	padding: 0;
 	list-style: none;
+}
+
+.effects {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--3xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-wrap: anywhere;
 }
 
 .blocker {

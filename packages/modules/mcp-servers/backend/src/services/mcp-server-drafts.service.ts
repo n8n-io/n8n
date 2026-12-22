@@ -17,6 +17,7 @@ import { McpServerVersionRepository } from '../database/repositories/mcp-server-
 import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error';
+import { renameAppTools } from '../utils/mcp-server-app-runtime';
 
 /** The new draft that a save writes to, and the server as the locked read saw it. */
 export type McpServerDraft = {
@@ -162,6 +163,7 @@ export class McpServerDraftsService {
 			const result = apply
 				? await apply({ serverId, versionId: version.id, slug, previous, ctx })
 				: (undefined as T);
+			if (apply) await this.followToolNames(version, source.versionId, ctx);
 			// The fence: if another save moved the draft after the read, nothing changes.
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {
 				throw new McpServerDraftChangedError();
@@ -172,6 +174,21 @@ export class McpServerDraftsService {
 		const store = this.savedDrafts.getStore();
 		if (store) store.draftVersionId = saved.server.draftVersionId;
 		return saved;
+	}
+
+	/** An app names the tools that it calls, so a new tool name also goes into the apps. */
+	private async followToolNames(
+		{ id, apps }: McpServerVersion,
+		sourceVersionId: string,
+		ctx: OperationContext,
+	) {
+		if (!apps?.length) return;
+		const renamed = renameAppTools(
+			apps,
+			await this.tools.listByVersion(sourceVersionId, ctx),
+			await this.tools.listByVersion(id, ctx),
+		);
+		if (renamed !== apps) await this.versions.setApps(id, renamed, ctx);
 	}
 
 	/** Picks the version that a save copies: the published version, a restored version, or the draft. */

@@ -52,6 +52,41 @@ describe('useMcpServerAppPreview', () => {
 		expect(preview.missingSamples.value).toEqual([]);
 	});
 
+	describe('a call with arguments', () => {
+		const rows = [
+			{ id: 1, status: 'Open' },
+			{ id: 2, status: 'Waiting' },
+		];
+		const call = (sample: McpServerApp['samples'][string], args: Record<string, unknown>) => {
+			const { props, preview } = setup();
+			props.samples = { list_orders: sample };
+			const { structuredContent } = preview.session.value!.call({
+				name: 'list_orders',
+				arguments: args,
+			});
+			return { structuredContent, fixed: preview.fixedSamples.value };
+		};
+
+		it.each([
+			['the rows that match', { status: 'open' }, [rows[0]]],
+			['no rows for a value that the data does not have', { status: 'pending' }, []],
+			['all rows for an empty filter', { status: '' }, rows],
+		])('gets %s', (_, args, data) => {
+			expect(call({ data: rows }, args)).toEqual({ structuredContent: { data }, fixed: [] });
+		});
+
+		it('says when the arguments cannot change the sample', () => {
+			expect(call({ data: rows }, { query: 'late' })).toEqual({
+				structuredContent: { data: rows },
+				fixed: ['list_orders'],
+			});
+			// One row is often the answer of a tool that changes something.
+			expect(call({ data: [rows[0]] }, { status: 'Closed' }).structuredContent).toEqual({
+				data: [rows[0]],
+			});
+		});
+	});
+
 	it('gives an error, and no data, to a call of a tool that is not a tool of the app', () => {
 		const { preview } = setup();
 		const result = preview.session.value!.call({ name: 'other' });
@@ -94,6 +129,20 @@ describe('useMcpServerAppPreview', () => {
 		expect(first.call({ name: 'list_orders' }).structuredContent).toEqual({ data: ['New order'] });
 		// The tool has a sample now.
 		expect(preview.missingSamples.value).toEqual([]);
+	});
+
+	it('keeps the warning of a tool that still has no sample after another tool gets one', async () => {
+		const { props, preview } = setup();
+		props.samples = { list_orders: { data: [1] } };
+		await nextTick();
+		const session = preview.session.value!;
+		session.call({ name: 'save' });
+		session.call({ name: 'details' });
+
+		props.samples = { ...props.samples, save: { ok: true } };
+		await nextTick();
+
+		expect(preview.missingSamples.value).toEqual(['details']);
 	});
 
 	it('keeps the running app when a reload of the server gives the same app', async () => {

@@ -15,6 +15,7 @@ function appAccess(app: McpServerApp, tools: NamedTool[]) {
 		entry: app.entryToolIds.map(name),
 		shared: app.sharedToolIds.map(name),
 		appOnly: app.appOnlyToolIds.map(name),
+		...(app.imageDomains?.length && { imageDomains: app.imageDomains }),
 	};
 }
 
@@ -58,6 +59,28 @@ export function diffApps(
 		});
 	}
 	return changes;
+}
+
+/** The tools that only apps can call in the draft or in the published version, but not in both. */
+export function diffModelVisibility(
+	draft: McpServerApp[],
+	tools: NamedTool[],
+	published: McpServerApp[],
+	previousTools: NamedTool[],
+) {
+	// The model still sees a tool that is app-only in one app and shared or an entry in another.
+	const onlyForApps = (apps: McpServerApp[]) => {
+		const seen = new Set(apps.flatMap((app) => [...app.entryToolIds, ...app.sharedToolIds]));
+		return new Set(apps.flatMap((app) => app.appOnlyToolIds).filter((key) => !seen.has(key)));
+	};
+	const hiddenNow = onlyForApps(draft);
+	const hiddenBefore = onlyForApps(published);
+	const before = new Set(previousTools.map((tool) => tool.key));
+	const names = (matches: (key: string) => boolean) =>
+		tools.filter((tool) => matches(tool.key)).map((tool) => tool.toolName);
+	const hidden = names((key) => hiddenNow.has(key) && !(before.has(key) && hiddenBefore.has(key)));
+	const shown = names((key) => before.has(key) && hiddenBefore.has(key) && !hiddenNow.has(key));
+	return hidden.length > 0 || shown.length > 0 ? { hidden, shown } : undefined;
 }
 
 /** The fields of a tool that a publish compares. */

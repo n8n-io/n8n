@@ -57,10 +57,12 @@ import {
 } from '../utils/mcp-server-skill-tools';
 import {
 	APPS_EXTENSION_ID,
+	appCallOf,
 	appDeclaresTool,
 	appResource,
 	appToolMeta,
 	appUri,
+	findAppByUri,
 	supportsApps,
 } from '../utils/mcp-server-app-runtime';
 import { readNodeTool } from '../utils/mcp-server-node-tool';
@@ -526,7 +528,7 @@ export class McpServerRuntimeService {
 				!tool ||
 				tool.kind === 'skill' ||
 				(declaredAppSupport(ctx.mcpReq.envelope) === false &&
-					appToolMeta(apps, server.versionId, tool.key)?.ui.visibility.includes('model') === false)
+					appToolMeta(apps, tool.key)?.ui.visibility.includes('model') === false)
 			) {
 				// Protocol-level InvalidParams errors have no tool or toolKind; skip logging so arbitrary client names do not pollute the log or filter list.
 				signals.onUnknownTool?.();
@@ -541,6 +543,7 @@ export class McpServerRuntimeService {
 				request.params.arguments ?? {},
 				caller,
 				preview,
+				appCallOf(apps, tool.key, request.params._meta, await appToolsFor(ctx.mcpReq.envelope)),
 			);
 			if ('invalidInput' in outcome) {
 				throw new ProtocolError(ProtocolErrorCode.InvalidParams, outcome.invalidInput);
@@ -574,11 +577,11 @@ export class McpServerRuntimeService {
 		hasFiles: boolean,
 	) {
 		const { ResourceNotFoundError } = sdk;
-		const apps = new Map((server.apps ?? []).map((app) => [appUri(server.versionId, app.id), app]));
+		const apps = server.apps ?? [];
 		mcp.setRequestHandler('resources/list', async (request) => {
 			const files = hasFiles ? await this.listFiles(server) : [];
 			const resources = [
-				...Array.from(apps, ([uri, app]) => ({ ...appResource(uri), name: app.name })),
+				...apps.map((app) => ({ ...appResource(appUri(app), app), name: app.name })),
 				...files.map(toFileResource),
 			];
 			const skip = toListCursor(request.params?.cursor);
@@ -614,10 +617,10 @@ export class McpServerRuntimeService {
 		mcp.setRequestHandler('resources/read', async (request) => {
 			const { uri } = request.params;
 			if (uri.startsWith('ui://')) {
-				const app = apps.get(uri);
+				const app = findAppByUri(apps, uri);
 				if (!app) throw new ResourceNotFoundError(uri);
 				const { buildMcpAppHtml } = await import('@n8n/mcp-apps/builder');
-				return { contents: [{ ...appResource(uri), text: buildMcpAppHtml(app.html) }] };
+				return { contents: [{ ...appResource(uri, app), text: buildMcpAppHtml(app) }] };
 			}
 			const fileId = parseFileUri(uri);
 			if (fileId) {
@@ -781,7 +784,7 @@ export class McpServerRuntimeService {
 		);
 		const apps = server.apps ?? [];
 		const visible = tools
-			.map((tool) => ({ tool, meta: appToolMeta(apps, server.versionId, tool.key) }))
+			.map((tool) => ({ tool, meta: appToolMeta(apps, tool.key) }))
 			.filter(({ meta }) => includeAppOnly || !meta || meta.ui.visibility.includes('model'));
 		const listed = await Promise.all(
 			visible.map(async ({ tool, meta }) => ({
@@ -793,7 +796,7 @@ export class McpServerRuntimeService {
 		);
 		// A tool that has the name from before the names were reserved keeps it.
 		const names = new Set(tools.map((tool) => tool.toolName));
-		const meta = appToolMeta(apps, server.versionId);
+		const meta = appToolMeta(apps);
 		const synthetic = extra.filter((tool) => !names.has(tool.name));
 		return {
 			tools: [...listed, ...synthetic.map((tool) => (meta ? { ...tool, _meta: meta } : tool))],
@@ -846,6 +849,7 @@ export class McpServerRuntimeService {
 		input: unknown,
 		caller: McpServerCaller,
 		preview: boolean,
+		appCall: ReturnType<typeof appCallOf>,
 	): Promise<CallOutcome | { invalidInput: string }> {
 		const startedAt = new Date();
 		let outcome: CallOutcome | { invalidInput: string };
@@ -859,6 +863,7 @@ export class McpServerRuntimeService {
 				executionId: null,
 				errorMessage: UNEXPECTED_FAILURE_MESSAGE,
 				errorReason: 'unexpected',
+				appCall,
 			});
 			throw error;
 		}
@@ -883,7 +888,7 @@ export class McpServerRuntimeService {
 						workflowTrigger: outcome.workflowTrigger,
 						resultBytes: resultBytes(outcome.result),
 					};
-		await this.recordAndTrackCall(server, tool, caller, preview, details);
+		await this.recordAndTrackCall(server, tool, caller, preview, { ...details, appCall });
 		return outcome;
 	}
 
@@ -1265,6 +1270,7 @@ export class McpServerRuntimeService {
 			refusalReason?: McpServerToolRefusalReason;
 			workflowTrigger?: CustomMcpWorkflowTriggerKind;
 			resultBytes?: number;
+			appCall: ReturnType<typeof appCallOf>;
 		},
 	): Promise<void> {
 		// The client name only labels the log and event. A failed lookup must not fail the call.
@@ -1292,6 +1298,7 @@ export class McpServerRuntimeService {
 				errorMessage: details.errorMessage
 					? truncateCodePoints(details.errorMessage, ERROR_MESSAGE_MAX_LENGTH)
 					: null,
+				appEvent: details.appCall?.event ?? null,
 				startedAt: details.startedAt,
 			});
 		} catch (error) {
@@ -1316,6 +1323,10 @@ export class McpServerRuntimeService {
 			...(details.refusalReason && { refusalReason: details.refusalReason }),
 			durationMs: details.durationMs,
 			...(details.resultBytes !== undefined && { resultBytes: details.resultBytes }),
+			...(details.appCall && {
+				appId: details.appCall.appId,
+				appEvent: details.appCall.event,
+			}),
 		});
 	}
 }

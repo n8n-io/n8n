@@ -3,7 +3,7 @@ import {
 	mcpServerAppForReading,
 	mcpServerAppSummary,
 } from '../mcp-server-app-patch.schema';
-import type { McpServerApp } from '../mcp-server.schema';
+import { mcpServerAppSchema, type McpServerApp } from '../mcp-server.schema';
 
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
 const OTHER_TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03';
@@ -71,6 +71,17 @@ describe('applyMcpServerAppPatch', () => {
 		expect(result).toEqual({ error: expect.stringContaining(reason) });
 	});
 
+	it('refuses edits that multiply the HTML, before it builds the text', () => {
+		const htmlEdits = Array.from({ length: 50 }, () => ({
+			oldString: 'a',
+			newString: 'a'.repeat(1000),
+			replaceAll: true,
+		}));
+		expect(applyMcpServerAppPatch([tasks], { id: 'tasks', htmlEdits })).toEqual({
+			error: expect.stringContaining('more than 100000 characters'),
+		});
+	});
+
 	it('replaces the sample of one tool, removes a sample with null, and keeps the others', () => {
 		const [app] = patched([listings], {
 			id: 'listings',
@@ -115,6 +126,28 @@ describe('applyMcpServerAppPatch', () => {
 		expect(applyMcpServerAppPatch([tasks], { id: 'tasks', html: 'x'.repeat(100_001) })).toEqual({
 			error: expect.stringContaining('html: '),
 		});
+	});
+});
+
+describe('imageDomains', () => {
+	it('keeps the list until a patch replaces it, and removes the field for an empty list', () => {
+		const imageDomains = ['cdn.example.com', '*.example.org'];
+		const added = patched([tasks], { id: 'tasks', imageDomains });
+		expect(added[0].imageDomains).toEqual(imageDomains);
+		expect(patched(added, { id: 'tasks', name: 'To do' })[0].imageDomains).toEqual(imageDomains);
+		expect(patched(added, { id: 'tasks', imageDomains: [] })).toEqual([tasks]);
+	});
+
+	it.each([
+		'https://cdn.example.com',
+		'cdn.example.com/path',
+		'example.com; script-src *',
+		'*',
+		'*.com',
+		'localhost',
+		'10.0.0.1',
+	])('refuses %s', (domain) => {
+		expect(mcpServerAppSchema.shape.imageDomains.safeParse([domain]).success).toBe(false);
 	});
 });
 

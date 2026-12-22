@@ -175,6 +175,11 @@ describe('routeApproval', () => {
 		const update = { toolName: 'custom-mcp-servers', args: { action: 'update', name: 'Stats' } };
 		expect(routeApproval(update)).toBe('judge');
 		expect(routeApproval({ ...update, args: { ...update.args, apps: [] } })).toBe('judge');
+		const app = { id: 'stats', name: 'Stats' };
+		expect(routeApproval({ ...update, args: { ...update.args, app } })).toBe('judge');
+		expect(
+			routeApproval({ ...update, args: { ...update.args, app: { ...app, remove: true } } }),
+		).toBe('always-ask');
 	});
 
 	it('always asks before a custom MCP server or one of its tools is removed, and lets the judge decide other changes', () => {

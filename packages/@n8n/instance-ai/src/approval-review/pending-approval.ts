@@ -93,7 +93,8 @@ function isCustomMcpServerActionRequiringReview(
 		approval.toolName === DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS &&
 		isRecord(approval.args) &&
 		typeof approval.args.action === 'string' &&
-		['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action)
+		(['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action) ||
+			(isRecord(approval.args.app) && approval.args.app.remove === true))
 	);
 }
 

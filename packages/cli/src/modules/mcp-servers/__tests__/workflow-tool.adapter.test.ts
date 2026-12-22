@@ -361,6 +361,13 @@ describe('WorkflowToolAdapter', () => {
 					{ name: 'mixed', type: 'any' },
 					{ name: 'extra', type: 'string' },
 				],
+				lastResult: {
+					data: [
+						expect.objectContaining({ campaign: 'Spring', clicks: 120 }),
+						expect.objectContaining({ campaign: 'Summer', extra: 'later' }),
+						expect.objectContaining({ mixed: true }),
+					],
+				},
 			});
 			expect(deps.executionService.getLastSuccessfulExecution).toHaveBeenCalledWith(
 				WORKFLOW_ID,

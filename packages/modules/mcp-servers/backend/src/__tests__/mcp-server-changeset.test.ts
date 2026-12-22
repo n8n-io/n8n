@@ -1,4 +1,37 @@
-import { diffApps } from '../utils/mcp-server-changeset';
+import { diffApps, diffModelVisibility } from '../utils/mcp-server-changeset';
+
+describe('diffModelVisibility', () => {
+	const app = {
+		id: 'tasks',
+		name: 'Tasks',
+		entryToolIds: ['list'],
+		sharedToolIds: [],
+		appOnlyToolIds: ['write'],
+		html: '',
+		samples: {},
+	};
+	const tools = [
+		{ key: 'list', toolName: 'list' },
+		{ key: 'write', toolName: 'close_task' },
+	];
+
+	it('names the tools that the publish hides from the model or shows to it again', () => {
+		expect(diffModelVisibility([app], tools, [], tools)).toEqual({
+			hidden: ['close_task'],
+			shown: [],
+		});
+		expect(diffModelVisibility([], tools, [app], tools)).toEqual({
+			hidden: [],
+			shown: ['close_task'],
+		});
+		expect(diffModelVisibility([app], tools, [app], tools)).toBeUndefined();
+	});
+
+	it('does not name an app-only tool that another app shares with the model', () => {
+		const other = { ...app, id: 'other', appOnlyToolIds: [], sharedToolIds: ['write'] };
+		expect(diffModelVisibility([app, other], tools, [], tools)).toBeUndefined();
+	});
+});
 
 it('shows the tool names of both versions and detects source-only changes without exposing HTML', () => {
 	const app = {

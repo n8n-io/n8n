@@ -13,6 +13,6 @@ export function appTools(app: McpServerApp, tools: McpServerToolResponse[]) {
 	const entry = new Set(app.entryToolIds);
 	return [...appToolIds(app)].flatMap((id) => {
 		const tool = tools.find((item) => item.id === id);
-		return tool ? [{ id, name: tool.toolName, entry: entry.has(id) }] : [];
+		return tool ? [{ id, name: tool.toolName, kind: tool.kind, entry: entry.has(id) }] : [];
 	});
 }

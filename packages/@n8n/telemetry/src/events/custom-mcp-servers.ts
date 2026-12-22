@@ -302,6 +302,18 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'UTF-8 byte length of the text content of the MCP tool result that went back to the client. Absent when no result was built',
 				),
+			app_id: z
+				.string()
+				.optional()
+				.describe(
+					'ID of the MCP App that the call opened, or that made the call. The builder chooses it, and it is unique only within its server. Absent when the call has no link to an app',
+				),
+			app_event: z
+				.enum(['opened', 'called'])
+				.optional()
+				.describe(
+					'opened: the call opened an MCP App, in a client that shows apps. called: an open MCP App made the call. Absent when the call has no link to an app',
+				),
 		}),
 	},
 	USER_READ_CUSTOM_MCP_SERVER_SKILL: {

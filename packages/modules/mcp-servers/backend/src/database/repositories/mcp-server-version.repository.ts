@@ -1,3 +1,4 @@
+import type { McpServerApp } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull } from '@n8n/typeorm';
@@ -47,6 +48,13 @@ export class McpServerVersionRepository {
 			labelDescription: null,
 		} as QueryDeepPartialEntity<McpServerVersion>);
 		return await manager.findOneByOrFail(McpServerVersion, { id });
+	}
+
+	/** Changes the apps of a new draft, in the transaction that inserted it. */
+	async setApps(versionId: string, apps: McpServerApp[], ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).update(McpServerVersion, { id: versionId }, {
+			apps,
+		} as QueryDeepPartialEntity<McpServerVersion>);
 	}
 
 	async findInServer(

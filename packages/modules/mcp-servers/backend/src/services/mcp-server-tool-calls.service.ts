@@ -55,6 +55,7 @@ function toResponse(
 		durationMs: row.durationMs,
 		executionId: row.executionId,
 		errorMessage: row.errorMessage,
+		appEvent: row.appEvent,
 		startedAt: row.startedAt.toISOString(),
 	};
 }

@@ -4,6 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| appEvent | varchar(16) |  | true |  |  |  |
 | clientName | varchar(255) |  | false |  |  | Snapshot of the OAuth client name at call time, e.g. "Claude Code" |
 | durationMs | integer |  | false |  |  | Duration of the tool call in milliseconds |
 | errorMessage | text |  | true |  |  | Safe error summary returned for a failed call. NULL on success |
@@ -71,6 +72,7 @@ erDiagram
 "public.mcp_server_tool_call" }o--o| "public.mcp_server_version" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES mcp_server_version(id) ON DELETE SET NULL"
 
 "public.mcp_server_tool_call" {
+  varchar_16_ appEvent
   varchar_255_ clientName
   integer durationMs
   text errorMessage

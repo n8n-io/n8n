@@ -2037,7 +2037,7 @@ describe('McpServerView', () => {
 			scroller.scrollTop = 480;
 
 			liveRoute.current!.name = MCP_SERVER_APP_VIEW;
-			liveRoute.current!.params.appId = 'report';
+			liveRoute.current!.params = { ...liveRoute.current!.params, appId: 'report' } as never;
 
 			await screen.findByTestId('mcp-server-app-page');
 			expect(scroller.scrollTop).toBe(0);

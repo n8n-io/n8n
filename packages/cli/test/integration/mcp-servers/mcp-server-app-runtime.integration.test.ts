@@ -133,17 +133,20 @@ it('serves a negotiated app through the Test URL and checks access again on a ca
 	});
 	await client.connect(transport);
 	try {
-		const uri = `ui://n8n-mcp/${draftVersionId}/report.html`;
 		expect(client.getServerCapabilities()).toMatchObject({
 			resources: {},
 			extensions: { 'io.modelcontextprotocol/ui': {} },
 		});
-		expect((await client.listTools()).tools).toMatchObject([
+		const uri = expect.stringMatching(/^ui:\/\/n8n-mcp\/[0-9a-f]{16}\/report\.html$/);
+		const { tools } = await client.listTools();
+		expect(tools).toMatchObject([
 			{ name: 'get_report', _meta: { ui: { resourceUri: uri, visibility: ['model', 'app'] } } },
 			{ name: 'other', _meta: { ui: { visibility: ['model'] } } },
 			{ name: 'refresh', _meta: { ui: { visibility: ['app'] } } },
 		]);
-		expect((await client.readResource({ uri })).contents).toMatchObject([
+		const [resource] = (await client.listResources()).resources;
+		expect(resource.uri).toBe(tools[0]._meta?.['ui/resourceUri']);
+		expect((await client.readResource({ uri: resource.uri })).contents).toMatchObject([
 			{
 				uri,
 				mimeType: 'text/html;profile=mcp-app',

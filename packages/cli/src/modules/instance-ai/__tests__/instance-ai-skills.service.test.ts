@@ -41,7 +41,7 @@ const gatedSkills: [string, InstanceAiSkillScope, SkillId[]][] = [
 	[
 		'customMcpServersEnabled',
 		{ ...openScope, customMcpServersEnabled: false },
-		[SKILLS.mcpAppBuilder],
+		[SKILLS.mcpAppBuilder, SKILLS.mcpAppStarters],
 	],
 ];
 
