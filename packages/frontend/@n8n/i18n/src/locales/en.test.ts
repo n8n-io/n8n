@@ -24,7 +24,9 @@ describe('en.json', () => {
 	// Put decorative emoji in the component that shows the text.
 	it('has no emoji in messages', () => {
 		const pathsWithEmoji = messagePaths(en).filter((path) =>
-			/\p{Extended_Pictographic}/u.test(i18n.global.tm(path) as string),
+			/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(
+				i18n.global.tm(path) as string,
+			),
 		);
 
 		expect(pathsWithEmoji).toEqual([]);
