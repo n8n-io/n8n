@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { mockedStore } from '@/__tests__/utils';
 import type {
 	AgentsChatHostEvent,
 	ChatMessage,
@@ -603,7 +604,7 @@ describe('AgentChatMessageList', () => {
 
 	it('shows the provider logo of a Gateway credits action in a user message', () => {
 		const pinia = createTestingPinia();
-		vi.mocked(useNodeTypesStore(pinia)).getNodeType = (name: string) =>
+		mockedStore(useNodeTypesStore).getNodeType = (name: string) =>
 			name === '@n8n/mcp-registry.n8nConnectReadWebPage'
 				? ({ name, iconUrl: 'https://example.com/logo.svg' } as INodeTypeDescription)
 				: null;
