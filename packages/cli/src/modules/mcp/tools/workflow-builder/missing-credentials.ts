@@ -3,6 +3,8 @@ import type { INode, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
 import { NodeHelpers, resolveSupportedCredentialActivation } from 'n8n-workflow';
 import z from 'zod';
 
+import { HTTP_NODE_TYPES } from '@/services/ai-gateway-eligibility';
+
 /** What the credential setup flow must know about a credential type. */
 export type CredentialSetupInfo = {
 	/** Label that the user knows, for example "Google Calendar OAuth2 API". */
@@ -49,7 +51,7 @@ export function findMissingCredentials(
 	info: CredentialSetupInfo,
 	unfinishedIds: ReadonlySet<string> = new Set(),
 ): MissingCredential[] {
-	const nodeNamesByType = new Map<string, string[]>();
+	const nodesByType = new Map<string, INode[]>();
 
 	for (const node of nodes) {
 		if (node.disabled) continue;
@@ -63,37 +65,62 @@ export function findMissingCredentials(
 			const assigned = node.credentials?.[credentialType];
 			if (assigned?.__aiGatewayManaged) continue;
 			if (assigned?.id && !unfinishedIds.has(assigned.id)) continue;
-			nodeNamesByType.set(credentialType, [
-				...(nodeNamesByType.get(credentialType) ?? []),
-				node.name,
-			]);
+			nodesByType.set(credentialType, [...(nodesByType.get(credentialType) ?? []), node]);
 		}
 	}
 
-	return [...nodeNamesByType].map(([credentialType, nodeNames]) => ({
+	return [...nodesByType].map(([credentialType, needing]) => ({
 		credentialType,
 		displayName: info.getDisplayName(credentialType),
-		nodeNames,
-		oneClick: info.isOneClick(credentialType),
+		nodeNames: needing.map(({ name }) => name),
+		// A one-click credential blocks HTTP Request nodes, so the user must set the allowed domains.
+		oneClick:
+			info.isOneClick(credentialType) && !needing.some(({ type }) => HTTP_NODE_TYPES.has(type)),
 	}));
 }
 
 /**
- * Switches a node without a credential to its one-click OAuth method, when it has one. For
- * example, Slack defaults to a bot token, which the user must create by hand.
+ * Reads the state of each assigned credential, then lists the credentials that nodes still need.
+ * Without `isConnected`, an ID is enough.
+ */
+export async function readMissingCredentials(
+	nodes: INode[],
+	nodeTypes: INodeTypes,
+	info: CredentialSetupInfo,
+	isConnected: (credentialId: string) => Promise<boolean> = async () => true,
+): Promise<MissingCredential[]> {
+	const assignedIds = new Set(
+		nodes
+			.filter(({ disabled }) => !disabled)
+			.flatMap(({ credentials }) => Object.values(credentials ?? {}).map(({ id }) => id)),
+	);
+	const unfinishedIds = new Set<string>();
+	await Promise.all(
+		[...assignedIds].map(async (id) => {
+			if (id && !(await isConnected(id))) unfinishedIds.add(id);
+		}),
+	);
+	return findMissingCredentials(nodes, nodeTypes, info, unfinishedIds);
+}
+
+/**
+ * Switches a node without a credential to a method that needs less work from the user: first one
+ * with a saved credential, then one-click OAuth. For example, Slack defaults to a bot token,
+ * which the user must create by hand. Returns the nodes that it changed.
  *
  * A method other than the default is a choice, so it does not change. The default is not a
  * choice, because AI clients often write default values into the workflow code.
  */
-export function preferOneClickAuthentication(
+export function preferReadyAuthentication(
 	nodes: INode[],
 	nodeTypes: INodeTypes,
 	info: CredentialSetupInfo,
-): void {
+	savedTypes: ReadonlySet<string>,
+): INode[] {
+	const changed: INode[] = [];
 	for (const { credentialType, nodeNames } of findMissingCredentials(nodes, nodeTypes, info)) {
-		if (info.isOneClick(credentialType)) continue;
-
 		for (const node of nodes.filter(({ name }) => nodeNames.includes(name))) {
+			if (HTTP_NODE_TYPES.has(node.type)) continue;
 			const description = getDescription(node, nodeTypes);
 			if (!description) continue;
 
@@ -106,11 +133,15 @@ export function preferOneClickAuthentication(
 					node,
 					description,
 				) ?? node.parameters;
-			const activation = resolveSupportedCredentialActivation(
-				description,
-				{ typeVersion: node.typeVersion, parameters },
-				info.isOneClick,
-			);
+			const activate = (isSupported: (type: string) => boolean) =>
+				resolveSupportedCredentialActivation(
+					description,
+					{ typeVersion: node.typeVersion, parameters },
+					isSupported,
+				);
+			const activation =
+				activate((type) => savedTypes.has(type)) ??
+				(info.isOneClick(credentialType) ? undefined : activate(info.isOneClick));
 			if (!activation) continue;
 
 			const methodNames = Object.keys(activation.parameters);
@@ -127,7 +158,10 @@ export function preferOneClickAuthentication(
 			const isChosenByCode = methodNames.some(
 				(name) => node.parameters[name] !== undefined && node.parameters[name] !== defaults?.[name],
 			);
-			if (!isChosenByCode) node.parameters = { ...node.parameters, ...activation.parameters };
+			if (isChosenByCode) continue;
+			node.parameters = { ...node.parameters, ...activation.parameters };
+			changed.push(node);
 		}
 	}
+	return changed;
 }

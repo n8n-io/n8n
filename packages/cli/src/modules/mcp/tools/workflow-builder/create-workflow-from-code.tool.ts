@@ -33,10 +33,10 @@ import { validateDataTableReferencesForWorkflow } from './data-table-validation'
 import { getErrorCode } from './error-code.utils';
 import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
-	findMissingCredentials,
 	getConnectUrl,
 	missingCredentialSchema,
-	preferOneClickAuthentication,
+	preferReadyAuthentication,
+	readMissingCredentials,
 	type CredentialSetupInfo,
 } from './missing-credentials';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
@@ -84,6 +84,8 @@ export type CreateWorkflowFromCodeToolOptions = {
 	maxWorkflowCodeLength?: number;
 	/** Supplied only while the session can call `setup_credentials`. */
 	credentialSetup?: CredentialSetupInfo;
+	/** Tells whether the sign-in of a credential is complete. Without it, an ID is enough. */
+	isConnected?: (credentialId: string) => Promise<boolean>;
 };
 
 function normalizeWorkflowDescription(description?: string) {
@@ -493,11 +495,7 @@ export const createCreateWorkflowFromCodeTool = (
 				throw new Error(dataTableCheck.error);
 			}
 
-			const {
-				assignments: credentialAssignments,
-				skippedHttpNodes,
-				outcomes: autoAssignOutcomes,
-			} = await autoPopulateNodeCredentials(
+			const autoAssigned = await autoPopulateNodeCredentials(
 				newWorkflow,
 				user,
 				nodeTypes,
@@ -506,9 +504,39 @@ export const createCreateWorkflowFromCodeTool = (
 				aiGatewayService,
 			);
 
-			// After auto-assignment, so a credential that the user already has comes first.
+			const { skippedHttpNodes } = autoAssigned;
+			let { assignments: credentialAssignments, outcomes: autoAssignOutcomes } = autoAssigned;
+
+			// After auto-assignment, so a saved credential of the default method comes first.
 			if (options.credentialSetup) {
-				preferOneClickAuthentication(newWorkflow.nodes, nodeTypes, options.credentialSetup);
+				const saved = await credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+					projectId: effectiveProjectId,
+				});
+				const changedNodes = preferReadyAuthentication(
+					newWorkflow.nodes,
+					nodeTypes,
+					options.credentialSetup,
+					new Set(saved.map(({ type }) => type)),
+				);
+				if (changedNodes.length > 0) {
+					// The new method has a different credential type, which can have a saved credential.
+					const second = await autoPopulateNodeCredentials(
+						{ ...newWorkflow, nodes: changedNodes },
+						user,
+						nodeTypes,
+						credentialsService,
+						effectiveProjectId,
+						aiGatewayService,
+					);
+					const changedNames = new Set(changedNodes.map(({ name: nodeName }) => nodeName));
+					credentialAssignments = [...credentialAssignments, ...second.assignments];
+					autoAssignOutcomes = [
+						...autoAssignOutcomes.filter(
+							({ nodeName, source }) => source !== 'none' || !changedNames.has(nodeName),
+						),
+						...second.outcomes,
+					];
+				}
 			}
 
 			// Explicit credential ids in the generated code bypass auto-assignment,
@@ -560,7 +588,12 @@ export const createCreateWorkflowFromCodeTool = (
 			].filter((note): note is string => note !== undefined);
 
 			const missingCredentials = options.credentialSetup
-				? findMissingCredentials(savedWorkflow.nodes, nodeTypes, options.credentialSetup)
+				? await readMissingCredentials(
+						savedWorkflow.nodes,
+						nodeTypes,
+						options.credentialSetup,
+						options.isConnected,
+					)
 				: [];
 
 			const baseOutput = {

@@ -1211,6 +1211,11 @@ export class McpService {
 		registerIfAllowed(validateNodeTool);
 
 		const credentialSetup = await this.getCredentialSetupInfo(allowedToolNames);
+		const isConnected = createConnectionReader(
+			user,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
 		if (credentialSetup) {
 			registerIfAllowed(
 				createSetupCredentialsTool(
@@ -1227,11 +1232,7 @@ export class McpService {
 							this.credentialsService,
 							this.credentialsFinderService,
 						),
-						isConnected: createConnectionReader(
-							user,
-							this.credentialsService,
-							this.credentialsFinderService,
-						),
+						isConnected,
 					},
 				),
 			);
@@ -1253,6 +1254,7 @@ export class McpService {
 				readCredential,
 				maxWorkflowCodeLength,
 				credentialSetup,
+				isConnected,
 			},
 			this.logger,
 			this.postSaveMetrics,

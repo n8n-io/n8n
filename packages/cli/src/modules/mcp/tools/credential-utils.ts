@@ -54,8 +54,8 @@ export function createAccountReader(
  * Tells whether a credential can authenticate now. A user can save an OAuth credential and then
  * cancel the sign-in, so an ID is not proof of a connection.
  *
- * The rules are the same as on the connect page (`useWorkflowSetupItems`). A credential that the
- * user cannot edit counts as connected, because its state is not known.
+ * The rules are the same as on the connect page (`ConnectAccountsView`). A credential that the
+ * user cannot edit counts as connected, because its state is not known. A deleted one does not.
  */
 export function createConnectionReader(
 	user: User,
@@ -66,7 +66,8 @@ export function createConnectionReader(
 		const credential = await credentialsFinderService.findCredentialForUser(id, user, [
 			'credential:read',
 		]);
-		if (!credential || !credentialsService.isOAuthCredentialType(credential.type)) return true;
+		if (!credential) return (await credentialsFinderService.findById(id)) !== null;
+		if (!credentialsService.isOAuthCredentialType(credential.type)) return true;
 
 		if (credential.isResolvable) {
 			const connection: { id: string; isResolvable: boolean; connectedByMe?: boolean } = {

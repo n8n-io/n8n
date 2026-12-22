@@ -16,9 +16,9 @@ import type {
 } from '../mcp.types';
 import { trackAndReturnToolError } from './tool-error.utils';
 import {
-	findMissingCredentials,
 	getConnectUrl,
 	missingCredentialSchema,
+	readMissingCredentials,
 	type CredentialSetupInfo,
 	type MissingCredential,
 } from './workflow-builder/missing-credentials';
@@ -127,7 +127,7 @@ export const createSetupCredentialsTool = (
 	credentialSetup: CredentialSetupInfo,
 	{
 		readAccount,
-		isConnected = async () => true,
+		isConnected,
 		waitTimeoutMs = WAIT_TIMEOUT_MS,
 		waitIntervalMs = WAIT_INTERVAL_MS,
 	}: SetupCredentialsToolOptions = {},
@@ -135,7 +135,7 @@ export const createSetupCredentialsTool = (
 	name: MCP_SETUP_CREDENTIALS_TOOL_NAME,
 	config: {
 		description:
-			'Lets the user connect every account that a workflow still needs, on one n8n page. Call this directly after a create or update result lists missingCredentials, before you give the user manual setup steps. Never ask the user for passwords, API keys or tokens in the chat. The request can expire while the user is still on the page, and the page continues to work. If the result is pending or the request gets no answer, share connectUrl, ask the user to say when they are done, then call this tool again. Until then, do not give manual setup steps or ask for account IDs.',
+			'Lets the user connect every account that a workflow still needs, on one n8n page. Call this directly after create_workflow_from_code lists missingCredentials, or when the user wants to connect the accounts of an existing workflow, before you give the user manual setup steps. Never ask the user for passwords, API keys or tokens in the chat. The request can expire while the user is still on the page, and the page continues to work. If the result is pending or the request gets no answer, share connectUrl, ask the user to say when they are done, then call this tool again. Until then, do not give manual setup steps or ask for account IDs.',
 		inputSchema,
 		outputSchema,
 		annotations: {
@@ -171,16 +171,15 @@ export const createSetupCredentialsTool = (
 				['workflow:update'],
 				workflowFinderService,
 			);
-			const unfinishedIds = new Set<string>();
-			await Promise.all(
-				listAssignedCredentials(workflow.nodes).map(async ({ credentialId }) => {
-					if (!(await isConnected(credentialId))) unfinishedIds.add(credentialId);
-				}),
-			);
 			return {
 				name: workflow.name,
 				nodes: workflow.nodes,
-				missing: findMissingCredentials(workflow.nodes, nodeTypes, credentialSetup, unfinishedIds),
+				missing: await readMissingCredentials(
+					workflow.nodes,
+					nodeTypes,
+					credentialSetup,
+					isConnected,
+				),
 			};
 		};
 

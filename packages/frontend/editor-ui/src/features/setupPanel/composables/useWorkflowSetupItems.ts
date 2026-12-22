@@ -23,7 +23,10 @@ import {
 } from '@/features/credentials/credentials.store';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { hasOAuthTokenData } from '@/features/credentials/composables/oauthCallback';
-import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
+import type {
+	ICredentialsResponse,
+	IUsedCredential,
+} from '@/features/credentials/credentials.types';
 import {
 	createWorkflowDocumentId,
 	deriveHomeProject,
@@ -127,6 +130,11 @@ export function useWorkflowSetupItems(
 	 * placeholders, which would read as an empty (but "available") workflow.
 	 */
 	const fetchedWorkflow = ref<IWorkflowDb>();
+	/**
+	 * The stored credentials that the workflow uses, also those the user cannot see. A deleted
+	 * credential is not in the list. A save does not return the list, so only a read sets it.
+	 */
+	const usedCredentials = ref<IUsedCredential[]>([]);
 	const isRefreshingWorkflow = ref(false);
 	let workflowFetchVersion = 0;
 	onScopeDispose(() => {
@@ -149,7 +157,10 @@ export function useWorkflowSetupItems(
 			for (let attempt = 0; attempt < 2 && isCurrentRequest(); attempt++) {
 				try {
 					const workflow = await workflowsListStore.fetchWorkflow(id);
-					if (isCurrentRequest()) fetchedWorkflow.value = workflow;
+					if (isCurrentRequest()) {
+						fetchedWorkflow.value = workflow;
+						usedCredentials.value = workflow.usedCredentials ?? [];
+					}
 					return;
 				} catch {
 					// Keep the current rows if both attempts fail.
@@ -501,6 +512,7 @@ export function useWorkflowSetupItems(
 	return {
 		credentialsAvailable,
 		workflowNodes,
+		usedCredentials,
 		savedWorkflowChecksum: computed(() => fetchedWorkflow.value?.checksum),
 		isCheckingOAuthCredentials,
 		isWorkflowAvailable,

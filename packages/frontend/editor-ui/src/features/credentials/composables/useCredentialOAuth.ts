@@ -532,7 +532,10 @@ export function useCredentialOAuth() {
 			return credential;
 		}
 
-		if (!existingCredential) void credentialsStore.deleteCredential({ id: credential.id });
+		// `cancelAuthorize` can delete the credential first.
+		if (!existingCredential) {
+			void credentialsStore.deleteCredential({ id: credential.id }).catch(() => {});
+		}
 		return null;
 	}
 
@@ -567,7 +570,7 @@ export function useCredentialOAuth() {
 			if (connected) {
 				void credentialsStore.fetchAllCredentials();
 			} else {
-				void credentialsStore.deleteCredential({ id: credentialId });
+				void credentialsStore.deleteCredential({ id: credentialId }).catch(() => {});
 			}
 		});
 	}

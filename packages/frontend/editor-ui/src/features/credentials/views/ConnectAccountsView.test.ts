@@ -15,14 +15,18 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 import ConnectAccountsView from './ConnectAccountsView.vue';
 
-const { createAndAuthorize, credentialTypeRestriction } = vi.hoisted(() => ({
-	createAndAuthorize: vi.fn(),
-	credentialTypeRestriction: vi.fn(),
-}));
+const { createAndAuthorize, cancelAuthorize, credentialTypeRestriction, query } = vi.hoisted(
+	() => ({
+		query: {} as Record<string, string>,
+		createAndAuthorize: vi.fn(),
+		cancelAuthorize: vi.fn(),
+		credentialTypeRestriction: vi.fn(),
+	}),
+);
 
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	useRoute: () => ({ params: { workflowId: 'wf-1' }, query: {} }),
+	useRoute: () => ({ params: { workflowId: 'wf-1' }, query }),
 }));
 vi.mock('@/app/api/workflows', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -34,7 +38,7 @@ vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
 		isOAuthCredentialType: () => false,
 		isGoogleOAuthType: () => false,
 		createAndAuthorize,
-		cancelAuthorize: vi.fn(),
+		cancelAuthorize,
 	}),
 }));
 vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
@@ -58,6 +62,8 @@ describe('ConnectAccountsView', () => {
 	let credentialsStore: ReturnType<typeof mockedStore<typeof useCredentialsStore>>;
 
 	beforeEach(() => {
+		delete query.user;
+		cancelAuthorize.mockReset();
 		createAndAuthorize.mockReset();
 		credentialTypeRestriction.mockReset().mockReturnValue(null);
 
@@ -123,12 +129,117 @@ describe('ConnectAccountsView', () => {
 		const other = screen.getByRole('button', { name: 'Enter details' });
 		expect(other).toHaveAttribute('aria-disabled', 'true');
 		expect(other).toHaveAccessibleDescription(
-			'Finish signing in to Slack in the other window to continue.',
+			'Finish signing in to Slack in the other window. If you closed it, select the Slack button again.',
 		);
 
 		finishSignIn(null);
 		await vi.waitFor(() => expect(other).not.toHaveAttribute('aria-disabled', 'true'));
 		expect(screen.queryByRole('status')).not.toBeInTheDocument();
+	});
+
+	it('opens the sign-in window again, or cancels it, while it waits', async () => {
+		const reopen = vi.fn();
+		createAndAuthorize.mockImplementation(async (_type, _nodeType, { onAuthorizationStarted }) => {
+			onAuthorizationStarted(reopen);
+			return await new Promise(() => {});
+		});
+		renderComponent();
+		const button = await screen.findByRole('button', { name: /Connect$/ });
+
+		await userEvent.click(button);
+		await userEvent.click(button);
+
+		expect(reopen).toHaveBeenCalledTimes(1);
+		expect(createAndAuthorize).toHaveBeenCalledTimes(1);
+
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
+		expect(cancelAuthorize).toHaveBeenCalled();
+	});
+
+	it('does not load the workflow for a different user', async () => {
+		query.user = 'someone-else';
+		renderComponent();
+
+		expect(await screen.findByTestId('connect-accounts-wrong-user')).toBeInTheDocument();
+		expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+		expect(mockedStore(useWorkflowsListStore).getWorkflowById).not.toHaveBeenCalled();
+	});
+
+	it('replaces a deleted account, and keeps an account of someone else', async () => {
+		const myAccount = { id: 'c-mine', name: 'My Slack', type: 'slackOAuth2Api' };
+		const slackNode = (name: string, id: string) =>
+			createTestNode({ name, credentials: { slackOAuth2Api: { id, name: id } } });
+		const workflow = {
+			...createTestWorkflow({
+				id: 'wf-1',
+				nodes: [slackNode('Slack summary', 'c-deleted'), slackNode('Slack alerts', 'c-colleague')],
+			}),
+			// The server does not list a deleted credential.
+			usedCredentials: [
+				{
+					id: 'c-colleague',
+					name: 'c-colleague',
+					credentialType: 'slackOAuth2Api',
+					currentUserCanUse: false,
+				},
+			],
+		};
+		mockedStore(useWorkflowsListStore).fetchWorkflow.mockResolvedValue(workflow);
+		vi.mocked(getWorkflow).mockResolvedValue({ ...workflow, checksum: 'sum-1' } as never);
+		credentialsStore.getCredentialById = vi.fn().mockReturnValue(myAccount);
+		createAndAuthorize.mockResolvedValue(myAccount);
+		const { updateWorkflow } = mockedStore(useWorkflowsStore);
+		renderComponent();
+
+		const row = await screen.findByRole('listitem');
+		expect(row).toHaveTextContent('Used by Slack summary');
+		expect(row).toHaveTextContent('Slack alerts uses "c-colleague", which isn\'t shared with you.');
+		await userEvent.click(within(row).getByRole('button', { name: /Connect$/ }));
+
+		await vi.waitFor(() => expect(updateWorkflow).toHaveBeenCalledTimes(1));
+		const { nodes = [] } = updateWorkflow.mock.calls[0][1];
+		expect(nodes.map(({ credentials }) => credentials?.slackOAuth2Api.id)).toEqual([
+			'c-mine',
+			'c-colleague',
+		]);
+	});
+
+	it('does not ask for an account that a node does not require', async () => {
+		mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue({
+			credentials: [{ name: 'telegramApi', required: false }, { name: 'slackOAuth2Api' }],
+		});
+		renderComponent();
+
+		expect(await screen.findAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByRole('listitem')).toHaveTextContent('Slack');
+	});
+
+	it('uses the form for an HTTP Request node, which one-click accounts block', async () => {
+		mockedStore(useWorkflowsListStore).fetchWorkflow.mockResolvedValue(
+			createTestWorkflow({
+				id: 'wf-1',
+				nodes: [createTestNode({ name: 'Slack API call', type: 'n8n-nodes-base.httpRequest' })],
+			}),
+		);
+		const { openNewCredential } = mockedStore(useUIStore);
+		renderComponent();
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Enter details' }));
+
+		expect(openNewCredential).toHaveBeenCalled();
+		expect(createAndAuthorize).not.toHaveBeenCalled();
+	});
+
+	it('reads the accounts again when the form closes', async () => {
+		const uiStore = mockedStore(useUIStore);
+		uiStore.modalsById = { editCredential: { open: true } };
+		renderComponent();
+		await screen.findAllByRole('listitem');
+		credentialsStore.fetchUsableCredentials.mockClear();
+
+		uiStore.modalsById = { editCredential: { open: false } };
+
+		await vi.waitFor(() => expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalled());
 	});
 
 	it('attaches a new account only to the nodes that need one', async () => {

@@ -18,7 +18,7 @@ import { createAccountReader, createConnectionReader } from '../tools/credential
 import { createSetupCredentialsTool } from '../tools/setup-credentials.tool';
 import {
 	findMissingCredentials,
-	preferOneClickAuthentication,
+	preferReadyAuthentication,
 	type CredentialSetupInfo,
 } from '../tools/workflow-builder/missing-credentials';
 
@@ -243,7 +243,11 @@ describe('createAccountReader', () => {
 describe('createConnectionReader', () => {
 	const read = async (
 		credential: Partial<CredentialsEntity> | null,
-		{ data = {}, connectedByMe }: { data?: Record<string, string>; connectedByMe?: boolean } = {},
+		{
+			data = {},
+			connectedByMe,
+			exists = true,
+		}: { data?: Record<string, string>; connectedByMe?: boolean; exists?: boolean } = {},
 	) => {
 		const entity = credential && Object.assign(new CredentialsEntity(), { id: 'c1' }, credential);
 		const isConnectedNow = createConnectionReader(
@@ -257,6 +261,7 @@ describe('createConnectionReader', () => {
 			}),
 			mockInstance(CredentialsFinderService, {
 				findCredentialForUser: vi.fn().mockResolvedValue(entity),
+				findById: vi.fn().mockResolvedValue(exists ? new CredentialsEntity() : null),
 			}),
 		);
 		return await isConnectedNow('c1');
@@ -279,6 +284,10 @@ describe('createConnectionReader', () => {
 	it('accepts a credential that needs no sign-in or that the user cannot read', async () => {
 		expect(await read({ type: 'slackApi', isResolvable: false })).toBe(true);
 		expect(await read(null)).toBe(true);
+	});
+
+	it('does not accept a deleted credential', async () => {
+		expect(await read(null, { exists: false })).toBe(false);
 	});
 });
 
@@ -313,18 +322,32 @@ describe('missing credentials', () => {
 		expect(findMissingCredentials([slackNode()], optional, info)).toEqual([]);
 	});
 
+	it('does not offer one-click sign-in for an HTTP Request node', () => {
+		const nodes = [slackNode(), slackNode({ name: 'HTTP', type: 'n8n-nodes-base.httpRequest' })];
+
+		expect(findMissingCredentials(nodes, nodeTypes, info)).toMatchObject([
+			{ nodeNames: ['Send Agenda', 'HTTP'], oneClick: false },
+		]);
+	});
+
 	it.each([
 		['left out of the code', {}],
 		['written into the code', { authentication: 'accessToken' }],
 	])('switches a default method %s to one-click OAuth', (_, parameters) => {
 		const node = slackNode({ parameters });
-		preferOneClickAuthentication([node], nodeTypes, info);
+		expect(preferReadyAuthentication([node], nodeTypes, info, new Set())).toEqual([node]);
 		expect(node.parameters).toEqual({ authentication: 'oAuth2' });
+	});
+
+	it('uses a method with a saved credential before one-click OAuth', () => {
+		const node = slackNode({ parameters: {} });
+		preferReadyAuthentication([node], nodeTypes, info, new Set(['slackAppApi']));
+		expect(node.parameters).toEqual({ authentication: 'app' });
 	});
 
 	it('keeps a method other than the default', () => {
 		const node = slackNode({ parameters: { authentication: 'app' } });
-		preferOneClickAuthentication([node], nodeTypes, info);
+		preferReadyAuthentication([node], nodeTypes, info, new Set(['slackOAuth2Api']));
 		expect(node.parameters).toEqual({ authentication: 'app' });
 	});
 
@@ -333,7 +356,7 @@ describe('missing credentials', () => {
 			parameters: {},
 			credentials: { slackApi: { id: 'c2', name: 'Bot' } },
 		});
-		preferOneClickAuthentication([node], nodeTypes, info);
+		preferReadyAuthentication([node], nodeTypes, info, new Set(['slackApi']));
 		expect(node.parameters).toEqual({});
 	});
 });

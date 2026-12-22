@@ -13,6 +13,11 @@ vi.mock('@/app/api/workflows', async (importOriginal) => ({
 	getWorkflow: vi.fn(),
 }));
 
+vi.mock('@/features/setupPanel/setupPanel.utils', () => ({
+	getNodeCredentialTypes: (_provider: unknown, { name }: { name: string }) =>
+		name === 'Uses a token' ? ['slackApi'] : ['slackOAuth2Api'],
+}));
+
 const credential = { id: 'c1', name: 'My Slack', type: 'slackOAuth2Api' };
 const conflict = () => new ResponseError('Changed by another user', { httpStatusCode: 409 });
 
@@ -41,7 +46,11 @@ describe('useWorkflowCredentialBinding', () => {
 	it('keeps a change that was saved at the same time', async () => {
 		updateWorkflow.mockRejectedValueOnce(conflict());
 
-		await useWorkflowCredentialBinding().bindCredential('wf-1', ['Slack'], credential);
+		await useWorkflowCredentialBinding().bindCredential(
+			'wf-1',
+			[{ nodeName: 'Slack' }],
+			credential,
+		);
 
 		expect(updateWorkflow).toHaveBeenLastCalledWith('wf-1', {
 			nodes: [
@@ -63,8 +72,34 @@ describe('useWorkflowCredentialBinding', () => {
 		updateWorkflow.mockRejectedValue(error);
 
 		await expect(
-			useWorkflowCredentialBinding().bindCredential('wf-1', ['Slack'], credential),
+			useWorkflowCredentialBinding().bindCredential('wf-1', [{ nodeName: 'Slack' }], credential),
 		).rejects.toBe(error);
 		expect(updateWorkflow).toHaveBeenCalledTimes(attempts);
+	});
+
+	it('does not change a node that got another account or method in the meantime', async () => {
+		vi.mocked(getWorkflow)
+			.mockReset()
+			.mockResolvedValue({
+				...createTestWorkflow({
+					id: 'wf-1',
+					nodes: [
+						createTestNode({
+							name: 'Slack',
+							credentials: { slackOAuth2Api: { id: 'c-new', name: 'Team Slack' } },
+						}),
+						createTestNode({ name: 'Uses a token' }),
+					],
+				}),
+				checksum: 'first',
+			} as never);
+
+		await useWorkflowCredentialBinding().bindCredential(
+			'wf-1',
+			[{ nodeName: 'Slack', assignedId: 'c-deleted' }, { nodeName: 'Uses a token' }],
+			credential,
+		);
+
+		expect(updateWorkflow).not.toHaveBeenCalled();
 	});
 });
