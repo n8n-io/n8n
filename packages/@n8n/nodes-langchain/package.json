@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "2.50.16",
+  "version": "2.50.17",
   "description": "",
   "main": "index.js",
   "exports": {
