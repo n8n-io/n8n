@@ -52,11 +52,12 @@ describe('promotion-environment add-project command', () => {
 		expect(stdout.mock.calls.join('\n')).not.toContain(WARNING);
 	});
 
-	it('keeps the warning in the JSON output', async () => {
-		const { command, stdout } = stubCommand({ json: true });
+	it('keeps the warning in the JSON output only', async () => {
+		const { command, stdout, stderr } = stubCommand({ json: true });
 
 		await command.run();
 
+		expect(stderr).not.toHaveBeenCalled();
 		expect(JSON.parse(String(stdout.mock.calls[0][0]))).toEqual({
 			environmentId: 'env-1',
 			projectId: 'proj-1',

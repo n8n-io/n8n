@@ -350,8 +350,12 @@ async function onChangeOutdated() {
 async function onProjectChanged(stillInDefaultRepository: boolean) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
+	const keptIn =
+		change && stillInDefaultRepository
+			? defaultEnvironmentNames.value[change.environment.direction]
+			: undefined;
 	await reloadEnvironments();
-	if (change?.to) showAddedToast(change.environment, change.to, stillInDefaultRepository);
+	if (change?.to) showAddedToast(change.environment, change.to, keptIn);
 	else if (change?.from) showRemovedToast(change.environment, change.from);
 	await focusRowMenu();
 }
@@ -374,7 +378,7 @@ function showChangeToast(
 function showAddedToast(
 	environment: PromotionEnvironmentSummary,
 	project: { name: string },
-	stillInDefaultRepository = false,
+	keptInDefaultEnvironment?: string,
 ) {
 	const added = i18n.baseText(
 		environment.direction === 'promote'
@@ -382,14 +386,13 @@ function showAddedToast(
 			: 'settings.promotions.projectEnvironments.project.toast.added.apply',
 		{ interpolate: { project: project.name, environment: environment.name } },
 	);
-	const defaultName = defaultEnvironmentNames.value[environment.direction];
-	if (!stillInDefaultRepository || !defaultName) {
+	if (!keptInDefaultEnvironment) {
 		showChangeToast(environment, added);
 		return;
 	}
 	const notRemoved = i18n.baseText(
 		'settings.promotions.projectEnvironments.project.toast.added.notRemoved',
-		{ interpolate: { default: defaultName } },
+		{ interpolate: { default: keptInDefaultEnvironment } },
 	);
 	showChangeToast(environment, `${added} ${notRemoved}`, true);
 }
