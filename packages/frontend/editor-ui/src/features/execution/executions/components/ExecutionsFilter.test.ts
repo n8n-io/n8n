@@ -396,9 +396,7 @@ describe('ExecutionsFilter', () => {
 				expect(makeRestApiRequestSpy).toHaveBeenCalled();
 			});
 			await waitFor(() => {
-				const select = getByTestId('executions-filter-version-select');
-				expect(select).toBeInTheDocument();
-				expect(select).toHaveAttribute('data-disabled');
+				expect(getByTestId('executions-filter-version-select')).toHaveAttribute('data-disabled');
 			});
 		});
 
@@ -439,11 +437,11 @@ describe('ExecutionsFilter', () => {
 
 			// While loading: select should be disabled with a spinner
 			await waitFor(() => {
-				const select = getByTestId('executions-filter-version-select');
-				expect(select).toBeInTheDocument();
-				expect(select).toHaveAttribute('data-disabled');
-				expect(select.querySelector('.n8n-spinner')).toBeInTheDocument();
+				expect(
+					getByTestId('executions-filter-version-select').querySelector('.n8n-spinner'),
+				).toBeInTheDocument();
 			});
+			expect(getByTestId('executions-filter-version-select')).toHaveAttribute('data-disabled');
 
 			// Resolve the request
 			resolve(makeVersions(2));
@@ -494,9 +492,9 @@ describe('ExecutionsFilter', () => {
 
 			await userEvent.click(getByTestId('executions-filter-button'));
 			await waitFor(() => {
-				const select = getByTestId('executions-filter-version-select');
-				expect(select).toBeInTheDocument();
-				expect(select).not.toHaveAttribute('data-disabled');
+				expect(getByTestId('executions-filter-version-select')).not.toHaveAttribute(
+					'data-disabled',
+				);
 			});
 		});
 
@@ -512,9 +510,7 @@ describe('ExecutionsFilter', () => {
 				expect(makeRestApiRequestSpy).toHaveBeenCalled();
 			});
 			await waitFor(() => {
-				const select = getByTestId('executions-filter-version-select');
-				expect(select).toBeInTheDocument();
-				expect(select).toHaveAttribute('data-disabled');
+				expect(getByTestId('executions-filter-version-select')).toHaveAttribute('data-disabled');
 			});
 		});
 
