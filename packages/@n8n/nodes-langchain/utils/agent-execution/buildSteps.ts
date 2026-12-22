@@ -7,6 +7,8 @@ import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
 
 import {
 	UNKNOWN_TOOL_CALL_ID,
+	isRedactedThinkingBlock,
+	isThinkingBlock,
 	type AnthropicTurnBlock,
 	type RequestResponseMetadata,
 	type ToolCallData,
@@ -159,8 +161,10 @@ function buildAnthropicContentBlocks(
 	// Claude on Vertex AI returns the tool calls outside the message content
 	content.push(...toolUseBlocks.filter((block) => !content.includes(block)));
 
-	// If the last tool call did not run, the thinking block before it must not end the message
-	return content.slice(0, content.map(({ type }) => type).lastIndexOf('tool_use') + 1);
+	// If the last tool call did not run, the thinking blocks before it must not end the message
+	while (isThinkingBlock(content.at(-1)) || isRedactedThinkingBlock(content.at(-1))) content.pop();
+
+	return content;
 }
 
 /**

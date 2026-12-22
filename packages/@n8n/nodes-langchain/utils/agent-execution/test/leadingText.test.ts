@@ -282,6 +282,23 @@ describe('model text before tool calls', () => {
 			expect(messages.map((m) => m.content)).toEqual([[reasoning, toolUses[0]]]);
 		});
 
+		it('keeps the text after the last tool call that ran', () => {
+			const message = new AIMessage({
+				content: [
+					reasoning,
+					toolUses[0],
+					text,
+					progressNote,
+					redacted,
+					{ ...toolUses[1], name: 'unknown_tool' },
+				],
+				tool_calls: [calls[0], { ...calls[1], name: 'unknown_tool' }],
+			});
+			const messages = rebuiltAIMessages(roundTrip(invokedRequests(message)));
+
+			expect(messages.map((m) => m.content)).toEqual([[reasoning, toolUses[0], text]]);
+		});
+
 		it('drops a blank text block, which Anthropic rejects', () => {
 			const message = new AIMessage({
 				content: [reasoning, { type: 'text', text: '\n' }, toolUses[0]],
