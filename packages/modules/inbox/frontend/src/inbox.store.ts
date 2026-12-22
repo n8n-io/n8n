@@ -12,6 +12,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { defineStore } from 'pinia';
 import { computed, reactive, ref } from 'vue';
 
+import { SHOW_INBOX_FINDINGS_PREVIEW } from './findings/inboxFindings';
 import { fetchInbox, fetchInboxSummary } from './inbox.api';
 import { INBOX_PAGE_LIMIT, type InboxItemChange, type InboxSectionKey } from './inbox.constants';
 import { toError } from './reviews/workflowReviews.utils';
@@ -172,7 +173,9 @@ export const useInboxStore = defineStore('inbox', () => {
 	const openCount = ref<number | null>(null);
 	const closedCount = ref<number | null>(null);
 	const disabledSources = ref<InboxSourceType[]>([]);
-	const enabled = computed(() => settingsStore.settings.inbox?.enabled === true);
+	// The backend has at least one source. The design preview also shows the Inbox without one.
+	const backendEnabled = computed(() => settingsStore.settings.inbox?.enabled === true);
+	const enabled = computed(() => backendEnabled.value || SHOW_INBOX_FINDINGS_PREVIEW);
 	let summaryRequestSeq = 0;
 	// Unknown until loaded. A failed request keeps it unknown, so the Inbox shows no setup prompt.
 	const selfHealingStatus = ref<SelfHealingStatusDto | null>(null);
@@ -260,7 +263,7 @@ export const useInboxStore = defineStore('inbox', () => {
 	);
 
 	async function fetchSummary() {
-		if (!enabled.value) return;
+		if (!backendEnabled.value) return;
 		const seq = ++summaryRequestSeq;
 		try {
 			const summary = await fetchInboxSummary(rootStore.restApiContext);
@@ -276,7 +279,7 @@ export const useInboxStore = defineStore('inbox', () => {
 
 	async function loadSelfHealingStatus() {
 		// Only the self-healing empty state reads the status.
-		if (!enabled.value || !showsSelfHealingEmptyState.value) return;
+		if (!backendEnabled.value || !showsSelfHealingEmptyState.value) return;
 		const seq = ++selfHealingStatusRequestSeq;
 		selfHealingStatusLoading.value = true;
 		try {
@@ -312,7 +315,7 @@ export const useInboxStore = defineStore('inbox', () => {
 	);
 
 	async function fetchActiveTab() {
-		if (!enabled.value) return;
+		if (!backendEnabled.value) return;
 		await Promise.all(activeLists.value.map(async (list) => await list.fetchList()));
 	}
 
@@ -379,6 +382,7 @@ export const useInboxStore = defineStore('inbox', () => {
 		partial,
 		isEmpty,
 		enabled,
+		backendEnabled,
 		openCount,
 		closedCount,
 		disabledSources,

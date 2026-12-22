@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { InboxItem, InboxState } from '@n8n/api-types';
+import type { InboxState } from '@n8n/api-types';
 import { N8nButton, N8nCount, N8nTabs, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
 import { computed, useTemplateRef } from 'vue';
 
+import type { InboxListEntry } from '../findings/inboxFindings';
 import { useReviewInboxSectionCollapse } from '../composables/useReviewInboxSectionCollapse';
 import type { InboxSectionKey } from '../inbox.constants';
 import InboxListSection from './InboxListSection.vue';
@@ -19,7 +20,7 @@ const props = defineProps<{
 	closedCount: number | null;
 }>();
 const emit = defineEmits<{
-	select: [item: InboxItem];
+	select: [item: InboxListEntry];
 	clear: [];
 	'update:active-tab': [state: InboxState];
 	loadMore: [section: InboxSectionKey];
@@ -88,6 +89,7 @@ function onListBackgroundClick() {
 	<aside :class="$style.sidebar" data-test-id="inbox-list">
 		<div :class="$style.title">
 			<N8nText bold tag="h2" step="xl">{{ i18n.baseText('inbox.title') }}</N8nText>
+			<slot name="title-actions" />
 		</div>
 		<div :class="$style.header">
 			<N8nTabs
@@ -106,6 +108,7 @@ function onListBackgroundClick() {
 				</template>
 			</N8nTabs>
 		</div>
+		<slot name="filters" />
 		<div ref="list" :class="$style.list" @click.self="onListBackgroundClick">
 			<N8nLoading v-if="loading" :loading="true" :rows="3" data-test-id="inbox-list-skeleton" />
 			<div
@@ -134,6 +137,7 @@ function onListBackgroundClick() {
 				@retry="emit('retry', section.key)"
 				@refresh-section="emit('refreshSection', section.key)"
 			/>
+			<slot v-if="!loading && !showInitialLoadError && visibleSections.length === 0" name="empty" />
 			<div v-if="canAutoLoad" ref="loadMoreSentinel" :class="$style.sentinel" />
 			<div
 				v-else-if="activeTab === 'closed' && !loading && !showInitialLoadError"
@@ -156,6 +160,8 @@ function onListBackgroundClick() {
 .title {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs);
 	min-height: var(--spacing--2xl);
 	padding: 0 var(--spacing--md) var(--spacing--sm) 0;
 }

@@ -1,0 +1,275 @@
+/**
+ * DESIGN PREVIEW ONLY. NOT CONNECTED TO THE BACKEND.
+ *
+ * The Inbox as the one place for what self-healing and agent improvement produce. The new item
+ * kinds here (better-model results, spend alerts, access requests, and sample workflow fixes) are
+ * mock data, so the design can be reviewed on an instance without an Enterprise license.
+ *
+ * The preview shows only in a dev build, and only when you set this in the browser console:
+ *   localStorage.setItem('N8N_DEV_INBOX_FINDINGS_PREVIEW', 'true')
+ *
+ * Note for the backend team: each kind needs its own inbox source (see inbox-source.registry.ts)
+ * that also returns why the viewer got the item (reviewer, follower, Finance admin).
+ */
+import type { InboxItem, InboxState } from '@n8n/api-types';
+
+export const INBOX_FINDINGS_PREVIEW_STORAGE_KEY = 'N8N_DEV_INBOX_FINDINGS_PREVIEW';
+
+function readPreviewToggle(): boolean {
+	if (!import.meta.env.DEV) return false;
+	try {
+		return globalThis.localStorage?.getItem(INBOX_FINDINGS_PREVIEW_STORAGE_KEY) === 'true';
+	} catch {
+		return false;
+	}
+}
+
+export const SHOW_INBOX_FINDINGS_PREVIEW = readPreviewToggle();
+
+/** The query of the Inbox that selects a preview item. */
+export const FINDING_QUERY = 'finding';
+/** The query of the Inbox that filters by project. */
+export const PROJECT_FILTER_QUERY = 'project';
+/** The query of the Inbox that filters by workflow or agent: `workflow:<name>` or `agent:<id>`. */
+export const SOURCE_FILTER_QUERY = 'source';
+/** The name of the agent in a `source=agent:<id>` link, for an agent that the mock does not know. */
+export const SOURCE_NAME_QUERY = 'sourceName';
+
+export type InboxFindingKind = 'workflow_fix' | 'better_model' | 'spend_alert' | 'access_request';
+export type InboxFindingReason = 'reviewer' | 'follower' | 'financeAdmin' | 'projectAdmin';
+
+export type InboxFindingSource =
+	| { type: 'workflow'; id: string; name: string }
+	| { type: 'agent'; id: string; name: string };
+
+export interface InboxFinding {
+	type: 'finding';
+	kind: InboxFindingKind;
+	id: string;
+	state: InboxState;
+	title: string;
+	/** One or two sentences for the detail pane. */
+	body: string;
+	reason: InboxFindingReason;
+	projectId: string;
+	projectName: string;
+	source?: InboxFindingSource;
+	updatedAt: string;
+	/** Spend alerts: the share of the budget used, 75 or 100. */
+	percent?: 75 | 100;
+	/** Better-model results: the numbers of now and of the better model. */
+	models?: {
+		now: { model: string; reached: string; cost: string; time: string };
+		better: { model: string; reached: string; cost: string; time: string };
+	};
+	/** Access requests: who asks. */
+	requester?: string;
+}
+
+/** A row in the Inbox list: a real item, or a preview item. */
+export type InboxListEntry = InboxItem | InboxFinding;
+
+export function isFinding(entry: InboxListEntry): entry is InboxFinding {
+	return entry.type === 'finding';
+}
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const support = { id: 'mock-project-support', name: 'Customer support' };
+const finance = { id: 'mock-project-finance', name: 'Finance ops' };
+
+function betterModelFinding(
+	agent: { id: string; name: string },
+	project: { id: string; name: string },
+	id: string,
+	minutes: number,
+): InboxFinding {
+	return {
+		type: 'finding',
+		kind: 'better_model',
+		id,
+		state: 'open',
+		title: 'Claude Haiku 4.5 did better than now',
+		body: 'A background check ran the examples of this agent with other models. Claude Haiku 4.5 reached more goals and costs less for each chat.',
+		reason: 'reviewer',
+		projectId: project.id,
+		projectName: project.name,
+		source: { type: 'agent', ...agent },
+		updatedAt: minutesAgo(minutes),
+		models: {
+			now: { model: 'GPT-5', reached: '4 of 5', cost: '$0.021', time: '14s' },
+			better: { model: 'Claude Haiku 4.5', reached: '5 of 5', cost: '$0.008', time: '9s' },
+		},
+	};
+}
+
+const MOCK_FINDINGS: InboxFinding[] = [
+	{
+		type: 'finding',
+		kind: 'workflow_fix',
+		id: 'mock-fix-1',
+		state: 'open',
+		title: 'Retry the Zendesk call when it times out',
+		body: 'The workflow failed 6 times since Monday because the Zendesk API timed out. The fix adds a retry with a short wait before the call.',
+		reason: 'reviewer',
+		projectId: support.id,
+		projectName: support.name,
+		source: { type: 'workflow', id: 'mock-wf-1', name: 'Sync Zendesk tickets' },
+		updatedAt: minutesAgo(12),
+	},
+	betterModelFinding({ id: 'mock-agent-1', name: 'Support triage' }, support, 'mock-better-1', 45),
+	{
+		type: 'finding',
+		kind: 'spend_alert',
+		id: 'mock-spend-75',
+		state: 'open',
+		title: 'Self-healing used 75% of this month’s budget',
+		body: 'Customer support used $75 of its $100 budget for December. At 100%, self-healing pauses until 1 January. Workflows keep running.',
+		reason: 'financeAdmin',
+		projectId: support.id,
+		projectName: support.name,
+		updatedAt: minutesAgo(90),
+		percent: 75,
+	},
+	{
+		type: 'finding',
+		kind: 'workflow_fix',
+		id: 'mock-fix-2',
+		state: 'open',
+		title: 'Map the new invoice date field',
+		body: 'The payment provider renamed a field, so the invoice date was empty. The fix maps the new field name.',
+		reason: 'follower',
+		projectId: finance.id,
+		projectName: finance.name,
+		source: { type: 'workflow', id: 'mock-wf-2', name: 'Monthly invoice export' },
+		updatedAt: minutesAgo(180),
+	},
+	{
+		type: 'finding',
+		kind: 'access_request',
+		id: 'mock-access-1',
+		state: 'open',
+		title: 'Dana Kim asks for access to Finance ops',
+		body: 'Dana wants to review self-healing fixes for the workflows in this project.',
+		reason: 'projectAdmin',
+		projectId: finance.id,
+		projectName: finance.name,
+		updatedAt: minutesAgo(300),
+		requester: 'Dana Kim',
+	},
+	{
+		type: 'finding',
+		kind: 'spend_alert',
+		id: 'mock-spend-100',
+		state: 'open',
+		title: 'Self-healing paused: budget used',
+		body: 'Finance ops used its $50 budget for this week. Self-healing pauses until Monday. Workflows keep running.',
+		reason: 'financeAdmin',
+		projectId: finance.id,
+		projectName: finance.name,
+		updatedAt: minutesAgo(26 * 60),
+		percent: 100,
+	},
+	{
+		type: 'finding',
+		kind: 'better_model',
+		id: 'mock-better-closed',
+		state: 'closed',
+		title: 'Gemini 2.5 Flash did better than now',
+		body: 'Applied to the draft of the agent.',
+		reason: 'reviewer',
+		projectId: finance.id,
+		projectName: finance.name,
+		source: { type: 'agent', id: 'mock-agent-2', name: 'Expense checker' },
+		updatedAt: minutesAgo(3 * 24 * 60),
+	},
+];
+
+/**
+ * The preview items. An agent that a link names (the Improve tab) gets a better-model result, so the
+ * filtered Inbox and the count on the Improve tab agree for any real agent.
+ */
+export function inboxFindings(agent?: { id: string; name: string; projectId?: string }) {
+	if (!agent || MOCK_FINDINGS.some(({ source }) => source?.id === agent.id)) return MOCK_FINDINGS;
+	const project = { id: agent.projectId ?? support.id, name: agent.projectId ? '' : support.name };
+	return [betterModelFinding(agent, project, `mock-better-${agent.id}`, 5), ...MOCK_FINDINGS];
+}
+
+/** The open preview items of one agent, for the link on its Improve tab. */
+export function openFindingsForAgent(agent: { id: string; name: string; projectId?: string }) {
+	return inboxFindings(agent).filter(
+		({ state, source }) => state === 'open' && source?.type === 'agent' && source.id === agent.id,
+	).length;
+}
+
+/** The value of the `source` filter for one item. */
+export function sourceKey(entry: InboxListEntry): string | undefined {
+	// A workflow review has the name of its workflow only, so workflows match by name.
+	if (isFinding(entry)) {
+		if (!entry.source) return undefined;
+		return entry.source.type === 'agent'
+			? `agent:${entry.source.id}`
+			: `workflow:${entry.source.name}`;
+	}
+	if (entry.type === 'promotion_review' || !entry.workflowName) return undefined;
+	return `workflow:${entry.workflowName}`;
+}
+
+export function sourceLabel(
+	entry: InboxListEntry,
+): { icon: 'workflow' | 'bot'; name: string } | undefined {
+	if (isFinding(entry)) {
+		return entry.source
+			? { icon: entry.source.type === 'agent' ? 'bot' : 'workflow', name: entry.source.name }
+			: undefined;
+	}
+	if (entry.type === 'promotion_review' || !entry.workflowName) return undefined;
+	return { icon: 'workflow', name: entry.workflowName };
+}
+
+export function projectIdOf(entry: InboxListEntry): string | undefined {
+	return 'projectId' in entry && typeof entry.projectId === 'string' ? entry.projectId : undefined;
+}
+
+/** Why the viewer got a real item. Preview items carry their own reason. */
+export function reasonOf(
+	entry: InboxListEntry,
+	section: string,
+): InboxFindingReason | 'author' | 'approver' {
+	if (isFinding(entry)) return entry.reason;
+	if (entry.type === 'promotion_review') return 'approver';
+	if (entry.type === 'workflow_review' && section === 'authored') return 'author';
+	return 'reviewer';
+}
+
+export type NotificationPreferences = {
+	email: boolean;
+	slackConnected: boolean;
+	followed: 'every' | 'digest';
+};
+
+const PREFERENCES_STORAGE_KEY = 'N8N_DEV_INBOX_FINDINGS_PREFERENCES';
+
+export function loadPreferences(): NotificationPreferences {
+	const fallback: NotificationPreferences = {
+		email: true,
+		slackConnected: false,
+		followed: 'every',
+	};
+	try {
+		const saved = globalThis.localStorage?.getItem(PREFERENCES_STORAGE_KEY);
+		return saved
+			? { ...fallback, ...(JSON.parse(saved) as Partial<NotificationPreferences>) }
+			: fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+export function savePreferences(preferences: NotificationPreferences) {
+	try {
+		globalThis.localStorage?.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+	} catch {
+		// A preview without storage keeps the choice until reload.
+	}
+}

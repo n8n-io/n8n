@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import type { InboxItem } from '@n8n/api-types';
 import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 
+import InboxFindingListItem from '../findings/InboxFindingListItem.vue';
+import { isFinding, type InboxListEntry } from '../findings/inboxFindings';
 import type { CollapsibleReviewInboxSection } from '../composables/useReviewInboxSectionCollapse';
 import type { InboxSectionKey } from '../inbox.constants';
 import InboxListItem from './InboxListItem.vue';
 
 export type InboxListSection = {
 	key: InboxSectionKey;
-	items: InboxItem[];
+	/** Real items. The design preview adds mock items (see findings/inboxFindings.ts). */
+	items: InboxListEntry[];
 	loading: boolean;
 	loadingMore: boolean;
 	hasMore: boolean;
@@ -26,7 +28,7 @@ defineProps<{
 	selectedKey: string | null;
 }>();
 const emit = defineEmits<{
-	select: [item: InboxItem];
+	select: [item: InboxListEntry];
 	toggle: [key: CollapsibleReviewInboxSection];
 	loadMore: [];
 	retry: [];
@@ -72,7 +74,14 @@ function sectionTitle(key: 'waiting' | 'authored') {
 		>
 			<template v-if="!collapsed">
 				<div v-for="item in section.items" :key="`${item.type}:${item.id}`" role="listitem">
+					<InboxFindingListItem
+						v-if="isFinding(item)"
+						:finding="item"
+						:selected="selectedKey === `${item.type}:${item.id}`"
+						@select="emit('select', item)"
+					/>
 					<InboxListItem
+						v-else
 						:item="item"
 						:selected="selectedKey === `${item.type}:${item.id}`"
 						@select="emit('select', item)"

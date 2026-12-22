@@ -1,16 +1,33 @@
 <script lang="ts" setup>
 import type { InboxItem } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
-import { N8nResizeWrapper, useResizablePanel } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIconButton,
+	N8nResizeWrapper,
+	N8nText,
+	useResizablePanel,
+} from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type LocationQuery } from 'vue-router';
 
 import InboxEmptyState from '../components/InboxEmptyState.vue';
 import InboxList from '../components/InboxList.vue';
+import InboxFilters from '../findings/InboxFilters.vue';
+import InboxFindingDetail from '../findings/InboxFindingDetail.vue';
+import InboxPreferencesDialog from '../findings/InboxPreferencesDialog.vue';
+import {
+	FINDING_QUERY,
+	PROJECT_FILTER_QUERY,
+	SOURCE_FILTER_QUERY,
+	isFinding,
+	type InboxListEntry,
+} from '../findings/inboxFindings';
+import { useInboxFindingsPreview } from '../findings/useInboxFindingsPreview';
 import { INBOX_VIEW, type InboxItemChange } from '../inbox.constants';
 import { inboxItemLocation, isInboxRoute, selectionFromRoute } from '../inbox.routes';
 import { useInboxStore } from '../inbox.store';
@@ -21,10 +38,43 @@ import SelfHealingResultDetail from '../self-healing/SelfHealingResultDetail.vue
 const store = useInboxStore();
 const settingsStore = useSettingsStore();
 const { activeTab, openCount, closedCount } = storeToRefs(store);
-const sections = computed(() =>
+const preview = useInboxFindingsPreview();
+const realSections = computed(() =>
 	store.activeSectionKeys.map((key) => ({ key, ...store.lists[key] })),
 );
-const activeItems = computed(() => sections.value.flatMap((section) => section.items));
+const activeItems = computed(() => realSections.value.flatMap((section) => section.items));
+// DESIGN PREVIEW: mock items join the first section of the tab, newest first, and both filters apply.
+const sections = computed(() => {
+	if (!preview.enabled) return realSections.value;
+	const state = activeTab.value;
+	const findings = preview.findings.value.filter((finding) => finding.state === state);
+	return realSections.value.map((section, index) => {
+		const items: InboxListEntry[] = index === 0 ? [...findings, ...section.items] : section.items;
+		return {
+			...section,
+			items: items
+				.filter(preview.matches)
+				.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+		};
+	});
+});
+const shownItems = computed(() => sections.value.flatMap((section) => section.items));
+const filterOptions = computed(() =>
+	preview.filterOptions([
+		...preview.findings.value,
+		...Object.values(store.lists).flatMap((list) => list.items),
+	]),
+);
+const hasFilter = computed(() => !!preview.projectFilter.value || !!preview.sourceFilter.value);
+const shownOpenCount = computed(() => {
+	if (!preview.enabled) return openCount.value;
+	const open = preview.findings.value.filter((finding) => finding.state === 'open').length;
+	return (openCount.value ?? 0) + open;
+});
+const preferencesOpen = ref(false);
+const selectedFinding = computed(() =>
+	preview.findings.value.find(({ id }) => id === preview.selectedFindingId.value),
+);
 const route = useRoute();
 const router = useRouter();
 const i18n = useI18n();
@@ -44,9 +94,10 @@ const sidebarResizer = useResizablePanel({
 });
 const sidebarWidth = sidebarResizer.width;
 const selection = computed(() => selectionFromRoute(route));
-const selectedKey = computed(() =>
-	selection.value ? `${selection.value.type}:${selection.value.id}` : null,
-);
+const selectedKey = computed(() => {
+	if (selectedFinding.value) return `finding:${selectedFinding.value.id}`;
+	return selection.value ? `${selection.value.type}:${selection.value.id}` : null;
+});
 const selectedListItem = computed(() =>
 	Object.values(store.lists)
 		.flatMap((list) => list.items)
@@ -104,25 +155,48 @@ let autoSelectTab: 'open' | 'closed' | null = activeTab.value;
 // A failed load does not count, so the first-item selection waits for a successful retry.
 const activeTabLoaded = computed(
 	() =>
-		!store.loading && !store.initialLoadFailed && store.activeLists.every((list) => list.hasLoaded),
+		!store.backendEnabled ||
+		(!store.loading &&
+			!store.initialLoadFailed &&
+			store.activeLists.every((list) => list.hasLoaded)),
 );
 watch(
 	[activeTabLoaded, activeTab],
 	([loaded, tab]) => {
 		if (!loaded || autoSelectTab !== tab || !isOnInbox()) return;
 		autoSelectTab = null;
-		if (!selection.value && activeItems.value[0]) onSelect(activeItems.value[0]);
+		if (!selection.value && !selectedFinding.value && shownItems.value[0]) {
+			onSelect(shownItems.value[0]);
+		}
 	},
 	{ flush: 'post' },
 );
 
-function onSelect(item: InboxItem) {
-	void router.replace(inboxItemLocation(item, route));
+function onSelect(item: InboxListEntry) {
+	if (isFinding(item)) {
+		const query: LocationQuery = { ...route.query, [FINDING_QUERY]: item.id };
+		for (const key of ['projectId', 'workflowId', 'tab']) delete query[key];
+		void router.replace({ name: INBOX_VIEW, query });
+		return;
+	}
+	const location = inboxItemLocation(item, route);
+	if (typeof location === 'object' && 'query' in location && location.query) {
+		delete location.query[FINDING_QUERY];
+	}
+	void router.replace(location);
+}
+function onCloseFinding(id: string) {
+	const items = shownItems.value;
+	const index = items.findIndex((item) => isFinding(item) && item.id === id);
+	preview.close(id);
+	const next = items[index + 1] ?? items[index - 1];
+	if (next) onSelect(next);
+	else onClearSelection();
 }
 function onClearSelection() {
 	if (!isOnInbox()) return;
 	const query = { ...route.query };
-	for (const key of ['projectId', 'workflowId']) delete query[key];
+	for (const key of ['projectId', 'workflowId', FINDING_QUERY]) delete query[key];
 	void router.replace({ name: INBOX_VIEW, query });
 }
 function onUserClearSelection() {
@@ -229,7 +303,7 @@ onBeforeUnmount(() => {
 					:sections="sections"
 					:active-tab="activeTab"
 					:selected-key="selectedKey"
-					:open-count="openCount"
+					:open-count="shownOpenCount"
 					:closed-count="closedCount"
 					@select="onSelect"
 					@clear="onUserClearSelection"
@@ -238,11 +312,52 @@ onBeforeUnmount(() => {
 					@retry="(section) => store.lists[section].retry()"
 					@refresh-section="(section) => store.lists[section].fetchList()"
 					@retry-active-tab="store.fetchActiveTab()"
-				/>
+				>
+					<template v-if="preview.enabled" #title-actions>
+						<N8nIconButton
+							icon="settings"
+							variant="ghost"
+							size="small"
+							:title="i18n.baseText('inbox.findings.preferences.open')"
+							:aria-label="i18n.baseText('inbox.findings.preferences.open')"
+							data-test-id="inbox-preferences-open"
+							@click="preferencesOpen = true"
+						/>
+					</template>
+					<template v-if="preview.enabled" #filters>
+						<InboxFilters
+							:projects="filterOptions.projects"
+							:sources="filterOptions.sources"
+							:project="preview.projectFilter.value"
+							:source="preview.sourceFilter.value"
+							@update:project="preview.setFilter(PROJECT_FILTER_QUERY, $event)"
+							@update:source="preview.setFilter(SOURCE_FILTER_QUERY, $event)"
+						/>
+					</template>
+					<template v-if="preview.enabled && hasFilter" #empty>
+						<div :class="$style.filterEmpty" data-test-id="inbox-filter-empty">
+							<N8nText size="small" color="text-light">{{
+								i18n.baseText('inbox.findings.filter.empty')
+							}}</N8nText>
+							<N8nButton
+								variant="ghost"
+								size="small"
+								:label="i18n.baseText('inbox.findings.filter.clear')"
+								@click="preview.clearFilters"
+							/>
+						</div>
+					</template>
+				</InboxList>
 			</N8nResizeWrapper>
 			<div :class="$style.main">
+				<InboxFindingDetail
+					v-if="selectedFinding"
+					:key="selectedFinding.id"
+					:finding="selectedFinding"
+					@close="onCloseFinding"
+				/>
 				<WorkflowReviewDetail
-					v-if="
+					v-else-if="
 						selection?.type === 'workflow_review' && !store.disabledSources.includes(selection.type)
 					"
 					:review-id="selection.id"
@@ -279,6 +394,7 @@ onBeforeUnmount(() => {
 				</template>
 			</div>
 		</main>
+		<InboxPreferencesDialog v-if="preview.enabled" v-model:open="preferencesOpen" />
 	</div>
 </template>
 
@@ -328,6 +444,13 @@ onBeforeUnmount(() => {
 .columnTitle {
 	min-height: var(--spacing--2xl);
 	padding-bottom: var(--spacing--sm);
+}
+.filterEmpty {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--xs) var(--spacing--2xs);
 }
 .mainBody {
 	flex: 1;

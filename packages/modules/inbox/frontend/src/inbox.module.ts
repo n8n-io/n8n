@@ -7,7 +7,11 @@ const inboxView = {
 	async beforeEnter() {
 		const { useSettingsStore } = await import('@n8n/stores/settings.store');
 
-		return useSettingsStore().settings.inbox?.enabled === true || '/';
+		const { SHOW_INBOX_FINDINGS_PREVIEW } = await import('./findings/inboxFindings');
+
+		return (
+			useSettingsStore().settings.inbox?.enabled === true || SHOW_INBOX_FINDINGS_PREVIEW || '/'
+		);
 	},
 
 	meta: { layout: 'default', middleware: ['authenticated', 'custom'] },
