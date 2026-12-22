@@ -1,0 +1,37 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemo.vue
+  s_366e9cb0a4ba32::t_a42a3f80bf3429 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoCustomLabel.vue
+  s_366e9cb0a4ba32::t_41e2bb9c57d723 1-17
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoDisabled.vue
+  s_366e9cb0a4ba32::t_493cb4a8e9f552 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoImmediateEffect.vue
+  s_366e9cb0a4ba32::t_20716326ea9e26 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoOnOff.vue
+  s_366e9cb0a4ba32::t_f4b91a30d26116 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSettingsRow.vue
+  s_366e9cb0a4ba32::t_7c054d6ac62f78 1-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchDemoSizes.vue
+  s_366e9cb0a4ba32::t_119b146182cf6f 1-27
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleNodeParameters.vue
+  s_366e9cb0a4ba32::t_dc47c0f205311d 1-36
+packages/frontend/@n8n/design-system-docs/src/components/demos/Switch/SwitchExampleSecuritySettings.vue
+  s_366e9cb0a4ba32::t_fe6a338d97a30f 1-64
+packages/frontend/@n8n/design-system-docs/src/pages/components/switch.mdx
+  s_366e9cb0a4ba32::t_5743f32efda353 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b702e68c61068b3a78617d44bf8b8a38def22ea4",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+packages/modules/durable-leases/backend/src/durable-leases.module.ts
+  s_68ae85567241e4::t_9a6ab4f1c925ce 1,17,21
+  s_68ae85567241e4::t_c6840a6a4da3bb 18-20
+  s_68ae85567241e4::t_bda025eae4e579 22-23
+packages/modules/durable-leases/backend/src/__tests__/expired-lease-session-cleanup.task.test.ts
+  s_68ae85567241e4::t_7b64e428aa2ab1 1,3-11,17-55,57,61-63
+  s_68ae85567241e4::t_ac1324026d6b89 56,58-60
+  s_68ae85567241e4::t_d395cef8977732 2,12-16
+packages/modules/durable-leases/backend/src/expired-lease-session-cleanup.task.ts
+  s_68ae85567241e4::t_9a6ab4f1c925ce 3,6-7,10,12,14-15,18-19,23-24,26-28,30,32,37-38
+  s_68ae85567241e4::t_3aac30bf823584 2
+  s_68ae85567241e4::t_d395cef8977732 1,20,25,29,31,33-36
+  s_68ae85567241e4::t_f347d7f3185953 4-5,8-9,11,13,16-17,21-22,39
+packages/modules/durable-leases/backend/src/__tests__/durable-leases.module.test.ts
+  s_68ae85567241e4::t_7b64e428aa2ab1 7,54-58
+  s_68ae85567241e4::t_848da2d19ab706 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a96377dd4e1924de48f43e97bc87b284f92f78ae",
+  "prompts": {},
+  "sessions": {
+    "s_68ae85567241e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cf03915-2ad4-4205-a8c1-7659d953da25",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
