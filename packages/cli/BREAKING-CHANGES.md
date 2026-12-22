@@ -152,14 +152,6 @@ The next Promote with changes removes an old `manifest.json` from the branch.
 Apply ignores a `manifest.json` that is still on a branch.
 An older n8n version cannot Apply a branch that a Promote of this version wrote, because it requires `manifest.json`.
 Upgrade all instances that use the same promotion repository to this version, and upgrade the instances that Apply first.
-On such a branch, an older version shows one of these errors:
-
-- Apply preview or Apply: `Package is missing manifest.json.`
-- Promote preview: `The package manifest on the branch cannot be read`
-
-These errors do not mean that the branch is damaged.
-The older version stops before it changes data.
-To continue, upgrade the instance that shows the error to this version.
 If your scripts or CI checks read `manifest.json` on a promotion branch, change them to read the entity files in `n8n/`.
 A plain package export still writes `manifest.json`.
 
