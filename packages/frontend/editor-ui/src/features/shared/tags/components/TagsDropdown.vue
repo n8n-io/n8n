@@ -243,7 +243,7 @@ function openManageTags() {
 	emit('blur');
 }
 
-function onTagsUpdated(value: string[] | undefined) {
+function onTagsUpdated(value: string | string[] | undefined) {
 	if (!Array.isArray(value)) return;
 
 	const selected = value.filter((id) => Boolean(props.tagsById[id]));
