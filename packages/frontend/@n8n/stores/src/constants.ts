@@ -78,6 +78,7 @@ export const STORES = {
 	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 	EXPERIMENT_TRIGGER_PICKER_SCHEDULE_FIRST: 'triggerPickerScheduleFirst',
 	// EOF Experiment cleanup
+	EXPERIMENT_FORCE_FIRST_WORKFLOW: 'forceFirstWorkflow',
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',

@@ -26,6 +26,8 @@ export type CloudBrowserCredentialPolicy = 'require_approval' | 'blocked';
 export interface CloudBrowserAllowedCredentials {
 	/** The project that each credential is created in. */
 	projectId: string;
+	/** How the approval card names the project, such as `your personal project`. */
+	projectLabel: string;
 	credentials: Array<{
 		type: string;
 		name: string;

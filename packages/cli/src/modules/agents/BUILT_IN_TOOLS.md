@@ -40,6 +40,7 @@ These local tools stay eager when they are attached:
 - `update_plan`
 - `close_plan`
 - `background_jobs`
+- `wakeup_timers`
 - `send_feedback`
 - `import_files`
 - `find_file`, `search_text` and `read_file`
@@ -151,6 +152,7 @@ Files in `outputs/` become conversation files with source `sandbox`. A turn that
 - Purpose: `find_file` finds uploaded knowledge files by filename pattern. `search_text` searches the file contents with a regex. `read_file` reads one file. The files are the files of the agent and, while knowledge collections are on, the files of the collections that the agent uses: a file of a collection has the `file` value `<collection>/<name>`, and `find_file` lists the collections with their name and description.
 - Attach condition: The sandbox is on, the `knowledge` module is active (`KnowledgeAvailabilityService` in the knowledge module answers this), the agent is not an inline agent, and the agent has knowledge: files of its own, or a collection it can search (`KnowledgeRetrievalService.hasFiles`). The descriptions tell the model about collections only while collections are on (`KnowledgeAvailabilityService.isCollectionsEnabled()`, read once when the tools are attached). A runtime is cached, so a change to the collections of an agent must clear its runtimes (`AgentRuntimeCacheService.clearRuntimes`), as an upload to the agent does. The add and remove routes clear it, and a collection delete or move does through the `knowledge-collection-removed-from-agents` event, which `AgentKnowledgeChangeListener` handles. A file change in a collection does not: the files are read on every call.
 - Files: A user uploads them through the knowledge routes. The eval restore attaches seeded text files through `AgentKnowledgeService.uploadTextFiles`, with the same checks and storage. `find_file` reads the file list from the database. `search_text` and `read_file` sync the sandbox copy before they run, so the first call after an upload sees the new files.
+- Storage limit: In a draft run (test chat), each call first asks `KnowledgeStorageUsageService.getOverLimitMessage`. While the agent is over its storage limit (its own files plus its collections), the call returns that message as an error with `errorType: 'KnowledgeUnavailable'` and does no search, read or sandbox sync. The check runs at each call, not when the tools are attached, so a cached draft runtime recovers as soon as the user removes files or collections. Production runs (a published agent) do not check the limit and keep their knowledge.
 - Visibility: The tools stay eager while they are attached (see [Tool visibility](#tool-visibility)). The three definitions go into every model call of an agent with knowledge, so keep their descriptions short.
 - Source: [`tools/knowledge/search-knowledge.tool.ts`](./tools/knowledge/search-knowledge.tool.ts). The tools call `KnowledgeRetrievalService` in the knowledge module with the scope of the agent. The knowledge module owns the search, the read, the sandbox copy of the files and the access check of the collections.
 
@@ -314,6 +316,20 @@ A new user turn admits chat work. It does not resume stopped tasks.
 New plan tasks can run while older tasks remain stopped.
 A completed background job makes its task Done without a separate result approval.
 The parent still needs explicit updates for work it performs itself, including comparisons and recommendations.
+
+## `wakeup_timers`
+
+Attach condition: Top-level agent and background tasks on (same condition as `background_jobs`).
+
+Source: [`scheduling/wakeup-timer-tools.ts`](./scheduling/wakeup-timer-tools.ts).
+
+One tool schedules, lists, and cancels ephemeral future wakeups for a persisted conversation session. The `action` input selects the operation:
+
+| Action | Purpose |
+| --- | --- |
+| `schedule` | Schedules a one-off wakeup after `delaySeconds` or at ISO timestamp `wakeAt` with a `reason`. `mode` is `"same_session"` (default) to resume the current conversation, or `"new_session"` to start an isolated fresh session. |
+| `list` | Lists pending wakeup timers for the current session. |
+| `cancel` | Cancels one pending wakeup timer by `timerId`, or all pending timers for the session with `all: true`. |
 
 ## `mark_session_failed`: session outcomes
 

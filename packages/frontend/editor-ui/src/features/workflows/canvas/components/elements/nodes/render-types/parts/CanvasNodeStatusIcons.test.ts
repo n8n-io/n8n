@@ -43,6 +43,24 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
+const versionPickerFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async () => {
+	const { computed } = await import('vue');
+	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
+});
+
+const foreignCredentials = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock('@/app/composables/useNodeHelpers', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/app/composables/useNodeHelpers')>();
+	return {
+		...actual,
+		useNodeHelpers: (...args: Parameters<typeof actual.useNodeHelpers>) => ({
+			...actual.useNodeHelpers(...args),
+			getForeignCredentialsIfSharingEnabled: () => foreignCredentials.ids,
+		}),
+	};
+});
+
 const pinnedDataByNodeName: IPinData = {};
 const executionPinDataByNodeId = new Map<string, ComputedRef<IPinData[string] | undefined>>();
 const executionIssuesByNodeId = new Map<string, ComputedRef<string[]>>();
@@ -395,6 +413,73 @@ describe('CanvasNodeStatusIcons', () => {
 			expect(queryByTestId('node-issues')).not.toBeInTheDocument();
 		});
 
+		describe('on a version that can move to a supported one', () => {
+			const renderOnDeprecatedVersion = () =>
+				renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({
+								data: {
+									type: 'n8n-nodes-base.httpRequest',
+									typeVersion: 1,
+									render: {
+										type: CanvasNodeRenderType.Default,
+										options: { deprecated: true, deprecatedReplacementName: 'Code' },
+									},
+								},
+							}),
+						},
+					},
+				});
+
+			beforeEach(() => {
+				nodeTypesStore.getNodeVersions = vi.fn().mockReturnValue([1, 2]);
+				nodeTypesStore.getNodeType = vi.fn().mockReturnValue(null);
+				nodeTypesStore.isNodeDeprecated = vi.fn(
+					({ typeVersion }: { typeVersion: number }) => typeVersion === 1,
+				);
+			});
+
+			afterEach(() => {
+				versionPickerFlag.enabled = false;
+				foreignCredentials.ids = [];
+			});
+
+			it('points to the Settings tab when the version picker is on', async () => {
+				versionPickerFlag.enabled = true;
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('keeps the replacement text when a credential the user cannot use blocks edits', async () => {
+				versionPickerFlag.enabled = true;
+				foreignCredentials.ids = ['cred-1'];
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This node is deprecated and can no longer be edited. Replace it with the Code node.',
+				);
+			});
+
+			it('keeps the replacement text when the version picker is off', async () => {
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This node is deprecated and can no longer be edited. Replace it with the Code node.',
+				);
+			});
+		});
+
 		it('should render execution errors ahead of the deprecated icon', () => {
 			executionIssuesByNodeId.set(
 				'node',
@@ -468,7 +553,10 @@ describe('CanvasNodeStatusIcons', () => {
 		function restrict({
 			scope,
 			optInAvailable = false,
-		}: { scope: 'instance' | 'project'; optInAvailable?: boolean }) {
+		}: {
+			scope: 'instance' | 'project';
+			optInAvailable?: boolean;
+		}) {
 			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
 				name: 'n8n-nodes-base.slack',
 				available: false,

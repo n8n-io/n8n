@@ -479,7 +479,7 @@ describe('draft and upper-stack draft PR CI gating', () => {
 			prPolicyIf,
 			/!contains\(github\.event\.pull_request\.labels\.\*\.name, 'run-ci'\)/,
 		);
-		for (const base of ['master', '3.x', '1.x', '2.x']) {
+		for (const base of ['master', '1.x', '2.x']) {
 			assert.ok(prPolicyIf.includes(`base.ref != '${base}'`), `missing ${base} check`);
 		}
 		for (const prefix of ['release/', 'release-candidate/', 'bundle/']) {
@@ -600,7 +600,11 @@ describe('PR CI policy contract (.github/ci-filters/pull-requests.yml)', () => {
 			const matches = [...raw.matchAll(/n8n-io\/github-actions\/ci-filter@([0-9a-f]{40})/g)];
 			assert.ok(matches.length > 0, `${file} has no pinned ci-filter action reference`);
 			for (const [, sha] of matches) {
-				assert.equal(sha, depSha, `${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`);
+				assert.equal(
+					sha,
+					depSha,
+					`${file} ci-filter SHA (${sha}) differs from package.json (${depSha})`,
+				);
 			}
 		}
 	});

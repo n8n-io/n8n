@@ -189,7 +189,7 @@ function supportedAiNodesLine(): string {
 		groups.set(key, types);
 	}
 	const denied = [...groups].map(([key, types]) => `${key}: ${types.join(', ')}`);
-	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. It runs every sub-node of the AI Agent except these, by SDK helper: ${denied.join('; ')}. It also does not run sub-nodes from community packages, or a node as a tool when it does not run that node. Do not set \`retryOnFail\` or \`executeOnce\` on a sub-node, or \`onError\` on a tool: engine v2 does not support these settings on sub-nodes yet.`;
+	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. It runs every sub-node of the AI Agent except these, by SDK helper: ${denied.join('; ')}. It also does not run sub-nodes from community packages, or an \`n8n-nodes-base\` node as a tool when it does not run that node. This last rule is only for \`n8n-nodes-base\` nodes: an AI node that engine v2 does not run as a main node, such as a vector store or an AI vendor node, can be a sub-node. Do not set \`retryOnFail\` or \`executeOnce\` on a sub-node, or \`onError\` on a tool: engine v2 does not support these settings on sub-nodes yet.`;
 }
 
 let cachedSettingRules:

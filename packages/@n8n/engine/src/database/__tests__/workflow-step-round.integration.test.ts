@@ -133,6 +133,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(step.status).toBe('waiting');
 		expect(step.waitDeclaration).toEqual({ round: 0 });
 		expect(step.waitTill).toBeNull();
+		expect(step.staleAfter).toBeInstanceOf(Date);
 		expect(await store.hasRounds(stepId)).toBe(true);
 	});
 
@@ -508,6 +509,52 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			expect((await loadStep(stepId)).status).toBe(status);
 		});
 
+		async function seedWaitingDeclaringStep() {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			return { executionId, stepId, before: await loadStep(stepId) };
+		}
+
+		// A late settlement can still see the execution live, and so try to wake
+		// the declaring step after the stop wrote the execution row but before it
+		// cancelled the pending steps.
+		it.each<ExecutionStatus>(['completed', 'failed', 'cancelled'])(
+			'does not wake or change a step waiting on round 0 in a %s execution',
+			async (executionStatus) => {
+				const { executionId, stepId, before } = await seedWaitingDeclaringStep();
+				await dataSource
+					.getRepository(WorkflowExecution)
+					.update({ id: executionId }, { status: executionStatus });
+
+				expect(await store.resumeAfterRound(stepId, 0)).toBe(false);
+
+				expect(await loadStep(stepId)).toEqual(before);
+			},
+		);
+
+		it('waits out a concurrently committing end of the execution and does not wake the step', async () => {
+			const { executionId, stepId, before } = await seedWaitingDeclaringStep();
+			const runner = dataSource.createQueryRunner();
+			await runner.connect();
+			await runner.startTransaction();
+			await runner.query("UPDATE workflow_execution SET status = 'cancelled' WHERE id = $1", [
+				executionId,
+			]);
+
+			const resuming = store.resumeAfterRound(stepId, 0);
+			try {
+				await waitUntilQueryBlocksOnLock('FOR SHARE');
+				await runner.commitTransaction();
+			} finally {
+				if (runner.isTransactionActive) await runner.rollbackTransaction();
+				await runner.release();
+				await Promise.allSettled([resuming]);
+			}
+
+			expect(await resuming).toBe(false);
+			expect(await loadStep(stepId)).toEqual(before);
+		});
+
 		it('loads the rounds of a step in round order, and the outcomes of its spawned steps', async () => {
 			const { stepId } = await seedSpawnedRound('failed');
 			await setStatus(stepId, 'running');
@@ -533,6 +580,48 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 					error: { name: 'Error', message: 'boom' },
 				},
 			]);
+		});
+	});
+
+	describe('a round that has not started', () => {
+		const farFuture = new Date('2999-01-01T00:00:00.000Z');
+
+		it('finds a step waiting on a round until the round is acknowledged as started', async () => {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const { staleAfter } = await loadStep(stepId);
+
+			expect(await store.findStaleRoundSteps(farFuture, 500)).toContainEqual({
+				id: stepId,
+				executionId,
+				staleAfter,
+			});
+
+			await store.acknowledgeStartedRound(stepId, 0);
+
+			expect((await loadStep(stepId)).staleAfter).toBeNull();
+			const stale = await store.findStaleRoundSteps(farFuture, 500);
+			expect(stale.map(({ id }) => id)).not.toContain(stepId);
+		});
+
+		it('keeps the time of a step when the acknowledgement names another round', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+
+			await store.acknowledgeStartedRound(stepId, 1);
+
+			expect((await loadStep(stepId)).staleAfter).toBeInstanceOf(Date);
+		});
+
+		it('renews the time only when the caller read the current time', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const { staleAfter } = await loadStep(stepId);
+			if (!staleAfter) throw new Error('expected a stale-after time');
+
+			expect(await store.renewRoundStep(stepId, new Date(0))).toBe(false);
+			expect(await store.renewRoundStep(stepId, staleAfter)).toBe(true);
+			expect(await store.renewRoundStep(stepId, staleAfter)).toBe(false);
 		});
 	});
 

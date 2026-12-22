@@ -4871,6 +4871,27 @@ describe('AgentExecutionRepository', () => {
 			}
 		});
 
+		it('leaves out the sessions that a model comparison replayed with excludeReplays', async () => {
+			const chat = await createThread({ sessionNumber: 1 });
+			const replay = await createThread({ sessionNumber: 2 });
+			expect(await threadRepo.markReplay(replay.id)).toBe(true);
+			expect(await threadRepo.markReplay('missing-thread')).toBe(false);
+			const list = async (filters: AgentSessionQueryFilters) =>
+				(
+					await threadRepo.findByProjectIdPaginated(
+						projectId,
+						agentId,
+						'00000000-0000-4000-8000-000000000001',
+						20,
+						undefined,
+						filters,
+					)
+				).threads.map(({ id }) => id);
+
+			expect(await list({ excludeReplays: true })).toEqual([chat.id]);
+			expect(new Set(await list({}))).toEqual(new Set([chat.id, replay.id]));
+		});
+
 		it('keeps only the sessions owned by the requesting user with scope=mine', async () => {
 			const owner = await createMember();
 			const other = await createMember();

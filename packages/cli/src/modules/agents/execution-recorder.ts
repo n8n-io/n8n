@@ -22,6 +22,7 @@ import {
 } from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
+import { readableAgentErrorMessage } from './utils/readable-agent-error';
 
 /** Cap on child trace characters persisted per delegation. Tighter than the
  *  live forwarding budget because this is written into every parent execution row. */
@@ -160,6 +161,9 @@ function normaliseToolErrorOutput(output: unknown): unknown {
 }
 
 function normaliseStreamError(error: unknown): string {
+	// The same text as the chat stream showed, so the chat does not change it after a reload.
+	const readableMessage = readableAgentErrorMessage(error);
+	if (readableMessage) return scrubSecretsInText(readableMessage);
 	if (error instanceof Error) {
 		return scrubSecretsInText(error.message || error.name || 'Agent execution failed');
 	}

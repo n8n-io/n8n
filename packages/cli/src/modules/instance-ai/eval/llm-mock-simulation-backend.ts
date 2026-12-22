@@ -8,7 +8,6 @@ import type {
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { Service } from '@n8n/di';
-import type { EvalLlmMockHandler } from 'n8n-core';
 import type { FetchFn } from '@n8n/agents';
 import type { IHttpRequestMethods, INode } from 'n8n-workflow';
 
@@ -145,7 +144,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			MCP_MOCK_GENERATION_FAILURE_PREFIX,
 			WEB_SEARCH_MOCK_FAILURE_NOTE,
 		} = mocks;
-		const httpMock: EvalLlmMockHandler = createLlmMockHandler({
+		const httpMock = createLlmMockHandler({
 			scenarioHints,
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
@@ -268,9 +267,10 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 							method: request.method as IHttpRequestMethods,
 							headers: request.headers,
 							body: request.body as never,
-							...(signal ? { abortSignal: signal } : {}),
 						},
 						node,
+						// The handler stops the model call and records no write when this signal aborts.
+						signal,
 					),
 					signal,
 				);

@@ -1,5 +1,6 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"moduleResolution": "bundler",
 		"outDir": "dist",

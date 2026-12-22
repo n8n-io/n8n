@@ -305,10 +305,13 @@ export type CanvasNodeEventBusEvents = {
 	'update:node:class': { className: string; add?: boolean };
 };
 
+/** Options of a fit. Without a duration, the view jumps to the fitted view. */
+export type CanvasFitViewOptions = { duration?: number } | undefined;
+
 export type CanvasEventBusEvents = {
-	fitView: never;
+	fitView: CanvasFitViewOptions;
 	/** Deferred fitView — waits for VueFlow's onNodesInitialized before fitting. */
-	'fitView:onNodesInit': never;
+	'fitView:onNodesInit': CanvasFitViewOptions;
 	/** Deferred setConnections — waits for VueFlow's onNodesInitialized so handles exist. */
 	'setConnections:onNodesInit': IConnections;
 	'saved:workflow': { isFirstSave: boolean };

@@ -46,6 +46,7 @@ import {
 	type SpawnedStepOutcome,
 	type StaleQueuedStep,
 	type StaleRunningStep,
+	type StaleRoundStep,
 	type StaleSettledStep,
 	type StepRecord,
 	type StepRecordBase,
@@ -383,7 +384,7 @@ export class TypeOrmStepStore implements StepStore {
 				id,
 				'running',
 				'waiting',
-				{ waitDeclaration: { round }, waitTill: null },
+				{ waitDeclaration: { round }, waitTill: null, staleAfter: this.staleAfterForMessage() },
 				{ attempt, manager },
 			);
 			if (!suspended) return false;
@@ -400,6 +401,37 @@ export class TypeOrmStepStore implements StepStore {
 
 	async hasRounds(id: string): Promise<boolean> {
 		return await this.repo.manager.exists(WorkflowStepRound, { where: { stepId: id } });
+	}
+
+	async findStaleRoundSteps(at: Date, limit: number): Promise<StaleRoundStep[]> {
+		// Served by the partial index on `status` and `stale_after`.
+		const rows = await this.repo.find({
+			select: { id: true, executionId: true, staleAfter: true },
+			where: { status: 'waiting', staleAfter: LessThanOrEqual(at) },
+			order: { staleAfter: 'ASC' },
+			take: limit,
+		});
+		return rows.flatMap(({ id, executionId, staleAfter }) =>
+			staleAfter ? [{ id, executionId, staleAfter }] : [],
+		);
+	}
+
+	async renewRoundStep(id: string, staleAfter: Date): Promise<boolean> {
+		const result = await this.repo.update(
+			{ id, status: 'waiting', staleAfter },
+			{ staleAfter: this.staleAfterForMessage(), ...KEEP_UPDATED_AT },
+		);
+		return result.affected === 1;
+	}
+
+	async acknowledgeStartedRound(id: string, round: number): Promise<void> {
+		await this.repo
+			.createQueryBuilder()
+			.update(WorkflowStepExecution)
+			.set({ staleAfter: null, ...KEEP_UPDATED_AT })
+			.where({ id, status: 'waiting', staleAfter: Not(IsNull()) })
+			.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
+			.execute();
 	}
 
 	async loadRound(stepId: string, round: number): Promise<RoundRecord | null> {
@@ -502,18 +534,33 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	async resumeAfterRound(id: string, round: number): Promise<boolean> {
-		const result = await this.repo
-			.createQueryBuilder()
-			.update(WorkflowStepExecution)
-			.set({
-				status: 'queued',
-				resumeCause: { kind: 'round', round },
-				staleAfter: this.staleAfterFor('queued'),
-			})
-			.where({ id, status: 'waiting' })
-			.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
-			.execute();
-		return result.affected === 1;
+		// The execution-row lock orders the wake with the write that ends the
+		// execution. A wake that lands first is cancelled by `cancelPendingSteps`,
+		// which runs after the end. A wake that comes after the end changes
+		// nothing: a late result of a spawned step must not touch its declaring
+		// step, and `cancelPendingSteps` cancels the step that still waits.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution || !isLiveExecutionStatus(execution.status)) return false;
+
+			const result = await manager
+				.createQueryBuilder()
+				.update(WorkflowStepExecution)
+				.set({
+					status: 'queued',
+					resumeCause: { kind: 'round', round },
+					staleAfter: this.staleAfterFor('queued'),
+				})
+				.where({ id, status: 'waiting' })
+				.andWhere('wait_declaration @> :wait::jsonb', { wait: JSON.stringify({ round }) })
+				.execute();
+			return result.affected === 1;
+		});
 	}
 
 	async resumeStep(id: string, resumeCause: ResumeCause): Promise<boolean> {
@@ -722,8 +769,8 @@ export class TypeOrmStepStore implements StepStore {
 	/**
 	 * Compare-and-set on `status`, writing any result columns in the same
 	 * statement so a step's status and its outcome can't be observed apart.
-	 * The same statement writes `stale_after` for the new status. `attempt` adds
-	 * a test on the attempt that the caller holds.
+	 * The same statement writes `stale_after` for the new status, unless `fields`
+	 * sets it. `attempt` adds a test on the attempt that the caller holds.
 	 */
 	private async transition(
 		id: string,
@@ -736,13 +783,14 @@ export class TypeOrmStepStore implements StepStore {
 			waitDeclaration?: WaitDeclaration;
 			waitTill?: Date | null;
 			resumeCause?: ResumeCause;
+			staleAfter?: Date | null;
 		} = {},
 		{ attempt, manager = this.repo.manager }: { attempt?: number; manager?: EntityManager } = {},
 	): Promise<boolean> {
 		const result = await manager.update(
 			WorkflowStepExecution,
 			{ id, status: from, ...(attempt === undefined ? {} : { attempt }) },
-			{ ...fields, status: to, staleAfter: this.staleAfterFor(to) },
+			{ staleAfter: this.staleAfterFor(to), ...fields, status: to },
 		);
 		return result.affected === 1;
 	}

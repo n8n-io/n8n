@@ -300,10 +300,26 @@ export class Telemetry implements TelemetryTracker {
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
 			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
-			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
+				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
+			}),
+			...(await this.countWorkflowsByEngine()),
 		};
 
 		this.track('pulse', pulsePacket);
+	}
+
+	/**
+	 * Workflow counts by engine, without archived workflows. Sent also when the
+	 * `engine-v2` module is off, because v2 workflows then fail and do not run on v1.
+	 * The query reads the engine from the workflow settings, so it does not need the module.
+	 */
+	private async countWorkflowsByEngine() {
+		return {
+			workflows_by_engine: await this.workflowRepository.getCountByEngine({
+				excludeArchived: true,
+			}),
+		};
 	}
 
 	private flushPublicApiInvocations() {

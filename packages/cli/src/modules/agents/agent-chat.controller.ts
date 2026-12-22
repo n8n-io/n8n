@@ -71,6 +71,10 @@ import {
 } from './utils/agent-memory-scope';
 import { isOlderChatHistoryPage, parseChatHistoryPage } from './utils/chat-history-page';
 import {
+	AgentWakeupTimerService,
+	toAgentWakeupTimerDto,
+} from './scheduling/agent-wakeup-timer.service';
+import {
 	ownCheckpoint,
 	threadMessagesResponse,
 	withOpenSuspensions,
@@ -96,7 +100,18 @@ export class AgentChatController {
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly agentTestScenariosService: AgentTestScenariosService,
 		private readonly agentTaskService: AgentTaskService,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
+
+	private async listPendingWakeupDtos(threadId: string) {
+		if (!this.wakeupTimerService) return undefined;
+		try {
+			const timers = await this.wakeupTimerService.listPendingForThread(threadId);
+			return timers.length > 0 ? timers.map(toAgentWakeupTimerDto) : undefined;
+		} catch {
+			return undefined;
+		}
+	}
 
 	private async requireProductionChat(agentId: string, projectId: string): Promise<void> {
 		if (!(await this.agentsService.isN8nChatPublished(agentId, projectId))) {
@@ -697,8 +712,27 @@ export class AgentChatController {
 
 		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
 
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, threadId),
+			this.listPendingWakeupDtos(threadId),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
+	}
+
+	@Post('/:agentId/n8n-chat/:threadId/wakeups/cancel')
+	@ProjectScope('agent:execute')
+	async cancelProductionWakeups(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { projectId, agentId, threadId } = req.params;
+		await this.requireProductionChat(agentId, projectId);
+		await this.requireProductionThread(threadId, projectId, agentId, req.user.id);
+		await this.wakeupTimerService?.cancelAllForThread(threadId, { projectId, agentId });
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, threadId),
+			this.listPendingWakeupDtos(threadId),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/stop')
@@ -721,8 +755,11 @@ export class AgentChatController {
 			threadId,
 			productionChatMemoryResourceId(req.user.id),
 		);
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, threadId),
+			this.listPendingWakeupDtos(threadId),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	@Post('/:agentId/n8n-chat/:threadId/background-tasks/resume')
@@ -891,11 +928,39 @@ export class AgentChatController {
 			await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
 		}
 
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, threadId, {
-			includePaused: true,
-		});
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, threadId, {
+				includePaused: true,
+			}),
+			this.listPendingWakeupDtos(threadId),
+		]);
 
-		return toBackgroundJobsResponse(jobs);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
+	}
+
+	@Post('/:agentId/chat/:threadId/wakeups/cancel')
+	@ProjectScope('agent:execute')
+	async cancelPreviewWakeups(
+		req: AuthenticatedRequest<{ projectId: string; agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { projectId, agentId, threadId } = req.params;
+		const agent = await this.agentsService.findById(agentId, projectId);
+		if (!agent) throw new NotFoundError(`Agent "${agentId}" not found`);
+		const thread = await this.agentExecutionService.findThreadById(threadId);
+		if (!thread || !threadBelongsTo(thread, projectId, agentId, req.user.id)) {
+			throw new NotFoundError(`Thread "${threadId}" not found`);
+		}
+		if (thread.accessScope === 'user') {
+			await this.requirePreviewThread(threadId, projectId, agentId, req.user.id);
+		}
+		await this.wakeupTimerService?.cancelAllForThread(threadId, { projectId, agentId });
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, threadId, {
+				includePaused: true,
+			}),
+			this.listPendingWakeupDtos(threadId),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	private async requireTaskThread(

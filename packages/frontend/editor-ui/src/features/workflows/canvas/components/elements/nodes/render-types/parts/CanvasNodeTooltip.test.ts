@@ -40,10 +40,9 @@ describe('CanvasNodeTooltip', () => {
 			});
 
 			await waitFor(() => {
-				const tooltipContent = queryTooltip();
-				expect(tooltipContent).toBeVisible();
-				expect(tooltipContent).toHaveTextContent('Test tooltip text');
+				expect(queryTooltip()).toBeVisible();
 			});
+			expect(queryTooltip()).toHaveTextContent('Test tooltip text');
 		});
 
 		it('should not render tooltip when tooltip option is not provided', () => {

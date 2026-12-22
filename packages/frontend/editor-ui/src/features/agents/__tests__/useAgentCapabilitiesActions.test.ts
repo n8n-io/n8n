@@ -888,7 +888,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 		});
 		const { uiStore, actions } = setup({ agent });
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 		await flushPromises();
@@ -916,7 +916,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 			refreshAgentAfterMutation,
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 		await flushPromises();
@@ -954,7 +954,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 			refreshAgentAfterMutation: async () => await refresh,
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 		await flushPromises();
@@ -991,7 +991,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 			refreshAgentAfterMutation: async () => await refresh,
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 		await flushPromises();
@@ -1023,7 +1023,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 			refreshAgentAfterMutation: async () => await Promise.reject(refreshError),
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 		await flushPromises();
@@ -1050,10 +1050,10 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 		expect(actions.appliedSkills.value).toEqual([{ id: 'skill_triage', skill: triage }]);
 	});
 
-	it('routes an add-skill confirm to createSkill without a REST call', () => {
+	it('routes an add-skill confirm to createSkill without a REST call', async () => {
 		const { uiStore, actions, createSkill } = setupLocal();
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: 'New Skill' } });
 
@@ -1061,10 +1061,10 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 		expect(createAgentSkill).not.toHaveBeenCalled();
 	});
 
-	it('rejects an add whose name duplicates an applied skill (case-insensitive, trimmed)', () => {
+	it('rejects an add whose name duplicates an applied skill (case-insensitive, trimmed)', async () => {
 		const { uiStore, actions, createSkill } = setupLocal();
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		modalData.onConfirm({ skill: { ...triage, name: ' TRIAGE ' } });
 
@@ -1099,7 +1099,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 		);
 	});
 
-	it('passes applied skill names into the modal, excluding the edited skill', () => {
+	it('passes applied skill names into the modal, excluding the edited skill', async () => {
 		const { uiStore, actions } = setupLocal({
 			skillRefs: [
 				{ type: 'skill', id: 'skill_triage' },
@@ -1108,7 +1108,7 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 			bodies: { skill_triage: triage, skill_escalate: { ...triage, name: 'Escalate' } },
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		const addData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		expect(addData.existingSkillNames).toEqual(['Triage', 'Escalate']);
 
@@ -1143,11 +1143,11 @@ describe('useAgentCapabilitiesActions — localSkills host seam', () => {
 		);
 	});
 
-	it('drops a late skill confirm when the host identity changed', () => {
+	it('drops a late skill confirm when the host identity changed', async () => {
 		const hostId = ref('inline:node-1');
 		const { uiStore, actions, createSkill, updateSkill } = setupLocal({ hostId });
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 		hostId.value = 'inline:node-2';
 		const addData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		addData.onConfirm({ skill: triage });
@@ -1249,7 +1249,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		};
 	}
 
-	function setupHub({ flushConfigSave }: { flushConfigSave?: () => Promise<unknown> } = {}) {
+	async function setupHub({ flushConfigSave }: { flushConfigSave?: () => Promise<unknown> } = {}) {
 		const agent = ref<AgentResource | null>({
 			id: 'agent-1',
 			skills: { tone: supportTone },
@@ -1257,7 +1257,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		} as unknown as AgentResource);
 		const result = setup({ agent, agentId: ref('agent-1'), flushConfigSave });
 		result.localConfig.value = makeConfig({ skills: [{ type: 'skill', id: 'tone' }] });
-		result.actions.onOpenAddSkillModal();
+		await result.actions.onOpenAddSkillModal();
 		const modalData = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
 			.data as unknown as SkillModalData;
 		return { ...result, agent, modalData };
@@ -1296,9 +1296,9 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(showErrorSpy).toHaveBeenCalledWith(error, 'agents.builder.skills.picker.loadError');
 	});
 
-	it('opens the add modal with the picker data', () => {
+	it('opens the add modal with the picker data', async () => {
 		hasScopeSpy.mockReturnValue(true);
-		const { modalData } = setupHub();
+		const { modalData } = await setupHub();
 
 		expect(modalData.skillRefsEnabled).toBe(true);
 		expect(modalData.getAttachedSkills?.()).toEqual([{ id: 'tone', name: supportTone.name }]);
@@ -1313,7 +1313,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		'asks the server for a default name where "available to" %s puts the skill',
 		async (availableTo, target) => {
 			vi.mocked(getNewSkillName).mockResolvedValue('New skill 3');
-			const { modalData } = setupHub();
+			const { modalData } = await setupHub();
 
 			await expect(modalData.getDefaultName?.(availableTo)).resolves.toBe('New skill 3');
 			expect(getNewSkillName).toHaveBeenCalledWith(expect.anything(), {
@@ -1324,8 +1324,8 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 	);
 
 	describe('move from the editor', () => {
-		function openSaved() {
-			const result = setupHub();
+		async function openSaved() {
+			const result = await setupHub();
 			result.actions.onOpenSkillFromList('tone');
 			const data = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
 				.data as unknown as SkillModalData;
@@ -1334,7 +1334,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 
 		it('changes only the target, without the skill content', async () => {
 			vi.mocked(updateAgentSkill).mockResolvedValue({} as never);
-			const { data } = openSaved();
+			const { data } = await openSaved();
 
 			await expect(data.onMove?.('instance')).resolves.toEqual({ moved: true });
 			expect(updateAgentSkill).toHaveBeenCalledWith(
@@ -1352,7 +1352,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			vi.mocked(updateAgentSkill).mockRejectedValue(
 				new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
 			);
-			const { data } = openSaved();
+			const { data } = await openSaved();
 
 			await expect(data.onMove?.('instance')).resolves.toEqual({
 				moved: false,
@@ -1364,7 +1364,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		it('reports another failure and does not move', async () => {
 			const error = new Error('boom');
 			vi.mocked(updateAgentSkill).mockRejectedValue(error);
-			const { data } = openSaved();
+			const { data } = await openSaved();
 
 			await expect(data.onMove?.('project')).resolves.toEqual({ moved: false });
 			expect(showErrorSpy).toHaveBeenCalledWith(error, 'agents.builder.skills.move.error');
@@ -1375,7 +1375,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		vi.mocked(createAgentSkill).mockRejectedValue(
 			new ResponseError(SKILL_NAME_TAKEN_MESSAGE, { httpStatusCode: 409 }),
 		);
-		const { modalData } = setupHub();
+		const { modalData } = await setupHub();
 
 		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
 
@@ -1393,7 +1393,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			skillHash: 'hash-new',
 			versionId: 'v2',
 		});
-		const { modalData } = setupHub();
+		const { modalData } = await setupHub();
 
 		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
 
@@ -1403,7 +1403,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 	it('keeps the modal open and reports any other failed create', async () => {
 		const error = new Error('Network down');
 		vi.mocked(createAgentSkill).mockRejectedValue(error);
-		const { modalData } = setupHub();
+		const { modalData } = await setupHub();
 
 		const result = await modalData.onConfirm({ skill: sqlHelper, availableTo: 'project' });
 
@@ -1413,7 +1413,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 
 	it('attaches a skill as a ref through the config save, without a copy', async () => {
 		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('sql', sqlHelper));
-		const { modalData, scheduleConfigUpdate, agent } = setupHub();
+		const { modalData, scheduleConfigUpdate, agent } = await setupHub();
 
 		await modalData.onAttach?.({ id: 'sql', name: 'SQL helper' } as SkillListItem);
 		await flushPromises();
@@ -1432,7 +1432,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 
 	it('undoes an attach when the config save fails', async () => {
 		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('sql', sqlHelper));
-		const { modalData, scheduleConfigUpdate, agent } = setupHub({
+		const { modalData, scheduleConfigUpdate, agent } = await setupHub({
 			flushConfigSave: async () => await Promise.reject(new Error('refused')),
 		});
 
@@ -1449,7 +1449,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 
 	it('keeps an attach when the config save succeeds', async () => {
 		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('sql', sqlHelper));
-		const { modalData, scheduleConfigUpdate, agent } = setupHub({
+		const { modalData, scheduleConfigUpdate, agent } = await setupHub({
 			flushConfigSave: async () => await Promise.resolve(undefined),
 		});
 
@@ -1464,7 +1464,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		vi.mocked(getSkillDetail).mockResolvedValue(
 			makeDetail('tone-2', { ...supportTone, name: 'support_tone' }),
 		);
-		const { modalData, scheduleConfigUpdate } = setupHub();
+		const { modalData, scheduleConfigUpdate } = await setupHub();
 
 		await modalData.onAttach?.({ id: 'tone-2', name: 'support_tone' } as SkillListItem);
 		await flushPromises();
@@ -1477,7 +1477,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 
 	it('reports an attach failure and leaves the config alone', async () => {
 		vi.mocked(getSkillDetail).mockRejectedValue(new Error('Not found'));
-		const { modalData, scheduleConfigUpdate } = setupHub();
+		const { modalData, scheduleConfigUpdate } = await setupHub();
 
 		await modalData.onAttach?.({ id: 'sql', name: 'SQL helper' } as SkillListItem);
 		await flushPromises();
@@ -1498,7 +1498,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				skillHash: 'hash-sql',
 				versionId: 'v2',
 			});
-			const { modalData } = setupHub();
+			const { modalData } = await setupHub();
 
 			const telemetry = {
 				navigation_source: 'agent_picker' as const,
@@ -1520,24 +1520,24 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		},
 	);
 
-	it('detaches a skill by dropping its ref only', () => {
-		const { actions, scheduleConfigUpdate } = setupHub();
+	it('detaches a skill by dropping its ref only', async () => {
+		const { actions, scheduleConfigUpdate } = await setupHub();
 
 		actions.onRemoveSkill('tone');
 
 		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ skills: [] });
 	});
 
-	it('detaches a skill from the picker preview by dropping its ref only', () => {
-		const { modalData, scheduleConfigUpdate } = setupHub();
+	it('detaches a skill from the picker preview by dropping its ref only', async () => {
+		const { modalData, scheduleConfigUpdate } = await setupHub();
 
 		modalData.onRemove?.('tone');
 
 		expect(scheduleConfigUpdate).toHaveBeenCalledWith({ skills: [] });
 	});
 
-	it('marks a skill on an older version when the edit modal opens', () => {
-		const { actions, uiStore, agent } = setupHub();
+	it('marks a skill on an older version when the edit modal opens', async () => {
+		const { actions, uiStore, agent } = await setupHub();
 		agent.value = { ...agent.value, outdatedSkillIds: ['tone'] } as unknown as AgentResource;
 
 		actions.onOpenSkillFromList('tone');
@@ -1805,16 +1805,16 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		});
 	});
 
-	function openEdit() {
-		const result = setupHub();
+	async function openEdit() {
+		const result = await setupHub();
 		result.actions.onOpenSkillFromList('tone');
 		const editData = result.uiStore.modalsById[AGENT_SKILL_MODAL_KEY]
 			.data as unknown as SkillModalData;
 		return { ...result, editData };
 	}
 
-	it('saves the content and the target of an edited skill in one skill save', () => {
-		const { editData, scheduleSkillSave } = openEdit();
+	it('saves the content and the target of an edited skill in one skill save', async () => {
+		const { editData, scheduleSkillSave } = await openEdit();
 
 		editData.onConfirm({ id: 'tone', skill: supportTone, availableTo: 'instance' });
 
@@ -1825,15 +1825,15 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		});
 	});
 
-	it('saves no target when the edit keeps it', () => {
-		const kept = openEdit();
+	it('saves no target when the edit keeps it', async () => {
+		const kept = await openEdit();
 		kept.editData.onConfirm({ id: 'tone', skill: supportTone });
 
 		expect(kept.scheduleSkillSave).toHaveBeenCalledWith({ skillId: 'tone', skill: supportTone });
 	});
 
-	it('tells the edit modal to check the edit permission', () => {
-		const { actions, uiStore } = setupHub();
+	it('tells the edit modal to check the edit permission', async () => {
+		const { actions, uiStore } = await setupHub();
 
 		actions.onOpenSkillFromList('tone');
 
@@ -1842,7 +1842,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(modalData.skillRefsEnabled).toBe(true);
 	});
 
-	it('never enables skill refs for a host that keeps its own skill bodies', () => {
+	it('never enables skill refs for a host that keeps its own skill bodies', async () => {
 		const localConfig = ref<AgentJsonConfig | null>(makeConfig());
 		setActivePinia(createTestingPinia({ stubActions: false }));
 		const uiStore = useUIStore();
@@ -1857,7 +1857,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			localSkills: { bodies: computed(() => ({})), createSkill: vi.fn(), updateSkill: vi.fn() },
 		});
 
-		actions.onOpenAddSkillModal();
+		await actions.onOpenAddSkillModal();
 
 		const modalData = uiStore.modalsById[AGENT_SKILL_MODAL_KEY].data as unknown as SkillModalData;
 		expect(modalData.skillRefsEnabled).toBe(false);

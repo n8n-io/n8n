@@ -7,7 +7,7 @@ import { TsAiGym } from '../gym/ts-ai-gym';
 const BEARER = { header: 'authorization', prefix: 'Bearer ' };
 
 /** Two providers. Each declares one credential type for its service. */
-const providers: ProviderManifest[] = [
+const credentialProviders: ProviderManifest[] = [
 	{
 		id: 'chat',
 		title: 'Chat',
@@ -43,16 +43,39 @@ const providers: ProviderManifest[] = [
 	},
 ];
 
+/** A provider of one service that declares MCP servers. */
+const mcpProvider = (id: string, mcpServers: Record<string, string>): ProviderManifest => ({
+	id,
+	title: id,
+	version: 1,
+	services: [{ slug: id, hosts: ['mcp.example.com'], auth: { header: 'x', prefix: '' } }],
+	storeNamespaces: [id],
+	n8n: { nodeTypes: {}, credentialTypes: {}, mcpServers },
+});
+
+/** The providers that the mocked Gym declares. Each test sets them before its Gym loads. */
+const manifest = vi.hoisted(() => ({ providers: [] as ProviderManifest[] }));
+
 vi.mock('@n8n/ai-gym-ts', () => ({
 	createAiGym: async () => ({
-		manifest: async (): Promise<GymManifest> => ({ vendors: [], providers }),
+		manifest: async (): Promise<GymManifest> => ({ vendors: [], providers: manifest.providers }),
 		close: () => {},
 	}),
 }));
 
+function newGym() {
+	const logger = mock<Logger>();
+	logger.scoped.mockReturnValue(logger);
+	return new TsAiGym(logger);
+}
+
 describe('TsAiGym', () => {
 	describe('credentialFields', () => {
 		const gym = new TsAiGym(mock<Logger>({ scoped: () => mock<Logger>() }));
+
+		beforeEach(() => {
+			manifest.providers = credentialProviders;
+		});
 
 		it('gives the fields of a credential type of any provider without a scope', async () => {
 			await expect(gym.credentialFields('chatApi')).resolves.toEqual({
@@ -96,6 +119,45 @@ describe('TsAiGym', () => {
 				vendor: 'chat',
 			});
 			await expect(gym.credentialFields('ticketsApi', ['chat', 'tikets'])).resolves.toBeUndefined();
+		});
+	});
+
+	describe('mcpServerForHost', () => {
+		it('finds the MCP server that a provider declares on a host, with or without a port', async () => {
+			manifest.providers = [mcpProvider('one', { 'https://mcp.example.com/mcp': 'one' })];
+			const ai = newGym();
+
+			const server = { vendor: 'one', url: 'https://mcp.example.com/mcp' };
+			await expect(ai.mcpServerForHost('mcp.example.com')).resolves.toEqual(server);
+			await expect(ai.mcpServerForHost('MCP.example.com:443')).resolves.toEqual(server);
+			await expect(ai.mcpServerForHost('other.example.com')).resolves.toBeUndefined();
+		});
+
+		it('finds no server when two providers declare one on the same host, unless the scope picks one', async () => {
+			manifest.providers = [
+				mcpProvider('one', { 'https://mcp.example.com/one': 'one' }),
+				mcpProvider('two', { 'https://mcp.example.com/two': 'two' }),
+			];
+			const ai = newGym();
+
+			await expect(ai.mcpServerForHost('mcp.example.com')).resolves.toBeUndefined();
+			await expect(ai.mcpServerForHost('mcp.example.com', ['two'])).resolves.toEqual({
+				vendor: 'two',
+				url: 'https://mcp.example.com/two',
+			});
+		});
+
+		it('ignores an unknown provider ID in the scope, as the routing of a request does', async () => {
+			manifest.providers = [mcpProvider('one', { 'https://mcp.example.com/mcp': 'one' })];
+			const ai = newGym();
+
+			const server = { vendor: 'one', url: 'https://mcp.example.com/mcp' };
+			// One ID is known: only its provider is in scope.
+			await expect(ai.mcpServerForHost('mcp.example.com', ['one', 'onee'])).resolves.toEqual(
+				server,
+			);
+			// No ID is known: every built-in provider is in scope.
+			await expect(ai.mcpServerForHost('mcp.example.com', ['onee'])).resolves.toEqual(server);
 		});
 	});
 });

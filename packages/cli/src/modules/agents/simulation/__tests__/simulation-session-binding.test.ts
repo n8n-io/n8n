@@ -264,6 +264,32 @@ describe('SimulationSessionService connection binding', () => {
 			expect(opened).toHaveLength(2);
 		});
 
+		it('should open a new world with the server when its transport changes from SSE to streamable HTTP', async () => {
+			const { turn, opened, draft } = setup();
+			const toolNames = (index: number) => opened[index].agent.tools.map((tool) => tool.toolName);
+			draft.current = draftWith([{ ...serverA, transport: 'sse' }]);
+
+			const first = await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			const second = await turn();
+
+			// n8n blocks an SSE server, so the first world opens without it.
+			expect(toolNames(0)).not.toContain('tracker');
+			expect(opened).toHaveLength(2);
+			expect(second).not.toBe(first);
+			expect(toolNames(1)).toContain('tracker');
+		});
+
+		it('should reuse the world when a server without a transport gets the default one', async () => {
+			const { turn, opened, draft } = setup();
+
+			await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			await turn();
+
+			expect(opened).toHaveLength(1);
+		});
+
 		it('should open a new world when a server is added or removed', async () => {
 			const { turn, opened, draft } = setup();
 

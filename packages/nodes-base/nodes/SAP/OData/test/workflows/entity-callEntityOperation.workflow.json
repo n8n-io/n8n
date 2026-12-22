@@ -1,0 +1,90 @@
+{
+	"name": "SAP OData Call on Entity with an action (V4, CAP mock)",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "trigger-001",
+			"name": "When clicking 'Execute workflow'"
+		},
+		{
+			"parameters": {
+				"authentication": "sapODataApi",
+				"servicePath": {
+					"__rl": true,
+					"mode": "path",
+					"value": "/odata/v4/zmock/"
+				},
+				"resource": "entity",
+				"operation": "callEntityOperation",
+				"entitySet": {
+					"__rl": true,
+					"mode": "name",
+					"value": "Tickets"
+				},
+				"entityKey": {
+					"__rl": true,
+					"mode": "id",
+					"value": "1"
+				},
+				"boundOperation": {
+					"__rl": true,
+					"mode": "list",
+					"value": "Action::MockService.Hold"
+				},
+				"operationParameters": "{\"reason\":\"Waiting for parts\",\"days\":3}",
+				"advancedOptions": {
+					"odataVersion": "v4",
+					"etag": "W/\"1\""
+				}
+			},
+			"type": "n8n-nodes-base.sapOData",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"id": "bound-action-001",
+			"name": "SAP OData",
+			"credentials": {
+				"sapODataApi": {
+					"id": "cred-001",
+					"name": "SAP system"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"SAP OData": [
+			{
+				"json": {
+					"createdAt": "2026-11-23T13:11:27.120Z",
+					"createdBy": "anonymous",
+					"modifiedAt": "2026-11-23T13:13:17.022Z",
+					"modifiedBy": "privileged",
+					"ID": 1,
+					"Title": "Drucker defekt",
+					"Status": "H",
+					"Reason": "Waiting for parts",
+					"Days": 3
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking 'Execute workflow'": {
+			"main": [
+				[
+					{
+						"node": "SAP OData",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

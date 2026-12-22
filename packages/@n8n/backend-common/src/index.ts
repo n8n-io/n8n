@@ -31,3 +31,5 @@ export {
 	LockNamespace,
 	LockAcquisitionTimeoutError,
 } from './locking/lock-service.interface';
+
+export * from './prometheus';

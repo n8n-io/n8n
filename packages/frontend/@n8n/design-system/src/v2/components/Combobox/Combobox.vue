@@ -376,8 +376,33 @@ function onClear() {
 	});
 }
 
+/** The embedded tags field must not create tags from typed text. Values come from the list. */
+const multipleTagsProps = {
+	delimiter: '',
+	addOnPaste: false,
+	addOnBlur: false,
+	addOnTab: false,
+};
+
+function allowedTagValues(): Set<string> {
+	const allowed = new Set(optionItems.value.map((item) => item.value));
+	const current = rootModelValue.value;
+	if (Array.isArray(current)) {
+		for (const value of current) {
+			allowed.add(value);
+		}
+	}
+	return allowed;
+}
+
 function onTagsUpdate(value: TagsInputValue[]) {
-	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
+	const allowed = allowedTagValues();
+	const next = value.filter((tag): tag is string => typeof tag === 'string' && allowed.has(tag));
+	const current = Array.isArray(rootModelValue.value) ? rootModelValue.value : [];
+	if (next.length === current.length && next.every((entry, index) => entry === current[index])) {
+		return;
+	}
+	setSelectedValue(next);
 }
 
 // Single selection writes the chosen label into the input. Select that label on
@@ -488,6 +513,7 @@ function onInputBlur() {
 				:display-value="getDisplayValue"
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
+				v-bind="multipleTagsProps"
 				@update:model-value="onTagsUpdate"
 			>
 				<template #input="inputProps">

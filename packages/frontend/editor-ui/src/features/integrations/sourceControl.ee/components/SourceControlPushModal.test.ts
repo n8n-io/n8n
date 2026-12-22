@@ -248,16 +248,17 @@ describe('SourceControlPushModal', () => {
 
 		const { getByText } = renderModal({
 			pinia,
-			props: { data: { eventBus, status: files } },
+			props: { data: { eventBus } },
 		});
 
-		await waitFor(() => {
+		const badge = await waitFor(() => {
 			const fileRow = getByText('Status workflow').closest('[data-workflow-id]');
-			const badge = fileRow?.querySelector('.n8n-badge');
-			expect(badge).toBeInTheDocument();
-			expect(badge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
-			expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
+			const statusBadge = fileRow?.querySelector('.n8n-badge');
+			expect(statusBadge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
+			return statusBadge;
 		});
+		expect(badge).toBeInTheDocument();
+		expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
 	});
 
 	it('should toggle checkboxes', async () => {
