@@ -779,6 +779,38 @@ export const WithActionOpen: Story = {
 	args: { items: [], searchable: false, modelValue: true, maxHeight: 160 },
 };
 
+export const WithTallFooterOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	args: {
+		items: [
+			{ id: 'publish', label: 'Publish', disabled: true },
+			{ id: 'edit', label: 'Continue in editor' },
+		],
+		modelValue: true,
+		maxHeight: 120,
+		width: '14rem',
+		placement: 'bottom-start',
+	},
+	render: (args) => ({
+		components: { DropdownMenu, N8nButton },
+		setup: () => ({ args }),
+		template: `
+		<div>
+			<DropdownMenu v-bind="args">
+				<template #trigger>
+					<N8nButton label="Review changes" />
+				</template>
+				<template #footer>
+					You need permission to publish this workflow. You can still open the editor
+					and save your changes as a draft. Ask a project admin for access to publish.
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
+};
+
 export const ExternalSearch: Story = {
 	render: () => ({
 		components: { DropdownMenu },

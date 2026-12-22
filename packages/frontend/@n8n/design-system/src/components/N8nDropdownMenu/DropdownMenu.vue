@@ -688,6 +688,12 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 		overflow-y: hidden;
 	}
 
+	// Keep one item visible before the footer starts to scroll.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: minmax(var(--height--2xl), 1fr) auto;
+	}
+
 	&[data-state='open'] {
 		@include motion.popover-in;
 	}
@@ -708,7 +714,10 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 /** Match the items inset, and divide the footer from the list across the full width **/
 .footer {
 	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .content[data-state='open'][data-side='top'] {
