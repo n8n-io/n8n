@@ -3,11 +3,13 @@
 The shared Inbox lists workflow reviews and saved Assistant results. Review details, comments, and decisions live in `src/reviews`. The editor supplies the workflow diff renderer and Assistant chat handoff through the SDK. Backend services keep their existing access rules and actions.
 
 Open has two groups: Waiting for review and Authored by you. Assistant results go
-in Waiting for review. Each group has its own cursor, Load more button, and retry.
+in Waiting for review. Each group has its own cursor and Load more button. A failed
+later page retries alone. A failed or partial first page reloads both groups.
 Closed is a flat list with infinite scroll. Group collapse state persists per user.
 
-Review decisions update the loaded rows and counts in place. Approving a selected
-review opens the Closed tab, as before.
+Review decisions update the loaded rows in place. The counts always come from the
+server: the Inbox reads them when an item closes and after each first page.
+Approving a selected review opens the Closed tab, as before.
 
 The Inbox selects the first item once for each tab visit, after the tab loads.
 A selection from a link or from the other tab stays.

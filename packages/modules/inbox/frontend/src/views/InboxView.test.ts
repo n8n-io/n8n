@@ -17,7 +17,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import type { InboxItemChange, InboxSelection } from '../inbox.constants';
 import * as inboxApi from '../inbox.api';
 import { InboxModule } from '../inbox.module';
-import { createInboxListSlice, useInboxStore } from '../inbox.store';
+import { useInboxStore } from '../inbox.store';
 import { useReviewActivityStore } from '../reviews/reviewActivity.store';
 import { useReviewDetailStore } from '../reviews/reviewDetail.store';
 import * as reviewApi from '../reviews/workflowReviews.api';
@@ -57,6 +57,7 @@ const renderOptions = {
      <button data-test-id="load-authored" @click="$emit('loadMore', 'authored')" />
      <button data-test-id="refresh-waiting" @click="$emit('refreshSection', 'waiting')" />
      <button data-test-id="retry-waiting" @click="$emit('retry', 'waiting')" />
+     <button data-test-id="retry-authored" @click="$emit('retry', 'authored')" />
      <button data-test-id="select-review" @click="$emit('select', { type: 'workflow_review', id: 'req-1' })" />
      <button data-test-id="select-other-review" @click="$emit('select', { type: 'workflow_review', id: 'req-2' })" />
      <button data-test-id="select-result" @click="$emit('select', { type: 'self_healing_result', id: 'req-1', projectId: 'p1', workflowId: 'w1' })" />
@@ -105,7 +106,8 @@ const renderOptions = {
 			}),
 			PromotionReviewDetail: {
 				props: ['item'],
-				template: '<div data-test-id="promotion-detail" :data-id="item.id" />',
+				template:
+					'<div data-test-id="promotion-detail" :data-id="item.id" :data-state="item.reviewState" />',
 			},
 		},
 	},
@@ -188,7 +190,7 @@ it('clears source context and keeps the current state and tab', async () => {
 	expect(router.currentRoute.value.fullPath).toBe('/inbox?state=closed&tab=changes');
 });
 
-it('renders a promotion review from its loaded row until its source becomes disabled', async () => {
+it('renders a promotion review from its newest row until its source becomes disabled', async () => {
 	await router.replace('/inbox/promotion-reviews/rev-1');
 	const { getByTestId, queryByTestId } = renderComponent();
 	expect(queryByTestId('promotion-detail')).not.toBeInTheDocument();
@@ -196,6 +198,12 @@ it('renders a promotion review from its loaded row until its source becomes disa
 	store.lists.waiting.items = [promotionItem()];
 	await waitAllPromises();
 	expect(getByTestId('promotion-detail')).toHaveAttribute('data-id', 'rev-1');
+	expect(getByTestId('promotion-detail')).toHaveAttribute('data-state', 'open');
+
+	// Closed loads the merged review while Open still has the old row.
+	store.lists.closed.items = [{ ...promotionItem(), state: 'closed', reviewState: 'merged' }];
+	await waitAllPromises();
+	expect(getByTestId('promotion-detail')).toHaveAttribute('data-state', 'merged');
 
 	store.disabledSources = ['promotion_review'];
 	await waitAllPromises();
@@ -301,6 +309,10 @@ it('keeps Assistant selection through detail tabs and reconciles its closure thr
 	expect(inbox.openCount).toBe(2);
 	expect(inbox.closedCount).toBe(0);
 
+	vi.mocked(inboxApi.fetchInboxSummary).mockResolvedValue({
+		...metadata,
+		counts: { open: 1, closed: 1 },
+	});
 	reportResultChange({ type: 'self_healing_result', id: 'req-1', state: 'closed' });
 	await waitAllPromises();
 
@@ -322,7 +334,6 @@ it('keeps Assistant selection through detail tabs and reconciles its closure thr
 	});
 	expect(getByTestId('result-detail')).toHaveAttribute('data-id', 'req-1');
 	expect(queryByTestId('review-detail')).not.toBeInTheDocument();
-	expect(inboxApi.fetchInboxSummary).toHaveBeenCalledOnce();
 });
 
 it('follows a selected item to Closed after its detail reports the new state', async () => {
@@ -750,6 +761,10 @@ it.each([
 		vi.mocked(reviewApi.fetchWorkflowReviewRequestDetail).mockClear();
 		vi.mocked(reviewApi.fetchWorkflowReviewActivity).mockClear();
 		vi.mocked(reviewApi.fetchWorkflowReviewRequestDetail).mockResolvedValue({ ...approvedReview });
+		vi.mocked(inboxApi.fetchInboxSummary).mockResolvedValue({
+			...metadata,
+			counts: { open: 1, closed: 1 },
+		});
 		pending.resolve({ ...approvedReview, autoPublish: { status: 'published' } });
 		await waitAllPromises();
 		staleDetail.resolve({ ...openReview });
@@ -845,15 +860,12 @@ function resultItem(): InboxSelfHealingItem {
 	};
 }
 
-it('routes group pagination and retry to the named slice', async () => {
+it('routes group pagination to the named slice', async () => {
 	const loadAuthored = vi.spyOn(store.lists.authored, 'loadMore').mockResolvedValue(undefined);
-	const retryWaiting = vi.spyOn(store.lists.waiting, 'retry').mockResolvedValue(undefined);
 	const { getByTestId } = renderComponent();
 	getByTestId('load-authored').click();
-	getByTestId('retry-waiting').click();
 	await waitAllPromises();
 	expect(loadAuthored).toHaveBeenCalledOnce();
-	expect(retryWaiting).toHaveBeenCalledOnce();
 });
 
 it('shows the Open empty state only after both groups load successfully', async () => {
@@ -918,47 +930,57 @@ it.each(['list', 'loadMore'] as const)(
 	},
 );
 
-it('restarts a partial group after a page failure while retaining exact page retry', async () => {
-	const request = vi
-		.fn()
-		.mockResolvedValueOnce({
-			data: [resultItem()],
-			nextCursor: 'partial-next',
-			hasMore: true,
-			partial: true,
-			failedSources: ['workflow_review'],
-			disabledSources: [],
-		})
-		.mockRejectedValueOnce(new Error('Page failed'))
-		.mockRejectedValueOnce(new Error('Page still failed'))
-		.mockResolvedValueOnce({
-			data: [reviewItem(), resultItem()],
-			nextCursor: null,
-			hasMore: false,
-			partial: false,
-			failedSources: [],
-			disabledSources: [],
+it.each(['retry-authored', 'refresh-waiting'])(
+	'retries only the failed page of a group, then reloads both groups and the counts on %s',
+	async (retryFirstPage) => {
+		const inboxSettings = useSettingsStore().settings.inbox;
+		createTestingPinia({ stubActions: false });
+		useSettingsStore().settings.inbox = inboxSettings;
+		const inbox = useInboxStore();
+		const metadata = { partial: false, failedSources: [], disabledSources: [] };
+		vi.mocked(inboxApi.fetchInboxSummary).mockResolvedValue({
+			...metadata,
+			counts: { open: 1, closed: 0 },
 		});
-	const waiting = createInboxListSlice(request, vi.fn());
-	store.lists.waiting = waiting;
-	await waiting.fetchList();
-	await waiting.loadMore();
-	const { getByTestId } = renderComponent();
-	getByTestId('retry-waiting').click();
-	await waitAllPromises();
-	expect(request).toHaveBeenLastCalledWith('partial-next');
-	expect(waiting.partial).toBe(true);
-	getByTestId('refresh-waiting').click();
-	await waitAllPromises();
-	expect(request).toHaveBeenLastCalledWith();
-	expect(waiting.items.map((item) => item.type)).toEqual([
-		'workflow_review',
-		'self_healing_result',
-	]);
-	expect(waiting.partial).toBe(false);
-	expect(waiting.error).toBeNull();
-	expect(waiting.nextCursor).toBeNull();
-});
+		// Waiting is partial and has a failed second page. Authored has a failed first page.
+		vi.mocked(inboxApi.fetchInbox).mockImplementation(async (_context, query) => {
+			if (query.category === 'authored' || query.cursor) throw new Error('Request failed');
+			return {
+				...inboxPage([reviewItem()]),
+				nextCursor: 'waiting-2',
+				hasMore: true,
+				partial: true,
+				failedSources: ['self_healing_result'],
+			};
+		});
+		const { getByTestId } = renderComponent();
+		await waitAllPromises();
+		await inbox.lists.waiting.loadMore();
+		vi.mocked(inboxApi.fetchInbox).mockClear();
+		vi.mocked(inboxApi.fetchInboxSummary).mockClear();
+
+		getByTestId('retry-waiting').click();
+		await waitAllPromises();
+		expect(inboxApi.fetchInbox).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({ category: 'waiting', cursor: 'waiting-2' }),
+		);
+		expect(inboxApi.fetchInboxSummary).not.toHaveBeenCalled();
+
+		// Another reviewer closes the review in Waiting, and the server recovers.
+		vi.mocked(inboxApi.fetchInbox).mockResolvedValue(inboxPage([]));
+		vi.mocked(inboxApi.fetchInboxSummary).mockResolvedValue({
+			...metadata,
+			counts: { open: 0, closed: 1 },
+		});
+		getByTestId(retryFirstPage).click();
+		await waitAllPromises();
+		expect(inbox.lists.waiting.items).toEqual([]);
+		expect(inbox.isEmpty).toBe(true);
+		expect(inbox.openCount).toBe(0);
+		expect(inbox.closedCount).toBe(1);
+	},
+);
 
 it('does not reload the Inbox on a timer or window focus', async () => {
 	vi.useFakeTimers();

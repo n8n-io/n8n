@@ -78,13 +78,20 @@ beforeEach(() => {
 });
 
 describe('review decisions', () => {
-	it('offers no decision actions for a closed review', async () => {
-		reviewStore.detail = createDetail({ state: 'closed', decision: 'approved' });
+	it('removes the decision actions and refreshes the feed when another reviewer closes the review', async () => {
+		const { queryByTestId, rerender } = renderComponent({ props: { listItem: createInboxItem() } });
+		await waitAllPromises();
+		expect(queryByTestId('workflow-review-decision-popover')).toBeInTheDocument();
+		activityStore.fetchFeed.mockClear();
+		reviewStore.fetchDetail.mockImplementation(async () => {
+			reviewStore.detail = createDetail({ state: 'closed', decision: 'approved' });
+		});
 
-		const { queryByTestId } = renderComponent();
+		await rerender({ listItem: { ...createInboxItem(), state: 'closed', decision: 'approved' } });
 		await waitAllPromises();
 
 		expect(queryByTestId('workflow-review-decision-popover')).not.toBeInTheDocument();
+		expect(activityStore.fetchFeed).toHaveBeenCalledExactlyOnceWith('req-1');
 	});
 	it('submits an approval for the selected review', async () => {
 		const { getByTestId } = renderComponent();

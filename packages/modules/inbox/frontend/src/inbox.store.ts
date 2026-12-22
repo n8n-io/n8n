@@ -152,10 +152,6 @@ export function createInboxListSlice(
 		loadMore,
 		removeSources,
 		reset,
-		async retry() {
-			if (state.failedRequest === 'loadMore') await loadMore();
-			else await fetchList();
-		},
 	});
 }
 
@@ -174,6 +170,7 @@ export const useInboxStore = defineStore('inbox', () => {
 	const disabledSources = ref<InboxSourceType[]>([]);
 	const enabled = computed(() => settingsStore.settings.inbox?.enabled === true);
 	let summaryRequestSeq = 0;
+	let resetGeneration = 0;
 	// Unknown until loaded. A failed request keeps it unknown, so the Inbox shows no setup prompt.
 	const selfHealingStatus = ref<SelfHealingStatusDto | null>(null);
 	const selfHealingStatusLoading = ref(false);
@@ -311,22 +308,22 @@ export const useInboxStore = defineStore('inbox', () => {
 			selfHealingStatusLoading.value,
 	);
 
+	/** The first page syncs promotion reviews on the server, so the counts are read after it. */
 	async function fetchActiveTab() {
 		if (!enabled.value) return;
+		const generation = resetGeneration;
 		await Promise.all(activeLists.value.map(async (list) => await list.fetchList()));
+		if (generation === resetGeneration) await fetchSummary();
 	}
 
 	async function refreshListAndSummary() {
-		// The first page syncs promotion reviews before the summary counts them.
-		await Promise.all([fetchActiveTab().then(fetchSummary), loadSelfHealingStatus()]);
+		await Promise.all([fetchActiveTab(), loadSelfHealingStatus()]);
 	}
 
 	function reconcileItemChange(change: InboxItemChange) {
-		let previousState: InboxState | undefined;
 		for (const [key, list] of Object.entries(lists)) {
 			const item = list.items.find((row) => row.type === change.type && row.id === change.id);
 			if (!item) continue;
-			previousState ??= item.state;
 			if (change.state) item.state = change.state;
 			if (change.updatedAt) item.updatedAt = change.updatedAt;
 			if (item.type === 'workflow_review' && change.decision) item.decision = change.decision;
@@ -334,15 +331,8 @@ export const useInboxStore = defineStore('inbox', () => {
 				list.items = list.items.filter((row) => row !== item);
 			}
 		}
-		if (change.state !== 'closed') return;
-		// A late result can arrive after a summary that already counts it.
-		// Count only a row that closes now. Without a row, ask the server.
-		if (previousState === 'open') {
-			if (openCount.value !== null) openCount.value = Math.max(0, openCount.value - 1);
-			if (closedCount.value !== null) closedCount.value++;
-		} else if (!previousState) {
-			void fetchSummary();
-		}
+		// A count read that is still running can miss this change. A new read replaces it.
+		if (change.state === 'closed') void fetchSummary();
 	}
 
 	async function setActiveTab(tab: InboxState) {
@@ -358,6 +348,7 @@ export const useInboxStore = defineStore('inbox', () => {
 	}
 
 	function resetLists() {
+		resetGeneration++;
 		summaryRequestSeq++;
 		selfHealingStatusRequestSeq++;
 		selfHealingStatus.value = null;
