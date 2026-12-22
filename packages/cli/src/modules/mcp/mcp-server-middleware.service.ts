@@ -197,6 +197,7 @@ export class McpServerMiddlewareService {
 			typeof tokenId === 'string'
 		) {
 			mcpReq.mcpTokenId = tokenId;
+			if (req.method === 'POST') this.telemetry.trackAuthenticatedPost(tokenId);
 			this.clientUsage.recordUseWhenServed(res, {
 				userId: user.id,
 				clientId: context.clientId,

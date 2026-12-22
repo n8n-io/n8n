@@ -19,6 +19,7 @@ import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-t
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../oauth-signing-key.constants';
 import { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
+import { oauthFlowContext } from '../oauth-flow-context';
 import { OAuthTokenService } from '../oauth-token.service';
 import { JWTVerificationError } from '../oauth.errors';
 import {
@@ -306,7 +307,14 @@ describe('OAuthTokenService', () => {
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
 			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
 
-			const result = await service.validateAndRotateRefreshToken(refreshToken, clientId);
+			const context = { reported: false };
+			const result = await oauthFlowContext.run(
+				context,
+				async () => await service.validateAndRotateRefreshToken(refreshToken, clientId),
+			);
+			const { jti } = jwtService.decodeUnverified(result.access_token);
+			expect(jti).toEqual(expect.any(String));
+			expect(context).toEqual({ reported: false, refreshedTokenId: jti });
 
 			expect(result).toEqual({
 				access_token: expect.stringMatching(/^[\w-]+\.[\w-]+\.[\w-]+$/),

@@ -36,6 +36,22 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 					count: z.number().int().positive(),
 				}),
 			),
+			refreshed_tokens_accepted: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'Refreshed tokens that authenticated a POST within five minutes. Each token counts once, even if the RPC fails. Omitted on multi-main instances.',
+				),
+			matched_refresh_handshakes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'First successful handshakes within five minutes of refresh. They can overlap with accepted tokens from this or the previous interval. Omitted on multi-main instances.',
+				),
 			matched_handshakes: z
 				.number()
 				.int()

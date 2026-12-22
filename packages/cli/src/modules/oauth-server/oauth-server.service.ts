@@ -512,6 +512,11 @@ export class OAuthServerService implements OAuthServerProvider {
 				// The provider and the SDK response can both report the same failure.
 				if (context.reported) return;
 				context.reported = true;
+				if (step === 'refresh' && outcome === 'ok' && resourceUrl && context.refreshedTokenId) {
+					const mcp = this.resourceRegistry.getById(INSTANCE_MCP_RESOURCE_ID);
+					const urls = mcp && (mcp.getResourceUrls?.() ?? [mcp.getResourceUrl()]);
+					if (urls?.includes(resourceUrl.replace(/\/$/, ''))) tokenId = context.refreshedTokenId;
+				}
 				if (step === 'token' && !resource && context.approvedResource !== undefined) {
 					resourceUrl =
 						context.approvedResource ??

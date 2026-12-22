@@ -31,6 +31,7 @@ import { OAuthSigningKeyService } from './oauth-signing-key.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
 import { OAuthGrantService } from './oauth-grant.service';
+import { oauthFlowContext } from './oauth-flow-context';
 
 /**
  * Manages the OAuth 2.1 token lifecycle for the shared OAuth server.
@@ -224,12 +225,11 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 			// Minted from the stored resource, not the requested spelling, so the binding
 			// cannot drift across rotations.
-			const { accessToken, refreshToken: newRefreshToken } = this.generateTokenPair(
-				refreshTokenRecord.userId,
-				clientId,
-				grantedResource,
-				scopes,
-			);
+			const {
+				accessToken,
+				refreshToken: newRefreshToken,
+				tokenId,
+			} = this.generateTokenPair(refreshTokenRecord.userId, clientId, grantedResource, scopes);
 
 			await this.accessTokenRepository.insertToken(
 				{
@@ -254,6 +254,9 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				},
 				ctx,
 			);
+
+			const flow = oauthFlowContext.getStore();
+			if (flow) flow.refreshedTokenId = tokenId;
 
 			this.logger.info('Refresh token rotated and new access token issued', {
 				clientId,

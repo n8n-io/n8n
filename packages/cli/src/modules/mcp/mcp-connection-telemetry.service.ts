@@ -39,8 +39,13 @@ function clientVersion(version: unknown) {
 export class McpConnectionTelemetry {
 	private steps: Summary['steps'] = [];
 	private matchedHandshakes = 0;
-	// Only the verified token ID can identify a grant. Keep it local and use it once.
-	private readonly attempts = new LRUCache<string, true>({
+	private refreshedTokensAccepted = 0;
+	private matchedRefreshHandshakes = 0;
+	// A refresh can resume an existing connection without another handshake.
+	private readonly attempts = new LRUCache<
+		string,
+		{ step: 'token' | 'refresh'; accepted: boolean }
+	>({
 		max: 1000,
 		ttl: 5 * Time.minutes.toMilliseconds,
 		ttlAutopurge: true,
@@ -55,15 +60,29 @@ export class McpConnectionTelemetry {
 		telemetry.addBufferFlusher(() => this.flush());
 	}
 
+	trackAuthenticatedPost(tokenId: string) {
+		try {
+			if (!this.telemetry.isEnabled()) return;
+			const attempt = this.attempts.get(tokenId);
+			if (attempt?.step !== 'refresh' || attempt.accepted) return;
+			attempt.accepted = true;
+			this.refreshedTokensAccepted++;
+		} catch {
+			// Telemetry cannot interrupt authentication.
+		}
+	}
+
 	trackConnection(
 		payload: Omit<Connection, 'client_name'> & { client_name?: string },
 		tokenId?: string,
 	) {
 		try {
 			if (!this.telemetry.isEnabled()) return;
-			if (tokenId && payload.mcp_connection_status === 'success' && this.attempts.has(tokenId)) {
+			if (tokenId && payload.mcp_connection_status === 'success') {
+				const attempt = this.attempts.get(tokenId);
 				this.attempts.delete(tokenId);
-				this.matchedHandshakes++;
+				if (attempt?.step === 'token') this.matchedHandshakes++;
+				if (attempt?.step === 'refresh') this.matchedRefreshHandshakes++;
 			}
 			const family = clientFamily(payload.client_name);
 			this.telemetry.track(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
@@ -99,8 +118,13 @@ export class McpConnectionTelemetry {
 				else this.steps.push({ step, outcome, count: 1 });
 
 				// With multiple mains another process could serve the first handshake.
-				if (step === 'token' && outcome === 'ok' && tokenId && !this.instanceSettings.isMultiMain) {
-					this.attempts.set(tokenId, true);
+				if (
+					(step === 'token' || step === 'refresh') &&
+					outcome === 'ok' &&
+					tokenId &&
+					!this.instanceSettings.isMultiMain
+				) {
+					this.attempts.set(tokenId, { step, accepted: false });
 				}
 			} catch {
 				// Do not interrupt OAuth or other listeners.
@@ -113,15 +137,27 @@ export class McpConnectionTelemetry {
 	}
 
 	private flush() {
-		if (!this.steps.length && !this.matchedHandshakes) return;
-		const { steps, matchedHandshakes } = this;
+		const { steps, matchedHandshakes, refreshedTokensAccepted, matchedRefreshHandshakes } = this;
+		if (
+			!steps.length &&
+			!matchedHandshakes &&
+			!refreshedTokensAccepted &&
+			!matchedRefreshHandshakes
+		)
+			return;
 		this.steps = [];
 		this.matchedHandshakes = 0;
+		this.refreshedTokensAccepted = 0;
+		this.matchedRefreshHandshakes = 0;
 		try {
 			if (!this.telemetry.isEnabled()) return;
 			this.telemetry.track(TELEMETRY_EVENT.MCP.OAUTH_FLOW_SUMMARY, {
 				steps,
-				...(!this.instanceSettings.isMultiMain && { matched_handshakes: matchedHandshakes }),
+				...(!this.instanceSettings.isMultiMain && {
+					matched_handshakes: matchedHandshakes,
+					refreshed_tokens_accepted: refreshedTokensAccepted,
+					matched_refresh_handshakes: matchedRefreshHandshakes,
+				}),
 			});
 		} catch {
 			// Other telemetry buffers still need to flush.

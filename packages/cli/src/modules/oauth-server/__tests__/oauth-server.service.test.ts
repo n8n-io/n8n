@@ -34,6 +34,7 @@ import { OAuthClientRepository } from '../database/repositories/oauth-client.rep
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
 import type { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
+import { oauthFlowContext } from '../oauth-flow-context';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { OAuthConsentService } from '../oauth-consent.service';
 import { OAuthServerService } from '../oauth-server.service';
@@ -1703,12 +1704,22 @@ describe('OAuthServerService', () => {
 
 			tokenService.validateAndRotateRefreshToken.mockResolvedValue(newTokens);
 
-			const result = await service.exchangeRefreshToken(
-				client,
-				'old-refresh-token',
-				['read'],
-				new URL('https://n8n.example.com/mcp-server/http'),
+			const result = await oauthFlowContext.run(
+				{ reported: false, refreshedTokenId: 'new-id' },
+				async () =>
+					await service.exchangeRefreshToken(
+						client,
+						'old-refresh-token',
+						['read'],
+						new URL('https://n8n.example.com/mcp-server/http'),
+					),
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
+				step: 'refresh',
+				outcome: 'ok',
+				resourceUrl: TEST_RESOURCE_URL,
+				tokenId: 'new-id',
+			});
 
 			expect(tokenService.validateAndRotateRefreshToken).toHaveBeenCalledWith(
 				'old-refresh-token',
@@ -1839,7 +1850,10 @@ describe('OAuthServerService', () => {
 				},
 			);
 
-			await service.exchangeRefreshToken(client, 'old-refresh-token');
+			await oauthFlowContext.run(
+				{ reported: false, refreshedTokenId: 'custom-id' },
+				async () => await service.exchangeRefreshToken(client, 'old-refresh-token'),
+			);
 
 			expect(eventService.emit).toHaveBeenCalledWith('oauth-flow-step', {
 				step: 'refresh',

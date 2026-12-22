@@ -45,6 +45,8 @@ describe('McpConnectionTelemetry', () => {
 				summary,
 				{
 					steps: [{ step: 'token', outcome: 'ok', count: 1 }],
+					refreshed_tokens_accepted: 0,
+					matched_refresh_handshakes: 0,
 					matched_handshakes: 1,
 				},
 			],
@@ -94,6 +96,8 @@ describe('McpConnectionTelemetry', () => {
 				{ step: 'refresh', outcome: 'ok', count: 1 },
 				{ step: 'refresh', outcome: 'invalid_grant', count: 1 },
 			],
+			refreshed_tokens_accepted: 0,
+			matched_refresh_handshakes: 0,
 			matched_handshakes: 0,
 		});
 	});
@@ -147,40 +151,111 @@ describe('McpConnectionTelemetry', () => {
 		flush();
 		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
 			steps: [{ step: 'token', outcome: 'ok', count: 2 }],
+			refreshed_tokens_accepted: 0,
+			matched_refresh_handshakes: 0,
 			matched_handshakes: 1,
 		});
 		service.trackConnection(success, 'client-b');
 		service.trackConnection(success, 'client-a');
 		service.trackConnection(success, 'client-a');
 		flush();
-		expect(telemetry.track).toHaveBeenLastCalledWith(summary, { steps: [], matched_handshakes: 1 });
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [],
+			refreshed_tokens_accepted: 0,
+			matched_refresh_handshakes: 0,
+			matched_handshakes: 1,
+		});
 	});
 
-	it('does not collect grants or connections while diagnostics are disabled', () => {
-		telemetry.isEnabled.mockReturnValue(false);
-		events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
-		service.trackConnection(success);
-		telemetry.isEnabled.mockReturnValue(true);
-		service.trackConnection(success, 'local');
+	it('counts the first authenticated post and the first successful handshake after a refresh separately', () => {
+		events.emit('oauth-flow-step', {
+			step: 'refresh',
+			outcome: 'ok',
+			resourceUrl: alias,
+			tokenId: 'rotated',
+		});
+		service.trackAuthenticatedPost('another');
+		service.trackAuthenticatedPost('rotated');
+		service.trackAuthenticatedPost('rotated');
+		service.trackConnection({ ...success, mcp_connection_status: 'error' }, 'rotated');
 		flush();
-		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
-			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
-			success,
-		);
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [{ step: 'refresh', outcome: 'ok', count: 1 }],
+			matched_handshakes: 0,
+			refreshed_tokens_accepted: 1,
+			matched_refresh_handshakes: 0,
+		});
+		service.trackAuthenticatedPost('rotated');
+		service.trackConnection(success, 'rotated');
+		service.trackConnection(success, 'rotated');
+		flush();
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [],
+			matched_handshakes: 0,
+			refreshed_tokens_accepted: 0,
+			matched_refresh_handshakes: 1,
+		});
 	});
 
-	it('leaves a late handshake unlinked', () => {
+	it('ignores failed refreshes and tokens from a different resource', () => {
+		events.emit('oauth-flow-step', {
+			step: 'refresh',
+			outcome: 'invalid_grant',
+			resourceUrl: url,
+			tokenId: 'failed',
+		});
+		events.emit('oauth-flow-step', {
+			step: 'refresh',
+			outcome: 'ok',
+			surface: 'mcp-servers',
+			resourceUrl: url,
+			tokenId: 'other',
+		});
+		for (const id of ['failed', 'other']) {
+			service.trackAuthenticatedPost(id);
+			service.trackConnection(success, id);
+		}
+		flush();
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [{ step: 'refresh', outcome: 'invalid_grant', count: 1 }],
+			matched_handshakes: 0,
+			refreshed_tokens_accepted: 0,
+			matched_refresh_handshakes: 0,
+		});
+	});
+
+	it.each(['token', 'refresh'] as const)(
+		'does not collect grants or connections while diagnostics are disabled (%s)',
+		(step) => {
+			telemetry.isEnabled.mockReturnValue(false);
+			events.emit('oauth-flow-step', { ...issued, step, tokenId: 'local' });
+			service.trackConnection(success);
+			telemetry.isEnabled.mockReturnValue(true);
+			service.trackAuthenticatedPost('local');
+			service.trackConnection(success, 'local');
+			flush();
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
+				success,
+			);
+		},
+	);
+
+	it.each(['token', 'refresh'] as const)('leaves a late handshake unlinked (%s)', (step) => {
 		const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
 		try {
-			events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
+			events.emit('oauth-flow-step', { ...issued, step, tokenId: 'local' });
 			clock.mockReturnValue(301_000);
+			service.trackAuthenticatedPost('local');
 			service.trackConnection(
 				{ request_category: 'discover', mcp_connection_status: 'success', auth_type: 'oauth' },
 				'local',
 			);
 			flush();
 			expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
-				steps: [{ step: 'token', outcome: 'ok', count: 1 }],
+				steps: [{ step, outcome: 'ok', count: 1 }],
+				refreshed_tokens_accepted: 0,
+				matched_refresh_handshakes: 0,
 				matched_handshakes: 0,
 			});
 		} finally {
@@ -188,15 +263,19 @@ describe('McpConnectionTelemetry', () => {
 		}
 	});
 
-	it('leaves the grant unlinked when another main can serve the first handshake', () => {
-		Object.assign(settings, { isMultiMain: true });
-		events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
-		service.trackConnection(success, 'local');
-		flush();
-		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
-			steps: [{ step: 'token', outcome: 'ok', count: 1 }],
-		});
-	});
+	it.each(['token', 'refresh'] as const)(
+		'leaves the grant unlinked when another main can serve the first handshake (%s)',
+		(step) => {
+			Object.assign(settings, { isMultiMain: true });
+			events.emit('oauth-flow-step', { ...issued, step, tokenId: 'local' });
+			service.trackAuthenticatedPost('local');
+			service.trackConnection(success, 'local');
+			flush();
+			expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+				steps: [{ step, outcome: 'ok', count: 1 }],
+			});
+		},
+	);
 
 	it('lets other buffers flush when the summary fails', () => {
 		events.emit('oauth-flow-step', issued);
