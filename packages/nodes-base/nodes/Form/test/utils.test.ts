@@ -40,6 +40,7 @@ import {
 	FORM_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	WAIT_NODE_TYPE,
+	WorkflowConfigurationError,
 } from 'n8n-workflow';
 
 import {
@@ -938,6 +939,19 @@ describe('FormTrigger, formWebhook', () => {
 			});
 			expect(end).toHaveBeenCalled();
 			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			setupContext(ctx, { method: 'GET' });
+			const shown = new WorkflowConfigurationError(ctx.getNode(), 'SSO is not available');
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+			await expect(formWebhook(ctx)).rejects.toBe(shown);
+
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+			await expect(formWebhook(ctx)).rejects.toThrow('Form OAuth2 flow failed');
 		});
 
 		// A value that isn't valid percent-encoding must read as no cookie, so the flow

@@ -1,6 +1,8 @@
 import {
 	migrateToLatest,
+	oidcTriggerFor,
 	trustedSourceConfigSchemaFor,
+	withOidcTrigger,
 	type AuthenticationDriver,
 	type Credential,
 	type Extracted,
@@ -203,6 +205,53 @@ describe('OAuth2AuthenticationService', () => {
 
 			expect(result).toMatchObject({ ok: false, reason: 'source-unusable' });
 			expect(driver.verify).not.toHaveBeenCalled();
+		});
+
+		describe('on a trigger, with a source that the OIDC login gave the triggers', () => {
+			const ssoSource = (enabled: boolean): TrustedSource => {
+				const config = migrateToLatest(
+					trustedSourceConfigSchemaFor('admin').parse({
+						version: 3,
+						authentication: { type: 'oauth2' },
+						surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+						'sso-login': {
+							oidc: {
+								enabled,
+								discoveryEndpoint: `${ISSUER}/.well-known/openid-configuration`,
+								clientId: 'sso-client',
+								clientSecret: 'sso-secret',
+							},
+						},
+					}),
+					{ managedBy: 'admin' },
+				);
+				const trigger = oidcTriggerFor({ clientId: 'sso-client', clientSecret: 'sso-secret' });
+				return { ...source(), config: withOidcTrigger(config, trigger) };
+			};
+			const onTrigger = () => extracted({ surface: 'trigger' });
+
+			it('rejects as sso-not-available when the login is turned off', async () => {
+				bearerFake.selectSource.mockResolvedValue(ssoSource(false));
+
+				const result = await service.authenticate(onTrigger());
+
+				expect(result).toEqual({
+					ok: false,
+					reason: 'sso-not-available',
+					detail: 'SSO is not available',
+				});
+				expect(bearerFake.verify).not.toHaveBeenCalled();
+			});
+
+			it('verifies the token while the login is on', async () => {
+				const src = ssoSource(true);
+				const input = onTrigger();
+				const expected = verified(input, src);
+				bearerFake.selectSource.mockResolvedValue(src);
+				bearerFake.verify.mockResolvedValue(expected);
+
+				expect(await service.authenticate(input)).toBe(expected);
+			});
 		});
 
 		it('returns what the driver verified', async () => {

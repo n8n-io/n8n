@@ -2,6 +2,10 @@ import {
 	holdsSsoLogin,
 	holdsSsoLoginOf,
 	isSsoLoginEnabled,
+	isSsoTriggerUnavailable,
+	oidcTriggerFor,
+	oidcTriggerOf,
+	withOidcTrigger,
 	withoutSsoLoginPart,
 	withSsoLoginOf,
 	withSsoLoginPartOf,
@@ -159,5 +163,98 @@ describe('withoutSsoLoginPart', () => {
 
 		expect(stripped['sso-login']).toEqual({ saml: samlSource()['sso-login']?.saml });
 		expect(stripped.surfaces).toHaveProperty('sso-login');
+	});
+});
+
+describe('withOidcTrigger', () => {
+	const ssoTrigger = oidcTriggerFor({ clientId: 'sso-client', clientSecret: 'sso-secret' });
+	/** `ssoSource` after an OIDC save that gives the source to the triggers. */
+	const ssoOnTriggers = (enabled = true) => withOidcTrigger(ssoSource(enabled), ssoTrigger);
+
+	it('gives a source without trigger settings the trigger surface and the SSO client', () => {
+		const config = ssoOnTriggers();
+
+		expect(config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+		expect(oidcTriggerOf(config).client).toEqual({
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile'],
+		});
+	});
+
+	it('keeps the trigger settings and the client that an admin set', () => {
+		const adminSource = parse({
+			version: 3,
+			authentication: {
+				type: 'oauth2',
+				client: { kind: 'registered', clientId: 'trigger-client' },
+			},
+			surfaces: { trigger: { audiences: ['api://n8n'] } },
+		});
+
+		const config = withOidcTrigger(
+			withSsoLoginPartOf(adminSource, ssoSource(), 'oidc'),
+			ssoTrigger,
+		);
+
+		expect(oidcTriggerOf(config)).toEqual(oidcTriggerOf(adminSource));
+	});
+
+	it('replaces the values that the OIDC login gave when the client changes', () => {
+		const next = oidcTriggerFor({ clientId: 'new-client', clientSecret: 'new-secret' });
+
+		const config = withOidcTrigger(ssoOnTriggers(), next);
+
+		expect(oidcTriggerOf(config)).toEqual(next);
+	});
+
+	it('removes the values that the OIDC login gave when the save gives the triggers none', () => {
+		const config = withOidcTrigger(ssoOnTriggers(), {});
+
+		expect(config.surfaces).not.toHaveProperty('trigger');
+		expect(config.authentication).not.toHaveProperty('client');
+	});
+
+	it('goes with the OIDC login, so a source with no other surface is left with none', () => {
+		const stripped = withoutSsoLoginPart(ssoOnTriggers(), 'oidc');
+
+		expect(stripped.surfaces).toEqual({});
+		expect(stripped.authentication).not.toHaveProperty('client');
+	});
+
+	it('stays when the SAML login goes', () => {
+		const stripped = withoutSsoLoginPart(withSaml(ssoOnTriggers()), 'saml');
+
+		expect(oidcTriggerOf(stripped)).toEqual(ssoTrigger);
+	});
+
+	describe('isSsoTriggerUnavailable', () => {
+		it('is false while the OIDC login is on', () => {
+			expect(isSsoTriggerUnavailable(ssoOnTriggers(true))).toBe(false);
+		});
+
+		it('is true when the OIDC login is off and gave the trigger settings', () => {
+			expect(isSsoTriggerUnavailable(ssoOnTriggers(false))).toBe(true);
+		});
+
+		it('is false when an admin set the trigger settings and the client', () => {
+			const adminSource = parse({
+				version: 3,
+				authentication: {
+					type: 'oauth2',
+					client: { kind: 'registered', clientId: 'trigger-client' },
+				},
+				surfaces: { trigger: { audiences: ['api://n8n'] } },
+			});
+
+			expect(
+				isSsoTriggerUnavailable(withSsoLoginPartOf(adminSource, ssoSource(false), 'oidc')),
+			).toBe(false);
+		});
+
+		it('is false for a source without an OIDC login', () => {
+			expect(isSsoTriggerUnavailable(triggerSource)).toBe(false);
+		});
 	});
 });

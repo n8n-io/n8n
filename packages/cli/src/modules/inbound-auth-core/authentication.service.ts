@@ -2,6 +2,8 @@ import { Service } from '@n8n/di';
 import {
 	AuthenticationDriver,
 	AuthenticationService,
+	isSsoTriggerUnavailable,
+	SSO_NOT_AVAILABLE_MESSAGE,
 	TrustedSource,
 	TrustedSourceStore,
 	type AdvertisedResource,
@@ -67,6 +69,9 @@ export class OAuth2AuthenticationService extends AuthenticationService {
 
 		if (extracted.acceptedSourceIds && !extracted.acceptedSourceIds.includes(source.id))
 			return { ok: false, reason: 'source-not-accepted' };
+
+		if (extracted.surface === 'trigger' && isSsoTriggerUnavailable(source.config))
+			return { ok: false, reason: 'sso-not-available', detail: SSO_NOT_AVAILABLE_MESSAGE };
 
 		if (source.status !== 'healthy')
 			return { ok: false, reason: 'source-unusable', detail: `source status is ${source.status}` };

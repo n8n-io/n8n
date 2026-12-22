@@ -14,6 +14,7 @@ import { testDb } from '@n8n/backend-test-utils';
 import { DbLockService, PersonRepository, SettingsRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
+import { isSsoTriggerUnavailable, type TrustedSource } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
@@ -23,6 +24,7 @@ import { AUTH_COOKIE_NAME } from '@/constants';
 import { SSO_LOGIN_FAILED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
+import { TrustedSourceDbDirectory } from '@/modules/inbound-auth-core/trusted-source-directory.service';
 import {
 	SsoTrustedSourceConflictError,
 	TrustedSourceDbStore,
@@ -203,6 +205,142 @@ describe('OIDC settings as a trusted source', () => {
 		const row = await rows.findOneByOrFail({ issuer: ISSUER });
 		expect(row.config).not.toContain('sso-secret');
 		expect(await Container.get(Cipher).decryptV2(row.config)).toContain('sso-secret');
+	});
+
+	describe('with the SSO source on triggers', () => {
+		const ssoClient = {
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile'],
+		};
+		const clientOf = ({ config: { authentication } }: TrustedSource) =>
+			authentication.type === 'oauth2' ? authentication.client : undefined;
+
+		/** What the trusted-source picker of a trigger lists. */
+		const picker = async (capability?: 'verify-jwt' | 'redirect-login') =>
+			await Container.get(TrustedSourceDbDirectory).listTrustedSources({
+				surface: 'trigger',
+				capability,
+			});
+
+		/** Records the discovery documents of the provider, as a discovery run does. */
+		const discover = async (source: TrustedSource) => {
+			const token = await store.claimDiscovery(source);
+			if (!token) throw new Error('The discovery of the source is claimed');
+			const endpoint = (name: string) => `${ISSUER}/protocol/openid-connect/${name}`;
+			const fetchedAt = new Date().toISOString();
+			await store.recordDiscovery(source, token, {
+				status: 'healthy',
+				lastError: null,
+				metadata: {
+					version: 1,
+					documents: [
+						{
+							kind: 'openid-configuration',
+							fetchedAt,
+							document: {
+								issuer: ISSUER,
+								authorization_endpoint: endpoint('auth'),
+								token_endpoint: endpoint('token'),
+								jwks_uri: endpoint('certs'),
+							},
+						},
+					],
+				},
+			});
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'true');
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('shows no SSO source in the picker while SSO is not configured', async () => {
+			expect(await picker()).toEqual([]);
+		});
+
+		it('accepts the source on the trigger surface with the SSO client, so the picker of each trigger lists it', async () => {
+			await oidcService.updateConfig(settings());
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(clientOf(source)).toEqual(ssoClient);
+
+			await discover(source);
+			const listed = [{ id: source.id, name: 'SSO (OIDC)' }];
+			expect(await picker('verify-jwt')).toEqual(listed);
+			expect(await picker('redirect-login')).toEqual(listed);
+		});
+
+		it('adds what an admin source for the issuer lacks and keeps its own trigger settings', async () => {
+			const admin = await store.create({
+				name: 'Okta triggers',
+				issuer: ISSUER,
+				config: {
+					version: 3,
+					authentication: { type: 'oauth2' },
+					surfaces: { trigger: { audiences: ['api://n8n'] }, 'public-api': {} },
+				},
+			});
+
+			await oidcService.updateConfig(settings());
+
+			const source = await ssoSource();
+			expect(source.id).toBe(admin.id);
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
+			expect(source.config.surfaces['public-api']).toEqual({});
+			expect(clientOf(source)).toEqual(ssoClient);
+		});
+
+		it('follows a new client of the OIDC login', async () => {
+			await oidcService.updateConfig(settings());
+
+			await oidcService.updateConfig(
+				settings({ clientId: 'new-client', clientSecret: 'new-secret' }),
+			);
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['new-client'] });
+			expect(clientOf(source)).toEqual({
+				...ssoClient,
+				clientId: 'new-client',
+				clientSecret: 'new-secret',
+			});
+		});
+
+		it('keeps the source on triggers when the login is turned off, and the triggers refuse it', async () => {
+			await oidcService.updateConfig(settings());
+
+			await oidcService.updateConfig(settings({ loginEnabled: false }));
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(isSsoTriggerUnavailable(source.config)).toBe(true);
+		});
+
+		it('takes the source off the triggers on the next save with the flag off', async () => {
+			await oidcService.updateConfig(settings());
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'false');
+
+			await oidcService.updateConfig(settings({ prompt: 'login' }));
+
+			const source = await ssoSource();
+			expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+			expect(clientOf(source)).toBeUndefined();
+			expect(await picker()).toEqual([]);
+		});
+
+		it('deletes the source with the OIDC login when it has no surface of its own', async () => {
+			await oidcService.updateConfig(settings());
+
+			await store.removeSsoLogin('oidc');
+
+			expect(await rows.count()).toBe(0);
+		});
 	});
 
 	describe('a failed save changes nothing', () => {

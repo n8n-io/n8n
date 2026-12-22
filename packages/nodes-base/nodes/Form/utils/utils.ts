@@ -1189,6 +1189,8 @@ async function authenticateFormUserOrRespond(
 				});
 				res.end();
 			} catch (error) {
+				// A configuration error names what the visitor must know, for example that SSO is not available.
+				if (error instanceof WorkflowConfigurationError) throw error;
 				// Can't build the authorization URL — nothing to redirect to, so abort.
 				context.logger.warn('Form OAuth2 flow failed', {
 					error,

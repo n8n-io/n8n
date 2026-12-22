@@ -1,6 +1,11 @@
 import basicAuth from 'basic-auth';
 import { UnexpectedError } from '@n8n/errors';
-import type { ICredentialDataDecryptedObject, IUser, IWebhookFunctions } from 'n8n-workflow';
+import {
+	WorkflowConfigurationError,
+	type ICredentialDataDecryptedObject,
+	type IUser,
+	type IWebhookFunctions,
+} from 'n8n-workflow';
 
 import { ChatTriggerAuthorizationError } from './error';
 import {
@@ -282,6 +287,8 @@ export async function establishChatSessionIdentity(
 		res.writeHead(302, { Location: authorizationUrl });
 		res.end();
 	} catch (error) {
+		// A configuration error names what the visitor must know, for example that SSO is not available.
+		if (error instanceof WorkflowConfigurationError) throw error;
 		// Can't build the authorization URL — nothing to redirect to, so abort.
 		context.logger.warn('Chat OAuth2 flow failed', { error });
 		throw new UnexpectedError('Chat OAuth2 flow failed');

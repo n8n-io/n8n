@@ -44,6 +44,7 @@ export type RejectReason =
 	| 'unknown-issuer'
 	| 'source-not-accepted'
 	| 'source-unusable'
+	| 'sso-not-available'
 	| 'signature-invalid'
 	| 'expired'
 	| 'revoked'

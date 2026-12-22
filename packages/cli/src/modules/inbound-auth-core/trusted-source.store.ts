@@ -7,6 +7,7 @@ import {
 	isSsoLoginEnabled,
 	LATEST_TRUSTED_SOURCE_CONFIG_VERSION,
 	migrateToLatest,
+	oidcTriggerOf,
 	trustedSourceConfigSchemaFor,
 	TrustedSourceStore,
 	type SsoLoginProtocol,
@@ -18,6 +19,7 @@ import {
 	TrustedSourceMetadataSchema,
 	type TrustedSourceStatus,
 	withoutSsoLoginPart,
+	withOidcTrigger,
 	withSsoLoginOf,
 	withSsoLoginPartOf,
 } from '@n8n/inbound-auth';
@@ -488,10 +490,12 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	/**
 	 * Stores the SSO login of one protocol on the source for the provider's issuer. An admin source
 	 * with the issuer keeps its name, authentication, identity, other surfaces and the logins of
-	 * other protocols, and takes only the `protocol` part and the `sso-login` surface. Without one,
-	 * the save creates a source from `input.config`. A source that held the login of this protocol
-	 * for another issuer loses that part, and is deleted when it has no surface left. Discovery data
-	 * is kept: the login settings do not change which keys verify.
+	 * other protocols, and takes only the `protocol` part and the `sso-login` surface. The OIDC save
+	 * also writes the trigger surface settings and the client of `input.config`, but only where the
+	 * source has none or has the ones that its OIDC login gave. Without a source, the save creates
+	 * one from `input.config`. A source that held the login of this protocol for another issuer
+	 * loses that part, and is deleted when it has no surface left. Discovery data is kept: the login
+	 * settings do not change which keys verify.
 	 *
 	 * A source that the SAML save created has the `saml` authentication, which verifies no token.
 	 * The save of another protocol for the same issuer gives the source its own authentication, and
@@ -579,7 +583,12 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 						'Cannot store the SSO settings: the trusted source for this issuer cannot be read.',
 					);
 				}
-				let merged = withSsoLoginPartOf(current, config, protocol);
+				// The OIDC login decides which trigger settings it gave before it is replaced.
+				let merged = withSsoLoginPartOf(
+					protocol === 'oidc' ? withOidcTrigger(current, oidcTriggerOf(config)) : current,
+					config,
+					protocol,
+				);
 				const rowChanges: TrustedSourceRowChanges = {};
 				if (current.authentication.type === 'saml' && config.authentication.type !== 'saml') {
 					merged = { ...merged, authentication: config.authentication };

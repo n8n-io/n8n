@@ -11,6 +11,8 @@ import { DataSource } from '@n8n/typeorm';
 import {
 	JwkSchema,
 	LocalAuthorizationServer,
+	oidcTriggerFor,
+	SsoNotAvailableError,
 	TrustedSourceStore,
 	ResourceAdmission,
 	type Jwk,
@@ -390,6 +392,59 @@ describe('begin', () => {
 		const resourceUrl = await createProtectedFormWorkflow(owner, source.id);
 
 		await expect(flow.begin(resourceUrl)).rejects.toThrow(/not accepted on the trigger surface/);
+	});
+
+	describe('with a source that the OIDC login gave the triggers', () => {
+		/** An IdP source with no trigger settings, then an OIDC save that gives it to the triggers. */
+		const ssoTriggerSource = async (loginEnabled: boolean) => {
+			const source = await createIdpSource({
+				authentication: { client: undefined },
+				surfaces: { 'instance-mcp': {} },
+			});
+			const trigger = oidcTriggerFor({ clientId: 'sso-client', clientSecret: 'sso-secret' });
+			await store.saveSsoLogin({
+				name: 'SSO (OIDC)',
+				issuer: IDP_ISSUER,
+				protocol: 'oidc',
+				config: {
+					version: 3,
+					authentication: { type: 'oauth2', client: trigger.client },
+					surfaces: { 'sso-login': { audiences: ['sso-client'] }, trigger: trigger.surface },
+					'sso-login': {
+						oidc: {
+							enabled: loginEnabled,
+							discoveryEndpoint: `${IDP_ISSUER}/.well-known/openid-configuration`,
+							clientId: 'sso-client',
+							clientSecret: 'sso-secret',
+						},
+					},
+				},
+			});
+			return source;
+		};
+
+		test('sends the browser to the provider with the SSO client while the login is on', async () => {
+			const source = await ssoTriggerSource(true);
+			const resourceUrl = await createProtectedFormWorkflow(owner, source.id);
+
+			const url = new URL(await flow.begin(resourceUrl));
+
+			expect(Object.fromEntries(url.searchParams)).toMatchObject({
+				client_id: 'sso-client',
+				redirect_uri: resourceUrl,
+				scope: 'openid email profile',
+			});
+		});
+
+		test('refuses with "SSO is not available" when the login is turned off', async () => {
+			const source = await ssoTriggerSource(false);
+			const resourceUrl = await createProtectedFormWorkflow(owner, source.id);
+
+			const begin = flow.begin(resourceUrl);
+
+			await expect(begin).rejects.toThrow(SsoNotAvailableError);
+			await expect(begin).rejects.toThrow('SSO is not available');
+		});
 	});
 
 	test("sends the browser to a registered source's authorization endpoint with its client", async () => {

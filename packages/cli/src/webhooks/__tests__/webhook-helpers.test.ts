@@ -29,6 +29,7 @@ import { Person, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	ResourceAdmission,
+	SsoNotAvailableError,
 	SYSTEM_TRUSTED_SOURCE_ID,
 	TrustedSourceStore,
 	type Refused,
@@ -2516,19 +2517,46 @@ describe('executeWebhook additional data', () => {
 		await expect(getUserById!('gone')).resolves.toBeUndefined();
 	});
 
-	it('returns the OAuth flow proxy promises without replacement', async () => {
-		const beginPromise = new Promise<never>(() => {});
+	it('returns the OAuth flow proxy refresh promise without replacement', async () => {
 		const refreshPromise = new Promise<never>(() => {});
-		oauth2FlowProxy.begin.mockReturnValue(beginPromise);
 		oauth2FlowProxy.refresh.mockReturnValue(refreshPromise);
 
 		const additionalData = await resolveAdditionalData();
 
-		expect(additionalData.beginN8nOAuth2Flow!('resource-url', undefined)).toBe(beginPromise);
-		expect(oauth2FlowProxy.begin).toHaveBeenCalledWith('resource-url', undefined);
 		expect(additionalData.refreshN8nOAuth2Flow!('refresh-token', 'resource-url')).toBe(
 			refreshPromise,
 		);
+	});
+
+	it('begins the flow with the OAuth flow proxy', async () => {
+		oauth2FlowProxy.begin.mockResolvedValue('https://idp.example/authorize');
+
+		const additionalData = await resolveAdditionalData();
+
+		await expect(
+			additionalData.beginN8nOAuth2Flow!('resource-url', { query: 'a=b' }),
+		).resolves.toBe('https://idp.example/authorize');
+		expect(oauth2FlowProxy.begin).toHaveBeenCalledWith('resource-url', { query: 'a=b' });
+	});
+
+	it('shows "SSO is not available" to the caller of the trigger as a configuration error', async () => {
+		const workflowStartNode = mock<INode>({ name: 'On form submission' });
+		oauth2FlowProxy.begin.mockRejectedValue(new SsoNotAvailableError());
+
+		const additionalData = await resolveAdditionalData({ workflowStartNode });
+		const begin = additionalData.beginN8nOAuth2Flow!('resource-url', undefined);
+
+		await expect(begin).rejects.toThrow(WorkflowConfigurationError);
+		await expect(begin).rejects.toThrow('SSO is not available');
+	});
+
+	it('passes other errors of the flow start as they are', async () => {
+		const error = new Error('Unknown trusted source: x');
+		oauth2FlowProxy.begin.mockRejectedValue(error);
+
+		const additionalData = await resolveAdditionalData();
+
+		await expect(additionalData.beginN8nOAuth2Flow!('resource-url', undefined)).rejects.toBe(error);
 	});
 
 	it('completes the flow with the callback request', async () => {
