@@ -202,9 +202,17 @@ describe('NodeVersionPicker', () => {
 		const optionOf = (listbox: HTMLElement, version: string) =>
 			within(listbox).getByRole('option', { name: new RegExp(`^${version}`) });
 
-		async function hover(element: Element) {
+		beforeEach(() => {
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		function hover(element: Element) {
 			// Reka opens a tooltip on a mouse pointermove. Vue ignores an event with the same timestamp as its listener.
-			await new Promise((resolve) => setTimeout(resolve, 1));
+			vi.advanceTimersByTime(1);
 			element.dispatchEvent(
 				new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }),
 			);
@@ -225,7 +233,7 @@ describe('NodeVersionPicker', () => {
 			expect(screen.getByText(DEPRECATED_DISABLED)).toBeInTheDocument();
 			expect(screen.queryByText(OLDER_DISABLED)).not.toBeInTheDocument();
 
-			await hover(within(deprecatedRow).getByText('3'));
+			hover(within(deprecatedRow).getByText('3'));
 			await waitFor(
 				() =>
 					expect(
@@ -252,9 +260,9 @@ describe('NodeVersionPicker', () => {
 			});
 
 			const listbox = await openMenu();
-			await hover(within(optionOf(listbox, '2')).getByText('2'));
+			hover(within(optionOf(listbox, '2')).getByText('2'));
 			// Longer than the tooltip delay, so a tooltip would have opened.
-			await new Promise((resolve) => setTimeout(resolve, 900));
+			await vi.advanceTimersByTimeAsync(900);
 
 			expect(
 				screen.queryByText("n8n deprecated this version. You can't move the node to it."),
