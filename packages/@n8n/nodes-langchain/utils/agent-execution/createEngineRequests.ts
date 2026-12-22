@@ -7,6 +7,7 @@ import type { EngineRequest, IDataObject } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
 import type {
+	AnthropicTurnBlock,
 	HitlMetadata,
 	RequestResponseMetadata,
 	ThinkingMetadata,
@@ -16,7 +17,9 @@ import type {
 import {
 	isGeminiThoughtSignatureBlock,
 	isRedactedThinkingBlock,
+	isTextBlock,
 	isThinkingBlock,
+	isToolUseBlock,
 	INTERNAL_TOOL_ARG_STASH_KEY,
 } from './types';
 
@@ -81,6 +84,29 @@ export function buildHitlNodeInput(
 }
 
 /**
+ * Copies the thinking, text and tool_use blocks of an Anthropic turn, in order.
+ * Copies only the API fields, because streamed blocks also carry an `index`.
+ */
+function getAnthropicTurnBlocks(content: unknown[]): AnthropicTurnBlock[] {
+	return content.flatMap((block): AnthropicTurnBlock[] => {
+		if (isThinkingBlock(block)) {
+			return [{ type: 'thinking', thinking: block.thinking, signature: block.signature }];
+		}
+		if (isRedactedThinkingBlock(block)) {
+			return [{ type: 'redacted_thinking', data: block.data }];
+		}
+		// Anthropic rejects text blocks without visible text
+		if (isTextBlock(block) && block.text.trim()) {
+			return [{ type: 'text', text: block.text }];
+		}
+		if (isToolUseBlock(block)) {
+			return [{ type: 'tool_use', id: block.id }];
+		}
+		return [];
+	});
+}
+
+/**
  * Extracts thinking metadata from tool call, with fallback to shared batch data.
  * Handles both Gemini thought signatures and Anthropic thinking blocks.
  */
@@ -133,6 +159,7 @@ function extractThinkingMetadata(
 	let thinkingContent: string | undefined;
 	let thinkingType: 'thinking' | 'redacted_thinking' | undefined;
 	let thinkingSignature: string | undefined;
+	let turnBlocks: AnthropicTurnBlock[] = [];
 
 	if (effectiveMessageLog && Array.isArray(effectiveMessageLog)) {
 		for (const message of effectiveMessageLog) {
@@ -158,6 +185,10 @@ function extractThinkingMetadata(
 							thinkingContent = block.data;
 							thinkingType = 'redacted_thinking';
 						}
+					}
+
+					if (thinkingContent !== undefined) {
+						turnBlocks = getAnthropicTurnBlocks(content);
 					}
 				}
 
@@ -232,6 +263,7 @@ function extractThinkingMetadata(
 			thinkingContent,
 			thinkingType,
 			...(thinkingSignature ? { thinkingSignature } : {}),
+			turnBlocks,
 		};
 	}
 

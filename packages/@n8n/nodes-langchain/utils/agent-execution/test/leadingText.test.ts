@@ -220,6 +220,77 @@ describe('model text before tool calls', () => {
 				{ type: 'tool_use', id: 'call_1', name: 'code_tool', input: { input: 'alpha' } },
 			]);
 		});
+
+		// Anthropic rejects the next request when a thinking block of the turn is missing or moved
+		const reasoning = { type: 'thinking', thinking: '', signature: 'sig_reasoning' };
+		const progressNote = { type: 'thinking', thinking: 'Next: alpha', signature: 'sig_note' };
+		const redacted = { type: 'redacted_thinking', data: 'encrypted' };
+		const text = { type: 'text', text: LEADING_TEXT };
+		const toolUses = calls.map(({ id, name, args }) => ({
+			type: 'tool_use',
+			id,
+			name,
+			input: args,
+		}));
+
+		/** LangChain adds an `index` to streamed blocks, and puts the tool input in its own block. */
+		const asStreamed = (content: Array<{ type: string; input?: unknown }>) =>
+			content.flatMap((block, index) =>
+				block.type === 'tool_use'
+					? [
+							{ ...block, input: '', index },
+							{ type: 'input_json_delta', input: JSON.stringify(block.input), index },
+						]
+					: [{ ...block, index }],
+			);
+
+		describe.each([
+			['streamed', AIMessageChunk, streamedRequests],
+			['not streamed', AIMessage, invokedRequests],
+		] as const)('turn with several thinking blocks (%s)', (_, MessageClass, toRequests) => {
+			it.each([
+				['one tool call', [reasoning, progressNote, toolUses[0]]],
+				['parallel tool calls', [reasoning, progressNote, ...toolUses]],
+				['a redacted block', [redacted, reasoning, toolUses[0]]],
+				['text between the blocks', [reasoning, text, progressNote, toolUses[0]]],
+				['a block between tool calls', [reasoning, toolUses[0], progressNote, toolUses[1]]],
+			])('replays the turn unchanged: %s', (_shape, content) => {
+				const message = new MessageClass({
+					content: MessageClass === AIMessageChunk ? asStreamed(content) : content,
+					tool_calls: calls.slice(0, content.filter((b) => b.type === 'tool_use').length),
+				});
+				const messages = rebuiltAIMessages(roundTrip(toRequests(message)));
+
+				expect(messages.map((m) => m.content)).toEqual([content]);
+			});
+		});
+
+		it('adds the tool calls that are not in the message content', () => {
+			const message = new AIMessage({ content: [reasoning, progressNote], tool_calls: calls });
+			const messages = rebuiltAIMessages(roundTrip(invokedRequests(message)));
+
+			expect(messages.map((m) => m.content)).toEqual([[reasoning, progressNote, ...toolUses]]);
+		});
+
+		it('does not end with a thinking block when the last tool call did not run', () => {
+			const message = new AIMessage({
+				content: [reasoning, toolUses[0], progressNote, { ...toolUses[1], name: 'unknown_tool' }],
+				tool_calls: [calls[0], { ...calls[1], name: 'unknown_tool' }],
+			});
+			const messages = rebuiltAIMessages(roundTrip(invokedRequests(message)));
+
+			expect(messages.map((m) => m.content)).toEqual([[reasoning, toolUses[0]]]);
+		});
+
+		it('drops a blank text block, which Anthropic rejects', () => {
+			const message = new AIMessage({
+				content: [reasoning, { type: 'text', text: '\n' }, toolUses[0]],
+				tool_calls: calls.slice(0, 1),
+			});
+			const messages = rebuiltAIMessages(roundTrip(invokedRequests(message)));
+
+			expect(messages.map((m) => m.content)).toEqual([[reasoning, toolUses[0]]]);
+		});
 	});
 
 	describe('memory', () => {
