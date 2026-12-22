@@ -91,6 +91,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { htmlEditorEventBus } from '@/app/event-bus';
+import { CREDENTIAL_SECRET_INPUT_ATTRS } from '@/features/credentials/credentials.constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -1546,15 +1547,15 @@ const unwatchParameterOptions = watch(
 	[remoteParameterOptions, () => props.parameter.options],
 	([remoteOptions, options]) => {
 		const allOptions = [...remoteOptions, ...(options ?? [])];
-		const invalidOptions = allOptions.filter((option) => !isValidParameterOption(option));
+		const hasInvalidOption = allOptions.some((option) => !isValidParameterOption(option));
 
-		if (invalidOptions.length > 0) {
+		if (hasInvalidOption) {
 			captureMessage('Invalid parameter options', {
 				level: 'error',
 				extra: {
-					invalidOptions,
+					nodeType: node.value?.type,
+					typeVersion: node.value?.typeVersion,
 					parameter: props.parameter.name,
-					node: node.value,
 				},
 			});
 			unwatchParameterOptions();
@@ -1976,6 +1977,7 @@ onUpdated(async () => {
 					:class="{ 'input-with-opener': true, 'ph-no-capture': shouldRedactValue }"
 					:size="parameterInputSize"
 					:type="getStringInputType"
+					v-bind="isForCredential && isSecretParameter ? CREDENTIAL_SECRET_INPUT_ATTRS : undefined"
 					:masked="isMaskedTextarea"
 					:rows="editorRows"
 					:disabled="

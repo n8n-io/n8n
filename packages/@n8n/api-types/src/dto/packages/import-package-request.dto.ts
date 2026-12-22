@@ -7,9 +7,7 @@ import {
 import { publicApiUploadedFileSchema } from '../../schemas/public-api-uploaded-file.schema';
 import { Z } from '../../zod-class';
 
-const packageFileSchema = publicApiUploadedFileSchema.openapi(
-	importPackageRequestFieldDocs.package,
-);
+const packageFileSchema = publicApiUploadedFileSchema.meta(importPackageRequestFieldDocs.package);
 
 /** Multipart text field names validated by {@link ImportPackageRequestDto}. */
 export const IMPORT_PACKAGE_REQUEST_FORM_FIELDS = [
@@ -118,81 +116,80 @@ function preferenceIdArray() {
 
 export class ImportPackageRequestDto extends Z.class(
 	{
-		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).meta(
 			importPackageRequestFieldDocs.preferenceConflictPolicy,
 		),
-		deletedPreferenceIds: preferenceIdArray().openapi(
+		deletedPreferenceIds: preferenceIdArray().meta(
 			importPackageRequestFieldDocs.deletedPreferenceIds,
 		),
 		package: packageFileSchema,
-		skillIds: optionalJsonStringIdArray('skillIds must be a JSON array of Skill IDs').openapi(
+		skillIds: optionalJsonStringIdArray('skillIds must be a JSON array of Skill IDs').meta(
 			importPackageRequestFieldDocs.skillIds,
 		),
 		deletedSkillIds: optionalJsonStringIdArray(
 			'deletedSkillIds must be a JSON array of Skill IDs',
-		).openapi(importPackageRequestFieldDocs.deletedSkillIds),
-		projectId: optionalFormId.openapi(importPackageRequestFieldDocs.projectId),
-		folderId: optionalFormId.openapi(importPackageRequestFieldDocs.folderId),
-		credentialMatchingMode: optionalEnum(
-			['id-only', 'name-and-type', 'type-only'],
-			'id-only',
-		).openapi(importPackageRequestFieldDocs.credentialMatchingMode),
+		).meta(importPackageRequestFieldDocs.deletedSkillIds),
+		projectId: optionalFormId.meta(importPackageRequestFieldDocs.projectId),
+		folderId: optionalFormId.meta(importPackageRequestFieldDocs.folderId),
+		credentialMatchingMode: optionalEnum(['id-only', 'name-and-type', 'type-only'], 'id-only').meta(
+			importPackageRequestFieldDocs.credentialMatchingMode,
+		),
 		credentialMissingMode: optionalEnum(
 			['must-preexist', 'create-stub', 'create-with-values'],
 			'create-stub',
-		).openapi(importPackageRequestFieldDocs.credentialMissingMode),
+		).meta(importPackageRequestFieldDocs.credentialMissingMode),
 		credentialConflictPolicy: optionalEnum(
 			['keep-existing', 'overwrite', 'fail'],
 			'keep-existing',
-		).openapi(importPackageRequestFieldDocs.credentialConflictPolicy),
-		bindings: bindingsSchema.openapi(importPackageRequestFieldDocs.bindings),
+		).meta(importPackageRequestFieldDocs.credentialConflictPolicy),
+		bindings: bindingsSchema.meta(importPackageRequestFieldDocs.bindings),
 		// Required (unlike every other mode/policy field here), matching the legacy handler, which
 		// required it even though this schema alone would otherwise default it to `new-version`.
 		conflictPolicy: z
 			.enum(['new-version', 'fail', 'skip'])
-			.openapi(importPackageRequestFieldDocs.conflictPolicy),
+			.meta(importPackageRequestFieldDocs.conflictPolicy),
 		publishingPolicy: optionalEnum(
 			['preserve-published-state', 'match-source', 'publish-all', 'unpublish-all'],
 			'preserve-published-state',
-		).openapi(importPackageRequestFieldDocs.publishingPolicy),
-		idPolicy: optionalEnum(['source'], 'source').openapi(importPackageRequestFieldDocs.idPolicy),
-		missingNodeTypeMode: optionalEnum(['fail', 'import-anyway'], 'fail').openapi(
+		).meta(importPackageRequestFieldDocs.publishingPolicy),
+		idPolicy: optionalEnum(['source'], 'source').meta(importPackageRequestFieldDocs.idPolicy),
+		missingNodeTypeMode: optionalEnum(['fail', 'import-anyway'], 'fail').meta(
 			importPackageRequestFieldDocs.missingNodeTypeMode,
 		),
-		projectConflictPolicy: optionalEnum(['merge', 'fail', 'overwrite'], 'merge').openapi(
+		projectConflictPolicy: optionalEnum(['merge', 'fail', 'overwrite'], 'merge').meta(
 			importPackageRequestFieldDocs.projectConflictPolicy,
 		),
-		folderConflictPolicy: optionalEnumNoDefault(['merge', 'fail', 'overwrite']).openapi(
+		folderConflictPolicy: optionalEnumNoDefault(['merge', 'fail', 'overwrite']).meta(
 			importPackageRequestFieldDocs.folderConflictPolicy,
 		),
-		overwriteDeletionPolicy: optionalEnum(['archive', 'hard-delete'], 'archive').openapi(
+		overwriteDeletionPolicy: optionalEnum(['archive', 'hard-delete'], 'archive').meta(
 			importPackageRequestFieldDocs.overwriteDeletionPolicy,
 		),
-		dataTableMatchingMode: optionalEnum(['by-id'], 'by-id').openapi(
+		dataTableMatchingMode: optionalEnum(['by-id'], 'by-id').meta(
 			importPackageRequestFieldDocs.dataTableMatchingMode,
 		),
-		dataTableMissingMode: optionalEnum(['create', 'must-preexist', 'do-nothing'], 'create').openapi(
+		dataTableMissingMode: optionalEnum(['create', 'must-preexist', 'do-nothing'], 'create').meta(
 			importPackageRequestFieldDocs.dataTableMissingMode,
 		),
 		dataTableSchemaConflictPolicy: optionalEnum(
 			['keep-existing', 'fail', 'overwrite', 'overwrite-non-destructive'],
 			'keep-existing',
-		).openapi(importPackageRequestFieldDocs.dataTableSchemaConflictPolicy),
+		).meta(importPackageRequestFieldDocs.dataTableSchemaConflictPolicy),
 		variableMissingMode: optionalEnum(
 			['do-nothing', 'must-preexist', 'create-stub', 'create-with-value'],
 			'create-with-value',
-		).openapi(importPackageRequestFieldDocs.variableMissingMode),
+		).meta(importPackageRequestFieldDocs.variableMissingMode),
 		variableConflictPolicy: optionalEnum(
 			['keep-existing', 'overwrite', 'fail'],
 			'keep-existing',
-		).openapi(importPackageRequestFieldDocs.variableConflictPolicy),
-		variableParentPolicy: optionalEnumNoDefault(['project', 'global']).openapi(
+		).meta(importPackageRequestFieldDocs.variableConflictPolicy),
+		variableParentPolicy: optionalEnumNoDefault(['project', 'global']).meta(
 			importPackageRequestFieldDocs.variableParentPolicy,
 		),
-		tagMissingMode: optionalEnum(['create', 'do-nothing'], 'create').openapi(
+		tagMissingMode: optionalEnum(['create', 'do-nothing'], 'create').meta(
 			importPackageRequestFieldDocs.tagMissingMode,
 		),
-		tagConflictPolicy: optionalEnum(['skip', 'fail', 'rename'], 'skip').openapi(
+		tagConflictPolicy: optionalEnum(['skip', 'fail', 'rename'], 'skip').meta(
 			importPackageRequestFieldDocs.tagConflictPolicy,
 		),
 	},
@@ -263,40 +260,40 @@ function optionalJsonStringIdArray(errorMessage: string) {
 
 export class ImportPackageSelectionRequestDto extends Z.class(
 	{
-		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).openapi(
+		preferenceConflictPolicy: optionalEnumNoDefault(['fail', 'skip', 'replace']).meta(
 			importPackageRequestFieldDocs.preferenceConflictPolicy,
 		),
-		deletedPreferenceIds: preferenceIdArray().openapi(
+		deletedPreferenceIds: preferenceIdArray().meta(
 			importPackageRequestFieldDocs.deletedPreferenceIds,
 		),
 		package: packageFileSchema,
-		selectedPreferenceIds: preferenceIdArray().openapi(
+		selectedPreferenceIds: preferenceIdArray().meta(
 			importPackageSelectionRequestFieldDocs.selectedPreferenceIds,
 		),
 		selectedSkillIds: optionalJsonStringIdArray(
 			'selectedSkillIds must be a JSON array of Skill IDs',
-		).openapi(importPackageSelectionRequestFieldDocs.selectedSkillIds),
+		).meta(importPackageSelectionRequestFieldDocs.selectedSkillIds),
 		deletedSkillIds: optionalJsonStringIdArray(
 			'deletedSkillIds must be a JSON array of Skill IDs',
-		).openapi(importPackageSelectionRequestFieldDocs.deletedSkillIds),
+		).meta(importPackageSelectionRequestFieldDocs.deletedSkillIds),
 		selectedProjectId: z
 			.string()
 			.trim()
 			.min(1)
-			.openapi(importPackageSelectionRequestFieldDocs.selectedProjectId),
-		selectedWorkflowIds: requiredJsonStringIdArray(SELECTED_WORKFLOW_IDS_ERROR_MESSAGE).openapi(
+			.meta(importPackageSelectionRequestFieldDocs.selectedProjectId),
+		selectedWorkflowIds: requiredJsonStringIdArray(SELECTED_WORKFLOW_IDS_ERROR_MESSAGE).meta(
 			importPackageSelectionRequestFieldDocs.selectedWorkflowIds,
 		),
-		deletedWorkflowIds: optionalJsonStringIdArray(DELETED_WORKFLOW_IDS_ERROR_MESSAGE).openapi(
+		deletedWorkflowIds: optionalJsonStringIdArray(DELETED_WORKFLOW_IDS_ERROR_MESSAGE).meta(
 			importPackageSelectionRequestFieldDocs.deletedWorkflowIds,
 		),
-		conflictPolicy: optionalEnum(['new-version', 'fail', 'skip'], 'new-version').openapi(
+		conflictPolicy: optionalEnum(['new-version', 'fail', 'skip'], 'new-version').meta(
 			importPackageSelectionRequestFieldDocs.conflictPolicy,
 		),
-		idPolicy: optionalEnum(['source'], 'source').openapi(
+		idPolicy: optionalEnum(['source'], 'source').meta(
 			importPackageSelectionRequestFieldDocs.idPolicy,
 		),
-		overwriteDeletionPolicy: optionalEnum(['archive', 'hard-delete'], 'archive').openapi(
+		overwriteDeletionPolicy: optionalEnum(['archive', 'hard-delete'], 'archive').meta(
 			importPackageSelectionRequestFieldDocs.overwriteDeletionPolicy,
 		),
 	},

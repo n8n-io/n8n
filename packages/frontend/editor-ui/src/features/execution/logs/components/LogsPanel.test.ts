@@ -21,6 +21,7 @@ import {
 	aiChatWorkflow,
 	aiManualExecutionResponse,
 	aiManualWorkflow,
+	chatTriggerNode,
 	nodeTypes,
 } from '../__test__/data';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -33,8 +34,18 @@ import {
 } from '@/app/constants/injectionKeys';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { createRunExecutionData, deepCopy } from 'n8n-workflow';
-import { createTestTaskData } from '@/__tests__/mocks';
+import {
+	createRunExecutionData,
+	deepCopy,
+	NodeConnectionTypes,
+	NodeOperationError,
+} from 'n8n-workflow';
+import {
+	createTestNode,
+	createTestTaskData,
+	createTestWorkflow,
+	createTestWorkflowExecutionResponse,
+} from '@/__tests__/mocks';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { LOGS_PANEL_STATE } from '../logs.constants';
@@ -254,6 +265,138 @@ describe('LogsPanel', () => {
 		expect(rendered.queryByTestId('log-details-output')).toBeInTheDocument();
 	});
 
+	it('should auto-select the errored AI Agent entry and display the failed sub-node name in output', async () => {
+		const memoryNode = createTestNode({ name: 'Postgres Chat Memory' });
+		const workflow = createTestWorkflow({
+			nodes: [chatTriggerNode, aiAgentNode, memoryNode],
+			connections: {
+				[chatTriggerNode.name]: {
+					[NodeConnectionTypes.Main]: [
+						[{ node: aiAgentNode.name, index: 0, type: NodeConnectionTypes.Main }],
+					],
+				},
+				[memoryNode.name]: {
+					[NodeConnectionTypes.AiMemory]: [
+						[{ node: aiAgentNode.name, index: 0, type: NodeConnectionTypes.AiMemory }],
+					],
+				},
+			},
+		});
+
+		logsStore.toggleOpen(true);
+		setWorkflow(workflow);
+		setExecutionData(
+			createTestWorkflowExecutionResponse({
+				id: 'prior-success-exec',
+				workflowData: workflow,
+				status: 'success',
+				finished: true,
+				startedAt: new Date('2025-03-26T00:00:00.001Z'),
+				stoppedAt: new Date('2025-03-26T00:00:01.000Z'),
+				data: createRunExecutionData({
+					resultData: {
+						lastNodeExecuted: aiAgentNode.name,
+						runData: {
+							[chatTriggerNode.name]: [
+								createTestTaskData({
+									executionIndex: 0,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:00.001Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Previous message' } }]],
+									},
+								}),
+							],
+							[aiAgentNode.name]: [
+								createTestTaskData({
+									executionIndex: 1,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:00.002Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { output: 'Previous response' } }]],
+									},
+								}),
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		const rendered = render();
+
+		await userEvent.click(
+			await within(rendered.getByTestId('logs-overview-body')).findByText(chatTriggerNode.name),
+		);
+		expect(rendered.getByRole('treeitem', { selected: true })).toHaveTextContent(
+			chatTriggerNode.name,
+		);
+
+		setExecutionData(
+			createTestWorkflowExecutionResponse({
+				id: 'sub-node-error-exec',
+				workflowData: workflow,
+				status: 'error',
+				finished: true,
+				startedAt: new Date('2025-03-26T00:00:02.001Z'),
+				stoppedAt: new Date('2025-03-26T00:00:04.000Z'),
+				data: createRunExecutionData({
+					resultData: {
+						lastNodeExecuted: aiAgentNode.name,
+						runData: {
+							[chatTriggerNode.name]: [
+								createTestTaskData({
+									executionIndex: 0,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:02.001Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Test the code tool' } }]],
+									},
+								}),
+							],
+							[aiAgentNode.name]: [
+								createTestTaskData({
+									executionIndex: 1,
+									executionStatus: 'error',
+									startTime: Date.parse('2025-03-26T00:00:02.002Z'),
+									error: new NodeOperationError(
+										memoryNode,
+										`Error in sub-node ${memoryNode.name}`,
+										{
+											description: 'The service refused the connection - perhaps it is offline',
+											functionality: 'configuration-node',
+										},
+									),
+								}),
+							],
+							[memoryNode.name]: [
+								createTestTaskData({
+									executionIndex: 2,
+									executionStatus: 'error',
+									startTime: Date.parse('2025-03-26T00:00:02.003Z'),
+									source: [{ previousNode: aiAgentNode.name, previousNodeRun: 0 }],
+									error: new NodeOperationError(
+										memoryNode,
+										'The service refused the connection - perhaps it is offline',
+									),
+								}),
+							],
+						},
+					},
+				}),
+			}),
+		);
+		vi.advanceTimersByTime(LOGS_EXECUTION_DATA_THROTTLE_DURATION + 1);
+
+		await waitFor(() => {
+			expect(rendered.getAllByRole('treeitem')).toHaveLength(3);
+			expect(rendered.getByRole('treeitem', { selected: true })).toHaveTextContent('AI Agent');
+		});
+		const outputPanel = rendered.getByTestId('log-details-output');
+		expect(outputPanel).toHaveTextContent('Error in sub-node');
+		expect(outputPanel).toHaveTextContent(memoryNode.name);
+	});
+
 	it('toggles panel when header is clicked', async () => {
 		setWorkflow(aiChatWorkflow);
 
@@ -405,12 +548,8 @@ describe('LogsPanel', () => {
 
 		vi.advanceTimersByTime(2000);
 
-		const lastTreeItem = await waitFor(() => {
-			const items = rendered.getAllByRole('treeitem');
-
-			expect(items).toHaveLength(2);
-			return within(items[1]);
-		});
+		await waitFor(() => expect(rendered.getAllByRole('treeitem')).toHaveLength(2));
+		const lastTreeItem = within(rendered.getAllByRole('treeitem')[1]);
 
 		expect(lastTreeItem.getByText('AI Agent')).toBeInTheDocument();
 		expect(lastTreeItem.getByText(/Running/)).toBeInTheDocument();

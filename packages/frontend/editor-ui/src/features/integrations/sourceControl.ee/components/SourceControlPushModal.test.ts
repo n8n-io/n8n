@@ -1,6 +1,7 @@
 import { within, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
+import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import SourceControlPushModal from './SourceControlPushModal.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -127,10 +128,10 @@ const renderModal = createComponentRenderer(SourceControlPushModal, {
 			DynamicScroller: DynamicScrollerStub,
 			DynamicScrollerItem: DynamicScrollerItemStub,
 			Dialog: {
-				props: ['open'],
+				props: ['open', 'zIndex'],
 				emits: ['update:open'],
 				template:
-					'<div role="dialog" :data-open="String(open === true)"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
+					'<div role="dialog" :data-open="String(open === true)" :data-z-index="zIndex"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
 			},
 			DialogHeader: { template: '<div><slot /></div>' },
 			DialogTitle: { template: '<h2><slot /></h2>' },
@@ -247,16 +248,17 @@ describe('SourceControlPushModal', () => {
 
 		const { getByText } = renderModal({
 			pinia,
-			props: { data: { eventBus, status: files } },
+			props: { data: { eventBus } },
 		});
 
-		await waitFor(() => {
+		const badge = await waitFor(() => {
 			const fileRow = getByText('Status workflow').closest('[data-workflow-id]');
-			const badge = fileRow?.querySelector('.n8n-badge');
-			expect(badge).toBeInTheDocument();
-			expect(badge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
-			expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
+			const statusBadge = fileRow?.querySelector('.n8n-badge');
+			expect(statusBadge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
+			return statusBadge;
 		});
+		expect(badge).toBeInTheDocument();
+		expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
 	});
 
 	it('should toggle checkboxes', async () => {
@@ -1963,6 +1965,29 @@ describe('SourceControlPushModal', () => {
 		beforeEach(() => {
 			settingsStore.settings.enterprise.workflowDiffs = true;
 			vi.clearAllMocks();
+		});
+
+		it('should render below the workflow diff overlay so the diff opens on top', async () => {
+			const status: SourceControlledFile[] = [
+				{
+					id: 'workflow-1',
+					name: 'Modified workflow',
+					type: 'workflow',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/workflow-1.json',
+					updatedAt: '2024-09-20T10:31:40.000Z',
+				},
+			];
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+
+			const { getByRole } = renderModal({ pinia, props: { data: { eventBus, status } } });
+
+			const defaultDialogOverlayZIndex = APP_Z_INDEXES.DIALOGS - 1;
+			await waitFor(() => {
+				expect(Number(getByRole('dialog').dataset.zIndex)).toBeLessThan(defaultDialogOverlayZIndex);
+			});
 		});
 
 		it('should set workflowStatus url param when diff button is clicked for created workflow', async () => {

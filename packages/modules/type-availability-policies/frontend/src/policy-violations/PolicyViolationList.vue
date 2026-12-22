@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends PolicyViolationListItem">
 import { computed } from 'vue';
-import { POLICY_VIOLATION_KIND } from '@n8n/api-types';
+import { POLICY_VIOLATION_KIND, POLICY_VIOLATION_MANAGED_BY } from '@n8n/api-types';
 import { N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
@@ -27,10 +27,15 @@ const NAME_KEY_BY_KIND: Record<string, BaseTextKey | undefined> = {
 	[POLICY_VIOLATION_KIND.nodeTypeDeprecated]: 'typeAvailabilityPolicies.violations.nodeType',
 };
 
-/** Headings for kinds that have no scope, so their items can stay as short as scoped ones. */
+/**
+ * Headings for kinds that no admin policy sets: n8n policies and kinds without a scope. Their
+ * items can then stay as short as scoped ones.
+ */
 const HEADING_KEY_BY_KIND: Record<string, BaseTextKey | undefined> = {
 	[POLICY_VIOLATION_KIND.nodeTypeDeprecated]:
 		'typeAvailabilityPolicies.violations.deprecatedHeading',
+	[POLICY_VIOLATION_KIND.nodeTypeUnavailable]:
+		'typeAvailabilityPolicies.violations.unavailableHeading',
 };
 
 const SCOPE_ORDER = ['instance', 'project'];
@@ -57,11 +62,16 @@ function scopeHeading(scope: string | undefined): string | undefined {
 	return isRestrictionScope(scope) ? i18n.baseText(SCOPE_LABEL_KEY[scope]) : scope;
 }
 
-function groupOf({ scope, kind }: T): Pick<Group, 'id' | 'heading'> {
-	if (scope) return { id: `scope:${scope}`, heading: scopeHeading(scope) };
+function groupOf({ scope, kind, managedBy }: T): Omit<Group, 'items'> {
+	// The scope headings name an admin policy, so an n8n policy groups by its kind instead.
+	if (scope && managedBy !== POLICY_VIOLATION_MANAGED_BY.n8n) {
+		return { id: `scope:${scope}`, scope, heading: scopeHeading(scope) };
+	}
 
 	const key = HEADING_KEY_BY_KIND[kind];
-	return key ? { id: `kind:${kind}`, heading: i18n.baseText(key) } : { id: '', heading: undefined };
+	return key
+		? { id: `kind:${kind}`, scope: undefined, heading: i18n.baseText(key) }
+		: { id: '', scope: undefined, heading: undefined };
 }
 
 function scopeRank(scope: string | undefined): number {
@@ -77,11 +87,11 @@ const groups = computed(() => {
 	for (const violation of props.violations) {
 		const text = itemText(violation);
 		const key = `${violation.subjectType ?? ''}:${violation.subject ?? ''}:${text}`;
-		const { id, heading } = groupOf(violation);
+		const { id, scope, heading } = groupOf(violation);
 
 		let group = byId.get(id);
 		if (!group) {
-			group = { id, scope: violation.scope, heading, items: [] };
+			group = { id, scope, heading, items: [] };
 			byId.set(id, group);
 		}
 

@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "user" ("id" varchar PRIMARY KEY, "email" varchar(255), "firstName" varchar(32), "lastName" varchar(32), "password" varchar, "personalizationAnswers" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "settings" text, "disabled" boolean NOT NULL DEFAULT (FALSE), "mfaEnabled" boolean NOT NULL DEFAULT (FALSE), "mfaSecret" text, "mfaRecoveryCodes" text, "lastActiveAt" date, "roleSlug" varchar(128) NOT NULL DEFAULT ('global:member'), "kind" VARCHAR(16) NOT NULL DEFAULT 'person', "sessionGeneration" integer NOT NULL DEFAULT 0, CONSTRAINT "UQ_e12875dfb3b1d92d7d7c5377e22" UNIQUE ("email"), CONSTRAINT "FK_eaea92ee7bfb9c1b6cd01505d56" FOREIGN KEY ("roleSlug") REFERENCES "role" ("slug"))
+CREATE TABLE "user" ("id" varchar PRIMARY KEY, "email" varchar(255), "firstName" varchar(32), "lastName" varchar(32), "password" varchar, "personalizationAnswers" text, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "settings" text, "disabled" boolean NOT NULL DEFAULT (FALSE), "mfaEnabled" boolean NOT NULL DEFAULT (FALSE), "mfaSecret" text, "mfaRecoveryCodes" text, "lastActiveAt" date, "roleSlug" varchar(128) NOT NULL DEFAULT ('global:member'), "kind" VARCHAR(16) NOT NULL DEFAULT 'person', "sessionGeneration" integer NOT NULL DEFAULT 0, "analyticsUserId" VARCHAR(36), CONSTRAINT "UQ_e12875dfb3b1d92d7d7c5377e22" UNIQUE ("email"), CONSTRAINT "FK_eaea92ee7bfb9c1b6cd01505d56" FOREIGN KEY ("roleSlug") REFERENCES "role" ("slug"))
 ```
 
 </details>
@@ -15,11 +15,12 @@ CREATE TABLE "user" ("id" varchar PRIMARY KEY, "email" varchar(255), "firstName"
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| analyticsUserId | VARCHAR(36) |  | true |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | disabled | boolean | FALSE | false |  |  |  |
 | email | varchar(255) |  | true |  |  |  |
 | firstName | varchar(32) |  | true |  |  |  |
-| id | varchar |  | true | [activity_event](activity_event.md) [agent_eval_dataset](agent_eval_dataset.md) [agent_eval_rating](agent_eval_rating.md) [agent_eval_run](agent_eval_run.md) [agent_execution_threads](agent_execution_threads.md) [agent_gold_case](agent_gold_case.md) [agent_history](agent_history.md) [agent_model_comparison](agent_model_comparison.md) [agent_publish_history](agent_publish_history.md) [agents](agents.md) [ai_preference](ai_preference.md) [assistant_usage_event](assistant_usage_event.md) [auth_identity](auth_identity.md) [chat_hub_agents](chat_hub_agents.md) [chat_hub_sessions](chat_hub_sessions.md) [chat_hub_tools](chat_hub_tools.md) [dynamic_credential_user_entry](dynamic_credential_user_entry.md) [evaluation_collection](evaluation_collection.md) [idempotency_key](idempotency_key.md) [instance_ai_mcp_registry_connections](instance_ai_mcp_registry_connections.md) [instance_ai_pending_confirmations](instance_ai_pending_confirmations.md) [instance_ai_thread_grants](instance_ai_thread_grants.md) [instance_ai_thread_tabs](instance_ai_thread_tabs.md) [knowledge_collection](knowledge_collection.md) [knowledge_file](knowledge_file.md) [knowledge_vector_store](knowledge_vector_store.md) [mcp_server](mcp_server.md) [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_tool_call](mcp_server_tool_call.md) [migration_workflow_owner](migration_workflow_owner.md) [oauth_access_tokens](oauth_access_tokens.md) [oauth_authorization_codes](oauth_authorization_codes.md) [oauth_client_credential](oauth_client_credential.md) [oauth_refresh_tokens](oauth_refresh_tokens.md) [oauth_user_consents](oauth_user_consents.md) [project](project.md) [project_relation](project_relation.md) [promotion_review](promotion_review.md) [promotion_run](promotion_run.md) [self_healing_configuration](self_healing_configuration.md) [self_healing_configuration_reviewer](self_healing_configuration_reviewer.md) [self_healing_investigation](self_healing_investigation.md) [self_healing_result](self_healing_result.md) [service_account_details](service_account_details.md) [skill](skill.md) [skill_source](skill_source.md) [skill_version](skill_version.md) [trusted_source_identity](trusted_source_identity.md) [user_api_keys](user_api_keys.md) [user_favorites](user_favorites.md) [workflow_builder_session](workflow_builder_session.md) [workflow_publish_history](workflow_publish_history.md) [workflow_review_activity](workflow_review_activity.md) [workflow_review_activity_comment](workflow_review_activity_comment.md) [workflow_review_request](workflow_review_request.md) [workflow_review_request_authors](workflow_review_request_authors.md) [workflow_review_request_reviewers](workflow_review_request_reviewers.md) [workflow_suggestion](workflow_suggestion.md) [workflow_suggestion_activity](workflow_suggestion_activity.md) |  |  |
+| id | varchar |  | true | [activity_event](activity_event.md) [agent_custom_field_value](agent_custom_field_value.md) [agent_eval_dataset](agent_eval_dataset.md) [agent_eval_rating](agent_eval_rating.md) [agent_eval_run](agent_eval_run.md) [agent_execution_threads](agent_execution_threads.md) [agent_gold_case](agent_gold_case.md) [agent_history](agent_history.md) [agent_model_comparison](agent_model_comparison.md) [agent_publish_history](agent_publish_history.md) [agent_quality_check_schedule](agent_quality_check_schedule.md) [agents](agents.md) [ai_preference](ai_preference.md) [assistant_usage_event](assistant_usage_event.md) [auth_identity](auth_identity.md) [chat_hub_agents](chat_hub_agents.md) [chat_hub_sessions](chat_hub_sessions.md) [chat_hub_tools](chat_hub_tools.md) [dynamic_credential_user_entry](dynamic_credential_user_entry.md) [evaluation_collection](evaluation_collection.md) [idempotency_key](idempotency_key.md) [instance_ai_mcp_registry_connections](instance_ai_mcp_registry_connections.md) [instance_ai_pending_confirmations](instance_ai_pending_confirmations.md) [instance_ai_thread_grants](instance_ai_thread_grants.md) [instance_ai_thread_tabs](instance_ai_thread_tabs.md) [knowledge_collection](knowledge_collection.md) [knowledge_file](knowledge_file.md) [knowledge_mcp_server_file](knowledge_mcp_server_file.md) [knowledge_vector_store](knowledge_vector_store.md) [mcp_server](mcp_server.md) [mcp_server_block](mcp_server_block.md) [mcp_server_connection](mcp_server_connection.md) [mcp_server_publish_event](mcp_server_publish_event.md) [mcp_server_tool_call](mcp_server_tool_call.md) [mcp_server_version](mcp_server_version.md) [migration_workflow_owner](migration_workflow_owner.md) [oauth_access_tokens](oauth_access_tokens.md) [oauth_authorization_codes](oauth_authorization_codes.md) [oauth_client_credential](oauth_client_credential.md) [oauth_refresh_tokens](oauth_refresh_tokens.md) [oauth_user_consents](oauth_user_consents.md) [project](project.md) [project_relation](project_relation.md) [promotion_review](promotion_review.md) [promotion_run](promotion_run.md) [self_healing_configuration](self_healing_configuration.md) [self_healing_configuration_reviewer](self_healing_configuration_reviewer.md) [self_healing_investigation](self_healing_investigation.md) [self_healing_result](self_healing_result.md) [service_account_details](service_account_details.md) [skill](skill.md) [skill_source](skill_source.md) [skill_version](skill_version.md) [trusted_source_identity](trusted_source_identity.md) [user_api_keys](user_api_keys.md) [user_favorites](user_favorites.md) [workflow_builder_session](workflow_builder_session.md) [workflow_custom_field_value](workflow_custom_field_value.md) [workflow_publish_history](workflow_publish_history.md) [workflow_review_activity](workflow_review_activity.md) [workflow_review_activity_comment](workflow_review_activity_comment.md) [workflow_review_request](workflow_review_request.md) [workflow_review_request_authors](workflow_review_request_authors.md) [workflow_review_request_reviewers](workflow_review_request_reviewers.md) [workflow_suggestion](workflow_suggestion.md) [workflow_suggestion_activity](workflow_suggestion_activity.md) |  |  |
 | kind | VARCHAR(16) | 'person' | false |  |  |  |
 | lastActiveAt | date |  | true |  |  |  |
 | lastName | varchar(32) |  | true |  |  |  |
@@ -46,6 +47,7 @@ CREATE TABLE "user" ("id" varchar PRIMARY KEY, "email" varchar(255), "firstName"
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_user_analytics_user_id | CREATE UNIQUE INDEX "IDX_user_analytics_user_id" ON "user" ("analyticsUserId") WHERE "analyticsUserId" IS NOT NULL |
 | sqlite_autoindex_user_1 | PRIMARY KEY (id) |
 | sqlite_autoindex_user_2 | UNIQUE (email) |
 | user_role_idx | CREATE INDEX "user_role_idx" ON "user" ("roleSlug")  |
@@ -56,6 +58,7 @@ CREATE TABLE "user" ("id" varchar PRIMARY KEY, "email" varchar(255), "firstName"
 erDiagram
 
 "activity_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_dataset" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_eval_rating" }o--o| "user" : "FOREIGN KEY (ratedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_eval_run" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -64,6 +67,7 @@ erDiagram
 "agent_history" }o--o| "user" : "FOREIGN KEY (publishedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_quality_check_schedule" }o--o| "user" : "FOREIGN KEY (runAsUserId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agents" }o--|| "user" : "FOREIGN KEY (identityId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "ai_preference" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "ai_preference" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -81,12 +85,15 @@ erDiagram
 "instance_ai_thread_tabs" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_collection" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"knowledge_mcp_server_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_vector_store" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_block" }o--o| "user" : "FOREIGN KEY (blockedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_block" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server_connection" |o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"mcp_server_publish_event" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "mcp_server_tool_call" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"mcp_server_version" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (assignedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "migration_workflow_owner" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "oauth_access_tokens" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -113,6 +120,7 @@ erDiagram
 "user_api_keys" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "user_favorites" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_builder_session" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "workflow_review_activity" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "workflow_review_activity_comment" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -126,6 +134,7 @@ erDiagram
 "user" }o--|| "role" : "FOREIGN KEY (roleSlug) REFERENCES role (slug) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email
@@ -155,6 +164,14 @@ erDiagram
   TEXT resourceName
   varchar_32_ resourceType
   INTEGER typeVersion
+  varchar userId FK
+}
+"agent_custom_field_value" {
+  varchar_36_ agentId FK
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
 }
 "agent_eval_dataset" {
@@ -202,6 +219,7 @@ erDiagram
   datetime_3_ createdAt
   varchar_8_ emoji
   varchar_128_ id PK
+  boolean isReplay
   boolean isTestChat
   varchar ownerId FK
   varchar_36_ parentAgentId
@@ -211,6 +229,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  TEXT testChatSimulator
   VARCHAR_32_ testTaskId
   varchar_255_ title
   INTEGER totalCompletionTokens
@@ -253,9 +272,12 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
+  REAL spendCapUsd
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ trigger
   datetime_3_ updatedAt
 }
 "agent_publish_history" {
@@ -267,6 +289,19 @@ erDiagram
   boolean isLegacy
   varchar userId FK
   varchar_36_ versionId FK
+}
+"agent_quality_check_schedule" {
+  varchar_36_ agentId PK
+  varchar_16_ cadence
+  datetime_3_ createdAt
+  varchar lastComparisonId
+  TEXT lastError
+  varchar_32_ lastOutcome
+  datetime_3_ lastRunAt
+  varchar_36_ projectId
+  varchar runAsUserId FK
+  REAL spendCapUsd
+  datetime_3_ updatedAt
 }
 "agents" {
   varchar_36_ activeVersionId FK
@@ -458,6 +493,19 @@ erDiagram
   varchar_2_ storedAt
   datetime_3_ updatedAt
 }
+"knowledge_mcp_server_file" {
+  datetime_3_ createdAt
+  varchar createdById FK
+  INTEGER fileSizeBytes
+  varchar_16_ id PK
+  varchar mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
+  TEXT storageKey
+  varchar_2_ storedAt
+  datetime_3_ updatedAt
+}
 "knowledge_vector_store" {
   TEXT config
   datetime_3_ createdAt
@@ -477,9 +525,12 @@ erDiagram
   varchar createdById FK
   datetime_3_ deletedAt
   TEXT description
+  varchar draftVersionId
   varchar id PK
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  varchar publishedVersionId
   varchar_128_ slug
   datetime_3_ updatedAt
 }
@@ -495,7 +546,17 @@ erDiagram
   datetime_3_ lastUsedAt
   varchar oauthClientId PK
   varchar serverId PK
+  varchar_16_ target PK
   varchar userId PK
+}
+"mcp_server_publish_event" {
+  datetime_3_ createdAt
+  TEXT dependencies
+  varchar_32_ event
+  INTEGER id
+  varchar serverId FK
+  varchar userId FK
+  varchar versionId FK
 }
 "mcp_server_tool_call" {
   varchar_255_ clientName
@@ -503,6 +564,7 @@ erDiagram
   TEXT errorMessage
   varchar_36_ executionId
   INTEGER id
+  boolean isPreview
   varchar oauthClientId FK
   varchar serverId FK
   datetime_3_ startedAt
@@ -512,6 +574,19 @@ erDiagram
   varchar_16_ toolKind
   varchar_64_ toolName
   varchar userId FK
+  varchar versionId FK
+}
+"mcp_server_version" {
+  datetime_3_ createdAt
+  varchar createdById FK
+  TEXT description
+  varchar id PK
+  TEXT labelDescription
+  varchar_128_ labelName
+  varchar_128_ name
+  INTEGER number
+  varchar serverId FK
+  varchar_128_ slug
 }
 "migration_workflow_owner" {
   datetime_3_ assignedAt
@@ -752,6 +827,14 @@ erDiagram
   TEXT previousSummary
   varchar_255_ resumeAfterRestoreMessageId
   datetime_3_ updatedAt
+  varchar userId FK
+  varchar_36_ workflowId FK
+}
+"workflow_custom_field_value" {
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
   varchar_36_ workflowId FK
 }

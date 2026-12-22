@@ -532,4 +532,30 @@ describe('emitPackageImportedEvent', () => {
 
 		expect(lastImportedPayload(eventService).folderId).toBe('F1');
 	});
+
+	it('carries the Skill counts of the import result, and omits them when there are none', () => {
+		const skills = { created: 2, updated: 1, unchanged: 3, skipped: 0, deleted: 0 };
+		const withSkills = mock<EventService>();
+		const withoutSkills = mock<EventService>();
+		const scopes = [
+			scope({
+				projectId: 'P1',
+				outcomes: [],
+				credentialResult: {
+					bindings: new Map(),
+					matched: [],
+					stubbed: [],
+					seeded: [],
+					incomplete: [],
+					updated: [],
+				},
+			}),
+		];
+
+		emitPackageImportedEvent(withSkills, { request, manifest, scopes, skills });
+		emitPackageImportedEvent(withoutSkills, { request, manifest, scopes });
+
+		expect(lastImportedPayload(withSkills).counts.skills).toEqual(skills);
+		expect(lastImportedPayload(withoutSkills).counts).not.toHaveProperty('skills');
+	});
 });

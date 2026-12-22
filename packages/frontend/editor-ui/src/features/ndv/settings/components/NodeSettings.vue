@@ -51,7 +51,6 @@ import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import {
 	RestrictedNodePanel,
 	RestrictedSubWorkflowCallout,
-	useNodeTypeRestriction,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/useNodeVersionPickerFlag';
@@ -65,10 +64,12 @@ import {
 import { mapLegacyConnectionToCanvasConnection } from '@/features/workflows/canvas/canvas.utils';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { importCurlEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import NodeStorageLimitCallout from '@/features/core/dataTable/components/NodeStorageLimitCallout.vue';
 import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { usePastRunNodeTypeRestriction } from '@/app/composables/usePastRunRestrictions';
 import { ChangeNodeVersionCommand, RenameNodeCommand, snapshotNode } from '@/app/models/history';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useHistoryStore } from '@/app/stores/history.store';
@@ -235,7 +236,8 @@ const { labelOf } = usePolicyViolationLabels();
 const canCheckSubWorkflowPolicy = computed(
 	() => !props.readOnly && workflowDocumentStore.value.scopes.includes('workflow:update'),
 );
-const { isRestricted, restriction } = useNodeTypeRestriction(() => node.value?.type);
+const { isRestrictedByPolicy, isRestricted, restrictionHint, restriction } =
+	usePastRunNodeTypeRestriction(() => node.value?.type);
 
 const nodeType = computed(() =>
 	node.value ? nodeTypesStore.getNodeType(node.value.type, node.value.typeVersion) : null,
@@ -285,7 +287,7 @@ const showVersionPicker = computed(
 
 const isSavingVersion = ref(false);
 const isVersionPickerDisabled = computed(
-	() => isReadOnly.value || isRestricted.value || isSavingVersion.value,
+	() => isReadOnly.value || isRestrictedByPolicy.value || isSavingVersion.value,
 );
 
 // The change outlives the panel, so it is shown only while the node is on the version it describes.
@@ -465,7 +467,7 @@ const hasOutputConnection = computed(() => {
 
 const valueChanged = (parameterData: IUpdateInformation) => {
 	// The event bus and the curl import write here too, so hidden inputs alone do not lock the node.
-	if (isRestricted.value || isDeprecated.value) {
+	if (isRestrictedByPolicy.value || isDeprecated.value) {
 		return;
 	}
 
@@ -623,10 +625,12 @@ const valueChanged = (parameterData: IUpdateInformation) => {
 
 const setHttpNodeParameters = (parameters: CurlToJSONResponse) => {
 	try {
+		const nextParameters = mapCurlParametersForNode(parameters, node.value);
+
 		valueChanged({
 			node: node.value?.name,
 			name: 'parameters',
-			value: parameters as unknown as INodeParameters,
+			value: nextParameters as unknown as INodeParameters,
 		});
 	} catch (error) {
 		console.error('Failed to apply cURL parameters to node:', error);
@@ -1071,6 +1075,14 @@ function handleSelectAction(params: INodeParameters) {
 				data-test-id="node-deprecated-notice"
 			>
 				{{ deprecatedNotice }}
+			</N8nCallout>
+			<N8nCallout
+				v-if="restrictionHint"
+				theme="info"
+				class="mt-xs"
+				data-test-id="node-restriction-hint-notice"
+			>
+				{{ i18n.baseText('nodeSettings.restrictionHint') }}
 			</N8nCallout>
 			<N8nNotice
 				v-if="hasForeignCredential && !isHomeProjectTeam"

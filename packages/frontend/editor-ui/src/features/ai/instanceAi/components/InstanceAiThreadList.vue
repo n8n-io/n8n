@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import type { ActionDropdownItem, DropdownMenuItemProps } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { InstanceAiThreadSummary, SystemAgentThreadSummary } from '@n8n/api-types';
@@ -153,6 +153,8 @@ const threadActions: Array<ActionDropdownItem<'rename' | 'delete'>> = [
 
 const agentActions = agentThreadActions(i18n);
 
+const RETRY_ITEM_ID = '__retry__';
+const VIEW_ALL_ITEM_ID = '__view-all__';
 const AGENT_ITEM_ID_PREFIX = 'agent:';
 const ASSISTANT_AGENT_ITEM_ID_PREFIX = 'assistant-agent:';
 
@@ -245,6 +247,30 @@ const menuItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryItemDa
 		};
 	}),
 );
+
+const trailingItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryItemData>>>(() => {
+	if (scopedItems.value.length === 0) return [];
+	const items: Array<DropdownMenuItemProps<string, ChatHistoryItemData>> = [];
+	if (error.value && !isLoading.value) {
+		items.push({
+			id: RETRY_ITEM_ID,
+			label: i18n.baseText('generic.retry'),
+			testId: 'instance-ai-thread-list-retry',
+			keepOpen: true,
+			divided: true,
+		});
+	}
+	if (props.navigate) {
+		items.push({
+			id: VIEW_ALL_ITEM_ID,
+			label: i18n.baseText('instanceAi.threads.viewAll'),
+			icon: { type: 'icon', value: 'list' },
+			testId: 'instance-ai-view-all-threads',
+			divided: true,
+		});
+	}
+	return items;
+});
 
 const itemsById = computed(
 	() => new Map(scopedItems.value.map((item) => [itemRowId(item), item] as const)),
@@ -407,6 +433,14 @@ function handleThreadSelect(threadId: string) {
 }
 
 function handleMenuSelect(itemId: string) {
+	if (itemId === RETRY_ITEM_ID) {
+		loadMore();
+		return;
+	}
+	if (itemId === VIEW_ALL_ITEM_ID) {
+		openAllThreads();
+		return;
+	}
 	if (props.disabled) return;
 	if (!isPrefixedRowId(itemId)) {
 		handleThreadSelect(itemId);
@@ -459,6 +493,7 @@ function handleThreadAction(action: string, itemId: string) {
 		ref="historyDropdownRef"
 		:model-value="menuOpen"
 		:items="menuItems"
+		:trailing-items="trailingItems"
 		:loading="isLoading && scopedItems.length === 0"
 		:max-height="props.maxHeight"
 		:search-placeholder="i18n.baseText('instanceAi.threads.searchPlaceholder')"
@@ -479,7 +514,18 @@ function handleThreadAction(action: string, itemId: string) {
 		</template>
 
 		<template v-if="showLeadingIcons" #item-leading="{ item, ui }">
-			<RecentChatIcon :class="ui.class" :item="itemsById.get(item.id)" />
+			<RecentChatIcon
+				v-if="itemsById.has(item.id)"
+				:class="ui.class"
+				:item="itemsById.get(item.id)"
+			/>
+			<N8nIcon
+				v-else-if="item.icon?.type === 'icon'"
+				:class="ui.class"
+				:icon="item.icon.value"
+				color="text-light"
+				size="large"
+			/>
 		</template>
 
 		<template #loading>
@@ -545,31 +591,18 @@ function handleThreadAction(action: string, itemId: string) {
 			/>
 		</template>
 
-		<template #footer>
-			<div v-if="scopedItems.length > 0 && (isLoading || error || navigate)" :class="$style.footer">
-				<div v-if="scopedItems.length > 0 && isLoading" :class="$style.status" role="status">
+		<template v-if="scopedItems.length > 0 && (isLoading || error)" #footer>
+			<div :class="$style.footer">
+				<div v-if="isLoading" :class="$style.status" role="status">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('instanceAi.threads.loading') }}
 					</N8nText>
 				</div>
-				<div v-else-if="scopedItems.length > 0 && error" :class="$style.status" role="alert">
+				<div v-else :class="$style.status" role="alert">
 					<N8nText size="small" color="text-light">
 						{{ i18n.baseText('instanceAi.threads.loadError') }}
 					</N8nText>
-					<N8nButton variant="ghost" size="xsmall" @click="loadMore">
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
 				</div>
-				<N8nButton
-					v-if="navigate"
-					variant="ghost"
-					icon="list"
-					data-test-id="instance-ai-view-all-threads"
-					:class="$style.viewAll"
-					@click="openAllThreads"
-				>
-					{{ i18n.baseText('instanceAi.threads.viewAll') }}
-				</N8nButton>
 			</div>
 		</template>
 	</ChatHistoryDropdown>
@@ -622,11 +655,5 @@ function handleThreadAction(action: string, itemId: string) {
 
 .footer .status {
 	flex: 1;
-}
-
-.viewAll {
-	flex: 1;
-	width: 100%;
-	justify-content: flex-start;
 }
 </style>

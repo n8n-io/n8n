@@ -23,6 +23,7 @@ import {
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -236,6 +237,7 @@ import { SkillsGate, SkillSyncGate, WorkflowsInSkillsFlagGate } from '@/modules/
 import {
 	MCP_REGISTRY_PACKAGE_NAME,
 	getMcpRegistryCredentialOptions,
+	type RegistryNodeDescription,
 } from '@/modules/mcp-registry/node-description-transform';
 import { resolveMcpRegistryConnection } from '@/modules/mcp-registry/mcp-registry-connection';
 import type { McpRegistrySearchResult } from '@/modules/mcp-registry/registry/mcp-registry-search';
@@ -471,6 +473,7 @@ export interface InstanceAiFeatureFlags {
 	setupPanelVariant?: 'control' | 'variant';
 	/** Node-usage context surface: the `node-usage` action and the `nodeTypes` filter on `list`. */
 	nodeUsageEnabled: boolean;
+	gatewayActionsEnabled?: boolean;
 	/** Folder attribution and folder scoping on the workflows list tool. */
 	folderExplorationEnabled: boolean;
 	/** The node version change list in the save result. Follows the node version picker flag. */
@@ -859,7 +862,8 @@ export class InstanceAiAdapterService {
 			projectId,
 			agentId,
 		);
-		return getCredentialIdAllowlist
+		// Both runtimes pass a callback. Only eval threads with an allowlist need the wrapper.
+		return getCredentialIdAllowlist?.() !== undefined
 			? scopeCredentialProvider(provider, getCredentialIdAllowlist)
 			: provider;
 	}
@@ -968,6 +972,9 @@ export class InstanceAiAdapterService {
 				? { setupPanelVariant }
 				: {}),
 			nodeUsageEnabled: flags[INSTANCE_AI_NODE_USAGE_FLAG] === true,
+			...(flags[GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG] === 'variant'
+				? { gatewayActionsEnabled: true }
+				: {}),
 			folderExplorationEnabled: true,
 			...(flags[NODE_VERSION_PICKER_FLAG] === true ? { nodeVersionChangesEnabled: true } : {}),
 			customMcpServersEnabled: await this.isCustomMcpServersEnabled(),
@@ -2786,6 +2793,8 @@ export class InstanceAiAdapterService {
 						},
 					},
 					userId: user.id,
+					// A trigger-mode run still has a person behind it. `userId` alone shows only for manual modes.
+					triggerUserId: user.id,
 					pushRef,
 					// The agent awaits this run's result and prunes its pins afterwards, so
 					// a worker must not park a trigger-mode run at shutdown.
@@ -3710,6 +3719,8 @@ export class InstanceAiAdapterService {
 							type: prop.type,
 							required: prop.required ?? false,
 							description: prop.description,
+							...(prop.typeOptions?.password === true && { password: true }),
+							...(prop.typeOptions?.redactJsonLeaves === true && { redactJsonLeaves: true }),
 						}),
 					);
 				} catch {
@@ -4623,7 +4634,8 @@ export class InstanceAiAdapterService {
 	): InstanceAiNodeService {
 		// Use the service-level cache instead of a per-adapter closure.
 		// This avoids each run retaining its own ~31 MB copy of node descriptions.
-		const getAllNodes = async () => await this.getNodesFromCache();
+		const getAllNodes = async (): Promise<RegistryNodeDescription[]> =>
+			await this.getNodesFromCache();
 		// Discovery uses the thread project. Reading a shared workflow does not mean we will edit it.
 		// Save checks the policy of the workflow owner.
 		let restrictions: Promise<ReadonlyMap<string, string>> | undefined;
@@ -4650,8 +4662,9 @@ export class InstanceAiAdapterService {
 		const getNodes = async () => {
 			const [nodes, blocked] = await Promise.all([getAllNodes(), getRestrictions()]);
 			const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
-			if (!disabled.size && !blocked.size) return nodes;
-			return nodes.filter((n) => !disabled.has(n.name) && !blocked.has(n.name));
+			// Filter discovery only. Direct lookups must still resolve nodes in saved workflows.
+			// A Gateway credits action is for Agents only, so workflows never get one.
+			return nodes.filter((n) => !n.gatewayAction && !disabled.has(n.name) && !blocked.has(n.name));
 		};
 		const getUnavailableNotice = async (nodeType: string) =>
 			getModuleDisabledNotice(Container.get(ModuleRegistry), nodeType) ??
@@ -4720,9 +4733,10 @@ export class InstanceAiAdapterService {
 				const disabled = new Set(getModuleDisabledNodeTypes(Container.get(ModuleRegistry)));
 				const seen = new Set<string>();
 				const restricted = [];
-				for (const { name, displayName } of await getAllNodes()) {
+				for (const { name, displayName, gatewayAction } of await getAllNodes()) {
 					const reason = blocked.get(name);
-					if (!reason || disabled.has(name) || seen.has(name)) continue;
+					// Discovery never offers an action, so a blocked action is not reported.
+					if (!reason || gatewayAction || disabled.has(name) || seen.has(name)) continue;
 					seen.add(name);
 					restricted.push({ name, displayName, reason });
 				}

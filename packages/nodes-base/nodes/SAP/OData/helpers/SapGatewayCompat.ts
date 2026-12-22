@@ -161,6 +161,11 @@ export class SapGatewayCompat {
 		if (cachedToken) {
 			return cachedToken;
 		}
+		// The service issued no token on an earlier fetch: fetch again only
+		// after a 403 with x-csrf-token: Required, which clears the session
+		if (SapGatewaySessionManager.isCsrfNotIssued(context, host, servicePath)) {
+			return '';
+		}
 
 		try {
 			// Build request options
@@ -207,6 +212,7 @@ export class SapGatewayCompat {
 			// Some services answer the fetch without a token and protect writes
 			// with X-Requested-With instead; the request builder adds it
 			context.logger?.debug(`SAP OData: service ${servicePath} issued no CSRF token on fetch`);
+			SapGatewaySessionManager.markCsrfNotIssued(context, host, servicePath);
 			return '';
 		} catch (error) {
 			const failure = normalizeHttpError(error);

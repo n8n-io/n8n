@@ -1778,23 +1778,45 @@ const formatParameterPath = (path: ParameterPath) =>
 		)
 		.join('');
 
-/** Finds a definition by name only, for a parameter that is not displayed. */
-function findPropertyByName(path: ParameterPath, properties: INodeProperties[]) {
-	let candidates: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
-		properties;
-	let property: (typeof candidates)[number] | undefined;
-	for (const segment of path) {
-		if (typeof segment === 'number') continue;
-		property = candidates.find((candidate) => candidate.name === segment);
-		if (!property) return undefined;
-		candidates =
-			'values' in property
+type ParameterDefinition = INodePropertyOptions | INodeProperties | INodePropertyCollection;
+
+/**
+ * Returns the labels of a path joined with ` > `, for example `Headers > Header 2 > Name`.
+ * A level without a label shows its internal name.
+ * Not `findDisplayedProperty`: each level is checked against the values at its parent path,
+ * item index included, which a lookup by string path cannot do.
+ */
+function formatParameterLabel(
+	path: ParameterPath,
+	properties: INodeProperties[],
+	isDisplayed: (definition: ParameterDefinition, parentPath: ParameterPath) => boolean,
+) {
+	let candidates: ParameterDefinition[] = properties;
+	let hasLabel = false;
+	const levels: string[] = [];
+	path.forEach((segment, index) => {
+		if (typeof segment === 'number') {
+			// An item number follows a label. An internal name keeps its index.
+			levels[levels.length - 1] += hasLabel ? ` ${segment + 1}` : `[${segment}]`;
+			return;
+		}
+		const named = candidates.filter((candidate) => candidate.name === segment);
+		const parentPath = path.slice(0, index);
+		const property = named.find((candidate) => isDisplayed(candidate, parentPath)) ?? named[0];
+		// A dropdown option has no display name, and a community node can leave it out.
+		const label: unknown = property && 'displayName' in property ? property.displayName : '';
+		const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim() : '';
+		hasLabel = text !== '';
+		levels.push(text || segment.replace(/\s+/g, ' '));
+		candidates = !property
+			? []
+			: 'values' in property
 				? property.values
 				: 'options' in property
 					? (property.options ?? [])
 					: [];
-	}
-	return property;
+	});
+	return levels.join(' > ');
 }
 
 /**
@@ -1868,26 +1890,35 @@ export function carryOverNodeParameters(
 	}
 	// The saved form can keep raw values, so remove each set-aside value here.
 	for (const { path } of entries) unset(parameters, path);
-	const setAside = entries.map(({ path, value }) => {
-		const name = formatParameterPath(path);
-		// `findDisplayedProperty` splits its path on `.` and `[`.
-		const property =
-			(path.some((segment) => typeof segment === 'string' && /[.[]/.test(segment))
-				? undefined
-				: findDisplayedProperty(
-						name,
-						currentNodeType.properties,
-						oldFull,
-						node,
-						currentNodeType,
-					)) ?? findPropertyByName(path, currentNodeType.properties);
-		return {
-			name,
-			path,
-			displayName: property && 'displayName' in property ? property.displayName : name,
-			value,
-		};
-	});
+	// A level is checked against the old values at its parent, as in `getNodeParameters`.
+	// The old values leave out a hidden field, so its saved value is used for that field.
+	const isDisplayed = (definition: ParameterDefinition, parentPath: ParameterPath) =>
+		displayParameter(
+			{
+				...(parentPath.length ? get(node.parameters, parentPath) : node.parameters),
+				...(parentPath.length ? get(oldFull, parentPath) : oldFull),
+			} as INodeParameters,
+			definition,
+			node,
+			currentNodeType,
+			oldFull,
+		);
+	const labelled = entries.map(({ path, value }) => ({
+		name: formatParameterPath(path),
+		path,
+		displayName: formatParameterLabel(path, currentNodeType.properties, isDisplayed),
+		value,
+	}));
+	// Two nested values can have the same label, so those rows show the internal name.
+	const labelCounts = new Map<string, number>();
+	for (const { displayName } of labelled) {
+		labelCounts.set(displayName, (labelCounts.get(displayName) ?? 0) + 1);
+	}
+	const setAside = labelled.map((entry) =>
+		entry.path.length > 1 && (labelCounts.get(entry.displayName) ?? 0) > 1
+			? { ...entry, displayName: entry.name }
+			: entry,
+	);
 
 	const changedDefaults = Object.keys(full)
 		.filter(

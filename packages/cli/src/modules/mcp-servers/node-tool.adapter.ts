@@ -391,7 +391,10 @@ export class NodeToolAdapter extends NodeToolPort {
 	private async prepare(node: McpServerNodeTool): Promise<PreparedNode> {
 		const parameters = parametersOf(node);
 		if (!parameters) return { ok: false, message: 'The node has invalid parameters.' };
-		if (isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url)) {
+		if (
+			isMcpServerNodeToolUrlExpression(node.nodeType, parameters.url) ||
+			isMcpServerNodeToolUrlExpression(node.nodeType, parameters.baseUrl)
+		) {
 			return { ok: false, message: 'The URL of an HTTP Request tool must be a fixed value.' };
 		}
 		if (isMcpServerNodeToolVariableRoute(node.nodeType, parameters.options)) {

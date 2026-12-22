@@ -257,6 +257,11 @@ export type SlotResourcesListLayoutProps<ResourceType> = {
 	uiConfig?: { searchEnabled: boolean; showFiltersDropdown: boolean; sortEnabled: boolean };
 	tabKey?: SlotResourcesListTabKey;
 	persistKeyExclusions?: string[];
+	/**
+	 * Filters that a callout on the page explains. When these are the only applied filters,
+	 * the list does not show its "may be hidden" tip.
+	 */
+	filtersExplainedByCallout?: string[];
 };
 
 export type SlotAgentModalMultiStepProps = {
