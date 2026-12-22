@@ -2000,11 +2000,13 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		projectId: string;
 		requiredByProject: boolean;
+		requiredByInstance: boolean;
 	};
 
 	'project-workflow-review-required-by-instance-updated': {
 		user: UserLike;
 		projectId: string;
+		requiredByProject: boolean;
 		requiredByInstance: boolean;
 	};
 

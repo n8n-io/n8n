@@ -44,15 +44,18 @@ export class WorkflowReviewProjectSettingsService {
 			{},
 		);
 		if (changed === null) throw new NotFoundError('Could not find team project');
+
+		const requirements = await this.settingsRepository.getRequirements(projectId, {});
 		if (changed) {
 			this.eventService.emit('project-workflow-review-settings-updated', {
 				user,
 				projectId,
 				requiredByProject,
+				requiredByInstance: requirements.requiredByInstance,
 			});
 		}
 
-		return await this.settingsRepository.getRequirements(projectId, {});
+		return requirements;
 	}
 
 	async listInstanceSettings({
@@ -92,9 +95,11 @@ export class WorkflowReviewProjectSettingsService {
 		);
 		if (changed === null) throw new NotFoundError('Could not find team project');
 		if (changed) {
+			const { requiredByProject } = await this.settingsRepository.getRequirements(projectId, {});
 			this.eventService.emit('project-workflow-review-required-by-instance-updated', {
 				user,
 				projectId,
+				requiredByProject,
 				requiredByInstance,
 			});
 		}

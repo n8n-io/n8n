@@ -82,6 +82,28 @@ export const WORKFLOW_REVIEWS_TELEMETRY = defineTelemetryEvents({
 				.describe('Null when the pinned version was pruned before the close'),
 		}),
 	},
+	USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT: {
+		name: 'User updated project workflow review requirement',
+		description:
+			'A user changed one of the two settings that require a review before publish in a team project: Require approval in the project settings, or the option for this project in the instance settings. Fires once per change, not when the same value is saved again. A project requires a review when one of the two settings is on, or when the instance requires reviews for all projects (see "User updated instance policies").',
+		properties: z.object({
+			user_id: z.string(),
+			user_role: z
+				.string()
+				.optional()
+				.describe(
+					'The instance role of the user. Shows if an instance admin or a project admin made the change',
+				),
+			project_id: z.string(),
+			changed_setting: z
+				.enum(['required_by_project', 'required_by_instance'])
+				.describe(
+					"'required_by_project' = Require approval in the project settings; 'required_by_instance' = the option for this project in the instance settings",
+				),
+			required_by_project: z.boolean().describe('The project setting after the change'),
+			required_by_instance: z.boolean().describe('The instance option after the change'),
+		}),
+	},
 	USER_COMMENTED_ON_WORKFLOW_REVIEW: {
 		name: 'User commented on workflow review',
 		description: 'A comment was posted on an open review.',
