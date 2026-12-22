@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import type { LifecycleEvent, StepError } from '@n8n/engine';
-import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
+import { fromStepInputs, fromV1ErrorDetails, toToolCallData } from '@n8n/node-engine-compatibility';
 import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
 
 import { Push } from '@/push';
@@ -9,11 +9,14 @@ import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service
 import type { EngineV2PushSession, EngineV2StepRun } from '@/services/engine-v2-push-session';
 
 import { EngineV2RunMessages } from './engine-v2-run-messages';
+import { StepJournalReporter } from './step-journal-reporter';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
 
 type ExecutionStarted = Extract<LifecycleEvent, { type: 'execution:started' }>;
+
+type StepStarted = Extract<LifecycleEvent, { type: 'step:started' }>;
 
 /**
  * How a step settled. A completed step may have no outputs: the channel
@@ -30,7 +33,9 @@ type StepReport = StepOutcome | { status: 'waiting' };
  * Relays engine lifecycle events to the editor as push messages.
  *
  * Reuses the push messages v1 runs already send, so the frontend needs no
- * engine-specific code.
+ * engine-specific code. The calls of an agent step show as runs of its
+ * sub-nodes: a tool call is a spawned step, and {@link StepJournalReporter}
+ * reports the chat model calls and memory calls.
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
@@ -38,11 +43,17 @@ export class EngineLifecycleEventPushRelay {
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
 		private readonly messages: EngineV2RunMessages,
+		private readonly journal: StepJournalReporter,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 	}
 
+	/**
+	 * Relays every event before this returns. The chat model calls and memory
+	 * calls of an agent step follow when their journal read ends, so a slow read
+	 * does not delay other events.
+	 */
 	relay(events: LifecycleEvent[]): void {
 		for (const update of events) {
 			const session = this.registry.get(update.executionId);
@@ -50,6 +61,7 @@ export class EngineLifecycleEventPushRelay {
 			if (!session) continue;
 
 			this.isolate(update, () => this.relayOne(update, session));
+			void this.journal.report(update, session);
 		}
 	}
 
@@ -83,6 +95,7 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
 				// The editor shows the step as running until it settles, as in a v1 run.
+				// `StepJournalReporter` sends the model and memory calls of the round.
 				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
@@ -146,7 +159,11 @@ export class EngineLifecycleEventPushRelay {
 		});
 	}
 
-	private onStepStarted(update: StepUpdate, session: EngineV2PushSession): void {
+	/**
+	 * Opens the run of the step. A tool call shows under its sub-node. Without
+	 * the call, the run shows as for a graph step.
+	 */
+	private onStepStarted(update: StepStarted, session: EngineV2PushSession): void {
 		const known = session.steps.get(update.stepId);
 		if (known?.waiting && !known.settled) {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
@@ -158,10 +175,16 @@ export class EngineLifecycleEventPushRelay {
 		}
 		if (known) return;
 
-		const run = session.openStepRun(update, Date.parse(update.at));
+		const run =
+			session.openToolCallRun(update) ?? session.openStepRun(update, Date.parse(update.at));
 		this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, run);
 	}
 
+	/**
+	 * Reports the outcome of a step. A completed step whose outputs were too
+	 * large for the event reports success without data. The editor gets the
+	 * data when it loads the execution at the end.
+	 */
 	private onStepSettled(
 		update: StepUpdate,
 		session: EngineV2PushSession,
@@ -239,8 +262,10 @@ export class EngineLifecycleEventPushRelay {
 			source: run.source,
 			executionTime,
 			executionStatus: report.status,
-			// Every output slot is `main`: no other connection type exists here.
-			data: outputs ? { main: outputs } : undefined,
+			// A graph step has only `main` outputs. A tool call has its input and its connection type.
+			...(run.action
+				? toToolCallData(run.action, outputs)
+				: { data: outputs ? { main: outputs } : undefined }),
 			...(report.status === 'error'
 				? {
 						error: fromV1ErrorDetails(
