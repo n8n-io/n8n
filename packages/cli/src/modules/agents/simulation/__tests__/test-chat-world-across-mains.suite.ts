@@ -274,8 +274,6 @@ export function describeTestChatAcrossMains(
 					Container.get(GlobalConfig),
 				),
 				Container.get(AgentsConfig),
-				// The mains of this suite stand for a multi-main setup, so only the flag picks the Gym.
-				mock<InstanceSettings>({ isMultiMain: true }),
 			);
 			const flagGate = mock<SafeTestingFlagGate>();
 			flagGate.isEnabled.mockResolvedValue(true);

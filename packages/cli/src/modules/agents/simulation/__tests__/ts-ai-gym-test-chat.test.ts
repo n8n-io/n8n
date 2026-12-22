@@ -183,11 +183,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
 			mainConfig,
 		);
-		const simulatorFlag = new TestChatSimulatorFlag(
-			postHog,
-			Container.get(AgentsConfig),
-			mock<InstanceSettings>({ isMultiMain: false }),
-		);
+		const simulatorFlag = new TestChatSimulatorFlag(postHog, Container.get(AgentsConfig));
 
 		const flagGate = mock<SafeTestingFlagGate>();
 		flagGate.isEnabled.mockResolvedValue(true);
