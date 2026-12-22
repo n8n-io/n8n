@@ -834,6 +834,7 @@ const mentions = useAssistantAgentMentions({
 	composer: () => panel.value,
 	picker: () => mentionPicker.value,
 	artifacts: () => mentionArtifacts.value,
+	offersGatewayActions: true,
 	reservedAttachmentCount: () => reservedResources().length,
 	reservedResources,
 	// An answer to an open card is sent without the client context, so it cannot carry a mention.

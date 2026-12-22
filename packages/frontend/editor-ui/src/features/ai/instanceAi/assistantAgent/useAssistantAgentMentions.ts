@@ -83,6 +83,8 @@ export function useAssistantAgentMentions(options: {
 	projectId: () => string | undefined;
 	/** A host gate, for example off while an agent is picked. */
 	enabled?: () => boolean;
+	/** The host's picker lists the Gateway credits actions, so it is of use in an empty project too. */
+	offersGatewayActions?: boolean;
 	/** The composer text, when the host keeps it. */
 	draft?: Ref<string>;
 	composer: () => MentionComposer | null | undefined;
@@ -104,6 +106,7 @@ export function useAssistantAgentMentions(options: {
 		enabled: isEnabled,
 		projectId: options.projectId,
 		artifacts: options.artifacts,
+		offersGatewayActions: options.offersGatewayActions,
 	});
 	const canUseMentions = computed(
 		() => isEnabled.value && availability.isAvailable.value && !options.isBlocked(),

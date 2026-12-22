@@ -2852,6 +2852,8 @@ describe('InstanceAiEmptyView', () => {
 			const { getByRole, getByTestId } = renderView({
 				global: { stubs: { InstanceAiInput: false } },
 			});
+			// Let the mention check end first, so that it does not end during the send.
+			await flushPromises();
 			const textbox = getByRole('textbox');
 
 			await fireEvent.update(textbox, 'Build me an invoice automation');

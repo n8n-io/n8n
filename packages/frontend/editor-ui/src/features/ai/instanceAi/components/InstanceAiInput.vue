@@ -394,6 +394,7 @@ const mentionAvailability = useAssistantMentionAvailability({
 	enabled: shouldShowStagedMentions,
 	projectId: () => props.mentionProjectId,
 	artifacts: () => props.mentionArtifacts,
+	offersGatewayActions: true,
 });
 const canUseStagedMentions = computed(
 	() =>
@@ -461,6 +462,7 @@ const inlineMentions = useAssistantAgentMentions({
 	threadId: () => props.currentThreadId || undefined,
 	projectId: () => props.mentionProjectId,
 	enabled: () => props.inlineMentions && shouldShowMentions.value,
+	offersGatewayActions: true,
 	draft: inputText,
 	composer: () => ({
 		getInputElement: () => chatInputRef.value?.getEditorElement(),
