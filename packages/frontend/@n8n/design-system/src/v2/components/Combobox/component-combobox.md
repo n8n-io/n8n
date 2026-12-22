@@ -127,7 +127,7 @@ type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
   textValue?: string;
   /** Extra strings matched during filtering (e.g. synonyms). Checked alongside `textValue` / `label`. */
   keywords?: string[];
-  /** Keep this item in the menu while the search filters the other items. */
+  /** Keep this item in the menu while the search filters the other items. Default: `false`. */
   alwaysVisible?: boolean;
   /** Call `event.preventDefault()` to run an action without updating the selection. */
   onSelect?: (event: Event) => void;
