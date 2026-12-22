@@ -882,13 +882,14 @@ describe('Unlinking a project from its own environment', () => {
 	});
 
 	it('unlinks from an Apply environment and writes nothing to Git, even while another operation holds the environment', async () => {
+		const ownRemote = await linkAndPromoteOrders();
 		const ownApply = await createProjectEnvironment({
 			providerId,
-			remoteUrl: path.join(remoteRoot, 'own-apply.git'),
+			remoteUrl: ownRemote,
 			direction: 'apply',
 		});
 		await linkRepository().linkProject(orders.id, ownApply.id, 'apply');
-		const before = await head();
+		const before = await head(ownRemote);
 		emit.mockClear();
 		const release = await holdEnvironmentLock(
 			Container.get(PromotionEnvironmentLockService),
@@ -900,8 +901,11 @@ describe('Unlinking a project from its own environment', () => {
 
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
 		expect(response.body).toEqual({});
-		expect(await head()).toBe(before);
-		expect(await linkRows()).toEqual([]);
+		expect(await head(ownRemote)).toBe(before);
+		expect(await holdsProject(ownRemote, orders.id)).toBe(true);
+		expect(await linkRows()).toEqual([
+			expect.objectContaining({ projectId: orders.id, environmentId: ownPromote.id }),
+		]);
 		expect(unlinkedEvents()).toEqual([
 			[
 				UNLINKED_EVENT,
@@ -1084,21 +1088,25 @@ describe('Deleting a project environment with a linked project', () => {
 	}, 60_000);
 
 	it('deletes an Apply environment with its link and commits nothing', async () => {
+		const ownRemote = await linkAndPromoteOrders();
 		const ownApply = await createProjectEnvironment({
 			providerId,
-			remoteUrl: path.join(remoteRoot, 'own-apply.git'),
+			remoteUrl: ownRemote,
 			direction: 'apply',
 		});
 		await linkRepository().linkProject(orders.id, ownApply.id, 'apply');
-		const before = await refs();
+		const before = await head(ownRemote);
 		emit.mockClear();
 
 		const response = await deleteEnvironment(ownApply.id);
 
 		expect(response.status, JSON.stringify(response.body)).toBe(200);
 		expect(response.body).toEqual({});
-		expect(await refs()).toBe(before);
-		expect(await linkRows()).toEqual([]);
+		expect(await head(ownRemote)).toBe(before);
+		expect(await holdsProject(ownRemote, orders.id)).toBe(true);
+		expect(await linkRows()).toEqual([
+			expect.objectContaining({ projectId: orders.id, environmentId: ownPromote.id }),
+		]);
 		expect(unlinkedEvents()).toEqual([
 			[
 				UNLINKED_EVENT,

@@ -2447,8 +2447,17 @@ describe('Promotions in Public API', () => {
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
 
+			failClone();
 			const remove = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
 			expect(remove.status).toBe(200);
+			expect(remove.body).toEqual({
+				warnings: [
+					{
+						message:
+							"n8n couldn't remove the project from the repository of this Promote environment. The repository still holds the project. Remove it there by hand.",
+					},
+				],
+			});
 
 			const listAfter = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(listAfter.body).toEqual({ projectIds: [] });

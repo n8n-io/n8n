@@ -495,7 +495,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 	it.each([
 		{
 			name: 'Shared staging',
-			body: "n8n deletes this environment. The next Promote of Finance, Marketing uses the default environment again. This will remove Finance, Marketing's files from the Shared staging repository.",
+			body: 'n8n deletes this environment. The next Promote of Finance, Marketing uses the default environment again. This will remove the files of Finance, Marketing from the Shared staging repository.',
 			note: 'On the target instance, remove Finance, Marketing from its Apply environment too.',
 		},
 		{

@@ -6569,7 +6569,7 @@
 	"settings.promotions.environment.remove.confirm.message": "This removes {name} from this instance without affecting the Git repository. If no other environment uses the same provider, n8n also deletes its connection details. This can't be undone.",
 	"settings.promotions.environment.remove.confirm.button": "Remove environment",
 	"settings.promotions.environment.remove.confirm.message.gitHost": "This removes {name} from this instance without affecting the Git repository. Its open promotion reviews close in n8n and stay open on the Git host. If no other environment uses the same provider, n8n also deletes its connection details. This can't be undone.",
-	"settings.promotions.environment.remove.confirm.project.promote": "n8n deletes this environment. The next Promote of {project} uses the default environment again. This will remove {project}'s files from the {environment} repository.",
+	"settings.promotions.environment.remove.confirm.project.promote": "n8n deletes this environment. The next Promote of {project} uses the default environment again. This will remove the files of {project} from the {environment} repository.",
 	"settings.promotions.environment.remove.confirm.project.apply": "n8n deletes this environment. The next Apply of {project} uses the default environment again.",
 	"settings.promotions.environment.changeRepository.confirm.title": "Change repository?",
 	"settings.promotions.environment.changeRepository.confirm.message": "The open promotion reviews of {name} close in n8n, because they belong to the old repository. They stay open on the Git host.",

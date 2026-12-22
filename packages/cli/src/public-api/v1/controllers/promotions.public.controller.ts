@@ -441,6 +441,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async deletePromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -620,6 +621,7 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async removeProjectFromPromotionEnvironment(
 		req: AuthenticatedRequest,
