@@ -42,6 +42,7 @@ erDiagram
 }
 "public.execution_entity" {
   bigint binaryDataSizeBytes
+  varchar_32_ bundleFileName
   timestamp_3__with_time_zone createdAt
   varchar_255_ deduplicationKey
   timestamp_3__with_time_zone deletedAt

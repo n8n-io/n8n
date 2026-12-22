@@ -151,24 +151,33 @@ export class PollCursorService {
 
 		return await this.measureCommit('with_execution', async () => {
 			if (this.enabled) {
-				return await this.transactionRunner.run({}, async (ctx) => {
-					const advanced = await this.pollerStateRepository.advanceCursor(
-						workflowId,
-						nodeId,
-						cursor,
-						ctx,
-						fence,
-					);
-					if (advanced) {
-						const executionId = await this.executionPersistence.createForAdmittedRun(
-							payload,
-							{ ...ctx, policyCleared: admission },
-							{ projectId },
+				// Write the bundle before the transaction, so the write holds no database lock.
+				const writtenData = await this.executionPersistence.writeExecutionDataBeforeInsert(payload);
+				try {
+					const result = await this.transactionRunner.run({}, async (ctx) => {
+						const advanced = await this.pollerStateRepository.advanceCursor(
+							workflowId,
+							nodeId,
+							cursor,
+							ctx,
+							fence,
 						);
-						return { value: { executionId }, advanced };
-					}
-					return { value: null, advanced };
-				});
+						if (advanced) {
+							const executionId = await this.executionPersistence.createForAdmittedRun(
+								payload,
+								{ ...ctx, policyCleared: admission },
+								{ projectId, writtenData },
+							);
+							return { value: { executionId }, advanced };
+						}
+						return { value: null, advanced };
+					});
+					if (!result.advanced) await this.executionPersistence.deleteIfUnreferenced(writtenData);
+					return result;
+				} catch (error) {
+					await this.executionPersistence.deleteIfUnreferenced(writtenData);
+					throw error;
+				}
 			}
 
 			const advanced = await this.pollerStateRepository.advanceCursor(

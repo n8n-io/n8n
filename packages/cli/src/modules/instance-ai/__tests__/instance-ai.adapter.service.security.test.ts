@@ -617,8 +617,7 @@ describe('cleanupTestExecutions — scope and deletion pipeline', () => {
 			accessibleWorkflowIds: ['wf-1'],
 			deleteConditions: { ids: ['exec-1', 'exec-2'] },
 		});
-		// Verify deleteByIds is NOT called
-		expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+		expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 	});
 
 	it('deletes a large set of executions in chunks', async () => {

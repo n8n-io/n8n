@@ -188,11 +188,20 @@ test(
 					`Expected execution payload objects in LocalStack S3 bucket "${bucket}"`,
 				).toBeGreaterThan(0);
 
-				const expectedKey = `workflows/${workflowId}/executions/${executionId}/execution_data/bundle.json`;
+				// Older images write `bundle.json`, newer images write `bundle-{random}.json`.
+				const bundlePrefix = `workflows/${workflowId}/executions/${executionId}/execution_data/`;
+				const bundleKeys = objects
+					.map((object) => object.key)
+					.filter(
+						(name) =>
+							name.startsWith(bundlePrefix) &&
+							/^bundle(-[0-9a-f]{16})?\.json$/.test(name.slice(bundlePrefix.length)),
+					);
 				expect(
-					objects.map((object) => object.key),
-					`Expected execution bundle "${expectedKey}" in LocalStack S3 bucket "${bucket}"`,
-				).toContain(expectedKey);
+					bundleKeys,
+					`Expected one execution bundle in LocalStack S3 bucket "${bucket}"`,
+				).toHaveLength(1);
+				const [expectedKey] = bundleKeys;
 
 				const rawBundle = await stack.services.localstack.s3.getObjectText(bucket, expectedKey);
 				const bundle = parseExecutionBundle(rawBundle);
