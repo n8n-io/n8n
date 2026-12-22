@@ -334,7 +334,7 @@ describe(useNodeDirtiness, () => {
 		it('should not change dirtiness when data is pinned', async () => {
 			setupTestWorkflow('a🚨✅ -> b✅ -> c✅');
 
-			canvasOperations.toggleNodesPinned(
+			await canvasOperations.toggleNodesPinned(
 				[workflowDocumentStore.nodesByName.b.id],
 				'pin-icon-click',
 				{
@@ -348,7 +348,7 @@ describe(useNodeDirtiness, () => {
 		it('should update dirtiness when pinned data is removed from a node with run data', async () => {
 			setupTestWorkflow('a🚨✅ -> b✅📌 -> c✅, b -> d, b -> e✅ -> f✅');
 
-			canvasOperations.toggleNodesPinned(
+			await canvasOperations.toggleNodesPinned(
 				[workflowDocumentStore.nodesByName.b.id],
 				'pin-icon-click',
 				{
@@ -517,13 +517,13 @@ describe(useNodeDirtiness, () => {
 			});
 		});
 
-		it('should not mark a completed loop as dirty when pinned data is removed downstream of the loop', () => {
+		it('should not mark a completed loop as dirty when pinned data is removed downstream of the loop', async () => {
 			setupCompletedLoopWorkflow();
 
 			workflowDocumentStore.pinNodeData('afterLoop', [{ json: { value: 1 } }]);
 			workflowDocumentStore.clearPinnedDataTimestamps('afterLoop');
 
-			canvasOperations.toggleNodesPinned(
+			await canvasOperations.toggleNodesPinned(
 				[workflowDocumentStore.nodesByName.afterLoop.id],
 				'pin-icon-click',
 				{ trackHistory: true },

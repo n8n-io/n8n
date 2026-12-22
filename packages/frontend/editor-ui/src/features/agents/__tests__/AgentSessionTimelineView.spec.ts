@@ -645,4 +645,24 @@ describe('AgentSessionTimelineView gold case toggle', () => {
 
 		expect(showError).toHaveBeenCalledWith(error, expect.any(String));
 	});
+
+	it('enables stop when the session is waiting on a pending wakeup timer', async () => {
+		const wrapper = shallowMount(AgentSessionTimelineView);
+		await flushPromises();
+		wrapper.findComponent(AgentSessionTimelinePanel).vm.$emit('loaded', {
+			thread: sessionThread('thread-a'),
+			executions: [{ id: 'e1', status: 'success' }],
+			pendingWakeups: [
+				{
+					id: 'timer-1',
+					wakeAt: '2026-12-14T12:30:00.000Z',
+					reason: 'Check back in 30 minutes',
+					createdAt: '2026-12-14T12:00:00.000Z',
+				},
+			],
+		});
+		await nextTick();
+
+		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('showStop')).toBe(true);
+	});
 });

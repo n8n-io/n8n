@@ -21,6 +21,7 @@ export {
 	dbClockNowLiteral,
 	dbClockNowPlusMsLiteral,
 	parseDbTime,
+	toSqliteDbTime,
 } from './utils/dialect-time';
 export { toDialectQuery } from './utils/dialect-sql';
 export { escapeLike, LIKE_ESCAPE_CLAUSE } from './utils/escape-like';
