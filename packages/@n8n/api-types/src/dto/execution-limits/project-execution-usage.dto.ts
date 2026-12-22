@@ -55,8 +55,8 @@ const projectUsageListItemShape = {
 export class ProjectExecutionUsageListItemDto extends Z.class(projectUsageListItemShape) {}
 
 /**
- * Read-only execution usage of one team or personal project. Shared by the internal and public
- * API. With no policy, every field except `source` and `projectId` is null.
+ * Read-only execution usage of one team or personal project. With no policy, every field except
+ * `source` and `projectId` is null.
  */
 export class ProjectExecutionUsageDto extends Z.class({
 	...projectUsageListItemShape,
@@ -96,11 +96,6 @@ export class ProjectExecutionUsageDto extends Z.class({
 			'Where the limit of the project comes from: `none` (no policy), `project` (the limits of this project only) or `policy` (a named policy).',
 		example: 'policy',
 	}),
-}) {}
-
-export class ProjectExecutionUsageListDto extends Z.class({
-	data: z.array(ProjectExecutionUsageListItemDto.schema),
-	nextCursor: z.string().nullable(),
 }) {}
 
 /** One page of the internal list, selected by `skip` and `take`. `count` is the number of items on all pages. */
