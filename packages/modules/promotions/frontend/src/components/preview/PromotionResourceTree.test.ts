@@ -32,9 +32,17 @@ const tree = buildPreviewTree(billingPreview(), {
 });
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
-// The tooltip opens after a delay of 700 ms. A test that expects no tooltip waits longer.
-const waitLongerThanTooltipDelay = async () =>
-	await new Promise((resolve) => setTimeout(resolve, 800));
+// The tooltip opens after a delay of 700 ms. A test that expects no tooltip moves a fake clock past it.
+const hoverPastTooltipDelay = async (element: HTMLElement) => {
+	vi.useFakeTimers();
+	try {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await user.hover(element);
+		await vi.advanceTimersByTimeAsync(800);
+	} finally {
+		vi.useRealTimers();
+	}
+};
 
 function render(selectedKeys: string[]) {
 	const selected = new Set(selectedKeys);
@@ -257,8 +265,7 @@ describe('PromotionResourceTree', () => {
 			expect(workflow.getByRole('checkbox')).toBeChecked();
 			expect(workflow.getByRole('checkbox')).toBeEnabled();
 
-			await userEvent.hover(workflow.getByTestId('promotion-preview-tree-checkbox-hint'));
-			await waitLongerThanTooltipDelay();
+			await hoverPastTooltipDelay(workflow.getByTestId('promotion-preview-tree-checkbox-hint'));
 
 			expect(queryByTestId('tooltip-content')).not.toBeInTheDocument();
 		});

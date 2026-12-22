@@ -16,9 +16,17 @@ import PromotionChangeCard from './PromotionChangeCard.vue';
 
 const renderComponent = createComponentRenderer(PromotionChangeCard);
 
-// The tooltip opens after a delay of 700 ms. A test that expects no tooltip waits longer.
-const waitLongerThanTooltipDelay = async () =>
-	await new Promise((resolve) => setTimeout(resolve, 800));
+// The tooltip opens after a delay of 700 ms. A test that expects no tooltip moves a fake clock past it.
+const hoverPastTooltipDelay = async (element: HTMLElement) => {
+	vi.useFakeTimers();
+	try {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await user.hover(element);
+		await vi.advanceTimersByTimeAsync(800);
+	} finally {
+		vi.useRealTimers();
+	}
+};
 
 type Case = {
 	name: string;
@@ -409,8 +417,7 @@ describe('PromotionChangeCard', () => {
 			});
 			expect(getByTestId('promotion-preview-card-checkbox')).toBeEnabled();
 
-			await userEvent.hover(getByTestId('promotion-preview-card-checkbox-hint'));
-			await waitLongerThanTooltipDelay();
+			await hoverPastTooltipDelay(getByTestId('promotion-preview-card-checkbox-hint'));
 
 			expect(queryByTestId('tooltip-content')).not.toBeInTheDocument();
 		});
