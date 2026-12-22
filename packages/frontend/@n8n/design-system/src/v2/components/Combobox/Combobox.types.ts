@@ -31,6 +31,12 @@ export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	 */
 	keywords?: string[];
 	/**
+	 * Keep this item in the menu while the search filters the other items.
+	 * Use it for actions such as Create or Manage.
+	 * @default false
+	 */
+	alwaysVisible?: boolean;
+	/**
 	 * Called when the item is chosen. Call `event.preventDefault()` to keep the
 	 * selection from updating (e.g. footer actions that open a modal).
 	 */

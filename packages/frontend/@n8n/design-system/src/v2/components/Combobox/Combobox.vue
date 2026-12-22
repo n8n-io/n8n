@@ -4,6 +4,7 @@ import {
 	computed,
 	getCurrentInstance,
 	nextTick,
+	provide,
 	ref,
 	useAttrs,
 	useCssModule,
@@ -35,6 +36,7 @@ import type {
 	ComboboxSlots,
 	ComboboxValue,
 } from './Combobox.types';
+import { ComboboxSearchTermKey } from './Combobox.context';
 import N8nComboboxItem from './ComboboxItem.vue';
 import {
 	ComboboxAnchor,
@@ -144,6 +146,7 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 }
 
 function onSearchTermUpdate(value: string) {
+	searchTerm.value = value;
 	emit('update:searchTerm', value);
 }
 
@@ -306,6 +309,7 @@ function getDisplayValue(value: unknown): string {
 }
 
 const searchTerm = ref(getDisplayValue(rootModelValue.value));
+provide(ComboboxSearchTermKey, searchTerm);
 
 function hasValue(value: ComboboxValue | ComboboxValue[] | undefined): boolean {
 	if (props.multiple) {
