@@ -374,7 +374,6 @@ async function onProjectChanged(stillInEnvironmentRepository: boolean) {
 	await focusRowMenu();
 }
 
-/** A sentence that is `false` is left out. Any second sentence is a warning that stays open. */
 function showChangeToast(
 	environment: PromotionEnvironmentSummary,
 	[message, ...warnings]: [string, ...Array<string | false | undefined>],

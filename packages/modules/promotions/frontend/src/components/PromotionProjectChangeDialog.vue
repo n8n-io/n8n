@@ -39,7 +39,6 @@ const reviewsBlock = ref(false);
 const failed = ref(false);
 /** The old project left the environment, but the new one was not added. */
 const fromRemoved = ref(false);
-/** The repository of the environment still holds the old project. */
 const stillInEnvironmentRepository = ref(false);
 
 const key = 'settings.promotions.projectEnvironments.project';

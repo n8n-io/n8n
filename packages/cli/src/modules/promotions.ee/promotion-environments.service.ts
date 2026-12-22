@@ -527,7 +527,10 @@ export class PromotionEnvironmentsService {
 							AFTER_PUSHED_REMOVAL.unlink,
 							{ environmentId, projectId, userId: user.id },
 							signal,
-							async () => await this.linkRepository.unlinkProject(projectId, environmentId),
+							async () => {
+								throwIfLockLost(signal);
+								return await this.linkRepository.unlinkProject(projectId, environmentId);
+							},
 						);
 						return { removed, removal };
 					})
@@ -713,7 +716,6 @@ export class PromotionEnvironmentsService {
 		}
 	}
 
-	/** Runs `write` after the removal. Once the removal is pushed, a failure says so. */
 	private async afterRemoval<T>(
 		{ commitSha }: ProjectLeaveOutcome,
 		messages: { lockLost: string; failed: string },
@@ -722,7 +724,7 @@ export class PromotionEnvironmentsService {
 		write: () => Promise<T>,
 	): Promise<T> {
 		try {
-			throwIfLockLost(signal);
+			if (commitSha) throwIfLockLost(signal);
 			return await write();
 		} catch (error) {
 			if (!commitSha) throw error;

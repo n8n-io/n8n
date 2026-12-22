@@ -258,7 +258,6 @@ export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
 
-/** The result of a project leaving a Promote environment: Remove project or Remove environment. */
 export class PromotionEnvironmentWarningsPublicDto extends Z.class({
 	warnings: z.array(promotionPromoteWarningSchema).optional(),
 }) {}

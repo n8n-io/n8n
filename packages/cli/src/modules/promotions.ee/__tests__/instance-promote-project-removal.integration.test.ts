@@ -829,8 +829,9 @@ describe('Unlinking a project from its own environment', () => {
 		expect(unlinkedEvents()).toEqual([]);
 	});
 
-	it('fails with 409 and keeps the link when a review opens before the unlink takes the lock', async () => {
-		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+	it('fails with 409, keeps the link and writes nothing to Git when a review opens before the unlink takes the lock', async () => {
+		const ownRemote = await linkAndPromoteOrders();
+		const before = await head(ownRemote);
 		const rows = await linkRows();
 		emit.mockClear();
 		const environmentLock = Container.get(PromotionEnvironmentLockService);
@@ -848,6 +849,8 @@ describe('Unlinking a project from its own environment', () => {
 		expect(response.status, JSON.stringify(response.body)).toBe(409);
 		expect(await linkRows()).toEqual(rows);
 		expect(unlinkedEvents()).toEqual([]);
+		expect(await head(ownRemote)).toBe(before);
+		expect(await holdsProject(ownRemote, orders.id)).toBe(true);
 	});
 
 	it('fails with 503 and keeps the link when the lock is lost before the delete', async () => {
@@ -1122,7 +1125,8 @@ describe('Deleting a project environment with a linked project', () => {
 			status: 200,
 		},
 	] as const)('$case', async ({ projects, status }) => {
-		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+		const ownRemote = await linkAndPromoteOrders();
+		const before = await head(ownRemote);
 		const review = await insertHoldingReview(ownPromote.id, 'open', [
 			projects === 'orders' ? orders.id : billing.id,
 		]);
@@ -1145,6 +1149,8 @@ describe('Deleting a project environment with a linked project', () => {
 			expect(await linkRows()).toEqual(rows);
 			expect(state).toBe('open');
 			expect(promotionEvents()).toEqual([]);
+			expect(await head(ownRemote)).toBe(before);
+			expect(await holdsProject(ownRemote, orders.id)).toBe(true);
 		} else {
 			expect(state).toBe('closed');
 		}

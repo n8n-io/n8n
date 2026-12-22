@@ -147,7 +147,6 @@ type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
 
-/** `commitSha` is set when n8n pushed the removal. `warnings` is set when the removal failed. */
 export type ProjectLeaveOutcome = { commitSha?: string; warnings?: PromotionPromoteWarning[] };
 
 const PROJECT_NOT_REMOVED_WARNING: PromotionPromoteWarning = {
@@ -555,10 +554,6 @@ export class PromotionsService {
 		}
 	}
 
-	/**
-	 * Runs inside the caller's lock of the project Promote environment. A failed removal does not
-	 * stop the caller: it returns a warning. Only a lost lock throws.
-	 */
 	async removeProjectFromProjectEnvironment(
 		environmentId: string,
 		project: NamedRef,
@@ -592,7 +587,6 @@ export class PromotionsService {
 		}
 	}
 
-	/** Commits to the base branch. Null when the branch does not exist yet or does not hold the project. */
 	private async pushProjectRemoval(
 		input: PromotionOperationInput,
 		project: NamedRef,

@@ -382,9 +382,9 @@ Key points:
   prints a warning on stderr: the repository still holds the project, so remove
   it there by hand. With an Apply environment they change nothing in Git.
   n8n refuses the unlink while project environments are off, and when you
-  cannot update the project. A project that is linked to another environment of that direction stops the unlink. Open
-  reviews of a Promote environment that hold the project stop the unlink and the
-  delete of the environment. Another operation on a Promote environment also
+  cannot update the project. A project that is linked to another environment
+  of that direction stops the unlink. Open reviews of a Promote environment
+  that hold the project stop the unlink and the delete of the environment. Another operation on a Promote environment also
   stops its unlink (try again later).
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
