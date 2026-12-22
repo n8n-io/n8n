@@ -25,7 +25,7 @@ Single-main stacks start with an empty licence, so a licence in your shell canno
 
 ### Hook specs
 
-A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call. The test arms a method hook with `hook(containers, point).arm()`, waits for it with `waitHit`, which returns each hit once, and lets the call continue with `release`. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts.
+A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call. The test arms a method hook with `harness.hook(point).arm()`, waits for it with `waitHit`, which returns each hit once, and lets the call continue with `release`. `harness.hook` controls the hook in every container of its `roles`; pass a list of containers as the second argument to use fewer. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts. The error names a temp folder with the log of each n8n container.
 
 | Field | Meaning |
 |---|---|

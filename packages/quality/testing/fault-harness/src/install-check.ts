@@ -1,5 +1,6 @@
 import { parseHookLine } from './hooks/control';
 import type { HarnessHookSpec, Role } from './hooks/spec';
+import { rolesOf } from './hooks/spec';
 
 export interface HookContainer {
 	name: string;
@@ -21,7 +22,7 @@ function scopeInstalled(hook: HarnessHookSpec, logs: string): boolean {
 export function uninstalledHooks(hooks: HarnessHookSpec[], containers: HookContainer[]): string[] {
 	const missing: string[] = [];
 	for (const hook of hooks.filter((h) => !h.lazy)) {
-		const roles = hook.roles ?? ['worker'];
+		const roles = rolesOf(hook);
 		const targets = containers.filter((container) => roles.includes(container.role));
 		if (targets.length === 0 && !hook.optional) {
 			throw new Error(`hook ${hook.point} has no container for roles ${roles.join(', ')}`);
@@ -38,9 +39,8 @@ export function uninstalledHooks(hooks: HarnessHookSpec[], containers: HookConta
 				);
 			}
 			const installed = events.some((line) => line?.event === 'installed');
-			const checked = installed || !hook.optional;
-			if (checked && !(installed && scopeInstalled(hook, container.logs)))
-				missing.push(`${hook.point}@${container.name}`);
+			const settled = installed ? scopeInstalled(hook, container.logs) : hook.optional;
+			if (!settled) missing.push(`${hook.point}@${container.name}`);
 		}
 	}
 	return missing;

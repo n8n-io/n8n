@@ -1,10 +1,13 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { N8NStack } from 'n8n-containers/stack';
 import { createN8NStack } from 'n8n-containers/stack';
 
-import { HOOK_DIR, preloadNodeOptions } from './hooks/control';
-import type { HarnessHookSpec } from './hooks/spec';
-import { parseHookSpecs } from './hooks/spec';
-import type { HookContainer } from './install-check';
+import { hook, HOOK_DIR, preloadNodeOptions } from './hooks/control';
+import type { HarnessHookSpec, Role } from './hooks/spec';
+import { parseHookSpecs, rolesOf } from './hooks/spec';
 import { uninstalledHooks } from './install-check';
 import { N8nClient } from './n8n-client';
 import type { Container } from './process';
@@ -26,14 +29,14 @@ export interface StackOptions {
 	image?: string;
 }
 
-const byName = (containers: Container[]) =>
+const byName = (containers: Container[]): Container[] =>
 	[...containers].sort((a, b) => a.getName().localeCompare(b.getName(), 'en', { numeric: true }));
 
 const running = new Set<HarnessStack>();
 const starting = new Set<Promise<unknown>>();
 
 /** Stops every stack this process started and has not stopped, for cleanup after a timeout or an interrupt. */
-export async function stopAllStacks() {
+export async function stopAllStacks(): Promise<void> {
 	await Promise.allSettled([...starting]);
 	const results = await Promise.allSettled(
 		[...running].map(async (harness) => await harness.stop()),
@@ -98,12 +101,18 @@ export class HarnessStack {
 		const harness = await creating.finally(() => starting.delete(creating));
 		try {
 			await harness.assertHooksInstalled();
-		} catch (error) {
+		} catch (cause) {
+			const where = await harness.saveLogs().then(
+				(dir) => `in ${dir}`,
+				(failure: unknown) => `not saved: ${String(failure)}`,
+			);
+			const reason = cause instanceof Error ? cause.message : String(cause);
+			const error = new Error(`${reason}; container logs ${where}`, { cause });
 			const [stopped] = await Promise.allSettled([harness.stop()]);
 			if (stopped.status === 'rejected') {
 				throw new AggregateError(
 					[error, stopped.reason],
-					`${String(error)}; the stack also failed to stop`,
+					`${error.message}; the stack also failed to stop`,
 				);
 			}
 			throw error;
@@ -131,16 +140,47 @@ export class HarnessStack {
 		return found;
 	}
 
-	/** Every n8n process container with a short name: main, main-2, worker-1, ... */
-	n8nContainers(): Array<{ name: string; container: Container }> {
-		const mains = this.mains();
+	/** Every n8n process container with its role and a short name: main, main-2, worker-1, ... */
+	n8nContainers(): Array<{ name: string; role: Role; container: Container }> {
 		return [
-			...mains.map((container, index) => ({
+			...this.mains().map((container, index) => ({
 				name: index === 0 ? 'main' : `main-${index + 1}`,
+				role: 'main' as const,
 				container,
 			})),
-			...this.workers().map((container, index) => ({ name: `worker-${index + 1}`, container })),
+			...this.workers().map((container, index) => ({
+				name: `worker-${index + 1}`,
+				role: 'worker' as const,
+				container,
+			})),
 		];
+	}
+
+	/** Control for a declared hook, in every container of its roles or only in `containers`. */
+	hook(point: string, containers?: Container[]): ReturnType<typeof hook> {
+		const controllable = this.hooks.filter((spec) => spec.kind !== 'set');
+		const declared = controllable.find((spec) => spec.point === point);
+		if (!declared) {
+			const points = controllable.map((spec) => spec.point).join(', ');
+			throw new Error(`hook ${point} is not declared; use ${points}`);
+		}
+		const roles = rolesOf(declared);
+		const inRoles = this.n8nContainers()
+			.filter(({ role }) => roles.includes(role))
+			.map(({ container }) => container);
+		return hook(containers ?? inRoles, point);
+	}
+
+	/** Writes the log of every n8n container to a new temp folder and returns its path. */
+	private async saveLogs(): Promise<string> {
+		const dir = await mkdtemp(join(tmpdir(), 'fault-harness-logs-'));
+		await Promise.all(
+			this.n8nContainers().map(async ({ name, container }) => {
+				const text = await logs(container).catch(String);
+				await writeFile(join(dir, `${name}.log`), text);
+			}),
+		);
+		return dir;
 	}
 
 	private async execIn(pattern: RegExp, command: string[]): Promise<string> {
@@ -154,26 +194,18 @@ export class HarnessStack {
 	/** Fails when a declared hook did not install in the containers of its roles. */
 	async assertHooksInstalled(): Promise<void> {
 		const readMissing = async (): Promise<string[]> => {
-			const containers = await this.hookContainers();
+			const containers = await Promise.all(
+				this.n8nContainers().map(async ({ container, role }) => {
+					const text = await logs(container);
+					return { name: container.getName(), role, logs: text };
+				}),
+			);
 			return uninstalledHooks(this.hooks, containers);
 		};
-		if (this.hooks.some((hook) => !hook.lazy)) {
+		if (this.hooks.some((spec) => !spec.lazy)) {
 			const missing = await poll(readMissing, (names) => names.length === 0, 20_000, 500);
 			if (missing.length > 0) throw new Error(`hooks not installed: ${missing.join(', ')}`);
 		}
-	}
-
-	private async hookContainers(): Promise<HookContainer[]> {
-		const tagged = [
-			...this.mains().map((container) => ({ container, role: 'main' as const })),
-			...this.workers().map((container) => ({ container, role: 'worker' as const })),
-		];
-		return await Promise.all(
-			tagged.map(async ({ container, role }) => {
-				const text = await logs(container);
-				return { name: container.getName(), role, logs: text };
-			}),
-		);
 	}
 
 	async stop(): Promise<void> {

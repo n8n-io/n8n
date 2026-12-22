@@ -1,4 +1,3 @@
-import { hook } from './hooks/control';
 import { FILES } from './hooks/spec';
 import { docker, freeze, logs, signal, startAgain, waitForExit, waitForLog } from './process';
 import { HarnessStack, stopAllStacks } from './stack';
@@ -34,7 +33,7 @@ describe('harness smoke', () => {
 			]),
 		);
 		const worker = harness.worker(1);
-		const point = hook([worker], 'job-start');
+		const point = harness.hook('job-start');
 		await point.arm();
 		const hit = point.waitHit(30_000);
 		expect((await harness.api.webhook(path)).status).toBe(200);
