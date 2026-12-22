@@ -304,7 +304,12 @@ test.describe(
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
 			await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
-			await expect(builder.getCloseChatButton('build')).toBeHidden();
+			await expect(builder.getCloseChatButton('build')).toBeVisible();
+			await builder.getCloseChatButton('build').click();
+			await expect(builder.getComposer('build')).toBeHidden();
+			await builder.openAssistantIfClosed();
+			await expect(builder.getComposer('build')).toBeVisible();
+			await expect(builder.getComposer('build')).toHaveValue('');
 		});
 	},
 );
