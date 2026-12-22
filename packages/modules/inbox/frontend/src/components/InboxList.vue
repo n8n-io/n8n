@@ -4,9 +4,9 @@ import { N8nButton, N8nCount, N8nTabs, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useIntersectionObserver } from '@vueuse/core';
-import { computed, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 
-import type { InboxListEntry } from '../findings/inboxFindings';
+import type { InboxListEntry, InboxOpenGroup } from '../findings/inboxFindings';
 import { useReviewInboxSectionCollapse } from '../composables/useReviewInboxSectionCollapse';
 import type { InboxSectionKey } from '../inbox.constants';
 import InboxListSection from './InboxListSection.vue';
@@ -30,6 +30,16 @@ const emit = defineEmits<{
 }>();
 const i18n = useI18n();
 const { isCollapsed, toggleSection } = useReviewInboxSectionCollapse();
+// DESIGN PREVIEW: "Needs you" starts open, "For your info" starts collapsed.
+const collapsedGroups = ref<Record<InboxOpenGroup, boolean>>({ needs: false, info: true });
+function sectionCollapsed(section: ListSection) {
+	if (section.group) return collapsedGroups.value[section.group];
+	return section.key !== 'closed' && isCollapsed(section.key);
+}
+function onToggle(section: ListSection) {
+	if (section.group) collapsedGroups.value[section.group] = !collapsedGroups.value[section.group];
+	else if (section.key !== 'closed') toggleSection(section.key);
+}
 const loading = computed(() => props.sections.some((section) => section.loading));
 const hasUsableRows = computed(() => props.sections.some((section) => section.items.length > 0));
 const showInitialLoadError = computed(
@@ -127,12 +137,12 @@ function onListBackgroundClick() {
 			</div>
 			<InboxListSection
 				v-for="section in visibleSections"
-				:key="section.key"
+				:key="section.group ?? section.key"
 				:section="section"
-				:collapsed="section.key !== 'closed' && isCollapsed(section.key)"
+				:collapsed="sectionCollapsed(section)"
 				:selected-key="selectedKey"
 				@select="emit('select', $event)"
-				@toggle="toggleSection"
+				@toggle="onToggle(section)"
 				@load-more="emit('loadMore', section.key)"
 				@retry="emit('retry', section.key)"
 				@refresh-section="emit('refreshSection', section.key)"

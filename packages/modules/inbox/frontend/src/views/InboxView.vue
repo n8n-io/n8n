@@ -25,6 +25,7 @@ import {
 	PROJECT_FILTER_QUERY,
 	SOURCE_FILTER_QUERY,
 	isFinding,
+	openGroupOf,
 	type InboxListEntry,
 } from '../findings/inboxFindings';
 import { useInboxFindingsPreview } from '../findings/useInboxFindingsPreview';
@@ -48,15 +49,31 @@ const sections = computed(() => {
 	if (!preview.enabled) return realSections.value;
 	const state = activeTab.value;
 	const findings = preview.findings.value.filter((finding) => finding.state === state);
-	return realSections.value.map((section, index) => {
-		const items: InboxListEntry[] = index === 0 ? [...findings, ...section.items] : section.items;
-		return {
-			...section,
-			items: items
-				.filter(preview.matches)
-				.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
-		};
-	});
+	const shown = (items: InboxListEntry[]) =>
+		items.filter(preview.matches).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+	const mapped = realSections.value.map((section, index) => ({
+		...section,
+		items: shown(index === 0 ? [...findings, ...section.items] : section.items),
+	}));
+	if (state !== 'open' || !mapped[0]) return mapped;
+	// The open tab splits its first section into "Needs you" and "For your info".
+	const [first, ...rest] = mapped;
+	const needs = {
+		...first,
+		group: 'needs' as const,
+		items: first.items.filter((item) => openGroupOf(item) === 'needs'),
+	};
+	const info = {
+		...first,
+		group: 'info' as const,
+		items: first.items.filter((item) => openGroupOf(item) === 'info'),
+		hasMore: false,
+		loadingMore: false,
+		error: null,
+		failedRequest: null,
+		partial: false,
+	};
+	return [needs, info, ...rest];
 });
 const shownItems = computed(() => sections.value.flatMap((section) => section.items));
 const filterOptions = computed(() =>

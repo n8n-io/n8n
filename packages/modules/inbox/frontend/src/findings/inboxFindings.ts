@@ -78,6 +78,19 @@ export interface InboxFinding {
 	requester?: string;
 }
 
+/**
+ * The group of an open item. `needs`: the viewer must act (review a fix or an improvement, answer an
+ * access request, a paused budget). `info`: items the viewer follows, the 75% spend alert, and later
+ * changes applied without review.
+ */
+export type InboxOpenGroup = 'needs' | 'info';
+
+export function openGroupOf(entry: InboxListEntry): InboxOpenGroup {
+	if (!isFinding(entry)) return 'needs';
+	if (entry.kind === 'spend') return entry.percent === 100 ? 'needs' : 'info';
+	return entry.reason === 'follower' ? 'info' : 'needs';
+}
+
 /** A row in the Inbox list: a real item, or a preview item. */
 export type InboxListEntry = InboxItem | InboxFinding;
 
@@ -196,6 +209,19 @@ const MOCK_FINDINGS: InboxFinding[] = [
 		projectName: finance.name,
 		updatedAt: minutesAgo(26 * 60),
 		percent: 100,
+	},
+	{
+		type: 'finding',
+		kind: 'fix',
+		id: 'mock-fix-applied',
+		state: 'open',
+		title: 'Sam Lee applied a fix to skip empty rows',
+		body: 'The CRM import stopped at empty rows in the sheet. Sam Lee reviewed the fix and applied it. Nothing for you to do.',
+		reason: 'follower',
+		projectId: support.id,
+		projectName: support.name,
+		source: { type: 'workflow', id: 'mock-wf-3', name: 'Import leads to CRM' },
+		updatedAt: minutesAgo(8 * 60),
 	},
 	{
 		type: 'finding',

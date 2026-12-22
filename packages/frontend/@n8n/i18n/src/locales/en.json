@@ -111,6 +111,8 @@
 	"inbox.findings.time.minutes": "{count}m",
 	"inbox.findings.time.hours": "{count}h",
 	"inbox.findings.time.days": "{count}d",
+	"inbox.findings.section.needs": "Needs you",
+	"inbox.findings.section.info": "For your info",
 	"inbox.findings.reason.reviewer": "You're a reviewer",
 	"inbox.findings.reason.follower": "You're following",
 	"inbox.findings.reason.financeAdmin": "You're a Finance admin",
