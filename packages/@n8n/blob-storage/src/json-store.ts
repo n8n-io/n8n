@@ -116,15 +116,18 @@ export class JsonStore<Ref, Payload extends object> {
 	}
 
 	private parse(ref: Ref, bytes: Buffer) {
+		let entry: JsonEntry<Payload> | null;
 		try {
-			const entry = jsonParse<JsonEntry<Payload>>(bytes.toString('utf-8'));
-			if (entry.version !== this.options.version) {
-				throw new Error(`Unsupported entry version: ${String(entry.version)}`);
-			}
-			return entry;
-		} catch (error) {
-			throw this.markCorrupt(this.options.createCorruptedError(ref, error));
+			entry = jsonParse<JsonEntry<Payload>>(bytes.toString('utf-8'));
+		} catch {
+			entry = null;
 		}
+
+		if (entry?.version !== this.options.version) {
+			const cause = new Error(entry === null ? 'Invalid JSON entry' : 'Unsupported entry version');
+			throw this.markCorrupt(this.options.createCorruptedError(ref, cause));
+		}
+		return entry;
 	}
 
 	private markCorrupt<E extends Error>(error: E): E {
