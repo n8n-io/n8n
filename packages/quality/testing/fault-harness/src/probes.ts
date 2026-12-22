@@ -101,7 +101,7 @@ export class RedisProbe {
 
 	/** Bull state of the default queue, and of one job when given. */
 	async bull(jobId?: string): Promise<BullState> {
-		// Reads in the order a job moves, so a job that moves between two reads shows twice, never zero times.
+		// Reads in the order a job moves forward: wait, active, failed.
 		const wait = await this.redis('LRANGE', 'bull:jobs:wait', '0', '-1');
 		const active = await this.redis('LRANGE', 'bull:jobs:active', '0', '-1');
 		const failed = await this.redis('ZRANGE', 'bull:jobs:failed', '0', '-1');

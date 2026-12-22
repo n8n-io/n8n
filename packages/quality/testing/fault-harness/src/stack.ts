@@ -57,6 +57,8 @@ export class HarnessStack {
 
 	private stopping?: Promise<void>;
 
+	private readonly returnedHits = new Set<string>();
+
 	private constructor(
 		readonly stack: N8NStack,
 		readonly hooks: HarnessHookSpec[],
@@ -168,7 +170,11 @@ export class HarnessStack {
 		const inRoles = this.n8nContainers()
 			.filter(({ role }) => roles.includes(role))
 			.map(({ container }) => container);
-		return hook(containers ?? inRoles, point);
+		const targets = containers ?? inRoles;
+		if (targets.length === 0) {
+			throw new Error(`hook ${point} has no container; its roles are ${roles.join(', ')}`);
+		}
+		return hook(targets, point, this.returnedHits);
 	}
 
 	/** Writes the log of every n8n container to a new temp folder and returns its path. */

@@ -58,11 +58,10 @@ async function removeInContainer(container: Container, file: string) {
  * Control for one declared hook point. The channel is a file per point inside
  * the container: `.arm` enables it, the preload logs each hit and polls for `.release`.
  */
-export function hook(containers: Container[], point: string) {
+export function hook(containers: Container[], point: string, returnedHits = new Set<string>()) {
 	const path = (kind: string) => `${HOOK_DIR}/${point}.${kind}`;
 	const releaseFile = () =>
 		`${path('release')}.${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-	const returnedHits = new Set<string>();
 	const hitKey = (container: Container, line: string) => `${container.getId()} ${line}`;
 	return {
 		async arm(only?: Container[]) {

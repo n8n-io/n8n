@@ -6,7 +6,7 @@ import type { N8NStack } from 'n8n-containers/stack';
 import { createN8NStack } from 'n8n-containers/stack';
 
 import type { Container } from './process';
-import { logs } from './process';
+import { logs, waitForLog } from './process';
 import { HarnessStack, stopAllStacks } from './stack';
 
 vi.mock('n8n-containers/stack', () => ({
@@ -16,6 +16,7 @@ vi.mock('n8n-containers/stack', () => ({
 vi.mock('./process', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./process')>()),
 	logs: vi.fn(),
+	waitForLog: vi.fn(),
 }));
 
 const HOOK = { point: 'claim', file: 'a.js', target: '', method: 'run' };
@@ -185,6 +186,36 @@ describe('HarnessStack.hook', () => {
 		const harness = await start();
 		await harness.hook('claim', [harness.worker(2)]).arm();
 		expect(armedIn(harness)).toEqual(['worker-2']);
+	});
+
+	test('returns each hit once across separate calls', async () => {
+		const harness = await start();
+		const worker = harness.worker(1);
+		const lines = ['1', '2'].map((jobId) => `${hookLine('hit', 'claim')} {"jobId":"${jobId}"}`);
+		vi.mocked(waitForLog).mockImplementation(async (_containers, _snippet, _ms, _abort, skip) => {
+			const line = lines.find((text) => !skip?.(worker, text));
+			if (!line) throw new Error('no new hit');
+			return { container: worker, line, at: 0 };
+		});
+
+		const first = await harness.hook('claim').waitHit(1);
+		const second = await harness.hook('claim', [worker]).waitHit(1);
+
+		expect([first.detail, second.detail]).toEqual([{ jobId: '1' }, { jobId: '2' }]);
+	});
+
+	test('rejects a hook that has no container', async () => {
+		vi.mocked(createN8NStack).mockResolvedValueOnce(stackWith(['x-n8n']));
+		const harness = await HarnessStack.start({
+			name: 'optional',
+			workers: 0,
+			runners: 'internal',
+			scale: 1,
+			hooks: [{ ...HOOK, optional: true }],
+		});
+		expect(() => harness.hook('claim')).toThrow(
+			'hook claim has no container; its roles are worker',
+		);
 	});
 
 	test('rejects a point that no hook declares', async () => {
