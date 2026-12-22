@@ -53,6 +53,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		Object.assign(settingsService, { environmentSearchProvider: undefined });
 		logger.scoped.mockReturnValue(logger);
 		globalConfig.deployment.type = 'default';
 		Object.assign(globalConfig.instanceAi, {
@@ -75,7 +76,7 @@ describe('InstanceAiSetupTelemetryService', () => {
 	describe('event subscription', () => {
 		it('reports changes carried by the settings-updated event and ignores events without selections', async () => {
 			const [eventName, handler] = eventService.on.mock.calls[0];
-			expect(eventName).toBe('instance-ai-settings-updated');
+			expect(eventName).toBe('assistant-settings-updated');
 
 			handler({ mcpSettingsChanged: false });
 			handler({
@@ -216,6 +217,26 @@ describe('InstanceAiSetupTelemetryService', () => {
 			searchEnvConfigured: true,
 			searchDisabled: false,
 		} as unknown as InstanceAiAdminSettingsResponse;
+
+		it.each([
+			['searxng', 'searxng'],
+			['native', 'native'],
+			['disabled', null],
+		] as const)('reports env %s despite a Brave key', async (env, expectedProvider) => {
+			globalConfig.instanceAi.braveSearchApiKey = 'env-search-key';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			Object.assign(settingsService, { environmentSearchProvider: env });
+			settingsService.getAdminSettings.mockResolvedValue({
+				...envConfiguredResponse,
+				searchNative: env === 'native',
+				searchDisabled: env === 'disabled',
+			});
+
+			await expect(service.buildSetupSnapshot()).resolves.toMatchObject({
+				web_search_source: 'env',
+				web_search_provider: expectedProvider,
+			});
+		});
 
 		it('emits setup completed with the env snapshot when the last piece is env-configured', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-search-key';

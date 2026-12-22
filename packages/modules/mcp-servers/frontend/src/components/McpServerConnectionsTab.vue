@@ -3,6 +3,7 @@ import type {
 	McpServerConnectionsResponse,
 	McpServerPerson,
 	McpServerResponse,
+	McpServerUrlTarget,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
@@ -10,21 +11,25 @@ import {
 	N8nAvatar,
 	N8nBadge,
 	N8nButton,
-	N8nDataTableServer,
 	N8nEmptyState,
-	N8nLoading,
+	N8nSettingsEnableRow,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
-	type TableHeader,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, useId } from 'vue';
 
 import { blocksWithoutClient } from '../composables/useMcpServerConnections';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
-import { blockMcpServerUser, removeMcpServerUser, restoreMcpServerUser } from '../mcp-servers.api';
+import {
+	blockMcpServerUser,
+	removeMcpServerUser,
+	restoreMcpServerUser,
+	updateMcpServerSettings,
+} from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
 
 // Block, Restore access, and Remove apply to the person: all of their clients at once.
@@ -34,17 +39,23 @@ const props = defineProps<{
 	loading: boolean;
 	/** The connections did not load. The tab offers a retry. */
 	loadFailed?: boolean;
-	/** The server has a tool, so the share page has something to list. */
 	canShare?: boolean;
 }>();
 
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; connect: [] }>();
 
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
 const { copyShareLink } = useMcpServerUrl();
 const shareDisabledReasonId = useId();
+const mustPublish = computed(() => props.server.publishState.status === 'unpublished');
+const canConnect = computed(() => mustPublish.value || props.canShare);
+const shareDisabledReason = computed(() =>
+	i18n.baseText(
+		mustPublish.value ? 'mcpServers.actions.share.unpublished' : 'mcpServers.actions.share.noTools',
+	),
+);
 
 const permissions = computed(() => getMcpServerPermissions(props.server.projectId));
 
@@ -53,6 +64,7 @@ type ConnectionRow = McpServerPerson & {
 	name: string;
 	/** `null` for a blocked person with no client. */
 	clientName: string | null;
+	target: McpServerUrlTarget | null;
 	firstUsedAt: string | null;
 	lastUsedAt: string | null;
 	blocked: boolean;
@@ -68,7 +80,7 @@ const rows = computed<ConnectionRow[]>(() => {
 	const blocked = new Set(props.connections.blocks.map((block) => block.userId));
 	const connectionRows = props.connections.connections.map((connection) => ({
 		...connection,
-		id: `${connection.userId}:${connection.oauthClientId}`,
+		id: `${connection.userId}:${connection.oauthClientId}:${connection.target}`,
 		name: displayName(connection),
 		blocked: blocked.has(connection.userId),
 	}));
@@ -77,6 +89,7 @@ const rows = computed<ConnectionRow[]>(() => {
 		id: block.userId,
 		name: displayName(block),
 		clientName: null,
+		target: null,
 		firstUsedAt: null,
 		lastUsedAt: null,
 		blocked: true,
@@ -133,6 +146,23 @@ function formatDate(value: string) {
 	const date = new Date(value);
 	const format = date.getFullYear() === new Date().getFullYear() ? dateFormat : dateWithYearFormat;
 	return format.format(date);
+}
+
+const savingAccess = ref(false);
+
+async function savePreviewAccess(enabled: boolean) {
+	savingAccess.value = true;
+	try {
+		const { projectId, id } = props.server;
+		await updateMcpServerSettings(rootStore.restApiContext, projectId, id, {
+			previewAccess: enabled ? 'members' : 'editors',
+		});
+		emit('changed');
+	} catch (error) {
+		toast.showError(error, i18n.baseText('mcpServers.connections.previewAccess.error'));
+	} finally {
+		savingAccess.value = false;
+	}
 }
 
 const busyUserId = ref<string | null>(null);
@@ -235,6 +265,19 @@ const removeDescription = computed(() => {
 
 <template>
 	<div :class="$style.tab" data-test-id="mcp-server-connections">
+		<N8nSettingsEnableRow
+			v-if="connections"
+			:title="i18n.baseText('mcpServers.connections.previewAccess')"
+			:description="i18n.baseText('mcpServers.connections.previewAccess.description')"
+			:enabled="connections.previewAccess === 'members'"
+			:disabled="!permissions.canUpdate || savingAccess || loading"
+			:disabled-reason="
+				permissions.canUpdate
+					? undefined
+					: i18n.baseText('mcpServers.connections.previewAccess.noPermission')
+			"
+			@update:enabled="savePreviewAccess"
+		/>
 		<N8nLoading v-if="!connections && loading" :rows="3" />
 		<N8nEmptyState
 			v-else-if="!connections && loadFailed"
@@ -253,23 +296,38 @@ const removeDescription = computed(() => {
 		>
 			<template #additionalContent>
 				<div :class="$style.emptyShare">
-					<N8nTooltip
-						as-child
-						:disabled="canShare"
-						:content="i18n.baseText('mcpServers.actions.share.noTools')"
-					>
-						<N8nButton
-							variant="solid"
-							icon="share"
-							:label="i18n.baseText('mcpServers.actions.share')"
-							:disabled="!canShare"
-							focusable-when-disabled
-							:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
-							data-test-id="mcp-server-connections-share"
-							data-attr="mcp-server-connections-share"
-							@click="copyShareLink(server)"
-						/>
-					</N8nTooltip>
+					<div :class="$style.emptyButtons">
+						<N8nTooltip
+							as-child
+							:disabled="canConnect"
+							:content="i18n.baseText('mcpServers.actions.share.noTools')"
+						>
+							<N8nButton
+								variant="outline"
+								icon="plug"
+								:label="i18n.baseText('mcpServers.actions.connect')"
+								:disabled="!canConnect"
+								focusable-when-disabled
+								:aria-describedby="!canConnect ? shareDisabledReasonId : undefined"
+								data-test-id="mcp-server-connections-connect"
+								data-attr="mcp-server-connections-connect"
+								@click="emit('connect')"
+							/>
+						</N8nTooltip>
+						<N8nTooltip as-child :disabled="canShare" :content="shareDisabledReason">
+							<N8nButton
+								variant="solid"
+								icon="share"
+								:label="i18n.baseText('mcpServers.actions.share')"
+								:disabled="!canShare"
+								focusable-when-disabled
+								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+								data-test-id="mcp-server-connections-share"
+								data-attr="mcp-server-connections-share"
+								@click="copyShareLink(server, 'connections_tab')"
+							/>
+						</N8nTooltip>
+					</div>
 					<N8nText
 						v-if="!canShare"
 						:id="shareDisabledReasonId"
@@ -277,7 +335,7 @@ const removeDescription = computed(() => {
 						color="text-light"
 						data-test-id="mcp-server-connections-share-reason"
 					>
-						{{ i18n.baseText('mcpServers.actions.share.noTools') }}
+						{{ shareDisabledReason }}
 					</N8nText>
 				</div>
 			</template>
@@ -306,9 +364,14 @@ const removeDescription = computed(() => {
 				</div>
 			</template>
 			<template #[`item.clientName`]="{ item }">
-				<N8nText size="small" data-test-id="mcp-server-connection-client">
-					{{ item.clientName ?? '–' }}
-				</N8nText>
+				<div :class="$style.client">
+					<N8nText size="small" data-test-id="mcp-server-connection-client">
+						{{ item.clientName ?? '–' }}
+					</N8nText>
+					<N8nBadge v-if="item.target === 'preview'" size="small">
+						{{ i18n.baseText('mcpServers.test') }}
+					</N8nBadge>
+				</div>
 			</template>
 			<template #[`item.firstUsedAt`]="{ item }">
 				<N8nText size="small">{{ item.firstUsedAt ? formatDate(item.firstUsedAt) : '–' }}</N8nText>
@@ -419,6 +482,12 @@ const removeDescription = computed(() => {
 	gap: var(--spacing--2xs);
 }
 
+.emptyButtons {
+	display: flex;
+	gap: var(--spacing--2xs);
+}
+
+.client,
 .person {
 	display: flex;
 	align-items: center;

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { formatTimelineTime } from '../../utils/timeline-time';
 import {
@@ -17,9 +17,10 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { truncate } from '@n8n/utils/string/truncate';
+import { useNow } from '@vueuse/core';
 import { jsonParse } from 'n8n-workflow';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import ToolDataBlock from '@/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue';
 import { formatToolData } from '@/features/ai/shared/components/ToolDataBlock/toolData.utils';
@@ -28,11 +29,18 @@ import type { TimelineItem } from '../../session-timeline.types';
 import {
 	isErroredToolCallTimelineItem,
 	timelineItemErrorMessage,
+	timelineItemGuardrailStop,
 } from '../../session-timeline.utils';
 import { getToolOutputAttachments } from '../../utils/tool-output-files';
-import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
+import {
+	extractScheduledWakeup,
+	formatToolNameForDisplay,
+	resolveToolNameForDisplay,
+} from '../../utils/toolDisplayName';
+import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
+import SessionFixWithAssistantButton from './SessionFixWithAssistantButton.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
@@ -42,6 +50,7 @@ const props = defineProps<{
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	pendingWakeupIds?: ReadonlySet<string>;
 }>();
 
 const i18n = useI18n();
@@ -65,11 +74,35 @@ const nodeType = computed(() => {
 	return nodeTypesStore.getNodeType(props.item.nodeType, props.item.nodeTypeVersion) ?? null;
 });
 
+const hasWakeupTool = computed(() => props.item.toolName === 'wakeup_timers');
+const {
+	now,
+	pause: pauseNow,
+	resume: resumeNow,
+} = useNow({
+	interval: 15_000,
+	controls: true,
+});
+watch(
+	hasWakeupTool,
+	(active) => {
+		if (active) resumeNow();
+		else pauseNow();
+	},
+	{ immediate: true },
+);
+
 const label = computed((): string => {
 	if (props.item.kind === 'skill') {
 		return (
 			props.item.skillName ??
-			resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput)
+			resolveToolNameForDisplay(
+				props.item.toolName,
+				i18n,
+				props.item.toolOutput,
+				now.value,
+				props.pendingWakeupIds,
+			)
 		);
 	}
 	if (props.item.kind === 'workflow') {
@@ -78,17 +111,36 @@ const label = computed((): string => {
 	if (props.item.kind === 'node') {
 		return props.item.nodeDisplayName ?? formatToolNameForDisplay(props.item.toolName);
 	}
-	return resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput);
+	return resolveToolNameForDisplay(
+		props.item.toolName,
+		i18n,
+		props.item.toolOutput,
+		now.value,
+		props.pendingWakeupIds,
+	);
 });
 
 const isRunning = computed(() => props.item.activityStatus === 'running');
+
+const isPendingWakeupTool = computed(() => {
+	if (props.item.kind !== 'tool' || props.item.toolName !== 'wakeup_timers') return false;
+	const scheduled = extractScheduledWakeup(props.item.toolOutput);
+	return Boolean(scheduled?.timerId && props.pendingWakeupIds?.has(scheduled.timerId));
+});
 
 const isInterrupted = computed(() => props.item.activityStatus === 'interrupted');
 
 const canExpand = computed(() => !isRunning.value && !isInterrupted.value);
 
+const guardrailStop = computed(() => timelineItemGuardrailStop(props.item));
+
 const error = computed((): string | undefined => {
-	if (props.item.activityStatus === 'waiting' || isRunning.value || isInterrupted.value) {
+	if (
+		props.item.activityStatus === 'waiting' ||
+		isRunning.value ||
+		isInterrupted.value ||
+		guardrailStop.value
+	) {
 		return undefined;
 	}
 	if (props.item.activityStatus !== 'failed' && !isErroredToolCallTimelineItem(props.item)) {
@@ -147,12 +199,19 @@ const { isOpen } = useTimelineItemExpansion({
 						<template #prefix>
 							<span :class="$style.iconContainer">
 								<span role="status"></span>
-								<N8nSpinner v-if="isRunning" type="grid" size="medium" />
+								<N8nSpinner v-if="isRunning || isPendingWakeupTool" type="grid" size="medium" />
 								<N8nIcon
 									v-else-if="isInterrupted"
 									icon="circle-x"
 									size="medium"
 									:class="$style.interruptedIcon"
+								/>
+								<N8nIcon
+									v-else-if="guardrailStop"
+									icon="crosshair"
+									size="medium"
+									:class="$style.guardrailIcon"
+									data-test-id="timeline-guardrail-icon"
 								/>
 								<N8nTooltip v-else-if="error" placement="top">
 									<template #content>{{ errorTooltip }}</template>
@@ -186,10 +245,18 @@ const { isOpen } = useTimelineItemExpansion({
 						</N8nText>
 						<ToolDataBlock data-test-id="timeline-tool-input" :value="item.toolInput" />
 					</N8nAiActivityStepResultSection>
+					<N8nAiActivityStepResultSection v-if="guardrailStop" :class="$style.toolSection">
+						<AgentChatGuardrailStopCallout :stop="guardrailStop" :class="$style.errorCallout" />
+					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection v-if="error" :class="$style.toolSection">
 						<N8nCallout theme="danger" :class="$style.errorCallout">
 							{{ error }}
 						</N8nCallout>
+						<SessionFixWithAssistantButton
+							:class="$style.fixButton"
+							data-test-id="timeline-capability-error-fix"
+							data-attr="timeline-capability-error-fix"
+						/>
 					</N8nAiActivityStepResultSection>
 					<N8nAiActivityStepResultSection
 						v-if="item.toolOutput !== undefined && !error"
@@ -251,6 +318,10 @@ const { isOpen } = useTimelineItemExpansion({
 	button:hover {
 		color: var(--text-color--disabled);
 	}
+}
+
+.guardrailIcon {
+	color: var(--icon-color--info);
 }
 
 .interruptedIcon {
@@ -317,5 +388,9 @@ const { isOpen } = useTimelineItemExpansion({
 	margin-top: var(--spacing--xs);
 	overflow-wrap: anywhere;
 	word-break: break-word;
+}
+
+.fixButton {
+	align-self: flex-start;
 }
 </style>

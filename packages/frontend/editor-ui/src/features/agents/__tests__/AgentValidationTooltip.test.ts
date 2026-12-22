@@ -137,6 +137,11 @@ describe('AgentValidationTooltip', () => {
 					path: 'tools.0.node.nodeParameters.url',
 					capability: { kind: 'tool', toolType: 'node', id: 'http_request', index: 0 },
 				},
+				{
+					code: 'invalid_value',
+					path: 'tools.1.node.nodeParameters.baseUrl',
+					capability: { kind: 'tool', toolType: 'node', id: 'http_request_v46', index: 1 },
+				},
 			],
 		});
 
@@ -429,6 +434,27 @@ describe('AgentValidationTooltip', () => {
 	});
 });
 
+describe('AgentValidationTooltip — community model node not installed', () => {
+	const notInstalledIssue: AgentConfigValidationIssue = {
+		code: 'incompatible_credential',
+		path: 'credential',
+		capability: { kind: 'agent' },
+		reason: 'chat_model_node_not_installed',
+	};
+
+	it.each([
+		['publish', 'agents.publish.issue.agent.credential.chatModelNodeNotInstalled'],
+		['preview', 'agents.builder.preview.issue.agent.credential.chatModelNodeNotInstalled'],
+	] as const)('tells the user to install the node in the %s copy', (action, key) => {
+		const wrapper = mountTooltip({ action, issues: [notInstalledIssue] });
+
+		expect(
+			wrapper.get('[data-testid="stub-tooltip-content"]').text(),
+			'the copy names the missing node, not a credential type mismatch',
+		).toContain(key);
+	});
+});
+
 describe('AgentValidationTooltip — restricted node types', () => {
 	const toolIssue = (reason?: string): AgentConfigValidationIssue => ({
 		code: 'restricted_node_type',
@@ -486,4 +512,21 @@ describe('AgentValidationTooltip — restricted node types', () => {
 			'agents.builder.preview.issue.restrictedNodeType',
 		);
 	});
+});
+
+it('describes a decision trigger without exposing its configuration ID', () => {
+	const wrapper = mountTooltip({
+		action: 'publish',
+		issues: [
+			{
+				code: 'incompatible_reference',
+				path: 'hitlConfigurations.0.workflowId',
+				capability: { kind: 'humanReview', id: 'review_internal', index: 0 },
+				reason: 'no_decision_trigger',
+			},
+		],
+	});
+	expect(wrapper.text()).toContain('agents.hitl.title');
+	expect(wrapper.text()).toContain('agents.hitl.validation.noDecisionTrigger');
+	expect(wrapper.text()).not.toContain('review_internal');
 });

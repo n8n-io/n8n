@@ -1,6 +1,9 @@
 <script lang="ts" setup>
 import { ProjectSelfHealingSection } from '@n8n/frontend-module-self-healing';
 import type { Role } from '@n8n/permissions';
+import type { ServiceAccountResponse } from '@n8n/api-types';
+import { getServiceAccounts } from '@n8n/rest-api-client';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch, onBeforeMount, onMounted, nextTick } from 'vue';
 import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import { deepCopy } from 'n8n-workflow';
@@ -14,7 +17,9 @@ import type { Project, ProjectRelation, ProjectMemberData } from '../projects.ty
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import { DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
 import ProjectDeleteDialog from '../components/ProjectDeleteDialog.vue';
 import ProjectRoleUpgradeDialog from '../components/ProjectRoleUpgradeDialog.vue';
@@ -26,7 +31,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import ProjectHeader from '../components/ProjectHeader.vue';
 import { isIconOrEmoji, type IconOrEmoji } from '@n8n/design-system';
-import type { TableOptions } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import type { SelectOptionBase, SelectValue, UserAction } from '@n8n/design-system';
 import { isProjectRole } from '@/app/utils/typeGuards';
 import ProjectExternalSecrets from '../components/ProjectExternalSecrets.vue';
@@ -66,6 +71,7 @@ const projectsStore = useProjectsStore();
 const rolesStore = useRolesStore();
 const cloudPlanStore = useCloudPlanStore();
 const settingsStore = useSettingsStore();
+const rootStore = useRootStore();
 const toast = useToast();
 const message = useMessage();
 const router = useRouter();
@@ -131,6 +137,27 @@ const membersTableState = ref<TableOptions>({
 
 let latestUserSearchId = 0;
 const userSearchResults = ref<typeof usersStore.allUsers>([]);
+
+/**
+ * Owners and admins can add standalone service accounts, with the feature flag on. The list of
+ * service accounts leaves out the accounts of agents.
+ */
+const canAddServiceAccounts = computed(
+	() =>
+		settingsStore.isServiceAccountsEnabled &&
+		hasPermission(['rbac'], { rbac: { scope: 'serviceAccount:list' } }),
+);
+const serviceAccountResults = ref<ServiceAccountResponse[]>([]);
+/** Every service account that a search found. The users store does not hold service accounts. */
+const knownServiceAccounts = ref(new Map<string, ServiceAccountResponse>());
+/** A service account has no email, so the picker and the member list show this label there. */
+const serviceAccountLabel = computed(() =>
+	i18n.baseText('projects.settings.member.serviceAccount'),
+);
+
+function isServiceAccountMember(member: { id: string; kind?: 'person' | 'service' }) {
+	return member.kind === 'service' || knownServiceAccounts.value.has(member.id);
+}
 const isLoadingUsers = ref(false);
 
 const shouldFetchAllUsers = computed(
@@ -146,15 +173,26 @@ const implicitMembersById = computed(
 		),
 );
 
-const usersList = computed(() =>
-	userSearchResults.value.filter((user) => {
-		const isAlreadySharedWithUser = (formData.value.relations || []).find((r) => r.id === user.id);
-
+const usersList = computed(() => {
+	const isAvailable = (id: string) =>
 		// Adding them would create a relation that the member list gives no way to
 		// remove again, and it would buy them nothing: they already have access.
-		return !isAlreadySharedWithUser && !implicitMembersById.value.has(user.id);
-	}),
-);
+		!(formData.value.relations || []).some((r) => r.id === id) &&
+		!implicitMembersById.value.has(id);
+
+	const people = userSearchResults.value.filter((user) => isAvailable(user.id));
+	const serviceAccounts = serviceAccountResults.value
+		.filter((account) => isAvailable(account.id))
+		.map((account) => ({
+			id: account.id,
+			firstName: account.name,
+			fullName: account.name,
+			email: serviceAccountLabel.value,
+			// The picker greys out a disabled account and marks it, as it does for a person.
+			disabled: account.disabled,
+		}));
+	return [...people, ...serviceAccounts];
+});
 
 const firstLicensedRole = computed(
 	() => rolesStore.processedProjectRoles.find((role) => role.licensed)?.slug,
@@ -179,14 +217,19 @@ const projectMembersActions = computed<Array<UserAction<ProjectMemberData>>>(() 
 const onAddMember = async (userId: string) => {
 	if (!projectsStore.currentProject) return;
 	const user = usersStore.usersById[userId];
-	if (!user) return;
+	const serviceAccount = knownServiceAccounts.value.get(userId);
+	if (!user && !serviceAccount) return;
 
 	const role = firstLicensedRole.value;
 	if (!role) return;
 
 	// Optimistically update UI
 	if (!formData.value.relations.find((r) => r.id === userId)) {
-		formData.value.relations.push({ id: userId, role });
+		formData.value.relations.push(
+			serviceAccount
+				? { id: userId, role, kind: 'service', firstName: serviceAccount.name }
+				: { id: userId, role },
+		);
 	}
 
 	try {
@@ -407,7 +450,8 @@ const updateProject = async () => {
 			);
 		}
 
-		if (isWorkerPoolsEnabled.value && hasWorkerPoolsChanges()) {
+		// While the pool settings load, the form can hold the pool of the previous project.
+		if (isWorkerPoolsEnabled.value && !isLoadingPoolSettings.value && hasWorkerPoolsChanges()) {
 			tasks.push(
 				projectsStore.updateCurrentProjectPoolSettings(projectId, {
 					defaultPool: formData.value.defaultPool ?? '',
@@ -495,6 +539,9 @@ const onIconUpdated = async () => {
 };
 
 const isWorkerPoolsEnabled = computed(() => settingsStore.isWorkerPoolsEnabled);
+
+const isLoadingPoolSettings = ref(false);
+const { next: nextPoolSettingsFetch } = useLatestFetch();
 
 const resetPoolSettingsFormData = () => {
 	formData.value.defaultPool = projectsStore.currentProjectPoolSettings?.defaultPool ?? null;
@@ -586,12 +633,18 @@ watch(
 				});
 		}
 		if (canUpdateProject.value && projectId && isWorkerPoolsEnabled.value) {
+			isLoadingPoolSettings.value = true;
+			const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 			await projectsStore
 				.fetchProjectPoolSettings(projectId)
 				.catch(() => {
 					// Non-fatal; store has been cleared, fall back to defaults below.
 				})
-				.finally(resetPoolSettingsFormData);
+				.finally(() => {
+					if (!isLatestPoolSettingsFetch()) return;
+					resetPoolSettingsFormData();
+					isLoadingPoolSettings.value = false;
+				});
 		}
 	},
 	{ immediate: true },
@@ -608,14 +661,20 @@ const relationUsers = computed<ProjectMemberData[]>(() => {
 		// Ensure type safety for UI display while preserving original role in formData
 		const safeRole: Role['slug'] = isProjectRole(relation.role) ? relation.role : 'project:viewer';
 		const implicitMember = implicitMembers.get(relation.id);
+		const serviceAccount = isServiceAccountMember(relation);
 
 		return {
 			...user,
 			...relation,
 			role: safeRole,
-			firstName: relation?.firstName ?? user?.firstName ?? null,
+			firstName:
+				relation?.firstName ??
+				user?.firstName ??
+				knownServiceAccounts.value.get(relation.id)?.name ??
+				null,
 			lastName: relation?.lastName ?? user?.lastName ?? null,
-			email: relation?.email ?? user?.email ?? null,
+			// A service account has no email. The label tells that the member is one.
+			email: serviceAccount ? serviceAccountLabel.value : (relation?.email ?? user?.email ?? null),
 			isCurrentUser: relation.id === currentUserId,
 			...(implicitMember && {
 				alwaysHasAccess: true,
@@ -734,11 +793,30 @@ const searchUsers = async (query: string) => {
 			filter.projectId = projectId;
 		}
 
-		await usersStore.fetchUsers({ take: 50, filter });
+		let serviceAccounts: ServiceAccountResponse[] = [];
+		if (canAddServiceAccounts.value) {
+			// The people must not depend on the service accounts. Their list can fail, for example
+			// when the oauth-server module is off, and the picker then lists the people only.
+			const [users, list] = await Promise.allSettled([
+				usersStore.fetchUsers({ take: 50, filter }),
+				getServiceAccounts(rootStore.restApiContext, {
+					skip: 0,
+					take: 50,
+					search: query.trim() || undefined,
+				}),
+			]);
+			if (users.status === 'rejected') throw users.reason;
+			if (list.status === 'fulfilled') serviceAccounts = list.value.items;
+		} else {
+			// With the flag off, only the users load, as before.
+			await usersStore.fetchUsers({ take: 50, filter });
+		}
 		// Only the latest request may set the results and the loading state.
 		if (searchId !== latestUserSearchId) return;
 
 		userSearchResults.value = usersStore.allUsers.filter((user) => matchesUser(query, user));
+		serviceAccountResults.value = serviceAccounts;
+		for (const account of serviceAccounts) knownServiceAccounts.value.set(account.id, account);
 	} catch (error) {
 		if (searchId !== latestUserSearchId) return;
 		toast.showError(error, i18n.baseText('projects.settings.users.search.error'));
@@ -970,6 +1048,7 @@ onMounted(async () => {
 					v-if="isWorkerPoolsEnabled"
 					:default-pool="formData.defaultPool"
 					:available-pools="projectsStore.currentProjectPoolSettings?.availablePools ?? []"
+					:disabled="isLoadingPoolSettings"
 					@update:default-pool="
 						(v) => {
 							formData.defaultPool = v;

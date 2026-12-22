@@ -1,6 +1,6 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
-import { BackendModule, OnShutdown } from '@n8n/decorators';
+import { BackendModule, ModuleMetadata, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -62,16 +62,26 @@ export class InstanceAiModule implements ModuleInterface {
 			'./instance-ai-setup-telemetry.service.js'
 		);
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
+		// Instantiating it registers its listeners for the server start and settings saves.
+		const { AssistantCloudBrowserTelemetryService } = await import(
+			'./assistant-agent/assistant-cloud-browser-telemetry.service.js'
+		);
+		Container.get(AssistantCloudBrowserTelemetryService);
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
+		await import('./assistant-usage/assistant-usage.controller.js');
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
+		// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+		await import('./unpublished-workflows-reminder/unpublished-workflows-reminder.controller.js');
+		// EOF Experiment cleanup
 		if (Container.get(InstanceAiConfig).evalInstance) {
 			await import('./eval/eval.controller.js');
 		}
+		// Status routes stay registered when suggestions are off, so their callers get an empty answer.
+		await import('./self-healing/self-healing-status.controller.js');
 		if (Container.get(InstanceAiConfig).workflowSuggestionsEnabled) {
 			await import('./self-healing/self-healing-results.controller.js');
 			await import('./self-healing/self-healing-configurations.controller.js');
-			await import('./self-healing/self-healing-status.controller.js');
 			const { InboxSourceRegistry } = await import('../inbox/inbox-source.registry.js');
 			const { SelfHealingResultService } = await import(
 				'./self-healing/self-healing-result.service.js'
@@ -79,7 +89,7 @@ export class InstanceAiModule implements ModuleInterface {
 			const results = Container.get(SelfHealingResultService);
 			Container.get(InboxSourceRegistry).register({
 				type: 'self_healing_result',
-				isEnabled: async () => Container.get(InstanceAiConfig).workflowSuggestionsEnabled,
+				isEnabled: async () => await results.isInboxAvailable(),
 				list: async (user, query) => await results.listForInbox(user, query),
 				count: async (user) => await results.countForInbox(user),
 			});
@@ -93,6 +103,7 @@ export class InstanceAiModule implements ModuleInterface {
 				'./self-healing/self-healing-telemetry.event-relay.js'
 			);
 			Container.get(SelfHealingTelemetryEventRelay).init();
+			await this.registerSelfHealingAgent();
 		}
 
 		if (Container.get(InstanceAiConfig).assistantAgentEnabled) {
@@ -106,6 +117,11 @@ export class InstanceAiModule implements ModuleInterface {
 		const { InstanceAiEventRelay } = await import('./instance-ai-event-relay.service.js');
 		Container.get(InstanceAiEventRelay);
 
+		void this.reconcileInvestigations().catch((error: unknown) => {
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.error('Startup investigation reconciliation failed', { error });
+		});
 		void this.reconcileInterruptedRuns().catch((error: unknown) => {
 			Container.get(Logger)
 				.scoped('instance-ai')
@@ -117,9 +133,8 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 	}
 
-	/** Serve agent test runs with the LLM mock. */
+	/** Serve the agent test chats whose simulator is the LLM mock. */
 	private async registerSimulationBackend(): Promise<void> {
-		const { ModuleRegistry } = await import('@n8n/backend-common');
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
@@ -128,9 +143,23 @@ export class InstanceAiModule implements ModuleInterface {
 		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
 	}
 
+	private async registerSelfHealingAgent(): Promise<void> {
+		// Agents starts after Instance AI. A command can load only a subset of eligible modules.
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		if (!Container.get(ModuleMetadata).get('agents')) return;
+		const { SystemAgentRegistrationService } = await import(
+			'@/modules/agents/system-agents/system-agent-registration.service.js'
+		);
+		const { SelfHealingAgentProvider } = await import(
+			'./self-healing/self-healing-agent.provider.js'
+		);
+		await Container.get(SystemAgentRegistrationService).register(
+			Container.get(SelfHealingAgentProvider),
+		);
+	}
+
 	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
 	private async registerAssistantAgent(): Promise<void> {
-		const { ModuleRegistry } = await import('@n8n/backend-common');
 		// This module starts before the agents module, so check that agents will start, not
 		// that it is active. Registration needs only the agents tables.
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) {
@@ -167,13 +196,16 @@ export class InstanceAiModule implements ModuleInterface {
 	private async reconcileInterruptedRuns(): Promise<void> {
 		const { InterruptedRunSweeper } = await import('./event-bus/interrupted-run-sweeper.js');
 		const { InstanceAiService } = await import('./instance-ai.service.js');
-		const { SelfHealingInvestigationService } = await import(
-			'./self-healing/self-healing-investigation.service.js'
-		);
 		const sweeper = Container.get(InterruptedRunSweeper);
 		sweeper.setResumeHost(Container.get(InstanceAiService));
 
 		await sweeper.sweep();
+	}
+
+	private async reconcileInvestigations(): Promise<void> {
+		const { SelfHealingInvestigationService } = await import(
+			'./self-healing/self-healing-investigation.service.js'
+		);
 		await Container.get(SelfHealingInvestigationService).reconcile();
 	}
 
@@ -201,6 +233,26 @@ export class InstanceAiModule implements ModuleInterface {
 			);
 			tasks.push(InstanceAiCheckpointPruningTask);
 		}
+
+		// Also without the Assistant agent, so records from when it ran still expire.
+		if (config.usageMaxAgeDays > 0) {
+			const { AssistantUsagePruningTask } = await import(
+				'./assistant-usage/assistant-usage-pruning.task.js'
+			);
+			tasks.push(AssistantUsagePruningTask);
+		}
+
+		// Loaded only with auto-provisioning on, so the Sigstore verifier loads only then.
+		if (
+			config.sandboxEnabled &&
+			config.sandboxSharedVolumeEnabled &&
+			config.sandboxSharedVolumeAutoProvisioning
+		) {
+			const { AssistantBundleProvisioningTask } = await import(
+				'./sandbox/assistant-bundle-provisioning.task.js'
+			);
+			tasks.push(AssistantBundleProvisioningTask);
+		}
 		return tasks;
 	}
 
@@ -222,6 +274,8 @@ export class InstanceAiModule implements ModuleInterface {
 			enabled,
 			mcpConnectionsAvailable,
 			browserUseEnabled,
+			cloudBrowserEnabled: settingsService.isCloudBrowserEnabled(),
+			cloudBrowserSavedLoginsEnabled: settingsService.isCloudBrowserSavedLoginsEnabled(),
 			proxyEnabled: service.isProxyEnabled(),
 			cloudManaged: globalConfig.deployment.type === 'cloud',
 			setupCompleted,
@@ -281,6 +335,9 @@ export class InstanceAiModule implements ModuleInterface {
 		const { SelfHealingConfigurationReviewer } = await import(
 			'./self-healing/database/self-healing-configuration-reviewer.entity.js'
 		);
+		const { AssistantUsageEvent } = await import(
+			'./assistant-usage/database/assistant-usage-event.entity.js'
+		);
 
 		return [
 			InstanceAiThread,
@@ -302,6 +359,7 @@ export class InstanceAiModule implements ModuleInterface {
 			SelfHealingConfigurationReviewer,
 			SelfHealingConfigurationWorkflow,
 			SelfHealingConfiguration,
+			AssistantUsageEvent,
 		];
 	}
 

@@ -1,20 +1,25 @@
 import type { AgentHistoryRepository } from '../repositories/agent-history.repository';
 import type { CredentialProvider } from '@n8n/agents';
 import { AI_GATEWAY_MANAGED_TAG, type AgentJsonConfig } from '@n8n/api-types';
+import { AgentsConfig } from '@n8n/config';
 import type { TransactionRunner, User, WorkflowRepository, WorkflowEntity } from '@n8n/db';
 import type { PolicyViolation } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
 import type { NodeTypesProxy } from '@n8n/backend-services';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { CredentialTypes } from '@/credential-types';
+import { NodeTypes } from '@/node-types';
+import { NodeConnectionTypes, type INodeType } from 'n8n-workflow';
 
 import type { AgentSkillsService } from '../agent-skills.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { AgentValidationService } from '../agent-validation.service';
-import type { Agent, ProjectAgent } from '../entities/agent.entity';
+import type { ProjectAgent } from '../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { WebhookIntegration } from '../integrations/platforms/webhook/webhook-integration';
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
@@ -68,6 +73,14 @@ function makeCredentialProvider(
 		list: vi.fn().mockResolvedValue(credentials),
 		resolve: vi.fn().mockImplementation(async (id: string) => resolveImpl?.(id) ?? {}),
 	} as unknown as CredentialProvider;
+}
+
+/**
+ * Tool guardrail validation runs only with the approvals module active. Set it
+ * explicitly, because other suites in this file may have left the flag on.
+ */
+function setToolGuardrailsEnabled(enabled: boolean) {
+	vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(enabled);
 }
 
 function makeService() {
@@ -286,12 +299,8 @@ describe('AgentValidationService — structured issues', () => {
 		);
 
 		expect(mismatchResult.status).toBe('invalid');
-		expect(mismatchResult.issues).toEqual([
-			expect.objectContaining({
-				code: 'incompatible_credential',
-				path: 'credential',
-				capability: { kind: 'agent' },
-			}),
+		expect(mismatchResult.issues, 'a built-in model gives no reason').toEqual([
+			{ code: 'incompatible_credential', path: 'credential', capability: { kind: 'agent' } },
 		]);
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
@@ -312,6 +321,49 @@ describe('AgentValidationService — structured issues', () => {
 				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
 			]),
 		);
+	});
+
+	it('accepts a community model only with a credential that an installed chat model node reads', async () => {
+		const credentialTypes = mock<CredentialTypes>();
+		credentialTypes.getSupportedNodes.mockImplementation((type) =>
+			type === 'vendorApi' ? ['n8n-nodes-vendor.vendorChatModel'] : [],
+		);
+		Container.set(CredentialTypes, credentialTypes);
+		const nodeTypes = mock<NodeTypes>();
+		nodeTypes.getByNameAndVersion.mockReturnValue({
+			description: {
+				version: 1,
+				outputs: [NodeConnectionTypes.AiLanguageModel],
+				properties: [],
+			} as unknown as INodeType['description'],
+			supplyData: vi.fn(),
+		});
+		Container.set(NodeTypes, nodeTypes);
+		const { service, agentRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({ ...runnableConfig, model: 'community/mistral-small-4' }),
+		);
+
+		const supported = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'vendorApi' }]),
+		);
+		const unsupported = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(supported.issues).not.toEqual(
+			expect.arrayContaining([expect.objectContaining({ code: 'incompatible_credential' })]),
+		);
+		expect(unsupported.issues).toContainEqual({
+			code: 'incompatible_credential',
+			path: 'credential',
+			capability: { kind: 'agent' },
+			reason: 'chat_model_node_not_installed',
+		});
 	});
 
 	it('accepts Azure OpenAI and AWS Bedrock credentials paired with their own provider models', async () => {
@@ -1226,34 +1278,23 @@ describe('AgentValidationService — structured issues', () => {
 	it('flags a vector store whose derived tool name collides with a configured tool', async () => {
 		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
-			makeAgent(
-				{
-					...runnableConfig,
-					tools: [{ type: 'custom', id: 'search_product_docs' }],
-					vectorStores: [
-						{
-							provider: 'qdrant',
-							name: 'product-docs',
-							credential: 'qdrant-cred',
-							useWhen: 'Search product docs',
-							embedding: {
-								model: 'openai/text-embedding-3-small',
-								credential: 'embed-cred',
-							},
-							collectionName: 'product-docs',
+			makeAgent({
+				...runnableConfig,
+				tools: [{ type: 'workflow', workflow: 'wf-1', name: 'search_product-docs' }],
+				vectorStores: [
+					{
+						provider: 'qdrant',
+						name: 'product-docs',
+						credential: 'qdrant-cred',
+						useWhen: 'Search product docs',
+						embedding: {
+							model: 'openai/text-embedding-3-small',
+							credential: 'embed-cred',
 						},
-					],
-				},
-				{},
-				{
-					tools: {
-						search_product_docs: {
-							code: '',
-							descriptor: { name: 'search_product_docs' },
-						},
-					} as unknown as Agent['tools'],
-				},
-			),
+						collectionName: 'product-docs',
+					},
+				],
+			}),
 		);
 
 		const result = await service.validateAgentConfiguration(
@@ -1277,6 +1318,7 @@ describe('AgentValidationService — structured issues', () => {
 	it.each(['publish', 'runtime'] as const)(
 		'flags a tool guardrail ref that points at no configured tool (%s scope)',
 		async (scope) => {
+			setToolGuardrailsEnabled(true);
 			const { service, agentRepository } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
 				makeAgent({
@@ -1318,6 +1360,7 @@ describe('AgentValidationService — structured issues', () => {
 	);
 
 	it('reports no guardrail issue when every guardrail ref resolves', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1350,6 +1393,7 @@ describe('AgentValidationService — structured issues', () => {
 	it.each(['publish', 'runtime'] as const)(
 		'flags a workflow guardrail whose check workflow is missing (%s scope)',
 		async (scope) => {
+			setToolGuardrailsEnabled(true);
 			const { service, agentRepository } = makeService();
 			agentRepository.findByIdAndProjectId.mockResolvedValue(
 				makeAgent({
@@ -1383,6 +1427,7 @@ describe('AgentValidationService — structured issues', () => {
 	);
 
 	it('flags an incompatible check workflow at every scope and an unpublished one at publish scope only', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository, workflowRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1459,7 +1504,129 @@ describe('AgentValidationService — structured issues', () => {
 		).toEqual([]);
 	});
 
+	it('accepts a model workflow guardrail whose check workflow exists', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						main: [{ kind: 'workflow', id: 'guard_model', workflowId: 'wf-decision' }],
+					},
+				},
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-decision',
+				name: 'Decision Check',
+				activeVersionId: 'v1',
+				nodes: [
+					{
+						id: 'dt1',
+						name: 'Request from agent',
+						type: 'n8n-nodes-base.agentDecisionTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			},
+		] as never);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'runtime',
+		);
+
+		expect(
+			result.issues.filter((issue) => issue.path === 'config.guardrails.main.0.workflowId'),
+		).toEqual([]);
+	});
+
+	it('flags a model workflow guardrail whose check workflow is missing', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						main: [{ kind: 'workflow', id: 'guard_model', workflowId: 'wf-missing' }],
+					},
+				},
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			'runtime',
+		);
+
+		expect(result.issues).toEqual(
+			expect.arrayContaining([
+				{
+					code: 'missing_reference',
+					path: 'config.guardrails.main.0.workflowId',
+					capability: { kind: 'guardrail', id: 'guard_model' },
+				},
+			]),
+		);
+	});
+
+	it('accepts a decision-trigger workflow as a check at every scope', async () => {
+		setToolGuardrailsEnabled(true);
+		const { service, agentRepository, workflowRepository } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						tools: [{ kind: 'workflow', id: 'guard_decision', workflowId: 'wf-decision' }],
+					},
+				},
+			}),
+		);
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			{
+				id: 'wf-decision',
+				name: 'Decision Check',
+				activeVersionId: 'v1',
+				nodes: [
+					{
+						id: 'dt1',
+						name: 'Request from agent',
+						type: 'n8n-nodes-base.agentDecisionTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			},
+		] as never);
+		const credentials = makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]);
+
+		for (const scope of ['publish', 'runtime'] as const) {
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				credentials,
+				scope,
+			);
+			expect(
+				result.issues.filter((issue) => issue.path === 'config.guardrails.tools.0.workflowId'),
+				`scope ${scope}`,
+			).toEqual([]);
+		}
+	});
+
 	it('does not treat a workflow tool name as a guardrail workflow id', async () => {
+		setToolGuardrailsEnabled(true);
 		const { service, agentRepository, workflowRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
@@ -1497,6 +1664,380 @@ describe('AgentValidationService — structured issues', () => {
 				},
 			]),
 		);
+	});
+
+	it('reports no guardrail issues while the approvals module is off', async () => {
+		setToolGuardrailsEnabled(false);
+		const { service, agentRepository } = makeService();
+		// Stale guardrails stay inert at run time and must not block the agent.
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				config: {
+					guardrails: {
+						tools: [
+							{
+								kind: 'keywords',
+								id: 'guard_1',
+								stage: 'before',
+								keywords: ['secret'],
+								tools: [{ type: 'workflow', workflowId: 'wf-missing' }],
+							},
+							{ kind: 'workflow', id: 'guard_2', workflowId: 'wf-also-missing' },
+						],
+					},
+				},
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(result.issues.filter((issue) => issue.capability.kind === 'guardrail')).toEqual([]);
+	});
+
+	describe('guardrail review destination', () => {
+		const approvalGuardrail = {
+			kind: 'keywords',
+			id: 'guard_review',
+			stage: 'before',
+			keywords: ['secret'],
+			response: 'approval',
+			approvalConfigurationId: 'review',
+		} as const;
+		const reviewPath = 'config.guardrails.tools.0.approvalConfigurationId';
+		const capability = { kind: 'guardrail', id: 'guard_review' } as const;
+
+		type ReviewState = 'missing' | 'archived' | 'unpublished' | 'wrong-trigger' | 'valid';
+
+		async function validateReview({
+			guardrail = approvalGuardrail,
+			hitlConfigurations = [
+				{ id: 'review', name: 'Review', method: 'workflow', workflowId: 'decision' },
+			],
+			state = 'valid',
+			scope = 'publish',
+			target = 'tools',
+		}: {
+			guardrail?: Record<string, unknown>;
+			hitlConfigurations?: unknown[];
+			state?: ReviewState;
+			scope?: 'publish' | 'runtime';
+			target?: 'tools' | 'main';
+		} = {}) {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository, workflowRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					hitlConfigurations,
+					config: { guardrails: { [target]: [guardrail] } },
+				} as unknown as AgentJsonConfig),
+			);
+			workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+				state === 'missing'
+					? null
+					: mockDeep<WorkflowEntity>({
+							id: 'decision',
+							isArchived: state === 'archived',
+							activeVersionId: state === 'unpublished' ? null : 'version',
+							nodes: [
+								{
+									disabled: false,
+									type:
+										state === 'wrong-trigger'
+											? 'n8n-nodes-base.manualTrigger'
+											: 'n8n-nodes-base.agentDecisionTrigger',
+								},
+							],
+							activeVersion: {
+								nodes: [
+									{
+										disabled: false,
+										type:
+											state === 'wrong-trigger'
+												? 'n8n-nodes-base.manualTrigger'
+												: 'n8n-nodes-base.agentDecisionTrigger',
+									},
+								],
+							},
+						}),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+			return result.issues.filter(
+				(issue) => issue.path === `config.guardrails.${target}.0.approvalConfigurationId`,
+			);
+		}
+
+		it.each([
+			['missing', { code: 'missing_reference' }],
+			['archived', { code: 'missing_reference' }],
+			['unpublished', { code: 'incompatible_reference', reason: 'review_not_published' }],
+			['wrong-trigger', { code: 'incompatible_reference', reason: 'review_no_decision_trigger' }],
+			['valid', undefined],
+		] as const)('checks the review workflow before publication: %s', async (state, expected) => {
+			const issues = await validateReview({ state });
+
+			expect(issues).toEqual(expected ? [{ ...expected, path: reviewPath, capability }] : []);
+		});
+
+		it('does not require a published review workflow at runtime scope', async () => {
+			await expect(validateReview({ state: 'unpublished', scope: 'runtime' })).resolves.toEqual([]);
+		});
+
+		it('reports a guardrail without a review configuration', async () => {
+			const { approvalConfigurationId: _unused, ...withoutConfiguration } = approvalGuardrail;
+
+			await expect(validateReview({ guardrail: withoutConfiguration })).resolves.toEqual([
+				{ code: 'missing_reference', path: reviewPath, capability },
+			]);
+		});
+
+		it('reports a review configuration that no longer exists', async () => {
+			await expect(validateReview({ hitlConfigurations: [] })).resolves.toEqual([
+				{ code: 'missing_reference', path: reviewPath, capability },
+			]);
+		});
+
+		it('reports a channel destination as unsupported for guardrail reviews', async () => {
+			const issues = await validateReview({
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: reviewPath,
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it('reports a model guardrail whose review configuration no longer exists', async () => {
+			await expect(validateReview({ hitlConfigurations: [], target: 'main' })).resolves.toEqual([
+				{
+					code: 'missing_reference',
+					path: 'config.guardrails.main.0.approvalConfigurationId',
+					capability,
+				},
+			]);
+		});
+
+		it('reports a channel destination as unsupported for a model guardrail review', async () => {
+			const issues = await validateReview({
+				target: 'main',
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: 'config.guardrails.main.0.approvalConfigurationId',
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it('accepts a model guardrail that sends to a workflow review', async () => {
+			await expect(validateReview({ target: 'main' })).resolves.toEqual([]);
+		});
+
+		it.each(['block', undefined] as const)(
+			'skips a guardrail whose response is not a review request: %s',
+			async (response) => {
+				await expect(
+					validateReview({
+						guardrail: { ...approvalGuardrail, response, approvalConfigurationId: undefined },
+						state: 'missing',
+					}),
+				).resolves.toEqual([]);
+			},
+		);
+	});
+
+	describe('budget alert review destination', () => {
+		const budgetPath = 'config.guardrails.budget.alertConfigurationId';
+		const capability = { kind: 'guardrail', id: 'budget' } as const;
+
+		type ReviewState = 'missing' | 'archived' | 'unpublished' | 'wrong-trigger' | 'valid';
+
+		async function validateBudgetAlert({
+			alertConfigurationId = 'review',
+			hitlConfigurations = [
+				{ id: 'review', name: 'Review', method: 'workflow', workflowId: 'decision' },
+			],
+			state = 'valid',
+			scope = 'publish',
+			enabled = true,
+		}: {
+			alertConfigurationId?: string | null;
+			hitlConfigurations?: unknown[];
+			state?: ReviewState;
+			scope?: 'publish' | 'runtime';
+			enabled?: boolean;
+		} = {}) {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository, workflowRepository } = makeService();
+			const budget = {
+				enabled,
+				monthlyBudgetUsd: 20,
+				alertThresholdPercent: 80,
+				...(alertConfigurationId ? { alertConfigurationId } : {}),
+			};
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					hitlConfigurations,
+					config: { guardrails: { budget } },
+				} as unknown as AgentJsonConfig),
+			);
+			workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+				state === 'missing'
+					? null
+					: mockDeep<WorkflowEntity>({
+							id: 'decision',
+							isArchived: state === 'archived',
+							activeVersionId: state === 'unpublished' ? null : 'version',
+							nodes: [
+								{
+									disabled: false,
+									type:
+										state === 'wrong-trigger'
+											? 'n8n-nodes-base.manualTrigger'
+											: 'n8n-nodes-base.agentDecisionTrigger',
+								},
+							],
+							activeVersion: {
+								nodes: [
+									{
+										disabled: false,
+										type:
+											state === 'wrong-trigger'
+												? 'n8n-nodes-base.manualTrigger'
+												: 'n8n-nodes-base.agentDecisionTrigger',
+									},
+								],
+							},
+						}),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+			return result.issues.filter((issue) => issue.path === budgetPath);
+		}
+
+		it.each([
+			['missing', { code: 'missing_reference' }],
+			['archived', { code: 'missing_reference' }],
+			['unpublished', { code: 'incompatible_reference', reason: 'review_not_published' }],
+			['wrong-trigger', { code: 'incompatible_reference', reason: 'review_no_decision_trigger' }],
+			['valid', undefined],
+		] as const)(
+			'checks the budget alert review workflow before publication: %s',
+			async (state, expected) => {
+				const issues = await validateBudgetAlert({ state });
+
+				expect(issues).toEqual(expected ? [{ ...expected, path: budgetPath, capability }] : []);
+			},
+		);
+
+		it('does not require a published review workflow at runtime scope', async () => {
+			await expect(
+				validateBudgetAlert({ state: 'unpublished', scope: 'runtime' }),
+			).resolves.toEqual([]);
+		});
+
+		it('reports a review configuration that no longer exists', async () => {
+			await expect(validateBudgetAlert({ hitlConfigurations: [] })).resolves.toEqual([
+				{ code: 'missing_reference', path: budgetPath, capability },
+			]);
+		});
+
+		it('reports a channel destination as unsupported', async () => {
+			const issues = await validateBudgetAlert({
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: budgetPath,
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it('skips the check when no alert review is configured', async () => {
+			await expect(
+				validateBudgetAlert({ alertConfigurationId: null, state: 'missing' }),
+			).resolves.toEqual([]);
+		});
+
+		it('skips the check when the budget is disabled', async () => {
+			await expect(validateBudgetAlert({ enabled: false, state: 'missing' })).resolves.toEqual([]);
+		});
+
+		it('skips the check when the alert threshold is off but a stale review ref remains', async () => {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					config: {
+						guardrails: {
+							budget: { enabled: true, monthlyBudgetUsd: 20, alertConfigurationId: 'review' },
+						},
+					},
+				} as unknown as AgentJsonConfig),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			);
+			expect(result.issues.filter((issue) => issue.path === budgetPath)).toEqual([]);
+		});
 	});
 
 	it('flags an enabled task with an invalid schedule while keeping its body available, but ignores the same invalid body on a disabled task', async () => {
@@ -2695,6 +3236,147 @@ describe('human review validation', () => {
 					credentials: [{ id: 'slack-cred', type: 'httpHeaderAuth' }],
 				}),
 			).resolves.toEqual([expect.objectContaining({ code: 'incompatible_credential' })]);
+		});
+	});
+
+	it('reports invalid_value issues for enabled tools colliding with reserved catalog names', async () => {
+		const { service, agentRepository, nodeTypes } = makeService();
+		nodeTypes.getByNameAndVersion.mockReturnValue({
+			description: { properties: [] },
+		} as never);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				...runnableConfig,
+				tools: [
+					{ type: 'custom', id: 'find_tools' },
+					{
+						type: 'node',
+						name: 'call tool',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+				],
+			}),
+		);
+
+		const result = await service.validateAgentConfiguration(
+			agentId,
+			projectId,
+			makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+		);
+
+		expect(result.status).toBe('invalid');
+		expect(result.issues).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					code: 'invalid_value',
+					path: 'tools.0.id',
+					capability: { kind: 'tool', id: 'find_tools', index: 0, toolType: 'custom' },
+				}),
+				expect.objectContaining({
+					code: 'invalid_value',
+					path: 'tools.1.name',
+					capability: { kind: 'tool', id: 'call_tool', index: 1, toolType: 'node' },
+				}),
+			]),
+		);
+	});
+
+	describe('built-in tool names', () => {
+		const readFileNodeTool = {
+			type: 'node' as const,
+			name: 'read_file',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+		};
+
+		const validateWith = async (
+			scope: 'publish' | 'runtime',
+			tools: unknown[],
+			vectorStores: unknown[] = [],
+		) => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { properties: [] },
+			} as never);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ ...runnableConfig, tools, vectorStores } as never),
+			);
+			return await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+		};
+
+		it('reports a tool named like a built-in tool on publish', async () => {
+			const result = await validateWith('publish', [readFileNodeTool]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						code: 'invalid_value',
+						path: 'tools.0.name',
+						capability: { kind: 'tool', id: 'read_file', index: 0, toolType: 'node' },
+					}),
+				]),
+			);
+		});
+
+		it('keeps agents saved with a built-in tool name runnable at runtime', async () => {
+			const result = await validateWith('runtime', [readFileNodeTool]);
+
+			expect(result.issues).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ path: 'tools.0.name' })]),
+			);
+		});
+
+		const textVectorStore = {
+			provider: 'qdrant',
+			name: 'text',
+			credential: 'qdrant-cred',
+			useWhen: 'Search text',
+			embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+			collectionName: 'text',
+		};
+
+		it('reports a vector store whose tool name is a built-in tool name on publish', async () => {
+			const result = await validateWith('publish', [], [textVectorStore]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					{
+						code: 'invalid_value',
+						path: 'vectorStores.0.name',
+						capability: { kind: 'vectorStore', id: 'text', index: 0 },
+					},
+				]),
+			);
+		});
+
+		it('does not report a vector store with a built-in tool name at runtime', async () => {
+			const result = await validateWith('runtime', [], [textVectorStore]);
+
+			expect(result.issues).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ path: 'vectorStores.0.name' })]),
+			);
+		});
+
+		it('still reports a tool catalog name at runtime', async () => {
+			const result = await validateWith('runtime', [{ type: 'custom', id: 'find_tools' }]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ code: 'invalid_value', path: 'tools.0.id' }),
+				]),
+			);
 		});
 	});
 });

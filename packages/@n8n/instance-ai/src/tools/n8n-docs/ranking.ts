@@ -127,6 +127,21 @@ function scoreEntry(
 		reasons.push('documentation URL match');
 	}
 
+	// A node page is named after the node type, so short names like "if" do not lose to substring matches.
+	// For a credential question the node type is only context, and the credential page ranks first.
+	// A bare name such as "slack" also names the credential page, so only a full type name counts.
+	const nodePageName = input.nodeType?.toLowerCase().replace(/^@n8n\//, '');
+	if (
+		nodePageName?.includes('.') &&
+		!input.credentialType &&
+		!input.documentationUrl &&
+		!isCredentialSetupIntent(input.intent) &&
+		entry.path.endsWith(`/${nodePageName}.md`)
+	) {
+		score += 500;
+		reasons.push('node page match');
+	}
+
 	const query = getLookupQuery(input);
 	const queryTokens = tokenize(query);
 	const credentialTokens = tokenize(input.credentialType, input.credentialDisplayName);

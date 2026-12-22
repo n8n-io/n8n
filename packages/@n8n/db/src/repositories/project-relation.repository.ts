@@ -8,7 +8,7 @@ import { DataSource, In } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import { ProjectRelation, Role } from '../entities';
-import { TransactionRunner } from '../services/transaction';
+import { TransactionRunner, type OperationContext } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
 
 @Service()
@@ -84,8 +84,8 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 		return projectRelations.map((pr) => pr.projectId);
 	}
 
-	async getAccessibleProjectsByRoles(userId: string, roles: string[]) {
-		const projectRelations = await this.find({
+	async getAccessibleProjectsByRoles(userId: string, roles: string[], ctx: OperationContext = {}) {
+		const projectRelations = await this.managerFor(ctx).find(ProjectRelation, {
 			where: { userId, role: { slug: In(roles) } },
 		});
 
@@ -200,6 +200,34 @@ export class ProjectRelationRepository extends BaseRepository<ProjectRelation> {
 				const projectIds = result.get(userId);
 				if (projectIds) projectIds.push(projectId);
 				else result.set(userId, [projectId]);
+			}
+		}
+
+		return result;
+	}
+
+	/**
+	 * The team projects that each of `userIds` belongs to, in any role, sorted by name. Personal
+	 * projects are not in the result. A user without a team project is absent.
+	 */
+	async findTeamProjectsByUserIds(
+		userIds: string[],
+	): Promise<Map<string, Array<{ id: string; name: string }>>> {
+		const result = new Map<string, Array<{ id: string; name: string }>>();
+		if (userIds.length === 0) return result;
+
+		for (const chunk of chunkIds([...new Set(userIds)])) {
+			const rows = await this.find({
+				select: { userId: true, projectId: true, project: { id: true, name: true } },
+				relations: { project: true },
+				where: { userId: In(chunk), project: { type: 'team' } },
+				order: { project: { name: 'ASC' } },
+			});
+			for (const { userId, project } of rows) {
+				const projects = result.get(userId);
+				const entry = { id: project.id, name: project.name };
+				if (projects) projects.push(entry);
+				else result.set(userId, [entry]);
 			}
 		}
 

@@ -5,6 +5,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, type Relation } from '@n8
 import { AgentHistory } from './agent-history.entity';
 import { Agent } from './agent.entity';
 import type { StoredAgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
 /**
  * One conversation between a user and an agent. Aggregates per-session
@@ -25,8 +26,28 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	taskStop: StoredAgentTaskStop | null;
 
 	/** A test chat: every turn and resume is a test run, also after a restart. */
-	@Column({ name: 'isTestChat', type: 'boolean', default: false })
+	@Column({
+		name: 'isTestChat',
+		type: 'boolean',
+		default: false,
+		comment: 'True for a test chat: its tool calls go to a simulation, not to real services.',
+	})
 	testChat: boolean;
+
+	/** A session that a model comparison replayed. The Sessions list can leave it out. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True for a session that a model comparison replayed.',
+	})
+	isReplay: boolean;
+
+	/** Saved when a test chat starts. Later turns use it, also when the flag changes. */
+	@JsonColumn({
+		nullable: true,
+		comment: 'Simulator of a test chat and its AI Gym providers, set when the test chat starts',
+	})
+	testChatSimulator: TestChatSimulatorChoice | null;
 
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
 	@JoinColumn({ name: 'ownerId', foreignKeyConstraintName: 'FK_agent_execution_threads_owner' })
@@ -112,6 +133,20 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 		comment: 'Published agent_history version that supplied the task snapshot',
 	})
 	taskVersionId: string | null;
+
+	/**
+	 * Draft task that this Preview session tests. A schedule test runs once, so
+	 * the session takes no further messages. Not an FK: the test stays read-only
+	 * after the task is deleted.
+	 */
+	@Column({
+		type: 'varchar',
+		length: AGENT_TASK_ID_MAX_LENGTH,
+		nullable: true,
+		comment:
+			'Task that this Preview session tests. The session takes no further messages. Not an FK: the test stays read-only after the task is deleted',
+	})
+	testTaskId: string | null;
 
 	/** Stable, project-scoped incrementing counter assigned at creation. */
 	@Column({ type: 'int', default: 0 })

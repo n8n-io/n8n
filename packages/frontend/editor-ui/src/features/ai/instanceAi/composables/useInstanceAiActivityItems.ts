@@ -10,59 +10,19 @@ import type {
 	AiActivityItem,
 	AiActivityThinkingItem,
 } from '../../shared/components/AiActivityTrace';
-import { firstSentence } from '../../shared/thinking.utils';
-import { useDraftWorkflowPreviewEnabled } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled';
 import { autoApprovalLabel, autoApprovalReason } from '../autoApproval';
 import { useInstanceContextLabel } from '../instanceContextLabels';
 import { useToolLabel } from '../toolLabels';
 import { useActiveToolLabel } from './useRunActivity';
 import { ThinkingWordKey } from '../../shared/composables/useThinkingWords';
 
-type SegmentEntry = Extract<InstanceAiTimelineEntry, { type: 'text' | 'reasoning' }>;
+type SegmentEntry = Extract<InstanceAiTimelineEntry, { type: 'reasoning' }>;
 type SkillUpdateEntry = Extract<InstanceAiTimelineEntry, { type: 'skill-update' }>;
 
 export interface InstanceAiActivityBlock {
 	entries: InstanceAiTimelineEntry[];
 	active: boolean;
 	awaitingInput?: boolean;
-}
-
-/** Duration of a block, from the timestamps of its tool calls. */
-function blockDurationSec(
-	entries: InstanceAiTimelineEntry[],
-	toolCallsById: Map<string, InstanceAiToolCallState>,
-): number | undefined {
-	let start: number | undefined;
-	let end: number | undefined;
-	for (const entry of entries) {
-		const toolCall = entry.type === 'tool-call' ? toolCallsById.get(entry.toolCallId) : undefined;
-		if (!toolCall) continue;
-		const startedAt = toolCall.startedAt ? Date.parse(toolCall.startedAt) : NaN;
-		/**
-		 * An interrupted call is stamped when the restarted process sweeps it, which can
-		 * be hours after the work stopped, so its end time says nothing about the duration.
-		 */
-		const completedAt =
-			toolCall.completedAt && !toolCall.interrupted ? Date.parse(toolCall.completedAt) : NaN;
-		if (!Number.isNaN(startedAt))
-			start = start === undefined ? startedAt : Math.min(start, startedAt);
-		if (!Number.isNaN(completedAt))
-			end = end === undefined ? completedAt : Math.max(end, completedAt);
-	}
-	if (start === undefined || end === undefined || end < start) return undefined;
-	return Math.max(1, Math.round((end - start) / 1000));
-}
-
-/**
- * The first sentence of the newest segment. The control group of the draft
- * workflow preview experiment keeps this label, not the sentence being written.
- */
-function latestFirstSentence(segments: SegmentEntry[]): string | undefined {
-	for (let index = segments.length - 1; index >= 0; index--) {
-		const sentence = firstSentence(segments[index].content);
-		if (sentence) return sentence;
-	}
-	return undefined;
 }
 
 /**
@@ -78,8 +38,6 @@ export function useInstanceAiActivityItems(agentNode: () => InstanceAiAgentNode)
 	const now = useNow({ interval: 1000 });
 	/** The thread view provides a word only for the variant of the experiment. */
 	const thinkingWord = inject(ThinkingWordKey, undefined);
-	/** The variant of the experiment gets the specific progress label. */
-	const specificProgress = useDraftWorkflowPreviewEnabled();
 
 	function skillUpdateLabel(entry: SkillUpdateEntry): string {
 		return entry.name
@@ -100,12 +58,47 @@ export function useInstanceAiActivityItems(agentNode: () => InstanceAiAgentNode)
 			: getToolLabel(toolCall.toolName, toolCall.args);
 	}
 
-	function activityRows(
-		entries: InstanceAiTimelineEntry[],
-		toolCallsById: Map<string, InstanceAiToolCallState>,
+	function thinkingItem(
+		id: string,
+		segments: SegmentEntry[],
+		active: boolean,
+		awaitingInput: boolean | undefined,
+	): AiActivityThinkingItem {
+		return {
+			kind: 'thinking',
+			id,
+			segments,
+			active,
+			awaitingInput: active ? awaitingInput : undefined,
+			idleLabel: thinkingWord?.value,
+			testId: 'instance-ai-thinking-block',
+		};
+	}
+
+	/**
+	 * Rows of one block, in the order of its entries. Adjacent reasoning entries
+	 * make one thinking row. Only the last row of an active block is active.
+	 */
+	function orderedActivityItems(
+		block: InstanceAiActivityBlock,
 	): Array<AiActivityItem<InstanceAiToolCallState>> {
+		const toolCallsById = new Map(
+			agentNode().toolCalls.map((toolCall) => [toolCall.toolCallId, toolCall]),
+		);
 		const rows: Array<AiActivityItem<InstanceAiToolCallState>> = [];
-		entries.forEach((entry, index) => {
+		let segments: SegmentEntry[] | undefined;
+
+		for (const [index, entry] of block.entries.entries()) {
+			if (entry.type === 'reasoning') {
+				if (segments) {
+					segments.push(entry);
+					continue;
+				}
+				segments = [entry];
+				rows.push(thinkingItem(`thinking-${index}`, segments, false, undefined));
+				continue;
+			}
+			segments = undefined;
 			if (entry.type === 'instance-context') {
 				rows.push({
 					kind: 'step',
@@ -123,7 +116,7 @@ export function useInstanceAiActivityItems(agentNode: () => InstanceAiAgentNode)
 				});
 			} else if (entry.type === 'tool-call') {
 				const toolCall = toolCallsById.get(entry.toolCallId);
-				if (!toolCall) return;
+				if (!toolCall) continue;
 				/** Auto mode ran this call without its approval card: say so, and why. */
 				if (toolCall.autoApproval) {
 					rows.push({
@@ -146,42 +139,19 @@ export function useInstanceAiActivityItems(agentNode: () => InstanceAiAgentNode)
 					payload: toolCall,
 				});
 			}
-		});
+		}
+
+		if (!block.active) return rows;
+
+		const last = rows.at(-1);
+		if (last?.kind === 'thinking' && segments) {
+			rows[rows.length - 1] = thinkingItem(last.id, segments, true, block.awaitingInput);
+		} else if (!(last?.kind === 'tool' && last.loading === true)) {
+			/** A running tool shows its own shimmer, so an empty thinking row would only repeat it. */
+			rows.push(thinkingItem('thinking-active', [], true, block.awaitingInput));
+		}
 		return rows;
 	}
 
-	/** Rows of one block, in the same order as Agents: thinking, then the tool calls. */
-	function activityItems(
-		block: InstanceAiActivityBlock,
-	): Array<AiActivityItem<InstanceAiToolCallState>> {
-		const toolCallsById = new Map(
-			agentNode().toolCalls.map((toolCall) => [toolCall.toolCallId, toolCall]),
-		);
-		const segments = block.entries.filter(
-			(entry): entry is SegmentEntry => entry.type === 'text' || entry.type === 'reasoning',
-		);
-		const rows = activityRows(block.entries, toolCallsById);
-		/** A running tool shows its own shimmer, so an empty thinking row would only repeat it. */
-		const showThinking =
-			segments.length > 0 ||
-			(block.active && !rows.some((row) => row.kind === 'tool' && row.loading === true));
-		const thinking: AiActivityThinkingItem[] = showThinking
-			? [
-					{
-						kind: 'thinking',
-						id: 'thinking',
-						segments,
-						active: block.active,
-						awaitingInput: block.awaitingInput,
-						activityLabel: specificProgress.value ? undefined : latestFirstSentence(segments),
-						durationSec: blockDurationSec(block.entries, toolCallsById),
-						idleLabel: thinkingWord?.value,
-						testId: 'instance-ai-thinking-block',
-					},
-				]
-			: [];
-		return [...thinking, ...rows];
-	}
-
-	return { activityItems };
+	return { activityItems: orderedActivityItems };
 }

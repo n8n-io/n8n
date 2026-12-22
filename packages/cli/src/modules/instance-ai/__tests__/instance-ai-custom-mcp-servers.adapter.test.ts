@@ -1,7 +1,7 @@
 import type { McpServerListItem, McpServerResponse, McpServerToolResponse } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import {
-	CustomMcpServersFlagGate,
+	CustomMcpServersGate,
 	McpServersService,
 	McpServerToolsService,
 } from '@n8n/backend-module-mcp-servers';
@@ -15,7 +15,7 @@ import {
 } from '../instance-ai-custom-mcp-servers.adapter';
 
 vi.mock('@n8n/backend-module-mcp-servers', () => ({
-	CustomMcpServersFlagGate: class CustomMcpServersFlagGate {},
+	CustomMcpServersGate: class CustomMcpServersGate {},
 	McpServersService: class McpServersService {},
 	McpServerToolsService: class McpServerToolsService {},
 }));
@@ -36,7 +36,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	const servers = mock<McpServersService>();
 	const tools = mock<McpServerToolsService>();
-	const flagGate = mock<CustomMcpServersFlagGate>();
+	const flagGate = mock<CustomMcpServersGate>();
 	const moduleRegistry = mock<ModuleRegistry>();
 	const access = mock<CustomMcpServerProjectAccess>();
 	const adapter = new InstanceAiCustomMcpServersAdapterService(moduleRegistry);
@@ -52,7 +52,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		vi.clearAllMocks();
 		Container.set(McpServersService, servers);
 		Container.set(McpServerToolsService, tools);
-		Container.set(CustomMcpServersFlagGate, flagGate);
+		Container.set(CustomMcpServersGate, flagGate);
 		flagGate.assertEnabled.mockReset().mockResolvedValue(undefined);
 		moduleRegistry.isActive.mockReturnValue(true);
 		access.assertInBoundProject.mockReset();
@@ -88,16 +88,20 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	});
 
 	it('reads a server with its tools and whether drafts work, with the read scope', async () => {
-		servers.get.mockResolvedValue(server);
+		const details = mock<Awaited<ReturnType<McpServersService['getWithChangeset']>>>({
+			...server,
+			previewUrl: 'https://n8n.test/mcp-servers/tools/preview',
+		});
+		servers.getWithChangeset.mockResolvedValue(details);
 		tools.listTools.mockResolvedValue([tool]);
 		tools.draftsAvailable.mockResolvedValue(true);
 
 		const detail = await createService().get({ serverId: SERVER_ID });
 
 		expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:read'], undefined);
-		expect(servers.get).toHaveBeenCalledWith('bound', SERVER_ID);
+		expect(servers.getWithChangeset).toHaveBeenCalledWith('bound', SERVER_ID);
 		expect(tools.listTools).toHaveBeenCalledWith('bound', SERVER_ID);
-		expect(detail).toEqual({ ...server, tools: [tool], toolDraftsAvailable: true });
+		expect(detail).toEqual({ ...details, tools: [tool], toolDraftsAvailable: true });
 	});
 
 	describe('reads for an approval card', () => {
@@ -128,7 +132,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	});
 
 	describe('assertCanWrite', () => {
-		it.each(['create', 'update', 'delete'] as const)(
+		it.each(['create', 'update', 'delete', 'publish'] as const)(
 			'checks the %s scope and the bound project',
 			async (change) => {
 				await createService().assertCanWrite('project-1', change);
@@ -158,6 +162,26 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		});
 	});
 
+	it.each(['publish', 'unpublish', 'revert'] as const)(
+		'rechecks publish access in the bound project before %s',
+		async (action) => {
+			const ref = { serverId: SERVER_ID, projectId: 'project-2' };
+			const service = createService();
+			access.assertInBoundProject.mockImplementation(() => {
+				throw new Error('Wrong project');
+			});
+			const call =
+				action === 'publish'
+					? service.publish(ref, { draftVersionId: TOOL_ID, versionName: 'Release' })
+					: action === 'revert'
+						? service.revert(ref, TOOL_ID)
+						: service.unpublish(ref);
+			await expect(call).rejects.toThrow('Wrong project');
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:publish'], 'project-2');
+			expect(servers[action]).not.toHaveBeenCalled();
+		},
+	);
+
 	describe('input checks of the REST DTOs', () => {
 		const ref = { serverId: SERVER_ID, projectId: 'project-1' };
 		const ids = (count: number) => Array.from({ length: count }, (_, i) => `workflow-${i}`);
@@ -172,7 +196,9 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 
 			await createService().addTools(ref, ids(100));
 
-			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor);
+			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor, {
+				allowDraft: true,
+			});
 		});
 
 		it('refuses a server description over the limit', async () => {
@@ -253,7 +279,12 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		await service.delete({ serverId: SERVER_ID });
 
 		expect(access.resolveProjectId).toHaveBeenNthCalledWith(1, ['mcpServer:update'], undefined);
-		expect(servers.update).toHaveBeenCalledWith('bound', SERVER_ID, { name: 'Campaign Tools' });
+		expect(servers.update).toHaveBeenCalledWith(
+			'bound',
+			SERVER_ID,
+			{ name: 'Campaign Tools' },
+			actor,
+		);
 		expect(access.resolveProjectId).toHaveBeenNthCalledWith(2, ['mcpServer:delete'], undefined);
 		expect(servers.delete).toHaveBeenCalledWith('bound', SERVER_ID, actor);
 	});
@@ -285,6 +316,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			SERVER_ID,
 			['workflow-1'],
 			actor,
+			{ allowDraft: true },
 		);
 		// The Assistant wrote the text, so the tool keeps the draft source of an AI draft.
 		expect(tools.updateTool).toHaveBeenCalledWith(
@@ -292,6 +324,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			SERVER_ID,
 			TOOL_ID,
 			{ toolName: 'campaign_stats' },
+			actor,
 			'ai',
 		);
 		expect(tools.draftTool).toHaveBeenCalledWith(
@@ -302,8 +335,145 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			actor,
 			'description',
 		);
-		expect(tools.removeTool).toHaveBeenCalledWith('project-1', SERVER_ID, TOOL_ID);
+		expect(tools.removeTool).toHaveBeenCalledWith('project-1', SERVER_ID, TOOL_ID, actor);
 		// Reading the candidates writes nothing, so it may look at another project.
 		expect(access.assertInBoundProject).toHaveBeenCalledTimes(4);
+	});
+
+	describe('agent and node tools', () => {
+		const ref = { serverId: SERVER_ID, projectId: 'project-1' };
+		const node = {
+			name: 'Get weather',
+			nodeType: 'n8n-nodes-base.httpRequestTool',
+			nodeTypeVersion: 4.2,
+			nodeParameters: { url: 'https://api.example.com/weather' },
+		};
+
+		it('lists the agent candidates with the scope of the workflow picker', async () => {
+			tools.listAgentCandidates.mockResolvedValue([]);
+
+			await createService().listAgentCandidates(ref);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(tools.listAgentCandidates).toHaveBeenCalledWith(user, 'project-1', SERVER_ID);
+			expect(access.assertInBoundProject).not.toHaveBeenCalled();
+		});
+
+		it('adds an agent tool in the project of the conversation, with the Assistant source', async () => {
+			tools.addAgentTool.mockResolvedValue(tool);
+
+			await createService().addAgentTool(ref, 'agent-1');
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
+			expect(tools.addAgentTool).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				'agent-1',
+				actor,
+			);
+		});
+
+		it('checks and adds a node tool with the update scope', async () => {
+			tools.addNodeTool.mockResolvedValue(tool);
+			const service = createService();
+
+			await service.checkNodeTool(ref, node);
+			await service.addNodeTool(ref, node);
+
+			expect(access.resolveProjectId.mock.calls).toEqual([
+				[['mcpServer:update'], 'project-1'],
+				[['mcpServer:update'], 'project-1'],
+			]);
+			expect(tools.checkNodeTool).toHaveBeenCalledWith(user, 'project-1', node);
+			expect(tools.addNodeTool).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, node, actor);
+			expect(access.assertInBoundProject).toHaveBeenCalledTimes(2);
+		});
+
+		it('reads the node of a tool with the read scope, and writes nothing', async () => {
+			await createService().getToolDetail(ref, TOOL_ID);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:read'], 'project-1');
+			expect(tools.getToolDetail).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, TOOL_ID);
+			expect(access.assertInBoundProject).not.toHaveBeenCalled();
+		});
+
+		it('updates the node of a node tool with the update scope', async () => {
+			tools.updateNodeTool.mockResolvedValue(tool);
+
+			await createService().updateNodeTool(ref, TOOL_ID, node);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
+			expect(tools.updateNodeTool).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				TOOL_ID,
+				node,
+				actor,
+			);
+		});
+
+		it('refuses a node with unknown fields, as the REST route does', async () => {
+			await expect(
+				createService().addNodeTool(ref, { ...node, toolDescription: 'x' } as never),
+			).rejects.toThrow();
+
+			expect(tools.addNodeTool).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('skills', () => {
+		const ref = { serverId: SERVER_ID, projectId: 'project-1' };
+
+		it('reads the candidates and the names with the update scope, and writes nothing', async () => {
+			tools.findSkillCandidates.mockResolvedValue({ candidates: [], more: false });
+			tools.skillNames.mockResolvedValue([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			const service = createService();
+
+			await service.listSkillCandidates(ref, { query: 'brand' });
+			const names = await service.skillNames(ref, ['skill-1']);
+
+			expect(access.resolveProjectId.mock.calls).toEqual([
+				[['mcpServer:update'], 'project-1'],
+				[['mcpServer:update'], 'project-1'],
+			]);
+			expect(tools.findSkillCandidates).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, {
+				query: 'brand',
+			});
+			expect(tools.skillNames).toHaveBeenCalledWith(user, 'project-1', ['skill-1']);
+			expect(names).toEqual([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			expect(access.assertInBoundProject).not.toHaveBeenCalled();
+		});
+
+		it('refuses a search over the limit of the REST query', async () => {
+			await expect(
+				createService().listSkillCandidates(ref, { query: 'x'.repeat(129) }),
+			).rejects.toThrow();
+			expect(tools.findSkillCandidates).not.toHaveBeenCalled();
+		});
+
+		it('adds skills in the project of the conversation, with the Assistant source', async () => {
+			tools.addSkills.mockResolvedValue([tool]);
+
+			await createService().addSkills(ref, ['skill-1', 'skill-2']);
+
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
+			expect(access.assertInBoundProject).toHaveBeenCalledWith('project-1');
+			expect(tools.addSkills).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				['skill-1', 'skill-2'],
+				actor,
+			);
+		});
+
+		it('refuses an empty list of skills', async () => {
+			await expect(createService().addSkills(ref, [])).rejects.toThrow();
+			expect(tools.addSkills).not.toHaveBeenCalled();
+		});
 	});
 });

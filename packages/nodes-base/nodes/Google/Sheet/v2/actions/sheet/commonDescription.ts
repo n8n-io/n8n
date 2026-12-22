@@ -2,7 +2,7 @@ import type { INodeProperties, IParameterBuilderHint } from 'n8n-workflow';
 
 export const columnsResourceMapperBuilderHint: IParameterBuilderHint = {
 	propertyHint:
-		"Pass the full resourceMapper object: { mappingMode, value, schema }. A bare string like 'autoMapInputData' fails validation. `append` is plain insert \u2014 do NOT add `matchingColumns` here (that is for the `appendOrUpdate` and `update` operations).",
+		"Pass the full resourceMapper object: { mappingMode, value, schema }. A bare string like 'autoMapInputData' fails validation. Use mappingMode 'defineBelow' ONLY with column names that the user gave you or that you read from this sheet's header row in this conversation. In every other case, including a sheet the user picks at setup, a sheet you could not read, and a sheet that does not exist yet, use mappingMode 'autoMapInputData' with value {} and schema [], and put an Edit Fields (Set) node before this node that outputs exactly the fields to write, each named as its column. The node then writes each field to the column with the same name and adds a column for a name the sheet does not have. A 'defineBelow' mapping with column names that you made up fails at run time when the sheet does not have them. `append` is plain insert \u2014 do NOT add `matchingColumns` here (that is for the `appendOrUpdate` and `update` operations).",
 };
 
 export const upsertColumnsResourceMapperBuilderHint: IParameterBuilderHint = {

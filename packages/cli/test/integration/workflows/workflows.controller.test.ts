@@ -241,7 +241,7 @@ describe('POST /workflows', () => {
 
 	test('should retain accept `workflow.id`', async () => {
 		const payload = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'name',
 			nodes: [],
 			connections: {},
@@ -255,9 +255,36 @@ describe('POST /workflows', () => {
 		expect(response.body.data.id).toBe(payload.id);
 	});
 
+	test('rejects a custom `workflow.id` when custom ids are disabled', async () => {
+		const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+		const response = await authMemberAgent.post('/workflows').send(payload).expect(400);
+
+		expect(response.body.message).toContain('Custom workflow ids are disabled');
+	});
+
+	test('rejects an empty `workflow.id`', async () => {
+		const payload = { id: '', name: 'name', nodes: [], connections: {} };
+
+		await authMemberAgent.post('/workflows').send(payload).expect(400);
+	});
+
+	test('accepts a custom `workflow.id` when custom ids are enabled', async () => {
+		workflowsConfig.allowCustomIds = true;
+		try {
+			const payload = { id: 'my-workflow', name: 'name', nodes: [], connections: {} };
+
+			const response = await authMemberAgent.post('/workflows').send(payload).expect(200);
+
+			expect(response.body.data.id).toBe(payload.id);
+		} finally {
+			workflowsConfig.allowCustomIds = false;
+		}
+	});
+
 	test('fails if a workflow with that id already exists', async () => {
 		const payload1 = {
-			id: 'HDssU5Ce250UWyLg_MNG4',
+			id: 'HDssU5Ce250UWyLg',
 			name: 'testing with context',
 			nodes: [],
 			connections: {},
@@ -3474,9 +3501,9 @@ describe('PATCH /workflows/:workflowId', () => {
 				},
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3659,9 +3686,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3691,9 +3718,9 @@ describe('PATCH /workflows/:workflowId', () => {
 			nodes: [
 				{
 					id: 'uuid-5678',
-					parameters: {},
-					name: 'Cron',
-					type: 'n8n-nodes-base.cron',
+					parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
+					name: 'Schedule Trigger',
+					type: 'n8n-nodes-base.scheduleTrigger',
 					typeVersion: 1,
 					position: [400, 300],
 				},
@@ -3965,8 +3992,7 @@ describe('PATCH /workflows/:workflowId', () => {
 				timezone: 'America/New_York',
 			},
 		});
-
-		expect(response.statusCode).toBe(200);
+		expect(response.statusCode, JSON.stringify(response.body, null, 2)).toBe(200);
 
 		expect(activeWorkflowManagerLike.remove).toHaveBeenCalledWith(workflow.id);
 		expect(activeWorkflowManagerLike.add).toHaveBeenCalledWith(workflow.id, 'update', undefined, {
@@ -4539,7 +4565,7 @@ describe('POST /workflows/:workflowId/activate', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body.path).toContain('versionId');
-		expect(response.body.message).toContain('Required');
+		expect(response.body.message).toContain('expected string, received undefined');
 	});
 
 	test('should return 404 when workflow does not exist', async () => {
@@ -5325,6 +5351,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution,
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -5563,6 +5590,7 @@ describe('POST /workflows/:workflowId/run', () => {
 			Container.get(EngineDataPlaneProxyService).registerProvider({
 				startExecution,
 				getExecution: vi.fn(),
+				getExecutionProgress: vi.fn(),
 				searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 				findLatestExecution: vi.fn(),
 				cancelExecution: vi.fn(),
@@ -5976,7 +6004,7 @@ describe('POST /workflows/:workflowId/unarchive', () => {
 				nodes: [
 					{
 						id: 'trigger-1',
-						parameters: {},
+						parameters: utils.SCHEDULE_TRIGGER_PARAMETERS,
 						name: 'Schedule Trigger',
 						type: 'n8n-nodes-base.scheduleTrigger',
 						typeVersion: 1,

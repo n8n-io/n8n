@@ -1,5 +1,5 @@
 import path from 'path';
-import { writeFileSync, readFileSync, rmSync, existsSync, mkdirSync } from 'fs';
+import { writeFileSync, readFileSync, rmSync, existsSync, mkdirSync, copyFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import shell from 'shelljs';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -21,6 +21,7 @@ const publicApiEnabled = process.env.N8N_PUBLIC_API_DISABLED !== 'true';
 generateUserManagementEmailTemplates();
 generateTimezoneData();
 copyAgentIntegrationAssets();
+copyMcpGuardVendorFiles();
 
 if (publicApiEnabled) {
 	createPublicApiDirectory();
@@ -40,9 +41,12 @@ function generateUserManagementEmailTemplates() {
 	// One mjml process for all templates: each `pnpm mjml` start costs about 0.3s.
 	// With several inputs, mjml writes `<name>.html` into the output directory.
 	const sources = templates.map((template) => `"${path.resolve(sourceDir, template)}"`).join(' ');
-	const result = shell.exec(`pnpm mjml ${sources} --output "${destinationDir}"`, {
-		silent: false,
-	});
+	const result = shell.exec(
+		`pnpm mjml ${sources} --config.allowIncludes=true --output "${destinationDir}"`,
+		{
+			silent: false,
+		},
+	);
 	if (result.code !== 0) {
 		throw new Error(`mjml failed to compile the email templates (exit code ${result.code})`);
 	}
@@ -148,6 +152,23 @@ function bundleSpec(sourcePath, distPath) {
 	}
 }
 
+function copyMcpGuardVendorFiles() {
+	// tsc emits no non-TS files. The mcp-guard reads its vendor files from next to the compiled code.
+	const sourceDir = path.resolve(ROOT_DIR, 'src', 'modules', 'mcp-guard', 'vendors');
+	const destinationDir = path.resolve(ROOT_DIR, 'dist', 'modules', 'mcp-guard', 'vendors');
+	// Find the files with fast-glob and copy them one by one. A glob that the shell copy expands
+	// does not match a Windows path.
+	const files = glob.sync('*.md', { cwd: sourceDir });
+	// Without a vendor file the guard fails at run time, so fail the build.
+	if (files.length === 0) {
+		throw new Error(`Could not find the mcp-guard vendor files in ${sourceDir}`);
+	}
+	mkdirSync(destinationDir, { recursive: true });
+	for (const file of files) {
+		copyFileSync(path.join(sourceDir, file), path.join(destinationDir, file));
+	}
+}
+
 function copyAgentIntegrationAssets() {
 	// tsc emits no non-TS files, so every platform's assets are copied here.
 	// Discovered rather than listed: a platform that adds an assets directory
@@ -193,7 +214,7 @@ function copyAgentIntegrationAssets() {
 }
 
 function generateTimezoneData() {
-	const timezones = ['Etc/UTC', 'Etc/GMT', ...rawTimeZones.map((tz) => tz.name)];
+	const timezones = ['Etc/UTC', 'Etc/GMT', ...rawTimeZones.flatMap((tz) => tz.group)];
 	const data = timezones.sort().reduce((acc, name) => {
 		acc[name] = name.replaceAll('_', ' ');
 		return acc;

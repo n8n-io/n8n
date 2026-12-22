@@ -62,6 +62,13 @@ interface CloudClientParams {
 	database?: string;
 }
 
+interface SelfHostedClientParams {
+	host: string;
+	port: number;
+	ssl: boolean;
+	headers?: Record<string, string>;
+}
+
 /**
  * CloudClient fills an empty tenant or database from the CHROMA_TENANT and
  * CHROMA_DATABASE environment variables. Use only the credential values, so
@@ -86,6 +93,35 @@ function getCloudClientParams(
 	};
 }
 
+function getSelfHostedClientParams(
+	credentials: ICredentialDataDecryptedObject,
+): SelfHostedClientParams {
+	const baseUrl = typeof credentials.baseUrl === 'string' ? credentials.baseUrl : '';
+	const authentication =
+		typeof credentials.authentication === 'string' ? credentials.authentication : '';
+
+	const url = new URL(baseUrl);
+	const ssl = url.protocol === 'https:';
+
+	const params: SelfHostedClientParams = {
+		host: url.hostname,
+		port: url.port ? parseInt(url.port, 10) : ssl ? 443 : 80,
+		ssl,
+	};
+
+	if (authentication === 'apiKey' && typeof credentials.apiKey === 'string') {
+		params.headers = {
+			Authorization: `Bearer ${credentials.apiKey}`,
+		};
+	} else if (authentication === 'token' && typeof credentials.token === 'string') {
+		params.headers = {
+			'X-Chroma-Token': credentials.token,
+		};
+	}
+
+	return params;
+}
+
 /**
  * Gets ChromaDB client configuration from credentials
  * Returns either ChromaClient or CloudClient based on credential type
@@ -100,35 +136,7 @@ async function getChromaClient(
 	if (credentialType === 'chromaCloudApi') {
 		return new CredentialCloudClient(getCloudClientParams(context, credentials));
 	} else {
-		// Use ChromaClient for self-hosted instances
-		const baseUrl = typeof credentials.baseUrl === 'string' ? credentials.baseUrl : '';
-		const authentication =
-			typeof credentials.authentication === 'string' ? credentials.authentication : '';
-
-		const url = new URL(baseUrl);
-
-		const config: {
-			host: string;
-			port: number;
-			ssl: boolean;
-			headers?: Record<string, string>;
-		} = {
-			host: url.hostname,
-			port: url.port ? parseInt(url.port, 10) : 8000,
-			ssl: url.protocol === 'https:',
-		};
-
-		if (authentication === 'apiKey' && typeof credentials.apiKey === 'string') {
-			config.headers = {
-				Authorization: `Bearer ${credentials.apiKey}`,
-			};
-		} else if (authentication === 'token' && typeof credentials.token === 'string') {
-			config.headers = {
-				'X-Chroma-Token': credentials.token,
-			};
-		}
-
-		return new ChromaClient(config);
+		return new ChromaClient(getSelfHostedClientParams(credentials));
 	}
 }
 /*
@@ -143,47 +151,15 @@ async function getChromaLibConfig(
 	const credentials = await context.getCredentials(credentialType, itemIndex);
 
 	if (credentialType === 'chromaCloudApi') {
-		const config: ChromaLibArgs = {
+		return {
 			collectionName,
 			clientParams: getCloudClientParams(context, credentials) as ChromaLibArgs['clientParams'],
 		};
-
-		return config;
 	} else {
-		// Configuration for self-hosted ChromaDB
-		const baseUrl = typeof credentials.baseUrl === 'string' ? credentials.baseUrl : '';
-		const authentication =
-			typeof credentials.authentication === 'string' ? credentials.authentication : '';
-
-		const url = new URL(baseUrl);
-
-		const clientParams: {
-			host: string;
-			port: number;
-			ssl: boolean;
-			headers?: Record<string, string>;
-		} = {
-			host: url.hostname,
-			port: url.port ? parseInt(url.port, 10) : 8000,
-			ssl: url.protocol === 'https:',
-		};
-
-		if (authentication === 'apiKey' && typeof credentials.apiKey === 'string') {
-			clientParams.headers = {
-				Authorization: `Bearer ${credentials.apiKey}`,
-			};
-		} else if (authentication === 'token' && typeof credentials.token === 'string') {
-			clientParams.headers = {
-				'X-Chroma-Token': credentials.token,
-			};
-		}
-
-		const config: ChromaLibArgs = {
+		return {
 			collectionName,
-			clientParams,
+			clientParams: getSelfHostedClientParams(credentials),
 		};
-
-		return config;
 	}
 }
 

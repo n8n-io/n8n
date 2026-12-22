@@ -1,5 +1,5 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import type * as AgentApiModule from '../composables/useAgentApi';
 import { ref, reactive, nextTick, effectScope, type Ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
@@ -76,6 +76,7 @@ import {
 	type UseAgentChatStreamParams,
 } from '../composables/useAgentChatStream';
 import { INTERACTION_EXTENSION_TOOL_NAME } from '@/features/ai/shared/agentsChat/constants';
+import { TOOL_CALL_STATE } from '@/features/agents/constants';
 import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import {
 	TEST_EXTENSION_KEY,
@@ -231,10 +232,12 @@ function buildHook(
 	options: {
 		newSession?: Ref<boolean>;
 		onSessionCreated?: (sessionId: string) => void;
+		onHistoryLoaded?: UseAgentChatStreamParams['onHistoryLoaded'];
 		onUsageUpdated?: UseAgentChatStreamParams['onUsageUpdated'];
 		onAgentUnavailable?: () => void;
 		budgetCards?: boolean;
 		channel?: Ref<'chat' | 'n8n-chat' | 'system'>;
+		chatMode?: UseAgentChatStreamParams['chatMode'];
 		interactionExtensions?: readonly AgentsChatInteractionExtension[];
 		onStreamEvent?: UseAgentChatStreamParams['onStreamEvent'];
 		messageReferences?: UseAgentChatStreamParams['messageReferences'];
@@ -274,6 +277,30 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		globalThis.fetch = originalFetch;
 		vi.stubGlobal('localStorage', originalLocalStorage);
 		vi.restoreAllMocks();
+	});
+
+	it('tracks model input and output check lifecycle events', async () => {
+		let stream: ReturnType<typeof makeControllableSseResponse>;
+		globalThis.fetch = vi.fn(async (_url, init) => {
+			stream = makeControllableSseResponse(
+				[{ type: 'execution-started', executionId: 'execution-1', sessionId: 'thread-1' }],
+				init?.signal ?? null,
+			);
+			return stream.response;
+		}) as typeof fetch;
+		const hook = buildHook();
+
+		const sending = hook.sendMessage('hello');
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+
+		stream!.emit([{ type: 'model-input-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingInput'));
+		stream!.emit([{ type: 'model-input-check-end' }, { type: 'model-output-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingOutput'));
+		stream!.emit([{ type: 'model-output-check-end' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+		stream!.close([{ type: 'done', executionId: 'execution-1' }]);
+		await sending;
 	});
 
 	it.each(['chat', 'n8n-chat'] as const)(
@@ -508,72 +535,76 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistantMessages[0].toolCalls?.[0].state).toBe('suspended');
 	});
 
-	it('posts approval resumes to the chat resume endpoint in preview chat mode', async () => {
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-call',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						input: { input: '2 + 2' },
-					},
-					{
-						type: 'tool-call-suspended',
-						payload: {
+	it.each([
+		['an approval', { approved: true }, { approved: true }],
+		['a saved-login card opened with the login', { decision: 'useSavedLogin' }, { approved: true }],
+		[
+			'a saved-login card opened without the login',
+			{ decision: 'withoutSavedLogin' },
+			{ approved: true },
+		],
+		['a denied saved-login card', { decision: 'deny' }, { approved: false }],
+	])(
+		'posts %s to the chat resume endpoint in preview chat mode',
+		async (_, resumeData, resolved) => {
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-call',
 							toolCallId: 'tc-approval',
-							runId: 'run-approval',
 							toolName: 'calculator',
-							input: {
-								type: 'approval',
+							input: { input: '2 + 2' },
+						},
+						{
+							type: 'tool-call-suspended',
+							payload: {
+								toolCallId: 'tc-approval',
+								runId: 'run-approval',
 								toolName: 'calculator',
-								args: { input: '2 + 2' },
+								input: {
+									type: 'approval',
+									toolName: 'calculator',
+									args: { input: '2 + 2' },
+								},
 							},
 						},
-					},
-					{ type: 'done' },
-				]),
-			)
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-result',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						output: { result: 4 },
-					},
-					{ type: 'done' },
-				]),
-			);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
+						{ type: 'done' },
+					]),
+				)
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-result',
+							toolCallId: 'tc-approval',
+							toolName: 'calculator',
+							output: { result: 4 },
+						},
+						{ type: 'done' },
+					]),
+				);
+			globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-		const hook = buildHook();
-		await hook.sendMessage('calculate 2 + 2');
-		await flushPromises();
-		await nextTick();
+			const hook = buildHook();
+			await hook.sendMessage('calculate 2 + 2');
+			await flushPromises();
+			await nextTick();
 
-		await hook.resume({
-			runId: 'run-approval',
-			toolCallId: 'tc-approval',
-			resumeData: { approved: true },
-		});
+			await hook.resume({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData });
 
-		expect(fetchMock).toHaveBeenNthCalledWith(
-			2,
-			'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
-			expect.objectContaining({
-				body: JSON.stringify({
-					runId: 'run-approval',
-					toolCallId: 'tc-approval',
-					resumeData: { approved: true },
+			expect(fetchMock).toHaveBeenNthCalledWith(
+				2,
+				'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
+				expect.objectContaining({
+					body: JSON.stringify({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData }),
 				}),
-			}),
-		);
-		const assistant = hook.messages.value[1];
-		expect(assistant.interactive?.resolvedValue).toEqual({ approved: true });
-		expect(assistant.status).toBe('success');
-	});
+			);
+			const assistant = hook.messages.value[1];
+			expect(assistant.interactive?.resolvedValue).toEqual(resolved);
+			expect(assistant.status).toBe('success');
+		},
+	);
 
 	it('cancels an open chat interaction before steering with a new message', async () => {
 		const fetchMock = vi
@@ -1609,6 +1640,155 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistant?.budgetNotices?.[0]?.code).toBe('budget.monthly');
 	});
 
+	it('shows a model guardrail stop and does not add a budget card', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(assistant?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistant?.budgetNotices).toBeUndefined();
+	});
+
+	it('keeps a model guardrail stop that history already recorded', async () => {
+		getTestChatMessagesMock.mockResolvedValue({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					content: [],
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					guardrailStopCode: 'guardrail.pii.pii_1',
+				},
+			],
+			openSuspensions: [],
+		});
+		const events: AgentSseEvent[] = [
+			{
+				type: 'finish',
+				finishReason: 'guardrail',
+				guardrail: { code: 'guardrail.pii.pii_1' },
+			},
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(1);
+		expect(assistants[0]?.guardrailStopCode).toBe('guardrail.pii.pii_1');
+		expect(assistants[0]?.budgetNotices).toBeUndefined();
+	});
+
+	it('does not append an older model guardrail stop when a refresh drops that turn', async () => {
+		const stoppedTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e1:user',
+				role: 'user',
+				executionId: 'e1',
+				content: [{ type: 'text', text: 'email' }],
+			},
+			{
+				id: 'e1:assistant',
+				role: 'assistant',
+				executionId: 'e1',
+				content: [],
+				guardrailStopCode: 'guardrail.pii.pii_1',
+			},
+		];
+		const secondTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e2:user',
+				role: 'user',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'later' }],
+			},
+			{
+				id: 'e2:assistant',
+				role: 'assistant',
+				executionId: 'e2',
+				content: [{ type: 'text', text: 'ok' }],
+			},
+		];
+		const thirdTurn: AgentPersistedMessageDto[] = [
+			{
+				id: 'e3:user',
+				role: 'user',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'newest' }],
+			},
+			{
+				id: 'e3:assistant',
+				role: 'assistant',
+				executionId: 'e3',
+				content: [{ type: 'text', text: 'done' }],
+			},
+		];
+		const page = (
+			pageMessages: AgentPersistedMessageDto[],
+			nextCursor: string | null,
+		): AgentChatMessagesResponse => ({
+			messages: pageMessages,
+			openSuspensions: [],
+			nextCursor,
+		});
+		getTestChatMessagesMock
+			.mockResolvedValueOnce(page(secondTurn, 'cursor-1'))
+			.mockResolvedValueOnce(page(stoppedTurn, null))
+			.mockResolvedValueOnce(page([...secondTurn, ...thirdTurn], 'cursor-1'));
+
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+		await hook.loadOlderMessages();
+
+		hook.refresh();
+		await vi.waitFor(() => expect(getChatMessagesMock).toHaveBeenCalledTimes(3));
+		await flushPromises();
+
+		expect(hook.messages.value.map((message) => message.id)).toEqual([
+			'e1:user',
+			'e1:assistant',
+			'e2:user',
+			'e2:assistant',
+			'e3:user',
+			'e3:assistant',
+		]);
+		expect(
+			hook.messages.value.filter((message) => message.guardrailStopCode === 'guardrail.pii.pii_1'),
+		).toHaveLength(1);
+	});
+
 	it('does not reinsert a budget stop card on a later history refresh', async () => {
 		getTestChatMessagesMock.mockResolvedValue({
 			messages: [
@@ -2004,6 +2184,136 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		await pending;
 		await flushPromises();
 		expect(hook.isStreaming.value).toBe(false);
+	});
+
+	it('attaches a review-failed callout to the turn and dedupes the same failure', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'workflow_unavailable',
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		expect(
+			hook.messages.value[1]?.guardrailNotices?.map(({ code, reason }) => ({ code, reason })),
+		).toEqual([
+			{ code: 'guardrail.keywords.g1', reason: 'no_trigger' },
+			{ code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' },
+		]);
+	});
+
+	it('attaches a review-failed callout to the tool-call message instead of minting a bubble', async () => {
+		// `finish-step` clears the stream cursor before the tool runs, so the
+		// notice arrives with no current message.
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-call', toolCallId: 'tc-1', toolName: 'lookup', input: { query: 'a secret' } },
+			{ type: 'finish-step' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{ type: 'tool-result', toolCallId: 'tc-1', toolName: 'lookup', output: { hit: true } },
+			{ type: 'start-step' },
+			{ type: 'text-delta', id: 't-1', delta: 'final answer' },
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const assistants = hook.messages.value.filter((message) => message.role === 'assistant');
+		expect(assistants).toHaveLength(2);
+		expect(assistants[0].toolCalls?.map((call) => call.toolCallId)).toEqual(['tc-1']);
+		expect(assistants[0].guardrailNotices?.map((notice) => notice.reason)).toEqual(['no_trigger']);
+		expect(assistants[1].content).toBe('final answer');
+		expect(assistants[1].guardrailNotices).toBeUndefined();
+	});
+
+	it('ignores a review-failed notice off the preview surface', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'no_trigger',
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		expect(hook.messages.value[1]?.guardrailNotices).toBeUndefined();
+	});
+
+	it('keeps a review-failed callout across a history refresh', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'text-delta', id: 't-1', delta: 'partial' },
+			{
+				type: 'guardrail-notice',
+				code: 'guardrail.keywords.g1',
+				outcome: 'approval-failed',
+				reason: 'review_disabled',
+			},
+			{ type: 'finish', finishReason: 'stop' },
+			{ type: 'done', executionId: 'exec-1' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+		getTestChatMessagesMock.mockResolvedValueOnce({
+			messages: [
+				{
+					id: 'user-1',
+					role: 'user',
+					content: [{ type: 'text', text: 'hi' }],
+					executionId: 'exec-1',
+				},
+				{
+					id: 'assistant-1',
+					role: 'assistant',
+					content: [{ type: 'text', text: 'partial' }],
+					executionId: 'exec-1',
+				},
+			],
+			openSuspensions: [],
+		});
+
+		const hook = buildHook(undefined, { budgetCards: true });
+		await hook.sendMessage('hi');
+		await flushPromises();
+
+		const after = hook.messages.value.find((message) => message.role === 'assistant');
+		expect(after?.id).toBe('assistant-1');
+		expect(after?.guardrailNotices?.map((notice) => notice.reason)).toEqual(['review_disabled']);
 	});
 
 	it('collects streamed reasoning as a timed segment', async () => {
@@ -2682,7 +2992,8 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		const assistantMsgs = hook.messages.value.filter((m) => m.role === 'assistant');
 		expect(assistantMsgs).toHaveLength(2);
 		expect(assistantMsgs[0].content).toBe('partial answer');
-		expect(assistantMsgs[1].status).toBe('error');
+		expect(assistantMsgs[0].errorNotice).toBeUndefined();
+		expect(assistantMsgs[1]).toMatchObject({ status: 'error', errorNotice: true });
 	});
 
 	it('keeps partial reasoning when an error arrives', async () => {
@@ -3054,6 +3365,209 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		await nextTick();
 
 		expect(hook.messages.value[1].toolCalls?.[0].state).toBe('error');
+	});
+
+	// The event order that the runtime streams for an input that fails the tool schema.
+	const rejectedInputEvents = (toolCallId: string): AgentSseEvent[] => [
+		{ type: 'tool-input-start', toolCallId, toolName: 'search_text' },
+		{
+			type: 'tool-result',
+			toolCallId,
+			toolName: 'search_text',
+			output: { name: 'AI_InvalidToolInputError', toolName: 'search_text' },
+			isError: true,
+		},
+		{
+			type: 'tool-result',
+			toolCallId,
+			toolName: 'search_text',
+			output:
+				'AI_InvalidToolInputError: Invalid input for tool search_text: AI_TypeValidationError: Type validation failed',
+			isError: true,
+		},
+		{
+			type: 'tool-execution-end',
+			toolCallId,
+			toolName: 'search_text',
+			isError: true,
+			endTime: 1_000,
+		},
+	];
+
+	it('shows rejected tool input as a failed attempt when a retry of the tool succeeds', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			...rejectedInputEvents('tc-bad'),
+			{ type: 'finish-step' },
+			{ type: 'start-step' },
+			{
+				type: 'tool-call',
+				toolCallId: 'tc-retry',
+				toolName: 'search_text',
+				input: { pattern: 'adoption', context_lines: 3 },
+			},
+			{ type: 'tool-result', toolCallId: 'tc-retry', toolName: 'search_text', output: {} },
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const toolCalls = hook.messages.value.flatMap((message) => message.toolCalls ?? []);
+		expect(toolCalls.map(({ state, inputRejected }) => ({ state, inputRejected }))).toEqual([
+			{ state: 'done', inputRejected: true },
+			{ state: 'done', inputRejected: undefined },
+		]);
+	});
+
+	it('shows rejected tool input as an error when the turn ends without a successful retry', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			...rejectedInputEvents('tc-bad'),
+			{ type: 'finish-step' },
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		expect(hook.messages.value[1].toolCalls?.[0]).toMatchObject({
+			state: 'error',
+			inputRejected: true,
+		});
+	});
+
+	it('keeps rejected tool input quiet while the run waits for an approval, and settles it after the resume', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				makeSseResponse([
+					{ type: 'start-step' },
+					...rejectedInputEvents('tc-bad'),
+					{
+						type: 'tool-call',
+						toolCallId: 'tc-approval',
+						toolName: 'calculator',
+						input: { input: '2 + 2' },
+					},
+					{
+						type: 'tool-call-suspended',
+						payload: {
+							toolCallId: 'tc-approval',
+							runId: 'run-approval',
+							toolName: 'calculator',
+							input: { type: 'approval', toolName: 'calculator', args: { input: '2 + 2' } },
+						},
+					},
+					{ type: 'done', executionId: 'exec-1' },
+				]),
+			)
+			.mockResolvedValueOnce(
+				makeSseResponse([
+					{
+						type: 'tool-call',
+						toolCallId: 'tc-retry',
+						toolName: 'search_text',
+						input: { pattern: 'adoption' },
+					},
+					{ type: 'tool-result', toolCallId: 'tc-retry', toolName: 'search_text', output: {} },
+					{
+						type: 'tool-result',
+						toolCallId: 'tc-approval',
+						toolName: 'calculator',
+						output: { result: 4 },
+					},
+					{ type: 'done', executionId: 'exec-1' },
+				]),
+			);
+		globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const rejected = () =>
+			hook.messages.value
+				.flatMap((message) => message.toolCalls ?? [])
+				.find((c) => c.inputRejected);
+		expect(rejected()?.state).toBe('done');
+
+		await hook.resume({
+			runId: 'run-approval',
+			toolCallId: 'tc-approval',
+			resumeData: { approved: true },
+		});
+
+		expect(rejected()?.state).toBe('done');
+	});
+
+	it('shows rejected tool input as an error when the stream fails while a call waits', async () => {
+		globalThis.fetch = vi.fn(async () =>
+			makeSseResponse([
+				{ type: 'start-step' },
+				...rejectedInputEvents('tc-bad'),
+				{
+					type: 'tool-call',
+					toolCallId: 'tc-approval',
+					toolName: 'calculator',
+					input: { input: '2 + 2' },
+				},
+				{
+					type: 'tool-call-suspended',
+					payload: {
+						toolCallId: 'tc-approval',
+						runId: 'run-approval',
+						toolName: 'calculator',
+						input: { type: 'approval', toolName: 'calculator', args: { input: '2 + 2' } },
+					},
+				},
+				{ type: 'error', message: 'Model failed' },
+			]),
+		) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const rejected = hook.messages.value
+			.flatMap((message) => message.toolCalls ?? [])
+			.find((call) => call.inputRejected);
+		expect(rejected?.state).toBe('error');
+	});
+
+	it('keeps a tool failure that is not an input rejection as an error', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'start-step' },
+			{ type: 'tool-call', toolCallId: 'tc-fail', toolName: 'search_text', input: {} },
+			{ type: 'finish-step' },
+			{
+				type: 'tool-result',
+				toolCallId: 'tc-fail',
+				toolName: 'search_text',
+				output: 'Error: Sandbox is not available',
+				isError: true,
+			},
+			{ type: 'done' },
+		];
+		globalThis.fetch = vi.fn(async () => makeSseResponse(events)) as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('go');
+		await flushPromises();
+		await nextTick();
+
+		const [toolCall] = hook.messages.value[1].toolCalls ?? [];
+		expect(toolCall.state).toBe('error');
+		expect(toolCall.inputRejected).toBeUndefined();
 	});
 
 	it('renders a policy-refused tool result as an error step even though the call resolves', async () => {
@@ -3528,12 +4042,53 @@ describe('useAgentChatStream — loadHistory', () => {
 		const onSessionCreated = vi.fn(() => {
 			newSession.value = false;
 		});
-		const hook = buildHook('thread-new', { newSession, onSessionCreated });
+		buildHook('thread-new', { newSession, onSessionCreated });
 
-		await hook.loadHistory();
+		for (const listener of [...pushListeners]) {
+			listener({
+				type: 'agentExecutionUpdated',
+				data: { projectId: 'p1', agentId: 'a1', threadId: 'thread-new', executionId: 'exec-1' },
+			});
+		}
+		await flushPromises();
 
 		expect(onSessionCreated).toHaveBeenCalledOnce();
 		expect(onSessionCreated).toHaveBeenCalledWith('thread-new');
+	});
+
+	it('loads no history for a client-minted session that the server has not created', async () => {
+		const onHistoryLoaded = vi.fn();
+		const hook = buildHook('thread-new', { newSession: ref(true), onHistoryLoaded });
+
+		await hook.loadHistory();
+
+		expect(getChatMessagesMock).not.toHaveBeenCalled();
+		expect(getAgentChatQueueMock).not.toHaveBeenCalled();
+		expect(hook.isLoadingHistory.value).toBe(false);
+		expect(onHistoryLoaded).toHaveBeenCalledWith(0);
+	});
+
+	it('does not refresh a client-minted session that the server has not created', async () => {
+		const threadId = ref('thread-new');
+		const scope = effectScope();
+		hookScopes.push(scope);
+		const hook = scope.run(() =>
+			useAgentChatStream({
+				projectId: ref('p1'),
+				agentId: ref('a1'),
+				continueSessionId: threadId,
+				newSession: ref(true),
+			}),
+		)!;
+		await hook.loadHistory();
+
+		hook.refresh();
+		threadId.value = 'thread-newer';
+		await flushPromises();
+
+		expect(getChatMessagesMock).not.toHaveBeenCalled();
+		expect(getAgentChatQueueMock).not.toHaveBeenCalled();
+		expect(hook.isStreaming.value).toBe(false);
 	});
 });
 
@@ -3598,6 +4153,57 @@ describe('useAgentChatStream — older messages', () => {
 			'e3:assistant',
 		]);
 		expect(hook.hasOlderMessages.value).toBe(false);
+	});
+
+	it('settles rejected tool input of an older page against a retry on the newer page', async () => {
+		const searchTurn = (
+			executionId: string,
+			part: Record<string, unknown>,
+		): AgentPersistedMessageDto[] => [
+			{
+				id: `${executionId}:user`,
+				role: 'user',
+				executionId,
+				content: [{ type: 'text', text: 'Search' }],
+			},
+			{
+				id: `${executionId}:assistant`,
+				role: 'assistant',
+				executionId,
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: `${executionId}:call`,
+						toolName: 'search_text',
+						input: {},
+						...part,
+					},
+				] as AgentPersistedMessageDto['content'],
+			},
+		];
+		getChatMessagesMock
+			.mockResolvedValueOnce(
+				page(searchTurn('e2', { state: 'resolved', output: { matches: [] } }), 'cursor-1'),
+			)
+			.mockResolvedValueOnce(
+				page(
+					searchTurn('e1', {
+						state: 'rejected',
+						error: 'AI_InvalidToolInputError: Invalid input for tool search_text: bad',
+					}),
+					null,
+				),
+			);
+		const hook = buildHook('thread-1');
+		await hook.loadHistory();
+
+		await hook.loadOlderMessages();
+
+		const toolCalls = hook.messages.value.flatMap((message) => message.toolCalls ?? []);
+		expect(toolCalls.map(({ state, inputRejected }) => ({ state, inputRejected }))).toEqual([
+			{ state: 'done', inputRejected: true },
+			{ state: 'done', inputRejected: undefined },
+		]);
 	});
 
 	it('keeps the loaded older pages when the newest page refreshes', async () => {
@@ -3888,6 +4494,77 @@ describe('useAgentChatStream — done executionId', () => {
 			}
 		},
 	);
+
+	it('sends a task id only with the first message of a new session', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const fetchMock = vi.fn(
+			async (_input: RequestInfo | URL, _init?: RequestInit) =>
+				new Response(JSON.stringify({ message: 'Unavailable' }), { status: 503 }),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+		const newSession = ref(true);
+		const hook = buildHook('thread-new', { newSession });
+
+		await hook.loadHistory();
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// The server refused the test, so the session stays open.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+		newSession.value = false;
+		await hook.sendMessage('Summarize', undefined, undefined, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+
+		expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+			newSession: true,
+			testTaskId: 'task-1',
+		});
+		expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('testTaskId');
+	});
+
+	it('marks a schedule test session once the server accepts the test', async () => {
+		getChatMessagesMock.mockRejectedValue({ httpStatusCode: 404 });
+		const response = Promise.withResolvers<Response>();
+		globalThis.fetch = vi.fn(async () => await response.promise) as typeof fetch;
+		const hook = buildHook('thread-new', { newSession: ref(true) });
+		const onAccepted = vi.fn(() => {
+			// The host consumes the pending prompt here, so the mark must be set too.
+			expect(hook.sessionTestTaskId.value).toBe('task-1');
+		});
+
+		await hook.loadHistory();
+		const sending = hook.sendMessage('Summarize', undefined, onAccepted, undefined, {
+			taskId: 'task-1',
+		});
+		await flushPromises();
+		// No notice yet: the user cannot start another session before the test is accepted.
+		expect(hook.sessionTestTaskId.value).toBeUndefined();
+
+		response.resolve(makeSseResponse([{ type: 'finish', finishReason: 'stop' } as AgentSseEvent]));
+		await sending;
+		await flushPromises();
+
+		expect(onAccepted).toHaveBeenCalledOnce();
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
+
+	it('marks a reopened schedule test session from its history', async () => {
+		getChatMessagesMock.mockResolvedValue({
+			messages: [],
+			openSuspensions: [],
+			activeExecutionId: null,
+			testTaskId: 'task-1',
+		});
+		const hook = buildHook('thread-test');
+
+		await hook.loadHistory();
+
+		expect(hook.sessionTestTaskId.value).toBe('task-1');
+	});
 });
 
 describe('useAgentChatStream — subagent-chunk', () => {
@@ -4961,6 +5638,48 @@ describe('useAgentChatStream — queued submissions', () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it('stops timing a turn when another execution starts before its terminal event', async () => {
+		const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
+		const fetchMock = vi.fn(async (_url, init: RequestInit) => {
+			const id = String(streams.length + 1);
+			const events: AgentSseEvent[] = [
+				{ type: 'message-queued', queueId: id, sessionId: 'thread-1' },
+			];
+			if (id === '1') {
+				events.push(
+					{ type: 'execution-started', executionId: 'A', sessionId: 'thread-1' },
+					{ type: 'text-delta', id: 'reply', delta: 'First reply' },
+				);
+			}
+			const stream = makeControllableSseResponse(events, init?.signal ?? null);
+			streams.push(stream);
+			return stream.response;
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const hook = buildHook('thread-1');
+		onTestFinished(() => {
+			hook.detachStream();
+			clock.mockRestore();
+		});
+		await hook.sendMessage('First');
+		await hook.sendMessage('Next');
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'streaming',
+			turnStartedAt: 1_000,
+		});
+
+		clock.mockReturnValue(5_000);
+		streams[1].emit([{ type: 'execution-started', executionId: 'B', sessionId: 'thread-1' }]);
+		await flushPromises();
+
+		expect(hook.messages.value.find(({ content }) => content === 'First reply')).toMatchObject({
+			status: 'success',
+			turnStartedAt: 1_000,
+			turnStoppedAt: 5_000,
+		});
+	});
+
 	it('clears discarded backend messages without sending them again', async () => {
 		const queued = { id: '2', message: 'Later', createdAt: new Date().toISOString() };
 		const streams: Array<ReturnType<typeof makeControllableSseResponse>> = [];
@@ -5219,6 +5938,8 @@ describe('useAgentChatStream — queued submissions', () => {
 					return stream.response;
 				}),
 			);
+			const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+			onTestFinished(() => clock.mockRestore());
 			const hook = buildHook('thread-1');
 			// The card is stale after a remote resume and has not refreshed in this tab.
 			hook.messages.value = [
@@ -5271,8 +5992,10 @@ describe('useAgentChatStream — queued submissions', () => {
 				},
 			};
 			getAgentChatQueueMock.mockResolvedValue({ items: [pending[0]], steerableExecutionId: 'A' });
+			streams[0].emit([{ type: 'text-delta', id: 'before', delta: 'before' }]);
+			await flushPromises();
+			clock.mockReturnValue(61_000);
 			streams[0].emit([
-				{ type: 'text-delta', id: 'before', delta: 'before' },
 				steered,
 				{ type: 'text-delta', id: 'after', delta: 'after' },
 				steered,
@@ -5292,6 +6015,9 @@ describe('useAgentChatStream — queued submissions', () => {
 				'after again',
 			]);
 			expect(hook.messages.value[3].id).toBe('stable-c');
+			expect(hook.messages.value[2]).toMatchObject({ turnStartedAt: 1_000, turnStoppedAt: 61_000 });
+			expect(hook.messages.value[4].turnStartedAt).toBe(61_000);
+			expect(hook.messages.value[4].turnStoppedAt).toBeUndefined();
 			expect(hook.queuedMessages.value.map(({ id }) => id)).toEqual(['2']);
 			expect(signals[2]?.aborted).toBe(true);
 			expect(signals[0]?.aborted).toBe(false);
@@ -6334,6 +7060,57 @@ describe('useAgentChatStream — interaction extensions', () => {
 			runId: 'run-ext',
 		});
 	});
+
+	it('drops simulation metadata that fails validation and keeps the tool call', async () => {
+		const events = [
+			{ type: 'execution-started', executionId: 'exec-sim-2', sessionId: 'thread-sim' },
+			{ type: 'start-step' },
+			{
+				type: 'tool-call',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				input: { to: 'ana@example.com' },
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				output: { sent: true },
+				// The reason does not belong to the route.
+				simulation: { route: 'blocked', reason: 'served_from_world' },
+			},
+			{
+				type: 'tool-call',
+				toolCallId: 'call-slack',
+				toolName: 'slack_post_message',
+				input: { channel: '#support' },
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'call-slack',
+				toolName: 'slack_post_message',
+				output: { ok: true },
+				simulation: { route: 'not_a_route' },
+			},
+			{ type: 'finish-step' },
+		] as AgentSseEvent[];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => makeSseResponse(events)),
+		);
+		const hook = buildHook('thread-sim');
+
+		await hook.sendMessage('Send the refund email and notify Slack');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((m) => m.role === 'assistant');
+		expect(assistant?.toolCalls).toHaveLength(2);
+		for (const toolCall of assistant?.toolCalls ?? []) {
+			expect(toolCall.state).toBe(TOOL_CALL_STATE.DONE);
+			expect(toolCall.simulation).toBeUndefined();
+		}
+		expect(assistant?.toolCalls?.[0].output).toEqual({ sent: true });
+	});
 });
 
 describe('useAgentChatStream — first message of a new session', () => {
@@ -6583,5 +7360,130 @@ describe('useAgentChatStream — first message of a new session', () => {
 
 		expect(hook.messages.value).toEqual([]);
 		expect(hook.messagingState.value).toBe('idle');
+	});
+
+	it('attaches validated simulation metadata from live tool-result SSE events', async () => {
+		const events: AgentSseEvent[] = [
+			{ type: 'execution-started', executionId: 'exec-sim-1', sessionId: 'thread-sim' },
+			{ type: 'start-step' },
+			{
+				type: 'tool-call',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				input: { to: 'ana@example.com', subject: 'Refund', body: 'Issued $42.' },
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				output: { sent: true },
+				simulation: {
+					route: 'simulated',
+					reason: 'served_from_world',
+					evidence: ['world_write'],
+				},
+			},
+			{
+				type: 'tool-call',
+				toolCallId: 'call-slack',
+				toolName: 'slack_post_message',
+				input: { channel: '#support', text: 'Refund processed.' },
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'call-slack',
+				toolName: 'slack_post_message',
+				output: { ok: true },
+				simulation: {
+					route: 'simulated_made_up',
+					reason: 'invented_by_llm',
+				},
+			},
+			{ type: 'finish-step' },
+		];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => makeSseResponse(events)),
+		);
+		const hook = buildHook('thread-sim');
+
+		await hook.sendMessage('Send the refund email and notify Slack');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((m) => m.role === 'assistant');
+		expect(assistant?.toolCalls).toHaveLength(2);
+		expect(assistant?.toolCalls?.[0].simulation).toEqual({
+			route: 'simulated',
+			reason: 'served_from_world',
+			evidence: ['world_write'],
+		});
+		expect(assistant?.toolCalls?.[1].simulation).toEqual({
+			route: 'simulated_made_up',
+			reason: 'invented_by_llm',
+		});
+	});
+
+	it('drops simulation metadata that fails validation on a live tool-result SSE event', async () => {
+		const events = [
+			{ type: 'execution-started', executionId: 'exec-sim-2', sessionId: 'thread-sim' },
+			{ type: 'start-step' },
+			{
+				type: 'tool-call',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				input: { to: 'ana@example.com' },
+			},
+			{
+				type: 'tool-result',
+				toolCallId: 'call-email',
+				toolName: 'gmail_send',
+				output: { sent: true },
+				simulation: { route: 'not-a-route', reason: 'served_from_world' },
+			},
+			{ type: 'finish-step' },
+		] as unknown as AgentSseEvent[];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => makeSseResponse(events)),
+		);
+		const hook = buildHook('thread-sim');
+
+		await hook.sendMessage('Send the refund email');
+		await flushPromises();
+
+		const assistant = hook.messages.value.find((m) => m.role === 'assistant');
+		expect(assistant?.toolCalls).toHaveLength(1);
+		expect(assistant?.toolCalls?.[0].output).toEqual({ sent: true });
+		expect(assistant?.toolCalls?.[0].simulation).toBeUndefined();
+	});
+
+	it('sends mode in the preview chat body when chatMode is set and omits it when undefined', async () => {
+		const fetchMock = vi.fn<typeof fetch>(async () => makeSseResponse([{ type: 'done' }]));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const chatMode = ref<'test' | 'live' | undefined>('test');
+		const hook = buildHook('thread-mode-1', { chatMode });
+		await hook.sendMessage('Run in test mode');
+		await flushPromises();
+
+		const readBody = (callIndex: number) => {
+			const raw = fetchMock.mock.calls[callIndex]?.[1]?.body;
+			return JSON.parse(typeof raw === 'string' ? raw : '') as Record<string, unknown>;
+		};
+
+		const firstBody = readBody(0);
+		expect(firstBody.mode).toBe('test');
+
+		chatMode.value = 'live';
+		await hook.sendMessage('Run in live mode');
+		await flushPromises();
+		const secondBody = readBody(1);
+		expect(secondBody.mode).toBe('live');
+
+		chatMode.value = undefined;
+		await hook.sendMessage('Flag off');
+		await flushPromises();
+		const thirdBody = readBody(2);
+		expect('mode' in thirdBody).toBe(false);
 	});
 });

@@ -32,10 +32,13 @@ describe('ExecutionLedgerModule', () => {
 		expect(ledger.setImplementation).toHaveBeenCalledWith(writer);
 	});
 
-	it('registers the fold system task', async () => {
+	it('registers the fold and parked-pruning system tasks', async () => {
 		const tasks = await new ExecutionLedgerModule().systemTasks();
 
-		expect(tasks.map((task) => task.name)).toEqual(['ExecutionLedgerFoldTask']);
+		expect(tasks.map((task) => task.name)).toEqual([
+			'ExecutionLedgerFoldTask',
+			'ExecutionLedgerParkedPruningTask',
+		]);
 	});
 
 	it('registers the ended handler for the workflow execute after event', async () => {

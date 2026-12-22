@@ -143,6 +143,10 @@ export default defineConfig(
 							rule: 'no-unsealed-credentials-entity-write',
 							message: 'Route the write through a token-gated `CredentialsRepository` method.',
 						},
+						{
+							rule: 'no-unsealed-execution-entity-write',
+							message: 'Create the row through a sealed `ExecutionPersistence` method.',
+						},
 					],
 				},
 			],
@@ -378,6 +382,7 @@ export default defineConfig(
 			'./src/workflows/publication/workflow-publication-reconciler.service.ts',
 			'./src/modules/agents/agent-task.service.ts',
 			'./src/modules/agents/integrations/agent-channel-reconciler.service.ts',
+			'./src/modules/agents/scheduling/agent-wakeup-timer.service.ts',
 			'./src/modules/agents/integrations/leader-channel-relay.service.ts',
 			'./src/modules/agents/integrations/platforms/discord/discord-integration.ts',
 			'./src/modules/token-exchange/services/trusted-key.service.ts',

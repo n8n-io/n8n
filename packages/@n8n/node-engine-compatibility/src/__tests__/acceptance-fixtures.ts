@@ -26,7 +26,9 @@ const registry = new Map<string, INodeType | IVersionedNodeType>([
 	['n8n-nodes-base.splitOut', new SplitOut()],
 ]);
 
-export const realNodeTypes: INodeTypes = {
+export const toNodeTypes = (
+	registry: ReadonlyMap<string, INodeType | IVersionedNodeType>,
+): INodeTypes => ({
 	getByName: (type) => {
 		const found = registry.get(type);
 		if (!found) throw new UnrecognizedNodeTypeError('e2e', type);
@@ -38,7 +40,9 @@ export const realNodeTypes: INodeTypes = {
 		return NodeHelpers.getVersionedNodeType(found, version);
 	},
 	getKnownTypes: (): IDataObject => ({}),
-};
+});
+
+export const realNodeTypes = toNodeTypes(registry);
 
 export const converter = new V1WorkflowConverter();
 
@@ -315,24 +319,42 @@ export const selfLoopWorkflow = (...args: Parameters<typeof selfLoopV1Workflow>)
 export const setWorkflow = (...args: Parameters<typeof setV1Workflow>) =>
 	converter.convert(setV1Workflow(...args));
 
-/** Engine v2 with the real nodes. Start it with a migrated Postgres database. */
-export const acceptanceRuntime = () =>
+/** Engine v2. Start it with a migrated Postgres database. */
+export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
 	new EngineTestRuntime({
-		nodeTypes: realNodeTypes,
+		nodeTypes,
 		additionalDataFactory: testAdditionalDataFactory,
 	});
 
+type RunOptions = {
+	/** Resolves the sub-workflows the run calls, as the control plane would. */
+	resolveSubWorkflow?: SubWorkflowResolver;
+};
+
 export function makeRunWorkflow(getRuntime: () => EngineTestRuntime) {
+	const startWorkflow = makeStartWorkflow(getRuntime);
 	return async function runWorkflow(
 		graph: WorkflowGraph,
 		triggerOutputs: TriggerOutputs | null,
 		mode?: ExecutionMode,
-		{
-			resolveSubWorkflow,
-		}: {
-			/** Resolves the sub-workflows the run calls, as the control plane would. */
-			resolveSubWorkflow?: SubWorkflowResolver;
-		} = {},
+		options: RunOptions = {},
+	) {
+		const { result } = await startWorkflow(graph, triggerOutputs, mode, options);
+		return await result();
+	};
+}
+
+/**
+ * Starts a run and does not wait for its end, for a run that waits for a
+ * resume request. `result` waits for the end and reads the run, as
+ * `runWorkflow` does.
+ */
+export function makeStartWorkflow(getRuntime: () => EngineTestRuntime) {
+	return async function startWorkflow(
+		graph: WorkflowGraph,
+		triggerOutputs: TriggerOutputs | null,
+		mode?: ExecutionMode,
+		{ resolveSubWorkflow }: RunOptions = {},
 	) {
 		const engine = getRuntime();
 		const start = await engine.startExecution({
@@ -350,29 +372,33 @@ export function makeRunWorkflow(getRuntime: () => EngineTestRuntime) {
 			);
 		}
 		const { executionId } = start;
-		await engine.waitForFinish(executionId);
+		return { executionId, result: async () => await readRun(engine, executionId) };
+	};
+}
 
-		const { dataSource } = engine;
-		// A fire-and-forget sub-execution can finish after its parent.
-		const subExecutions = await dataSource
-			.getRepository(WorkflowExecution)
-			.find({ where: { parentExecutionId: executionId } });
-		for (const { id } of subExecutions) await engine.waitForFinish(id);
+/** Waits for the end of the run and its sub-executions, and reads the run. */
+async function readRun(engine: EngineTestRuntime, executionId: string) {
+	await engine.waitForFinish(executionId);
 
-		// the run as the control plane reads it, steps included
-		const view = await engine.getExecution(executionId);
-		const steps = await dataSource
-			.getRepository(WorkflowStepExecution)
-			.find({ where: { executionId } });
-		const execution = await dataSource
-			.getRepository(WorkflowExecution)
-			.findOneOrFail({ where: { id: executionId } });
-		return {
-			execution,
-			steps,
-			view,
-			byNode: (nodeId: string) =>
-				steps.find((step: WorkflowStepExecution) => step.nodeId === nodeId),
-		};
+	const { dataSource } = engine;
+	// A fire-and-forget sub-execution can finish after its parent.
+	const subExecutions = await dataSource
+		.getRepository(WorkflowExecution)
+		.find({ where: { parentExecutionId: executionId } });
+	for (const { id } of subExecutions) await engine.waitForFinish(id);
+
+	// the run as the control plane reads it, steps included
+	const view = await engine.getExecution(executionId);
+	const steps = await dataSource
+		.getRepository(WorkflowStepExecution)
+		.find({ where: { executionId } });
+	const execution = await dataSource
+		.getRepository(WorkflowExecution)
+		.findOneOrFail({ where: { id: executionId } });
+	return {
+		execution,
+		steps,
+		view,
+		byNode: (nodeId: string) => steps.find((step: WorkflowStepExecution) => step.nodeId === nodeId),
 	};
 }

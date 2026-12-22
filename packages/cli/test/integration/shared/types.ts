@@ -63,12 +63,14 @@ type EndpointGroup =
 	| 'mcp'
 	| 'workflowDependencies'
 	| 'trusted-sources'
+	| 'service-accounts'
 	| 'encryption-keys'
 	| 'workflow-reviews'
 	| 'test-webhooks'
 	| 'type-availability-policies'
 	| 'execution-limits'
-	| 'mcp-servers';
+	| 'mcp-servers'
+	| 'custom-fields';
 
 type ModuleName =
 	| 'inbox'
@@ -92,9 +94,13 @@ type ModuleName =
 	| 'workflow-reviews'
 	| 'type-availability-policies'
 	| 'inbound-auth-core'
+	| 'service-accounts'
 	| 'mcp-servers'
 	| 'scim'
-	| 'execution-limits';
+	| 'skills'
+	| 'execution-ledger'
+	| 'execution-limits'
+	| 'custom-fields';
 
 export interface SetupProps {
 	endpointGroups?: EndpointGroup[];

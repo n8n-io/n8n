@@ -1,8 +1,7 @@
 import type { GraphNode } from '../graph';
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
-import type { OrchestrationMessage, WorkQueue } from '../queue';
-import type { ExecutionRecord } from './execution-store';
-import type { StepError } from './execution.types';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../queue';
+import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { StepRecord } from './step-store';
 
 /** The identifiers every step event carries. */
@@ -18,25 +17,37 @@ export function stepEventFields(step: StepRecord, node: GraphNode) {
 }
 
 /**
- * Announces a failure that the caller wrote on the step row: the `step:failed`
- * lifecycle event, then `step:settled` on the orchestration queue. Only the
- * caller whose write changed the row calls this.
+ * Announces a failure that the caller wrote on the step row: `step:settled` on
+ * the orchestration queue. Only the caller whose write changed the row calls
+ * this. The orchestrator publishes the `step:failed` lifecycle event when it
+ * handles the settled event.
  */
 export async function announceStepFailed(
-	lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
-	orchestrationQueue: WorkQueue<OrchestrationMessage>,
+	orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 	execution: ExecutionRecord,
 	step: StepRecord,
-	node: GraphNode,
-	error: StepError,
 ): Promise<void> {
-	// Before the settled event, or the execution could announce its end first.
-	lifecycleEventPublisherFactory
-		.create(execution)
-		.publish({ type: 'step:failed', ...stepEventFields(step, node), error });
 	await orchestrationQueue.publish({
 		type: 'step:settled',
 		executionId: execution.id,
 		stepId: step.id,
+	});
+}
+
+export async function refreshLiveStatusAndAnnounceWait(
+	executionStore: ExecutionStore,
+	lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
+	execution: ExecutionRecord,
+): Promise<void> {
+	const wait = await executionStore.refreshLiveStatus(execution.id);
+	if (!wait) return;
+
+	lifecycleEventPublisherFactory.create(execution).publish({
+		type: 'execution:waiting',
+		executionId: execution.id,
+		workflowId: execution.workflowId,
+		at: wait.at.toISOString(),
+		awaitsRequest: wait.awaitsRequest,
+		...(wait.lastDeadline ? { lastDeadline: wait.lastDeadline.toISOString() } : {}),
 	});
 }

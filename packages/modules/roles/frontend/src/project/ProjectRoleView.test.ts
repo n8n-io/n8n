@@ -2,7 +2,7 @@ import { createComponentRenderer, mockedStore, type MockedStore } from '@n8n/fro
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { waitFor, type RenderResult } from '@testing-library/vue';
+import { fireEvent, waitFor, type RenderResult } from '@testing-library/vue';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -47,7 +47,14 @@ vi.mock('vue-router', async () => {
 	};
 });
 
-const renderComponent = createComponentRenderer(ProjectRoleView);
+// Stub tooltips so each render does not mount ~65 Reka UI tooltip trees that these tests never assert.
+const renderComponent = createComponentRenderer(ProjectRoleView, {
+	global: {
+		stubs: {
+			N8nTooltip: { template: '<span><slot /></span>' },
+		},
+	},
+});
 
 const defaultScopes = [
 	'project:read',
@@ -119,12 +126,10 @@ const waitForFormPopulation = async (container: Element, expectedName: string) =
 const fillForm = async (container: Element, name: string, description = '') => {
 	const { nameInput, descriptionInput } = getFormElements(container);
 	if (nameInput) {
-		await userEvent.clear(nameInput);
-		await userEvent.type(nameInput, name);
+		await fireEvent.update(nameInput, name);
 	}
 	if (description && descriptionInput) {
-		await userEvent.clear(descriptionInput);
-		await userEvent.type(descriptionInput, description);
+		await fireEvent.update(descriptionInput, description);
 	}
 };
 
@@ -145,15 +150,13 @@ const waitForEditButtonsToBe = async (
 		}
 	});
 
-const setupEditingRole = () => {
+const setupEditingRoleComponent = async () => {
 	rolesStore.fetchRoleBySlug.mockResolvedValueOnce(mockExistingRole);
 	rolesStore.roles.project = [mockExistingRole];
-};
-
-const setupEditingRoleComponent = async () => {
-	setupEditingRole();
 	const component = renderComponent({ props: { roleSlug: 'test-role' } });
-	await waitFor(() => expect(rolesStore.fetchRoleBySlug).toHaveBeenCalled());
+	// Wait until the role fetch settles (`Save` appears only once `isLoading` is false)
+	// so subsequent form edits do not race with `useAsyncState` overwriting `form`.
+	await waitFor(() => expect(component.getByRole('button', { name: 'Save' })).toBeInTheDocument());
 	return component;
 };
 
@@ -268,17 +271,26 @@ describe('ProjectRoleView', () => {
 				message: 'Enter a name of at least 2 characters',
 			});
 		});
+
+		it('renders scope checkboxes immediately and preserves edits made right after mount', async () => {
+			const { container, getByTestId } = renderComponent();
+
+			expect(getByTestId('scope-checkbox-workflow:read')).toBeInTheDocument();
+
+			await fillForm(container, 'Immediate Name', 'Immediate description');
+			await Promise.resolve();
+
+			const { nameInput, descriptionInput } = getFormElements(container);
+			expect(nameInput.value).toBe('Immediate Name');
+			expect(descriptionInput.value).toBe('Immediate description');
+		});
 	});
 
 	describe('Existing Role Editing', () => {
 		it('should fetch and display existing role when roleSlug is provided', async () => {
-			setupEditingRole();
-
 			const { getByText, getByDisplayValue, getByRole } = await setupEditingRoleComponent();
 
-			await waitFor(() => {
-				expect(rolesStore.fetchRoleBySlug).toHaveBeenCalledWith({ slug: 'test-role' });
-			});
+			expect(rolesStore.fetchRoleBySlug).toHaveBeenCalledWith({ slug: 'test-role' });
 
 			await waitFor(() => {
 				expect(
@@ -296,7 +308,7 @@ describe('ProjectRoleView', () => {
 			const error = new Error('Fetch failed');
 			rolesStore.fetchRoleBySlug.mockRejectedValueOnce(error);
 
-			await setupEditingRoleComponent();
+			renderComponent({ props: { roleSlug: 'test-role' } });
 
 			await waitFor(() => {
 				expect(mockShowError).toHaveBeenCalledWith(error, 'Error fetching role');
@@ -305,12 +317,10 @@ describe('ProjectRoleView', () => {
 
 		it('should update existing role when form is submitted', async () => {
 			const updatedRole = { ...mockExistingRole, displayName: 'Updated Role' };
-			setupEditingRole();
 			rolesStore.updateRole.mockResolvedValueOnce(updatedRole);
 
 			const { container, getByRole } = await setupEditingRoleComponent();
 
-			await waitFor(() => expect(rolesStore.fetchRoleBySlug).toHaveBeenCalled());
 			await waitForFormPopulation(container, 'Test Role');
 
 			await fillForm(container, 'Updated Role');
@@ -332,12 +342,10 @@ describe('ProjectRoleView', () => {
 
 		it('should handle update error', async () => {
 			const error = new Error('Update failed');
-			setupEditingRole();
 			rolesStore.updateRole.mockRejectedValueOnce(error);
 
 			const { getByRole, container } = await setupEditingRoleComponent();
 
-			await waitFor(() => expect(rolesStore.fetchRoleBySlug).toHaveBeenCalled());
 			await waitForFormPopulation(container, 'Test Role');
 
 			await fillForm(container, 'Updated Role');
@@ -707,6 +715,44 @@ describe('ProjectRoleView', () => {
 		});
 	});
 
+	describe('promotions:approveReviews scope dependency', () => {
+		beforeEach(() => {
+			capabilityRegistry.provide(capabilities.environmentsSettings, {
+				isPromotionsEnabled: () => true,
+			} as never);
+		});
+
+		it('checks promotions:readReviews when promotions:approveReviews is checked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			expect(read).not.toBeChecked();
+
+			await userEvent.click(approve);
+
+			expect(approve).toBeChecked();
+			expect(read).toBeChecked();
+		});
+
+		it('keeps promotions:approveReviews when promotions:readReviews is unchecked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			await userEvent.click(approve);
+
+			await userEvent.click(read);
+
+			expect(read).not.toBeChecked();
+			expect(approve).toBeChecked();
+		});
+	});
+
 	describe('App scopes', () => {
 		it('hides App scopes when the module is inactive', async () => {
 			const { getByTestId, queryByTestId } = renderComponent();
@@ -863,7 +909,6 @@ describe('ProjectRoleView', () => {
 					roleBasedAccess: true,
 					forProjects: true,
 					multipleConnections: true,
-					systemRolesEnabled: false,
 				},
 			};
 			const { getByText } = renderComponent();
@@ -878,7 +923,6 @@ describe('ProjectRoleView', () => {
 					roleBasedAccess: true,
 					forProjects: true,
 					multipleConnections: true,
-					systemRolesEnabled: false,
 				},
 			};
 			const { getByTestId } = renderComponent();
@@ -961,6 +1005,39 @@ describe('ProjectRoleView', () => {
 			// keeps the visible scope and its auto-added list companion
 			expect(sentScopes).toEqual(expect.arrayContaining(['workflow:read', 'workflow:list']));
 		});
+
+		const DEFAULT_PROMOTION_SCOPES = [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+		];
+
+		it.each([
+			['off', false, defaultScopes],
+			['on', true, [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES]],
+		])(
+			'applies a preset without the hidden promotions scopes (promotions %s)',
+			async (_case, enabled, expectedScopes) => {
+				capabilityRegistry.provide(capabilities.environmentsSettings, {
+					isPromotionsEnabled: () => enabled,
+				} as never);
+				rolesStore.processedProjectRoles = mockSystemRoles.map((role) =>
+					role.slug === 'project:editor'
+						? { ...role, scopes: [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES] }
+						: role,
+				);
+				rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'new-role-slug' });
+				const { container, getByRole } = renderComponent();
+
+				await userEvent.click(getByRole('button', { name: 'Editor' }));
+				await fillForm(container, 'Templated Role');
+				await userEvent.click(getByRole('button', { name: 'Create' }));
+
+				await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
+				const sent = rolesStore.createRole.mock.calls[0][0].scopes;
+				expect([...sent].sort()).toEqual([...expectedScopes].sort());
+			},
+		);
 
 		it('does not forward non-assignable scopes when applying an existing role as a preset', async () => {
 			rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'new-role-slug' });

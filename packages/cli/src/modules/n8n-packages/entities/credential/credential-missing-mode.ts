@@ -6,9 +6,32 @@ import type {
 	PackageRequirementConsumer,
 } from '../../spec/requirements.schema';
 
+/**
+ * Whether the import can create the credential that a `not_found` failure names. A credential
+ * that exists on the instance, and that the project cannot use, cannot be created again.
+ */
 export function canStubNotFoundFailure(failure: CredentialResolutionFailure): boolean {
 	return (
-		failure.kind === 'not_found' && failure.targetId === undefined && failure.type !== undefined
+		failure.kind === 'not_found' &&
+		failure.targetId === undefined &&
+		failure.type !== undefined &&
+		(failure.reason === undefined || failure.reason === 'not-on-instance') &&
+		failure.existsOnInstance !== true
+	);
+}
+
+/**
+ * Whether the request lets this reference stay unresolved: the matcher looked for the
+ * credential that the package names, and found none that the project can use.
+ */
+export function canStayUnresolved(
+	failure: CredentialResolutionFailure,
+	allowedIds: ReadonlySet<string> | undefined,
+): boolean {
+	return (
+		failure.kind === 'not_found' &&
+		failure.targetId === undefined &&
+		allowedIds?.has(failure.sourceId) === true
 	);
 }
 

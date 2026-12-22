@@ -23,6 +23,9 @@ function makeExecutionStore(): ExecutionStore {
 		transitionStatus: vi.fn(),
 		finishExecution: vi.fn(),
 		cancelExecution: vi.fn(),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		findStaleQueuedExecutions: vi.fn(),
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
@@ -30,6 +33,10 @@ function makeExecutionStore(): ExecutionStore {
 		findPrunableExecutions: vi.fn().mockResolvedValue([]),
 		findRetentionCountCutoff: vi.fn().mockResolvedValue(undefined),
 		deleteEndedExecutions: vi.fn(async (ids: string[]) => ids.length),
+		loadErrorWorkflowState: vi.fn(),
+		findDueErrorWorkflows: vi.fn(),
+		deferErrorWorkflow: vi.fn(),
+		clearErrorWorkflowDue: vi.fn(),
 	};
 }
 

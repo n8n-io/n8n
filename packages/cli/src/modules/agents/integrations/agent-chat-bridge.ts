@@ -39,6 +39,7 @@ import type {
 } from '../agent-execution-orchestrator.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { AgentMessageRepository } from '../repositories/agent-message.repository';
+import { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import { AgentResourceRepository } from '../repositories/agent-resource.repository';
 import {
 	integrationMemoryResourceId,
@@ -69,6 +70,7 @@ import {
 	type SuspensionHandlingResult,
 } from './agent-chat-stream-consumer';
 import { AgentOutboundFiles } from './agent-outbound-files.service';
+import { BotMessageSettler, withEditedContent } from './bot-message-settler';
 import { buildSuspendCardPayload } from './agent-chat-suspension-cards';
 import { CallbackStore, type CallbackMetadata } from './callback-store';
 import type { ComponentMapper, ShortenCallback } from './component-mapper';
@@ -87,6 +89,7 @@ import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior
 
 import { type InternalThread, toInternalThreadId } from './types';
 
+import { CHAT_ACCESS_DENIED_NOTICE } from './channel-chat-access';
 import { rateLimitMessageFromError } from './channel-rate-limit';
 
 const RESET_SESSION_COMMAND = '/new';
@@ -193,7 +196,11 @@ interface AgentExecutor extends Pick<AgentExecutionOrchestratorService, 'resumeF
 	getSuspendedRun?(config: {
 		agentId: string;
 		runId: string;
-	}): Promise<{ threadId: string; toolResults: EarlierToolResult[] } | null>;
+	}): Promise<{
+		threadId: string;
+		toolResults: EarlierToolResult[];
+		backgroundApproval?: true;
+	} | null>;
 }
 
 /** An open checkpoint prevents automatic session rotation. */
@@ -234,6 +241,9 @@ function errorText(error: unknown): string {
  * 4. `onAction` — button clicks for HITL resume flow
  * 5. `onSlashCommand` — /new session reset for adapters that never deliver a
  *    leading "/" as a plain message (e.g. Telegram)
+ * 6. `onMessageUpdated` — only for platforms that set `botMessageSettleMs`:
+ *    edits to another bot's held message, so the agent answers the finished
+ *    reply rather than its first streamed chunk
  *
  * Stream consumption has two strategies, selected per integration via the
  * `disableStreaming` flag on `AgentChatIntegration`:
@@ -260,6 +270,9 @@ export class AgentChatBridge {
 
 	private readonly hitlResumeHandler: AgentChatHitlResumeHandler;
 
+	/** Holds other bots' streamed messages until their edits stop (platform opt-in). */
+	private readonly botMessageSettler?: BotMessageSettler;
+
 	constructor(
 		private readonly chat: Chat,
 		private readonly agentId: string,
@@ -273,6 +286,7 @@ export class AgentChatBridge {
 		private readonly messageQueue: AgentMessageQueueService = Container.get(
 			AgentMessageQueueService,
 		),
+		private readonly loadCurrentConnection?: () => Promise<AgentIntegrationConfig | undefined>,
 	) {
 		this.integrationImpl = Container.get(ChatIntegrationRegistry).get(integration.type);
 		this.messageContextBridge = new AgentChatMessageContextBridge(
@@ -344,6 +358,10 @@ export class AgentChatBridge {
 				return {};
 			},
 		});
+		const botMessageSettleMs = this.integrationImpl?.botMessageSettleMs;
+		if (botMessageSettleMs !== undefined) {
+			this.botMessageSettler = new BotMessageSettler(botMessageSettleMs);
+		}
 		this.registerHandlers();
 	}
 
@@ -433,6 +451,14 @@ export class AgentChatBridge {
 			integration,
 			Container.get(IntegrationMessageContextService),
 			Container.get(AgentChatAttachmentService),
+			undefined,
+			async () =>
+				await Container.get(AgentMessageQueueRepository).findPublishedConnection(
+					agentId,
+					n8nProjectId,
+					integration.type,
+					integration.credentialId,
+				),
 		);
 	}
 
@@ -441,12 +467,24 @@ export class AgentChatBridge {
 	// ---------------------------------------------------------------------------
 
 	private registerHandlers(): void {
-		this.chat.onNewMention(async (thread, message) => {
+		this.chat.onNewMention(async (thread, inbound) => {
 			try {
-				if (!this.canUserAccess(message.author, message.raw)) return;
+				// Track bot edits before fetching access settings so early edits are not lost.
+				const message = await this.settleBotMessage(inbound);
+				if (!message) return;
+				const settings = await this.loadAccessSettings();
+				if (!settings) return;
+				if (
+					!(await this.canUserAccess(message.author, message.raw, thread.id, thread, { settings }))
+				)
+					return;
 				const anchoredThread = this.anchorInboundThread(thread, message);
 				const shouldSubscribe =
-					this.integrationImpl?.shouldSubscribeToNewMention?.({ thread, message }) ?? true;
+					this.integrationImpl?.shouldSubscribeToNewMention?.({
+						thread,
+						message,
+						integration: settings,
+					}) ?? true;
 				if (shouldSubscribe) {
 					await anchoredThread.subscribe();
 				}
@@ -465,6 +503,14 @@ export class AgentChatBridge {
 			// decides each time, and turning read-all off takes effect at once.
 			this.chat.onNewMessage(/[\s\S]*/, async (thread, message) => {
 				await this.handleFollowUp(thread, message, { inSubscribedThread: false });
+			});
+		}
+
+		if (this.botMessageSettler) {
+			const settler = this.botMessageSettler;
+			// Edits reach a held message here. They never start a turn of their own.
+			this.chat.onMessageUpdated(async (_thread, message) => {
+				settler.update(message);
 			});
 		}
 
@@ -492,7 +538,8 @@ export class AgentChatBridge {
 					} else await this.hitlResumeHandler.settleApprovalAction(event, decision);
 					return;
 				}
-				if (!this.canUserAccess(event.user, event.raw)) return;
+				if (!(await this.canUserAccess(event.user, event.raw, event.threadId, event.thread)))
+					return;
 				await this.hitlResumeHandler.handleAction(event);
 			} catch (error) {
 				await this.postErrorToThread(event.thread, error);
@@ -510,7 +557,7 @@ export class AgentChatBridge {
 		this.chat.onSlashCommand(RESET_SESSION_COMMAND, async (event) => {
 			const thread = this.chat.thread(event.channel.id);
 			try {
-				if (!this.canUserAccess(event.user, event.raw)) return;
+				if (!(await this.canUserAccess(event.user, event.raw, thread.id, thread))) return;
 				await this.resetSession(thread);
 			} catch (error) {
 				await this.postErrorToThread(thread, error);
@@ -524,21 +571,55 @@ export class AgentChatBridge {
 	 */
 	private async handleFollowUp(
 		thread: Thread,
-		message: Message,
+		inbound: Message,
 		{ inSubscribedThread }: { inSubscribedThread: boolean },
 	): Promise<void> {
 		const unaddressed =
-			!message.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
+			!inbound.isMention && this.integrationImpl?.shouldHandleUnmentionedMessage !== undefined;
 		try {
-			if (!this.canUserAccess(message.author, message.raw)) return;
+			// Track bot edits before fetching access settings so early edits are not lost.
+			const message = await this.settleBotMessage(inbound);
+			if (!message) return;
+			const settings = await this.loadAccessSettings();
+			if (!settings) return;
 			if (
 				unaddressed &&
 				!this.integrationImpl?.shouldHandleUnmentionedMessage?.({
 					thread,
 					message,
-					integration: this.integration,
+					integration: settings,
 				})
 			) {
+				return;
+			}
+			const wouldRespond =
+				this.integrationImpl?.shouldHandleInboundMessage?.({
+					message,
+					integration: settings,
+				}) !== false;
+			if (!wouldRespond) return;
+			const addressed =
+				message.isMention === true ||
+				this.integrationImpl?.getReplyExpectation?.({
+					message,
+					isNewMention: false,
+					platformAgentContext: this.getPlatformAgentContext(),
+				}) === 'required';
+			const allowed = await this.canUserAccess(message.author, message.raw, thread.id, thread, {
+				settings,
+				notify: addressed,
+			});
+			if (!allowed) {
+				if (
+					inSubscribedThread &&
+					this.integrationImpl?.shouldSubscribeToNewMention?.({
+						thread,
+						message,
+						integration: settings,
+					}) === false
+				) {
+					await thread.unsubscribe?.();
+				}
 				return;
 			}
 			const anchoredThread = this.anchorInboundThread(thread, message);
@@ -561,14 +642,81 @@ export class AgentChatBridge {
 		}
 	}
 
-	private canUserAccess(author: Author, raw: unknown): boolean {
-		return (
+	/**
+	 * Another bot's message, once the bot stops editing it. Other messages pass
+	 * through at once. `undefined` when the connection closed while it was held.
+	 */
+	private async settleBotMessage(message: Message): Promise<Message | undefined> {
+		if (!this.botMessageSettler || message.author.isBot !== true || message.author.isMe) {
+			return message;
+		}
+		const latest = await this.botMessageSettler.settle(message);
+		// The edit event lacks fields the first post carried (workspace id,
+		// mention detection), so only its content is taken.
+		return latest && withEditedContent(message, latest);
+	}
+
+	/** Releases what this bridge holds in memory. Called when the connection closes. */
+	dispose(): void {
+		this.botMessageSettler?.dispose();
+	}
+
+	private async loadAccessSettings(): Promise<AgentIntegrationConfig | undefined> {
+		try {
+			return this.integrationImpl?.chatAccess?.refreshSettings && this.loadCurrentConnection
+				? await this.loadCurrentConnection()
+				: this.integration;
+		} catch (error) {
+			this.logger.warn('Failed to load agent chat access settings', {
+				agentId: this.agentId,
+				error,
+			});
+			return undefined;
+		}
+	}
+
+	private async canUserAccess(
+		author: Author,
+		raw: unknown,
+		threadId: string,
+		thread: Thread<unknown, unknown> | null,
+		options?: { settings?: AgentIntegrationConfig; notify?: boolean },
+	): Promise<boolean> {
+		const settings = options?.settings ?? (await this.loadAccessSettings());
+		if (!settings) return false;
+		const allowed =
 			this.integrationImpl?.isUserAllowed?.(
 				author,
-				this.integration,
+				settings,
 				this.integrationImpl.verifiedSender?.(raw),
-			) ?? true
-		);
+				{ threadId, raw },
+			) ?? true;
+		if (!allowed && thread && options?.notify !== false)
+			await this.postAccessDenied(thread, author);
+		return allowed;
+	}
+
+	private async postAccessDenied(thread: Thread<unknown, unknown>, author: Author): Promise<void> {
+		const access = this.integrationImpl?.chatAccess;
+		if (!access?.notifyOnDenial) return;
+		const isOneToOne = access.isOneToOneThread?.(thread.id) === true;
+		if (!isOneToOne) {
+			try {
+				if (await thread.postEphemeral(author, CHAT_ACCESS_DENIED_NOTICE, { fallbackToDM: false }))
+					return;
+			} catch {
+				// If the channel rejects the ephemeral reply, try a direct message instead.
+			}
+		}
+		try {
+			const dm = isOneToOne ? thread : await this.chat.openDM(author);
+			await dm.post(CHAT_ACCESS_DENIED_NOTICE);
+		} catch (error) {
+			this.logger.warn('Failed to send a private chat access notice', {
+				agentId: this.agentId,
+				error,
+			});
+		}
 	}
 
 	/**
@@ -1208,17 +1356,26 @@ export class AgentChatBridge {
 	): Promise<void> {
 		const thread = await this.restoreQueuedReplyThread(payload);
 		const replyOptional = payload.messageContext.replyExpectation === 'optional';
+		if (
+			this.integrationImpl?.isUserAllowed?.(
+				payload.sender,
+				integration,
+				queuedAccessSender(payload),
+				{ threadId: payload.platformThreadId, origin: payload.integrationOrigin },
+			) === false
+		) {
+			const error = new UserError('You can no longer use this integration');
+			if (!replyOptional) {
+				if (this.integrationImpl?.chatAccess?.notifyOnDenial) {
+					await this.postAccessDenied(thread, payload.sender);
+				} else {
+					await this.postErrorToThread(thread, error);
+				}
+			}
+			throw error;
+		}
 		let statusHandle: ReturnType<typeof onceStatusHandle>;
 		try {
-			if (
-				this.integrationImpl?.isUserAllowed?.(
-					payload.sender,
-					integration,
-					queuedAccessSender(payload),
-				) === false
-			) {
-				throw new UserError('You can no longer use this integration');
-			}
 			abortSignal.throwIfAborted();
 			if (!replyOptional) {
 				const context = await this.integrationImpl?.createResumeExecutionContext?.({
@@ -1452,7 +1609,24 @@ export class AgentChatBridge {
 			return 'failed';
 		}
 
-		const cardPayload = buildSuspendCardPayload(suspendPayload);
+		let cardPayload = buildSuspendCardPayload(suspendPayload);
+		if (
+			cardPayload &&
+			isRecord(suspendPayload) &&
+			suspendPayload.backgroundApproval === true &&
+			(await this.isBackgroundApproval(runId))
+		) {
+			cardPayload = {
+				...cardPayload,
+				components: [
+					...(cardPayload.components ?? []).slice(0, -1),
+					{
+						type: 'section',
+						text: 'You can keep chatting while you wait. To cancel this action, ask the agent to cancel the pending approval.',
+					},
+				],
+			};
+		}
 		if (!cardPayload) return 'skipped';
 		const callbackMetadata: CallbackMetadata = {
 			groupId: JSON.stringify([runId, toolCallId]),
@@ -1477,6 +1651,25 @@ export class AgentChatBridge {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return 'failed';
+		}
+	}
+
+	private async isBackgroundApproval(runId: string): Promise<boolean> {
+		try {
+			const suspension = await this.agentService.getSuspendedRun?.({
+				agentId: this.agentId,
+				runId,
+			});
+			return suspension?.backgroundApproval === true;
+		} catch {
+			this.logger.warn(
+				'[AgentChatBridge] Could not check whether approval runs in the background',
+				{
+					agentId: this.agentId,
+					runId,
+				},
+			);
+			return false;
 		}
 	}
 

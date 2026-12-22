@@ -154,6 +154,11 @@ responses:
                           type: string
                         scope:
                           type: string
+                        managedBy:
+                          type: string
+                          enum:
+                            - n8n
+                            - admin
                         matchedRuleId:
                           type: string
                         projectId:
@@ -166,6 +171,11 @@ responses:
                           type: number
                         resetsAt:
                           type: string
+                        policyId:
+                          type: string
+                        policyName:
+                          type: string
+                          nullable: true
                       required:
                         - kind
                         - checkId
@@ -322,6 +332,11 @@ responses:
                           type: string
                         scope:
                           type: string
+                        managedBy:
+                          type: string
+                          enum:
+                            - n8n
+                            - admin
                         matchedRuleId:
                           type: string
                         projectId:
@@ -334,6 +349,11 @@ responses:
                           type: number
                         resetsAt:
                           type: string
+                        policyId:
+                          type: string
+                        policyName:
+                          type: string
+                          nullable: true
                       required:
                         - kind
                         - checkId

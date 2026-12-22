@@ -2,7 +2,9 @@ import {
 	APPROVAL_TOOL_NAME,
 	N8N_CHAT_ACTION_TOOL_NAME,
 	WAIT_TOOL_NAME,
+	cloudBrowserApprovalSchema,
 	instanceAiApprovalAskReasonSchema,
+	toolCallSimulationSchema,
 	type AgentBuilderOpenSuspension,
 	type AgentPersistedMessageDto,
 } from '@n8n/api-types';
@@ -25,6 +27,7 @@ import { isDelegateSubAgentTool, isFailedDelegateOutput } from './delegateTool';
 import type { AgentsChatInteractionExtension } from './interactionRegistry';
 import { summariseToolCall } from './interactiveSummary';
 import { addReplyAttachments, newReplyAttachments } from './replyFiles';
+import { isToolInputValidationError, settleRejectedToolInputs } from './toolInputValidation';
 import { isPolicyRefusedToolOutput } from './toolPolicyRefusal';
 import { resolveToolCatalogCall } from './toolCatalogCall';
 import type {
@@ -145,14 +148,19 @@ export function parseApprovalInput(value: unknown): ApprovalInput | undefined {
 	if (value.type !== 'approval') return undefined;
 	if (typeof value.toolName !== 'string' || value.toolName.length === 0) return undefined;
 	const askReason = instanceAiApprovalAskReasonSchema.safeParse(value.askReason);
+	const cloudBrowserApproval = cloudBrowserApprovalSchema.safeParse(value);
 	return {
 		type: 'approval',
 		toolName: value.toolName,
 		...(value.supportsSessionApproval === true && { supportsSessionApproval: true }),
 		...(typeof value.displayName === 'string' &&
 			value.displayName.length > 0 && { displayName: value.displayName }),
-		args: value.args,
+		...(typeof value.description === 'string' && value.description.trim()
+			? { description: value.description.trim() }
+			: {}),
+		args: value.argumentsRedacted === true ? undefined : value.args,
 		...(askReason.success && { askReason: askReason.data }),
+		...(cloudBrowserApproval.success && { cloudBrowser: cloudBrowserApproval.data }),
 	};
 }
 
@@ -291,7 +299,7 @@ export function convertDbMessages(
 			.map((message) => [message.executionId, message]),
 	);
 
-	for (const msg of dbMessages) {
+	for (const [index, msg] of dbMessages.entries()) {
 		if (!msg.role || !Array.isArray(msg.content)) continue;
 
 		const role: ChatMessage['role'] | null =
@@ -302,6 +310,8 @@ export function convertDbMessages(
 					: null;
 		if (role === null) continue;
 
+		// Built from data, like the ID of a stopped notice, so it stays the same on the next load.
+		const messageId = msg.id ?? `${msg.executionId ?? 'message'}:${index}`;
 		let text = '';
 		let thinking = '';
 		const thinkingSegments: ThinkingSegment[] = [];
@@ -342,15 +352,17 @@ export function convertDbMessages(
 				});
 			} else if (part.type === 'host-event' && typeof part.name === 'string' && part.name) {
 				hostEvents.push({
-					id: `${msg.id}:host-event:${partIndex}`,
+					id: `${messageId}:host-event:${partIndex}`,
 					name: part.name,
 					...(typeof part.key === 'string' && part.key ? { key: part.key } : {}),
 					payload: part.payload ?? null,
 				});
 			} else if (part.type === 'reasoning' && part.text) {
 				thinking += part.text;
+				const segmentId = `${messageId}:reasoning:${partIndex}`;
+				renderParts.push({ type: 'reasoning', segmentId });
 				thinkingSegments.push({
-					id: `${msg.id}:reasoning:${partIndex}`,
+					id: segmentId,
 					content: part.text,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
@@ -358,6 +370,7 @@ export function convertDbMessages(
 			} else if (part.type === 'tool-call' && part.toolName) {
 				let state: ToolCallState;
 				let output: unknown;
+				let inputRejected = false;
 				const canceled =
 					part.canceled === true ||
 					(msg.executionStatus === 'cancelled' &&
@@ -376,8 +389,9 @@ export function convertDbMessages(
 						state = TOOL_CALL_STATE.DONE;
 					}
 				} else if (part.state === 'rejected') {
-					state = TOOL_CALL_STATE.ERROR;
 					output = part.error;
+					inputRejected = isToolInputValidationError(part.toolName, part.error);
+					state = inputRejected ? TOOL_CALL_STATE.DONE : TOOL_CALL_STATE.ERROR;
 				} else if (canceled) {
 					state = TOOL_CALL_STATE.CANCELLED;
 					output = undefined;
@@ -390,25 +404,33 @@ export function convertDbMessages(
 				}
 
 				const call = resolveToolCatalogCall(part.toolName, part.input);
+				const parsedSimulation =
+					part.simulation !== undefined
+						? toolCallSimulationSchema.safeParse(part.simulation)
+						: undefined;
 				const toolCall: ToolCall = {
 					tool: call.tool,
-					toolCallId: part.toolCallId ?? '',
+					toolCallId: part.toolCallId || `${messageId}:tool-call:${partIndex}`,
 					input: call.input,
 					...(output !== undefined && { output }),
 					...(canceled && { canceled }),
+					...(inputRejected && { inputRejected }),
 					state,
 					...(part.startTime !== undefined && { startTime: part.startTime }),
 					...(part.endTime !== undefined && { endTime: part.endTime }),
 					...(part.suspendPayload !== undefined && { suspendPayload: part.suspendPayload }),
 					...(part.childTrace && { childProgress: part.childTrace }),
+					...(parsedSimulation?.success && { simulation: parsedSimulation.data }),
 					displaySummary: summariseToolCall(call.tool, output, call.input),
 				};
 				toolCalls.push(toolCall);
+				renderParts.push({ type: 'tool-call', toolCallId: toolCall.toolCallId });
 				attachments.push(...newReplyAttachments(attachments, toolCall));
 				if (msg.executionStatus === 'cancelled') continue;
 
 				const rebuilt = rebuildInteractiveFromHistory(toolCall, extensions);
-				if (!rebuilt) continue;
+				// A generated ID identifies a trace row. Only persisted IDs can resume a call.
+				if (!rebuilt || (!part.toolCallId && rebuilt.resolvedAt === undefined)) continue;
 				if (rebuilt.resolvedAt === undefined && !failed && msg.executionStatus !== 'running') {
 					toolCall.state = TOOL_CALL_STATE.SUSPENDED;
 					status = CHAT_MESSAGE_STATUS.AWAITING_USER;
@@ -421,9 +443,11 @@ export function convertDbMessages(
 		// A malformed wire timestamp must not reach the transcript as NaN: it would
 		// silence every later timestamp divider in the chat.
 		const createdAt = msg.createdAt ? Date.parse(msg.createdAt) : NaN;
+		const turnStartedAt = msg.turnStartedAt ? Date.parse(msg.turnStartedAt) : NaN;
+		const turnStoppedAt = msg.turnStoppedAt ? Date.parse(msg.turnStoppedAt) : NaN;
 
 		const chatMessage: ChatMessage = {
-			id: msg.id ?? crypto.randomUUID(),
+			id: messageId,
 			role,
 			content: text,
 			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.stopReport ? { stopReport: true } : {}),
@@ -442,15 +466,20 @@ export function convertDbMessages(
 			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.backgroundTaskSignal
 				? { backgroundJobSignal: msg.backgroundTaskSignal }
 				: {}),
+			...(role === CHAT_MESSAGE_ROLE.ASSISTANT && msg.guardrailStopCode
+				? { guardrailStopCode: msg.guardrailStopCode }
+				: {}),
 			...(Number.isFinite(createdAt) && { createdAt }),
+			...(Number.isFinite(turnStartedAt) && { turnStartedAt }),
+			...(Number.isFinite(turnStoppedAt) && { turnStoppedAt }),
 		};
 		setMessageInteractives(chatMessage, interactives);
 		result.push(chatMessage);
 
 		// A turn that ended in an error carries the recorded run error — render
 		// it as its own error bubble, mirroring what the live stream showed.
-		// Without this, an errored turn reloads as red-marked partial output (or
-		// nothing at all) with no explanation.
+		// Without this, an errored turn reloads as partial output (or nothing at
+		// all) with no explanation. Only this bubble gets the error style.
 		if (msg.executionError) {
 			result.push({
 				id: `${chatMessage.id}:error`,
@@ -458,6 +487,7 @@ export function convertDbMessages(
 				content: msg.executionError,
 				toolCalls: [],
 				status: CHAT_MESSAGE_STATUS.ERROR,
+				errorNotice: true,
 				...(msg.executionId ? { executionId: msg.executionId } : {}),
 			});
 		}
@@ -545,5 +575,7 @@ export function applyOpenSuspensions(
 				: CHAT_MESSAGE_STATUS.SUCCESS;
 		}
 	}
+	// Last, so that a card that is no longer open on the backend does not count as a waiting run.
+	settleRejectedToolInputs(chat);
 	return chat;
 }

@@ -160,8 +160,11 @@ function selectOption(key: string) {
 
 function focusChoices(event: MouseEvent) {
 	if (props.disabled || !(event.target instanceof Element)) return;
-	if (event.target.closest('a, button, input, select, textarea, [tabindex], [role="button"]'))
-		return;
+	const control = event.target.closest(
+		'a, button, input, select, textarea, [tabindex], [role="button"]',
+	);
+	// Ignore focusable parents outside the card, for example a scroll area viewport.
+	if (control && (event.currentTarget as Element).contains(control)) return;
 	focusOption(highlightedIndex.value);
 }
 
@@ -385,7 +388,6 @@ function onKeydown(event: KeyboardEvent) {
 	height: var(--height--5xs);
 	border-radius: 50%;
 	background-color: var(--color--purple-700);
-	transform: translateY(1px);
 	@include motion.pulse;
 }
 

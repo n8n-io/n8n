@@ -72,6 +72,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -91,6 +92,7 @@ erDiagram
   varchar_36_ versionId
 }
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email
@@ -105,6 +107,7 @@ erDiagram
   varchar_255_ password
   json personalizationAnswers
   varchar_128_ roleSlug FK
+  integer sessionGeneration
   json settings
   timestamp_3__with_time_zone updatedAt
 }

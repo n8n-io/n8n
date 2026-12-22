@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24.22.2 AS base
+FROM node:26.13.0 AS base
 
 # Install required dependencies
 RUN apt-get update && apt-get install -y gnupg2 curl
@@ -25,7 +25,7 @@ ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 
 # Pin pnpm to the repo's packageManager version.
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 RUN npm i -g "pnpm@${PNPM_VERSION}"
 
 #

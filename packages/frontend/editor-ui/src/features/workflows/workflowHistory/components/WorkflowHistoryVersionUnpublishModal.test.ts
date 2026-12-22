@@ -1,8 +1,9 @@
+import { flushPromises } from '@vue/test-utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
-import { flushPromises } from '@vue/test-utils';
 import { createEventBus } from '@n8n/utils/event-bus';
-import { VIEWS, WORKFLOW_HISTORY_VERSION_UNPUBLISH } from '@/app/constants';
+import { WORKFLOW_HISTORY_VERSION_UNPUBLISH } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import * as workflowDependenciesApi from '@/app/api/workflow-dependencies';
 import WorkflowHistoryVersionUnpublishModal from './WorkflowHistoryVersionUnpublishModal.vue';
@@ -19,8 +20,15 @@ vi.mock('vue-router', () => ({
 	RouterLink: vi.fn(),
 }));
 
-const ModalStub = {
-	template: '<div><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
+const AlertDialogStub = {
+	props: ['title', 'description'],
+	template: `
+		<div role="alertdialog">
+			<h2>{{ title }}</h2>
+			<p>{{ description }}</p>
+			<slot />
+		</div>
+	`,
 };
 
 const renderModal = (workflowId: string) =>
@@ -30,18 +38,8 @@ const renderModal = (workflowId: string) =>
 			data: { workflowId, workflowName: 'Example workflow', eventBus: createEventBus() },
 		},
 		pinia: createTestingPinia(),
-		global: { stubs: { Modal: ModalStub } },
+		global: { stubs: { AlertDialog: AlertDialogStub } },
 	});
-
-const noCounts = {
-	agentUsage: 0,
-	credentialId: 0,
-	dataTableId: 0,
-	errorWorkflow: 0,
-	errorWorkflowParent: 0,
-	workflowCall: 0,
-	workflowParent: 0,
-};
 
 describe('WorkflowHistoryVersionUnpublishModal', () => {
 	afterEach(() => {
@@ -60,16 +58,6 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 				],
 				inaccessibleCount: 4,
 				inaccessibleAffectedCount: 2,
-			},
-		});
-		vi.mocked(workflowDependenciesApi.getResourceDependencyCounts).mockResolvedValue({
-			'wf-1': {
-				...noCounts,
-				credentialId: 3,
-				workflowCall: 1,
-				workflowParent: 2,
-				errorWorkflowParent: 1,
-				agentUsage: 2,
 			},
 		});
 
@@ -107,9 +95,6 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 				inaccessibleAffectedCount: 0,
 			},
 		});
-		vi.mocked(workflowDependenciesApi.getResourceDependencyCounts).mockResolvedValue({
-			'wf-overlap': { ...noCounts, workflowParent: 1, errorWorkflowParent: 1 },
-		});
 
 		const { findByTestId, getAllByText, queryByText } = renderModal('wf-overlap');
 		const affected = await findByTestId('workflow-unpublish-affected-resources');
@@ -127,9 +112,6 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 				inaccessibleCount: 1,
 				inaccessibleAffectedCount: 0,
 			},
-		});
-		vi.mocked(workflowDependenciesApi.getResourceDependencyCounts).mockResolvedValue({
-			'wf-2': { ...noCounts, credentialId: 2 },
 		});
 
 		const { queryByTestId, getByText } = renderModal('wf-2');

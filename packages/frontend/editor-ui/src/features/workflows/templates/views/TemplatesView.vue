@@ -15,8 +15,8 @@ withDefaults(defineProps<Props>(), {
 <template>
 	<div :class="[$style.template, { [$style.fullWidth]: fullWidth }]">
 		<div :class="$style.container">
-			<div :class="$style.header" v-if="goBackEnabled">
-				<div :class="$style.goBack">
+			<div v-if="goBackEnabled || $slots.header" :class="$style.header">
+				<div v-if="goBackEnabled" :class="$style.goBack">
 					<GoBackButton />
 				</div>
 				<slot name="header"></slot>

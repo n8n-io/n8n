@@ -12,7 +12,8 @@ export class GymAdmin {
 	private async call(method: string, path: string, body?: unknown): Promise<unknown> {
 		const res = await fetch(this.baseUrl + path, {
 			method,
-			headers: { 'content-type': 'application/json' },
+			// The gym serves one connection at a time. A kept-open connection of ours would block the others.
+			headers: { 'content-type': 'application/json', connection: 'close' },
 			body: body === undefined ? undefined : JSON.stringify(body),
 		}).catch((error: unknown) => {
 			// Name the target and the cause. A bare "fetch failed" does not say which gym is down.
@@ -44,9 +45,25 @@ export class GymAdmin {
 			// The tenant exists from an earlier server run. The guard's memory of it is gone.
 			// Start it again, so the gym data matches the guard's seeded set.
 			if (!(error instanceof Error) || !error.message.includes(' 409 ')) throw error;
-			await this.deleteTenant(tenant);
+			// Not `deleteTenant`: a subclass counts holders there, and this caller still needs the tenant.
+			await this.call('DELETE', `/_sim/v1/tenants/${tenant}`);
 			await create();
 		}
+	}
+
+	// Issues a credential for one service of the gym and returns its data, such as the token and the ids of the tenant.
+	async issueCredentialData(
+		tenant: string,
+		service: string,
+		kind: string,
+	): Promise<Record<string, unknown>> {
+		const res = await this.call('POST', `/_sim/v1/tenants/${tenant}/credentials`, {
+			credential: kind,
+			service,
+		});
+		const data = dig(res, ['credential', 'data']);
+		if (!isRecord(data)) throw new UnexpectedError('gym credential has no data');
+		return data;
 	}
 
 	// Issues a bearer for the gym MCP of one service. The field names where the bearer sits. A dot separates nested keys.
@@ -56,11 +73,8 @@ export class GymAdmin {
 		kind: string,
 		field: string,
 	): Promise<string> {
-		const res = await this.call('POST', `/_sim/v1/tenants/${tenant}/credentials`, {
-			credential: kind,
-			service,
-		});
-		const token = dig(res, ['credential', 'data', ...field.split('.')]);
+		const data = await this.issueCredentialData(tenant, service, kind);
+		const token = dig(data, field.split('.'));
 		if (typeof token !== 'string') throw new UnexpectedError(`gym credential has no ${field}`);
 		return token;
 	}
@@ -74,6 +88,15 @@ export class GymAdmin {
 		await this.call('POST', `/_sim/v1/tenants/${tenant}/events`, event);
 	}
 
+	// Maps the refs of the seed to the native ids that the gym made, such as `person:42` to `user:100000002`.
+	async refs(tenant: string): Promise<Record<string, string>> {
+		const res = await this.call('GET', `/_sim/v1/tenants/${tenant}/refs`);
+		const refs = isRecord(res) && isRecord(res.refs) ? res.refs : {};
+		return Object.fromEntries(
+			Object.entries(refs).flatMap(([ref, id]) => (typeof id === 'string' ? [[ref, id]] : [])),
+		);
+	}
+
 	async tenantExists(tenant: string): Promise<boolean> {
 		try {
 			await this.call('GET', `/_sim/v1/tenants/${tenant}`);
@@ -83,6 +106,14 @@ export class GymAdmin {
 			throw error;
 		}
 	}
+
+	/** Changes when the guard forgets a tenant. A run made before the change has a stale credential. */
+	tenantEpoch(_tenant: string): number {
+		return 0;
+	}
+
+	/** Drops what the guard remembers of a tenant that the gym lost. The gym keeps nothing here. */
+	forgetTenant(_tenant: string): void {}
 
 	async deleteTenant(tenant: string): Promise<void> {
 		await this.call('DELETE', `/_sim/v1/tenants/${tenant}`);

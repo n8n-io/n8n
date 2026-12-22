@@ -1,6 +1,6 @@
 {
   "name": "@n8n/codemirror-lang",
-  "version": "0.13.0",
+  "version": "1.4.0",
   "description": "Language support package for CodeMirror 6 in n8n",
   "sideEffects": false,
   "license": "MIT",
@@ -41,11 +41,11 @@
   },
   "dependencies": {
     "@codemirror/language": "catalog:",
-    "@lezer/generator": "catalog:",
     "@lezer/highlight": "catalog:",
     "@lezer/lr": "catalog:"
   },
   "devDependencies": {
+    "@lezer/generator": "catalog:",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

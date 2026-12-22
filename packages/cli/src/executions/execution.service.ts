@@ -5,7 +5,7 @@ import {
 	EventService,
 	ExecutionRedactionServiceProxy,
 	WorkflowVersionedSettingsService,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -35,6 +35,7 @@ import type {
 	INode,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
@@ -49,8 +50,11 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
+import { EngineV2ExecutionRetryError } from '@/errors/engine-v2-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { QueuedExecutionRetryError } from '@/errors/queued-execution-retry.error';
 import {
@@ -148,6 +152,8 @@ export class ExecutionService {
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
 	) {}
 
 	/**
@@ -206,10 +212,26 @@ export class ExecutionService {
 			},
 		);
 
+		// A retry copies the run data of the original execution, but its caller starts it.
+		// A queued execution has no run data yet.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data?.parentAgentRun;
+		const agentRun = parentAgentRun
+			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
+			: undefined;
+		// The run data names the agent also for runs from before the `startedById` column,
+		// and names the person who asked it. Without it, the controller names the account
+		// in the column, as the lists do. The column is not selected by default.
+		const startedById =
+			agentRun || isExecutionIdV2(executionId)
+				? undefined
+				: (await this.executionRepository.findStartedBy(executionId))?.startedById;
+
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
+			...(agentRun && { runBy: { kind: 'agent', agent: agentRun } }),
+			...(startedById && { startedById }),
 		};
 	}
 
@@ -294,14 +316,18 @@ export class ExecutionService {
 			options = {},
 			sharedWorkflowIds,
 			user,
+			telemetryMetadata,
 		}: {
 			executionId: string;
 			options?: { loadWorkflow?: boolean; redactExecutionData?: boolean };
 			sharedWorkflowIds: string[];
 			user: User;
+			telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
+		if (isExecutionIdV2(executionId)) throw new EngineV2ExecutionRetryError();
+
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
 			sharedWorkflowIds,
@@ -351,6 +377,18 @@ export class ExecutionService {
 			delete runtimeData.secureArtifacts;
 		}
 
+		// The saved run can grant read access to stored files that its own workflow
+		// does not own, such as chat files. The grant is for the user who started
+		// the run. Chat hub and the Assistant record that user in `manualData`, and
+		// that user keeps the grant. For other users, or when the run records no
+		// user, keep only the files that the user who retries can read, as a manual
+		// run does. Chat files never pass this check.
+		const grantedIds = execution.data.binaryDataAccess;
+		if (grantedIds?.length && execution.data.manualData?.userId !== user.id) {
+			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
+			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
+		}
+
 		const executionMode = 'retry';
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -367,6 +405,7 @@ export class ExecutionService {
 			userId: user.id,
 			// The retry caller awaits the result below, so a worker must not park it.
 			callerAwaitsOutcome: 'completion',
+			...(telemetryMetadata ? { telemetryMetadata } : {}),
 		};
 
 		const { lastNodeExecuted } = data.executionData!.resultData;
@@ -456,7 +495,7 @@ export class ExecutionService {
 			projectId,
 			projectName,
 			source: 'user-retry',
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const summary: RetriedExecution = {
@@ -494,6 +533,13 @@ export class ExecutionService {
 		});
 
 		return response;
+	}
+
+	private async filterReadableBinaryDataIds(user: User, ids: string[]): Promise<string[]> {
+		const readable = await Promise.all(
+			ids.map(async (id) => await this.binaryDataAccessService.hasReadAccess(user, id)),
+		);
+		return ids.filter((_, index) => readable[index]);
 	}
 
 	async delete(user: User, payload: DeleteExecutionsDto, sharedWorkflowIds: string[]) {
@@ -567,7 +613,7 @@ export class ExecutionService {
 			status: 'error',
 		};
 
-		await this.executionPersistence.create(fullExecutionData);
+		await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 	}
 
 	// ----------------------------------

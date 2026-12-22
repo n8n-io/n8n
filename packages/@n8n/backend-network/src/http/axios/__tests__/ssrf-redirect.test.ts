@@ -464,20 +464,26 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			expect(received.cookie).toBe('session=secret');
 		});
 
-		it('keeps Proxy-Authorization cross-origin when credentials are explicitly allowed', async () => {
-			const { bridge } = makeBridge('/never-matches');
+		it.each(['Authorization', 'authorization'])(
+			'keeps %s, Proxy-Authorization, and Cookie cross-origin when credentials are explicitly allowed',
+			async (authorizationHeaderName) => {
+				const { bridge } = makeBridge('/never-matches');
+				const { Authorization, ...otherHeaders } = credentialHeaders;
 
-			await httpRequest(
-				{
-					method: 'GET',
-					url: `${origin.url}/cross`,
-					headers: { ...credentialHeaders },
-					sendCredentialsOnCrossOriginRedirect: true,
-				},
-				bridge,
-			);
+				await httpRequest(
+					{
+						method: 'GET',
+						url: `${origin.url}/cross`,
+						headers: { ...otherHeaders, [authorizationHeaderName]: Authorization },
+						sendCredentialsOnCrossOriginRedirect: true,
+					},
+					bridge,
+				);
 
-			expect(received['proxy-authorization']).toBe('Basic proxy-secret');
-		});
+				expect(received.authorization).toBe('Bearer secret');
+				expect(received['proxy-authorization']).toBe('Basic proxy-secret');
+				expect(received.cookie).toBe('session=secret');
+			},
+		);
 	});
 });

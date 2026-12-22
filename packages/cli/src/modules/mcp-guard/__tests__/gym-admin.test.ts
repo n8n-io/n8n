@@ -21,6 +21,12 @@ describe('GymAdmin', () => {
 		expect(fetchMock.mock.calls[0][0]).toBe('http://gym:9090/_sim/v1/tenants/t1/seed');
 	});
 
+	it('should ask the gym to close the connection after each request', async () => {
+		fetchMock.mockImplementation(async () => reply(200, {}));
+		await new GymAdmin('http://gym:9090').seed('t1', { a: 1 });
+		expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ connection: 'close' });
+	});
+
 	it('should post a seed and an event to the tenant', async () => {
 		fetchMock.mockImplementation(async () => reply(200, {}));
 		const admin = new GymAdmin('http://gym:9090');

@@ -11,7 +11,7 @@ export interface TestScopedOptions {
 	rootDir: string;
 	changedFiles: string[] | null;
 	packageName?: string;
-	affectedPackages?: string[] | null;
+	dependencyAffectedPackages?: string[] | null;
 	sinkAffectedPackages?: string[] | null;
 	lockfileImpactedPackages?: string[] | null;
 	passthroughArgs: string[];
@@ -74,7 +74,7 @@ export function runTestScoped(options: TestScopedOptions): number {
 		rootDir: options.rootDir,
 		changedFiles: options.changedFiles,
 		packageName: options.packageName,
-		affectedPackages: options.affectedPackages,
+		dependencyAffectedPackages: options.dependencyAffectedPackages,
 		sinkAffectedPackages: options.sinkAffectedPackages,
 		lockfileImpactedPackages: options.lockfileImpactedPackages,
 	});

@@ -22,10 +22,11 @@ import {
 	wrapMigration,
 } from '@n8n/db';
 import { SELF_HEALING_FLAG } from '@n8n/api-types';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, type MigrationInterface } from '@n8n/typeorm';
 import {
 	PostHogClient,
 	RoleCacheService,
@@ -38,11 +39,13 @@ import { randomUUID } from 'node:crypto';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { AuthHandlerRegistry } from '@/auth/auth-handler.registry';
 import { ControllerRegistry } from '@/controller.registry';
+import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
 import { License } from '@/license';
 import { UserService } from '@/services/user.service';
 import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import { hasColumn, hasTable, runMigration } from '@test-integration/db/schema';
 import {
 	createAdmin,
 	createChatUser,
@@ -54,17 +57,20 @@ import {
 import { setupTestServer } from '@test-integration/utils';
 
 import { runInTransaction } from '../../after-commit';
+import { InstanceAiSettingsService } from '../../instance-ai-settings.service';
 import { InstanceAiService } from '../../instance-ai.service';
 import { SelfHealingConfigurationRepository } from '../database/self-healing-configuration.repository';
 import { SelfHealingConfigurationReviewer } from '../database/self-healing-configuration-reviewer.entity';
 import { SelfHealingConfigurationWorkflow } from '../database/self-healing-configuration-workflow.entity';
 import { SelfHealingInvestigation } from '../database/self-healing-investigation.entity';
+import { SelfHealingRunner } from '../self-healing-runner.service';
 import { SelfHealingConfigurationService } from '../self-healing-configuration.service';
 import { disableInstanceAdmins } from './support/configuration';
 
 mockInstance(ActiveWorkflowManager);
 mockInstance(TelemetryProxy);
-const runtime = mockInstance(InstanceAiService);
+mockInstance(InstanceAiService);
+const runner = mockInstance(SelfHealingRunner);
 const server = setupTestServer({
 	modules: ['instance-ai'],
 	endpointGroups: [],
@@ -84,10 +90,14 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	runtime.routeCancelRun.mockReset();
+	const instanceAiSettings = Container.get(InstanceAiSettingsService);
+	vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(true);
+	vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(true);
+	runner.cancel.mockReset();
 });
 
 afterEach(async () => {
+	vi.restoreAllMocks();
 	await Container.get(DataSource)
 		.getRepository(SelfHealingInvestigation)
 		.createQueryBuilder()
@@ -135,6 +145,21 @@ async function createInvestigation(
 	});
 }
 
+it('releases the workflow immediately when a pause discards queued work', async () => {
+	const first = await fixture();
+	const configuration = await configurations.save(first.user, first.project.id, {
+		...first.input,
+		enabled: true,
+	});
+	const active = await createInvestigation(configuration.id, first);
+	runner.cancel.mockResolvedValueOnce('discarded');
+	await configurations.setEnabled(first.user, first.project.id, configuration.id, false);
+	const saved = await Container.get(DataSource)
+		.getRepository(SelfHealingInvestigation)
+		.findOneByOrFail({ id: active.id });
+	expect(saved.finishedAt).toBeInstanceOf(Date);
+});
+
 it('shares role reads on cache misses and reads them in the transaction', async () => {
 	const { user, project, input } = await fixture();
 	const configuration = await configurations.save(user, project.id, input);
@@ -176,8 +201,9 @@ it.each(['pause', 'remove'] as const)(
 		const otherConfiguration = await configurations.save(other.user, other.project.id, other.input);
 		await createInvestigation(otherConfiguration.id, other);
 		const persistedStates: (boolean | undefined)[] = [];
-		runtime.routeCancelRun.mockImplementationOnce(async () => {
+		runner.cancel.mockImplementationOnce(async () => {
 			persistedStates.push((await repository.findOneBy({ id: configuration.id }))?.enabled);
+			return 'running';
 		});
 
 		if (action === 'pause') {
@@ -186,7 +212,7 @@ it.each(['pause', 'remove'] as const)(
 			await configurations.remove(first.user, first.project.id, configuration.id);
 		}
 
-		expect(runtime.routeCancelRun).toHaveBeenCalledExactlyOnceWith(active.threadId);
+		expect(runner.cancel).toHaveBeenCalledExactlyOnceWith(active.threadId);
 		expect(persistedStates).toEqual([action === 'pause' ? false : undefined]);
 	},
 );
@@ -205,7 +231,7 @@ it.each(['pause', 'remove'] as const)(
 			...first,
 			workflow: secondWorkflow,
 		});
-		runtime.routeCancelRun.mockRejectedValueOnce(new Error('Cancellation unavailable.'));
+		runner.cancel.mockRejectedValueOnce(new Error('Cancellation unavailable.'));
 
 		if (action === 'pause') {
 			await expect(
@@ -218,9 +244,9 @@ it.each(['pause', 'remove'] as const)(
 			expect(await repository.findOneBy({ id: configuration.id })).toBeNull();
 		}
 
-		expect(runtime.routeCancelRun).toHaveBeenCalledTimes(2);
-		expect(runtime.routeCancelRun).toHaveBeenCalledWith(firstRun.threadId);
-		expect(runtime.routeCancelRun).toHaveBeenCalledWith(secondRun.threadId);
+		expect(runner.cancel).toHaveBeenCalledTimes(2);
+		expect(runner.cancel).toHaveBeenCalledWith(firstRun.threadId);
+		expect(runner.cancel).toHaveBeenCalledWith(secondRun.threadId);
 	},
 );
 
@@ -253,7 +279,7 @@ it.each(['pause', 'remove'] as const)(
 					? configurations.setEnabled(first.user, first.project.id, configuration.id, false)
 					: configurations.remove(first.user, first.project.id, configuration.id),
 			).rejects.toThrow(failure);
-			expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+			expect(runner.cancel).not.toHaveBeenCalled();
 			expect(await repository.findOneBy({ id: configuration.id })).toMatchObject({ enabled: true });
 			expect(
 				await Container.get(DataSource)
@@ -274,7 +300,7 @@ it('does not cancel investigations when enabling or editing a configuration', as
 	await configurations.setEnabled(first.user, first.project.id, configuration.id, true);
 	await configurations.save(first.user, first.project.id, first.input, configuration.id);
 
-	expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+	expect(runner.cancel).not.toHaveBeenCalled();
 });
 
 it('persists disabled configurations through the settings API and captures the enabler on resume', async () => {
@@ -358,7 +384,7 @@ it('pauses after the sole reviewer is deleted and requires a replacement before 
 		enabledById: user.id,
 		reviewerIds: [],
 	});
-	expect(runtime.routeCancelRun).not.toHaveBeenCalled();
+	expect(runner.cancel).not.toHaveBeenCalled();
 	await expect(configurations.setEnabled(user, project.id, configuration.id, true)).rejects.toThrow(
 		'No reviewer can edit these workflows',
 	);
@@ -493,7 +519,26 @@ it('reports whether a configuration sends results to the current user', async ()
 	expect(await status(member)).toMatchObject({ isReviewer: false });
 });
 
-it.each([
+it('does not admit an investigation without the Agents runtime even with Assistant setup complete', async () => {
+	vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+
+	await expect(configurations.canStartInvestigation()).resolves.toBe(false);
+});
+
+it.each([true, false])(
+	'requires a registered self-healing provider before a run (registered: %s)',
+	async (registered) => {
+		vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(true);
+		vi.spyOn(Container.get(SystemAgentRegistrationService), 'isRegistered').mockImplementation(
+			(id) => registered && id === 'self-healing',
+		);
+
+		await expect(configurations.canStartInvestigation()).resolves.toBe(registered);
+	},
+);
+
+const eligible = { setting: true, flag: true, enterprise: false } as const;
+const cases = [
 	{ setting: false, type: 'default', flag: true, enterprise: false, expected: false },
 	{ setting: false, type: 'default', flag: true, enterprise: true, expected: false },
 	{ setting: false, type: 'cloud', flag: true, enterprise: false, expected: false },
@@ -507,12 +552,17 @@ it.each([
 	{ setting: true, type: 'cloud', flag: true, enterprise: true, expected: true },
 	{ setting: true, type: 'cloud', flag: false, enterprise: true, expected: false },
 	{ setting: true, type: 'cloud', flag: undefined, enterprise: true, expected: false },
-] as const)(
-	'reports enabled $expected for setting $setting, deployment $type, flag $flag, Enterprise $enterprise',
-	async ({ setting, type, flag, enterprise, expected }) => {
+	{ ...eligible, type: 'default', assistantEnabled: false, expected: false },
+	{ ...eligible, type: 'cloud', assistantEnabled: false, expected: false },
+] as const;
+
+it.each(cases.map((testCase) => ({ assistantEnabled: true, ...testCase })))(
+	'reports enabled $expected for setting $setting, assistant $assistantEnabled, deployment $type, flag $flag, Enterprise $enterprise',
+	async ({ setting, assistantEnabled, type, flag, enterprise, expected }) => {
 		const user = await createUser();
 		const personalProjectId = (await getPersonalProject(user)).id;
 		const globalConfig = Container.get(GlobalConfig);
+		const instanceAiSettings = Container.get(InstanceAiSettingsService);
 		const previous = {
 			setting: globalConfig.instanceAi.workflowSuggestionsEnabled,
 			type: globalConfig.deployment.type,
@@ -523,7 +573,10 @@ it.each([
 			.spyOn(Container.get(PostHogClient), 'getFeatureFlagForInstance')
 			// Only the self-healing flag has an answer.
 			.mockImplementation(async (name) => (name === SELF_HEALING_FLAG ? flag : undefined));
-		const plan = vi.spyOn(Container.get(License), 'isEnterprisePlan').mockReturnValue(enterprise);
+		vi.spyOn(Container.get(License), 'isEnterprisePlan').mockReturnValue(enterprise);
+		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
+		// The availability check reads no database, so it does not read the Assistant setup.
+		const assistantSetup = vi.spyOn(instanceAiSettings, 'isSetupCompleted');
 
 		try {
 			expect(await configurations.isEnabled()).toBe(expected);
@@ -531,17 +584,53 @@ it.each([
 				enabled: expected,
 				setupProjectId: expected ? personalProjectId : null,
 			});
-			if (type !== 'cloud' || !setting) {
+			expect(assistantSetup).not.toHaveBeenCalled();
+			if (type !== 'cloud' || !setting || !assistantEnabled) {
 				expect(postHog).not.toHaveBeenCalled();
 			} else {
 				expect(postHog).toHaveBeenCalledWith(SELF_HEALING_FLAG);
 			}
 		} finally {
-			postHog.mockRestore();
-			plan.mockRestore();
 			globalConfig.instanceAi.workflowSuggestionsEnabled = previous.setting;
 			globalConfig.deployment.type = previous.type;
 		}
+	},
+);
+
+it.each([
+	{
+		assistantEnabled: false,
+		setupCompleted: true,
+		message: "The n8n Assistant is disabled, so self-healing can't run.",
+	},
+	{
+		assistantEnabled: true,
+		setupCompleted: false,
+		message: "The n8n Assistant isn't set up, so self-healing can't run.",
+	},
+])(
+	'rejects creating or enabling a configuration when assistantEnabled=$assistantEnabled and setupCompleted=$setupCompleted, while keeping edits, pause, and delete available',
+	async ({ assistantEnabled, setupCompleted, message }) => {
+		const { user, url, input } = await fixture();
+		const agent = server.authAgentFor(user);
+		const created = (await agent.post(url).send(input).expect(200)).body.data;
+		const instanceAiSettings = Container.get(InstanceAiSettingsService);
+		vi.spyOn(instanceAiSettings, 'isInstanceAiEnabled').mockReturnValue(assistantEnabled);
+		vi.spyOn(instanceAiSettings, 'isSetupCompleted').mockResolvedValue(setupCompleted);
+
+		const createRes = await agent.post(url).send(input).expect(400);
+		expect(createRes.body.message).toBe(message);
+
+		const enableRes = await agent
+			.patch(`${url}/${created.id}/enabled`)
+			.send({ enabled: true })
+			.expect(400);
+		expect(enableRes.body.message).toBe(message);
+
+		await agent.get(url).expect(200);
+		await agent.patch(`${url}/${created.id}`).send(input).expect(200);
+		await agent.patch(`${url}/${created.id}/enabled`).send({ enabled: false }).expect(200);
+		await agent.delete(`${url}/${created.id}`).expect(200);
 	},
 );
 
@@ -1117,7 +1206,27 @@ it('retains archived selections and rejects saving until they are restored or re
 	expect(saved.body.data.workflowIds).toEqual([replacement.id]);
 });
 
-it('disables the configuration after access loss and records a new explicit enabler', async () => {
+it('resolves the actor when only the transaction connection is available', async () => {
+	const { user, project, workflow, input } = await fixture();
+	const config = await configurations.save(user, project.id, { ...input, enabled: true });
+	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
+		const current = await repository.findForUpdate(config.id, project.id, ctx);
+		if (!current) throw new Error('Configuration not found.');
+		const createRunner = vi
+			.spyOn(Container.get(DataSource), 'createQueryRunner')
+			.mockImplementation(() => {
+				throw new Error('No spare connection available.');
+			});
+		try {
+			const actor = await configurations.resolveActorOrPause(current, workflow.id, ctx);
+			expect(actor?.id).toBe(user.id);
+		} finally {
+			createRunner.mockRestore();
+		}
+	});
+});
+
+it.each(['workflow', 'project'])('pauses after loss of %s access', async (access) => {
 	const user = await createUser();
 	const replacement = await createUser();
 	const project = await createTeamProject(undefined, user);
@@ -1131,7 +1240,16 @@ it('disables the configuration after access loss and records a new explicit enab
 		includeSubWorkflows: false,
 		enabled: true,
 	});
-	await linkUserToProject(user, project, 'project:viewer');
+	if (access === 'project') {
+		await shareWorkflowWithProjects(workflow, [{ project: await getPersonalProject(user) }]);
+		await Container.get(ProjectRelationRepository).delete({
+			projectId: project.id,
+			userId: user.id,
+		});
+		expect(await configurations.canActOn(user, workflow.id)).toBe(true);
+	} else {
+		await linkUserToProject(user, project, 'project:viewer');
+	}
 	await runInTransaction(Container.get(TransactionRunner), {}, async (ctx) => {
 		const current = await repository.findForUpdate(config.id, project.id, ctx);
 		if (!current) throw new Error('Configuration not found.');
@@ -1154,7 +1272,7 @@ function findMigration(name: string) {
 }
 
 it('reverts and reapplies the configuration schema', async () => {
-	const db = Container.get(DataSource);
+	const table = repository.metadata.tablePath;
 	const migration = findMigration('CreateSelfHealingConfigurations1792742505678');
 	const projectMembers = findMigration(
 		'AddIncludeAllProjectMembersToSelfHealingConfiguration1793106080688',
@@ -1163,34 +1281,27 @@ it('reverts and reapplies the configuration schema', async () => {
 		'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 	);
 	const activityIndex = findMigration('IndexSelfHealingInvestigationActivity1794320826000');
-	const runner = db.createQueryRunner();
+	const reverted: MigrationInterface[] = [];
+	const revert = async (target: MigrationInterface) => {
+		await runMigration(target, 'down');
+		reverted.unshift(target);
+	};
 	try {
-		await activityIndex.down(runner);
-		await subWorkflows.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(
-			false,
-		);
-		await projectMembers.down(runner);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			false,
-		);
-		await migration.down(runner);
-		try {
-			expect(await runner.hasTable(repository.metadata.tablePath)).toBe(false);
-		} finally {
-			await migration.up(runner);
-			await projectMembers.up(runner);
-			await subWorkflows.up(runner);
-			await activityIndex.up(runner);
-		}
-		expect(await runner.hasTable(repository.metadata.tablePath)).toBe(true);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeAllProjectMembers')).toBe(
-			true,
-		);
-		expect(await runner.hasColumn(repository.metadata.tablePath, 'includeSubWorkflows')).toBe(true);
+		await revert(activityIndex);
+		await revert(subWorkflows);
+		expect(await hasColumn(table, 'includeSubWorkflows')).toBe(false);
+		await revert(projectMembers);
+		expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(false);
+		await revert(migration);
+		expect(await hasTable(table)).toBe(false);
 	} finally {
-		await runner.release();
+		for (const target of reverted) {
+			await runMigration(target, 'up');
+		}
 	}
+	expect(await hasTable(table)).toBe(true);
+	expect(await hasColumn(table, 'includeAllProjectMembers')).toBe(true);
+	expect(await hasColumn(table, 'includeSubWorkflows')).toBe(true);
 	const { user, project, input } = await fixture();
 	expect(await configurations.save(user, project.id, input)).toMatchObject(input);
 });
@@ -1219,13 +1330,8 @@ describe('sub-workflows', () => {
 		const migration = findMigration(
 			'AddIncludeSubWorkflowsToSelfHealingConfiguration1794320824000',
 		);
-		const runner = Container.get(DataSource).createQueryRunner();
-		try {
-			await migration.down(runner);
-			await migration.up(runner);
-		} finally {
-			await runner.release();
-		}
+		await runMigration(migration, 'down');
+		await runMigration(migration, 'up');
 		expect(await configurations.get(project.id, created.body.data.id)).toMatchObject({
 			includeSubWorkflows: false,
 		});
@@ -1459,6 +1565,26 @@ describe('project member reviewers', () => {
 		expect(
 			await configurations.setEnabled(member, project.id, configuration.id, true),
 		).toMatchObject({ enabled: true, enabledById: member.id });
+	});
+
+	it('keeps the configuration enabled when a stale claim rechecks a removed workflow', async () => {
+		const { user, project, workflow, input } = await teamFixture();
+		const removed = await createWorkflow({}, project);
+		const { id } = await configurations.save(user, project.id, {
+			...input,
+			enabled: true,
+			workflowIds: [workflow.id, removed.id],
+		});
+		await configurations.save(user, project.id, { ...input, enabled: true }, id);
+		await linkUserToProject(user, project, 'project:viewer');
+		await shareWithPersonalProject(workflow, user);
+
+		await configurations.recheckAccess(id, project.id, removed.id);
+
+		expect(await configurations.get(project.id, id)).toMatchObject({
+			enabled: true,
+			workflowIds: [workflow.id],
+		});
 	});
 
 	it('keeps the project group when a member edits a covered workflow through a share', async () => {

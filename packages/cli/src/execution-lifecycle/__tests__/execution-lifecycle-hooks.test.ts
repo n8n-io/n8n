@@ -2,7 +2,6 @@ import type { PushMessage } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ExecutionRedactionServiceProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
-import { ExecutionsConfig } from '@n8n/config';
 import type { Project, User } from '@n8n/db';
 import { ExecutionRepository, UserRepository } from '@n8n/db';
 import { LifecycleMetadata } from '@n8n/decorators';
@@ -16,6 +15,7 @@ import {
 	InstanceSettings,
 	ExecutionLifecycleHooks,
 	BinaryDataConfig,
+	collectAllowedBinaryDataIds,
 } from 'n8n-core';
 import { createRunExecutionData, ExpressionError, WorkflowOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
@@ -65,9 +65,6 @@ import { FullItemRedactionStrategy } from '@/modules/redaction/executions/strate
 describe('Execution Lifecycle Hooks', () => {
 	mockInstance(Logger);
 	mockInstance(InstanceSettings);
-	const executionsConfig = mockInstance(ExecutionsConfig, {
-		preExecuteErrorCreatesExecution: false,
-	});
 	const errorReporter = mockInstance(ErrorReporter);
 	const eventService = mockInstance(EventService);
 	const executionRepository = mockInstance(ExecutionRepository);
@@ -79,7 +76,6 @@ describe('Execution Lifecycle Hooks', () => {
 	const workflowStaticDataService = mockInstance(WorkflowStaticDataService);
 	const workflowStatisticsService = mockInstance(WorkflowStatisticsService);
 	const binaryDataService = mockInstance(BinaryDataService);
-	mockInstance(BinaryDataConfig, { mode: 'default' });
 	const binaryDataAccessService = mockInstance(BinaryDataAccessService);
 	const databaseManager = mockInstance(DatabaseManager);
 	const databaseFileId = 'a5c3f1ed-9d59-4155-bc68-9a370b3c51f6';
@@ -256,7 +252,6 @@ describe('Execution Lifecycle Hooks', () => {
 		executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended: true });
 		executionPersistence.deleteInFlightExecution.mockResolvedValue({ ended: true });
 		executionPersistence.softDeleteWithOutcome.mockResolvedValue({ ended: true });
-		executionsConfig.preExecuteErrorCreatesExecution = false;
 		userRepository.findOne.mockResolvedValue(mock<User>());
 		redactionProxy.processExecution.mockImplementation(async (execution) => execution);
 		workflowData.settings = {};
@@ -1456,23 +1451,6 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(externalHooks.run).not.toHaveBeenCalled();
 			});
 
-			it('should run workflow.preExecute on workflowExecuteBefore when legacy flag is on', async () => {
-				executionsConfig.preExecuteErrorCreatesExecution = true;
-				lifecycleHooks = getLifecycleHooksForRegularMain(
-					{ executionMode: 'manual', workflowData, pushRef, retryOf, userId },
-					executionId,
-				);
-
-				await lifecycleHooks.runHook('workflowExecuteBefore', [workflow, runExecutionData]);
-
-				expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
-					workflow,
-					'manual',
-					workflowHookContext,
-					undefined,
-				]);
-			});
-
 			it('should send redacted flattedRunData when redaction modifies it', async () => {
 				const originalRunData = {
 					[nodeName]: [
@@ -2086,6 +2064,36 @@ describe('Execution Lifecycle Hooks', () => {
 		});
 	});
 
+	describe('the recorded trigger on workflow events', () => {
+		it.each([
+			{ hooks: 'regular main', create: getLifecycleHooksForRegularMain },
+			{ hooks: 'scaling main', create: getLifecycleHooksForScalingMain },
+		])(
+			'keeps the recorded trigger when an early failure returns new run data ($hooks)',
+			async ({ create: createHooks }) => {
+				const hooks = createHooks(
+					{
+						executionMode: 'webhook',
+						workflowData,
+						executionData: createRunExecutionData({
+							startData: { triggerNodeType: 'n8n-nodes-base.webhook' },
+						}),
+					},
+					executionId,
+				);
+				const run = { ...successfulRun, data: createRunExecutionData() };
+
+				await hooks.runHook('workflowExecuteAfter', [run, {}]);
+
+				expect(run.data.startData?.triggerNodeType).toBe('n8n-nodes-base.webhook');
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'workflow-post-execute',
+					expect.objectContaining({ runData: run }),
+				);
+			},
+		);
+	});
+
 	describe('getLifecycleHooksForScalingMain', () => {
 		beforeEach(() => {
 			lifecycleHooks = getLifecycleHooksForScalingMain(
@@ -2125,29 +2133,6 @@ describe('Execution Lifecycle Hooks', () => {
 				await lifecycleHooks.runHook('workflowExecuteBefore', [workflow, runExecutionData]);
 
 				expect(externalHooks.run).not.toHaveBeenCalled();
-			});
-
-			it('should run workflow.preExecute when legacy flag is on', async () => {
-				executionsConfig.preExecuteErrorCreatesExecution = true;
-				lifecycleHooks = getLifecycleHooksForScalingMain(
-					{
-						executionMode: 'manual',
-						workflowData,
-						pushRef,
-						retryOf,
-						userId,
-					},
-					executionId,
-				);
-
-				await lifecycleHooks.runHook('workflowExecuteBefore', [workflow, runExecutionData]);
-
-				expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
-					workflow,
-					'manual',
-					workflowHookContext,
-					undefined,
-				]);
 			});
 		});
 
@@ -2395,20 +2380,6 @@ describe('Execution Lifecycle Hooks', () => {
 			expect(binaryDataService.rename.mock.invocationCallOrder[0]).toBeLessThan(
 				executionPersistence.saveExecutionOutcome.mock.invocationCallOrder[0],
 			);
-		});
-
-		it('should run workflow.preExecute when legacy flag is on', async () => {
-			executionsConfig.preExecuteErrorCreatesExecution = true;
-			lifecycleHooks = createHooks();
-
-			await lifecycleHooks.runHook('workflowExecuteBefore', [workflow, runExecutionData]);
-
-			expect(externalHooks.run).toHaveBeenCalledWith('workflow.preExecute', [
-				workflow,
-				'manual',
-				workflowHookContext,
-				undefined,
-			]);
 		});
 
 		describe('user of the pushRef', () => {
@@ -3013,6 +2984,48 @@ describe('Execution Lifecycle Hooks', () => {
 				},
 			);
 
+			it.each(['subexecution', 'regular', 'worker'] as const)(
+				'should keep the binary data ids of a waiting %s that has a parent',
+				async (hookType) => {
+					if (hookType !== 'subexecution') {
+						const createHooks =
+							hookType === 'worker'
+								? getLifecycleHooksForScalingWorker
+								: getLifecycleHooksForRegularMain;
+						lifecycleHooks = createHooks(
+							mock<IWorkflowExecutionDataProcess>({ executionMode: 'integrated', workflowData }),
+							executionId,
+						);
+					}
+					const ownBinaryDataId = `database:${databaseFileId}`;
+					const waitingSubRun = mock<IRun>({
+						status: 'waiting',
+						finished: false,
+						waitTill: new Date(),
+						storedAt: 'db',
+					});
+					waitingSubRun.data = createRunExecutionData({
+						resultData: { runData: runDataWithBinary(ownBinaryDataId), lastNodeExecuted: nodeName },
+						parentExecution,
+					});
+					binaryDataService.duplicateBinaryData.mockResolvedValue([
+						[
+							{
+								json: {},
+								binary: { data: { id: 'database:parent-copy', data: '', mimeType: 'text/plain' } },
+							},
+						],
+					]);
+
+					await lifecycleHooks.runHook('workflowExecuteAfter', [waitingSubRun, {}]);
+
+					expect(binaryDataService.duplicateBinaryData).not.toHaveBeenCalled();
+					expect(databaseManager.assignToExecution).not.toHaveBeenCalled();
+					const [item] = waitingSubRun.data.resultData.runData[nodeName][0].data!.main[0]!;
+					expect(item.binary!.data.id).toBe(ownBinaryDataId);
+				},
+			);
+
 			it('should not duplicate binary data when there is no output data', async () => {
 				successfulRun.data.resultData.runData = {};
 				successfulRun.data.resultData.lastNodeExecuted = undefined;
@@ -3022,5 +3035,176 @@ describe('Execution Lifecycle Hooks', () => {
 				expect(binaryDataService.duplicateBinaryData).not.toHaveBeenCalled();
 			});
 		});
+	});
+
+	describe('a file of a webhook run, read by a sub-workflow that the run does not wait for', () => {
+		const parentExecutionId = '135';
+		const subWorkflowId = 'sub-workflow-id';
+		const triggerNodeName = 'Webhook';
+		const triggerNode: INode = {
+			id: 'webhook-node-id',
+			name: triggerNodeName,
+			type: 'n8n-nodes-base.webhook',
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const tempBinaryDataId = `filesystem-v2:workflows/${workflowId}/executions/temp/binary_data/5f1c3a7e-2b8d-4c6a-9e0f-1d2c3b4a5e6f`;
+
+		/** Mirrors `WorkflowExecute.initializeExecution`: the hooks it fires at the start of a run. */
+		const fireStartHooks = async (
+			hooks: ExecutionLifecycleHooks,
+			data: IRunExecutionData,
+			isResume: boolean,
+		) => {
+			await hooks.runHook('workflowExecuteStart', [workflow, data]);
+			if (isResume) {
+				await hooks.runHook('workflowExecuteResume', [workflow, data]);
+			} else {
+				await hooks.runHook('workflowExecuteBefore', [workflow, data]);
+			}
+		};
+
+		/** A webhook run as it starts: the trigger item is on the stack, the run data is empty. */
+		const createStartData = (binaryDataId: string) => {
+			const item = {
+				json: {},
+				binary: {
+					attachment_0: { id: binaryDataId, data: '', mimeType: 'application/pdf' },
+				},
+			};
+			const runData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [{ node: triggerNode, data: { main: [[item]] }, source: null }],
+				},
+				resultData: { runData: {} },
+				binaryDataAccess: [binaryDataId],
+			});
+			return { item, runData };
+		};
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'does not save the execution when the run holds no temporary file ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { runData } = createStartData(
+					`filesystem-v2:workflows/${workflowId}/executions/${parentExecutionId}/binary_data/5f1c3a7e`,
+				);
+
+				await fireStartHooks(hooks, runData, false);
+
+				expect(binaryDataService.rename).not.toHaveBeenCalled();
+				expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
+			},
+		);
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain },
+			{ hooksType: 'scaling worker', createHooks: getLifecycleHooksForScalingWorker },
+		])(
+			'starts the run when the save after the move fails ($hooksType)',
+			async ({ createHooks }) => {
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+				const { item, runData } = createStartData(tempBinaryDataId);
+				executionPersistence.updateExistingExecution.mockRejectedValueOnce(
+					new Error('connection lost'),
+				);
+
+				await expect(fireStartHooks(hooks, runData, false)).resolves.toBeUndefined();
+
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(item.binary.attachment_0.id).toBe(
+					tempBinaryDataId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
+			},
+		);
+
+		it.each([
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: false },
+			{ hooksType: 'regular main', createHooks: getLifecycleHooksForRegularMain, isResume: true },
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: false,
+			},
+			{
+				hooksType: 'scaling worker',
+				createHooks: getLifecycleHooksForScalingWorker,
+				isResume: true,
+			},
+		])(
+			'stays readable to the sub-workflow after the run ends ($hooksType, resume: $isResume)',
+			async ({ createHooks, isResume }) => {
+				mockInstance(BinaryDataConfig, { mode: 'filesystem' });
+				const hooks = createHooks({ executionMode: 'webhook', workflowData }, parentExecutionId);
+
+				const { item, runData } = createStartData(tempBinaryDataId);
+
+				await fireStartHooks(hooks, runData, isResume);
+
+				const tempFileId = tempBinaryDataId.slice('filesystem-v2:'.length);
+				expect(binaryDataService.rename).toHaveBeenCalledWith(
+					tempFileId,
+					tempFileId.replace('/executions/temp/', `/executions/${parentExecutionId}/`),
+				);
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledTimes(1);
+				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+					parentExecutionId,
+					{ data: runData },
+					{ requireNotFinished: true, requireStatus: 'running' },
+				);
+
+				// The engine passes the webhook items through to the trigger's run data.
+				runData.resultData.runData = {
+					[triggerNodeName]: [
+						{
+							startTime: 1,
+							executionIndex: 0,
+							executionTime: 1,
+							source: [],
+							data: { main: [[item]] },
+						},
+					],
+				};
+
+				const executions = mock<ExecutionRepository>();
+				executions.existsForAccessibleWorkflows.mockImplementation(
+					async (id, workflowIds) => id === parentExecutionId && workflowIds.includes(workflowId),
+				);
+				const accessService = new BinaryDataAccessService(mock(), executions, mock(), mock());
+
+				// Execute Workflow grants the sub-workflow the ids of its input items.
+				const grants = await collectAllowedBinaryDataIds(
+					[item],
+					{
+						grant: () => {},
+						isGranted: () => false,
+						isAllowed: async (id, executingWorkflowId, grantedIds) =>
+							grantedIds?.includes(id) === true ||
+							(await accessService.isOwnedByWorkflow(executingWorkflowId, id)),
+					},
+					{ id: workflowId, settings: {} },
+					runData.binaryDataAccess,
+				);
+
+				const run: IRun = {
+					data: runData,
+					mode: 'webhook',
+					status: 'success',
+					finished: true,
+					startedAt: now,
+					stoppedAt,
+					storedAt: 'db',
+				};
+				await hooks.runHook('workflowExecuteAfter', [run, {}]);
+
+				await expect(
+					accessService.assertIsAllowed(item.binary.attachment_0.id, subWorkflowId, grants),
+				).resolves.toBeUndefined();
+			},
+		);
 	});
 });

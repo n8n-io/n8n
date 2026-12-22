@@ -1,4 +1,8 @@
-import type { InstanceAiEvalExecutionResult, InstanceAiEvalLlmUsage } from '@n8n/api-types';
+import type {
+	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalExecutionResult,
+	InstanceAiEvalLlmUsage,
+} from '@n8n/api-types';
 import { mkdtempSync, readFileSync } from 'fs';
 import { jsonParse } from 'n8n-workflow';
 import { tmpdir } from 'os';
@@ -137,6 +141,7 @@ interface DispatcherView {
 	experimentName?: string;
 	testCases: Array<{
 		testCaseFile?: string;
+		buildPath?: string;
 		status?: string;
 		buildSuccessCount: number;
 		workflowJson?: { id: string };
@@ -175,6 +180,36 @@ interface DispatcherView {
 				attribution?: string;
 				rootCause?: string;
 				execErrors: string[];
+				/** Agent runs: the multi-turn conversation, sessions marked by `heading`. */
+				transcript?: TranscriptTurn[];
+				/** Graded by its expectations: not a scored scenario unit. */
+				expectationGraded?: boolean;
+				/** Agent memory runs: the memory config the run used. */
+				memoryConfig?: Record<string, unknown>;
+				/** Agent memory runs: the stored memory after the run. */
+				memoryState?: {
+					observations: Array<{ threadId: string; marker: string; text: string }>;
+					episodicEntries: Array<{ content: string; createdAt: string }>;
+					pendingCandidates: number;
+					tasks: Array<{ taskKind: string; outcome: string; error?: string }>;
+				};
+				/** Agent runs: side calls beside the agent loop (title, memory workers, embeddings). */
+				sideCallUsage?: Array<{
+					task: string;
+					model: string;
+					inputTokens: number;
+					outputTokens: number;
+					cost?: number;
+				}>;
+				/** Agent runs: USD of the priced side calls. */
+				sideCallCostUsd?: number;
+				/** Agent runs: side calls with no known pricing, left out of sideCallCostUsd. */
+				unpricedSideCalls?: number;
+				/** Agent runs: the Agent's result; the golden set reads its timing, model and usage. */
+				agentEvalResult?: Pick<
+					InstanceAiEvalAgentExecutionResult,
+					'turnTimings' | 'model' | 'usage' | 'subAgentUsage'
+				>;
 			}>;
 		}>;
 	}>;
@@ -336,6 +371,310 @@ describe('eval-results.json — dispatcher contract', () => {
 
 		expect(tc).not.toHaveProperty('agentArtifact');
 		expect(tc.agentArtifactPerRun).toEqual([null, null]);
+	});
+
+	it('marks a direct Agent run with its own build path, so lang-tracer keeps it apart', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: {},
+		};
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [{ scenario, success: true, score: 1, reasoning: 'ok' }],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'support-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].buildPath).toBe('agent-direct');
+	});
+
+	it('serializes the conversation of an Agent scenario run, with its session headings', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: {},
+		};
+		const transcript: TranscriptTurn[] = [
+			{
+				heading: '## Session 1 (a new chat thread, same user)',
+				userMessage: 'I am allergic to nuts',
+				steps: [
+					{ kind: 'tool-call', toolName: 'save_note', args: { note: 'nut allergy' } },
+					{ kind: 'agent-text', text: 'Noted.' },
+				],
+			},
+			{
+				heading: '## Session 2 (a new chat thread, same user)',
+				userMessage: 'What can I order?',
+				steps: [{ kind: 'agent-text', text: 'The salad has no nuts.' }],
+			},
+		];
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [
+				{ scenario, success: true, score: 1, reasoning: 'ok', agentTranscript: transcript },
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'support-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].scenarios[0].runs[0].transcript).toEqual(transcript);
+	});
+
+	it('serializes the memory config and the stored memory of an Agent memory run', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: { keepMemory: true },
+		};
+		const memoryConfig = {
+			enabled: true,
+			storage: 'n8n' as const,
+			episodicMemory: { enabled: true as const, credential: 'cred-embed' },
+		};
+		const memoryState = {
+			observations: [{ threadId: 'thread-1', marker: 'important', text: 'Nut allergy' }],
+			episodicEntries: [{ content: 'Allergic to nuts', createdAt: '2026-11-27T00:00:00.000Z' }],
+			pendingCandidates: 0,
+			tasks: [{ taskKind: 'episodic' as const, outcome: 'completed' as const }],
+		};
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [
+				{
+					scenario,
+					success: true,
+					score: 1,
+					reasoning: 'ok',
+					agentEvalResult: {
+						runId: 'run-1',
+						success: true,
+						errors: [],
+						finalText: 'Noted.',
+						toolCalls: [],
+						modelTurns: [],
+						seed: { openingMessage: 'hi', globalContext: '', toolHints: {}, warnings: [] },
+						skippedFeatures: [],
+						mockedCredentials: [],
+						memoryConfig,
+						memory: memoryState,
+						sideCallUsage: [
+							{
+								task: 'title',
+								model: 'anthropic/claude-haiku-5-5',
+								inputTokens: 40,
+								outputTokens: 6,
+								cost: 0.25,
+							},
+							{
+								task: 'episodic',
+								model: 'openai/text-embedding-3-small',
+								inputTokens: 12,
+								outputTokens: 0,
+								cost: 0.5,
+							},
+						],
+					},
+				},
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'memory-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].scenarios[0].runs[0]).toMatchObject({
+			memoryConfig,
+			memoryState,
+			sideCallCostUsd: 0.75,
+			unpricedSideCalls: 0,
+		});
+		expect(report.testCases[0].scenarios[0].runs[0].sideCallUsage).toHaveLength(2);
+	});
+
+	it('serializes the turn timings, model, usage and sub-agent usage of an Agent run on the run row', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: {},
+		};
+		const timing = {
+			startedAt: '2026-12-15T10:00:00.000Z',
+			firstTokenMs: 400,
+			firstToolCallMs: 900,
+			endMs: 2500,
+			usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+		};
+		const subAgentCall = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background' as const,
+			model: 'openai/gpt-5-mini',
+			usage: { inputTokens: 700, outputTokens: 70, costUsd: 0.3 },
+		};
+		const usage = {
+			inputTokens: 300,
+			outputTokens: 30,
+			cacheReadTokens: 50,
+			cacheWriteTokens: 5,
+			reasoningTokens: 7,
+			costUsd: 1.5,
+		};
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [
+				{
+					scenario,
+					success: true,
+					score: 1,
+					reasoning: 'ok',
+					agentEvalResult: {
+						runId: 'run-1',
+						success: true,
+						errors: [],
+						finalText: 'Done.',
+						toolCalls: [],
+						modelTurns: [],
+						seed: { openingMessage: 'hi', globalContext: '', toolHints: {}, warnings: [] },
+						skippedFeatures: [],
+						mockedCredentials: [],
+						model: 'anthropic/claude-sonnet-5-5',
+						usage,
+						subAgentUsage: [subAgentCall],
+						turnTimings: [timing, { ...timing, endMs: 1200 }],
+					},
+				},
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'timed-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].scenarios[0].runs[0].agentEvalResult).toMatchObject({
+			model: 'anthropic/claude-sonnet-5-5',
+			usage,
+			subAgentUsage: [subAgentCall],
+			turnTimings: [timing, { ...timing, endMs: 1200 }],
+		});
+	});
+
+	it('marks every run of a scenario graded by its expectations', () => {
+		const graded: ExecutionScenario = {
+			...scenario,
+			successCriteria: '',
+			expectations: ['Quotes it'],
+		};
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [graded],
+			agentRun: {},
+		};
+		const run = (success: boolean): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [
+				{ scenario: graded, success, score: success ? 1 : 0, reasoning: 'r' },
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run(true)], [run(false)]], 2),
+			1234,
+			dir,
+			'exp-graded',
+			undefined,
+			undefined,
+			new Map([[directCase, 'graded-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].scenarios[0].runs.map((r) => r.expectationGraded)).toEqual([
+			true,
+			true,
+		]);
+	});
+
+	it('leaves expectationGraded off a scenario graded by its success criteria', () => {
+		expect(writeAndRead().testCases[0].scenarios[0].runs[0]).not.toHaveProperty(
+			'expectationGraded',
+		);
+	});
+
+	it('leaves memoryConfig and memoryState off a workflow scenario run', () => {
+		const row = writeAndRead().testCases[0].scenarios[0].runs[0];
+		expect(row).not.toHaveProperty('memoryConfig');
+		expect(row).not.toHaveProperty('memoryState');
+	});
+
+	it('leaves the transcript off a workflow scenario run', () => {
+		expect(writeAndRead().testCases[0].scenarios[0].runs[0]).not.toHaveProperty('transcript');
+	});
+
+	it('leaves the build path off an assistant build, as before', () => {
+		expect(writeAndRead().testCases[0]).not.toHaveProperty('buildPath');
 	});
 
 	it('caps the final formatted artifact fields while preserving positional artifacts', () => {

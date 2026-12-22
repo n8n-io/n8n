@@ -50,10 +50,18 @@ export function skillWorkflowIdOfIssue(issue: AgentConfigValidationIssue): strin
 export function unpublishedWorkflowTools(
 	issues: AgentConfigValidationIssue[],
 	tools: NonNullable<AgentJsonConfig['tools']>,
+	interactions: NonNullable<AgentJsonConfig['hitlConfigurations']> = [],
 ): UnpublishedWorkflowTool[] {
 	return issues
 		.filter((issue) => isWarningIssue(issue))
 		.map((issue) => {
+			if (issue.capability.kind === 'humanReview') {
+				const interaction =
+					issue.capability.index === undefined ? undefined : interactions[issue.capability.index];
+				return interaction?.method === 'workflow'
+					? { name: interaction.name, workflowId: interaction.workflowId }
+					: { name: '' };
+			}
 			const tool = issue.capability.index === undefined ? undefined : tools[issue.capability.index];
 			const workflowTool = tool?.type === 'workflow' ? tool : undefined;
 			return {
@@ -62,4 +70,17 @@ export function unpublishedWorkflowTools(
 			};
 		})
 		.filter((workflow) => workflow.name !== '');
+}
+
+/** The required fields an agent config lacks, shaped like the server's issues (for a missing result). */
+export function missingRequiredFieldIssues(
+	config: Pick<AgentJsonConfig, 'instructions' | 'model'>,
+): AgentConfigValidationIssue[] {
+	return (['instructions', 'model'] as const)
+		.filter((path) => !config[path]?.trim())
+		.map((path) => ({
+			code: 'missing_required' as const,
+			path,
+			capability: { kind: 'agent' as const },
+		}));
 }

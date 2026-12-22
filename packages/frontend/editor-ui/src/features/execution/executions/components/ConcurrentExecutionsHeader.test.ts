@@ -111,10 +111,9 @@ describe('ConcurrentExecutionsHeader', () => {
 
 		await hoverTooltipTrigger(tooltipTrigger);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('2 out of 5');
-			expect(tooltip).toHaveTextContent('Upgrade now');
+			expect(getTooltip()).toHaveTextContent('Upgrade now');
 		});
+		expect(getTooltip()).toHaveTextContent('2 out of 5');
 	});
 
 	it('should show tooltip on hover with View docs link when self-hosted', async () => {
@@ -132,9 +131,8 @@ describe('ConcurrentExecutionsHeader', () => {
 
 		await hoverTooltipTrigger(tooltipTrigger);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('2 out of 5');
-			expect(tooltip).toHaveTextContent('View docs');
+			expect(getTooltip()).toHaveTextContent('View docs');
 		});
+		expect(getTooltip()).toHaveTextContent('2 out of 5');
 	});
 });

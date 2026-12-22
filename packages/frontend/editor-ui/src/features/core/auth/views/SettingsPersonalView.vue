@@ -27,6 +27,7 @@ import type {
 } from '../auth.eventBus';
 import { confirmPasswordEventBus, promptMfaCodeBus } from '../auth.eventBus';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
+import SavedLoginsSettingsSection from '@/features/ai/instanceAi/components/SavedLoginsSettingsSection.vue';
 
 import type { SelectOptionBase, SelectValue } from '@n8n/design-system';
 import {
@@ -240,10 +241,18 @@ const themeItems = computed(
 		{
 			value: 'system',
 			label: i18n.baseText('settings.personal.theme.systemDefault'),
-			icon: 'monitor',
+			icon: { type: 'icon', value: 'monitor' },
 		},
-		{ value: 'light', label: i18n.baseText('settings.personal.theme.light'), icon: 'sun' },
-		{ value: 'dark', label: i18n.baseText('settings.personal.theme.dark'), icon: 'moon' },
+		{
+			value: 'light',
+			label: i18n.baseText('settings.personal.theme.light'),
+			icon: { type: 'icon', value: 'sun' },
+		},
+		{
+			value: 'dark',
+			label: i18n.baseText('settings.personal.theme.dark'),
+			icon: { type: 'icon', value: 'moon' },
+		},
 	],
 );
 
@@ -624,6 +633,8 @@ onBeforeUnmount(() => {
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
+
+		<SavedLoginsSettingsSection />
 	</N8nSettingsLayout>
 </template>
 

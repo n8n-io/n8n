@@ -14,6 +14,7 @@ import { getCatalogModelId } from '../../utils/model';
 import { incrementTokenCountFromUsage } from '../loop/execution-counter';
 import { loadAi } from '../model/lazy-ai';
 import { createModel } from '../model/model-factory';
+import { resolveBackgroundCallProviderOptions } from '../model/provider-quirks';
 import { toTokenUsage } from '../streaming/stream';
 import { buildFunctionIdHeaders } from '../telemetry/function-id';
 import { buildAiSdkTelemetry } from '../telemetry/telemetry-options';
@@ -207,11 +208,14 @@ export function createObservationLogObserveFn(
 	options: CreateObservationLogObserveFnOptions = {},
 ): ObservationLogObserveFn {
 	return async (input) => {
+		const languageModel = createModel(model, input.modelFetch, input.telemetry);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const { text, usage, finalStep } = await loadAi().generateText({
-			model: createModel(model, input.modelFetch, input.telemetry),
+			model: languageModel,
 			instructions: options.observerPrompt ?? DEFAULT_OBSERVATION_LOG_OBSERVER_PROMPT,
 			prompt: buildObservationLogObserverPrompt(input),
 			maxRetries: options.maxRetries ?? DEFAULT_OBSERVATION_LOG_OBSERVER_MAX_RETRIES,
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-observer'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-observer' }),
 		});
@@ -240,27 +244,35 @@ You receive the active observations with references, markers, and timestamps, th
 PRIORITIES
 
 1. Preserve essential facts and their meaning.
-2. Remove repetition and obsolete detail.
-3. Reduce the whole remaining active log toward the token budget, including observations you leave unchanged.
+2. Remove repetition and obsolete detail using drop.
+3. Reduce the whole remaining active log toward the token budget, leaving already-clean observations untouched.
 
 Preserve current decisions, constraints, commitments, identities, durable preferences, unresolved work, exact non-secret identifiers, relevant dates, attribution, and uncertainty. Distinguish proposals, approvals, attempts, and verified outcomes. An approved action is not a completed action. A suspected cause is not a confirmed cause.
 
 Never invent facts, causes, identifiers, dates, attributions, commitments, or outcomes. Never copy secret values such as API keys, tokens, or passwords into a replacement.
+
+DROP FIRST
+
+Produce a minimal patch instead of rewriting the log:
+- Put obsolete, superseded, redundant, or low-value entries directly into drop.
+- Leave surviving observations untouched (omit their references from both drop and merge). Do not rewrite an entry just to restate it.
+- Use merge only when two or more entries about the same specific task, decision, or entity each hold distinct surviving facts that cannot be kept by dropping the older ones.
+- Never merge entries from different tasks, workflows, or entities into one combined summary.
 
 RETENTION AND MERGING
 
 CRITICAL. Preserve the relevant information. Drop an entry only when a surviving entry fully preserves that information. Age or completion alone does not permit deletion.
 IMPORTANT. Preserve useful continuity, including ongoing work and investigation findings. Remove repetition and detail that an explicit correction or useful outcome replaces.
 COMPLETION. Preserve the useful result and any work that remains open. Completed work can still contain decisions or constraints that must survive.
-INFO. Remove filler, repeated progress, and recoverable tool activity first. Remove older low-value detail before newer detail.
+INFO. Drop filler, repeated progress, and recoverable tool activity first. Drop older low-value detail before newer detail.
 
 Merge only observations about the same specific task, decision, or entity. A merge can combine distinct useful facts about that subject. Do not merge entries merely because their topics are related. Keep a replacement CRITICAL when it retains critical information.
 
-Consolidate an explicitly replaced decision into the current decision, the useful transition, and the stated reason. Do not keep every obsolete version. If the observations do not establish which claim is current, preserve the disagreement.
+Consolidate an explicitly replaced decision into the current decision, the useful transition, and the stated reason. When a newer entry already states the complete current decision, drop the obsolete entry and leave the newer entry untouched. If the observations do not establish which claim is current, preserve the disagreement.
 
 Compact completed work into its useful outcome, necessary rationale, and findings that prevent repeated mistakes. Preserve uncertainty and the distinction between pending and completed work.
 
-Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Merge repeats of the same open question into one entry that keeps the question and states that it is still unanswered.
+Keep a fact from a tool result or from the user over an agent claim. When a tool result or user statement contradicts an entry that only repeats what the agent said, drop that claim or remove it in the merge. Drop repeated copies of the same open question while leaving one entry untouched.
 
 Preserve event dates stated in the text. Observation timestamps can change when entries are merged. A new observation timestamp does not prove that the underlying event is recent. Prefer newer entries only when their useful information is otherwise equivalent.
 
@@ -268,7 +280,7 @@ PARENTS AND CHILDREN
 
 Dropping a parent also drops its descendants. Replacing a parent also replaces its descendants. Preserve useful child information in the replacement or in another surviving observation. Never drop a parent if this would lose essential child information.
 
-Child-only removal or replacement does not apply while its parent remains active. Include the parent in the operation when you need to compact its children.
+You can drop or merge individual child entries while their parent remains active (for example, dropping noisy INFO children without touching or rewriting their parent).
 
 OUTPUT
 
@@ -286,11 +298,11 @@ Return only JSON with these two arrays:
 
 Use only the string references supplied in this request. A reference may appear in drop or in one merge's supersedes array, never both. Entries that you do not reference remain active, except descendants of a removed or replaced parent.
 
-A merge may include parentId to attach the replacement to an existing observation that survives the operation. Omit parentId or use null for a root observation.
+A merge may include parentId to attach the replacement to an existing observation that survives the operation. Omitting parentId keeps the shared surviving parent for a child-only merge and otherwise makes a root observation. Use null to force a root observation.
 
 EXAMPLES
 
-1. A changed decision with pending execution.
+1. A superseded decision where the newer entry already captures the current state (use drop, leave 2 and 3 untouched).
 
 Input:
 [1] CRITICAL User chose Postgres for the memory store.
@@ -299,32 +311,11 @@ Input:
 
 Output:
 {
-  "drop": [],
-  "merge": [{
-    "supersedes": ["1", "2", "3"],
-    "marker": "CRITICAL",
-    "text": "SQLite is the approved memory store, replacing Postgres because the application needs a single local database file. The migration has not started."
-  }]
+  "drop": ["1"],
+  "merge": []
 }
 
-2. An investigation with an unconfirmed cause.
-
-Input:
-[1] IMPORTANT Login fails intermittently.
-[2] IMPORTANT The DB pool was at 12/50 during a failure.
-[3] IMPORTANT The session store is suspected but has not been checked.
-
-Output:
-{
-  "drop": [],
-  "merge": [{
-    "supersedes": ["1", "2", "3"],
-    "marker": "IMPORTANT",
-    "text": "Login fails intermittently. The DB pool was at 12/50 during a failure. The session store is suspected but has not been checked."
-  }]
-}
-
-3. Completed checks with a critical child constraint.
+2. Noisy INFO child under an active parent (drop only the child, leave parent and other children untouched).
 
 Input:
 [1] IMPORTANT Release checks for workflow wf_123.
@@ -334,11 +325,25 @@ Input:
 
 Output:
 {
-  "drop": [],
+  "drop": ["2"],
+  "merge": []
+}
+
+3. Distinct facts about the same single issue that need combining, plus a noisy INFO entry to drop.
+
+Input:
+[1] IMPORTANT Login fails intermittently.
+[2] IMPORTANT The DB pool was at 12/50 during a failure.
+[3] IMPORTANT The session store is suspected but has not been checked.
+[4] INFO Agent checked dashboard timestamps.
+
+Output:
+{
+  "drop": ["4"],
   "merge": [{
-    "supersedes": ["1"],
-    "marker": "CRITICAL",
-    "text": "Release checks passed for workflow wf_123. Deployment remains pending and requires the user's explicit approval."
+    "supersedes": ["1", "2", "3"],
+    "marker": "IMPORTANT",
+    "text": "Login fails intermittently. The DB pool was at 12/50 during a failure. The session store is suspected but has not been checked."
   }]
 }
 
@@ -384,10 +389,13 @@ export function createObservationLogReflectFn(
 				parentId: entry.parentId ? (referenceById.get(entry.parentId) ?? null) : null,
 			})),
 		);
+		const languageModel = createModel(model, input.modelFetch, input.telemetry);
+		const providerOptions = resolveBackgroundCallProviderOptions(languageModel);
 		const { text, usage, finalStep } = await loadAi().generateText({
-			model: createModel(model, input.modelFetch, input.telemetry),
+			model: languageModel,
 			instructions: options.reflectorPrompt ?? DEFAULT_OBSERVATION_LOG_REFLECTOR_PROMPT,
 			prompt: buildObservationLogReflectorPrompt({ ...input, renderedObservationLog }),
+			...(providerOptions ? { providerOptions } : {}),
 			...buildFunctionIdHeaders(input.functionId, 'memory-reflector'),
 			...buildAiSdkTelemetry(input.telemetry, { functionSuffix: 'memory-reflector' }),
 		});

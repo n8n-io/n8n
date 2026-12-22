@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, reactive, ref, shallowRef } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 	ParameterInputModalContextKey,
 	WorkflowDocumentStoreKey,
@@ -39,8 +40,13 @@ import type {
 import { mock } from 'vitest-mock-extended';
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
+import { captureMessage } from '@sentry/vue';
 import type { PropType } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
+
+vi.mock('@sentry/vue', () => ({
+	captureMessage: vi.fn(),
+}));
 
 function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 	return {
@@ -361,6 +367,72 @@ describe('ParameterInput.vue', () => {
 		expect(optionsInDropdown).toHaveLength(2);
 		expect(optionsInDropdown[0]).toHaveAttribute('aria-disabled', 'true');
 		expect(optionsInDropdown[1]).not.toHaveAttribute('aria-disabled', 'true');
+	});
+
+	it('shows the new tag only on a dropdown value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const [message, thread] = Array.from(
+			baseElement.querySelectorAll<HTMLElement>('[data-test-id="parameter-input-item"]'),
+		);
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag only on a multi-select value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
 	});
 
 	describe('AI gateway action filtering', () => {
@@ -1188,11 +1260,9 @@ describe('ParameterInput.vue', () => {
 
 			// Now the update event should have been emitted
 			await waitFor(() => {
-				const updateEvents = emitted('update');
-				expect(updateEvents).toBeDefined();
-				expect(updateEvents.length).toBeLessThan(5);
-				expect(updateEvents).toContainEqual([expect.objectContaining({ value: 'hello' })]);
+				expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'hello' })]);
 			});
+			expect(emitted('update').length).toBeLessThan(5);
 		});
 	});
 
@@ -2187,6 +2257,53 @@ describe('ParameterInput.vue', () => {
 			await nextTick();
 
 			expect(getByTestId('contributed-input')).toBeInTheDocument();
+		});
+	});
+
+	describe('invalid parameter options reporting', () => {
+		test('should report only safe node metadata and parameter name without node payload or options', async () => {
+			mockNdvState.activeNode = {
+				id: 'node-1',
+				name: 'Customer Secret Node',
+				parameters: { apiKey: 'sk-secret-value', email: 'jane@example.com' },
+				position: [0, 0],
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+			};
+
+			const { rerender } = renderComponent({
+				props: {
+					path: 'operation',
+					parameter: {
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						default: 'get',
+						options: [{ name: 'Get', value: 'get' }],
+					},
+					modelValue: 'get',
+				},
+			});
+
+			await rerender({
+				parameter: {
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					default: 'get',
+					options: [{ name: 'Broken', value: undefined as unknown as string }],
+				},
+			});
+			await nextTick();
+
+			expect(captureMessage).toHaveBeenCalledWith('Invalid parameter options', {
+				level: 'error',
+				extra: {
+					nodeType: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.2,
+					parameter: 'operation',
+				},
+			});
 		});
 	});
 });

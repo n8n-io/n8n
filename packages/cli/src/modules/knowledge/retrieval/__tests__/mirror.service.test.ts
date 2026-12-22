@@ -181,6 +181,30 @@ describe('KnowledgeMirrorService', () => {
 		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
 	});
 
+	it('skips the pre-warm when shouldSync is false', async () => {
+		const shouldSync = vi.fn().mockResolvedValue(false);
+		const logger = mock<Logger>();
+		const service = makeService({ sandboxProviderProxy, logger });
+		service.syncMirrorInBackground(scope, async () => {}, shouldSync);
+		await vi.waitFor(() => expect(shouldSync).toHaveBeenCalled());
+		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
+		expect(logger.warn).not.toHaveBeenCalled();
+	});
+
+	it('logs and does not fail when shouldSync rejects', async () => {
+		const logger = mock<Logger>();
+		const service = makeService({ sandboxProviderProxy, logger });
+		service.syncMirrorInBackground(
+			scope,
+			async () => {},
+			async () => {
+				throw new Error('usage query failed');
+			},
+		);
+		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
+	});
+
 	it('removes a mirror that finishes after the consumer starts to reject writes', async () => {
 		const assertWritable = vi
 			.fn()

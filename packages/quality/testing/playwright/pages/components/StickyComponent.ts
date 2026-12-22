@@ -36,6 +36,17 @@ export class StickyComponent extends BasePage {
 		return box;
 	}
 
+	/**
+	 * The resize handle at the bottom right corner of a sticky. The handle is a
+	 * sibling of the sticky, inside the same canvas node.
+	 */
+	getBottomRightResizeHandle(sticky: Locator): Locator {
+		return this.page
+			.locator('.vue-flow__node')
+			.filter({ has: sticky })
+			.locator('.vue-flow__resize-control.handle.bottom.right');
+	}
+
 	async addSticky(): Promise<void> {
 		await this.getAddButton().click();
 	}

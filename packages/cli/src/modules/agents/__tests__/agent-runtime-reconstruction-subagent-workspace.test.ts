@@ -17,6 +17,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 import type { WorkflowRepository } from '@n8n/db';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -90,6 +91,7 @@ function makeService(sandboxFilesEnabled = true) {
 			isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
 		}),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return { service, workspaceService };
@@ -119,6 +121,30 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 	});
 
+	it('gives the build a model from outside the config', async () => {
+		const { service } = makeService();
+		const model = { id: 'openai/gpt-4o', apiKey: 'host-key' };
+
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'child-agent-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			model,
+		});
+
+		expect(buildFromJsonMock).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ model }),
+		);
+	});
+
 	it('attaches the parent-scoped workspace for sub-agent runs instead of acquiring a sandbox', async () => {
 		const { service, workspaceService } = makeService();
 		const handle = mock<AgentSandboxRuntime>();
@@ -132,19 +158,13 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		expect(builtAgent.workspace).toHaveBeenCalledWith(delegatedWorkspace);
 		expect(builtAgent.tool).toHaveBeenCalledWith(expect.objectContaining({ name: 'import_files' }));
 		expect(delegatedWorkspace.getInstructions()).toContain('sandbox:report.pdf');
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining([
-				'workspace_read_file',
-				'import_files',
-				'load_skill',
-				'mark_session_failed',
-				'delegate_subagent',
-			]),
-		});
-		// Sub-agents get no background job tools, so their names are not eager.
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining(['background_jobs']),
-		});
+		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
+		const deferredToolNames = builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
+			(Array.isArray(tool) ? tool : [tool]).map(
+				(entry) => (entry as unknown as { name: string }).name,
+			),
+		);
+		expect(deferredToolNames).not.toContain('import_files');
 	});
 
 	it('attaches the workspace without the sandbox file tools when the flag is off', async () => {
@@ -161,9 +181,6 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 		expect(builtAgent.tool).not.toHaveBeenCalledWith(
 			expect.objectContaining({ name: 'import_files' }),
 		);
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith({
-			eagerToolNames: expect.arrayContaining(['import_files']),
-		});
 	});
 
 	it('attaches no workspace for sub-agent runs without a parent handle', async () => {

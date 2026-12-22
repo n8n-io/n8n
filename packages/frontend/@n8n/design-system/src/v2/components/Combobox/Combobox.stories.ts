@@ -9,8 +9,9 @@ import N8nDialogDescription from '@n8n/design-system/components/N8nDialog/Dialog
 import N8nDialogFooter from '@n8n/design-system/components/N8nDialog/DialogFooter.vue';
 import N8nIcon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import N8nInput from '@n8n/design-system/components/N8nInput';
+import N8nInputLabel from '@n8n/design-system/components/N8nInputLabel';
 
-import type { ComboboxItem as ComboboxItemType } from './Combobox.types';
+import type { ComboboxItem as ComboboxItemType, ComboboxSizes } from './Combobox.types';
 import Combobox from './Combobox.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
@@ -31,10 +32,10 @@ const objectItems: ComboboxItemType[] = [
 ];
 
 const controlledDemoItems: ComboboxItemType[] = [
-	{ label: 'Workflows', value: 'workflows', icon: 'bolt-filled' },
-	{ label: 'Credentials', value: 'credentials', icon: 'lock' },
-	{ label: 'Executions', value: 'executions', icon: 'list' },
-	{ label: 'Variables', value: 'variables', icon: 'variable' },
+	{ label: 'Workflows', value: 'workflows', icon: { type: 'icon', value: 'bolt-filled' } },
+	{ label: 'Credentials', value: 'credentials', icon: { type: 'icon', value: 'lock' } },
+	{ label: 'Executions', value: 'executions', icon: { type: 'icon', value: 'list' } },
+	{ label: 'Variables', value: 'variables', icon: { type: 'icon', value: 'variable' } },
 ];
 
 const fruitItems: ComboboxItemType[] = [
@@ -87,18 +88,36 @@ const iconItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
+	},
+];
+
+const emojiItems: ComboboxItemType[] = [
+	{
+		value: 'team',
+		label: 'Team',
+		icon: { type: 'emoji', value: '🚀' },
+	},
+	{
+		value: 'design',
+		label: 'Design',
+		icon: { type: 'emoji', value: '🎨' },
+	},
+	{
+		value: 'support',
+		label: 'Support',
+		icon: { type: 'emoji', value: '💬' },
 	},
 ];
 
@@ -106,23 +125,23 @@ const slotItems: ComboboxItemType[] = [
 	{
 		value: 'system',
 		label: 'System Default',
-		icon: 'settings',
+		icon: { type: 'icon', value: 'settings' },
 		disabled: true,
 	},
 	{
 		value: 'light',
 		label: 'Light',
-		icon: 'wrench',
+		icon: { type: 'icon', value: 'wrench' },
 	},
 	{
 		value: 'dark',
 		label: 'Dark',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 	{
 		value: 'dark2',
 		label: 'Dark2',
-		icon: 'filled-square',
+		icon: { type: 'icon', value: 'filled-square' },
 	},
 ];
 
@@ -289,6 +308,14 @@ const meta = {
 			source: { type: 'dynamic' },
 		},
 	},
+	argTypes: {
+		menuWidth: {
+			control: 'select',
+			options: ['trigger', 'content'],
+			description:
+				'How the menu width is chosen. Default is trigger, which matches the input. Content width tokens override this.',
+		},
+	},
 } satisfies GenericMeta<typeof Combobox>;
 export default meta;
 
@@ -323,7 +350,7 @@ export const Items = {
 } satisfies Story;
 
 export const LongList = {
-	name: 'Long list',
+	name: 'Long List',
 	render: () => ({
 		components: { Combobox },
 		setup() {
@@ -465,6 +492,44 @@ export const Clearable = {
 	args: {
 		items: statusItems,
 		modelValue: 'In Progress',
+	},
+} satisfies Story;
+
+export const InsideDialog = {
+	name: 'Inside Dialog',
+	render: () => ({
+		components: { Combobox, N8nButton, N8nDialog, N8nDialogBody, N8nDialogDescription },
+		setup() {
+			const open = ref(false);
+			const value = ref<string | undefined>('In Progress');
+			return { open, value, statusItems };
+		},
+		template: `
+		<div style="${storyContainerStyle}">
+			<N8nButton label="Open dialog" variant="outline" @click="open = true" />
+			<N8nDialog v-model:open="open" header="Edit status" size="small">
+				<N8nDialogBody>
+					<N8nDialogDescription>
+						Clear the selection. This dialog stays open.
+					</N8nDialogDescription>
+					<Combobox
+						v-model="value"
+						:items="statusItems"
+						clearable
+						placeholder="Search status..."
+					/>
+				</N8nDialogBody>
+			</N8nDialog>
+		</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'A clearable combobox inside a dialog. Click the clear button. The selection clears and the dialog stays open.',
+			},
+		},
 	},
 } satisfies Story;
 
@@ -732,6 +797,14 @@ export const Multiple = {
 		items: fruitItems,
 		modelValue: ['apple', 'banana'],
 	},
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Multiple selection adds values from the list only. Typed text filters the list. A comma, paste, blur, or tab does not create a tag.',
+			},
+		},
+	},
 } satisfies Story;
 
 export const ControlledUncontrolled = {
@@ -880,27 +953,38 @@ export const WithKeywords = {
 	},
 } satisfies Story;
 
-export const WithIcons = {
+export const WithIconsAndEmojis = {
+	name: 'With Icons And Emojis',
 	render: (args) => ({
-		components: { Combobox, N8nIcon },
+		components: { Combobox, N8nInputLabel },
 		setup() {
-			const value = ref(args.modelValue);
-			return { args, value };
+			const sizes: ComboboxSizes[] = ['mini', 'small', 'medium', 'large', 'xlarge'];
+			const iconValues = Object.fromEntries(sizes.map((size) => [size, ref('light')]));
+			const emojiValues = Object.fromEntries(sizes.map((size) => [size, ref('team')]));
+			return { args, sizes, iconValues, emojiValues, iconItems, emojiItems };
 		},
 		template: `
-		<div style="${storyContainerStyle}; display: flex; gap: 16px; align-items: center;">
-			<Combobox v-bind="args" v-model="value">
-				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
-				</template>
-			</Combobox>
+		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--xl);">
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Icon
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="iconValues[size].value" :items="iconItems" :size="size" />
+				</N8nInputLabel>
+			</section>
+			<section style="display: flex; flex-direction: column; gap: var(--spacing--md);">
+				<h3 style="margin: 0; font-size: var(--font-size--sm); font-weight: var(--font-weight--bold);">
+					Emoji
+				</h3>
+				<N8nInputLabel v-for="size in sizes" :key="size" :label="size">
+					<Combobox v-bind="args" v-model="emojiValues[size].value" :items="emojiItems" :size="size" />
+				</N8nInputLabel>
+			</section>
 		</div>
 		`,
 	}),
-	args: {
-		items: iconItems,
-		modelValue: 'light',
-	},
+	args: {},
 } satisfies Story;
 
 export const WithSlots = {
@@ -914,7 +998,7 @@ export const WithSlots = {
 		<div style="${storyContainerStyle}">
 			<Combobox v-bind="args" v-model="value">
 				<template #item-leading="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="primary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="primary" v-bind="ui" />
 				</template>
 
 				<template #item-label="{ item }">
@@ -922,7 +1006,7 @@ export const WithSlots = {
 				</template>
 
 				<template #item-trailing="{ item, ui }">
-					<N8nIcon :icon="item.icon" color="secondary" v-bind="ui" />
+					<N8nIcon v-if="item.icon?.type === 'icon'" :icon="item.icon.value" color="secondary" v-bind="ui" />
 				</template>
 			</Combobox>
 		</div>
@@ -969,7 +1053,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
-					icon: 'plus' as const,
+					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();
 						open.value = false;
@@ -1075,4 +1159,172 @@ export const WithForm = {
 			},
 		},
 	},
+} satisfies Story;
+
+const overflowItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{
+		label: 'Quarterly automation rollout for customer onboarding',
+		value: 'long-1',
+	},
+	{
+		label: 'Failed to refresh OAuth token for the connected CRM workspace',
+		value: 'long-2',
+	},
+];
+
+export const ItemOverflow = {
+	name: 'Item Overflow',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const truncateValue = ref<string>();
+			const wrapValue = ref<string>();
+			return { overflowItems, truncateValue, wrapValue };
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Truncate">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="truncateValue"
+						placeholder="Truncate"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Wrap">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="wrapValue"
+						item-overflow="wrap"
+						placeholder="Wrap"
+					/>
+				</div>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+} satisfies Story;
+
+const shortMenuItems: ComboboxItemType[] = [
+	{ label: 'OK', value: 'ok' },
+	{ label: 'Done', value: 'done' },
+	{ label: 'Sync', value: 'sync' },
+];
+
+export const MenuWidth = {
+	name: 'Menu Width',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const triggerNarrow = ref<string>();
+			const triggerWide = ref<string>();
+			const contentNarrow = ref<string>();
+			const shortTrigger = ref<string>();
+			const shortContent = ref<string>();
+			const customWidth = ref<string>();
+			const narrowerWidth = ref<string>();
+			const maxWidthOnly = ref<string>();
+			return {
+				overflowItems,
+				shortMenuItems,
+				triggerNarrow,
+				triggerWide,
+				contentNarrow,
+				shortTrigger,
+				shortContent,
+				customWidth,
+				narrowerWidth,
+				maxWidthOnly,
+			};
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Matches the Input (160px)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerNarrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Matches the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="triggerWide"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Sizes to the Item Labels (160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="contentNarrow"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels Still Match the Input (320px)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortTrigger"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Short Labels, Sizes to the Items (320px Input)">
+				<div style="width: 320px;">
+					<Combobox
+						:items="shortMenuItems"
+						v-model="shortContent"
+						menu-width="content"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width (280px Menu, 160px Input)">
+				<div style="width: 160px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="customWidth"
+						content-class="combobox-menu-custom"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Width Narrower Than the Input (300px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="narrowerWidth"
+						content-class="combobox-menu-narrow"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<N8nInputLabel label="Custom Max Width (240px Menu, 400px Input)">
+				<div style="width: 400px;">
+					<Combobox
+						:items="overflowItems"
+						v-model="maxWidthOnly"
+						content-class="combobox-menu-max"
+						placeholder="Search"
+					/>
+				</div>
+			</N8nInputLabel>
+			<component is="style">
+				.combobox-menu-custom { --n8n-combobox--content-width: 280px; }
+				.combobox-menu-narrow { --n8n-combobox--content-width: 300px; }
+				.combobox-menu-max { --n8n-combobox--content-max-width: 240px; }
+			</component>
+		</div>
+		`,
+	}),
 } satisfies Story;

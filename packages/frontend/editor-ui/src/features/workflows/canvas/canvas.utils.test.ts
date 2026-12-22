@@ -1,6 +1,7 @@
 import {
 	checkOverlap,
 	computeNodeDisplaySize,
+	getHandleEdgePosition,
 	createCanvasConnectionHandleString,
 	createCanvasConnectionId,
 	createEmptyCanvasRenderData,
@@ -24,7 +25,7 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import type { CanvasConnection } from './canvas.types';
 import { CANVAS_NODE_GROUP_OUTPUT_HANDLE, CanvasConnectionMode } from './canvas.types';
 import type { INodeUi } from '@/Interface';
-import type { Connection } from '@vue-flow/core';
+import { Position, type Connection, type InternalNode } from '@xyflow/vue';
 import { createTestNode } from '@/__tests__/mocks';
 import { NODE_MIN_INPUT_ITEMS_COUNT } from '@/app/constants';
 import { getNodeSizeFromPorts } from '@/app/utils/nodeViewUtils';
@@ -864,6 +865,17 @@ describe('resolveCanonicalConnection', () => {
 			targetHandle: 'inputs/main/0',
 		});
 	});
+
+	it('should return null for a missing handle', () => {
+		const result = resolveCanonicalConnection({ source: 'node-a', target: 'node-b' });
+
+		expect(result).toEqual({
+			source: 'node-a',
+			target: 'node-b',
+			sourceHandle: null,
+			targetHandle: null,
+		});
+	});
 });
 
 describe('mapLegacyEndpointsToCanvasConnectionPort', () => {
@@ -1310,5 +1322,51 @@ describe('nodeNeedsCredentialSetup', () => {
 		],
 	])('is false when %s', (_, node) => {
 		expect(nodeNeedsCredentialSetup(node)).toBe(false);
+	});
+});
+
+describe('getHandleEdgePosition', () => {
+	function internalNode(handlePosition: Position): InternalNode {
+		return {
+			id: 'target',
+			position: { x: 100, y: 200 },
+			data: {},
+			measured: { width: 100, height: 100 },
+			internals: {
+				positionAbsolute: { x: 100, y: 200 },
+				z: 0,
+				isParent: false,
+				userNode: { id: 'target', position: { x: 100, y: 200 }, data: {} },
+				handleBounds: {
+					source: null,
+					target: [
+						{
+							id: 'inputs/main/0',
+							nodeId: 'target',
+							type: 'target',
+							position: handlePosition,
+							x: 0,
+							y: 40,
+							width: 16,
+							height: 20,
+						},
+					],
+				},
+			},
+		};
+	}
+
+	it.each([
+		[Position.Left, { x: 100, y: 250 }],
+		[Position.Top, { x: 108, y: 240 }],
+		[Position.Bottom, { x: 108, y: 260 }],
+		[Position.Right, { x: 116, y: 250 }],
+	])('should return the end of an edge at a %s target handle', (position, expected) => {
+		expect(getHandleEdgePosition(internalNode(position), 'inputs/main/0')).toEqual(expected);
+	});
+
+	it('should return undefined when the handle is not measured', () => {
+		expect(getHandleEdgePosition(internalNode(Position.Left), 'inputs/main/1')).toBeUndefined();
+		expect(getHandleEdgePosition(undefined, 'inputs/main/0')).toBeUndefined();
 	});
 });

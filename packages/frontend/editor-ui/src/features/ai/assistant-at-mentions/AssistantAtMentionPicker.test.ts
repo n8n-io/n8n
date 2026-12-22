@@ -241,7 +241,7 @@ describe('AssistantAtMentionPicker', () => {
 		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
 	});
 
-	it('shows a retry footer when one search provider fails with partial results', async () => {
+	it('shows a retry menu item when one search provider fails with partial results', async () => {
 		getWorkflow.mockResolvedValue({
 			id: 'w1',
 			name: 'Orders',
@@ -254,7 +254,7 @@ describe('AssistantAtMentionPicker', () => {
 			new Error('Workflow search unavailable'),
 		);
 
-		const { findByText } = renderComponent({
+		const { findByText, findByRole } = renderComponent({
 			props: {
 				modelValue: true,
 				query: 'ord',
@@ -265,7 +265,7 @@ describe('AssistantAtMentionPicker', () => {
 
 		expect(await findByText('Orders')).toBeVisible();
 		expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
-		expect(await findByText('Retry')).toBeVisible();
+		expect(await findByRole('menuitem', { name: 'Retry' })).toBeVisible();
 	});
 
 	it('shows node counts next to expandable workflow and group chevrons', async () => {
@@ -503,6 +503,55 @@ describe('AssistantAtMentionPicker', () => {
 			await rerender({ modelValue: false });
 
 			expect(emitted()['empty-search']).toEqual([['zzz']]);
+		});
+	});
+
+	describe('menu placement', () => {
+		// Keeps the anchor that the picker gives the menu, and renders the @ button.
+		let menuReference: { getBoundingClientRect: () => DOMRect } | undefined;
+		const DropdownMenuStub = defineComponent({
+			name: 'N8nDropdownMenu',
+			props: { reference: { type: Object, default: undefined } },
+			setup(props, { slots }) {
+				return () => {
+					menuReference = props.reference as typeof menuReference;
+					return h('div', slots.trigger?.());
+				};
+			},
+		});
+		const renderPlaced = createComponentRenderer(AssistantAtMentionPicker, {
+			// The design-system component has no explicit name, so Vue knows it by its file name.
+			global: { stubs: { DropdownMenu: DropdownMenuStub } },
+		});
+
+		beforeEach(() => {
+			menuReference = undefined;
+		});
+
+		it('opens at the @ button without a reference', () => {
+			const { getByTestId } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const buttonRect = new DOMRect(700, 600, 32, 32);
+			vi.spyOn(getByTestId('instance-ai-mention-button'), 'getBoundingClientRect').mockReturnValue(
+				buttonRect,
+			);
+
+			expect(menuReference?.getBoundingClientRect()).toBe(buttonRect);
+		});
+
+		it('follows a reference that arrives after the first render', async () => {
+			const { rerender } = renderPlaced({
+				props: { modelValue: false, query: '', projectId: undefined, artifacts: [] },
+			});
+			const firstAnchor = menuReference;
+			const typedAt = new DOMRect(220, 680, 0, 20);
+
+			await rerender({ modelValue: true, reference: { getBoundingClientRect: () => typedAt } });
+
+			// The menu keeps one anchor object, which reka-ui forwards from the first render.
+			expect(menuReference).toBe(firstAnchor);
+			expect(menuReference?.getBoundingClientRect()).toBe(typedAt);
 		});
 	});
 });

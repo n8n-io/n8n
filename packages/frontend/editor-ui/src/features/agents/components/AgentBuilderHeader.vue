@@ -14,7 +14,6 @@ import {
 	N8nBreadcrumbs,
 	N8nButton,
 	N8nDropdownMenu,
-	N8nDropdownMenuItem,
 	N8nIcon,
 	N8nHoverCard,
 	N8nText,
@@ -50,6 +49,8 @@ const props = defineProps<{
 	configValidationStatus?: 'valid' | 'invalid' | null;
 	configValidationIssues?: AgentConfigValidationIssue[];
 	beforePublish?: () => Promise<boolean>;
+	/** The agent is over its knowledge storage limit, so publishing is blocked. */
+	isOverStorageLimit?: boolean;
 	tasks?: Array<SetupTask<SetupTaskId>>;
 }>();
 
@@ -125,8 +126,25 @@ const switcherOptions = computed<Array<DropdownMenuItemProps<string>>>(() => {
 const { filteredItems: filteredSwitcherOptions, handleSearch: onSwitcherSearch } =
 	useDropdownSearch(switcherOptions, { isSearchable: (item) => !item.disabled });
 
+const NEW_AGENT_ID = '__new_agent__';
+
+const switcherItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
+	...filteredSwitcherOptions.value,
+	{
+		id: NEW_AGENT_ID,
+		label: i18n.baseText('agents.builder.header.switcher.newAgent'),
+		icon: { type: 'icon', value: 'plus' },
+		testId: 'agent-header-new-agent',
+		divided: true,
+	},
+]);
+
 function onSwitcherSelect(id: string) {
 	if (id === '__empty__') return;
+	if (id === NEW_AGENT_ID) {
+		onCreateAgent();
+		return;
+	}
 	emit('switch-agent', id);
 }
 
@@ -187,7 +205,7 @@ function onMenuSelect(id: string) {
 				<template #append>
 					<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
 					<N8nDropdownMenu
-						:items="filteredSwitcherOptions"
+						:items="switcherItems"
 						placement="bottom-start"
 						data-testid="agent-header-switcher"
 						searchable
@@ -208,17 +226,6 @@ function onMenuSelect(id: string) {
 								}}</span>
 								<N8nIcon icon="chevron-down" :size="12" />
 							</N8nButton>
-						</template>
-						<template #footer>
-							<div :class="$style.switcherFooter">
-								<N8nDropdownMenuItem
-									id="__new_agent__"
-									:label="i18n.baseText('agents.builder.header.switcher.newAgent')"
-									:icon="{ type: 'icon', value: 'plus' }"
-									test-id="agent-header-new-agent"
-									@select="onCreateAgent"
-								/>
-							</div>
 						</template>
 					</N8nDropdownMenu>
 					<N8nDropdownMenu
@@ -254,11 +261,6 @@ function onMenuSelect(id: string) {
 						: i18n.baseText('agents.builder.header.saved')
 				}}
 			</span>
-			<AgentSetupTasks
-				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
-				:tasks="tasks"
-				@action="emit('setup-task-action', $event)"
-			/>
 			<N8nHoverCard side="bottom" align="end">
 				<template #trigger>
 					<N8nButton
@@ -290,6 +292,12 @@ function onMenuSelect(id: string) {
 					</a>
 				</template>
 			</N8nHoverCard>
+			<AgentSetupTasks
+				v-if="tasks && tasks.length > 0 && !agent?.isArchived"
+				:agent-id="agentId"
+				:tasks="tasks"
+				@action="emit('setup-task-action', $event)"
+			/>
 			<N8nBadge
 				v-if="agent?.isArchived"
 				variant="outline"
@@ -310,6 +318,7 @@ function onMenuSelect(id: string) {
 				:config-validation-status="configValidationStatus"
 				:config-validation-issues="props.configValidationIssues ?? []"
 				:before-publish="beforePublish"
+				:is-over-storage-limit="isOverStorageLimit"
 				@publish-ready="emit('publish-ready', $event)"
 				@open-publish-timeline="emit('open-publish-timeline')"
 				@published="(a: AgentResource) => emit('published', a)"
@@ -381,11 +390,6 @@ function onMenuSelect(id: string) {
 
 .agentSwitcherLabel {
 	max-width: 240px;
-}
-
-.switcherFooter {
-	border-top: var(--border);
-	padding: var(--spacing--3xs);
 }
 
 .right {

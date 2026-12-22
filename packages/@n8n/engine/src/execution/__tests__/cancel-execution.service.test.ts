@@ -4,7 +4,7 @@ import {
 	LifecycleEventPublisherFactory,
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
-import type { StepMessage, WorkQueue } from '../../queue';
+import type { StepMessage, WorkQueuePublisher } from '../../queue';
 import type { ExecutionResponseSender } from '../../response-channel';
 import { CancelExecutionService } from '../cancel-execution.service';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../execution-store';
 import type { ExecutionStatus } from '../execution.types';
 import type { StepStore } from '../step-store';
+import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 
 const execution: ExecutionRecord = {
 	id: 'exec-1',
@@ -28,6 +29,7 @@ const execution: ExecutionRecord = {
 	parent: null,
 	lifecycleEventSubscription: { kind: 'all' },
 	finishedAt: null,
+	deadline: null,
 };
 
 function makeExecutionStore(overrides: Partial<ExecutionStore> = {}): ExecutionStore {
@@ -43,6 +45,9 @@ function makeExecutionStore(overrides: Partial<ExecutionStore> = {}): ExecutionS
 			.fn()
 			.mockResolvedValue({ finishedAt: new Date('2026-09-30T08:00:00.000Z') }),
 		loadSeededOutputs: vi.fn().mockResolvedValue(new Map()),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		findStaleQueuedExecutions: vi.fn(),
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
@@ -50,6 +55,12 @@ function makeExecutionStore(overrides: Partial<ExecutionStore> = {}): ExecutionS
 		findPrunableExecutions: vi.fn(),
 		findRetentionCountCutoff: vi.fn(),
 		deleteEndedExecutions: vi.fn(),
+		loadErrorWorkflowState: vi
+			.fn()
+			.mockResolvedValue({ dueAt: null, hasErrorExecution: false, workflow: {} }),
+		findDueErrorWorkflows: vi.fn().mockResolvedValue([]),
+		deferErrorWorkflow: vi.fn().mockResolvedValue(true),
+		clearErrorWorkflowDue: vi.fn(),
 		...overrides,
 	};
 }
@@ -69,12 +80,7 @@ function makeService(executionStore: ExecutionStore) {
 		send: vi.fn(),
 		stop: vi.fn(),
 	};
-	const stepQueue: WorkQueue<StepMessage> = {
-		publish: vi.fn(),
-		start: vi.fn(),
-		stop: vi.fn(),
-		size: vi.fn(),
-	};
+	const stepQueue: WorkQueuePublisher<StepMessage> = fakeWorkQueuePublisher();
 	const service = new CancelExecutionService(
 		executionStore,
 		stepStore,

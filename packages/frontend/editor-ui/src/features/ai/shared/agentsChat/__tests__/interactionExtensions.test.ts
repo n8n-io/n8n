@@ -196,7 +196,10 @@ describe('convertDbMessages — interaction extensions', () => {
 			toolName: INTERACTION_EXTENSION_TOOL_NAME,
 			extensionKey: TEST_EXTENSION_KEY,
 		});
-		expect(message.renderParts).toEqual([{ type: 'interactive', toolCallId: 'tc-1' }]);
+		expect(message.renderParts).toEqual([
+			{ type: 'tool-call', toolCallId: 'tc-1' },
+			{ type: 'interactive', toolCallId: 'tc-1' },
+		]);
 	});
 
 	it('restores a resolved extension card from history', () => {

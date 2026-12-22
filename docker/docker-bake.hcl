@@ -5,65 +5,58 @@
 # each pin a plain string: the podman path of scripts/dockerize-n8n.mjs reads
 # them as text. To change n8nio/base or n8nio/node-pc, read docker/AGENTS.md.
 
-variable "NODE_VERSION" { default = "26.13.0" }
-
-# n8nio/base builds on these. The tag of each base is the Node version of its
-# DHI ref. The Node 24 base supplies the 1.x runtime image.
-variable "DHI_REF" {
-  default = "dhi.io/node:26.13.0-alpine3.24-dev@sha256:3e61a81f5d83780aff01cb2d8f2251698bf3fe7d522bef71a9656fa93333b504"
-}
-variable "DEBIAN_DHI_REF" {
-  default = "dhi.io/node:26.13.0-debian13-dev@sha256:6c7e2d41ac2cad140e61f765740708f5ab19ac3e734b3d56e029923cb11be4fd"
-}
-variable "NODE_22_DHI_REF" {
-  default = "dhi.io/node:22.23.4-alpine3.24-dev@sha256:6074fc885bbf6a1c707d16189076cd2b9d989095abfc4f3f973dac93455bdae5"
-}
-variable "NODE_24_DHI_REF" {
-  default = "dhi.io/node:24.22.2-alpine3.24-dev@sha256:e640b13bfdb3befe5820fde98520aba1d81de96ebb5237f1f3a166352924707a"
-}
+variable "NODE_VERSION" { default = "26.15.1" }
 
 variable "BUILDER_IMAGE" {
-  default = "node:26.13.0-alpine3.24@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216"
+  default = "node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072"
+  default = "node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b"
 }
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-c86615646b167060211ad428f021f59099b62284@sha256:02079402e2a7f33a41e8bf8943a2f6a08b45fd7a749abafaa20ef44bf4b6fd76"
+  default = "n8nio/base:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:c5f904acc44e520d43213816b7ac12fa4419761151cba4f478a2865e163100d3"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.13.0-debian-b81d2d875b7643cee7242f234b8d853cbea3ad58@sha256:4ba00ab3af5b3925b03e76f7211dfbb150addf21b60702ce9d463f52d6105a75"
+  default = "n8nio/base:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:0281bdfbe48d876a0f0d0304c0930e33c94c993eb1c7ce516571de2f903d59e1"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
 # addons in these images and copies their compiled Node onto RUNTIME_IMAGE.
 variable "N8N_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.13.0-6484e2d8092f46c7ce7a4fbd97847ba3cb539e72-dev@sha256:2bb25015cc92814809410aaab21ad5696a901a2f58c9bce6ed5faeafe4fd5f15"
+  default = "n8nio/node-patched:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:0480e8be0186f2409355dde810e0c0413991b125ef71de3d4bd2740ac40df4c6"
+}
+variable "N8N_DEBIAN_BUILDER_IMAGE" {
+  default = "n8nio/node-patched:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:870169c2454dd0c0f251f2c511cbfa14262588eaea6a2105189abbb2e2d1375b"
 }
 variable "PC_BUILDER_IMAGE" {
-  default = "n8nio/node-pc:26.13.0-c191db3de7f8187af3f35a59c2a1ca6833c66afc-dev@sha256:c1ff9dd826920453d5ab67cb3daaa4b3efb5270cf45d65b7f393bee7c4ff1857"
+  default = "n8nio/node-pc:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:21db4e174c75c9f3fbd9ec9b0e7d47198b9e96c29dd1e67d7be0bea94a6cefce"
 }
 
 # Input of n8nio/node-patched for the 1.x image.
 # build-node-pc-image.yml publishes node-patched on master.
-variable "NODE_24_VERSION" { default = "24.22.3" }
+variable "NODE_24_VERSION" { default = "24.24.0" }
+
+# The three runner targets use the same uv release.
+variable "UV_VERSION" { default = "0.13.15" }
 
 # Other base images. The runners take their Python version from the image tag.
 variable "ALPINE_IMAGE" {
-  default = "alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
+  default = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+}
+variable "DEBIAN_IMAGE" {
+  default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
 }
 variable "PYTHON_IMAGE" {
-  default = "python:3.13.18-alpine3.24@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8"
+  default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
-# Debian 13, the release of the distroless runtime. That image runs the glibc
-# of this Python image.
+# Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
-  default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
+  default = "python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
 }
 variable "DISTROLESS_BASE_IMAGE" {
-  default = "gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44"
+  default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
 }
 
 variable "N8N_VERSION" { default = "snapshot" }
@@ -89,11 +82,8 @@ function "tags" {
   result = override != "" ? split(",", override) : [fallback]
 }
 
-# dhi.io/node:26.13.0-alpine3.24-dev@sha256:... -> 26.13.0
-function "dhi_node_version" {
-  params = [ref]
-  result = regex("^dhi\\.io/node:([0-9.]+)-", ref)[0]
-}
+# Clean builds test the checked-out bases. Releases consume published digests.
+variable "DOCKER_BUILD_BASE_IMAGE" { default = false }
 
 # python:3.13.18-slim-trixie@sha256:... -> 3.13
 function "python_version" {
@@ -121,9 +111,10 @@ target "n8n" {
   inherits   = ["_app"]
   dockerfile = "docker/images/n8n/Dockerfile"
   tags       = tags(N8N_TAGS, "${IMAGE_BASE_NAME}:${IMAGE_TAG}")
+  contexts   = DOCKER_BUILD_BASE_IMAGE ? { runtime-base = "target:base" } : {}
   args = {
     BUILDER_IMAGE              = N8N_BUILDER_IMAGE
-    RUNTIME_IMAGE              = RUNTIME_IMAGE
+    RUNTIME_IMAGE              = DOCKER_BUILD_BASE_IMAGE ? "runtime-base" : RUNTIME_IMAGE
     ENABLE_POINTER_COMPRESSION = "false"
   }
 }
@@ -138,82 +129,89 @@ target "n8n-pc" {
   }
 }
 
+# The npm tree is pure JavaScript. Share the tested tree with both Debian images.
+target "npm-runtime" {
+  inherits   = ["_context"]
+  dockerfile = "docker/images/n8n/Dockerfile"
+  target     = "npm-runtime"
+  args       = { BUILDER_IMAGE = N8N_BUILDER_IMAGE, RUNTIME_IMAGE = RUNTIME_IMAGE }
+}
+
+target "_debian" {
+  inherits = ["_app"]
+  contexts = merge({ npm-runtime = "target:npm-runtime" }, DOCKER_BUILD_BASE_IMAGE ? { runtime-base = "target:base-debian" } : {})
+  args     = { RUNTIME_IMAGE = DOCKER_BUILD_BASE_IMAGE ? "runtime-base" : DEBIAN_RUNTIME_IMAGE }
+}
+
 target "n8n-debian" {
-  inherits   = ["_app"]
+  inherits   = ["_debian"]
   dockerfile = "docker/images/n8n/Dockerfile.debian"
   tags       = tags(N8N_DEBIAN_TAGS, "${IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
-  args = {
-    BUILDER_IMAGE = DEBIAN_BUILDER_IMAGE
-    RUNTIME_IMAGE = DEBIAN_RUNTIME_IMAGE
-  }
+  args       = { BUILDER_IMAGE = N8N_DEBIAN_BUILDER_IMAGE }
 }
 
 target "runners" {
   inherits   = ["_app"]
   dockerfile = "docker/images/runners/Dockerfile"
+  target     = "alpine"
   tags       = tags(RUNNERS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}")
   args = {
+    UV_VERSION   = UV_VERSION
     NODE_IMAGE   = BUILDER_IMAGE
     PYTHON_IMAGE = PYTHON_IMAGE
     ALPINE_IMAGE = ALPINE_IMAGE
   }
 }
 
-target "runners-debian" {
-  inherits   = ["_app"]
-  dockerfile = "docker/images/runners/Dockerfile.debian"
-  tags       = tags(RUNNERS_DEBIAN_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
+# Both glibc runtimes use the same Debian 13 builders.
+target "_glibc-runners" {
+  inherits = ["runners"]
   args = {
-    BUILDER_IMAGE  = DEBIAN_BUILDER_IMAGE
-    RUNTIME_IMAGE  = DEBIAN_RUNTIME_IMAGE
+    NODE_IMAGE     = DEBIAN_BUILDER_IMAGE
     PYTHON_IMAGE   = DEBIAN_PYTHON_IMAGE
     PYTHON_VERSION = python_version(DEBIAN_PYTHON_IMAGE)
-    ALPINE_IMAGE   = ALPINE_IMAGE
+    UV_LIBC        = "gnu"
   }
 }
 
-# Every stage that supplies runtime files is on Debian 13, the release of the
-# distroless runtime.
+target "runners-debian" {
+  inherits = ["_glibc-runners", "_debian"]
+  target   = "debian"
+  tags     = tags(RUNNERS_DEBIAN_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-debian")
+}
+
 target "runners-distroless" {
-  inherits   = ["_app"]
-  dockerfile = "docker/images/runners/Dockerfile.distroless"
-  tags       = tags(RUNNERS_DISTROLESS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-distroless")
-  args = {
-    NODE_IMAGE            = DEBIAN_BUILDER_IMAGE
-    PYTHON_IMAGE          = DEBIAN_PYTHON_IMAGE
-    PYTHON_VERSION        = python_version(DEBIAN_PYTHON_IMAGE)
-    ALPINE_IMAGE          = ALPINE_IMAGE
-    DISTROLESS_BASE_IMAGE = DISTROLESS_BASE_IMAGE
-  }
+  inherits = ["_glibc-runners"]
+  target   = "distroless"
+  tags     = tags(RUNNERS_DISTROLESS_TAGS, "${RUNNERS_IMAGE_BASE_NAME}:${IMAGE_TAG}-distroless")
+  args     = { DISTROLESS_BASE_IMAGE = DISTROLESS_BASE_IMAGE }
 }
 
 target "base" {
   inherits   = ["_context"]
   dockerfile = "docker/images/n8n-base/Dockerfile"
-  args       = { DHI_REF = DHI_REF }
-  tags       = tags(BASE_TAGS, "n8nio/base:${dhi_node_version(DHI_REF)}")
+  target     = "alpine"
+  args       = { ALPINE_IMAGE = ALPINE_IMAGE, NODE_VERSION = NODE_VERSION }
+  tags       = tags(BASE_TAGS, "n8nio/base:${NODE_VERSION}")
 }
 
 target "base-debian" {
-  inherits   = ["_context"]
-  dockerfile = "docker/images/n8n-base/Dockerfile.debian"
-  args = {
-    DHI_REF      = DEBIAN_DHI_REF
-    ALPINE_IMAGE = ALPINE_IMAGE
-  }
-  tags = tags(BASE_DEBIAN_TAGS, "n8nio/base:${dhi_node_version(DEBIAN_DHI_REF)}-debian")
+  inherits = ["base"]
+  target   = "debian"
+  args     = { DEBIAN_IMAGE = DEBIAN_IMAGE }
+  tags     = tags(BASE_DEBIAN_TAGS, "n8nio/base:${NODE_VERSION}-debian")
 }
 
 target "base-node-22" {
   inherits = ["base"]
-  args     = { DHI_REF = NODE_22_DHI_REF }
+  args     = { NODE_VERSION = "22" }
   tags     = ["n8nio/base:22"]
 }
 
 target "base-node-24" {
   inherits = ["base"]
-  args     = { DHI_REF = NODE_24_DHI_REF }
-  tags     = ["n8nio/base:${dhi_node_version(NODE_24_DHI_REF)}"]
+  args     = { NODE_VERSION = NODE_24_VERSION }
+  tags     = ["n8nio/base:${NODE_24_VERSION}"]
 }
 
 # build-node-pc-image.yml builds the dev stage of all Node source builds and
@@ -225,7 +223,7 @@ target "node-pc" {
   target     = "dev"
   args = {
     NODE_VERSION               = NODE_VERSION
-    ALPINE_IMAGE               = ALPINE_IMAGE
+    BASE_IMAGE                 = ALPINE_IMAGE
     ENABLE_POINTER_COMPRESSION = "true"
   }
   tags = ["n8nio/node-pc:${NODE_VERSION}-dev"]
@@ -248,6 +246,15 @@ target "node-patched-26" {
     ENABLE_POINTER_COMPRESSION = "false"
   }
   tags = ["n8nio/node-patched:${NODE_VERSION}-dev"]
+}
+
+target "node-patched-26-debian" {
+  inherits = ["node-patched-26"]
+  args = {
+    BASE_IMAGE = DEBIAN_IMAGE
+    BUILD_OS   = "debian"
+  }
+  tags = ["n8nio/node-patched:${NODE_VERSION}-debian-dev"]
 }
 
 group "default" { targets = ["n8n", "runners"] }

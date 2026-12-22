@@ -53,10 +53,7 @@ import {
 } from '@/modules/agents/agent-response.mapper';
 import type { DeletedAgentSnapshot } from '@/modules/agents/agents.service';
 import { AgentsService } from '@/modules/agents/agents.service';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 @PublicApiController('/agents')
 export class AgentsPublicController {
@@ -263,7 +260,13 @@ export class AgentsPublicController {
 		};
 		res.on('close', abortIfDisconnected);
 		try {
-			return await this.agentPublicRunService.run(req.user, agentId, body, abortController.signal);
+			return await this.agentPublicRunService.run(
+				req.user,
+				agentId,
+				body,
+				abortController.signal,
+				req.ctx,
+			);
 		} finally {
 			res.off('close', abortIfDisconnected);
 		}

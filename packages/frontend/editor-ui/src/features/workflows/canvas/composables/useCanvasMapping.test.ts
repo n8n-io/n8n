@@ -22,7 +22,7 @@ import type { CanvasNodeGroupView } from './useCanvasNodeGroupView';
 import { createTestNode } from '@/__tests__/mocks';
 import type { INodeUi } from '@/Interface';
 import { CanvasNodeRenderType, type CanvasNodeData } from '../canvas.types';
-import { MarkerType } from '@vue-flow/core';
+import { MarkerType } from '@xyflow/vue';
 import { DEFAULT_AGENT_HEIGHT, DEFAULT_AGENT_WIDTH } from '@/features/agents/utils/agentNode';
 import { NO_OP_NODE_TYPE, STICKY_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { FREE_STICKY_Z_INDEX_OFFSET } from '../stores/canvasNodeGroups.constants';
@@ -79,7 +79,7 @@ describe('useCanvasMapping — mapped nodes', () => {
 		expect(nodes.value).toHaveLength(1);
 		const mapped = nodes.value[0];
 		expect(mapped.id).toBe('a');
-		expect(mapped.label).toBe('Alpha');
+		expect(mapped.data?.label).toBe('Alpha');
 		expect(mapped.type).toBe('canvas-node');
 		expect(mapped.position).toEqual({ x: 10, y: 20 });
 		expect(mapped.draggable).toBe(true);
@@ -104,8 +104,12 @@ describe('useCanvasMapping — mapped nodes', () => {
 			renderData: shallowRef(createEmptyCanvasRenderData()),
 		});
 
-		expect(nodes.value.find((node) => node.id === 'anchor')?.label).toBe('nodeView.replaceMe');
-		expect(nodes.value.find((node) => node.id === 'regular-no-op')?.label).toBe('Keep this label');
+		expect(nodes.value.find((node) => node.id === 'anchor')?.data?.label).toBe(
+			'nodeView.replaceMe',
+		);
+		expect(nodes.value.find((node) => node.id === 'regular-no-op')?.data?.label).toBe(
+			'Keep this label',
+		);
 	});
 
 	it('pulls subtitle from renderData.subtitleByNodeId', () => {

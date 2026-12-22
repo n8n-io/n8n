@@ -1,9 +1,15 @@
 import {
+	AddMcpServerAgentToolDto,
+	AddMcpServerNodeToolDto,
+	AddMcpServerSkillsDto,
 	AddMcpServerToolsDto,
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerSkillCandidatesQueryDto,
 	mcpServerSlugFromName,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
+	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -40,12 +46,12 @@ export class InstanceAiCustomMcpServersAdapterService {
 		const actor = { userId: user.id, source: 'assistant' as const, threadId };
 
 		const services = async () => {
-			const { CustomMcpServersFlagGate, McpServersService, McpServerToolsService } = await import(
+			const { CustomMcpServersGate, McpServersService, McpServerToolsService } = await import(
 				'@n8n/backend-module-mcp-servers'
 			);
 			// As the REST routes do on each request: the gates of a turn are read once, and an
 			// approval can resume after the flag changed.
-			await Container.get(CustomMcpServersFlagGate).assertEnabled();
+			await Container.get(CustomMcpServersGate).assertEnabled();
 			return {
 				servers: Container.get(McpServersService),
 				tools: Container.get(McpServerToolsService),
@@ -71,7 +77,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 			get: async ({ serverId, projectId }) => {
 				const { servers, tools } = await services();
 				const resolved = await readProject(MCP_SERVER_ACTION_SCOPES.read, projectId);
-				const server = await servers.get(resolved, serverId);
+				const server = await servers.getWithChangeset(resolved, serverId);
 				const [serverTools, toolDraftsAvailable] = await Promise.all([
 					tools.listTools(resolved, server.id),
 					tools.draftsAvailable(user),
@@ -127,6 +133,33 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.update, projectId),
 					serverId,
 					dto,
+					actor,
+				);
+			},
+			publish: async ({ serverId, projectId }, version) => {
+				const { servers } = await services();
+				return await servers.publish(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.publish, projectId),
+					serverId,
+					PublishMcpServerDto.parse(version),
+					actor,
+				);
+			},
+			unpublish: async ({ serverId, projectId }) => {
+				const { servers } = await services();
+				return await servers.unpublish(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.unpublish, projectId),
+					serverId,
+					actor,
+				);
+			},
+			revert: async ({ serverId, projectId }, draftVersionId) => {
+				const { servers } = await services();
+				return await servers.revert(
+					await writeProject(MCP_SERVER_ACTION_SCOPES.revert, projectId),
+					serverId,
+					user,
+					draftVersionId,
 				);
 			},
 			delete: async ({ serverId, projectId }) => {
@@ -153,6 +186,67 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					dto.workflowIds,
 					actor,
+					{ allowDraft: true },
+				);
+			},
+			listAgentCandidates: async ({ serverId, projectId }) => {
+				const { tools } = await services();
+				return await tools.listAgentCandidates(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.toolCandidates, projectId),
+					serverId,
+				);
+			},
+			addAgentTool: async ({ serverId, projectId }, agentId) => {
+				const dto = AddMcpServerAgentToolDto.parse({ agentId });
+				const { tools } = await services();
+				return await tools.addAgentTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.agentId,
+					actor,
+				);
+			},
+			checkNodeTool: async ({ projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				await tools.checkNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					dto.node,
+				);
+			},
+			addNodeTool: async ({ serverId, projectId }, node) => {
+				const dto = AddMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.addNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addTools, projectId),
+					serverId,
+					dto.node,
+					actor,
+				);
+			},
+			getToolDetail: async ({ serverId, projectId }, toolId) => {
+				const { tools } = await services();
+				return await tools.getToolDetail(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.readTool, projectId),
+					serverId,
+					toolId,
+				);
+			},
+			updateNodeTool: async ({ serverId, projectId }, toolId, node) => {
+				const dto = UpdateMcpServerNodeToolDto.parse({ node });
+				const { tools } = await services();
+				return await tools.updateNodeTool(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.updateTool, projectId),
+					serverId,
+					toolId,
+					dto.node,
+					actor,
 				);
 			},
 			updateTool: async ({ serverId, projectId }, toolId, changes) => {
@@ -163,6 +257,7 @@ export class InstanceAiCustomMcpServersAdapterService {
 					serverId,
 					toolId,
 					dto,
+					actor,
 					// The Assistant wrote the text, so it counts as an AI draft, not as an edit by the builder.
 					'ai',
 				);
@@ -184,6 +279,36 @@ export class InstanceAiCustomMcpServersAdapterService {
 					await writeProject(MCP_SERVER_ACTION_SCOPES.removeTool, projectId),
 					serverId,
 					toolId,
+					actor,
+				);
+			},
+			listSkillCandidates: async ({ serverId, projectId }, options) => {
+				const query = McpServerSkillCandidatesQueryDto.parse({ search: options.query });
+				const { tools } = await services();
+				return await tools.findSkillCandidates(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
+					serverId,
+					{ query: query.search },
+				);
+			},
+			skillNames: async ({ projectId }, skillIds) => {
+				const { tools } = await services();
+				return await tools.skillNames(
+					user,
+					await readProject(MCP_SERVER_ACTION_SCOPES.skillCandidates, projectId),
+					skillIds,
+				);
+			},
+			addSkills: async ({ serverId, projectId }, skillIds) => {
+				const dto = AddMcpServerSkillsDto.parse({ skillIds });
+				const { tools } = await services();
+				return await tools.addSkills(
+					user,
+					await writeProject(MCP_SERVER_ACTION_SCOPES.addSkills, projectId),
+					serverId,
+					dto.skillIds,
+					actor,
 				);
 			},
 		};

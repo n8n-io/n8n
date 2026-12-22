@@ -3,12 +3,12 @@ import { computed, onMounted, ref } from 'vue';
 import {
 	N8nButton,
 	N8nLink,
-	N8nLoading,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';

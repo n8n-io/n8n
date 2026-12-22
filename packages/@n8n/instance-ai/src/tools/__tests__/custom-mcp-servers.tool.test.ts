@@ -1,6 +1,6 @@
 import type {
 	InstanceAiPermissions,
-	McpServerDetailResponse,
+	McpServerChangeset,
 	McpServerResponse,
 	McpServerToolResponse,
 } from '@n8n/api-types';
@@ -10,7 +10,9 @@ import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext, InstanceAiCustomMcpServerService } from '../../types';
 import { createCustomMcpServersTool } from '../custom-mcp-servers.tool';
 
+const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+const DRAFT_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
 
 const server: McpServerResponse = {
@@ -19,7 +21,15 @@ const server: McpServerResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Marketing Tools',
 	slug: 'marketing-tools',
+	publishedSlug: 'marketing-tools',
 	description: 'Tools for the campaign team',
+	draftVersionId: DRAFT_VERSION_ID,
+	publishState: {
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 1,
+		draftVersionId: DRAFT_VERSION_ID,
+	},
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-21T00:00:00.000Z',
 };
@@ -34,11 +44,79 @@ const tool: McpServerToolResponse = {
 	draftSource: 'defaults',
 	position: 0,
 	brokenReason: null,
+	unpublishedChange: null,
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
 
-const detail: McpServerDetailResponse = { ...server, tools: [tool], toolDraftsAvailable: true };
+const agentTool: McpServerToolResponse = {
+	...tool,
+	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
+	kind: 'agent',
+	targetId: 'agent-1',
+	toolName: 'support_agent',
+	description: 'Answers support questions',
+	brokenReason: 'needs_approval',
+};
+
+const nodeTool: McpServerToolResponse = {
+	...tool,
+	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a04',
+	kind: 'node',
+	targetId: null,
+	toolName: 'send_slack_message',
+	description: 'Sends a message to Slack',
+	nodeName: 'Send Slack message',
+	nodeType: 'n8n-nodes-base.slackTool',
+};
+
+const slackNode = {
+	name: 'Send Slack message',
+	nodeType: 'n8n-nodes-base.slackTool',
+	nodeTypeVersion: 2.3,
+	nodeParameters: {
+		channelId: 'C123',
+		text: "={{ $fromAI('text', 'The message text', 'string') }}",
+	},
+	credentials: { slackApi: { id: 'cred-1', name: 'Slack account' } },
+};
+
+const skill: McpServerToolResponse = {
+	...tool,
+	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a05',
+	kind: 'skill',
+	targetId: 'skill-1',
+	toolName: 'Brand voice',
+	description: 'Write in our voice',
+};
+
+const changeset: McpServerChangeset = {
+	draftVersionId: DRAFT_VERSION_ID,
+	publishedVersionNumber: 1,
+	name: { published: server.name, draft: server.name },
+	slug: { published: 'old-tools', draft: server.slug },
+	description: { published: '', draft: server.description },
+	capabilities: [
+		{
+			key: TOOL_ID,
+			kind: 'workflow',
+			name: 'get_campaign_stats',
+			previousName: null,
+			change: 'added',
+		},
+	],
+	blockers: [],
+};
+const detail = {
+	...server,
+	publishedSlug: 'old-tools',
+	publishState: { ...server.publishState, hasPendingChanges: true },
+	serverUrl: 'https://n8n.test/mcp-servers/old-tools',
+	previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
+	changeset,
+	tools: [tool],
+	toolDraftsAvailable: true,
+};
 
 type ServiceMock = { [K in keyof InstanceAiCustomMcpServerService]: Mock };
 
@@ -50,6 +128,9 @@ function createService(): ServiceMock {
 		getTool: vi.fn().mockResolvedValue({ server, tool, toolDraftsAvailable: true }),
 		workflowNames: vi.fn().mockResolvedValue([]),
 		assertCanWrite: vi.fn().mockResolvedValue(undefined),
+		publish: vi.fn().mockResolvedValue(server),
+		unpublish: vi.fn().mockResolvedValue(server),
+		revert: vi.fn().mockResolvedValue(server),
 		create: vi.fn().mockResolvedValue(server),
 		update: vi.fn().mockResolvedValue(server),
 		delete: vi.fn().mockResolvedValue(undefined),
@@ -58,6 +139,21 @@ function createService(): ServiceMock {
 		updateTool: vi.fn().mockResolvedValue(tool),
 		generateTool: vi.fn().mockResolvedValue({ status: 'drafted', tool }),
 		removeTool: vi.fn().mockResolvedValue(undefined),
+		listAgentCandidates: vi.fn().mockResolvedValue([]),
+		addAgentTool: vi.fn().mockResolvedValue(agentTool),
+		checkNodeTool: vi.fn().mockResolvedValue(undefined),
+		addNodeTool: vi.fn().mockResolvedValue(nodeTool),
+		getToolDetail: vi.fn().mockResolvedValue({
+			...nodeTool,
+			sourceName: null,
+			inputs: [],
+			outputs: null,
+			node: slackNode,
+		}),
+		updateNodeTool: vi.fn().mockResolvedValue(nodeTool),
+		listSkillCandidates: vi.fn().mockResolvedValue({ candidates: [], more: false }),
+		skillNames: vi.fn().mockResolvedValue([]),
+		addSkills: vi.fn().mockResolvedValue([skill]),
 	};
 }
 
@@ -70,6 +166,10 @@ function createContext(
 	return {
 		userId: 'user-1',
 		customMcpServerService: service,
+		credentialService: {
+			get: vi.fn(async (id: string) => ({ id, name: `Stored name of ${id}`, type: 'slackApi' })),
+		},
+		nodeService: { getDescription: vi.fn().mockRejectedValue(new Error('Unknown node type')) },
 		permissions: {},
 		...overrides,
 	} as unknown as InstanceAiContext;
@@ -128,10 +228,15 @@ describe('custom-mcp-servers tool', () => {
 				name: 'Marketing Tools',
 				slug: 'marketing-tools',
 				description: 'Tools for the campaign team',
+				publishState: detail.publishState,
+				serverUrl: 'https://n8n.test/mcp-servers/old-tools',
+				previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
+				changeset,
 			},
 			tools: [
 				{
 					id: TOOL_ID,
+					kind: 'workflow',
 					workflowId: 'workflow-1',
 					toolName: 'get_campaign_stats',
 					description: 'Reads the stats of one campaign',
@@ -140,6 +245,97 @@ describe('custom-mcp-servers tool', () => {
 			],
 			generateAvailable: true,
 		});
+	});
+
+	it.each(['publish', 'unpublish', 'revert'] as const)(
+		'requires separate approval for %s even with a session grant',
+		async (action) => {
+			const context = createContext(service, {
+				sessionApprovedToolKeys: new Set([`custom-mcp-servers:${action}`]),
+			});
+			const input = { action, serverId: SERVER_ID, versionName: 'Add stats' };
+			const suspend = vi.fn();
+			const mcp = createCustomMcpServersTool(context);
+			await executeTool(mcp, input, suspendCtx(suspend));
+			const [card, options] = suspend.mock.calls[0];
+			expect(card.message).toContain('Added: get_campaign_stats');
+			expect(card.message).toContain('old-tools');
+			if (action === 'unpublish') expect(card.severity).toBe('destructive');
+			if (action === 'publish') expect(card.message).toContain(detail.previewUrl);
+			const denied = await executeTool(mcp, input, resumeCtx(false));
+			expect(denied).toMatchObject({ denied: true });
+			expect(service[action]).not.toHaveBeenCalled();
+
+			const result = await executeTool(mcp, input, { ...options, resumeData: { approved: true } });
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				server: { id: SERVER_ID },
+			});
+			const ref = { serverId: SERVER_ID, projectId: undefined };
+			if (action === 'publish') {
+				expect(service.publish).toHaveBeenCalledWith(ref, {
+					draftVersionId: DRAFT_VERSION_ID,
+					versionName: 'Add stats',
+				});
+			} else if (action === 'revert') {
+				expect(service.revert).toHaveBeenCalledWith(ref, DRAFT_VERSION_ID);
+			} else {
+				expect(service.unpublish).toHaveBeenCalledWith(ref);
+			}
+		},
+	);
+
+	it('returns the names of blocking dependencies instead of asking to publish', async () => {
+		const blockers = [
+			{ kind: 'workflow', targetName: 'Campaign stats', reason: 'not_published' },
+			{ kind: 'agent', targetName: 'Campaign assistant', reason: 'not_published' },
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, blockers } });
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'Update tools' },
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({
+			success: false,
+			refused: true,
+			blockers,
+			previewUrl: detail.previewUrl,
+		});
+		expect(suspend).not.toHaveBeenCalled();
+		expect(service.publish).not.toHaveBeenCalled();
+	});
+
+	it.each(['publish', 'revert'])(
+		'does not offer to %s when the draft is already live',
+		async (action) => {
+			service.get.mockResolvedValue({ ...detail, publishState: server.publishState });
+			const suspend = vi.fn();
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action, serverId: SERVER_ID, versionName: 'Update tools' },
+				suspendCtx(suspend),
+			);
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['revert', 'unpublish'])('does not offer to %s an unpublished server', async (action) => {
+		service.get.mockResolvedValue({
+			...detail,
+			publishState: { status: 'unpublished', publishedVersionNumber: null },
+		});
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action, serverId: SERVER_ID },
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({ success: false, refused: true });
+		expect(suspend).not.toHaveBeenCalled();
 	});
 
 	describe('create', () => {
@@ -163,8 +359,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message:
-						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. The URL never changes. AI clients can connect to it after you add tools.',
+					message: `Create a custom MCP server at the URL /mcp-servers/marketing-tools. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -262,6 +457,9 @@ describe('custom-mcp-servers tool', () => {
 			[{ action: 'add-tools', serverId: SERVER_ID, workflowIds: ['workflow-1'] }, 'update'],
 			[{ action: 'update-tool', serverId: SERVER_ID, toolId: TOOL_ID, toolName: 'x_y' }, 'update'],
 			[{ action: 'generate', serverId: SERVER_ID, toolId: TOOL_ID }, 'update'],
+			[{ action: 'add-agent-tool', serverId: SERVER_ID, agentId: 'agent-1' }, 'update'],
+			[{ action: 'add-node-tool', serverId: SERVER_ID, node: slackNode }, 'update'],
+			[{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1'] }, 'update'],
 		])('shows no card when the user cannot make the change: %j', async (input, change) => {
 			service.assertCanWrite.mockRejectedValue(
 				new Error('User does not have the required permissions in this project'),
@@ -375,7 +573,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'Marketing Tools',
-				message: 'Rename the server to "Campaign Tools".',
+				message: `Rename the server to "Campaign Tools". ${DRAFT_NOTE}`,
 				severity: 'info',
 			}),
 		);
@@ -440,7 +638,7 @@ describe('custom-mcp-servers tool', () => {
 				unusableLeftOut: 3,
 				note:
 					'More workflows fit. Pass a query, or a higher limit, to see them. ' +
-					'3 workflows that cannot be a tool are left out. Pass includeUnusable to see why.',
+					'3 workflows are left out. Pass includeUnusable to see drafts and other excluded workflows.',
 			});
 		});
 	});
@@ -465,7 +663,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message: 'Add 2 workflows as tools: Lead score, workflow-4.',
+					message: `Add 2 workflows as tools: Lead score, workflow-4. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -521,6 +719,115 @@ describe('custom-mcp-servers tool', () => {
 		});
 	});
 
+	describe('skills', () => {
+		it('lists the skill candidates with the search', async () => {
+			const page = {
+				candidates: [
+					{
+						skillId: 'skill-1',
+						name: 'Brand voice',
+						description: 'Write in our voice',
+						scope: 'project',
+						reason: null,
+					},
+				],
+				more: false,
+			};
+			service.listSkillCandidates.mockResolvedValue(page);
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'skill-candidates', serverId: SERVER_ID, query: 'brand' },
+				suspendCtx(vi.fn()),
+			);
+
+			expect(service.listSkillCandidates).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				{ query: 'brand' },
+			);
+			expect(result).toEqual(page);
+		});
+
+		it('names the skills on the card and says that every connected person gets them', async () => {
+			service.skillNames.mockResolvedValue([{ skillId: 'skill-1', name: 'Brand voice' }]);
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1', 'skill-2'] },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Marketing Tools',
+					message: `Add 2 skills: Brand voice, skill-2. People who connect get them, also when they cannot open the skill in n8n. ${DRAFT_NOTE}`,
+					severity: 'info',
+				}),
+			);
+			expect(service.addSkills).not.toHaveBeenCalled();
+		});
+
+		it('adds the skills after the approval', async () => {
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'add-skills', serverId: SERVER_ID, skillIds: ['skill-1'] },
+				resumeCtx(true),
+			);
+
+			expect(service.addSkills).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				['skill-1'],
+			);
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				skills: [{ id: skill.id, kind: 'skill', skillId: 'skill-1', toolName: 'Brand voice' }],
+			});
+		});
+
+		it('removes a skill with remove-tool, with a card for a skill', async () => {
+			service.getTool.mockResolvedValue({ server, tool: skill, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'remove-tool', serverId: SERVER_ID, toolId: skill.id },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Brand voice',
+					message: `Remove the skill from Marketing Tools. ${DRAFT_NOTE}`,
+				}),
+			);
+		});
+
+		it.each([
+			{ action: 'update-tool', serverId: SERVER_ID, toolId: skill.id, description: 'New' },
+			{ action: 'generate', serverId: SERVER_ID, toolId: skill.id },
+		])('refuses $action for a skill before the card', async (input) => {
+			service.getTool.mockResolvedValue({ server, tool: skill, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'A skill keeps its own name and description. Edit the skill instead.',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.updateTool).not.toHaveBeenCalled();
+			expect(service.generateTool).not.toHaveBeenCalled();
+		});
+	});
+
 	it('asks before it changes the text of a tool', async () => {
 		const tool = createCustomMcpServersTool(createContext(service));
 		const input = {
@@ -535,7 +842,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'get_campaign_stats',
-				message: 'Change the tool name to "campaign_stats". AI clients see the change at once.',
+				message: `Change the tool name to "campaign_stats". ${DRAFT_NOTE}`,
 			}),
 		);
 
@@ -562,7 +869,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'get_campaign_stats',
-				message: 'Remove the tool from Marketing Tools. AI clients cannot call it after this.',
+				message: `Remove the tool from Marketing Tools. ${DRAFT_NOTE}`,
 				severity: 'warning',
 			}),
 		);
@@ -644,7 +951,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'get_campaign_stats',
-					message: 'Write the tool description again with AI, from the workflow.',
+					message: `Write the tool description again with AI. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -662,7 +969,7 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message: 'Write the tool name and the tool description again with AI, from the workflow.',
+					message: `Write the tool name and the tool description again with AI. ${DRAFT_NOTE}`,
 				}),
 			);
 		});
@@ -740,6 +1047,11 @@ describe('custom-mcp-servers tool', () => {
 			{ action: 'update-tool', serverId: SERVER_ID, toolId: TOOL_ID, toolName: 'get_leads' },
 			{ action: 'generate', serverId: SERVER_ID, toolId: TOOL_ID, field: 'description' },
 			{ action: 'remove-tool', serverId: SERVER_ID, toolId: TOOL_ID },
+			{ action: 'agent-candidates', serverId: SERVER_ID },
+			{ action: 'add-agent-tool', serverId: SERVER_ID, agentId: 'agent-1' },
+			{ action: 'add-node-tool', serverId: SERVER_ID, node: slackNode },
+			{ action: 'get-node-tool', serverId: SERVER_ID, toolId: TOOL_ID },
+			{ action: 'update-node-tool', serverId: SERVER_ID, toolId: TOOL_ID, node: slackNode },
 		])('accepts the action $action', (input) => {
 			expect(parseToolInput(tool, input).success).toBe(true);
 		});
@@ -879,6 +1191,729 @@ describe('custom-mcp-servers tool', () => {
 			);
 
 			expect(onArtifactChanged).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('tool kinds in get', () => {
+		it('shows the kind, the source, and the broken reason of each tool', async () => {
+			service.get.mockResolvedValue({ ...detail, tools: [tool, agentTool, nodeTool] });
+
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), {
+				action: 'get',
+				serverId: SERVER_ID,
+			});
+
+			expect(result).toMatchObject({
+				tools: [
+					{ kind: 'workflow', workflowId: 'workflow-1', brokenReason: null },
+					{ kind: 'agent', agentId: 'agent-1', brokenReason: 'needs_approval' },
+					{
+						kind: 'node',
+						nodeName: 'Send Slack message',
+						nodeType: 'n8n-nodes-base.slackTool',
+						brokenReason: null,
+					},
+				],
+			});
+		});
+	});
+
+	describe('agent-candidates', () => {
+		it('lists the agents of the server project with their reasons', async () => {
+			const candidates = [
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: 'needs_approval',
+				},
+			];
+			service.listAgentCandidates.mockResolvedValue(candidates);
+
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), {
+				action: 'agent-candidates',
+				serverId: SERVER_ID,
+				projectId: 'project-1',
+			});
+
+			expect(service.listAgentCandidates).toHaveBeenCalledWith({
+				serverId: SERVER_ID,
+				projectId: 'project-1',
+			});
+			expect(result).toEqual({ candidates });
+		});
+
+		it('gives the service error when the user cannot list the agents', async () => {
+			service.listAgentCandidates.mockRejectedValue(
+				new Error('You need the permission to list and run the agents of this project.'),
+			);
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), {
+					action: 'agent-candidates',
+					serverId: SERVER_ID,
+				}),
+			).rejects.toThrow('You need the permission to list and run the agents of this project.');
+		});
+	});
+
+	describe('add-agent-tool', () => {
+		const input = { action: 'add-agent-tool', serverId: SERVER_ID, agentId: 'agent-1' };
+
+		it('names the agent on the card', async () => {
+			service.listAgentCandidates.mockResolvedValue([
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: null,
+				},
+			]);
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Marketing Tools',
+					message: `Add the agent "Support" as a tool. ${DRAFT_NOTE}`,
+					severity: 'info',
+				}),
+			);
+			expect(service.addAgentTool).not.toHaveBeenCalled();
+		});
+
+		it('adds the agent after the approval and returns its broken reason', async () => {
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				resumeCtx(true),
+			);
+
+			expect(service.addAgentTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				'agent-1',
+			);
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				tool: { kind: 'agent', agentId: 'agent-1', brokenReason: 'needs_approval' },
+			});
+		});
+
+		it('runs without a card when the user allowed it for this chat', async () => {
+			const context = createContext(service, {
+				sessionApprovedToolKeys: new Set(['custom-mcp-servers:add-agent-tool']),
+			});
+			const suspend = vi.fn();
+
+			await executeTool(createCustomMcpServersTool(context), input, suspendCtx(suspend));
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addAgentTool).toHaveBeenCalled();
+		});
+
+		it('adds an agent that is not published after the approval, as the UI does', async () => {
+			service.listAgentCandidates.mockResolvedValue([
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: 'not_published',
+				},
+			]);
+			service.addAgentTool.mockResolvedValue({ ...agentTool, brokenReason: 'not_published' });
+			const suspend = vi.fn();
+			const customMcpServersTool = createCustomMcpServersTool(createContext(service));
+
+			await executeTool(customMcpServersTool, input, suspendCtx(suspend));
+			const result = await executeTool(customMcpServersTool, input, resumeCtx(true));
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: `Add the agent "Support" as a tool. You can test this agent at the Test URL. Publish the agent before you publish the server. ${DRAFT_NOTE}`,
+				}),
+			);
+			expect(result).toMatchObject({ success: true, tool: { brokenReason: 'not_published' } });
+		});
+
+		it('refuses an agent that the server already has, without a card', async () => {
+			service.listAgentCandidates.mockResolvedValue([
+				{
+					agentId: 'agent-1',
+					name: 'Support',
+					description: null,
+					personalisation: null,
+					reason: 'already_added',
+				},
+			]);
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'The server already has the agent "Support" as a tool.',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addAgentTool).not.toHaveBeenCalled();
+		});
+
+		it('refuses an unknown agent, without a card', async () => {
+			service.listAgentCandidates.mockResolvedValue([]);
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toEqual({
+				success: false,
+				refused: true,
+				reason: 'The project has no agent "agent-1".',
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addAgentTool).not.toHaveBeenCalled();
+		});
+
+		it('gives the service error for an agent that the server has', async () => {
+			service.addAgentTool.mockRejectedValue(
+				new Error('The server already has the agent "agent-1" as a tool.'),
+			);
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), input, resumeCtx(true)),
+			).rejects.toThrow('The server already has the agent "agent-1" as a tool.');
+		});
+	});
+
+	describe('add-node-tool', () => {
+		const input = { action: 'add-node-tool', serverId: SERVER_ID, node: slackNode };
+
+		it('checks the node, and names the node and the stored credential name on the card', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(service.checkNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				slackNode,
+			);
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'Marketing Tools',
+					message: `Add the node "Send Slack message" (n8n-nodes-base.slackTool) as a tool. AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
+					severity: 'info',
+				}),
+			);
+			expect(service.addNodeTool).not.toHaveBeenCalled();
+		});
+
+		it('names the resource and the operation of the node on the card', async () => {
+			const getDescription = vi.fn().mockResolvedValue({
+				properties: [
+					{ name: 'resource', options: [{ name: 'Message', value: 'message' }] },
+					{
+						name: 'operation',
+						default: 'post',
+						displayOptions: { show: { resource: ['channel'] } },
+						options: [{ name: 'Archive', value: 'delete' }],
+					},
+					{
+						name: 'operation',
+						default: 'post',
+						displayOptions: { show: { resource: ['message'] } },
+						options: [
+							{ name: 'Delete', value: 'delete' },
+							{ name: 'Send', value: 'post' },
+						],
+					},
+				],
+			});
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, { nodeService: { getDescription } } as never),
+				),
+				{
+					...input,
+					node: {
+						...slackNode,
+						name: 'Read messages',
+						nodeParameters: { resource: 'message', operation: 'delete' },
+					},
+				},
+				suspendCtx(suspend),
+			);
+
+			expect(getDescription).toHaveBeenCalledWith('n8n-nodes-base.slackTool', 2.3);
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: `Add the node "Read messages" (n8n-nodes-base.slackTool) as a tool. Operation: Message > Delete. AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
+				}),
+			);
+		});
+
+		it('names no default operation for an operation that is null, as n8n runs it with null', async () => {
+			const getDescription = vi.fn().mockResolvedValue({
+				properties: [
+					{
+						name: 'operation',
+						default: 'post',
+						options: [{ name: 'Send', value: 'post' }],
+					},
+				],
+			});
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, { nodeService: { getDescription } } as never),
+				),
+				{ ...input, node: { ...slackNode, nodeParameters: { operation: null } } },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({ message: expect.not.stringContaining('Operation:') }),
+			);
+		});
+
+		it('names the URL of an HTTP Request tool on the card', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{
+					...input,
+					node: {
+						name: 'Get weather',
+						nodeType: 'n8n-nodes-base.httpRequestTool',
+						nodeTypeVersion: 4.2,
+						nodeParameters: { url: 'https://api.example.com/weather' },
+					},
+				},
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: `Add the node "Get weather" (n8n-nodes-base.httpRequestTool) as a tool. It sends requests to https://api.example.com/weather. ${DRAFT_NOTE}`,
+				}),
+			);
+		});
+
+		it('names Gateway credits on the card', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{
+					...input,
+					node: {
+						...slackNode,
+						credentials: {
+							slackApi: { name: 'Other text', __aiGatewayManaged: true },
+						},
+					},
+				},
+				suspendCtx(suspend),
+			);
+
+			expect(service.checkNodeTool).toHaveBeenCalledWith(expect.anything(), {
+				...slackNode,
+				credentials: { slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true } },
+			});
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: expect.stringContaining(
+						'AI clients of the server can use it with: Gateway credits.',
+					),
+				}),
+			);
+		});
+
+		it('saves "Gateway credits" as the credential name for a Gateway credits node tool', async () => {
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{
+					...input,
+					node: {
+						...slackNode,
+						credentials: {
+							slackApi: { name: 'Other text', __aiGatewayManaged: true },
+						},
+					},
+				},
+				resumeCtx(true),
+			);
+
+			expect(service.addNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				{
+					...slackNode,
+					credentials: {
+						slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+					},
+				},
+			);
+		});
+
+		it('accepts Gateway credits without an id in the schema that the model gets', () => {
+			const customMcpServersTool = createCustomMcpServersTool(createContext(service));
+
+			const parsed = parseToolInput(customMcpServersTool, {
+				...input,
+				node: {
+					...slackNode,
+					credentials: { slackApi: { name: 'Gateway credits', __aiGatewayManaged: true } },
+				},
+			});
+
+			expect(parsed.success).toBe(true);
+		});
+
+		it('refuses a credential without an id, without a card', async () => {
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ ...input, node: { ...slackNode, credentials: { slackApi: { name: 'Slack account' } } } },
+				suspendCtx(suspend),
+			);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.checkNodeTool).not.toHaveBeenCalled();
+		});
+
+		it('shows no card when n8n refuses the node', async () => {
+			service.checkNodeTool.mockRejectedValue(
+				new Error('The URL of an HTTP Request tool must be a fixed value.'),
+			);
+			const suspend = vi.fn();
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), input, suspendCtx(suspend)),
+			).rejects.toThrow('The URL of an HTTP Request tool must be a fixed value.');
+
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.addNodeTool).not.toHaveBeenCalled();
+		});
+
+		it('adds the node after the approval, with the stored credential name', async () => {
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				resumeCtx(true),
+			);
+
+			expect(service.addNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				{
+					...slackNode,
+					credentials: { slackApi: { id: 'cred-1', name: 'Stored name of cred-1' } },
+				},
+			);
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				tool: { kind: 'node', nodeName: 'Send Slack message', toolName: 'send_slack_message' },
+			});
+		});
+
+		it('asks before each node tool, even after "Allow for this chat"', async () => {
+			const grantSessionToolApproval = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(createContext(service, { grantSessionToolApproval })),
+				input,
+				resumeCtx(true, 'session'),
+			);
+			expect(grantSessionToolApproval).not.toHaveBeenCalled();
+
+			const suspend = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, {
+						sessionApprovedToolKeys: new Set(['custom-mcp-servers:add-node-tool']),
+					}),
+				),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalled();
+			expect(service.addNodeTool).toHaveBeenCalledTimes(1);
+		});
+
+		it('refuses a node without a type', async () => {
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), {
+					...input,
+					node: { name: 'No type', nodeTypeVersion: 1 },
+				}),
+			).rejects.toThrow('Invalid input. node.nodeType:');
+		});
+	});
+
+	describe('get-node-tool', () => {
+		const input = { action: 'get-node-tool', serverId: SERVER_ID, toolId: nodeTool.id };
+
+		it('gives the stored node of a node tool', async () => {
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), input);
+
+			expect(service.getToolDetail).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				nodeTool.id,
+			);
+			expect(result).toMatchObject({
+				tool: { id: nodeTool.id, kind: 'node', toolName: 'send_slack_message' },
+				node: slackNode,
+			});
+		});
+
+		it('gives Gateway credits in the form that update-node-tool takes', async () => {
+			service.getToolDetail.mockResolvedValue({
+				...nodeTool,
+				sourceName: null,
+				inputs: [],
+				outputs: null,
+				node: {
+					...slackNode,
+					credentials: {
+						slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+					},
+				},
+			});
+
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), input);
+
+			expect(result).toMatchObject({
+				node: {
+					credentials: { slackApi: { name: 'Gateway credits', __aiGatewayManaged: true } },
+				},
+			});
+		});
+
+		it('refuses a tool that is not a node tool', async () => {
+			service.getToolDetail.mockResolvedValue({
+				...tool,
+				sourceName: 'Campaign stats',
+				inputs: [],
+				outputs: null,
+			});
+
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), input);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+		});
+
+		it('refuses a node tool whose node n8n cannot read', async () => {
+			service.getToolDetail.mockResolvedValue({
+				...nodeTool,
+				sourceName: null,
+				inputs: [],
+				outputs: null,
+				node: null,
+			});
+
+			const result = await executeTool(createCustomMcpServersTool(createContext(service)), input);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+		});
+	});
+
+	describe('update-node-tool', () => {
+		const changedNode = {
+			...slackNode,
+			nodeParameters: { ...slackNode.nodeParameters, channelId: 'C999' },
+		};
+		const input = {
+			action: 'update-node-tool',
+			serverId: SERVER_ID,
+			toolId: nodeTool.id,
+			node: changedNode,
+		};
+
+		beforeEach(() => {
+			service.getTool.mockResolvedValue({ server, tool: nodeTool, toolDraftsAvailable: true });
+		});
+
+		it('checks the node, and names the tool, the node and the stored credential name on the card', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(service.checkNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				changedNode,
+			);
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					resourceName: 'send_slack_message',
+					message: `Change the tool to the node "Send Slack message" (n8n-nodes-base.slackTool). AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
+					severity: 'info',
+				}),
+			);
+			expect(service.updateNodeTool).not.toHaveBeenCalled();
+		});
+
+		it('says on the card that a new node name gives the tool a new name', async () => {
+			const suspend = vi.fn();
+
+			await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ ...input, node: { ...changedNode, name: 'Post to Slack' } },
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: expect.stringContaining(
+						'After publication, AI clients must use the new name instead of "send_slack_message".',
+					),
+				}),
+			);
+		});
+
+		it('shows no card when the user cannot change the server', async () => {
+			service.assertCanWrite.mockRejectedValue(
+				new Error('User does not have the required permissions in this project'),
+			);
+			const suspend = vi.fn();
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), input, suspendCtx(suspend)),
+			).rejects.toThrow('User does not have the required permissions in this project');
+
+			expect(service.assertCanWrite).toHaveBeenCalledWith(undefined, 'update');
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('shows no card when n8n refuses the node', async () => {
+			service.checkNodeTool.mockRejectedValue(new Error('Credential "cred-1" is missing.'));
+			const suspend = vi.fn();
+
+			await expect(
+				executeTool(createCustomMcpServersTool(createContext(service)), input, suspendCtx(suspend)),
+			).rejects.toThrow('Credential "cred-1" is missing.');
+
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('refuses a workflow tool without a card', async () => {
+			service.getTool.mockResolvedValue({ server, tool, toolDraftsAvailable: true });
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ ...input, toolId: TOOL_ID },
+				suspendCtx(suspend),
+			);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('asks before each change, even after "Allow for this chat"', async () => {
+			const grantSessionToolApproval = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(createContext(service, { grantSessionToolApproval })),
+				input,
+				resumeCtx(true, 'session'),
+			);
+			expect(grantSessionToolApproval).not.toHaveBeenCalled();
+
+			const suspend = vi.fn();
+			await executeTool(
+				createCustomMcpServersTool(
+					createContext(service, {
+						sessionApprovedToolKeys: new Set(['custom-mcp-servers:update-node-tool']),
+					}),
+				),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(suspend).toHaveBeenCalled();
+			expect(service.updateNodeTool).toHaveBeenCalledTimes(1);
+		});
+
+		it('saves the node after the approval, with Gateway credits as a managed credential', async () => {
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{
+					...input,
+					node: {
+						...changedNode,
+						credentials: { slackApi: { name: 'Gateway credits', __aiGatewayManaged: true } },
+					},
+				},
+				resumeCtx(true),
+			);
+
+			expect(service.updateNodeTool).toHaveBeenCalledWith(
+				{ serverId: SERVER_ID, projectId: undefined },
+				nodeTool.id,
+				{
+					...changedNode,
+					credentials: {
+						slackApi: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
+					},
+				},
+			);
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				tool: { kind: 'node', toolName: 'send_slack_message' },
+			});
+		});
+	});
+
+	describe('node tool text', () => {
+		beforeEach(() => {
+			service.getTool.mockResolvedValue({ server, tool: nodeTool, toolDraftsAvailable: true });
+		});
+
+		it.each([
+			{ action: 'update-tool', serverId: SERVER_ID, toolId: nodeTool.id, toolName: 'other_name' },
+			{ action: 'generate', serverId: SERVER_ID, toolId: nodeTool.id },
+		])('refuses $action for a node tool without a card', async (input) => {
+			const suspend = vi.fn();
+
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				input,
+				suspendCtx(suspend),
+			);
+
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.updateTool).not.toHaveBeenCalled();
+			expect(service.generateTool).not.toHaveBeenCalled();
 		});
 	});
 });

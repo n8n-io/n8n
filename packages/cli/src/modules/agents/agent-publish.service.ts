@@ -9,8 +9,9 @@ import {
 	type PublishAgentDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { EventService, TelemetryProxy, loginIdOf } from '@n8n/backend-services';
+import { EventService, TelemetryProxy, loginOf } from '@n8n/backend-services';
 import {
+	CredentialsRepository,
 	TransactionRunner,
 	isUniqueConstraintError,
 	type OperationContext,
@@ -19,10 +20,12 @@ import {
 import { Container, Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import isEqual from 'lodash/isEqual';
+import { InstanceSettings } from 'n8n-core';
 import { v4 as uuid } from 'uuid';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, ConflictError, NotFoundError, UserError } from '@n8n/errors';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import {
 	KnowledgeFileRepository,
@@ -33,7 +36,12 @@ import { AgentDefinitionService } from './agent-definition.service';
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentSaveCompletionService } from './agent-save-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
+import {
+	AgentSkillVersionTelemetryService,
+	type AgentDraftSkillPinState,
+} from './agent-skill-version-telemetry.service';
 import type { AgentDefinition } from './utils/agent-definition';
+import { attachAgentGraph, resolveModelCredentialType } from './agent-graph-telemetry';
 import { buildAgentCapabilityTelemetryProperties } from './agent-telemetry';
 import { builderTelemetrySessionProperties } from './builder/builder-telemetry-session';
 import {
@@ -91,6 +99,32 @@ function requireValidValidation(
 	}
 }
 
+function publishedTelemetryProperties(
+	agent: ProjectAgent,
+	projectId: string,
+	user: User,
+	emitter: AgentPublishEmitter,
+	wasPublished: boolean,
+	published: AgentJsonConfig | null,
+	knowledgeTotals: KnowledgeFileTotals | undefined,
+	draftSkillPinState: AgentDraftSkillPinState | undefined,
+) {
+	return {
+		agent_id: agent.id,
+		project_id: projectId,
+		user_id: user.id,
+		trigger: wasPublished ? ('republish' as const) : emitter.trigger,
+		// The publish transaction sets this to the version that became active.
+		version_id: agent.activeVersionId!,
+		...buildAgentCapabilityTelemetryProperties(published, agent.integrations),
+		...draftSkillPinState,
+		...(knowledgeTotals && {
+			knowledge_file_count: knowledgeTotals.fileCount,
+			knowledge_total_bytes: knowledgeTotals.totalBytes,
+		}),
+	} as const;
+}
+
 function draftSchemaFromVersion(schema: AgentJsonConfig | null): AgentJsonConfig | null {
 	if (!schema) return null;
 	const draft = { ...schema };
@@ -133,6 +167,10 @@ export class AgentPublishService {
 		private readonly knowledgeFileRepository: KnowledgeFileRepository,
 		private readonly publishHistory: AgentPublishHistoryRepository,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
+		private readonly skillVersionTelemetry: AgentSkillVersionTelemetryService,
+		private readonly instanceSettings: InstanceSettings,
+		private readonly credentialsRepository: CredentialsRepository,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
 	) {}
 
 	/** `pushRef`: push connection of the tab that made the change; excluded from the `agentUpdated` broadcast. */
@@ -187,7 +225,10 @@ export class AgentPublishService {
 			published,
 		);
 
-		const knowledgeTotals = await this.readKnowledgeTotalsForTelemetry(agent.id);
+		const [knowledgeTotals, draftSkillPinState] = await Promise.all([
+			this.readKnowledgeTotalsForTelemetry(agent.id),
+			this.readDraftSkillPinStateForTelemetry(agent),
+		]);
 
 		await this.commitPublication(agent, expectedPublicationRevision, user, targetHistory, metadata);
 		this.eventService.emit('agent-saved', { agentId });
@@ -195,7 +236,16 @@ export class AgentPublishService {
 
 		this.runtimeCacheService.clearRuntimes(agentId);
 
-		this.trackPublished(agent, projectId, user, emitter, wasPublished, published, knowledgeTotals);
+		this.trackPublished(
+			agent,
+			projectId,
+			user,
+			emitter,
+			wasPublished,
+			published,
+			knowledgeTotals,
+			draftSkillPinState,
+		);
 		await emitSetupCompleted?.();
 
 		await this.reconcilePublishedServices(agent.id);
@@ -228,6 +278,8 @@ export class AgentPublishService {
 			});
 		}
 
+		await this.assertWithinKnowledgeStorageLimit(agent.id);
+
 		const credentialProvider = new AgentsCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -247,6 +299,12 @@ export class AgentPublishService {
 		requireValidValidation(validation);
 		await this.assertChannelsStartable(agent, projectId);
 		return validation;
+	}
+
+	/** Knowledge is not versioned, so a republish of an older version counts the files that the agent has now. */
+	private async assertWithinKnowledgeStorageLimit(agentId: string): Promise<void> {
+		if (!this.knowledgeAvailabilityService.isModuleActive()) return;
+		await this.knowledgeStorageUsage.assertAgentNotOverLimit(agentId, {});
 	}
 
 	/**
@@ -325,6 +383,13 @@ export class AgentPublishService {
 		// A concurrent unpublication makes unpublishAgent skip the archive write.
 		if (!current.isArchived) await this.setArchived(agentId, projectId, true, pushRef, by);
 
+		const { AgentWakeupTimerService } = await import('./scheduling/agent-wakeup-timer.service.js');
+		await Container.get(AgentWakeupTimerService)
+			.cancelAllForAgent(agentId)
+			.catch((error) =>
+				this.logger.warn('Failed to cancel wakeup timers on archive', { agentId, error }),
+			);
+
 		this.reportArchived(agentId, projectId, user, ctx);
 		return await getAgentOrThrow(this.agentRepository, agentId, projectId);
 	}
@@ -362,7 +427,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_ARCHIVED_AGENT, {
 			agent_id: agentId,
@@ -389,7 +454,7 @@ export class AgentPublishService {
 			user,
 			agentId,
 			projectId,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_UNARCHIVED_AGENT, {
 			agent_id: agentId,
@@ -434,6 +499,22 @@ export class AgentPublishService {
 		}
 	}
 
+	/** Make sure a failed draft pin read never stops the publication. */
+	private async readDraftSkillPinStateForTelemetry(
+		agent: ProjectAgent,
+	): Promise<AgentDraftSkillPinState | undefined> {
+		try {
+			const draftSkillRefs = await this.agentSkillRefs.refsForDraft(agent, {});
+			return await this.skillVersionTelemetry.collectDraftSkillPinState(draftSkillRefs);
+		} catch (error) {
+			this.logger.warn('Failed to read draft skill pin state for the publish event', {
+				agentId: agent.id,
+				error,
+			});
+			return undefined;
+		}
+	}
+
 	/**
 	 * One event per surface rather than one event with a `by` property, matching
 	 * the creation and modification events. Written as a switch because
@@ -448,40 +529,86 @@ export class AgentPublishService {
 		wasPublished: boolean,
 		published: AgentJsonConfig | null,
 		knowledgeTotals: KnowledgeFileTotals | undefined,
+		draftSkillPinState: AgentDraftSkillPinState | undefined,
 	): void {
-		const properties = {
-			agent_id: agent.id,
-			project_id: projectId,
-			user_id: user.id,
-			trigger: wasPublished ? ('republish' as const) : emitter.trigger,
-			// Set by the transaction above to either targetHistory.versionId or
-			// agent.versionId, so it is never null on this path.
-			version_id: agent.activeVersionId!,
-			...buildAgentCapabilityTelemetryProperties(published, agent.integrations),
-			...(knowledgeTotals && {
-				knowledge_file_count: knowledgeTotals.fileCount,
-				knowledge_total_bytes: knowledgeTotals.totalBytes,
-			}),
-		} as const;
+		const properties = publishedTelemetryProperties(
+			agent,
+			projectId,
+			user,
+			emitter,
+			wasPublished,
+			published,
+			knowledgeTotals,
+			draftSkillPinState,
+		);
+
+		const resolution = resolveModelCredentialType(published?.model, published?.credential);
+		if (resolution.status === 'lookup') {
+			void this.trackPublishedResolved(
+				agent,
+				emitter,
+				properties,
+				published,
+				resolution.credentialId,
+			);
+			return;
+		}
+		this.emitPublished(agent, emitter, properties, published, resolution.type);
+	}
+
+	private async trackPublishedResolved(
+		agent: ProjectAgent,
+		emitter: AgentPublishEmitter,
+		properties: ReturnType<typeof publishedTelemetryProperties>,
+		published: AgentJsonConfig | null,
+		credentialId: string,
+	): Promise<void> {
+		let modelCredentialType: string | undefined;
+		try {
+			modelCredentialType =
+				(await this.credentialsRepository.findTypeById(credentialId)) ?? undefined;
+		} catch {
+			modelCredentialType = undefined;
+		}
+		try {
+			this.emitPublished(agent, emitter, properties, published, modelCredentialType);
+		} catch {
+			// Telemetry must never fail a publish that already succeeded.
+		}
+	}
+
+	private emitPublished(
+		agent: ProjectAgent,
+		emitter: AgentPublishEmitter,
+		properties: ReturnType<typeof publishedTelemetryProperties>,
+		published: AgentJsonConfig | null,
+		modelCredentialType: string | undefined,
+	): void {
+		const payload = attachAgentGraph(properties, {
+			config: published,
+			integrations: agent.integrations,
+			modelCredentialType,
+			hmacSecret: () => this.instanceSettings.hmacSignatureSecret,
+		});
 
 		switch (emitter.by) {
 			case 'user':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_PUBLISHED_AGENT, {
-					...properties,
-					event_version: '2',
+					...payload,
+					event_version: '3',
 				});
 				return;
 			case 'builder':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.BUILDER_PUBLISHED_AGENT, {
-					...properties,
+					...payload,
 					...builderTelemetrySessionProperties(),
-					event_version: '1',
+					event_version: '2',
 				});
 				return;
 			case 'mcp':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.MCP_PUBLISHED_AGENT, {
-					...properties,
-					event_version: '1',
+					...payload,
+					event_version: '2',
 				});
 		}
 	}
@@ -583,37 +710,44 @@ export class AgentPublishService {
 		const previousSkillRefs = await this.agentSkillRefs.refsForDraft(agent, {});
 		const previousSchema = agent.schema ? toAgentDocument(agent.schema, previousSkillRefs) : null;
 		const previousTools = agent.tools ?? {};
-		const { tasksChanged, nextSchema, nextSkillRefs } = await this.transactionRunner.run(
-			{},
-			async (ctx) => {
-				const definition = await this.definitionService.readVersion(version, ctx);
-				definition.schema = draftSchemaFromVersion(definition.schema);
-				agent.versionId = nextVersionId;
-				// Each skill ref is pinned to the version that the published version ran.
-				// No skill row is written, so this needs no skill permission.
-				const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
-				await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
-				return {
-					tasksChanged: changed,
-					nextSchema: definition.schema,
-					nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
-				};
-			},
-		);
+		const { tasksChanged, nextSkillRefs } = await this.transactionRunner.run({}, async (ctx) => {
+			const definition = await this.definitionService.readVersion(version, ctx);
+			definition.schema = draftSchemaFromVersion(definition.schema);
+			agent.versionId = nextVersionId;
+			// Each skill ref is pinned to the version that the published version ran.
+			// No skill row is written, so this needs no skill permission.
+			const changed = await this.definitionService.replaceDraft(agent, definition, ctx, version);
+			await this.definitionService.captureVersion(agent, context.user, ctx, context.modifiedBy);
+			return {
+				tasksChanged: changed,
+				nextSkillRefs: await this.agentSkillRefs.refsForDraft(agent, ctx),
+			};
+		});
 		const integrations = agent.integrations ?? [];
+		const nextConfig = agent.schema ? toAgentDocument(agent.schema, nextSkillRefs) : null;
+		const draftSkillPinState = await this.skillVersionTelemetry.recordVersionChanges({
+			agentId: agent.id,
+			projectId: agent.projectId,
+			userId: context.user.id,
+			surface: context.modifiedBy,
+			origin: 'agent_restore',
+			previousSkillRefs,
+			nextSkillRefs,
+		});
 		await this.saveCompletion.configurationSaved(
 			{
 				agent,
-				config: nextSchema,
+				config: nextConfig,
 				projectId: agent.projectId,
 				user: context.user,
 				by: context.modifiedBy,
-				changedParts: diffAgentConfigParts(previousSchema, nextSchema, integrations, integrations, {
+				changedParts: diffAgentConfigParts(previousSchema, nextConfig, integrations, integrations, {
 					tools: !isEqual(previousTools, agent.tools),
 					skills: !isEqual(previousSkillRefs, nextSkillRefs),
 					tasks: tasksChanged,
 				}),
-				changedSettings: diffAgentConfigSettings(previousSchema, nextSchema),
+				changedSettings: diffAgentConfigSettings(previousSchema, nextConfig),
+				draftSkillPinState,
 			},
 			context.pushRef,
 			null,
@@ -801,6 +935,20 @@ export class AgentPublishService {
 		await Container.get(AgentTaskService)
 			.requestReconcile(agentId)
 			.catch((error) => this.logger.warn('Failed to reconcile agent tasks', { agentId, error }));
+
+		if (!current?.activeVersionId) {
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService)
+				.cancelAllForAgent(agentId, { publishedOnly: true })
+				.catch((error) =>
+					this.logger.warn('Failed to cancel published wakeup timers on unpublish', {
+						agentId,
+						error,
+					}),
+				);
+		}
 	}
 
 	private async commitUnpublication(

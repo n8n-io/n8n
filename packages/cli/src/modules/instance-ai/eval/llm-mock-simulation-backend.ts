@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import type { InstanceAiEvalAgentScenarioSeed, ToolTestCapability } from '@n8n/api-types';
+import type {
+	InstanceAiEvalAgentScenarioSeed,
+	ToolCallEvidence,
+	ToolTestCapability,
+} from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { OperationalError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { Service } from '@n8n/di';
-import type { EvalLlmMockHandler } from 'n8n-core';
 import type { FetchFn } from '@n8n/agents';
 import type { IHttpRequestMethods, INode } from 'n8n-workflow';
 
@@ -14,6 +17,7 @@ import type {
 	SimulatedReply,
 	SimulationBackend,
 	SimulationWorld,
+	ToolCallContext,
 } from '@/modules/agents/simulation/tool-simulation.contracts';
 
 import type { AgentSeedToolSummary } from './agent-scenario-seed';
@@ -50,11 +54,15 @@ const SERVED_KINDS = new Set<ToolTestCapability['kind']>(['node', 'workflow', 'm
 
 /**
  * Simulation backend on the agent eval LLM mock: every reply is `made_up`. A world is a scenario
- * seed from the chat's first message, so later replies stay coherent.
+ * seed from the chat's first message, so later replies stay coherent. A saved world holds the
+ * seed and the scenario hints, so another main restores the same scenario.
  */
 @Service()
 export class LlmMockSimulationBackend implements SimulationBackend {
 	readonly id = 'llm-mock' as const;
+
+	/** The scenario of each open world, by world ID. */
+	private readonly scenarios = new Map<string, SavedLlmMockWorld>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -93,6 +101,34 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 		return await this.buildWorld(mocks, `llm-mock-${randomUUID()}`, agent, seed, scenarioHints);
 	}
 
+	async saveWorld(worldId: string): Promise<string | undefined> {
+		const scenario = this.scenarios.get(worldId);
+		return await Promise.resolve(scenario ? JSON.stringify(scenario) : undefined);
+	}
+
+	/** Builds the world again from the saved seed and hints, not from the chat input of the turn. */
+	async restoreWorld(
+		worldId: string,
+		saved: unknown,
+		{ agent }: OpenWorldInput,
+	): Promise<SimulationWorld> {
+		if (!isSavedLlmMockWorld(saved)) {
+			throw new UnexpectedError(`The saved LLM mock world is not ${SAVED_WORLD_FORMAT} format.`);
+		}
+		return await this.buildWorld(
+			await loadMocks(),
+			worldId,
+			agent,
+			saved.seed,
+			saved.scenarioHints,
+		);
+	}
+
+	async closeWorld(worldId: string): Promise<void> {
+		this.scenarios.delete(worldId);
+		await Promise.resolve();
+	}
+
 	private async buildWorld(
 		mocks: Mocks,
 		worldId: string,
@@ -108,7 +144,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			MCP_MOCK_GENERATION_FAILURE_PREFIX,
 			WEB_SEARCH_MOCK_FAILURE_NOTE,
 		} = mocks;
-		const httpMock: EvalLlmMockHandler = createLlmMockHandler({
+		const httpMock = createLlmMockHandler({
 			scenarioHints,
 			globalContext: seed.globalContext,
 			nodeHints: seed.toolHints,
@@ -154,19 +190,22 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			onSearch: () => {},
 		});
 
+		this.scenarios.set(worldId, { format: SAVED_WORLD_FORMAT, seed, scenarioHints });
 		return {
 			worldId,
 			backend: this.id,
 			handleRequest: async (request, call): Promise<SimulatedReply> => {
 				// A stopped run neither starts nor waits for a generation.
 				const { signal } = call;
+				// The mock writes nothing, but a held send or change shows as held in the test chat.
+				const evidence = heldWriteEvidence(call);
 				if (signal?.aborted) throw stoppedError();
 				if (request.protocol === 'web_search') {
 					const body = await untilStopped(webSearch(request.args, { signal }), signal);
 					if (body.note === WEB_SEARCH_MOCK_FAILURE_NOTE) {
 						return { outcome: 'unavailable', detail: 'The LLM mock failed to answer this search.' };
 					}
-					return { outcome: 'served', source: 'made_up', status: 200, body };
+					return { outcome: 'served', source: 'made_up', ...evidence, status: 200, body };
 				}
 				if (request.protocol === 'mcp') {
 					const server = mcpServers.find((entry) => entry.name === request.server);
@@ -207,6 +246,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 					return {
 						outcome: 'served',
 						source: 'made_up',
+						...evidence,
 						status: response.status,
 						headers: Object.fromEntries(response.headers.entries()),
 						body: text,
@@ -227,9 +267,10 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 							method: request.method as IHttpRequestMethods,
 							headers: request.headers,
 							body: request.body as never,
-							...(signal ? { abortSignal: signal } : {}),
 						},
 						node,
+						// The handler stops the model call and records no write when this signal aborts.
+						signal,
 					),
 					signal,
 				);
@@ -243,6 +284,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 				return {
 					outcome: 'served',
 					source: 'made_up',
+					...evidence,
 					status: response.statusCode,
 					headers: response.headers,
 					body: response.body,
@@ -250,6 +292,33 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			},
 		};
 	}
+}
+
+const SAVED_WORLD_FORMAT = 'n8n-llm-mock-world';
+
+interface SavedLlmMockWorld {
+	format: typeof SAVED_WORLD_FORMAT;
+	seed: InstanceAiEvalAgentScenarioSeed;
+	scenarioHints: string;
+}
+
+function isSavedLlmMockWorld(value: unknown): value is SavedLlmMockWorld {
+	if (typeof value !== 'object' || value === null) return false;
+	const { format, seed, scenarioHints } = value as Record<string, unknown>;
+	if (format !== SAVED_WORLD_FORMAT || typeof scenarioHints !== 'string') return false;
+	if (typeof seed !== 'object' || seed === null) return false;
+	const { globalContext, toolHints } = seed as Record<string, unknown>;
+	return (
+		typeof globalContext === 'string' &&
+		typeof toolHints === 'object' &&
+		toolHints !== null &&
+		Object.values(toolHints).every((hint) => typeof hint === 'string')
+	);
+}
+
+/** `world_write` for every reply of a call that n8n holds as a send or change. Reads get none. */
+function heldWriteEvidence(call: ToolCallContext): { evidence?: ToolCallEvidence[] } {
+	return call.actionMode === 'write_hold' ? { evidence: ['world_write'] } : {};
 }
 
 function mockMcpUrl(serverName: string, origin = DEFAULT_MCP_MOCK_ORIGIN): string {

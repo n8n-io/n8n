@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/vue';
+import { fireEvent, render, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 
 import N8nSettingsEnableRow from './SettingsEnableRow.vue';
@@ -118,6 +118,46 @@ describe('N8nSettingsEnableRow', () => {
 		expect(emitted()['update:enabled']).toBeUndefined();
 	});
 
+	it('shows why the switch is disabled and links the reason to the switch', () => {
+		const { getByRole, getByTestId } = render(N8nSettingsEnableRow, {
+			props: {
+				title: 'Enable Agents',
+				description: 'Allow users to build and run agents.',
+				disabled: true,
+				disabledReason: 'Set by an environment variable.',
+			},
+		});
+
+		expect(getByTestId('settings-enable-row-disabled-reason')).toHaveTextContent(
+			'Set by an environment variable.',
+		);
+		expect(getByRole('switch', { name: 'Enable Agents' })).toHaveAccessibleDescription(
+			'Set by an environment variable.',
+		);
+	});
+
+	it('explains a disabled switch with its tooltip', async () => {
+		const { getByRole } = render(N8nSettingsEnableRow, {
+			props: {
+				title: 'Enable Agents',
+				description: 'Allow users to build and run agents.',
+				disabled: true,
+				disabledReason: 'Set by an environment variable.',
+			},
+		});
+
+		// Reka UI opens a tooltip on a mouse pointermove.
+		getByRole('switch', { name: 'Enable Agents' }).dispatchEvent(
+			new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }),
+		);
+
+		await waitFor(() =>
+			expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent(
+				'Set by an environment variable.',
+			),
+		);
+	});
+
 	it('does not toggle from a status badge', async () => {
 		const { getByTestId, emitted } = render(N8nSettingsEnableRow, {
 			props: {
@@ -133,8 +173,8 @@ describe('N8nSettingsEnableRow', () => {
 		expect(emitted()['update:enabled']).toBeUndefined();
 	});
 
-	it('renders a divider and leaves the card to the page', () => {
-		const { getByTestId, queryByTestId } = render(N8nSettingsEnableRow, {
+	it('leaves the card and the dividers to the group', () => {
+		const { container, queryByTestId } = render(N8nSettingsEnableRow, {
 			props: {
 				title: 'Enable Agents',
 				description: 'Allow users to build and run agents.',
@@ -142,6 +182,7 @@ describe('N8nSettingsEnableRow', () => {
 		});
 
 		expect(queryByTestId('settings-row-group')).not.toBeInTheDocument();
-		expect(getByTestId('settings-row-divider')).toBeInTheDocument();
+		expect(queryByTestId('settings-row-divider')).not.toBeInTheDocument();
+		expect(container.firstElementChild).toHaveAttribute('data-item');
 	});
 });

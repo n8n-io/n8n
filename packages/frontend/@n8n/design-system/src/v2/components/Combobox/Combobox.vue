@@ -13,9 +13,16 @@ import {
 } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
 import N8nSpinner from '@n8n/design-system/components/N8nSpinner/Spinner.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
+
+import {
+	fieldControlIconSize,
+	fieldIconStrokeWidth,
+	fieldLeadingIconSize,
+} from '../../utils/fieldIconSize';
 
 import { N8nTagsInput2, TagsInputInput, type TagsInputValue } from '../TagsInput';
 import type {
@@ -56,8 +63,11 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	sideOffset: 4,
 	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
+	menuWidth: 'trigger',
 	loading: false,
 	teleported: true,
+	resetSearchTermOnBlur: true,
 });
 
 const { t } = useI18n();
@@ -78,8 +88,6 @@ const anchorAttrs = computed(() =>
 const rootProps = useForwardPropsEmits(
 	reactivePick(
 		props,
-		'open',
-		'defaultOpen',
 		'disabled',
 		'required',
 		'multiple',
@@ -93,10 +101,13 @@ const rootProps = useForwardPropsEmits(
 
 const vnodeProps = getCurrentInstance()?.vnode.props ?? {};
 const isModelControlled = 'modelValue' in vnodeProps || 'model-value' in vnodeProps;
+const isOpenControlled = 'open' in vnodeProps;
 
 const internalValue = ref<ComboboxValue | ComboboxValue[] | undefined>(props.defaultValue);
+const internalOpen = ref(props.defaultOpen ?? false);
 
 const rootModelValue = computed(() => (isModelControlled ? props.modelValue : internalValue.value));
+const rootOpen = computed(() => (isOpenControlled ? props.open : internalOpen.value));
 
 const inputRef = useTemplateRef<
 	InstanceType<typeof ComboboxInput> | InstanceType<typeof TagsInputInput>
@@ -136,6 +147,13 @@ function onSearchTermUpdate(value: string) {
 	emit('update:searchTerm', value);
 }
 
+function onOpenUpdate(open: boolean) {
+	if (!isOpenControlled) {
+		internalOpen.value = open;
+	}
+	emit('update:open', open);
+}
+
 function setSelectedValue(value: ComboboxValue | ComboboxValue[] | undefined) {
 	onModelValueUpdate(value);
 }
@@ -154,7 +172,7 @@ function warnInvalidItem(message: string, item: ComboboxItem) {
 	}
 
 	// eslint-disable-next-line no-console
-	console.warn(`[N8nCombobox2] ${message}`, item);
+	console.warn(`[N8nCombobox] ${message}`, item);
 }
 
 function normaliseOption(item: ComboboxOptionBase): ComboboxOptionBase | undefined {
@@ -262,6 +280,9 @@ const sizes: Record<ComboboxSizes, string> = {
 };
 
 const sizeClass = computed(() => sizes[props.size]);
+const controlIconSize = computed(() => fieldControlIconSize[props.size]);
+const leadingIconSize = computed(() => fieldLeadingIconSize[props.size]);
+const iconStrokeWidth = computed(() => fieldIconStrokeWidth(props.size));
 
 function getDisplayValue(value: unknown): string {
 	if (value === undefined || value === null) {
@@ -337,6 +358,8 @@ function showClearButton(value: ComboboxValue | ComboboxValue[] | undefined): bo
 
 function onClear() {
 	setSelectedValue(props.multiple ? [] : undefined);
+	// Close the menu here. A bubbling Escape keydown also closes a parent dialog.
+	onOpenUpdate(false);
 
 	void nextTick(() => {
 		const element = getInputElement();
@@ -345,13 +368,83 @@ function onClear() {
 		}
 
 		element.value = '';
-		element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		// Dispatch an InputEvent so reka-ui updates its internal search term state.
+		element.dispatchEvent(new InputEvent('input', { bubbles: true, data: null }));
+		// openOnFocus opens the menu when focus moves to the input. Close it again.
 		element.focus();
+		onOpenUpdate(false);
 	});
 }
 
+/** The embedded tags field must not create tags from typed text. Values come from the list. */
+const multipleTagsProps = {
+	delimiter: '',
+	addOnPaste: false,
+	addOnBlur: false,
+	addOnTab: false,
+};
+
+function allowedTagValues(): Set<string> {
+	const allowed = new Set(optionItems.value.map((item) => item.value));
+	const current = rootModelValue.value;
+	if (Array.isArray(current)) {
+		for (const value of current) {
+			allowed.add(value);
+		}
+	}
+	return allowed;
+}
+
 function onTagsUpdate(value: TagsInputValue[]) {
-	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
+	const allowed = allowedTagValues();
+	const next = value.filter((tag): tag is string => typeof tag === 'string' && allowed.has(tag));
+	const current = Array.isArray(rootModelValue.value) ? rootModelValue.value : [];
+	if (next.length === current.length && next.every((entry, index) => entry === current[index])) {
+		return;
+	}
+	setSelectedValue(next);
+}
+
+// Single selection writes the chosen label into the input. Select that label on
+// focus so the next key replaces it and starts a search. Leave any other text
+// in place. Selecting a preserved search query would replace it on the next key.
+// The click that focuses the field places a caret on mouseup, which would clear
+// the label selection. Skip that mouseup. A later click can place the caret.
+let keepLabelSelection = false;
+
+function showsCommittedLabel(value: string): boolean {
+	const label = getDisplayValue(rootModelValue.value);
+	return label.length > 0 && value === label;
+}
+
+function onInputMouseDown(event: MouseEvent) {
+	const target = event.target;
+	keepLabelSelection =
+		target instanceof HTMLInputElement &&
+		document.activeElement !== target &&
+		showsCommittedLabel(target.value);
+}
+
+function onInputFocus(event: FocusEvent) {
+	const target = event.target;
+	if (!(target instanceof HTMLInputElement) || !showsCommittedLabel(target.value)) {
+		return;
+	}
+
+	target.select();
+}
+
+function onInputMouseUp(event: MouseEvent) {
+	if (!keepLabelSelection) {
+		return;
+	}
+
+	keepLabelSelection = false;
+	event.preventDefault();
+}
+
+function onInputBlur() {
+	keepLabelSelection = false;
 }
 </script>
 
@@ -362,9 +455,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 		v-bind="rootProps"
 		:model-value="rootModelValue"
 		:default-value="isModelControlled ? props.defaultValue : undefined"
+		:open="rootOpen"
 		:open-on-focus="true"
 		@update:model-value="onModelValueUpdate"
-		@update:open="emit('update:open', $event)"
+		@update:open="onOpenUpdate"
 		@highlight="emit('highlight', $event)"
 	>
 		<ComboboxAnchor
@@ -382,12 +476,30 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:key="selectedItem?.value ?? 'none'"
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
-					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
-						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
+					<slot
+						name="item-leading"
+						:item="selectedItem"
+						:ui="{
+							class: $style.leadingIconGlyph,
+							size: leadingIconSize,
+							strokeWidth: iconStrokeWidth,
+						}"
+					>
+						<IconOrEmojiGlyph
+							:icon="selectedItem.icon"
+							:class="$style.leadingIconGlyph"
+							:size="leadingIconSize"
+							:stroke-width="iconStrokeWidth"
+						/>
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
+					<IconOrEmojiGlyph
+						:icon="props.icon"
+						:class="$style.leadingIconGlyph"
+						:size="leadingIconSize"
+						:stroke-width="iconStrokeWidth"
+					/>
 				</span>
 			</template>
 
@@ -401,6 +513,7 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:display-value="getDisplayValue"
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
+				v-bind="multipleTagsProps"
 				@update:model-value="onTagsUpdate"
 			>
 				<template #input="inputProps">
@@ -443,6 +556,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
 				v-bind="inputAttrs"
+				@mousedown="onInputMouseDown"
+				@focus="onInputFocus"
+				@mouseup="onInputMouseUp"
+				@blur="onInputBlur"
 				@update:model-value="onSearchTermUpdate"
 			/>
 
@@ -462,7 +579,7 @@ function onTagsUpdate(value: TagsInputValue[]) {
 					@mousedown.prevent
 					@click.stop="onClear"
 				>
-					<Icon icon="x" size="small" />
+					<Icon icon="x" :size="controlIconSize" />
 				</button>
 				<ComboboxTrigger as-child>
 					<button
@@ -472,7 +589,7 @@ function onTagsUpdate(value: TagsInputValue[]) {
 						:aria-label="t('combobox.showPopup')"
 						@mousedown.prevent
 					>
-						<Icon icon="chevron-down" :class="$style.trailingIcon" />
+						<Icon icon="chevron-down" :class="$style.trailingIcon" :size="controlIconSize" />
 					</button>
 				</ComboboxTrigger>
 			</template>
@@ -484,7 +601,12 @@ function onTagsUpdate(value: TagsInputValue[]) {
 		>
 			<ComboboxContent
 				position="popper"
-				:class="[$style.comboboxContent, props.contentClass]"
+				:class="[
+					$style.comboboxContent,
+					props.menuWidth === 'content' && $style.menuWidthContent,
+					props.contentClass,
+				]"
+				:data-menu-width="props.menuWidth"
 				:align="props.align"
 				:side="props.side"
 				:side-offset="props.sideOffset"
@@ -514,7 +636,12 @@ function onTagsUpdate(value: TagsInputValue[]) {
 							:key="`section-${sectionIndex}-item-${String(item.value)}`"
 						>
 							<slot name="item" :item="item">
-								<N8nComboboxItem v-bind="item">
+								<N8nComboboxItem
+									v-bind="item"
+									:icon-size="leadingIconSize"
+									:item-overflow="itemOverflow"
+									:stroke-width="iconStrokeWidth"
+								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
 										<slot name="item-leading" :item="item" :ui="ui" />
 									</template>
@@ -566,6 +693,10 @@ function onTagsUpdate(value: TagsInputValue[]) {
 	color: var(--input--color--text);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not([data-disabled]):hover:not(:focus-within):not(:has(.clearButton:hover)) {
 		cursor: text;
@@ -764,17 +895,37 @@ function onTagsUpdate(value: TagsInputValue[]) {
 
 	display: flex;
 	flex-direction: column;
-	min-width: var(--reka-combobox-trigger-width);
+	width: var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, max-content));
+	// A smaller width or max-width token must win over the input width.
+	// min-width beats width and max-width, so the fallback uses those tokens first.
+	min-width: var(
+		--n8n-combobox--content-min-width,
+		min(
+			var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width)),
+			var(--n8n-combobox--content-max-width, var(--reka-combobox-trigger-width))
+		)
+	);
+	max-width: var(
+		--n8n-combobox--content-max-width,
+		var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, none))
+	);
 	max-height: min(
 		var(--combobox-content--max-height),
 		var(--reka-combobox-content-available-height, 75dvh)
 	);
 }
 
+.menuWidthContent {
+	width: var(--n8n-combobox--content-width, max-content);
+	min-width: var(--n8n-combobox--content-min-width, var(--spacing--4xl));
+	max-width: var(--n8n-combobox--content-max-width, none);
+}
+
 .comboboxViewport {
 	--combobox-viewport--padding: var(--spacing--4xs);
 
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
 	padding: var(--combobox-viewport--padding);

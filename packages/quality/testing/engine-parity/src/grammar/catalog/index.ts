@@ -1,21 +1,40 @@
+import { aggregateAll, aggregateFields } from './aggregate';
+import { codeAllItems, codeEachItem } from './code';
+import { filter } from './filter';
 import { ifCondition } from './if';
-import { mergeAppend } from './merge';
+import { limit } from './limit';
+import { mergeAppend, mergeCombineByFields, mergeCombineByPosition } from './merge';
 import { noOp } from './no-op';
 import { setManual, setRaw } from './set';
+import { sort } from './sort';
+import { splitInBatches } from './split-in-batches';
 import { splitOut } from './split-out';
+import { switchExpression, switchRules } from './switch';
 import { manualTrigger } from './triggers';
 import type { CatalogEntry, NodeRole } from './types';
 
-export type { CatalogEntry, GenContext, NodeRole, ParamDraft } from './types';
+export type { CatalogEntry, CodeSpec, GenContext, NodeRole, ParamDraft } from './types';
 export { outputCount } from './types';
 
 const entries: CatalogEntry[] = [
 	setManual,
 	setRaw,
 	ifCondition,
+	switchRules,
+	switchExpression,
 	mergeAppend,
+	mergeCombineByPosition,
+	mergeCombineByFields,
 	splitOut,
+	filter,
+	aggregateFields,
+	aggregateAll,
+	sort,
+	limit,
 	noOp,
+	splitInBatches,
+	codeAllItems,
+	codeEachItem,
 	manualTrigger,
 ];
 

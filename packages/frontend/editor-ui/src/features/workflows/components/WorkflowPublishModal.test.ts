@@ -2,12 +2,15 @@ import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import WorkflowPublishModal from '@/features/workflows/components/WorkflowPublishModal.vue';
+import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { WORKFLOW_PUBLISH_MODAL_KEY } from '@/app/constants';
+import { CLARIFY_PUBLISHING_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { STORES } from '@n8n/stores';
-import { waitFor } from '@testing-library/vue';
+import { cleanup, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { WEBHOOK_NODE_TYPE, NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 import {
@@ -19,7 +22,6 @@ const mockPublishWorkflow = vi.fn();
 const mockShowMessage = vi.fn();
 const mockShowError = vi.fn();
 const mockTelemetryTrack = vi.fn();
-const mockModalClosed = vi.fn();
 
 vi.mock('@/app/composables/useWorkflowActivate', () => ({
 	useWorkflowActivate: () => ({
@@ -62,13 +64,10 @@ const renderComponent = createComponentRenderer(WorkflowPublishModal, {
 	pinia: createTestingPinia({ initialState, stubActions: false }),
 	global: {
 		stubs: {
-			Modal: {
-				props: ['eventBus'],
+			Dialog: {
+				props: ['open', 'header'],
 				template:
-					'<div role="dialog"><slot name="header" /><slot name="content" /><slot name="footer" /></div>',
-				created() {
-					this.eventBus?.on('close', mockModalClosed);
-				},
+					'<div v-if="open" role="dialog"><h2 v-if="header">{{ header }}</h2><slot /></div>',
 			},
 			WorkflowVersionForm: {
 				template: `
@@ -77,6 +76,9 @@ const renderComponent = createComponentRenderer(WorkflowPublishModal, {
 					</div>
 				`,
 				props: ['versionName', 'description', 'disabled'],
+				methods: {
+					focusInput: vi.fn(),
+				},
 			},
 		},
 	},
@@ -148,6 +150,8 @@ describe('WorkflowPublishModal', () => {
 			success: true,
 			errorHandled: false,
 		});
+
+		useUIStore().openModal(WORKFLOW_PUBLISH_MODAL_KEY);
 	});
 
 	/** Mirrors the push handler that flips the document to "published" out of band. */
@@ -167,6 +171,7 @@ describe('WorkflowPublishModal', () => {
 	}
 
 	afterEach(() => {
+		cleanup();
 		vi.clearAllMocks();
 	});
 
@@ -267,15 +272,15 @@ describe('WorkflowPublishModal', () => {
 			// push confirmed the publish first - the modal cannot tell the difference.
 			mockPublishWorkflow.mockReset().mockResolvedValue({ success: true, errorHandled: false });
 
-			const { getByTestId } = renderComponent();
+			const { getByTestId, queryByTestId } = renderComponent();
 
 			await userEvent.type(getByTestId('workflow-publish-version-name-input'), 'v1.0.0');
 			await userEvent.click(getByTestId('workflow-publish-button'));
 
 			await waitFor(() => {
-				expect(mockModalClosed).toHaveBeenCalled();
+				expect(useUIStore().isModalActiveById[WORKFLOW_PUBLISH_MODAL_KEY]).not.toBe(true);
 			});
-			expect(getByTestId('workflow-publish-cancel-button')).not.toBeDisabled();
+			expect(queryByTestId('workflow-publish-cancel-button')).not.toBeInTheDocument();
 		});
 
 		it('does not claim "no changes to publish" while a publish is in flight', async () => {
@@ -369,4 +374,59 @@ describe('WorkflowPublishModal', () => {
 			expect(queryByTestId('workflow-publish-callout-reattempt')).not.toBeInTheDocument();
 		});
 	});
+
+	// Experiment cleanup (169_clarify_publishing)
+	describe('clarify publishing variant-b wording', () => {
+		const setFlag = (value: string) => {
+			usePostHog().overrides = { [CLARIFY_PUBLISHING_EXPERIMENT.name]: { value } };
+		};
+
+		afterEach(() => {
+			usePostHog().overrides = {};
+		});
+
+		it('names the modal and its button "Update" for a published workflow', () => {
+			setFlag('variant-b');
+
+			const { getByTestId, getByRole } = renderComponent();
+
+			expect(getByRole('heading')).toHaveTextContent('Update workflow');
+			expect(getByTestId('workflow-publish-button')).toHaveTextContent('Update');
+		});
+
+		it('names the modal and its button "Turn on" for a workflow that is not published', () => {
+			setFlag('variant-b');
+			workflowDocumentStore.setActiveState({ activeVersionId: null, activeVersion: null });
+
+			const { getByTestId, getByRole } = renderComponent();
+
+			expect(getByRole('heading')).toHaveTextContent('Turn on workflow');
+			expect(getByTestId('workflow-publish-button')).toHaveTextContent('Turn on');
+		});
+
+		it.each(['partial', 'failed'] as const)(
+			'names the modal and its button "Turn on" after a %s publication',
+			(status) => {
+				setFlag('variant-b');
+				workflowDocumentStore.setPublicationStatus({ status });
+
+				const { getByTestId, getByRole } = renderComponent();
+
+				expect(getByRole('heading')).toHaveTextContent('Turn on workflow');
+				expect(getByTestId('workflow-publish-button')).toHaveTextContent('Turn on');
+
+				workflowDocumentStore.setPublicationStatus({ status: 'idle' });
+			},
+		);
+
+		it('keeps the regular wording for the control arm', () => {
+			setFlag('control');
+
+			const { getByTestId, getByRole } = renderComponent();
+
+			expect(getByRole('heading')).toHaveTextContent('Publish workflow');
+			expect(getByTestId('workflow-publish-button')).toHaveTextContent('Publish');
+		});
+	});
+	// EOF Experiment cleanup
 });

@@ -2,14 +2,17 @@ import {
 	getViolationVerdict,
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
+import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { inject, toRef } from 'vue';
+import { useNow } from '@vueuse/core';
+import { computed, inject, toRef, watch } from 'vue';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	findToolOutputRenderer,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import { parseToolPolicyRefusal } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
-import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
+import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
+import type { ThinkingSegment, ToolCall } from '@/features/ai/shared/agentsChat/types';
 import type {
 	AiActivityItem,
 	AiActivityOutputView,
@@ -17,17 +20,29 @@ import type {
 	AiActivityToolItem,
 	AiThinkingSegment,
 } from '@/features/ai/shared/components/AiActivityTrace';
-import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys';
+import {
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	AGENT_TOOL_STEP_LABEL_KEY,
+} from '../components/agentChatInjectionKeys';
 import { TOOL_CALL_STATE } from '../constants';
 import type { AgentFixWithAssistantFailure } from '../types';
 import { isRecoverablePlanError } from '../utils/agent-plan';
+import {
+	parseGuardrailStop,
+	guardrailStopLabelKey,
+	guardrailStopType,
+} from '../utils/guardrail-stop';
 import {
 	getDelegateDifficultySummary,
 	isDelegateSubAgentTool,
 	resolveSubAgentName,
 } from '../utils/delegate-tool';
 import { getToolCallDetails } from '../utils/tool-call-details';
-import { isCompactToolName, resolveToolNameForDisplay } from '../utils/toolDisplayName';
+import {
+	WAKEUP_TOOL_NAME,
+	isCompactToolName,
+	resolveToolNameForDisplay,
+} from '../utils/toolDisplayName';
 import {
 	countIncompleteTodos,
 	isWriteTodosTool,
@@ -43,13 +58,17 @@ export interface AgentActivityThinking {
 	segments: AiThinkingSegment[];
 	active: boolean;
 	awaitingInput?: boolean;
-	durationSec?: number;
 	idleLabel?: string;
 }
 
 export interface AgentActivityBlock {
 	toolCalls: ToolCall[];
 	thinking?: AgentActivityThinking;
+	/**
+	 * The order of the run: reasoning, tool calls and narration. Without it, the
+	 * thinking shows first and the tool calls after it.
+	 */
+	parts?: AgentTurnPart[];
 	/** The run can send its failed calls to the assistant, so the steps hide their own callout. */
 	showFix?: boolean;
 }
@@ -129,6 +148,24 @@ export function toolStepRefusal(tc: ToolCall) {
 	return parseToolPolicyRefusal(tc.output);
 }
 
+/** The guardrail stop of a failed call, if a tool guardrail stopped it. */
+export function toolStepGuardrailStop(tc: ToolCall) {
+	return parseGuardrailStop(tc);
+}
+
+/** A guardrail stop carries the callout's shared info blue, not danger. */
+const GUARDRAIL_STOP_ICON_COLOR = '--icon-color--info';
+
+function toolStepErrorIcon(tc: ToolCall): IconName | undefined {
+	if (toolStepRefusal(tc)) return 'lock';
+	if (toolStepGuardrailStop(tc)) return 'crosshair';
+	return undefined;
+}
+
+function toolStepErrorIconColor(tc: ToolCall): string | undefined {
+	return toolStepGuardrailStop(tc) ? GUARDRAIL_STOP_ICON_COLOR : undefined;
+}
+
 /** The refusal payload is for the model; the callout explains it to the user. */
 function showToolOutput(tc: ToolCall): boolean {
 	return tc.output !== undefined && !toolStepRefusal(tc);
@@ -154,6 +191,7 @@ export function useAgentActivityItems(options: {
 }) {
 	const i18n = useI18n();
 	const hostToolStepLabel = inject(AGENT_TOOL_STEP_LABEL_KEY, undefined);
+	const pendingWakeupIds = inject(AGENT_PENDING_WAKEUP_IDS_KEY, undefined);
 	const interactionExtensions = inject(AGENTS_CHAT_INTERACTION_EXTENSIONS, undefined);
 	const { subAgentNameById } = useSubAgentNames(
 		toRef(() => options.projectId() ?? ''),
@@ -163,6 +201,28 @@ export function useAgentActivityItems(options: {
 		options.toolCalls().map(({ tool }) => tool),
 	);
 
+	const hasCompletedWakeupTool = computed(() =>
+		options
+			.toolCalls()
+			.some((tc) => tc.state === TOOL_CALL_STATE.DONE && tc.tool.trim() === WAKEUP_TOOL_NAME),
+	);
+	const {
+		now: wakeupNow,
+		pause: pauseWakeupNow,
+		resume: resumeWakeupNow,
+	} = useNow({
+		interval: 15_000,
+		controls: true,
+	});
+	watch(
+		hasCompletedWakeupTool,
+		(active) => {
+			if (active) resumeWakeupNow();
+			else pauseWakeupNow();
+		},
+		{ immediate: true },
+	);
+
 	function toolStepLabel(tc: ToolCall, isCompact = false): string {
 		if (isDelegateSubAgentTool(tc.tool)) {
 			return i18n.baseText('agents.chat.delegate.labelFallback');
@@ -170,15 +230,24 @@ export function useAgentActivityItems(options: {
 		if (isWriteTodosTool(tc.tool)) return writeTodosLabel(i18n);
 		const hostLabel = hostToolStepLabel?.(tc.tool, tc.input);
 		if (hostLabel) return hostLabel;
+		const isDoneWakeup = tc.state === TOOL_CALL_STATE.DONE && tc.tool.trim() === WAKEUP_TOOL_NAME;
+		const resolvedOutput = isCompact || isDoneWakeup ? tc.output : undefined;
 		/** The compact "Memory noted" label only applies once the call has finished. */
 		return (
 			skillWorkflowName(tc.tool) ??
-			resolveToolNameForDisplay(tc.tool, i18n, isCompact ? tc.output : undefined)
+			resolveToolNameForDisplay(
+				tc.tool,
+				i18n,
+				resolvedOutput,
+				isDoneWakeup ? wakeupNow.value : undefined,
+				isDoneWakeup ? pendingWakeupIds?.value : undefined,
+			)
 		);
 	}
 
 	function toolStepMetadata(tc: ToolCall): string[] {
 		if (isCanceledToolCall(tc)) return [i18n.baseText('agentSessions.status.cancelled')];
+		if (tc.inputRejected) return [i18n.baseText('agents.chat.toolStep.inputRejected')];
 
 		if (isDelegateSubAgentTool(tc.tool)) {
 			return [
@@ -217,6 +286,14 @@ export function useAgentActivityItems(options: {
 			const { scope } = getViolationVerdict(refusal.violations[0]);
 			return i18n.baseText(SCOPE_LABEL_KEY[scope ?? 'instance']);
 		}
+		// The stop callout names the guardrail kind; the raw stop code stays in
+		// the step's data section.
+		const stop = toolStepGuardrailStop(tc);
+		if (stop) {
+			return i18n.baseText(guardrailStopLabelKey(stop), {
+				interpolate: { type: i18n.baseText(guardrailStopType(stop)) },
+			});
+		}
 		if (isEmptyToolErrorPayload(tc.output)) {
 			return i18n.baseText('agents.chat.toolError.generic');
 		}
@@ -225,6 +302,9 @@ export function useAgentActivityItems(options: {
 
 	function hideToolErrorCallout(tc: ToolCall, showFix: boolean): boolean {
 		if (toolStepRefusal(tc)) return false;
+		// The guardrail stop renders its own standalone callout next to the
+		// step, so the danger wrapper must not nest it.
+		if (toolStepGuardrailStop(tc)) return true;
 		return isRecoverablePlanError(tc) || (showFix && tc.state === TOOL_CALL_STATE.ERROR);
 	}
 
@@ -273,7 +353,8 @@ export function useAgentActivityItems(options: {
 			loading: isToolStepLoading(tc),
 			waiting: isToolStepWaiting(tc),
 			error: toolStepError(tc),
-			errorIcon: toolStepRefusal(tc) ? 'lock' : undefined,
+			errorIcon: toolStepErrorIcon(tc),
+			errorIconColor: toolStepErrorIconColor(tc),
 			hideErrorCallout: hideToolErrorCallout(tc, showFix),
 			customErrorCallout: Boolean(toolStepRefusal(tc)),
 			details: view.details || tc.childProgress?.text || undefined,
@@ -286,23 +367,79 @@ export function useAgentActivityItems(options: {
 		};
 	}
 
-	/** Rows of one run, in the same order as Instance AI: thinking, then the tool calls. */
+	function thinkingItem(
+		id: string,
+		segments: AiThinkingSegment[],
+		thinking: AgentActivityThinking,
+		live: boolean,
+	): AiActivityThinkingItem {
+		return {
+			kind: 'thinking',
+			id,
+			segments,
+			active: live && thinking.active,
+			awaitingInput: live ? thinking.awaitingInput : undefined,
+			idleLabel: thinking.idleLabel,
+			testId: 'agent-chat-thinking-block',
+		};
+	}
+
+	/** Rows of a run in its real order. Adjacent reasoning makes one thinking row. */
+	function orderedItems(
+		parts: AgentTurnPart[],
+		block: AgentActivityBlock,
+	): Array<AiActivityItem<ToolCall>> {
+		const { thinking, toolCalls, showFix = false } = block;
+		const toolCallById = new Map(toolCalls.map((tc) => [tc.toolCallId, tc]));
+		const shownToolCallIds = new Set<string>();
+		const items: Array<AiActivityItem<ToolCall>> = [];
+		let segments: ThinkingSegment[] = [];
+		/** Live reasoning ids can repeat across steps, so the index keeps item ids unique. **/
+		let thinkingIndex = 0;
+
+		const flushThinking = (live: boolean) => {
+			if (segments.length === 0) return;
+			const run = segments;
+			segments = [];
+			if (!thinking) return;
+			/** Reasoning that the stream closed is done, even while the run goes on. */
+			const open = run.some((segment) => segment.endTime === undefined);
+			items.push(
+				thinkingItem(`thinking-${thinkingIndex++}-${run[0].id}`, run, thinking, live && open),
+			);
+		};
+
+		for (const part of parts) {
+			if (part.type === 'reasoning') {
+				segments.push(part.segment);
+				continue;
+			}
+			flushThinking(false);
+			if (part.type === 'text') {
+				items.push({ kind: 'text', id: part.key, content: part.text });
+				continue;
+			}
+			const tc = toolCallById.get(part.toolCallId);
+			if (!tc || shownToolCallIds.has(tc.toolCallId)) continue;
+			shownToolCallIds.add(tc.toolCallId);
+			items.push(toolItem(tc, showFix));
+		}
+		/** Only the last reasoning of the run can still be live. */
+		flushThinking(true);
+
+		for (const tc of toolCalls) {
+			if (!shownToolCallIds.has(tc.toolCallId)) items.push(toolItem(tc, showFix));
+		}
+		return items;
+	}
+
+	/** Rows of one run. With `parts`, in the real order of the run; else thinking, then the tool calls. */
 	function activityItems(block: AgentActivityBlock): Array<AiActivityItem<ToolCall>> {
+		if (block.parts) return orderedItems(block.parts, block);
 		const { thinking, toolCalls, showFix = false } = block;
 		const thinkingItems: AiActivityThinkingItem[] =
 			thinking && thinking.segments.length > 0
-				? [
-						{
-							kind: 'thinking',
-							id: 'thinking',
-							segments: thinking.segments,
-							active: thinking.active,
-							awaitingInput: thinking.awaitingInput,
-							durationSec: thinking.durationSec,
-							idleLabel: thinking.idleLabel,
-							testId: 'agent-chat-thinking-block',
-						},
-					]
+				? [thinkingItem('thinking', thinking.segments, thinking, true)]
 				: [];
 		return [...thinkingItems, ...toolCalls.map((tc) => toolItem(tc, showFix))];
 	}
@@ -318,9 +455,13 @@ export function useAgentActivityItems(options: {
 			if (dismissedToolCallIds.has(toolCall.toolCallId)) continue;
 			if (isCanceledToolCall(toolCall)) continue;
 			if (toolCall.state !== TOOL_CALL_STATE.ERROR) continue;
+			/** A test run blocked the call on purpose, so there is nothing to fix. */
+			if (toolCall.simulation?.route === 'blocked') continue;
 			if (isRecoverablePlanError(toolCall)) continue;
 			/** The assistant cannot lift a policy. */
 			if (toolStepRefusal(toolCall)) continue;
+			/** A guardrail stops by design; fixing the agent does not change that. */
+			if (toolStepGuardrailStop(toolCall)) continue;
 
 			const error = toolStepError(toolCall)?.trim();
 			if (!error) continue;

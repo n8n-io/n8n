@@ -13,7 +13,9 @@
  * `ParameterInputFull`). The key name is historical — treat it as the
  * "node-as-tool config" marker; it applies equally to Chat Hub and Agents.
  */
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { importCurlEventBus } from '@/app/event-bus';
 import { setParameterValue } from '@/app/utils/parameterUtils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
@@ -28,8 +30,13 @@ import {
 	resetValuesOfChangedShape,
 } from '@/features/ndv/shared/ndv.utils';
 import { omitOperationOptions } from '@/features/shared/toolConfig/toolConfig.utils';
-import type { INodeUpdatePropertiesInformation, ITab, IUpdateInformation } from '@/Interface';
-import { N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
+import type {
+	CurlToJSONResponse,
+	INodeUpdatePropertiesInformation,
+	ITab,
+	IUpdateInformation,
+} from '@/Interface';
+import { N8nSpinner, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import {
 	NodeHelpers,
@@ -45,6 +52,7 @@ import {
 	ToolConfigCredentialSelectedKey,
 	WorkflowDocumentStoreKey,
 } from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import type { ExpressionLocalResolveContext } from '@/app/types/expressions';
 import useEnvironmentsStore from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -54,6 +62,8 @@ import {
 	useWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { disposeNDVStore, useNDVStore } from '@/features/ndv/shared/ndv.store';
+
+export type ToolSettingsTab = 'params' | 'settings';
 
 const props = defineProps<{
 	initialNode: INode;
@@ -70,6 +80,8 @@ const props = defineProps<{
 	/** Keeps standalone Agent tool parameters resolvable through the scoped NDV store. */
 	syncNodeToNdv?: boolean;
 	readOnly?: boolean;
+	/** The host renders the tab bar when it supplies the active tab. */
+	activeTab?: ToolSettingsTab;
 }>();
 
 const emit = defineEmits<{
@@ -119,8 +131,8 @@ const nodeTypeDescription = computed(() => {
 	};
 });
 
-type ToolSettingsTab = 'params' | 'settings';
-const activeTab = ref<ToolSettingsTab>('params');
+const localTab = ref<ToolSettingsTab>('params');
+const selectedTab = computed(() => props.activeTab ?? localTab.value);
 
 const parametersByTab = computed(() =>
 	collectParametersByTab(nodeTypeDescription.value?.properties ?? [], false),
@@ -220,8 +232,7 @@ const expressionResolveCtx = computed<ExpressionLocalResolveContext | undefined>
 	};
 });
 
-// Agents cannot use personal credentials yet. A saved selection that the
-// agent-scoped fetch no longer returns must block saving.
+// A saved selection that the agent-scoped fetch no longer returns must block saving.
 const agentCredentialsLoaded = ref(false);
 const hasUnavailableAgentCredential = computed(() => {
 	if (!props.forAgent || !agentCredentialsLoaded.value) return false;
@@ -253,6 +264,41 @@ function makeUniqueName(baseName: string, existingNames: string[]): string {
 		counter++;
 	}
 	return `${baseName} (${counter})`;
+}
+
+function handleImportCurlParameters(curlParameters: CurlToJSONResponse) {
+	if (
+		!node.value ||
+		props.readOnly ||
+		(node.value.type !== HTTP_REQUEST_NODE_TYPE && node.value.type !== HTTP_REQUEST_TOOL_NODE_TYPE)
+	) {
+		return;
+	}
+
+	const nodeType = nodeTypeDescription.value;
+	const mapped = mapCurlParametersForNode(curlParameters, node.value);
+	const parameters: INodeParameters = deepCopy(node.value.parameters);
+
+	for (const [key, value] of Object.entries(mapped)) {
+		const paramPath = key.startsWith('parameters.') ? key.slice('parameters.'.length) : key;
+		setParameterValue(parameters, paramPath, value);
+	}
+
+	const nextParameters = nodeType
+		? (NodeHelpers.getNodeParameters(
+				nodeType.properties,
+				parameters,
+				true,
+				false,
+				node.value,
+				nodeType,
+			) ?? parameters)
+		: parameters;
+
+	node.value = {
+		...node.value,
+		parameters: nextParameters,
+	};
 }
 
 function handleChangeParameter(updateData: IUpdateInformation) {
@@ -458,6 +504,8 @@ watch(
 );
 
 onMounted(async () => {
+	importCurlEventBus.on('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Emit initial values
 	emit('update:valid', !!isValid.value);
 	if (node.value?.name) {
@@ -496,6 +544,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	importCurlEventBus.off('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Clear current project to avoid side effects
 	projectsStore.setCurrentProject(null);
 
@@ -507,25 +557,25 @@ onBeforeUnmount(() => {
 	disposeWorkflowDocumentStore(documentStore);
 });
 
-defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
+defineExpose({ node, isValid, nodeTypeDescription, handleChangeName, tabOptions });
 </script>
 
 <template>
 	<div :class="$style.container">
 		<N8nTabs
-			v-if="tabOptions.length > 1"
-			:model-value="activeTab"
+			v-if="props.activeTab === undefined && tabOptions.length > 1"
+			:model-value="localTab"
 			:options="tabOptions"
 			:class="$style.tabs"
-			@update:model-value="activeTab = $event"
+			@update:model-value="localTab = $event"
 		/>
 
 		<div v-if="nodeTypesLoading" :class="$style.loading" data-test-id="tool-settings-loading">
-			<N8nIcon icon="loader-circle" size="large" spin />
+			<N8nSpinner type="dots" size="large" />
 		</div>
 		<div v-else :class="$style.tabContent">
 			<!-- Parameters Tab -->
-			<div v-show="activeTab === 'params'">
+			<div v-show="selectedTab === 'params'">
 				<ParameterInputList
 					v-if="node"
 					:parameters="parametersByTab.params"
@@ -561,7 +611,7 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
 			</div>
 
 			<!-- Settings Tab -->
-			<div v-show="activeTab === 'settings'">
+			<div v-show="selectedTab === 'settings'">
 				<ParameterInputList
 					v-if="node && parametersByTab.settings.length > 0"
 					:parameters="parametersByTab.settings"

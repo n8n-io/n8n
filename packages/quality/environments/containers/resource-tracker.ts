@@ -43,6 +43,10 @@ export class ResourceTracker {
 		this.containers.set(container.getId(), container);
 	}
 
+	untrackContainer(container: StartedTestContainer): void {
+		this.containers.delete(container.getId());
+	}
+
 	trackPath(path: string): void {
 		this.paths.add(path);
 	}

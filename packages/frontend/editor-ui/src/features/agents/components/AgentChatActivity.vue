@@ -7,36 +7,51 @@
  * rows lives in `useAgentActivityItems`. This component adds only the UI
  * that Agents has and Instance AI does not:
  *
- * - Host events: cards from the chat host, before the thinking text and before
- *   the row of their tool call.
+ * - Host events: cards from the chat host, as the first steps of the trace and
+ *   before the row of their tool call.
  * - Policy refusals: the callout of a call that a type-availability policy
  *   blocked, with a way to contact an admin.
+ * - Guardrail stops: the callout of a call that a tool guardrail stopped,
+ *   as a standalone row under its step.
  * - Output files: attachments that a tool call returned, under its row.
  * - Fix with assistant: one callout that sends the failed calls of the run to
  *   the assistant.
+ * - Test runs: how each simulated call ran, under the steps. The raw calls stay
+ *   collapsed in a group, even a single call or a call of a delegated agent.
+ * - Settled work: once the run is over, its steps collapse into one closed
+ *   "Worked for" step. The fix callout stays outside it.
  */
 import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
 import { N8N_CHAT_ACTION_TOOL_NAME } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, type FunctionalComponent } from 'vue';
 import type { AgentsChatHostEventItem } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
-import { AiActivityTrace } from '@/features/ai/shared/components/AiActivityTrace';
+import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
+import {
+	AiActivityTrace,
+	AiActivityWorkGroup,
+} from '@/features/ai/shared/components/AiActivityTrace';
+import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
 import type { AgentFixWithAssistantFailure } from '../types';
 import {
 	toolStepRefusal,
+	toolStepGuardrailStop,
 	useAgentActivityItems,
 	type AgentActivityThinking,
 } from '../composables/useAgentActivityItems';
 import AgentChatToolPolicyRefusal from './AgentChatToolPolicyRefusal.vue';
+import AgentChatGuardrailStopCallout from './AgentChatGuardrailStopCallout.vue';
 import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
+import AgentToolCallRouteList from './AgentToolCallRouteList.vue';
+import type { AgentToolCallRouteItem } from '../toolCallSimulation.types';
 import { getToolOutputAttachments } from '../utils/tool-output-files';
 
 const props = defineProps<{
 	toolCalls: ToolCall[];
 	thinking?: AgentActivityThinking & {
-		/** Host events that show inside the thinking step. */
+		/** Host events that show as the first steps of the trace. */
 		hostEvents?: AgentsChatHostEventItem[];
 	};
 	projectId?: string;
@@ -46,6 +61,14 @@ const props = defineProps<{
 	executionId?: string;
 	/** Host events that show right before the step of their call, by call. */
 	hostEvents?: ReadonlyMap<string, AgentsChatHostEventItem[]>;
+	/** The chat runs in test mode. A local tool call has no simulation, so the calls do not tell. */
+	testRun?: boolean;
+	/** The real order of the run, with the narration between the steps. */
+	parts?: AgentTurnPart[];
+	/** The run is over, so its steps collapse into one closed step. */
+	collapsed?: boolean;
+	/** How long the run worked, for the label of the collapsed step. */
+	workDurationSec?: number;
 }>();
 
 const emit = defineEmits<{
@@ -62,14 +85,32 @@ const { activityItems, fixableFailures, toolStepLabel } = useAgentActivityItems(
 const showFix = computed(() => Boolean(props.canFixWithAssistant && props.executionId));
 
 const items = computed(() =>
-	activityItems({ toolCalls: props.toolCalls, thinking: props.thinking, showFix: showFix.value }),
+	activityItems({
+		toolCalls: props.toolCalls,
+		thinking: props.thinking,
+		parts: props.parts,
+		showFix: showFix.value,
+	}),
 );
+
+/** Renders the steps of a live run without a wrapper. */
+const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
 
 const failures = computed(() =>
 	showFix.value ? fixableFailures(props.toolCalls, new Set(props.dismissedToolCallIds ?? [])) : [],
 );
 
 const fixableErrorTexts = computed(() => [...new Set(failures.value.map(({ error }) => error))]);
+
+const simulatedRouteItems = computed<AgentToolCallRouteItem[]>(() =>
+	props.toolCalls
+		.filter((tc) => tc.simulation !== undefined)
+		.map((tc) => ({
+			toolCallId: tc.toolCallId,
+			toolName: toolStepLabel(tc),
+			simulation: tc.simulation,
+		})),
+);
 
 const outputFilesByToolCallId = computed(
 	() =>
@@ -98,29 +139,52 @@ function emitFixWithAssistant() {
 
 <template>
 	<div :class="$style.activity" data-test-id="agent-chat-activity">
-		<AiActivityTrace :items="items">
-			<template v-if="props.thinking?.hostEvents?.length" #thinking-prepend>
-				<AgentChatHostEvents :items="props.thinking.hostEvents" />
-			</template>
-			<template #before-tool="{ item }">
-				<AgentChatHostEvents :items="hostEventsFor(item.payload)" />
-			</template>
-			<template #tool-error-callout="{ item }">
-				<AgentChatToolPolicyRefusal
-					:refusal="toolStepRefusal(item.payload)!"
-					:fallback-name="toolStepLabel(item.payload)"
-				/>
-			</template>
-			<template #after-tool="{ item }">
-				<AgentChatMessageAttachments
-					v-if="outputFiles(item.payload).length && projectId && agentId"
-					:class="$style.outputFiles"
-					:attachments="outputFiles(item.payload)"
-					:project-id="projectId"
-					:agent-id="agentId"
-				/>
-			</template>
-		</AiActivityTrace>
+		<component
+			:is="collapsed ? AiActivityWorkGroup : PassThrough"
+			v-bind="collapsed ? { durationSec: workDurationSec } : {}"
+		>
+			<AiActivityTrace
+				:items="items"
+				:group-single-tool="Boolean(testRun) || simulatedRouteItems.length > 0"
+			>
+				<template v-if="props.thinking?.hostEvents?.length" #prepend>
+					<AgentChatHostEvents :items="props.thinking.hostEvents" />
+				</template>
+				<template #text="{ item }">
+					<AgentMarkdownChunk :source="item.content" />
+				</template>
+				<template #before-tool="{ item }">
+					<AgentChatHostEvents :items="hostEventsFor(item.payload)" />
+				</template>
+				<template #tool-error-callout="{ item }">
+					<AgentChatToolPolicyRefusal
+						:refusal="toolStepRefusal(item.payload)!"
+						:fallback-name="toolStepLabel(item.payload)"
+					/>
+				</template>
+				<template #after-tool="{ item }">
+					<!-- Standalone so it never nests inside the step's error callout. -->
+					<AgentChatGuardrailStopCallout
+						v-if="toolStepGuardrailStop(item.payload)"
+						:stop="toolStepGuardrailStop(item.payload)!"
+						:class="$style.stopCallout"
+					/>
+					<AgentChatMessageAttachments
+						v-if="outputFiles(item.payload).length && projectId && agentId"
+						:class="$style.outputFiles"
+						:attachments="outputFiles(item.payload)"
+						:project-id="projectId"
+						:agent-id="agentId"
+					/>
+				</template>
+			</AiActivityTrace>
+
+			<AgentToolCallRouteList
+				v-if="simulatedRouteItems.length > 0"
+				:class="$style.routeList"
+				:calls="simulatedRouteItems"
+			/>
+		</component>
 
 		<Transition name="fix-callout">
 			<N8nCallout
@@ -184,6 +248,17 @@ function emitFixWithAssistant() {
 
 .outputFiles {
 	margin: var(--spacing--4xs) 0 var(--spacing--2xs);
+}
+
+.routeList {
+	margin-top: var(--spacing--2xs);
+}
+
+/* Sits where the step's own error callout would, as a standalone row. */
+.stopCallout {
+	margin-top: var(--spacing--xs);
+	margin-bottom: var(--spacing--xs);
+	max-width: 90%;
 }
 </style>
 

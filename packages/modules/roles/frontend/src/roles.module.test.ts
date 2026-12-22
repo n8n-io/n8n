@@ -10,6 +10,12 @@ import {
 } from 'vue-router';
 
 import { RolesModule } from './roles.module';
+// Import the views up front, so that Vitest transforms their large import graph while it
+// collects this file, which has no timeout. Otherwise the first navigation in a test loads
+// them cold and can run past the test timeout on a busy CI runner.
+import RolesView from './RolesView.vue';
+import InstanceRoleView from './instance/InstanceRoleView.vue';
+import ProjectRoleView from './project/ProjectRoleView.vue';
 
 // Read through the contract type, so that the optional fields resolve.
 const rolesModule: FrontendModuleDescription = RolesModule;
@@ -99,21 +105,12 @@ describe('RolesModule', () => {
 		it.each([
 			['/settings/instance-roles', 'instance'],
 			['/settings/project-roles', 'project'],
-		])(
-			'redirects %s to the %s tab of the roles page',
-			async (path, tab) => {
-				await router.push(path);
+		])('redirects %s to the %s tab of the roles page', async (path, tab) => {
+			await router.push(path);
 
-				expect(router.currentRoute.value.name).toBe(VIEWS.ROLES_SETTINGS);
-				expect(router.currentRoute.value.query.tab).toBe(tab);
-			},
-			// The first navigation loads the roles page cold, which can take over 10 seconds in CI.
-			30_000,
-		);
-
-		const RolesView = async () => (await import('./RolesView.vue')).default;
-		const InstanceRoleView = async () => (await import('./instance/InstanceRoleView.vue')).default;
-		const ProjectRoleView = async () => (await import('./project/ProjectRoleView.vue')).default;
+			expect(router.currentRoute.value.name).toBe(VIEWS.ROLES_SETTINGS);
+			expect(router.currentRoute.value.query.tab).toBe(tab);
+		});
 
 		it.each([
 			[VIEWS.ROLES_SETTINGS, RolesView],
@@ -124,7 +121,7 @@ describe('RolesModule', () => {
 			[VIEWS.PROJECT_NEW_ROLE, ProjectRoleView],
 			[VIEWS.PROJECT_ROLE_SETTINGS, ProjectRoleView],
 		])('loads the view of %s lazily', async (name, expected) => {
-			expect(await loadView(findRoute(router, name))).toBe(await expected());
+			expect(await loadView(findRoute(router, name))).toBe(expected);
 		});
 
 		it('keeps the access checks of the routes', () => {

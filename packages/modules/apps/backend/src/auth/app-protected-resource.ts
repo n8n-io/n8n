@@ -32,7 +32,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 		const preview = kind === 'preview';
 		const currentApp = async () => {
 			if (!revalidate) return app;
-			const current = await this.apps.findById(app.id);
+			const current = await this.apps.findById(app.id, {});
 			return current?.namespace === app.namespace && (preview || current.publishedVersionId)
 				? current
 				: null;
@@ -44,7 +44,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			isFirstParty: true,
 			// The editor opens the preview for a user who is signed in to n8n already.
 			skipConsent: preview,
-			uiHints: { icon: 'grid-2x2', consentType: 'app' },
+			uiHints: { icon: 'app-window', consentType: 'app' },
 			scopes: [],
 			getResourceUrl: () => url,
 			getAudiences: () => [url],
@@ -54,31 +54,34 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 			authorize: async (user) => {
 				const current = await currentApp();
 				if (!current) return false;
-				return preview ? await this.canRead(current, user) : await this.canAccess(current, user);
+				return preview ? await this.canPreview(current, user) : await this.canRead(current, user);
 			},
 			getGrant: () => this.grantFor(app, kind),
 		};
 	}
 
 	/**
-	 * Mirrors `authorize`, so a sealed run re-checks project access. The grant keeps the
-	 * visibility of the moment it is sealed. It does not re-check that the app is still published.
+	 * Mirrors `authorize`, so a sealed run re-checks project access. It does not re-check that
+	 * the app is still published.
 	 */
 	grantFor(
-		app: Pick<App, 'id' | 'namespace' | 'projectId' | 'visibility'>,
+		app: Pick<App, 'id' | 'namespace' | 'projectId'>,
 		kind: AppHostKind = 'published',
 	): ResourceGrant {
 		const audiences = [this.hosts.callbackUrl(app, kind)];
-		if (kind === 'published' && app.visibility === 'instance') return { audiences };
+		if (kind === 'preview') {
+			return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:update'] } };
+		}
 		return { audiences, projectAccess: { projectId: app.projectId, scopes: ['app:read'] } };
-	}
-
-	async canAccess(app: App, user: ResourcePrincipal): Promise<boolean> {
-		return app.visibility === 'instance' || (await this.canRead(app, user));
 	}
 
 	async canRead(app: App, user: ResourcePrincipal): Promise<boolean> {
 		return await this.projectScope.hasScopes(user, app.projectId, ['app:read']);
+	}
+
+	/** A preview runs unpublished code with the viewer's identity, so it needs edit access. */
+	async canPreview(app: App, user: ResourcePrincipal): Promise<boolean> {
+		return await this.projectScope.hasScopes(user, app.projectId, ['app:update']);
 	}
 
 	matchesVirtualClientUrl(value: string): boolean {
@@ -99,7 +102,7 @@ export class AppProtectedResource implements ProtectedResourceResolver {
 		const id = this.appId(url.pathname);
 		const kind = this.hosts.hostKindFromUrl(url);
 		if (!id || !kind) return undefined;
-		const app = await this.apps.findById(id);
+		const app = await this.apps.findById(id, {});
 		const resource =
 			app && (kind === 'preview' || app.publishedVersionId)
 				? this.forApp(app, { kind })

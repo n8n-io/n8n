@@ -65,7 +65,7 @@ Pick **one** terminal label using this priority:
 | Condition                                                              | Label                  |
 |------------------------------------------------------------------------|------------------------|
 | `TestsNeeded === true` **and** `TestsIncluded === false`               | `triage:tests-needed`  |
-| Any other failing check (`CLA`, `Title`, `Description`, `CubicIssues`) | `triage:needs-info`    |
+| Any other failing check (`CLA`, `Title`, `Description`, `DevHubReviewIssues`) | `triage:needs-info`    |
 
 When both conditions hold, `triage:tests-needed` wins — it's the more specific signal and the comment already covers everything else.
 

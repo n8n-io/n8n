@@ -1,11 +1,10 @@
-import {
-	SKILL_SYNC_FLAG,
-	type SkillListResponse,
-	type SkillSourceConnectResponse,
-	type SkillSourceDiscovery,
-	type SkillSourceListItem,
+import type {
+	SkillListResponse,
+	SkillSourceConnectResponse,
+	SkillSourceDiscovery,
+	SkillSourceListItem,
 } from '@n8n/api-types';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	linkUserToProject,
@@ -20,9 +19,11 @@ import { randomUUID } from 'node:crypto';
 
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { createSkill, deleteAllSkills } from '../../testing';
+import { Skill } from '../../database/entities/skill.entity';
 import { SkillSourceConnection } from '../../database/entities/skill-source-connection.entity';
 import { SkillSourceLink } from '../../database/entities/skill-source-link.entity';
 import { SkillSourceBackoff } from '../../services/skill-source-backoff';
+import { SkillSyncSettingsService } from '../../services/skill-sync-settings.service';
 import { SkillSyncService } from '../../services/skill-sync.service';
 import { FakeGitHub } from '../test-utils/fake-github';
 
@@ -53,7 +54,7 @@ afterAll(() => {
 
 describe('Sources in the skills table', () => {
 	const server = setupTestServer({ endpointGroups: ['ai'] });
-	const postHog = mockInstance(PostHogClient);
+	mockInstance(PostHogClient);
 	const github = new FakeGitHub();
 	let memberUser: User;
 	let owner: SuperAgentTest;
@@ -89,7 +90,6 @@ describe('Sources in the skills table', () => {
 	beforeEach(async () => {
 		await deleteAllSkills();
 		await db().delete(SkillSourceConnection, {});
-		postHog.getFeatureFlags.mockResolvedValue({ [SKILL_SYNC_FLAG]: true });
 		(Reflect.get(Container.get(SkillSourceBackoff), 'waits') as Map<string, unknown>).clear();
 		github.start();
 		github.push('acme/zeta', repo(['z1', 'z2', 'z3']));
@@ -97,6 +97,8 @@ describe('Sources in the skills table', () => {
 	});
 
 	afterEach(() => {
+		Container.get(InstanceWriteAccessService).setReadOnly(false);
+		vi.restoreAllMocks();
 		github.stop();
 	});
 
@@ -125,6 +127,32 @@ describe('Sources in the skills table', () => {
 	const namesOf = (page: SkillListResponse) => page.data.map(({ name }) => name);
 
 	describe('GET /skill-sources', () => {
+		it('keeps source updates reviewable on a protected instance', async () => {
+			const sourceId = await connect('acme/zeta');
+			github.push('acme/zeta', {
+				...repo(['z1', 'z2', 'z3']),
+				'skills/z1/SKILL.md': skillMd('z1', 'v2'),
+			});
+			await db().update(SkillSourceConnection, { id: sourceId }, { lastCheckedAt: new Date(0) });
+			Container.get(InstanceWriteAccessService).setReadOnly(true);
+			await editor.post(`/skill-sources/${sourceId}/check`).expect(200);
+
+			const response = await editor.get('/skill-sources').expect(200);
+
+			expect(response.body.data).toEqual([
+				expect.objectContaining({
+					id: sourceId,
+					skillCount: 3,
+					updatesAvailable: 1,
+					canReview: true,
+					canImport: false,
+					canMove: false,
+					canDelete: false,
+					canReplaceCredential: false,
+				}),
+			]);
+		});
+
 		it('names sibling sources by their folders for source actions and filters', async () => {
 			const first = await connect('acme/zeta', 'skills/z1');
 			const second = await connect('acme/zeta', 'skills/z2');
@@ -248,8 +276,8 @@ describe('Sources in the skills table', () => {
 			expect(sources).toEqual([expect.objectContaining({ id: zeta, skillCount: 0 })]);
 		});
 
-		it('answers 404 with the flag off', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
+		it('answers 404 with Skill Sync off', async () => {
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 
 			await editor.get('/skill-sources').expect(404);
 		});
@@ -267,14 +295,14 @@ describe('Sources in the skills table', () => {
 			// A malformed id finds no source, also on Postgres, where it is not a valid uuid.
 			await editor.post('/skill-sources/not-a-uuid/check').expect(404);
 			await outsider.post(`/skill-sources/${zeta}/check`).expect(404);
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await editor.post(`/skill-sources/${zeta}/check`).expect(404);
 		});
 	});
 
 	describe('GET /skills?groupBy=source', () => {
 		it('answers 404 for grouped lists with Skill Sync off and keeps the plain list available', async () => {
-			postHog.getFeatureFlags.mockResolvedValue({});
+			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
 			await editor.get('/skills').query({ groupBy: 'source' }).expect(404);
 			await editor.get('/skills').query({ sourceIds: randomUUID() }).expect(404);
 			await outsider.get('/skills').query({ groupBy: 'source', projectId: team.id }).expect(404);
@@ -299,6 +327,33 @@ describe('Sources in the skills table', () => {
 			]);
 			expect(page.count).toBe(6);
 			expect(page.collapsedSources).toEqual([]);
+		});
+
+		it('orders the sources by their newest or oldest skill when it sorts by update', async () => {
+			const zeta = await connect('acme/zeta');
+			const alpha = await connect('acme/alpha');
+			const idOf = async (name: string) =>
+				(await list(editor, { groupBy: 'source', search: name })).data[0].id;
+			const touch = async (name: string, updatedAt: string) =>
+				await db().update(Skill, { id: await idOf(name) }, { updatedAt: new Date(updatedAt) });
+			await touch('a1', '2026-01-02T00:00:00.000Z');
+			await touch('a2', '2026-01-03T00:00:00.000Z');
+			await touch('z1', '2026-01-01T00:00:00.000Z');
+			await touch('z2', '2026-01-04T00:00:00.000Z');
+			await touch('z3', '2026-01-01T12:00:00.000Z');
+
+			const newest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:desc', take: 2 });
+			expect(namesOf(newest)).toEqual(['z2', 'z3']);
+			expect(newest.data.map(({ sourceId }) => sourceId)).toEqual([zeta, zeta]);
+			expect(newest.sourceRanges?.map(({ sourceId }) => sourceId)).toEqual([zeta]);
+
+			const oldest = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(oldest)).toEqual(['z1', 'z3', 'z2', 'a1', 'a2']);
+
+			await touch('a1', '2025-12-31T00:00:00.000Z');
+			const reordered = await list(editor, { groupBy: 'source', sortBy: 'updatedAt:asc' });
+			expect(namesOf(reordered)).toEqual(['a1', 'a2', 'z1', 'z3', 'z2']);
+			expect(reordered.data[0].sourceId).toBe(alpha);
 		});
 
 		it.each([false, true])(
@@ -382,9 +437,10 @@ describe('Sources in the skills table', () => {
 			const zeta = await connect('acme/zeta');
 			const alpha = await connect('acme/alpha');
 			await db().delete(SkillSourceLink, { sourceId: alpha });
-			const first = await list(editor, { groupBy: 'source', take: 1 });
+			const query = { groupBy: 'source', sortBy: 'name:asc', take: 1 };
+			const first = await list(editor, query);
 			expect(first.collapsedSources).toEqual([{ sourceId: alpha, index: 0, skillCount: 0 }]);
-			const focused = await list(editor, { groupBy: 'source', take: 1, focusSourceId: zeta });
+			const focused = await list(editor, { ...query, focusSourceId: zeta });
 			expect(focused.page).toBe(0);
 			expect(focused.data.every(({ sourceId }) => sourceId === zeta)).toBe(true);
 			expect(focused.data).toHaveLength(1);

@@ -11,28 +11,44 @@ describe('getEngineV2BuildRules', () => {
 	const rules = getEngineV2BuildRules();
 
 	it('lists the node types that the engine check blocks', () => {
-		expect(rules).toContain('`n8n-nodes-base.formTrigger`');
-		expect(rules).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
-		// The package prefix already covers these types.
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.chatTrigger`');
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.mcpTrigger`');
 		for (const entry of NODE_TYPE_DENYLIST) {
-			if (entry.type.startsWith('@n8n/n8n-nodes-langchain.')) continue;
 			expect(rules).toContain(`\`${entry.type}\``);
 		}
+		const line = rules.split('\n').find((text) => text.includes('does not run these nodes'));
+		expect(line).not.toContain('`@n8n/n8n-nodes-langchain.agent`');
+	});
+
+	it('names the AI Agent and the sub-nodes that engine v2 does not run', () => {
+		const line = rules.split('\n').find((text) => text.includes('Engine v2 runs the AI Agent'));
+		expect(line).toContain(
+			'of version 3 or later. It runs every sub-node of the AI Agent except these',
+		);
+		expect(line).toContain('with every SDK helper: `@n8n/n8n-nodes-langchain.toolWorkflow`');
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.chatHitlTool`');
+		expect(line).not.toContain('HitlTool` (`*` is any text)');
+		expect(line).not.toContain('agentTool');
+		expect(line).toContain('`memory()`: every node');
+		expect(line).toContain(
+			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
+		);
 	});
 
 	it('lists the workflow-level limits that the engine check blocks', () => {
 		expect(rules).toContain('community and custom nodes');
-		expect(rules).toContain('error workflows');
 		expect(rules).toContain('the Merge mode "Choose Branch"');
+		// Engine v2 supports these settings on other nodes, but not on Loop Over Items.
+		expect(rules).toContain('Always Output Data (`alwaysOutputData`) on a Loop Over Items node');
+		expect(rules).toContain('Execute Once (`executeOnce`) on a Loop Over Items node');
+		// Engine v2 runs error workflows, so the check no longer blocks them.
+		expect(rules).not.toContain('error workflows');
 	});
 
 	it('reports each blocked limit by its id', () => {
-		// Every limit is blocked today. A limit leaves this set when engine v2 supports it.
+		// A limit leaves this set when engine v2 supports it, as error workflows did.
 		expect([...getBlockedEngineV2Limits()].sort()).toEqual([
 			'community-nodes',
-			'error-workflows',
+			'loop-always-output-data',
+			'loop-execute-once',
 			'merge-choose-branch',
 		]);
 	});
@@ -48,7 +64,6 @@ describe('getEngineV2BuildRules', () => {
 		for (const rule of Object.values(ENGINE_V2_NODE_SETTING_RULES)) {
 			expect(rules).toContain(`${rule.setting}: ${rule.text}`);
 		}
-		expect(rules).toContain('add a Limit node (1 item) before this node');
 		expect(rules).toContain("`onError: 'continueRegularOutput'` is v2-safe");
 	});
 });

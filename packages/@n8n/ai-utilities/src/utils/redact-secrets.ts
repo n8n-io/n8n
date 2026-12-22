@@ -36,11 +36,9 @@ function parseNestedJson(value: unknown): unknown {
 	}
 
 	if (isRecord(value)) {
-		const walked: Record<string, unknown> = {};
-		for (const [key, child] of Object.entries(value)) {
-			walked[key] = parseNestedJson(child);
-		}
-		return walked;
+		return Object.fromEntries(
+			Object.entries(value).map(([key, child]) => [key, parseNestedJson(child)]),
+		);
 	}
 
 	return value;
@@ -61,11 +59,12 @@ function restoreJsonStrings(original: unknown, redacted: unknown): unknown {
 	}
 
 	if (isRecord(original) && isRecord(redacted)) {
-		const restored: Record<string, unknown> = {};
-		for (const [key, child] of Object.entries(original)) {
-			restored[key] = restoreJsonStrings(child, redacted[key]);
-		}
-		return restored;
+		return Object.fromEntries(
+			Object.entries(original).map(([key, child]) => [
+				key,
+				restoreJsonStrings(child, Object.hasOwn(redacted, key) ? redacted[key] : undefined),
+			]),
+		);
 	}
 
 	return redacted;

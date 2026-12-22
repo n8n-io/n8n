@@ -11,6 +11,31 @@ const reviewState = z.enum(['open', 'closed', 'applied', 'dismissed', 'outdated'
 
 const originalAction = z.enum(['publish', 'continue', 'open_editor', 'dismiss']);
 
+const SELF_HEALING_ENTRY_SOURCES = [
+	'workflow_card_menu',
+	'workflow_card_badge',
+	'workflow_settings',
+	'executions_list_toolbar',
+	'executions_list_menu',
+	'execution_preview_sidebar',
+	'execution_preview_header',
+	'execution_preview_menu',
+	'assistant_post_publish',
+] as const;
+
+export type SelfHealingEntrySource = (typeof SELF_HEALING_ENTRY_SOURCES)[number];
+
+const SELF_HEALING_ENTRY_ACTIONS = [
+	'create_configuration',
+	'edit_configuration',
+	'view_fix',
+] as const;
+
+export type SelfHealingEntryAction = (typeof SELF_HEALING_ENTRY_ACTIONS)[number];
+
+const entrySource = z.enum(SELF_HEALING_ENTRY_SOURCES);
+const entryAction = z.enum(SELF_HEALING_ENTRY_ACTIONS);
+
 const resultIdentity = {
 	result_id: z.string(),
 	workflow_id: z.string(),
@@ -157,10 +182,31 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 			),
 		}),
 	},
+	USER_CLICKED_SELF_HEALING_ENTRY_POINT: {
+		name: 'User clicked self healing entry point',
+		description:
+			'A user selected a self-healing configuration or fix link from a discoverability surface outside the Inbox and project settings. Fires on the click, before navigation.',
+		properties: z.object({
+			source: entrySource.describe('Discoverability surface where the user clicked the link'),
+			action: entryAction.describe(
+				'Target destination: new configuration, existing configuration, or Inbox fix view',
+			),
+			project_id: z.string().optional(),
+			workflow_id: z
+				.string()
+				.optional()
+				.describe(
+					'Workflow of the entry point. For create_configuration without one, the first prefilled workflow',
+				),
+			execution_id: z.string().optional(),
+			configuration_id: z.number().optional(),
+			result_id: z.string().optional(),
+		}),
+	},
 	INSTANCE_CHANGED_SELF_HEALING_CONFIGURATION: {
 		name: 'Instance changed self healing configuration',
 		description:
-			'A self-healing configuration was created, updated, enabled, disabled, deleted or paused by the system. A configuration that is deleted with its project sends no event. "Instance reported self healing configuration" has the current counts.',
+			'A self-healing configuration was created, updated, enabled, disabled, deleted or paused by the system. A configuration that is deleted with its project sends no event. "Instance reported self healing configuration" reports counts while the instance has at least one configuration.',
 		properties: z.object({
 			configuration_id: z.number(),
 			project_id: z.string(),
@@ -197,7 +243,7 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 	INSTANCE_REPORTED_SELF_HEALING_CONFIGURATION: {
 		name: 'Instance reported self healing configuration',
 		description:
-			'Daily snapshot of self-healing adoption on an instance where the feature is available. Fires with zero configurations too.',
+			'Daily snapshot of self-healing adoption on an instance with at least one configuration. An instance without configurations sends no event. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
 		properties: z.object({
 			configuration_count: z.number().describe('All configurations, enabled or not'),
 			enabled_project_count: z

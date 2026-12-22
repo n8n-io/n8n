@@ -1,6 +1,6 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only pattern */
 import { flushPromises, mount } from '@vue/test-utils';
-import { computed, ref } from 'vue';
+import { computed, ref, type MaybeRefOrGetter } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentResource } from '../types';
 import type { ChangeLocationSearchResponseItem } from '@/features/core/folders/folders.types';
@@ -14,6 +14,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 } from '../constants';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 
 const templatesEnabled = ref(false);
 const experimentVariant = ref<'control' | 'test' | undefined>('control');
@@ -176,11 +177,16 @@ vi.mock('@/app/composables/useDocumentTitle', () => ({
 vi.mock(
 	'@/experiments/agentsListEmptyStateTemplates/useAgentsListEmptyStateTemplatesExperiment',
 	() => ({
-		useAgentsListEmptyStateTemplatesExperiment: () => ({
-			isFeatureEnabled: computed(() => templatesEnabled.value),
-			variant: computed(() => experimentVariant.value),
-			trackExposure: trackTemplatesExposure,
-		}),
+		useAgentsListEmptyStateTemplatesExperiment: (
+			projectId: MaybeRefOrGetter<string | undefined>,
+		) => {
+			const { canCreate } = useAgentPermissions(projectId);
+			return {
+				isFeatureEnabled: computed(() => templatesEnabled.value && canCreate.value),
+				variant: computed(() => (canCreate.value ? experimentVariant.value : undefined)),
+				trackExposure: trackTemplatesExposure,
+			};
+		},
 	}),
 );
 
@@ -233,7 +239,7 @@ vi.mock('../components/AgentCard.vue', async () => {
 	return {
 		default: defineComponent({
 			name: 'AgentCard',
-			props: ['agent', 'projectId'],
+			props: ['agent', 'projectId', 'showOwnershipBadge'],
 			emits: ['new-chat', 'duplicate'],
 			template: '<div data-test-id="agent-card">{{ agent.name }}</div>',
 		}),
@@ -674,6 +680,7 @@ describe('AgentsListView — project page', () => {
 		);
 		expect(mocks.listAgentsPageGlobal).not.toHaveBeenCalled();
 		expect(wrapper.find('[data-test-id="agent-card"]').text()).toBe('Support Agent');
+		expect(wrapper.findComponent({ name: 'AgentCard' }).props('showOwnershipBadge')).toBe(false);
 		expect(wrapper.find('[data-test-id="resources-total"]').text()).toBe('2');
 		const layout = wrapper.findComponent({ name: 'ResourcesListLayout' });
 		expect(layout.props('type')).toBe('list-paginated');
@@ -946,6 +953,9 @@ describe('AgentsListView — overview page', () => {
 		);
 		expect(mocks.listAgentsPage).not.toHaveBeenCalled();
 		expect(wrapper.find('[data-test-id="resources-total"]').text()).toBe('3');
+		for (const card of wrapper.findAllComponents({ name: 'AgentCard' })) {
+			expect(card.props('showOwnershipBadge')).toBe(true);
+		}
 	});
 
 	it('refetches via listAgentsPageGlobal when search changes on the overview page', async () => {

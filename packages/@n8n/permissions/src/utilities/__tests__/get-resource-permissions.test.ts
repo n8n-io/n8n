@@ -26,6 +26,7 @@ describe('permissions', () => {
 			execution: {},
 			executionLimit: {},
 			projectExecutionLimit: {},
+			modelUsage: {},
 			testRun: {},
 			ldap: {},
 			license: {},
@@ -40,6 +41,7 @@ describe('permissions', () => {
 			securitySettings: {},
 			sourceControl: {},
 			promotions: {},
+			customField: {},
 			tag: {},
 			user: {},
 			variable: {},
@@ -66,6 +68,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		});
 	});
 	it('getResourcePermissions', () => {
@@ -154,6 +157,7 @@ describe('permissions', () => {
 			securitySettings: {},
 			sourceControl: {},
 			promotions: {},
+			customField: {},
 			tag: {
 				create: true,
 				list: true,
@@ -192,6 +196,7 @@ describe('permissions', () => {
 			execution: {},
 			executionLimit: {},
 			projectExecutionLimit: {},
+			modelUsage: {},
 			testRun: {},
 			workflowTags: {},
 			role: {},
@@ -211,6 +216,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		};
 
 		expect(getResourcePermissions(scopes)).toEqual(permissionRecord);

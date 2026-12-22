@@ -31,6 +31,45 @@ describe('PolicySelectionBar', () => {
 		expect(emitted('clear')).toHaveLength(1);
 	});
 
+	it('enables Restrict and Allow when the page passes no state for them', () => {
+		const { getByRole } = renderComponent({ props: { count: 2 } });
+
+		expect(getByRole('button', { name: 'Restrict' })).not.toHaveAttribute('aria-disabled');
+		expect(getByRole('button', { name: 'Allow' })).not.toHaveAttribute('aria-disabled');
+	});
+
+	it('shows the actions of the page in place of Restrict and Allow', async () => {
+		const { getByRole, queryByRole, emitted } = renderComponent({
+			props: { count: 2 },
+			slots: { actions: '<button type="button">Delete policies</button>' },
+		});
+
+		expect(getByRole('button', { name: 'Delete policies' })).toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Restrict' })).not.toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'Clear selection' }));
+		expect(emitted('clear')).toHaveLength(1);
+	});
+
+	it('shows Let projects decide only on a page that can set it', async () => {
+		expect(setup().queryByRole('button', { name: 'Let projects decide' })).not.toBeInTheDocument();
+
+		const { getByRole, emitted } = renderComponent({ props: { count: 2, showDelegate: true } });
+		await userEvent.click(getByRole('button', { name: 'Let projects decide' }));
+
+		expect(emitted('delegate')).toHaveLength(1);
+	});
+
+	it('disables Let projects decide when every selected row already has it', () => {
+		const { getByRole } = renderComponent({
+			props: { count: 2, showDelegate: true, canDelegate: false },
+		});
+
+		expect(getByRole('button', { name: 'Let projects decide' })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+	});
+
 	it('disables an action that would change no selected row', () => {
 		const { getByRole } = setup({ canAllow: false });
 

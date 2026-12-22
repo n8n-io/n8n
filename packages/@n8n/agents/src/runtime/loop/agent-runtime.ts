@@ -1,6 +1,7 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { TelemetryOptions, ToolCallRepairFunction, ToolSet } from 'ai';
 import { createAbortError } from '../../sdk/abort';
+import { isCancellation } from '../../sdk/cancellation';
 
 import {
 	buildCheckpointOptions,
@@ -50,7 +51,7 @@ import type {
 	ExecutionOptions,
 	ResumeOptions,
 } from '../../types/sdk/agent';
-import type { GuardrailStop } from '../../types/sdk/guardrail';
+import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/guardrail';
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
 import type {
@@ -62,6 +63,11 @@ import type {
 import { getCatalogModelId, getModelIdString } from '../../utils/model';
 import { removeToolResultRun } from '../../workspace';
 import { GuardrailRunner } from '../guardrails/guardrail-runner';
+import {
+	modelOutputText,
+	withModelOutputText,
+	withStoredUserText,
+} from '../guardrails/model-call-content';
 import { createFilteredLogger } from '../logger';
 import { MemoryOrchestrator } from '../memory/memory-orchestrator';
 import { sanitizeOffloadedToolResultsForMemory } from '../memory/tool-result-memory';
@@ -74,8 +80,10 @@ import { AgentMessageList, type SerializedMessageList } from '../model/message-l
 import { createModelTokenCounter } from '../model/model-token-counter';
 import { getEffectiveAnthropicCacheTtl } from '../model/prompt-cache';
 import { activateSkillDependencyTools } from '../skills/skill-dependency-tools';
+import type { MemoryTaskInfo } from '../memory/scoped-memory-task-runner';
 import { BackgroundTaskTracker } from '../state/background-task-tracker';
 import { AgentEventBus, type AgentAbortScope } from '../state/event-bus';
+import { OutputLimitReachedError } from '../model/output-limit-reached-error';
 import { generateRunId, RunStateManager, StaleResumeError } from '../state/run-state';
 import { startStreamSession } from '../streaming/stream-session';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
@@ -194,6 +202,8 @@ interface LoopState {
 	iterationCount: number;
 	reachedStopCondition: boolean;
 	guardrailStop?: GuardrailStop;
+	/** User message the before-model content check already ran on. */
+	checkedUserMessageId?: string;
 }
 
 type ToolBatchSettlement<T> = { suspended: false } | { suspended: true; result: T };
@@ -261,6 +271,7 @@ export class AgentRuntime {
 					...config.toolSearch,
 					toolGroups: config.deferredToolGroups,
 					toolGroupDescriptions: config.deferredToolGroupDescriptions,
+					describedTools: config.deferredDescribedTools,
 					// A lookup for an always-available tool says to call it directly.
 					activeTools: config.tools,
 					unloadedSkillsForGroup: (group) => {
@@ -313,6 +324,25 @@ export class AgentRuntime {
 	async dispose(): Promise<void> {
 		this.eventBus.dispose();
 		await this.backgroundTasks.flush();
+	}
+
+	/**
+	 * Wait until no background task (title, observer, reflector, episodic
+	 * memory, side-call usage reports) is in flight, including tasks scheduled
+	 * while waiting, for a bounded number of rounds. Unlike `dispose()`,
+	 * nothing is torn down. True when nothing is left in flight.
+	 */
+	async waitForBackgroundTasks(): Promise<boolean> {
+		return await this.backgroundTasks.drain();
+	}
+
+	get pendingBackgroundTaskCount(): number {
+		return this.backgroundTasks.pendingCount;
+	}
+
+	/** Memory tasks (observer, reflector, episodic) that are queued or running. */
+	getInFlightMemoryTasks(): MemoryTaskInfo[] {
+		return this.memory.getInFlightMemoryTasks();
 	}
 
 	/** Return the latest state snapshot. */
@@ -438,6 +468,7 @@ export class AgentRuntime {
 				runId: _rid,
 				toolCallId: _tcid,
 				onResumeClaimed: _onResumeClaimed,
+				continuationInstruction,
 				hostMetadata,
 				...callerExecOptions
 			} = options;
@@ -466,6 +497,10 @@ export class AgentRuntime {
 			};
 
 			await this.prepareResumeMemory(list, state.persistence);
+			if (continuationInstruction) {
+				list.setToolContinuation(options.toolCallId, continuationInstruction);
+			}
+			if (isCancellation(resumeData)) list.clearToolContinuationInstruction();
 
 			const ctx: LoopContext = {
 				list,
@@ -586,6 +621,9 @@ export class AgentRuntime {
 			throw new StaleResumeError(`No suspended run found for runId: ${this.runId}`);
 		}
 
+		if (options.continuationInstruction && Object.keys(state.pendingToolCalls).length !== 1) {
+			throw new Error('Refreshing history on resume requires one pending tool call');
+		}
 		const toolCall = state.pendingToolCalls[options.toolCallId];
 		if (!toolCall) {
 			throw new StaleResumeError(`No tool call found for toolCallId: ${options.toolCallId}`);
@@ -641,7 +679,7 @@ export class AgentRuntime {
 	private async restoreCheckpointMessages(
 		state: SerializableAgentState,
 	): Promise<AgentMessageList> {
-		const list = AgentMessageList.deserialize(state.messageList);
+		const list = AgentMessageList.deserialize(state.messageList, this.config.memoryClock);
 		await hydrateFileParts(list.messages(), this.config.fileStore, {
 			threadId: state.persistence?.threadId,
 		});
@@ -716,7 +754,7 @@ export class AgentRuntime {
 		input: AgentMessage[],
 		options?: RunOptions & ExecutionOptions,
 	): Promise<AgentMessageList> {
-		const list = new AgentMessageList();
+		const list = new AgentMessageList(this.config.memoryClock);
 		await this.memory.loadInto(list, options);
 		// Before the input, so a new tool catalog list reads at the start of the user's turn.
 		this.context.synchronizeToolCatalog(list);
@@ -934,6 +972,8 @@ export class AgentRuntime {
 		if (!state.reachedStopCondition && state.iterationCount >= state.maxIterations) {
 			state.lastFinishReason = 'max-iterations';
 		}
+		// A final tool batch may have no next model call. Exclude masked results from the saved size.
+		ctx.list.clearUnseenToolHosts();
 		return await sink.finishComplete({
 			list: ctx.list,
 			options: ctx.options,
@@ -1044,6 +1084,7 @@ export class AgentRuntime {
 			executionCounter: ctx.options?.executionCounter,
 			guardrails: ctx.options?.guardrails,
 			approvalContext: ctx.options?.approvalContext,
+			hostContext: ctx.options?.hostContext,
 			abortSignal: ctx.abortScope.signal,
 			isAborted: () => ctx.abortScope.isAborted,
 		};
@@ -1072,11 +1113,17 @@ export class AgentRuntime {
 			batch,
 			toolMap,
 			state.iterationCount,
+			true,
 		);
 		if (settlement.suspended) return settlement;
 		// Save the resumed results before the next model call, so a reader of memory during
 		// the rest of the turn sees them settled, such as the user's answers in a question card.
 		await this.memory.persistTurnDelta(ctx.list, ctx.options);
+		if (ctx.list.hasToolContinuation(pendingResume.resumeToolCallId)) {
+			await this.memory.refreshHistoryForContinuation(ctx.list, ctx.options, ctx.abortScope.signal);
+			this.assertNotAborted(ctx.abortScope);
+			ctx.list.completeToolContinuation(pendingResume.resumeToolCallId);
+		}
 		// Resumed tool results form a new observation boundary before the next model call.
 		await this.memory.maybeObserveMidRun(ctx.list, ctx.options);
 		if (resumedTurnEnds(ctx.list.messages(), pendingResume.resumeToolCallId, toolMap)) {
@@ -1110,8 +1157,10 @@ export class AgentRuntime {
 			return { suspended: false };
 		}
 		this.assertNotAborted(ctx.abortScope);
+		ctx.list.clearToolContinuationInstruction();
 		// Before the response joins the list, so the measurement matches the request.
 		await this.memory.recordModelCallUsage(ctx.list, turn.usage);
+		ctx.list.clearUnseenToolHosts();
 		for (const message of ctx.list.inputDelta()) ctx.acceptedInputIds.add(message.id);
 
 		state.lastFinishReason = turn.finishReason;
@@ -1120,7 +1169,12 @@ export class AgentRuntime {
 		sink.onTurnFolded?.();
 
 		if (turn.aiFinishReason !== 'tool-calls') {
-			if (turn.errorReason) throw new Error(turn.errorReason.message);
+			if (turn.errorReason) {
+				const { message } = turn.errorReason;
+				throw turn.aiFinishReason === 'length'
+					? new OutputLimitReachedError(message, modelCallContext.outputLimit)
+					: new Error(message);
+			}
 			state.structuredOutput = turn.structuredOutput;
 			this.emitTurnEnd(turn.newMessages, extractSettledToolCalls(turn.newMessages));
 			state.reachedStopCondition = true;
@@ -1179,6 +1233,7 @@ export class AgentRuntime {
 			providerOptions: prompt.providerOptions,
 			outputSpec: staticContext.outputSpec,
 			maxOutputTokens: staticContext.maxOutputTokens,
+			outputLimit: staticContext.outputLimit,
 			aiSdkOptions: this.buildAiSdkOptions(tools.toolMap, options),
 			onInputRejected: this.createInputRejectionHandler(ctx),
 			onToolInputStart: this.createWorkspacePrewarmHandler(tools.toolMap),
@@ -1275,14 +1330,61 @@ export class AgentRuntime {
 	): Promise<ModelTurnResult | undefined> {
 		const guardrails = GuardrailRunner.from(ctx.options?.guardrails);
 		const callModel = async (): Promise<ModelTurnResult | undefined> => {
-			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString);
+			// Before-model check: the stored user text. A redact rewrites that text
+			// on the stored message and in the model copy. A file label or
+			// observation note stays on the model copy and is not saved.
+			// Content hooks run once for that message. A later step and an
+			// empty-turn retry reuse the result. A spend check still runs
+			// before every model call.
+			const storedTextParts = ctx.list.lastUserTextParts();
+			const userInput =
+				storedTextParts !== undefined && storedTextParts.length > 0
+					? storedTextParts.join('')
+					: undefined;
+			const userMessageId = ctx.list.lastUserMessageId();
+			const contentChecked =
+				userMessageId !== undefined && userMessageId === state.checkedUserMessageId;
+			const guardCtx = guardrails?.modelCallContext('turn', this.modelIdString, userInput);
 			if (guardrails && guardCtx) {
-				const stop = await guardrails.before(guardCtx);
+				const checkingInput = !contentChecked && guardrails.hasBeforeModelHooks;
+				if (checkingInput) await sink.emitModelCheck?.('input', 'start');
+				let stop: GuardrailStop | undefined;
+				try {
+					stop = await guardrails.before(
+						guardCtx,
+						contentChecked ? { contentChecked: true } : undefined,
+					);
+				} finally {
+					if (checkingInput) await sink.emitModelCheck?.('input', 'end');
+				}
+				if (!contentChecked && userMessageId !== undefined) {
+					state.checkedUserMessageId = userMessageId;
+				}
 				if (stop) {
 					state.guardrailStop = stop;
 					return undefined;
 				}
+				if (
+					storedTextParts !== undefined &&
+					storedTextParts.length > 0 &&
+					guardCtx.input !== userInput
+				) {
+					const text = String(guardCtx.input);
+					modelCallContext.messages = withStoredUserText(
+						modelCallContext.messages,
+						storedTextParts,
+						text,
+					);
+					ctx.list.replaceLastUserMessageText(text);
+					// The raw message was stored before this check. Write the
+					// redacted text now, under the same message id.
+					await this.memory.persistInputMessages(ctx.list, ctx.options);
+				}
 			}
+			// An after-model guardrail may block or redact the output, so hold
+			// the streamed text until the check completes.
+			const buffering = guardrails?.hasAfterModelHooks === true;
+			if (buffering) sink.setModelOutputBuffering?.(true);
 			let turn: ModelTurnResult;
 			try {
 				turn = await sink.callModel(modelCallContext).catch(async (error: unknown) => {
@@ -1304,6 +1406,7 @@ export class AgentRuntime {
 				const stop = ctx.options?.classifyModelError?.(error);
 				if (stop) {
 					state.guardrailStop = stop;
+					if (buffering) await sink.releaseBufferedModelOutput?.({ action: 'block' });
 					return undefined;
 				}
 				throw error;
@@ -1311,7 +1414,39 @@ export class AgentRuntime {
 			// Price the turn before guardrails see it. The finish chunk prices
 			// the summed tokens later; mergeUsage drops per-turn cost.
 			turn.usage = this.applyCost(turn.usage);
-			if (guardrails && guardCtx) await guardrails.after(guardCtx, turn.usage);
+			if (buffering) {
+				if (guardrails && guardCtx) {
+					guardCtx.input = modelOutputText(turn.newMessages);
+					await sink.emitModelCheck?.('output', 'start');
+					let outcome: GuardrailModelCallOutcome | undefined;
+					try {
+						outcome = await guardrails.after(guardCtx, turn.usage);
+					} finally {
+						await sink.emitModelCheck?.('output', 'end');
+					}
+					if (outcome && 'stop' in outcome) {
+						state.guardrailStop = outcome.stop;
+						await sink.releaseBufferedModelOutput?.({ action: 'block' });
+						return undefined;
+					}
+					if (outcome && 'redacted' in outcome) {
+						turn.newMessages = withModelOutputText(turn.newMessages, String(outcome.redacted));
+						await sink.releaseBufferedModelOutput?.({
+							action: 'redact',
+							value: outcome.redacted,
+						});
+					} else {
+						await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+					}
+				} else {
+					await sink.releaseBufferedModelOutput?.({ action: 'allow' });
+				}
+			} else if (guardrails && guardCtx) {
+				// No after-model hooks to run (e.g. only a budget guardrail): the
+				// `after` hook charges spend but never blocks or redacts.
+				guardCtx.input = modelOutputText(turn.newMessages);
+				await guardrails.after(guardCtx, turn.usage);
+			}
 			return turn;
 		};
 		const retryModel = async () => {
@@ -1347,13 +1482,26 @@ export class AgentRuntime {
 		batch: ToolCallBatchResult,
 		toolMap: Map<string, BuiltTool>,
 		nextIteration: number,
+		// Live turns emit `tool-call` with the dispatcher name (`call_tool`) straight from the AI SDK
+		// stream, and hosts unwrap it from that `tool-call` chunk. A resumed stream emits only
+		// `tool-result` with no preceding `tool-call`, so `resumePendingTools` unwraps results and
+		// errors here (matching `suspensions` below) so consumers still see the real tool name.
+		unwrapReportedToolNames = false,
 	): Promise<ToolBatchSettlement<T>> {
 		const { list, options, abortScope } = ctx;
 		const hasPending = Object.keys(batch.pending).length > 0;
 		let completed = false;
 		try {
 			this.assertNotAborted(abortScope);
-			await sink.emitToolBatch(batch);
+			await sink.emitToolBatch(
+				unwrapReportedToolNames
+					? {
+							...batch,
+							results: batch.results.map((result) => reportedToolCall(toolMap, result)),
+							errors: batch.errors.map((error) => reportedToolCall(toolMap, error)),
+						}
+					: batch,
+			);
 			this.assertNotAborted(abortScope);
 			if (!hasPending) {
 				completed = true;

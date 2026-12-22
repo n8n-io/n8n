@@ -149,6 +149,7 @@ export function buildInstanceAiAgentPreviewHandoffContext(params: {
 	agentIcon?: string;
 	sessionTitle?: string;
 	executionId?: string;
+	threadIds?: string[];
 }): InstanceAiHandoffContext {
 	return {
 		source: 'agent-preview',
@@ -158,6 +159,7 @@ export function buildInstanceAiAgentPreviewHandoffContext(params: {
 		...(params.agentIcon ? { agentIcon: params.agentIcon } : {}),
 		...(params.sessionTitle ? { sessionTitle: params.sessionTitle } : {}),
 		...(params.executionId ? { executionId: params.executionId } : {}),
+		...(params.threadIds?.length ? { threadIds: params.threadIds } : {}),
 	};
 }
 
@@ -182,9 +184,19 @@ export function stashPendingFirstMessage(threadId: string, payload: PendingFirst
  * can't send it (the destination loads before the BE persists it), so it does.
  */
 export function consumePendingFirstMessage(threadId: string): PendingFirstMessage | null {
+	const message = readPendingFirstMessage(threadId);
+	clearPendingFirstMessage(threadId);
+	return message;
+}
+
+/**
+ * Read the stashed opening message and leave it in place. A view that can mount
+ * twice for one navigation reads it with this, and removes it with
+ * `claimPendingFirstMessage` only when it sends it.
+ */
+export function readPendingFirstMessage(threadId: string): PendingFirstMessage | null {
 	const raw = localStorage.getItem(pendingFirstMessageKey(threadId));
 	if (!raw) return null;
-	localStorage.removeItem(pendingFirstMessageKey(threadId));
 	try {
 		const parsed = JSON.parse(raw) as Partial<PendingFirstMessage>;
 		if (typeof parsed?.message !== 'string') return null;
@@ -352,6 +364,16 @@ export function clearPendingFirstMessage(threadId: string): void {
 	localStorage.removeItem(pendingFirstMessageKey(threadId));
 }
 
+/**
+ * Remove the stashed opening message before it is sent. Returns false if it is
+ * gone, because another view or a previous page load sent it already.
+ */
+export function claimPendingFirstMessage(threadId: string): boolean {
+	if (localStorage.getItem(pendingFirstMessageKey(threadId)) === null) return false;
+	clearPendingFirstMessage(threadId);
+	return true;
+}
+
 const pendingDraftAttachmentKey = (threadId: string) =>
 	`n8n-instance-ai-draft-attachment:${threadId}`;
 
@@ -405,9 +427,24 @@ export async function ensurePersonalProjectId(): Promise<string | null> {
 	return projectsStore.personalProject?.id ?? null;
 }
 
-/** For a user in the rollout, hand-offs start their threads on the Assistant agent. */
+/**
+ * The project of a workflow that a thread about it binds to. Starting a thread needs
+ * read access to its project, and a workflow shared directly with a member stays in the
+ * owner's personal project. So prefer a project of the workflow that the user is a
+ * member of. Otherwise use the home project, which a global role can read.
+ */
+export function resolveWorkflowThreadProjectId(workflow: {
+	homeProject?: { id: string } | null;
+	sharedWithProjects?: ReadonlyArray<{ id: string }> | null;
+}): string | undefined {
+	const homeProjectId = workflow.homeProject?.id;
+	const projectIds = [homeProjectId, ...(workflow.sharedWithProjects ?? []).map(({ id }) => id)];
+	const { myProjects } = useProjectsStore();
+	return projectIds.find((id) => myProjects.some((project) => project.id === id)) ?? homeProjectId;
+}
+
 function isAssistantAgentLaunch(): boolean {
-	return useInstanceAiSettingsStore().newThreadsUseAssistantAgent;
+	return useInstanceAiSettingsStore().isAssistantAgentEnabled;
 }
 
 /**
@@ -865,6 +902,7 @@ export function useInstanceAiHandoff() {
 		id: string;
 		name?: string;
 		snapshot?: IWorkflowDb;
+		saved?: boolean;
 	}): Promise<string | null> {
 		if (handoffInFlight) return null;
 		handoffInFlight = true;
@@ -892,9 +930,11 @@ export function useInstanceAiHandoff() {
 				// the user's first real prompt.
 				stashPendingWorkflowAttachment(threadId, attachment);
 				if (workflow.snapshot && !isAssistantAgentLaunch()) {
-					instanceAiStore
-						.getOrCreateRuntime(threadId, projectId)
-						.setPendingHandoff({ workflowId: workflow.id, workflow: workflow.snapshot });
+					instanceAiStore.getOrCreateRuntime(threadId, projectId).setPendingHandoff({
+						workflowId: workflow.id,
+						workflow: workflow.snapshot,
+						workflowSaved: workflow.saved === true,
+					});
 				}
 			}
 			return threadId;
@@ -909,5 +949,6 @@ export function useInstanceAiHandoff() {
 		openThreadWithDraft,
 		openThreadWithContext,
 		openThreadForDraft,
+		showOpenFailed,
 	};
 }

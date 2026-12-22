@@ -161,6 +161,26 @@ describe('Agent service accounts', () => {
 		await expectServiceAccountWithPersonalProject(agent.id, 'Imported Agent');
 	});
 
+	it('does not collect the traces of an agent created from a complete definition', async () => {
+		agentsConfig.allowReportingTraces = true;
+		try {
+			const project = await createTeamProject();
+			const owner = await createOwner();
+
+			const agent = await agentsService.create(project.id, 'Imported Agent', {
+				id: nanoid(),
+				definition: { name: 'Imported Agent', tools: {}, config: null, tasks: new Map() },
+				user: owner,
+				actor: { kind: 'user', user: owner },
+			});
+
+			// The owner of the target instance decides, not the package.
+			expect(await agentRepo.findCollectTraces(agent.id)).toBe(false);
+		} finally {
+			agentsConfig.allowReportingTraces = false;
+		}
+	});
+
 	it('rejects an imported agent with a blank name', async () => {
 		const project = await createTeamProject();
 		const owner = await createOwner();
@@ -289,6 +309,8 @@ describe('Agent service accounts', () => {
 			await Container.get(SystemAgentRegistrationService).register({
 				agentId,
 				name: 'Assistant',
+				visibility: 'user',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
@@ -626,14 +648,17 @@ describe('Agent service accounts', () => {
 			expect((await agentRepo.findOneByOrFail({ id: agent.id })).identityId).toBe(identityId);
 		});
 
-		it('deletes a service account that no agent uses', async () => {
+		// A service account is deleted only as a service account, with its own scope and event.
+		it('rejects a direct deletion of a service account that no agent uses', async () => {
 			const owner = await createOwner();
-			const { serviceAccount, project } =
+			const { serviceAccount } =
 				await Container.get(ServiceAccountService).create('Unused account');
 
-			await Container.get(UserService).deleteUser(owner, serviceAccount.id);
+			const result = Container.get(UserService).deleteUser(owner, serviceAccount.id);
 
-			await expectRemoved(serviceAccount.id, project.id);
+			await expect(result).rejects.toThrow(BadRequestError);
+			await expect(result).rejects.toThrow('This account is a service account');
+			expect(await dataSource().existsBy(User, { id: serviceAccount.id })).toBe(true);
 		});
 	});
 

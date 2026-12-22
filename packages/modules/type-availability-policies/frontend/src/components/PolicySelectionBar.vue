@@ -7,16 +7,23 @@ import { ref, watch } from 'vue';
  * The bar of actions for the selected rows of a policy table. It does not know the scope of the
  * policy, so the instance page and the project page can both use it.
  */
-const props = defineProps<{
-	count: number;
-	/** False when every selected row is already restricted. */
-	canRestrict: boolean;
-	/** False when every selected row is already allowed. */
-	canAllow: boolean;
-	busy?: boolean;
-}>();
+const props = withDefaults(
+	defineProps<{
+		count: number;
+		/** False when every selected row is already restricted. Only the default actions use it. */
+		canRestrict?: boolean;
+		/** False when every selected row is already allowed. Only the default actions use it. */
+		canAllow?: boolean;
+		/** Shows "Let projects decide" with the default actions, on a page that can set it. */
+		showDelegate?: boolean;
+		/** False when every selected row already has Projects decide. */
+		canDelegate?: boolean;
+		busy?: boolean;
+	}>(),
+	{ canRestrict: true, canAllow: true, showDelegate: false, canDelegate: true },
+);
 
-const emit = defineEmits<{ restrict: []; allow: []; clear: [] }>();
+const emit = defineEmits<{ restrict: []; delegate: []; allow: []; clear: [] }>();
 
 const i18n = useI18n();
 
@@ -56,8 +63,11 @@ watch(
 			@clear-selection="emit('clear')"
 		>
 			<template #actions>
+				<!-- A page with other actions fills this slot. Without it, the bar shows Restrict and Allow. -->
+				<slot name="actions" />
 				<!-- Not `loading`: it disables the native button, which loses the keyboard focus. -->
 				<N8nButton
+					v-if="!$slots.actions"
 					variant="outline"
 					:disabled="!canRestrict || busy"
 					focusable-when-disabled
@@ -67,6 +77,17 @@ watch(
 					@click="emit('restrict')"
 				/>
 				<N8nButton
+					v-if="!$slots.actions && showDelegate"
+					variant="outline"
+					:disabled="!canDelegate || busy"
+					focusable-when-disabled
+					data-test-id="policy-bulk-delegate"
+					data-attr="policy-bulk-delegate"
+					:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.delegate')"
+					@click="emit('delegate')"
+				/>
+				<N8nButton
+					v-if="!$slots.actions"
 					variant="outline"
 					:disabled="!canAllow || busy"
 					focusable-when-disabled

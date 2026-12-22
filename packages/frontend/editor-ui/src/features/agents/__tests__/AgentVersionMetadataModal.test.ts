@@ -61,26 +61,8 @@ function render(data: Partial<AgentVersionMetadataModalData> = {}, stubModal = t
 beforeEach(() => vi.clearAllMocks());
 
 describe('AgentVersionMetadataModal', () => {
-	const PUBLISH_CALLOUT = '[data-testid="agent-version-metadata-publish-callout"]';
 	const PUBLISH_AND_TALK = '[data-testid="agent-version-metadata-publish-and-talk"]';
 	const SUBMIT = '[data-testid="agent-version-metadata-submit"]';
-
-	it.each([undefined, n8nChatAgentId])(
-		'tells the user that later changes need another publish (n8nChatAgentId %s)',
-		(agentId) => {
-			const { wrapper } = render({ mode: 'publish', n8nChatAgentId: agentId });
-
-			expect(wrapper.get(PUBLISH_CALLOUT).text()).toBe(
-				'Any changes you make to this agent will not be published until you publish it again.',
-			);
-		},
-	);
-
-	it('shows no publish callout when the user only names a version', () => {
-		const { wrapper } = render({ mode: 'edit', n8nChatAgentId });
-
-		expect(wrapper.find(PUBLISH_CALLOUT).exists()).toBe(false);
-	});
 
 	it.each([
 		{ mode: 'publish' as const, n8nChatAgentId: undefined },
