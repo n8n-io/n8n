@@ -319,39 +319,47 @@ describe('Type Validation', () => {
 			});
 		});
 
-		describe('defaultZone', () => {
-			const parse = (value: string, defaultZone: string) => {
-				const result = validateFieldType('date', value, 'dateTime', { defaultZone });
-				if (!result.valid) throw new Error(result.errorMessage);
-				const newValue: unknown = result.newValue;
-				if (!DateTime.isDateTime(newValue)) throw new Error('Expected a DateTime');
-				return newValue.toUTC().toISO();
-			};
+		describe('defaultZone option', () => {
+			let globalZoneBeforeTest: typeof Settings.defaultZone;
 
-			it('should read a date without an offset in the given zone', () => {
-				const previousZone = Settings.defaultZone;
+			beforeEach(() => {
+				globalZoneBeforeTest = Settings.defaultZone;
+				// Set Luxon's global zone to a zone that differs from defaultZone, so each test shows which of the two the parser uses
 				Settings.defaultZone = 'Asia/Tokyo';
-				try {
-					expect(parse('2026-02-01 09:00', 'America/New_York')).toBe('2026-02-01T14:00:00.000Z');
-				} finally {
-					Settings.defaultZone = previousZone;
-				}
 			});
 
-			it('should keep the instant of a date with an explicit offset', () => {
-				const previousZone = Settings.defaultZone;
-				Settings.defaultZone = 'Asia/Tokyo';
-				try {
-					expect(parse('2026-02-01T09:00:00Z', 'America/New_York')).toBe(
-						'2026-02-01T09:00:00.000Z',
-					);
-					expect(parse('2026-02-01T09:00:00+02:00', 'America/New_York')).toBe(
-						'2026-02-01T07:00:00.000Z',
-					);
-				} finally {
-					Settings.defaultZone = previousZone;
-				}
+			afterEach(() => {
+				// Luxon's global zone is shared by all tests in this process, so we need to set it back
+				Settings.defaultZone = globalZoneBeforeTest;
 			});
+
+			it('should use the global zone when no defaultZone is given', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime');
+
+				// 09:00 stays the same, and +09:00 shows that the parser used the global zone (Tokyo)
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000+09:00');
+			});
+
+			it('should use defaultZone instead of the global zone', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime', {
+					defaultZone: 'America/New_York',
+				});
+
+				// 09:00 stays the same, and -05:00 shows that the parser used defaultZone (New York), not the global zone
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000-05:00');
+			});
+
+			it.each(['2026-02-01T09:00:00.000Z', '2026-02-01T09:00:00.000+02:00'])(
+				'should keep the explicit offset in %s whatever defaultZone is',
+				(input) => {
+					const result = validateFieldType('date', input, 'dateTime', {
+						defaultZone: 'America/New_York',
+					});
+
+					// The input has its own offset, so neither defaultZone nor the global zone changes it
+					expect(result.valid && result.newValue?.toString()).toBe(input);
+				},
+			);
 		});
 	});
 	describe('getValueDescription util function', () => {
