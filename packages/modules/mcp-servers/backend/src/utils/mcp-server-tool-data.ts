@@ -1,6 +1,7 @@
 import {
 	isValidFixedInputValue,
 	mcpServerToolStoredInputSettingsSchema,
+	type McpServerToolAiInputSettings,
 	type McpServerToolField,
 	type McpServerToolFieldType,
 	type McpServerToolInputField,
@@ -17,7 +18,7 @@ export type InputSettings = Map<string, McpServerToolInputSettings>;
 export type WorkflowToolData = { inputs: Record<string, McpServerToolInputSettings> };
 
 /** An input without stored settings defaults to optional AI mode with no description. */
-export const NO_INPUT_SETTINGS: McpServerToolInputSettings = {
+export const NO_INPUT_SETTINGS: McpServerToolAiInputSettings = {
 	mode: 'ai',
 	description: '',
 	required: false,
@@ -100,6 +101,31 @@ export function invalidFixedInputs(
 	return invalid;
 }
 
+export function choicesMatchType(
+	choices: NonNullable<McpServerToolAiInputSettings['enum']>,
+	type: McpServerToolFieldType,
+): boolean {
+	return choices.every((value) => isValidFixedInputValue(value, type));
+}
+
+/** A published workflow can change its input types after the builder saves the tool. */
+export function invalidChoiceInput(
+	schema: WorkflowToolInputSchema,
+	settings: InputSettings,
+): string | undefined {
+	for (const [name, property] of Object.entries(schema.properties ?? {})) {
+		const setting = settings.get(name);
+		if (
+			setting?.mode === 'ai' &&
+			setting.enum &&
+			!choicesMatchType(setting.enum, declaredInputType(property))
+		) {
+			return name;
+		}
+	}
+	return undefined;
+}
+
 /** The trigger inputs with their settings. Settings of inputs that the trigger lost are left out. */
 export function withInputSettings(
 	fields: McpServerToolField[],
@@ -148,9 +174,18 @@ export function applyInputSettings(
 		}
 		let next = isRecord(property) ? property : {};
 		if (setting.description) next = { ...next, description: setting.description };
+		if (setting.enum && choicesMatchType(setting.enum, declaredInputType(property))) {
+			next = { ...next, enum: setting.enum };
+		}
 		if (setting.required) {
 			required.add(name);
 			next = withoutNullType(next);
+			if (declaredInputType(next) === 'string') {
+				next = {
+					...next,
+					minLength: Math.max(1, typeof next.minLength === 'number' ? next.minLength : 0),
+				};
+			}
 		}
 		entries.push([name, next]);
 	}
@@ -162,7 +197,7 @@ export function applyInputSettings(
 	};
 }
 
-/** The required AI inputs that a call did not send, or sent as `null`. */
+/** The required AI inputs that a call omitted or set to null or an empty string. */
 export function missingRequiredInputs(
 	input: unknown,
 	settings: InputSettings,
@@ -176,9 +211,27 @@ export function missingRequiredInputs(
 			setting.required &&
 			(!Object.prototype.hasOwnProperty.call(values, name) ||
 				values[name] === null ||
-				values[name] === undefined)
+				values[name] === undefined ||
+				values[name] === '')
 		);
 	});
+}
+
+/** An optional input can be absent. If present, it must match a choice exactly. */
+export function invalidInputChoice(
+	input: unknown,
+	settings: InputSettings,
+	inputNames: string[],
+): string | undefined {
+	if (!isRecord(input)) return undefined;
+	for (const name of inputNames) {
+		const setting = settings.get(name);
+		if (setting?.mode !== 'ai' || !setting.enum || !Object.hasOwn(input, name)) continue;
+		if (setting.enum.some((value) => value === input[name])) continue;
+		const choices = setting.enum.map((value) => JSON.stringify(value)).join(', ');
+		return `Invalid value for input "${name}". Use one of these values: ${choices}.`;
+	}
+	return undefined;
 }
 
 /**

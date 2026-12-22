@@ -8,6 +8,7 @@ import {
 	AgentPersonalisationConfigSchema,
 	NodeConfigSchema,
 } from '../agents/agent-json-config.schema';
+import { CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS } from '../mcp-triggers';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -157,12 +158,23 @@ export const mcpServerToolInputDescriptionSchema = z
 export const mcpServerToolInputModeSchema = z.enum(['ai', 'fixed']);
 export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema>;
 
+/** Omit the list to allow any value of the input type. */
+export const mcpServerToolInputEnumSchema = z
+	.array(z.union([z.string().min(1), z.number(), z.boolean()]))
+	.min(1)
+	.refine((values) => new Set(values).size === values.length, 'Each choice must be unique.')
+	.refine(
+		(values) => !jsonSizeExceeds(values, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES),
+		'The list of choices is too large.',
+	);
+
 /** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
 export const mcpServerToolAiInputSettingsSchema = z
 	.object({
 		mode: z.literal('ai').prefault('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
+		enum: mcpServerToolInputEnumSchema.optional(),
 	})
 	.strict();
 export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
@@ -293,6 +305,7 @@ export const mcpServerToolBrokenReasonSchema = z.enum([
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
+	'invalid_allowed_values',
 	'node_unavailable',
 	'credential_unavailable',
 ]);
@@ -567,6 +580,7 @@ export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
 		mode: z.literal('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
+		enum: mcpServerToolInputEnumSchema.optional(),
 	}),
 	mcpServerToolFieldSchema.extend({
 		mode: z.literal('fixed'),
@@ -626,6 +640,7 @@ export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unkn
 }
 
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
+	trigger: z.enum(CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS).optional(),
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
@@ -851,6 +866,7 @@ export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
 	'node_unavailable',
 	'credential_unavailable',
 	'invalid_fixed_value',
+	'invalid_allowed_values',
 ] as const;
 export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
 export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;

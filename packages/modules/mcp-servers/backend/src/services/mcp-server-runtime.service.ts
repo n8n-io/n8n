@@ -43,7 +43,9 @@ import {
 import {
 	applyFixedInputs,
 	applyInputSettings,
+	invalidChoiceInput,
 	invalidFixedInputs,
+	invalidInputChoice,
 	missingRequiredInputs,
 	readInputSettings,
 } from '../utils/mcp-server-tool-data';
@@ -286,8 +288,8 @@ function toToolInputSchema(schema: WorkflowToolInputSchema): ToolInputSchema {
 function missingInputsMessage(names: string[]): string {
 	const list = names.map((name) => `"${name}"`).join(', ');
 	return names.length === 1
-		? `The required input ${list} is missing. Send a value for it.`
-		: `The required inputs ${list} are missing. Send a value for each.`;
+		? `The required input ${list} is missing or empty. Send a non-empty value.`
+		: `The required inputs ${list} are missing or empty. Send a non-empty value for each.`;
 }
 
 function invalidFixedInputsMessage(names: string[]): string {
@@ -1108,8 +1110,8 @@ export class McpServerRuntimeService {
 
 	/**
 	 * Validates fixed values against the published trigger (the draft trigger for the preview),
-	 * checks required AI inputs, and merges fixed values into the call arguments. Only inputs that
-	 * the trigger still declares count. Without a required or fixed input, no version is loaded.
+	 * checks required inputs and allowed values, and merges fixed values into the call arguments.
+	 * Only inputs that the trigger still declares count.
 	 */
 	private async prepareInputs(
 		server: McpServerRecord,
@@ -1123,12 +1125,12 @@ export class McpServerRuntimeService {
 				ok: false;
 				error: string;
 				errorReason: 'invalid_input' | 'refused';
-				refusalReason?: 'invalid_fixed_value';
+				refusalReason?: 'invalid_fixed_value' | 'invalid_allowed_values';
 		  }
 	> {
 		const settings = readInputSettings(tool.toolData);
 		const needsDescribe = [...settings.values()].some(
-			(setting) => setting.mode === 'fixed' || setting.required,
+			(setting) => setting.mode === 'fixed' || setting.required || setting.enum !== undefined,
 		);
 		if (!needsDescribe) return { ok: true, input };
 		const described = await this.workflows.describe(
@@ -1138,6 +1140,15 @@ export class McpServerRuntimeService {
 		);
 		// A broken tool goes on to the run, which returns the reason.
 		if (!described.callable) return { ok: true, input };
+		const invalidChoice = invalidChoiceInput(described.inputSchema, settings);
+		if (invalidChoice !== undefined) {
+			return {
+				ok: false,
+				error: `The allowed values for input "${invalidChoice}" no longer match the workflow trigger. Ask a server builder to update the tool.`,
+				errorReason: 'refused',
+				refusalReason: 'invalid_allowed_values',
+			};
+		}
 		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
 		if (invalidFixed.length > 0) {
 			return {
@@ -1152,6 +1163,8 @@ export class McpServerRuntimeService {
 		if (missing.length > 0) {
 			return { ok: false, error: missingInputsMessage(missing), errorReason: 'invalid_input' };
 		}
+		const error = invalidInputChoice(input, settings, declaredNames);
+		if (error) return { ok: false, error, errorReason: 'invalid_input' };
 		return { ok: true, input: applyFixedInputs(input, settings, declaredNames) };
 	}
 

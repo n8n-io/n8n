@@ -379,9 +379,9 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 				type: 'string',
 				mode: 'ai',
 				description: 'The ID of the campaign.',
-				required: false,
+				required: true,
 			},
-			{ name: 'days', type: 'number', mode: 'ai', description: '', required: false },
+			{ name: 'days', type: 'number', mode: 'ai', description: '', required: true },
 		]);
 	});
 
@@ -409,7 +409,7 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools/:toolId/draft', 
 			type: 'number',
 			mode: 'ai',
 			description: '',
-			required: false,
+			required: true,
 		});
 	});
 

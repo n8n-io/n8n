@@ -5,9 +5,16 @@ import {
 	formatFixedInputValue,
 	formatReadonlyFixedValue,
 	parseFixedInputValue,
+	parseInputChoices,
 } from './tool-input-settings';
 
 describe('tool-input-settings', () => {
+	it('keeps the declared type of each choice', () => {
+		expect(parseInputChoices(['0', '1'], 'string')).toEqual(['0', '1']);
+		expect(parseInputChoices(['0', '1'], 'number')).toEqual([0, 1]);
+		expect(parseInputChoices(['true', 'false'], 'boolean')).toEqual([true, false]);
+	});
+
 	it('picks the default fixed value for each input type', () => {
 		expect(defaultFixedInputValue('string')).toBe('');
 		expect(defaultFixedInputValue('boolean')).toBe(false);

@@ -548,7 +548,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 		const patched = await agent
 			.patch(`${base(serverId)}/tools/${tool.id}`)
 			.send({
-				inputs: { email: { description: 'The email of the contact.', required: true } },
+				inputs: {
+					email: {
+						description: 'The email of the contact.',
+						required: false,
+						enum: ['maya@example.com'],
+					},
+				},
 			})
 			.expect(200);
 
@@ -561,7 +567,8 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 				type: 'string',
 				mode: 'ai',
 				description: 'The email of the contact.',
-				required: true,
+				required: false,
+				enum: ['maya@example.com'],
 			},
 		]);
 	});
@@ -655,10 +662,12 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId/tools/:toolId', () =>
 			.expect(200);
 
 		const [stored] = await findMcpServerTools(serverId);
-		expect(stored.toolData).toBeNull();
+		expect(stored.toolData).toEqual({
+			inputs: { email: { mode: 'ai', description: '', required: true } },
+		});
 		const detail = await agent.get(`${base(serverId)}/tools/${tool.id}`).expect(200);
 		expect(detail.body.data.inputs).toEqual([
-			{ name: 'email', type: 'string', mode: 'ai', description: '', required: false },
+			{ name: 'email', type: 'string', mode: 'ai', description: '', required: true },
 		]);
 	});
 

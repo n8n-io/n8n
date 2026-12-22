@@ -49,6 +49,7 @@ import { SkillPort, type SkillCheck } from '../ports/skill.port';
 import { TextDraftPort, type TextDraftResult } from '../ports/text-draft.port';
 import {
 	WorkflowToolPort,
+	type WorkflowToolDescription,
 	type WorkflowToolListItem,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
@@ -62,7 +63,10 @@ import type {
 } from '../utils/mcp-server-events';
 import {
 	applyInputSettings,
+	choicesMatchType,
+	invalidChoiceInput,
 	invalidFixedInputs,
+	NO_INPUT_SETTINGS,
 	readInputSettings,
 	withInputSettings,
 	writeInputSettings,
@@ -210,24 +214,27 @@ function draftedInputSettings(
 		const setting = settings.get(name);
 		if (setting?.mode === 'fixed') continue;
 		if (setting?.description && !overwrite) continue;
-		settings.set(name, { mode: 'ai', description, required: setting?.required ?? false });
+		settings.set(name, { ...(setting ?? NO_INPUT_SETTINGS), description });
 		changed = true;
 	}
 	return changed ? writeInputSettings(settings) : undefined;
 }
 
-/**
- * The `toolData` of a new tool with the input descriptions of the add step. Inputs that the
- * trigger does not declare, and empty descriptions, are left out.
- */
+/** Set the default on add so that existing servers keep their input settings. */
 function addedInputSettings(
-	inputDescriptions: Record<string, string>,
-	declaredInputs: string[],
+	workflow: Extract<WorkflowToolDescription, { callable: true }>,
+	inputDescriptions?: Record<string, string>,
 ): WorkflowToolData | undefined {
 	const settings: InputSettings = new Map();
-	for (const name of declaredInputs) {
-		const description = inputDescriptions[name]?.trim();
-		if (description) settings.set(name, { mode: 'ai', description, required: false });
+	const { trigger = 'executeWorkflow', inputSchema, requiredFormInputs } = workflow;
+	const requiredInputs = new Set(requiredFormInputs ?? inputSchema.required);
+	for (const name of inputNamesOf(inputSchema)) {
+		const required = trigger === 'executeWorkflow' || requiredInputs.has(name);
+		const description =
+			inputDescriptions && Object.hasOwn(inputDescriptions, name)
+				? inputDescriptions[name].trim()
+				: '';
+		settings.set(name, { mode: 'ai', description, required });
 	}
 	return settings.size > 0 ? writeInputSettings(settings) : undefined;
 }
@@ -788,9 +795,7 @@ export class McpServerToolsService {
 					);
 					if (described.trigger) triggerByWorkflowId.set(workflowId, described.trigger);
 					const rawDescription = options?.description ?? described.description ?? '';
-					const toolData = options?.inputDescriptions
-						? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
-						: undefined;
+					const toolData = addedInputSettings(described, options?.inputDescriptions);
 					newTools.push({
 						workflowId,
 						toolName,
@@ -1119,6 +1124,11 @@ export class McpServerToolsService {
 		for (const [name, setting] of Object.entries(inputs)) {
 			const type = declared.get(name);
 			if (!type) continue;
+			if (setting.mode === 'ai' && setting.enum && !choicesMatchType(setting.enum, type)) {
+				throw new BadRequestError(
+					`The allowed values for input "${name}" must match its type "${type}".`,
+				);
+			}
 			if (setting.mode === 'fixed' && !isValidFixedInputValue(setting.value, type)) {
 				throw new BadRequestError(
 					`The fixed value for input "${name}" does not match its type "${type}".`,
@@ -1763,13 +1773,18 @@ export class McpServerToolsService {
 		ctx?: OperationContext,
 	): Promise<McpServerToolBrokenReason | null> {
 		const settings = readInputSettings(tool.toolData);
-		const hasFixedInput = [...settings.values()].some((setting) => setting.mode === 'fixed');
-		if (!hasFixedInput) {
+		const needsInputTypes = [...settings.values()].some(
+			(setting) => setting.mode === 'fixed' || setting.enum !== undefined,
+		);
+		if (!needsInputTypes) {
 			const check = await this.workflows.check(projectId, workflowId, ctx);
 			return check.callable ? null : toBrokenReason(check.reason);
 		}
 		const described = await this.workflows.describe(projectId, workflowId, { ctx });
 		if (!described.callable) return toBrokenReason(described.reason);
+		if (invalidChoiceInput(described.inputSchema, settings) !== undefined) {
+			return 'invalid_allowed_values';
+		}
 		return invalidFixedInputs(described.inputSchema, settings).length > 0
 			? 'invalid_fixed_value'
 			: null;

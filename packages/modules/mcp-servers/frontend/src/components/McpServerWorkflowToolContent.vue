@@ -142,6 +142,7 @@ defineExpose({ focusFirstInvalidInput });
 		<template v-else>
 			<McpServerToolInputsSection
 				:inputs="inputs"
+				:trigger="detail?.trigger"
 				:settings="inputSettings"
 				:fixed-raw-values="fixedRawValues"
 				:input-errors="inputErrors"

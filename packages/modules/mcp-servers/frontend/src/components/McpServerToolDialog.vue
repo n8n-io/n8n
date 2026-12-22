@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
 	isReservedMcpServerToolName,
+	isValidFixedInputValue,
+	mcpServerToolInputEnumSchema,
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
 	mcpServerToolNameSchema,
 	type McpServerToolAiInputSettings,
@@ -340,7 +342,19 @@ const inputErrors = computed<Record<string, string>>(() => {
 	const errors: Record<string, string> = {};
 	for (const field of displayedDetail.value?.inputs ?? []) {
 		const current = inputSettings.value[field.name];
-		if (!current || current.mode !== 'fixed') continue;
+		if (!current) continue;
+		if (current.mode === 'ai') {
+			if (
+				current.enum &&
+				(!mcpServerToolInputEnumSchema.safeParse(current.enum).success ||
+					current.enum.some((value) => !isValidFixedInputValue(value, field.type)))
+			) {
+				errors[field.name] = i18n.baseText('mcpServers.tools.modal.inputs.choicesError', {
+					interpolate: { type: field.type },
+				});
+			}
+			continue;
+		}
 		if (field.type === 'boolean') {
 			if (current.value !== null && typeof current.value !== 'boolean') {
 				errors[field.name] = i18n.baseText(fixedErrorKey('boolean'));
@@ -410,9 +424,7 @@ function changedInputs(): Record<string, McpServerToolInputSettings> {
 		const edited = inputSettings.value[input.name];
 		if (!edited) continue;
 		const next: McpServerToolInputSettings =
-			edited.mode === 'ai'
-				? { mode: 'ai', description: edited.description.trim(), required: edited.required }
-				: edited;
+			edited.mode === 'ai' ? { ...edited, description: edited.description.trim() } : edited;
 		if (!areInputSettingsEqual(next, toInputSettings(input))) {
 			entries.push([input.name, next]);
 		}

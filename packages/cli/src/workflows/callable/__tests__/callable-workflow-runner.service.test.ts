@@ -910,7 +910,7 @@ describe('CallableWorkflowRunner', () => {
 			parameters: {
 				formFields: {
 					values: [
-						{ fieldLabel: 'Company', fieldName: 'company', fieldType: 'text' },
+						{ fieldLabel: 'Company', fieldName: 'company', fieldType: 'text', requiredField: true },
 						{ fieldLabel: 'Seats', fieldType: 'number' },
 					],
 				},
@@ -984,6 +984,14 @@ describe('CallableWorkflowRunner', () => {
 					},
 				],
 			});
+		});
+
+		it('reports the required form fields by input name without enforcing them on existing tools', async () => {
+			const ctx = setup();
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow({ nodes: [formTrigger] }));
+			const description = await ctx.runner.describe(PROJECT_ID, WORKFLOW_ID, MCP_TRIGGERS);
+			expect(description).toMatchObject({ callable: true, requiredFormInputs: ['company'] });
+			expect(description).not.toHaveProperty('inputSchema.required');
 		});
 
 		it('runs a Form Trigger workflow with flat form fields and metadata', async () => {

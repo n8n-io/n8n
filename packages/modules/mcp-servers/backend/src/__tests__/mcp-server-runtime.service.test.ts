@@ -456,6 +456,34 @@ describe('McpServerRuntimeService error_reason mapping', () => {
 		nodeNames: [],
 	};
 
+	it('rejects an unknown choice for an optional input before the workflow runs', async () => {
+		const { service, tools, ports } = setup();
+		const tool = makeTool();
+		tool.toolData = {
+			inputs: {
+				topic: { mode: 'ai', description: '', required: false, enum: ['sales', 'support'] },
+			},
+		};
+		tools.findByName.mockResolvedValue(tool);
+		ports.workflows.describe.mockResolvedValue(describedWorkflow);
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1' },
+			'run_report',
+			{ topic: 'other' },
+		);
+
+		expect(result).toMatchObject({
+			isError: true,
+			content: [
+				{ text: 'Invalid value for input "topic". Use one of these values: "sales", "support".' },
+			],
+		});
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+	});
+
 	type Ports = ReturnType<typeof setup>['ports'];
 	type Case = {
 		name: string;
@@ -511,6 +539,20 @@ describe('McpServerRuntimeService error_reason mapping', () => {
 			tool: { toolData: { inputs: { count: { mode: 'fixed', value: 'not a number' } } } },
 			arrange: (ports) => ports.workflows.describe.mockResolvedValue(describedWorkflow),
 			expected: { status: 'error', errorReason: 'refused', refusalReason: 'invalid_fixed_value' },
+		},
+		{
+			name: 'incompatible saved choices to refused and invalid_allowed_values',
+			tool: {
+				toolData: {
+					inputs: { count: { mode: 'ai', description: '', required: true, enum: ['one'] } },
+				},
+			},
+			arrange: (ports) => ports.workflows.describe.mockResolvedValue(describedWorkflow),
+			expected: {
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'invalid_allowed_values',
+			},
 		},
 		{
 			name: 'missing required input to invalid_input',

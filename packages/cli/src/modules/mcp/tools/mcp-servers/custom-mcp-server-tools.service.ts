@@ -12,6 +12,7 @@ import {
 	mcpServerSlugSchema,
 	mcpServerToolDescriptionSchema,
 	mcpServerToolInputDescriptionSchema,
+	mcpServerToolInputEnumSchema,
 	mcpServerToolNameSchema,
 	n8nIdSchema,
 	PublishMcpServerDto,
@@ -230,6 +231,7 @@ const toolInputSettingSchema = z.union([
 		mode: z.literal('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
+		enum: mcpServerToolInputEnumSchema.optional(),
 	}),
 	z.object({
 		mode: z.literal('fixed'),
@@ -258,7 +260,7 @@ const updateToolInput = {
 		})
 		.optional()
 		.describe(
-			'Trigger input settings keyed by input name (workflow tools only). Use mode="ai" with description and required, or mode="fixed" with value.',
+			'Trigger input settings keyed by input name (workflow tools only). Use mode="ai" with description, required and an optional enum of allowed values, or mode="fixed" with value.',
 		),
 	node: mcpServerNodeToolSchema
 		.optional()

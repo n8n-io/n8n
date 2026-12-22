@@ -221,8 +221,11 @@ describe('McpServerToolsService.listTools', () => {
 		]);
 	});
 
-	describe('a tool with a fixed input', () => {
-		function setupFixed(regionType: string) {
+	describe('a tool with saved input settings', () => {
+		function setupInput(
+			regionType: string,
+			region: Record<string, unknown> = { mode: 'fixed', value: 'eu' },
+		) {
 			const servers = mock<McpServerRepository>();
 			const tools = mock<McpServerToolRepository>();
 			const { workflows, textDrafts } = mockMcpServerPorts();
@@ -239,11 +242,12 @@ describe('McpServerToolsService.listTools', () => {
 					description: 'Regional report',
 					draftSource: 'edited',
 					position: 0,
-					toolData: { inputs: { region: { mode: 'fixed', value: 'eu' } } },
+					toolData: { inputs: { region } },
 					createdAt: now,
 					updatedAt: now,
 				}),
 			]);
+			workflows.check.mockResolvedValue({ callable: true });
 			workflows.describe.mockResolvedValue({
 				callable: true,
 				name: 'Regional report',
@@ -270,8 +274,20 @@ describe('McpServerToolsService.listTools', () => {
 			return { service, workflows };
 		}
 
+		it('reports a tool as broken when a change to the input type invalidates its choices', async () => {
+			const { service } = setupInput('number', {
+				mode: 'ai',
+				description: '',
+				required: true,
+				enum: ['eu'],
+			});
+			expect(await service.listTools(PROJECT_ID, SERVER_ID)).toMatchObject([
+				{ brokenReason: 'invalid_allowed_values' },
+			]);
+		});
+
 		it('reports the tool as broken when the fixed value no longer matches the trigger input type', async () => {
-			const { service, workflows } = setupFixed('number');
+			const { service, workflows } = setupInput('number');
 
 			const result = await service.listTools(PROJECT_ID, SERVER_ID);
 
@@ -285,7 +301,7 @@ describe('McpServerToolsService.listTools', () => {
 		});
 
 		it('reports the tool as not broken when the fixed value matches the trigger input type', async () => {
-			const { service } = setupFixed('string');
+			const { service } = setupInput('string');
 
 			const result = await service.listTools(PROJECT_ID, SERVER_ID);
 
@@ -295,7 +311,7 @@ describe('McpServerToolsService.listTools', () => {
 		});
 
 		it('reports the refusal of the workflow before the fixed value check', async () => {
-			const { service, workflows } = setupFixed('number');
+			const { service, workflows } = setupInput('number');
 			workflows.describe.mockResolvedValue({ callable: false, reason: 'not_published' });
 
 			const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -614,7 +630,10 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 	it('saves the drafted input descriptions, without overwriting a description of the builder', async () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft({
-			inputs: { days: { description: 'Days of the builder.', required: true } },
+			inputs: {
+				days: { description: 'Days of the builder.', required: true },
+				campaign_id: { mode: 'ai', description: '', required: false, enum: ['c1', 'c2'] },
+			},
 		});
 		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
@@ -649,7 +668,12 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 				toolData: {
 					inputs: {
 						days: { mode: 'ai', description: 'Days of the builder.', required: true },
-						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+						campaign_id: {
+							mode: 'ai',
+							description: 'The ID of the campaign.',
+							required: false,
+							enum: ['c1', 'c2'],
+						},
 					},
 				},
 			},
@@ -1297,6 +1321,40 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		).rejects.toBeInstanceOf(McpServerToolNameTakenError);
 	});
 
+	it.each([
+		{ trigger: 'executeWorkflow', defaults: { count: true } },
+		{ trigger: 'webhook', defaults: { body: false, query: false, headers: false } },
+		{ trigger: 'chatTrigger', defaults: { chatInput: true, sessionId: false } },
+		{ trigger: 'formTrigger', defaults: { company: true, seats: false } },
+	] as const)('sets the required inputs for a new $trigger tool', async ({ trigger, defaults }) => {
+		const { service, tools, workflows } = setupAdd();
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			trigger,
+			name: 'Report',
+			description: null,
+			inputSchema: {
+				type: 'object',
+				properties: Object.fromEntries(Object.keys(defaults).map((name) => [name, {}])),
+				...(trigger === 'chatTrigger' && { required: ['chatInput'] }),
+				additionalProperties: false,
+			},
+			...(trigger === 'formTrigger' && { requiredFormInputs: ['company'] }),
+			nodeNames: [],
+		});
+
+		await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR);
+
+		expect(tools.addWorkflowTools.mock.calls[0][1][0].toolData?.inputs).toEqual(
+			Object.fromEntries(
+				Object.entries(defaults).map(([name, required]) => [
+					name,
+					{ mode: 'ai', description: '', required },
+				]),
+			),
+		);
+	});
+
 	it('saves the input descriptions of the add step for the declared inputs only', async () => {
 		const { service, tools, workflows } = setupAdd();
 		workflows.describe.mockResolvedValue({
@@ -1329,7 +1387,8 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 					workflowId: 'wf-1',
 					toolData: {
 						inputs: {
-							campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+							campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+							region: { mode: 'ai', description: '', required: true },
 						},
 					},
 				}),
@@ -1583,6 +1642,22 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			},
 			{},
 		);
+	});
+
+	it('rejects string choices for a numeric input', async () => {
+		const { service } = setupUpdate();
+
+		await expect(
+			service.updateTool(
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{
+					inputs: { days: { mode: 'ai', description: '', required: true, enum: ['30'] } },
+				},
+				ACTOR,
+			),
+		).rejects.toThrow('The allowed values for input "days" must match its type "number".');
 	});
 
 	it.each([

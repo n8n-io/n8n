@@ -347,6 +347,7 @@ describe('WorkflowToolAdapter', () => {
 
 			expect(result).toEqual({
 				sourceName: 'Get campaign numbers',
+				trigger: 'executeWorkflow',
 				inputs: [
 					{ name: 'campaign_id', type: 'string' },
 					{ name: 'days', type: 'number' },
@@ -386,6 +387,7 @@ describe('WorkflowToolAdapter', () => {
 
 			expect(result).toEqual({
 				sourceName: 'Get campaign numbers',
+				trigger: 'executeWorkflow',
 				inputs: [
 					{ name: 'campaign_id', type: 'string' },
 					{ name: 'days', type: 'number' },
@@ -517,6 +519,7 @@ describe('WorkflowToolAdapter', () => {
 				},
 			]);
 			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
+				trigger: 'webhook',
 				inputs: [
 					{ name: 'body', type: 'any' },
 					{ name: 'query', type: 'object' },
@@ -560,6 +563,7 @@ describe('WorkflowToolAdapter', () => {
 				},
 			]);
 			await expect(deps.adapter.inspect(PROJECT_ID, WORKFLOW_ID, user)).resolves.toMatchObject({
+				trigger: 'chatTrigger',
 				inputs: [
 					{ name: 'chatInput', type: 'string' },
 					{ name: 'sessionId', type: 'string' },
