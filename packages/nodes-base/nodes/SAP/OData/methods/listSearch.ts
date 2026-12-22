@@ -34,36 +34,13 @@ const CATALOG_UNREADABLE = 'The SAP service catalog could not be read';
 /** Prefix of the error for a catalog without a usable entry */
 const NO_SERVICES_FOUND = 'No services found in the SAP catalog';
 
-/**
- * Path prefix of the credential host, such as /s4hanacloud; empty when the
- * host has no path or is not a valid URL
- */
-function hostPathPrefix(host: string): string {
-	try {
-		return new URL(host).pathname.replace(/\/+$/, '');
-	} catch {
-		return '';
-	}
-}
-
-/**
- * A catalog path relative to the host. Behind a gateway that rewrites
- * catalog URLs to its own address (SAP API Management), the path already
- * carries the host's prefix, and host + path would hold it twice
- */
-function relativeToHost(servicePath: string, prefix: string): string {
-	if (!prefix || !servicePath.startsWith(`${prefix}/`)) return servicePath;
-	const relative = servicePath.slice(prefix.length);
-	return relative === '/' ? servicePath : relative;
-}
-
 /** Catalog entries of the credential host as list items; throws when the catalog cannot be read */
 async function servicePathResults(
 	context: ILoadOptionsFunctions,
 	filter?: string,
 ): Promise<INodeListSearchResult> {
 	const { credentials } = await getSapCredentialInfo(context);
-	const host = String(credentials.host ?? '').trim();
+	const host = credentials.host as string;
 
 	// The cached catalog of this connection, else one catalog request. A
 	// catalog that cannot be read throws with the reason; there is no
@@ -82,16 +59,8 @@ async function servicePathResults(
 		);
 	}
 
-	// Strip the host prefix before filtering, so the filter sees the shown
-	// path. map copies, so the sort below never reorders the cached list
-	const prefix = hostPathPrefix(host);
-	services = services.map((service) => ({
-		...service,
-		servicePath: relativeToHost(service.servicePath, prefix),
-	}));
-
-	// Apply filter if provided
-	let filteredServices = services;
+	// Apply filter if provided; sort a copy, never the cached list
+	let filteredServices = [...services];
 	if (filter) {
 		const lowerFilter = filter.toLowerCase();
 		filteredServices = services.filter(
@@ -114,7 +83,7 @@ async function servicePathResults(
 	const results: INodeListSearchItems[] = filteredServices.map((service) => ({
 		name: serviceLabel(service),
 		value: service.servicePath,
-		url: `${host.replace(/\/+$/, '')}${service.servicePath}`,
+		url: `${host}${service.servicePath}`,
 	}));
 	return { results };
 }

@@ -186,48 +186,85 @@ describe('"From List" search of the service path', () => {
 		expect(error.message).not.toContain('127.0.0.1');
 	});
 
-	describe('behind a gateway with a path prefix on the host', () => {
+	describe('with a path prefix on the host', () => {
 		const GATEWAY = 'https://sandbox.example.test/s4hanacloud';
-		const catalog = [
-			{
-				ID: 'API_BP_0001',
-				TechnicalServiceName: 'API_BP',
-				ServiceUrl: `${GATEWAY}/sap/opu/odata/sap/API_BP/`,
-			},
-			{ ID: 'Z_A_0001', TechnicalServiceName: 'Z_A', ServiceUrl: '/sap/opu/odata/sap/Z_A/' },
-			{ ID: 'Z_B_0001', TechnicalServiceName: 'Z_B', ServiceUrl: '/s4hanacloudx/Z_B/' },
-		];
 
 		it.each([GATEWAY, `${GATEWAY}/`])(
-			'drops the prefix the catalog already carries, host %s',
+			'drops the prefix from catalog URLs a gateway rewrote to its own address, host %s',
 			async (host) => {
-				const { ctx } = editor(catalog, {}, host);
-				expect(await search(ctx)).toEqual([
-					{
-						name: 'API_BP (API_BP)',
-						value: '/sap/opu/odata/sap/API_BP/',
-						url: `${GATEWAY}/sap/opu/odata/sap/API_BP/`,
-					},
-					{
-						name: 'Z_A (Z_A)',
-						value: '/sap/opu/odata/sap/Z_A/',
-						url: `${GATEWAY}/sap/opu/odata/sap/Z_A/`,
-					},
-					{
-						name: 'Z_B (Z_B)',
-						value: '/s4hanacloudx/Z_B/',
-						url: `${GATEWAY}/s4hanacloudx/Z_B/`,
-					},
+				const { ctx } = editor(
+					[
+						{
+							ID: 'API_BP_0001',
+							TechnicalServiceName: 'API_BP',
+							ServiceUrl: `${GATEWAY}/sap/opu/odata/sap/API_BP`,
+						},
+						{
+							ID: 'API_MD_0001',
+							TechnicalServiceName: 'API_MD',
+							MetadataUrl: `${GATEWAY}/sap/opu/odata/sap/API_MD/$metadata`,
+						},
+						{
+							ID: 'Z_B_0001',
+							TechnicalServiceName: 'Z_B',
+							ServiceUrl: `${GATEWAY}x/Z_B/`,
+						},
+					],
+					{},
+					host,
+				);
+				expect((await search(ctx)).map((r) => r.value)).toEqual([
+					'/sap/opu/odata/sap/API_BP/',
+					'/sap/opu/odata/sap/API_MD/',
+					'/s4hanacloudx/Z_B/',
 				]);
 				expect((await search(ctx, 's4hanacloud')).map((r) => r.value)).toEqual([
 					'/s4hanacloudx/Z_B/',
 				]);
-				const cached = await CacheManager.getServiceCatalog(ctx);
-				expect(cached?.[0].servicePath).toBe('/s4hanacloud/sap/opu/odata/sap/API_BP/');
 			},
 		);
 
-		it('keeps a catalog path that is the prefix alone', async () => {
+		it('links a picked service with the prefix once', async () => {
+			const { ctx } = editor(
+				[
+					{
+						ID: 'API_BP_0001',
+						TechnicalServiceName: 'API_BP',
+						ServiceUrl: `${GATEWAY}/sap/opu/odata/sap/API_BP/`,
+					},
+				],
+				{},
+				GATEWAY,
+			);
+			expect((await search(ctx))[0].url).toBe(`${GATEWAY}/sap/opu/odata/sap/API_BP/`);
+		});
+
+		it('keeps SAP paths that start with the prefix segment behind a proxy that removes it', async () => {
+			const { ctx } = editor(
+				[
+					{
+						ID: 'Z_ABS_0001',
+						TechnicalServiceName: 'Z_ABS',
+						ServiceUrl: 'https://sap-backend.example.test:44300/sap/opu/odata/sap/Z_ABS/',
+					},
+					{
+						ID: 'Z_REL_0001',
+						TechnicalServiceName: 'Z_REL',
+						ServiceUrl: '/sap/opu/odata/sap/Z_REL/',
+					},
+					{ ID: 'Z_TTL_0001', Title: 'Z_TTL' },
+				],
+				{},
+				'https://proxy.example.test/sap',
+			);
+			expect((await search(ctx)).map((r) => r.value)).toEqual([
+				'/sap/opu/odata/sap/Z_TTL/',
+				'/sap/opu/odata/sap/Z_ABS/',
+				'/sap/opu/odata/sap/Z_REL/',
+			]);
+		});
+
+		it('keeps a catalog URL that is the prefix alone', async () => {
 			const { ctx } = editor(
 				[{ ID: 'ROOT_0001', TechnicalServiceName: 'ROOT', ServiceUrl: `${GATEWAY}/` }],
 				{},

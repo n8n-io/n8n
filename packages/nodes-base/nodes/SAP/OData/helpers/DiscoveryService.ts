@@ -1,5 +1,6 @@
 import type { ILoadOptionsFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
+import { getSapCredentialInfo } from './CredentialResolver';
 import { normalizeHttpError } from './HttpStatus';
 import { sanitizeErrorMessage } from './SecurityUtils';
 import { MAX_PAGES } from '../transport/PaginationHandler';
@@ -46,6 +47,8 @@ export interface IServiceCollectionEntry {
 export async function discoverServices(
 	context: ILoadOptionsFunctions,
 ): Promise<ISapODataService[]> {
+	const { credentials } = await getSapCredentialInfo(context);
+	const host = parseHost(String(credentials.host ?? ''));
 	try {
 		// Query the catalog service for all services; it pages like any V2
 		// collection, the __next links are followed up to the transport's page cap
@@ -75,7 +78,7 @@ export async function discoverServices(
 		const services: ISapODataService[] = [];
 		for (const entry of results) {
 			if (!entry.ID) continue;
-			const servicePath = resolveServicePath(entry);
+			const servicePath = resolveServicePath(entry, host);
 			if (!servicePath) continue;
 			services.push({
 				id: entry.ID,
@@ -122,14 +125,17 @@ const URL_NAME_REGEX = /^(?:\/[A-Za-z0-9_]+\/)?[A-Za-z0-9_]+$/;
  * contributes a namespace prefix such as /IWBEP/. Returns undefined when
  * no source yields a path.
  */
-function resolveServicePath(entry: IServiceCollectionEntry): string | undefined {
+function resolveServicePath(
+	entry: IServiceCollectionEntry,
+	host: URL | undefined,
+): string | undefined {
 	for (const url of [entry.ServiceUrl, entry.BaseUrl]) {
-		const path = url ? withTrailingSlash(extractPathFromUrl(url)) : undefined;
+		const path = url ? withTrailingSlash(extractPathFromUrl(url, host)) : undefined;
 		if (path && path !== '/') return path;
 	}
 
 	if (entry.MetadataUrl) {
-		const path = servicePathFromMetadataUrl(entry.MetadataUrl);
+		const path = servicePathFromMetadataUrl(entry.MetadataUrl, host);
 		if (path) return path;
 	}
 
@@ -151,8 +157,11 @@ function resolveServicePath(entry: IServiceCollectionEntry): string | undefined 
  * $metadata segment removed; matrix parameters such as ;v=0002 or
  * ;o=LOCAL on the service segment stay
  */
-function servicePathFromMetadataUrl(metadataUrl: string): string | undefined {
-	const path = extractPathFromUrl(metadataUrl).split(/[?#]/)[0];
+function servicePathFromMetadataUrl(
+	metadataUrl: string,
+	host: URL | undefined,
+): string | undefined {
+	const path = extractPathFromUrl(metadataUrl, host).split(/[?#]/)[0];
 	const match = /^(.*?)\/?(?:\$|%24)metadata$/i.exec(path);
 	if (!match || !match[1] || match[1] === '/') return undefined;
 	return withTrailingSlash(match[1]);
@@ -162,20 +171,46 @@ function withTrailingSlash(path: string): string {
 	return path.endsWith('/') ? path : `${path}/`;
 }
 
+/** The credential host as URL; undefined when it is not a valid URL */
+function parseHost(host: string): URL | undefined {
+	try {
+		return new URL(host.trim());
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Path of a full catalog URL, relative to the credential host. A gateway
+ * that rewrites catalog URLs to its own address (SAP API Management) puts
+ * the host's path prefix in them, and host + path would hold it twice.
+ * Only a URL on the host's own origin loses the prefix: a path from SAP
+ * itself can start with the same segment (/sap) and stays whole
+ */
+function pathRelativeToHost(url: URL, host: URL | undefined): string {
+	const prefix = host?.pathname.replace(/\/+$/, '');
+	if (!prefix || url.origin !== host?.origin || !url.pathname.startsWith(`${prefix}/`)) {
+		return url.pathname;
+	}
+	const relative = url.pathname.slice(prefix.length);
+	return relative === '/' ? url.pathname : relative;
+}
+
 /**
  * Extract path from a URL string
- * If the input is a full URL (http://host:port/path), returns only the path portion
+ * If the input is a full URL (http://host:port/path), returns only the path portion,
+ * relative to the credential host
  * If the input is already just a path, returns it unchanged
  *
  * @param urlOrPath - Full URL or path string
+ * @param host - The credential host
  * @returns Path portion only (e.g., "/sap/opu/odata/sap/SERVICE/")
  */
-function extractPathFromUrl(urlOrPath: string): string {
+function extractPathFromUrl(urlOrPath: string, host: URL | undefined): string {
 	try {
 		// Check if it's a full URL (starts with http:// or https://)
 		if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
-			const url = new URL(urlOrPath);
-			return url.pathname;
+			return pathRelativeToHost(new URL(urlOrPath), host);
 		}
 		// Already a path - return as-is
 		return urlOrPath;
