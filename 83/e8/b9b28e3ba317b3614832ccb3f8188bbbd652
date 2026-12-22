@@ -1,0 +1,45 @@
+packages/quality/testing/fault-harness/src/hooks/spec.ts
+  s_6b2843a7b08b95::t_0208ed9a5b14a3 21-27,53,77
+  s_6b2843a7b08b95::t_b8cffaa1a0baaa 89-91
+  s_6b2843a7b08b95::t_f3b1f85055a87d 20
+packages/quality/testing/fault-harness/src/probes.ts
+  s_6b2843a7b08b95::t_693e9966708fb6 7,15,18,40,42-43,55-56,58,63-64,66,70,108,119
+  s_6b2843a7b08b95::t_726e37a3b802e7 104-107,116-118
+packages/quality/testing/fault-harness/src/smoke.docker.test.ts
+  s_6b2843a7b08b95::t_b8cffaa1a0baaa 36
+packages/quality/testing/fault-harness/src/n8n-client.ts
+  s_6b2843a7b08b95::t_693e9966708fb6 7-11,18-22,44,58,73-74,84
+packages/quality/testing/fault-harness/src/stack.test.ts
+  s_6b2843a7b08b95::t_207f0d3ceaa00a 1-4,8-9,16-18,24-28,30,32-36,105-121,123-125,127-133,135-198
+  s_6b2843a7b08b95::t_0b9fcdf44a721c 39-50
+  s_6b2843a7b08b95::t_693e9966708fb6 23,58,72,90,134,203
+  s_6b2843a7b08b95::t_3d3b4aecc22bfd 122,126
+  s_6b2843a7b08b95::t_94d4217e6f6ef7 19-20
+packages/quality/testing/fault-harness/src/install-check.ts
+  s_6b2843a7b08b95::t_0208ed9a5b14a3 42-43
+  s_6b2843a7b08b95::t_b8cffaa1a0baaa 3,25
+packages/quality/testing/fault-harness/src/stack.ts
+  s_6b2843a7b08b95::t_b8cffaa1a0baaa 1-4,8,10,104,115,159-167,171-184
+  s_6b2843a7b08b95::t_0208ed9a5b14a3 9,32,39,105-106,108,143-144,146,148-153,168-170,197-202,205
+  s_6b2843a7b08b95::t_26eed5547defdc 107,109-110,185
+packages/quality/testing/fault-harness/src/timeouts.ts
+  s_6b2843a7b08b95::t_0208ed9a5b14a3 4,6-9,15
+packages/quality/testing/fault-harness/README.md
+  s_6b2843a7b08b95::t_3d3b4aecc22bfd 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83e8b9b28e3ba317b3614832ccb3f8188bbbd652",
+  "prompts": {},
+  "sessions": {
+    "s_6b2843a7b08b95": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53d3fa3f-869e-4adc-a63a-0945ffc26c11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
