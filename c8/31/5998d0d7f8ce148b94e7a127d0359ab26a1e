@@ -1,0 +1,39 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemo.vue
+  s_366e9cb0a4ba32::t_29ff79bf895582 1-49
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoControlGroup.vue
+  s_366e9cb0a4ba32::t_7d81d4aa81eb4a 1-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoFamiliarActions.vue
+  s_366e9cb0a4ba32::t_0e2289d8053adb 1-40
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLabelledAlternative.vue
+  s_366e9cb0a4ba32::t_b4c8d2cacb0c20 1-7
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoLink.vue
+  s_366e9cb0a4ba32::t_e1b9ea239b8459 1-23
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoSizes.vue
+  s_366e9cb0a4ba32::t_c62beb8606a78b 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoStates.vue
+  s_366e9cb0a4ba32::t_460630e2ad669a 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonDemoTooltip.vue
+  s_366e9cb0a4ba32::t_4205f1854f6d2c 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleDismiss.vue
+  s_366e9cb0a4ba32::t_8d648cace347f4 1-48
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconButton/IconButtonExampleMoreActions.vue
+  s_366e9cb0a4ba32::t_2c507992371f72 1-48
+packages/frontend/@n8n/design-system-docs/src/pages/components/icon-button.mdx
+  s_366e9cb0a4ba32::t_ff27dd2a7eb575 1-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c8315998d0d7f8ce148b94e7a127d0359ab26a1e",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

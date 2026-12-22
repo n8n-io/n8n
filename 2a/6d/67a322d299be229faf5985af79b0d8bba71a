@@ -1,0 +1,26 @@
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_88f74799ec3566 1588,1590-1595,1597-1607
+  s_e6bf957dae2e40::t_63ed42dc87a3db 1589
+  s_e6bf957dae2e40::t_cf13909a87dd48 1482-1486,1488-1492,1559-1587,1608-1638,1644-1645,1647-1650
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.sub-workflow-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_466e579f576c38 43-51,55,183
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_1e10e38eef0f79 22,63-68,640-642,650-658
+  s_e6bf957dae2e40::t_6ceecf7221bf77 399-400,416,421-423,432-436,440-445,447,449,452-454,639,643-649,659-660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a6d67a322d299be229faf5985af79b0d8bba71a",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+packages/frontend/@n8n/design-system-docs/src/components/docs/AddToAgent.vue
+  s_366e9cb0a4ba32::t_fb4747d11abb46 1-98
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeExample.astro
+  s_366e9cb0a4ba32::t_a624f172630d94 1-56
+packages/frontend/@n8n/design-system-docs/src/components/docs/CodeLink.astro
+  s_366e9cb0a4ba32::t_a51328f8a1c23d 1-45
+packages/frontend/@n8n/design-system-docs/src/components/docs/MarkdownOnly.astro
+  s_366e9cb0a4ba32::t_7136e2447906d1 1-6
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerCodeBlock.astro
+  s_366e9cb0a4ba32::t_cfb0c4d3e0ce9b 1-17
+packages/frontend/@n8n/design-system-docs/src/components/docs/PackageManagerTabs.vue
+  s_366e9cb0a4ba32::t_2bf93e26ae435c 1-173
+packages/frontend/@n8n/design-system-docs/src/components/docs/RefTable.astro
+  s_366e9cb0a4ba32::t_0d101890d05415 1-192
+packages/frontend/@n8n/design-system-docs/src/pages/components/_template.mdx
+  s_366e9cb0a4ba32::t_04fb2c61ab109b 1-82
+packages/frontend/@n8n/design-system-docs/src/pages/get-started.mdx
+  s_366e9cb0a4ba32::t_4b9c63233de613 1-78
+packages/frontend/@n8n/design-system-docs/src/pages/index.mdx
+  s_366e9cb0a4ba32::t_db16394fdd9c7a 1-22
+packages/frontend/@n8n/design-system-docs/src/pages/patterns/_template.mdx
+  s_366e9cb0a4ba32::t_d151435d0518d1 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd0c40ae67e629373abaf3f6dc94c7fadefbb3b4",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelCard.vue
+  s_91d7129b0f8e72::t_ce3071f6915754 112,197,200-201,218
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelCard.test.ts
+  s_91d7129b0f8e72::t_3ab69081aff973 18,59-60,62,107-109,147,155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95971c22d0e164ad61a17ca3c26dac1120ac9783",
+  "prompts": {},
+  "sessions": {
+    "s_91d7129b0f8e72": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2992d-2261-77d2-9c37-d492aa3468d5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

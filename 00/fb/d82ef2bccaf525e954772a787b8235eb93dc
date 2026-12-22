@@ -1,0 +1,35 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemo.vue
+  s_366e9cb0a4ba32::t_f6831a8a72cdb6 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoColor.vue
+  s_366e9cb0a4ba32::t_a2c40b7bafc50b 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoIconsOnly.vue
+  s_366e9cb0a4ba32::t_3c4e16874912af 1-16
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoNameInput.vue
+  s_366e9cb0a4ba32::t_fdf8a28cfff56e 1-33
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerDemoReadOnly.vue
+  s_366e9cb0a4ba32::t_6d0449891ca16a 1-10
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleAgentHeader.vue
+  s_366e9cb0a4ba32::t_8d1a8df6b7adf8 1-28
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleProjectSettings.vue
+  s_366e9cb0a4ba32::t_1cee883b2ea49b 1-57
+packages/frontend/@n8n/design-system-docs/src/components/demos/IconPicker/IconPickerExampleSuggestedPrompts.vue
+  s_366e9cb0a4ba32::t_053b64a1612e51 1-80
+packages/frontend/@n8n/design-system-docs/src/pages/components/icon-picker.mdx
+  s_366e9cb0a4ba32::t_c56a1238824c4f 1-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "00fbd82ef2bccaf525e954772a787b8235eb93dc",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

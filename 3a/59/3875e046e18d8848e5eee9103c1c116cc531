@@ -1,0 +1,33 @@
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_91471c390f63c5::t_59c74a8bc087df 382,389,391-393,395-397,401-402,405-412,417-418,424,427
+  s_91471c390f63c5::t_870fe6beeac3f0 358,437
+  s_91471c390f63c5::t_2099c5e2aa4d3b 365,367-372,374-381,383-388,413,415-416,419-423,425-426,428-434
+  s_91471c390f63c5::t_3fd46eaba7c320 398-400,403-404
+  s_91471c390f63c5::t_cafcc04581b389 435
+  s_91471c390f63c5::t_5bf2717bb1d7fc 357,361,366,373
+  s_91471c390f63c5::t_786b39146a92d0 390,394
+  s_91471c390f63c5::t_5751d0c1d438a0 359-360,362-364,414,436
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_91471c390f63c5::t_6b4492370fbd98 1075-1097,1099,1101-1102,1108-1109,1111-1112,1116-1117
+  s_91471c390f63c5::t_af91f7650d66ad 989,1070,1098
+  s_91471c390f63c5::t_6ed399f306dc24 1100,1103-1107,1110,1113-1115
+  s_91471c390f63c5::t_04906c8b9f5069 959-988,990-994,1044-1050,1052-1069,1071-1074,1118-1119
+  s_91471c390f63c5::t_d1a3d734c3a762 995-1002,1009-1013,1016,1038-1043,1051
+  s_91471c390f63c5::t_2508f0fbb4af58 1003-1008,1014-1015,1017-1037
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a593875e046e18d8848e5eee9103c1c116cc531",
+  "prompts": {},
+  "sessions": {
+    "s_91471c390f63c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62b685ba-b19f-4b9f-89b6-a61f8c2ba0f1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/cli/src/modules/promotions.ee/promotion-review-inbox.service.ts
+  s_b422c4505d6214::t_3f5abdd42cf9a5 319,649
+packages/cli/test/integration/promotion-review-inbox.test.ts
+  s_b422c4505d6214::t_3f5abdd42cf9a5 562,938,948,950,953-955
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "41f3cde6d886c8f87a8f8db36a2133eda156b69c",
+  "prompts": {},
+  "sessions": {
+    "s_b422c4505d6214": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "609d6e84-5947-4602-b649-ebed033adade",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

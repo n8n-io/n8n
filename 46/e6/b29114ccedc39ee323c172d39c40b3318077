@@ -1,0 +1,28 @@
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_80a1099c8300bc::t_75636f0be749b2 570-572,574-577,589-596,600-601,604-606,608,610-611
+  s_80a1099c8300bc::t_4e56d48e01399c 578-588,597-599,602-603,607,609
+  s_80a1099c8300bc::t_db5b7db646a789 105-115,568-569,573
+  s_80a1099c8300bc::t_37ac6217d83947 612-613
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_80a1099c8300bc::t_13754006766b70 1798-1848,1852-1915,1917,1919-1921
+  s_80a1099c8300bc::t_a0c09a390db7d0 1849-1851
+  s_80a1099c8300bc::t_58a705543b813b 1916,1918
+packages/@n8n/db/src/repositories/index.ts
+  s_80a1099c8300bc::t_db5b7db646a789 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46e6b29114ccedc39ee323c172d39c40b3318077",
+  "prompts": {},
+  "sessions": {
+    "s_80a1099c8300bc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "75b76c33-d64a-4ca5-9aa6-5cb3d6ce69a7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

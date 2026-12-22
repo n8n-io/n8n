@@ -1,0 +1,23 @@
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  ai_agent 707
+  s_a400446307307e::t_fe81b4b9012b4b 722
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_a400446307307e::t_fe81b4b9012b4b 6248
+  ai_agent 6249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "cb1b153184af20ac05d9decc6b5837fb5f3baf1b",
+  "prompts": {},
+  "sessions": {
+    "s_a400446307307e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3588d77c-b868-4d1a-b3d7-3bb78cb3b2de",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

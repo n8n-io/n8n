@@ -1,0 +1,27 @@
+packages/@n8n/inbound-auth/src/__tests__/trusted-source.test.ts
+  s_84497f77e183ad::t_95205abb511590 436-439
+packages/frontend/editor-ui/src/features/settings/trusted-sources/TrustedSourceCreateDialog.vue
+  s_84497f77e183ad::t_e2048525e6ec93 130,132
+packages/frontend/editor-ui/src/features/settings/trusted-sources/TrustedSourceDetail.vue
+  s_84497f77e183ad::t_31029bb419ca66 27,527,529,568,570,612,614,628,630,648,650
+packages/frontend/editor-ui/src/features/settings/trusted-sources/TrustedSourceForm.vue
+  s_84497f77e183ad::t_75cc776661da61 9,133,135,170,172,192,217,239,241,317,319
+packages/frontend/editor-ui/src/features/settings/trusted-sources/TrustedSourcesList.vue
+  s_84497f77e183ad::t_e75f959a2b61a1 22,172,174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "992de476686d940beeaf135f3ccf64d77e7c4046",
+  "prompts": {},
+  "sessions": {
+    "s_84497f77e183ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11953a2-31e0-4283-9f3b-47b95051690c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}

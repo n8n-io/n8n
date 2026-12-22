@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/app/composables/useErrorHandler.test.ts
+  h_ff37051c4f3725 34-37
+packages/frontend/editor-ui/src/app/plugins/sentry.test.ts
+  h_ff37051c4f3725 245-248
+packages/frontend/editor-ui/src/app/plugins/sentry.ts
+  h_ff37051c4f3725 38-41,43-47,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ea893dbfd348060ae4ff7fdfb65a7793088e51b",
+  "prompts": {},
+  "humans": {
+    "h_ff37051c4f3725": {
+      "author": "Jani Jez <jani.jez@n8n.io>"
+    }
+  }
+}
