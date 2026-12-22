@@ -128,6 +128,7 @@ describe('InstanceAiSettingsService', () => {
 			n8nSandboxServiceApiKey: '',
 			mcpServers: '',
 			browserMcp: false,
+			searchProvider: undefined,
 			braveSearchApiKey: '',
 			searxngUrl: '',
 			daytonaApiUrl: '',
@@ -136,7 +137,7 @@ describe('InstanceAiSettingsService', () => {
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
 			enabled: undefined,
-			cloudBrowserEnabled: true,
+			cloudBrowserEnabled: undefined,
 			mcpAccessEnabled: true,
 			permissions: '',
 			utilityModel: '',
@@ -149,6 +150,7 @@ describe('InstanceAiSettingsService', () => {
 		license.isEnterprisePlan.mockReturnValue(false);
 		threadRepository.exists.mockResolvedValue(false);
 		instanceCredentialBroker.listForUse.mockResolvedValue([]);
+		instanceCredentialBroker.resolveForUse.mockResolvedValue(null);
 		instanceCredentialBroker.getAssignedCredentialId.mockResolvedValue(null);
 		sandboxSettingsService.getProvider.mockImplementation(() =>
 			globalConfig.instanceAi.sandboxProvider === 'daytona' ? 'daytona' : 'n8n-sandbox',
@@ -187,6 +189,196 @@ describe('InstanceAiSettingsService', () => {
 
 	afterEach(() => {
 		vi.unstubAllEnvs();
+	});
+
+	describe('native web search', () => {
+		beforeEach(() => {
+			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5.4' });
+			instanceCredentialBroker.getAssignedCredentialId.mockImplementation(async (policy) =>
+				policy === INSTANCE_AI_MODEL_CREDENTIAL_POLICY ? 'model' : null,
+			);
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'model',
+				name: 'Model',
+				type: 'openAiApi',
+				data: { apiKey: 'key' },
+			});
+		});
+
+		it('runs native search with only environment settings on direct self-hosted instances', async () => {
+			persistedSettingsValue = undefined;
+			vi.stubEnv('N8N_INSTANCE_AI_MODEL', 'openai/gpt-5.4');
+			Object.assign(globalConfig.instanceAi, {
+				model: 'openai/gpt-5.4',
+				modelApiKey: 'key',
+				searchProvider: 'native',
+			});
+			service = createService();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			aiService.isProxyEnabled.mockReturnValue(true);
+			expect(await service.isNativeSearchEnabled()).toBe(false);
+			expect(service.getPermissions().webSearch).toBe('require_approval');
+		});
+
+		it('uses environment-native search without overwriting the saved search choice', async () => {
+			globalConfig.instanceAi.searchProvider = 'native';
+			globalConfig.instanceAi.braveSearchApiKey = 'unused';
+			persistedSettingsValue = JSON.stringify({ modelName: 'gpt-5.4', searchDisabled: true });
+			await service.reloadFromDb();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
+			expect(await service.getAdminSettings()).toMatchObject({
+				searchEnvConfigured: true,
+				searchNative: true,
+				searchDisabled: false,
+				searchNativeAvailable: true,
+			});
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			expect(await service.resolveSearchConfig()).toEqual({});
+			globalConfig.instanceAi.searchProvider = undefined;
+			globalConfig.instanceAi.braveSearchApiKey = '';
+			service = createService();
+			await service.reloadFromDb();
+			expect((await service.getAdminSettings()).searchDisabled).toBe(true);
+			expect(service.getPermissions().webSearch).toBe('require_approval');
+		});
+
+		it.each(['require_approval', 'blocked'] as const)(
+			'keeps saved and environment %s restrictions on environment-native search',
+			async (webSearch) => {
+				globalConfig.instanceAi.searchProvider = 'native';
+				await service.updateAdminSettings({ permissions: { webSearch } });
+				expect(service.getPermissions().webSearch).toBe(webSearch);
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+
+				await service.updateAdminSettings({ permissions: { webSearch: 'always_allow' } });
+				expect(await service.isNativeSearchEnabled()).toBe(true);
+				globalConfig.instanceAi.permissions = `webSearch=${webSearch}`;
+				service = createService();
+				await service.reloadFromDb();
+				expect(service.getPermissions().webSearch).toBe(webSearch);
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+			},
+		);
+
+		it('uses the native default after an unrelated permission edit before setup', async () => {
+			await service.updateAdminSettings({ permissions: { fetchUrl: 'blocked' } });
+			expect(service.getPermissions().webSearch).toBe('require_approval');
+			globalConfig.instanceAi.searchProvider = 'native';
+			service = createService();
+			await service.loadFromDb();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('Native web search'));
+		});
+
+		it.each(['require_approval', 'blocked'] as const)(
+			'warns at startup when a saved %s permission prevents native search',
+			async (webSearch) => {
+				await service.updateAdminSettings({ permissions: { webSearch } });
+				globalConfig.instanceAi.searchProvider = 'native';
+				await service.loadFromDb();
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining(`Native web search is off because webSearch=${webSearch}`),
+				);
+			},
+		);
+
+		it('rejects opt-in instead of changing the approval setting', async () => {
+			await expect(service.updateAdminSettings({ searchNative: true })).rejects.toThrow(
+				'Always allow',
+			);
+			expect(service.getPermissions().webSearch).toBe('require_approval');
+		});
+
+		it('does not offer native search on a custom model credential with an official URL', async () => {
+			instanceCredentialBroker.resolveForUse.mockResolvedValue({
+				id: 'model',
+				name: 'Custom',
+				type: 'customModelEndpointApi',
+				data: { apiKey: 'key', url: 'https://api.openai.com/v1' },
+			});
+			expect((await service.getAdminSettings()).searchNativeAvailable).toBe(false);
+		});
+
+		it('rejects a custom endpoint even with a supported model name', async () => {
+			globalConfig.instanceAi.modelUrl = 'https://example.org/v1';
+			globalConfig.instanceAi.modelApiKey = 'key';
+			await expect(
+				service.updateAdminSettings({
+					searchNative: true,
+					permissions: { webSearch: 'always_allow' },
+				}),
+			).rejects.toThrow('does not support');
+		});
+
+		it.each(['require_approval', 'blocked'] as const)(
+			'stops after a permission change to %s',
+			async (webSearch) => {
+				await service.updateAdminSettings({
+					searchNative: true,
+					permissions: { webSearch: 'always_allow' },
+				});
+				await service.updateAdminSettings({ permissions: { webSearch } });
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+			},
+		);
+
+		it.each([{ searchDisabled: true }, { searchCredentialId: 'brave' }])(
+			'clears the native choice on a switch to %j',
+			async (choice) => {
+				await service.updateAdminSettings({
+					searchNative: true,
+					permissions: { webSearch: 'always_allow' },
+				});
+				instanceCredentialBroker.resolveForUse.mockResolvedValueOnce({
+					id: 'brave',
+					type: 'braveSearchApi',
+					name: 'Search',
+					data: { apiKey: 'key' },
+				});
+				const saved = await service.updateAdminSettings(choice);
+				expect(saved.searchNative).toBe(false);
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+			},
+		);
+
+		it.each(['cloud', 'proxy', 'environment'])(
+			'does not use a saved choice on %s-managed search',
+			async (deployment) => {
+				await service.updateAdminSettings({
+					searchNative: true,
+					permissions: { webSearch: 'always_allow' },
+				});
+				if (deployment === 'cloud') globalConfig.deployment.type = 'cloud';
+				if (deployment === 'proxy') aiService.isProxyEnabled.mockReturnValue(true);
+				if (deployment === 'environment')
+					globalConfig.instanceAi.searxngUrl = 'https://example.org';
+				expect(await service.isNativeSearchEnabled()).toBe(false);
+				await expect(service.updateAdminSettings({ searchNative: true })).rejects.toThrow(
+					'searchNative',
+				);
+			},
+		);
+
+		it('requires a saved choice and stops when the active model changes', async () => {
+			expect(await service.isNativeSearchEnabled()).toBe(false);
+			const saved = await service.updateAdminSettings({
+				searchNative: true,
+				permissions: { webSearch: 'always_allow' },
+			});
+			expect(saved).toMatchObject({
+				searchNative: true,
+				searchNativeAvailable: true,
+				searchDisabled: false,
+			});
+			service = createService();
+			await service.reloadFromDb();
+			expect(await service.isNativeSearchEnabled()).toBe(true);
+			const changed = await service.updateAdminSettings({ modelName: 'gpt-4' });
+			expect(changed).toMatchObject({ searchNative: true, searchNativeAvailable: false });
+			expect(await service.isNativeSearchEnabled()).toBe(false);
+		});
 	});
 
 	describe('updateAdminSettings', () => {
@@ -2133,13 +2325,13 @@ describe('InstanceAiSettingsService', () => {
 			});
 		});
 
-		it('saves the full permission set when one permission changes', async () => {
+		it('preserves the executeNode default without saving the web search default', async () => {
 			await service.updateAdminSettings({ permissions: { runWorkflow: 'blocked' } });
 			await service.loadFromDb();
 
-			expect(jsonParse(persistedSettingsValue ?? '{}')).toMatchObject({
-				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, runWorkflow: 'blocked' },
-			});
+			const saved = jsonParse(persistedSettingsValue ?? '{}');
+			expect(saved).toMatchObject({ permissions: { runWorkflow: 'blocked' } });
+			expect(saved).not.toHaveProperty('permissions.webSearch');
 			expect((await service.getAdminSettings()).permissions.executeNode).toBe(
 				DEFAULT_INSTANCE_AI_PERMISSIONS.executeNode,
 			);
@@ -2179,7 +2371,7 @@ describe('InstanceAiSettingsService', () => {
 			expect(service.isMcpAccessEnabled()).toBe(false);
 			expect(jsonParse(persistedSettingsValue ?? '{}')).toEqual({
 				mcpAccessEnabled: false,
-				permissions: { ...DEFAULT_INSTANCE_AI_PERMISSIONS, createWorkflow: 'always_allow' },
+				permissions: expect.objectContaining({ createWorkflow: 'always_allow' }),
 				modelName: null,
 			});
 		});
@@ -3066,6 +3258,31 @@ describe('InstanceAiSettingsService', () => {
 	});
 
 	describe('search credential', () => {
+		it.each([
+			['brave', { braveApiKey: 'env-key' }],
+			['searxng', { searxngUrl: 'https://search.example.com' }],
+			['disabled', {}],
+		] as const)('uses only the selected search provider: %s', async (provider, expected) => {
+			globalConfig.instanceAi.searchProvider = provider;
+			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			expect(await service.resolveSearchConfig()).toEqual(expected);
+			expect((await service.getAdminSettings()).searchDisabled).toBe(provider === 'disabled');
+		});
+
+		it('locks search without falling back when the selected provider lacks its key', async () => {
+			globalConfig.instanceAi.searchProvider = 'brave';
+			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
+			expect(await service.resolveSearchConfig()).toEqual({});
+			expect(await service.getAdminSettings()).toMatchObject({
+				searchEnvConfigured: true,
+				searchDisabled: true,
+			});
+			await expect(service.updateAdminSettings({ searchDisabled: false })).rejects.toThrow(
+				'searchDisabled',
+			);
+		});
+
 		it('uses environment search settings without resolving the stored credential', async () => {
 			globalConfig.instanceAi.braveSearchApiKey = 'env-key';
 			globalConfig.instanceAi.searxngUrl = 'https://search.example.com';
@@ -3153,13 +3370,49 @@ describe('InstanceAiSettingsService', () => {
 			cloudBrowserService.isAvailable.mockResolvedValue(true);
 		});
 
-		it('uses the environment value when the admin has not saved one', async () => {
+		it('is on by default outside Enterprise', async () => {
 			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(true);
 			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
 
+		it('is off by default on Enterprise', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			expect((await service.getAdminSettings()).cloudBrowserEnabled).toBe(false);
+			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('uses the env var value over the Enterprise default', () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED', 'true');
+			globalConfig.instanceAi.cloudBrowserEnabled = true;
+
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('uses the env var value when the admin has not saved one', () => {
+			vi.stubEnv('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED', 'false');
 			globalConfig.instanceAi.cloudBrowserEnabled = false;
 
 			expect(service.isCloudBrowserEnabled()).toBe(false);
+		});
+
+		it('turns on on Enterprise when an admin saves it', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+
+			const result = await service.updateAdminSettings({ cloudBrowserEnabled: true }, admin);
+
+			expect(result.cloudBrowserEnabled).toBe(true);
+			expect(service.isCloudBrowserEnabled()).toBe(true);
+		});
+
+		it('loads a saved value on Enterprise over the Enterprise default', async () => {
+			license.isEnterprisePlan.mockReturnValue(true);
+			persistedSettingsValue = JSON.stringify({ cloudBrowserEnabled: true });
+
+			await service.loadFromDb();
+
+			expect(service.isCloudBrowserEnabled()).toBe(true);
 		});
 
 		it('turns off and is saved', async () => {

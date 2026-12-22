@@ -69,6 +69,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { TagService } from '@/services/tag.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = vi.hoisted(() => 'agent-1');
 
@@ -229,6 +230,7 @@ function makeService() {
 		licenseState,
 		agentServiceAccount,
 		skillVersionTelemetry,
+		mock<CustomFieldValuesProxyService>(),
 	);
 
 	return {

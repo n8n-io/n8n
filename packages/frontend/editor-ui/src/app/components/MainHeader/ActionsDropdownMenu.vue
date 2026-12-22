@@ -608,6 +608,7 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 			const navigateAway = async () => await router.push({ name: VIEWS.WORKFLOWS });
 			moveWorkflowEventBus.once('workflow-transferred', async (event) => {
 				await navigateAway();
+				if (event.skipToast) return;
 				showMoveToProjectToast({
 					resourceType: ResourceType.Workflow,
 					resourceTypeLabel: locale.baseText('generic.workflow').toLowerCase(),

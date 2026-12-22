@@ -22,6 +22,7 @@ export const linearProvider: ProviderDefinition = {
 			linearApi: { service: 'linear' },
 			linearOAuth2Api: { service: 'linear' },
 		},
+		mcpServers: { 'https://mcp.linear.app/mcp': 'linear' },
 	},
 	async load() {
 		// Loaded on the first use, so a Gym that serves no Linear call never loads the code.

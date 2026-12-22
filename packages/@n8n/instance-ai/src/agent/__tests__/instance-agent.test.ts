@@ -5,6 +5,7 @@ const mockAgentInstances: Array<{
 	model: Mock;
 	instructions: Mock;
 	tool: Mock;
+	providerTool: Mock;
 	deferredTool: Mock;
 	toolDeferral: Mock;
 	skills: Mock;
@@ -30,6 +31,7 @@ const mockMemoryBuilder = {
 const mockLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
 vi.mock('@n8n/agents', async (importOriginal) => ({
+	providerTools: (await importOriginal<typeof import('@n8n/agents')>()).providerTools,
 	extendRuntimeSkillSource: (await importOriginal<typeof import('@n8n/agents')>())
 		.extendRuntimeSkillSource,
 	usesAnthropicSdkOutputLimit: (await importOriginal<typeof import('@n8n/agents')>())
@@ -38,6 +40,7 @@ vi.mock('@n8n/agents', async (importOriginal) => ({
 		this.model = vi.fn().mockReturnThis();
 		this.instructions = vi.fn().mockReturnThis();
 		this.tool = vi.fn().mockReturnThis();
+		this.providerTool = vi.fn().mockReturnThis();
 		this.deferredTool = vi.fn().mockReturnThis();
 		this.toolDeferral = vi.fn().mockReturnThis();
 		this.skills = vi.fn().mockReturnThis();
@@ -225,6 +228,27 @@ describe('createInstanceAgent', () => {
 		createToolsFromLocalMcpServer.mockReset();
 		createToolsFromLocalMcpServer.mockReturnValue(new Map());
 	});
+
+	it.each([
+		['anthropic/claude-sonnet-4-6', 'always_allow', true, 'anthropic.web_search_20250305'],
+		['openai/gpt-5', 'always_allow', true, 'openai.web_search'],
+		['openai/gpt-5', 'blocked', true, undefined],
+		['openai/gpt-5', 'require_approval', true, undefined],
+		['openai/gpt-5', 'always_allow', false, undefined],
+		['custom/gpt-5', 'always_allow', true, undefined],
+	] as const)(
+		'selects search for %s with %s and native choice %s',
+		async (modelId, webSearch, nativeWebSearch, expected) => {
+			await createInstanceAgent({
+				modelId,
+				context: { nativeWebSearch, permissions: { webSearch } },
+				mcpManager: createMcpManagerStub(),
+			} as never);
+			expect(mockAgentInstances[0].providerTool.mock.calls.map(([tool]) => tool.name)).toEqual(
+				expected ? [expected] : [],
+			);
+		},
+	);
 
 	it('attaches a fresh native toolset for each run-scoped orchestrator agent', async () => {
 		const memoryConfig = {} as never;

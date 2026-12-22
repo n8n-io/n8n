@@ -102,7 +102,7 @@ export const useReadyToRunWorkflowsStore = defineStore(
 
 		const createWorkflows = async (projectId: string, parentFolderId?: string) => {
 			const collectionFolder = await foldersStore.createFolder(
-				i18n.baseText('workflows.readyToRunWorkflows.folder.name'),
+				`🚀 ${i18n.baseText('workflows.readyToRunWorkflows.folder.name')}`,
 				projectId,
 				parentFolderId,
 			);

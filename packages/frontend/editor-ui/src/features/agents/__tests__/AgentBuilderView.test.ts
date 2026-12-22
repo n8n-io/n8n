@@ -55,6 +55,7 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 
 const fullWidthAiPanelEnabled = ref(false);
@@ -751,6 +752,7 @@ const commonStubs = {
 			'configValidationStatus',
 			'saveStatus',
 			'beforePublish',
+			'isOverStorageLimit',
 			'tasks',
 		],
 		emits: [
@@ -816,7 +818,7 @@ const commonStubs = {
 	AgentVersionHistoryPanel: {
 		name: 'AgentVersionHistoryPanel',
 		template: '<aside />',
-		props: ['activeTab', 'beforePublish'],
+		props: ['activeTab', 'beforePublish', 'isOverStorageLimit'],
 		emits: ['update:activeTab', 'close'],
 	},
 	InstanceAiChatPanel: {
@@ -2166,6 +2168,64 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 	});
 
+	it('passes the budget focus marker to the editor column and clears it from history', async ({
+		onTestFinished,
+	}) => {
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_BUDGET_FOCUS_STATE]: true,
+			existingState: 'keep',
+		});
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget'),
+		).toBeGreaterThan(0);
+		expect(history.state).toMatchObject({
+			[PENDING_BUDGET_FOCUS_STATE]: null,
+			existingState: 'keep',
+		});
+	});
+
+	it('leaves the budget focus off without the history marker', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget')).toBe(
+			0,
+		);
+	});
+
+	it('focuses the budget section when a notice on the mounted builder asks for it', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		const focusBudget = () =>
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget') as number;
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'other-agent' });
+		await flushPromises();
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		const first = focusBudget();
+		expect(first).toBeGreaterThan(0);
+
+		// A repeat request re-focuses with a fresh nonce.
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		expect(focusBudget()).toBeGreaterThan(first);
+	});
+
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
 		instanceAiReadyRef.value = false;
 		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
@@ -2730,10 +2790,46 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+	});
+
+	describe('knowledge storage when the user returns to the tab', () => {
+		const overLimitFile = {
+			id: 'file-1',
+			agentId: 'a1',
+			fileName: 'existing.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES + 1,
+			createdAt: '2026-06-01T10:00:00.000Z',
+		};
+
+		it('allows publishing and adding again after space was freed in another tab', async () => {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+			listAgentFilesMock.mockResolvedValue([overLimitFile]);
+			const wrapper = await renderView({ knowledgeBaseEnabled: true });
+			const header = () => wrapper.getComponent({ name: 'AgentBuilderHeader' });
+			const column = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			header().vm.$emit('open-publish-timeline');
+			await flushPromises();
+			const panel = () => wrapper.getComponent({ name: 'AgentVersionHistoryPanel' });
+			expect(header().props('isOverStorageLimit')).toBe(true);
+			expect(panel().props('isOverStorageLimit')).toBe(true);
+			expect(column().props('knowledgeStorage')).toMatchObject({
+				state: 'over',
+				availableBytes: 0,
+			});
+
+			listAgentFilesMock.mockResolvedValue([]);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flushPromises();
+
+			expect(header().props('isOverStorageLimit')).toBe(false);
+			expect(panel().props('isOverStorageLimit')).toBe(false);
+			expect(column().props('knowledgeStorage').availableBytes).toBeGreaterThan(0);
+		});
 	});
 
 	describe('knowledge funnel telemetry', () => {

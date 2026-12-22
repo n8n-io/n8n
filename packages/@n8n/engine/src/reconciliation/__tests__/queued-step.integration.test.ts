@@ -172,4 +172,66 @@ describe('queued step with no event (integration)', () => {
 
 		expect(ran.toSorted()).toEqual(['node-a', 'node-b']);
 	});
+
+	it('runs a spawned step whose event was never published, then continues its declaring step', async () => {
+		const { executionStore, stepStore } = createStores(dataSource, staleness);
+		const executionId = generateId();
+		await executionStore.createExecution({
+			id: executionId,
+			workflowId: 'wf-1',
+			status: 'running',
+			mode: 'production',
+			graph: {
+				nodes: [
+					{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+					{ id: 'agent', name: 'Agent', type: 'v1-node' },
+					{ id: 'tool', name: 'Tool', type: 'v1-node' },
+				],
+				edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
+				seeded: [],
+			},
+			workflow: {},
+			triggerOutputs: [{}],
+			callerContext: { hostMode: 'trigger' },
+			responseExpectation: { kind: 'none' },
+			parent: null,
+			errorSource: null,
+			resolveErrorWorkflowOnFailure: false,
+		});
+		const created = await stepStore.createGraphSteps(executionId, [
+			{ nodeId: 'trigger', iteration: 0, status: 'completed', outputs: [[{ json: {} }]] },
+			{ nodeId: 'agent', iteration: 0, status: 'queued' },
+		]);
+		const agentStepId = created.find(({ nodeId }) => nodeId === 'agent')?.id ?? '';
+		// The round and its spawned step exist and no `step:ready` event does, as
+		// after a crash between the insert of the spawned step and the publish.
+		await stepStore.claimStep(agentStepId);
+		await stepStore.recordRound(agentStepId, 1, {
+			actions: [{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null }],
+			payload: 'round 0',
+		});
+		await stepStore.createSpawnedSteps({
+			executionId,
+			declaringStepId: agentStepId,
+			iteration: 0,
+			round: 0,
+			nodeIds: ['tool'],
+		});
+		const execute = vi.fn<IStepExecutor['execute']>().mockResolvedValue({ outputs: [[]] });
+		const { runtime } = createRuntime({ execute });
+
+		runtime.start();
+		try {
+			await waitForCompletion(executionId);
+		} finally {
+			await runtime.stop();
+		}
+
+		expect(
+			execute.mock.calls.map(([{ node, continuation }]) => [node.id, continuation?.length]),
+		).toEqual([
+			['tool', undefined],
+			['agent', 1],
+		]);
+	});
 });

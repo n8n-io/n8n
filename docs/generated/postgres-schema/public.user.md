@@ -4,11 +4,12 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| analyticsUserId | uuid |  | true |  |  | Analytics user id (lowercase UUIDv7) that PostHog and the cloud dashboard share. NULL until the application writes it on first use. |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | disabled | boolean | false | false |  |  |  |
 | email | varchar(255) |  | true |  |  |  |
 | firstName | varchar(32) |  | true |  |  |  |
-| id | uuid | gen_random_uuid() | false | [public.activity_event](public.activity_event.md) [public.agent_eval_dataset](public.agent_eval_dataset.md) [public.agent_eval_rating](public.agent_eval_rating.md) [public.agent_eval_run](public.agent_eval_run.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agent_gold_case](public.agent_gold_case.md) [public.agent_history](public.agent_history.md) [public.agent_model_comparison](public.agent_model_comparison.md) [public.agent_publish_history](public.agent_publish_history.md) [public.agents](public.agents.md) [public.ai_preference](public.ai_preference.md) [public.assistant_usage_event](public.assistant_usage_event.md) [public.auth_identity](public.auth_identity.md) [public.chat_hub_agents](public.chat_hub_agents.md) [public.chat_hub_sessions](public.chat_hub_sessions.md) [public.chat_hub_tools](public.chat_hub_tools.md) [public.dynamic_credential_user_entry](public.dynamic_credential_user_entry.md) [public.evaluation_collection](public.evaluation_collection.md) [public.idempotency_key](public.idempotency_key.md) [public.instance_ai_mcp_registry_connections](public.instance_ai_mcp_registry_connections.md) [public.instance_ai_pending_confirmations](public.instance_ai_pending_confirmations.md) [public.instance_ai_thread_grants](public.instance_ai_thread_grants.md) [public.instance_ai_thread_tabs](public.instance_ai_thread_tabs.md) [public.knowledge_collection](public.knowledge_collection.md) [public.knowledge_file](public.knowledge_file.md) [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) [public.knowledge_vector_store](public.knowledge_vector_store.md) [public.mcp_server](public.mcp_server.md) [public.mcp_server_block](public.mcp_server_block.md) [public.mcp_server_connection](public.mcp_server_connection.md) [public.mcp_server_publish_event](public.mcp_server_publish_event.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) [public.mcp_server_version](public.mcp_server_version.md) [public.migration_workflow_owner](public.migration_workflow_owner.md) [public.oauth_access_tokens](public.oauth_access_tokens.md) [public.oauth_authorization_codes](public.oauth_authorization_codes.md) [public.oauth_client_credential](public.oauth_client_credential.md) [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) [public.oauth_user_consents](public.oauth_user_consents.md) [public.project](public.project.md) [public.project_relation](public.project_relation.md) [public.promotion_review](public.promotion_review.md) [public.promotion_run](public.promotion_run.md) [public.self_healing_configuration](public.self_healing_configuration.md) [public.self_healing_configuration_reviewer](public.self_healing_configuration_reviewer.md) [public.self_healing_investigation](public.self_healing_investigation.md) [public.self_healing_result](public.self_healing_result.md) [public.service_account_details](public.service_account_details.md) [public.skill](public.skill.md) [public.skill_source](public.skill_source.md) [public.skill_version](public.skill_version.md) [public.trusted_source_identity](public.trusted_source_identity.md) [public.user_api_keys](public.user_api_keys.md) [public.user_favorites](public.user_favorites.md) [public.workflow_builder_session](public.workflow_builder_session.md) [public.workflow_publish_history](public.workflow_publish_history.md) [public.workflow_review_activity](public.workflow_review_activity.md) [public.workflow_review_activity_comment](public.workflow_review_activity_comment.md) [public.workflow_review_request](public.workflow_review_request.md) [public.workflow_review_request_authors](public.workflow_review_request_authors.md) [public.workflow_review_request_reviewers](public.workflow_review_request_reviewers.md) [public.workflow_suggestion](public.workflow_suggestion.md) [public.workflow_suggestion_activity](public.workflow_suggestion_activity.md) |  |  |
+| id | uuid | gen_random_uuid() | false | [public.activity_event](public.activity_event.md) [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.agent_eval_dataset](public.agent_eval_dataset.md) [public.agent_eval_rating](public.agent_eval_rating.md) [public.agent_eval_run](public.agent_eval_run.md) [public.agent_execution_threads](public.agent_execution_threads.md) [public.agent_gold_case](public.agent_gold_case.md) [public.agent_history](public.agent_history.md) [public.agent_model_comparison](public.agent_model_comparison.md) [public.agent_publish_history](public.agent_publish_history.md) [public.agent_quality_check_schedule](public.agent_quality_check_schedule.md) [public.agents](public.agents.md) [public.ai_preference](public.ai_preference.md) [public.assistant_usage_event](public.assistant_usage_event.md) [public.auth_identity](public.auth_identity.md) [public.chat_hub_agents](public.chat_hub_agents.md) [public.chat_hub_sessions](public.chat_hub_sessions.md) [public.chat_hub_tools](public.chat_hub_tools.md) [public.dynamic_credential_user_entry](public.dynamic_credential_user_entry.md) [public.evaluation_collection](public.evaluation_collection.md) [public.idempotency_key](public.idempotency_key.md) [public.instance_ai_mcp_registry_connections](public.instance_ai_mcp_registry_connections.md) [public.instance_ai_pending_confirmations](public.instance_ai_pending_confirmations.md) [public.instance_ai_thread_grants](public.instance_ai_thread_grants.md) [public.instance_ai_thread_tabs](public.instance_ai_thread_tabs.md) [public.knowledge_collection](public.knowledge_collection.md) [public.knowledge_file](public.knowledge_file.md) [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) [public.knowledge_vector_store](public.knowledge_vector_store.md) [public.mcp_server](public.mcp_server.md) [public.mcp_server_block](public.mcp_server_block.md) [public.mcp_server_connection](public.mcp_server_connection.md) [public.mcp_server_publish_event](public.mcp_server_publish_event.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) [public.mcp_server_version](public.mcp_server_version.md) [public.migration_workflow_owner](public.migration_workflow_owner.md) [public.oauth_access_tokens](public.oauth_access_tokens.md) [public.oauth_authorization_codes](public.oauth_authorization_codes.md) [public.oauth_client_credential](public.oauth_client_credential.md) [public.oauth_refresh_tokens](public.oauth_refresh_tokens.md) [public.oauth_user_consents](public.oauth_user_consents.md) [public.project](public.project.md) [public.project_relation](public.project_relation.md) [public.promotion_review](public.promotion_review.md) [public.promotion_run](public.promotion_run.md) [public.self_healing_configuration](public.self_healing_configuration.md) [public.self_healing_configuration_reviewer](public.self_healing_configuration_reviewer.md) [public.self_healing_investigation](public.self_healing_investigation.md) [public.self_healing_result](public.self_healing_result.md) [public.service_account_details](public.service_account_details.md) [public.skill](public.skill.md) [public.skill_source](public.skill_source.md) [public.skill_version](public.skill_version.md) [public.trusted_source_identity](public.trusted_source_identity.md) [public.user_api_keys](public.user_api_keys.md) [public.user_favorites](public.user_favorites.md) [public.workflow_builder_session](public.workflow_builder_session.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) [public.workflow_publish_history](public.workflow_publish_history.md) [public.workflow_review_activity](public.workflow_review_activity.md) [public.workflow_review_activity_comment](public.workflow_review_activity_comment.md) [public.workflow_review_request](public.workflow_review_request.md) [public.workflow_review_request_authors](public.workflow_review_request_authors.md) [public.workflow_review_request_reviewers](public.workflow_review_request_reviewers.md) [public.workflow_suggestion](public.workflow_suggestion.md) [public.workflow_suggestion_activity](public.workflow_suggestion_activity.md) |  |  |
 | kind | varchar(16) | 'person'::character varying | false |  |  | Kind of account: person or service |
 | lastActiveAt | date |  | true |  |  |  |
 | lastName | varchar(32) |  | true |  |  |  |
@@ -43,6 +44,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_user_analytics_user_id | CREATE UNIQUE INDEX "IDX_user_analytics_user_id" ON public."user" USING btree ("analyticsUserId") WHERE ("analyticsUserId" IS NOT NULL) |
 | PK_ea8f538c94b6e352418254ed6474a81f | CREATE UNIQUE INDEX "PK_ea8f538c94b6e352418254ed6474a81f" ON public."user" USING btree (id) |
 | UQ_e12875dfb3b1d92d7d7c5377e2 | CREATE UNIQUE INDEX "UQ_e12875dfb3b1d92d7d7c5377e2" ON public."user" USING btree (email) |
 | user_role_idx | CREATE INDEX user_role_idx ON public."user" USING btree ("roleSlug") |
@@ -53,6 +55,7 @@
 erDiagram
 
 "public.activity_event" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.agent_custom_field_value" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.agent_eval_dataset" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_eval_rating" }o--o| "public.user" : "FOREIGN KEY (#quot;ratedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_eval_run" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -61,6 +64,7 @@ erDiagram
 "public.agent_history" }o--o| "public.user" : "FOREIGN KEY (#quot;publishedById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_model_comparison" }o--o| "public.user" : "FOREIGN KEY (#quot;createdBy#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_publish_history" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.agent_quality_check_schedule" }o--o| "public.user" : "FOREIGN KEY (#quot;runAsUserId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agents" }o--|| "public.user" : "FOREIGN KEY (#quot;identityId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE RESTRICT"
 "public.ai_preference" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.ai_preference" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
@@ -113,6 +117,7 @@ erDiagram
 "public.user_api_keys" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.user_favorites" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.workflow_builder_session" }o--|| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
+"public.workflow_custom_field_value" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 "public.workflow_publish_history" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.workflow_review_activity" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.workflow_review_activity_comment" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
@@ -126,6 +131,7 @@ erDiagram
 "public.user" }o--|| "public.role" : "FOREIGN KEY (#quot;roleSlug#quot;) REFERENCES role(slug)"
 
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email
@@ -155,6 +161,14 @@ erDiagram
   text resourceName
   varchar_32_ resourceType
   integer typeVersion
+  uuid userId FK
+}
+"public.agent_custom_field_value" {
+  varchar_36_ agentId FK
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
 }
 "public.agent_eval_dataset" {
@@ -202,6 +216,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_8_ emoji
   varchar_128_ id
+  boolean isReplay
   boolean isTestChat
   uuid ownerId FK
   varchar_36_ parentAgentId
@@ -254,9 +269,12 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
+  double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
+  varchar_16_ trigger
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_publish_history" {
@@ -268,6 +286,19 @@ erDiagram
   boolean isLegacy
   uuid userId FK
   varchar_36_ versionId FK
+}
+"public.agent_quality_check_schedule" {
+  varchar_36_ agentId FK
+  varchar_16_ cadence
+  timestamp_3__with_time_zone createdAt
+  uuid lastComparisonId
+  text lastError
+  varchar_32_ lastOutcome
+  timestamp_3__with_time_zone lastRunAt
+  varchar_36_ projectId
+  uuid runAsUserId FK
+  double_precision spendCapUsd
+  timestamp_3__with_time_zone updatedAt
 }
 "public.agents" {
   varchar_36_ activeVersionId FK
@@ -793,6 +824,14 @@ erDiagram
   text previousSummary
   varchar_255_ resumeAfterRestoreMessageId
   timestamp_3__with_time_zone updatedAt
+  uuid userId FK
+  varchar_36_ workflowId FK
+}
+"public.workflow_custom_field_value" {
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
   varchar_36_ workflowId FK
 }

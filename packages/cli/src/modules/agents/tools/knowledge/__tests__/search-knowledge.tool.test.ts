@@ -19,8 +19,14 @@ function buildTool(
 		runId: string | undefined,
 		call: KnowledgeToolCall,
 	) => FinishKnowledgeToolCall = () => () => {},
+	getKnowledgeUnavailableReason?: () => Promise<string | undefined>,
 ): BuiltTool {
-	const tool = createKnowledgeRetrievalTools({ scope, retriever, startToolCall })
+	const tool = createKnowledgeRetrievalTools({
+		scope,
+		retriever,
+		startToolCall,
+		getKnowledgeUnavailableReason,
+	})
 		.map((builder) => builder.build())
 		.find((candidate) => candidate.name === toolName);
 
@@ -565,5 +571,43 @@ describe('createKnowledgeRetrievalTools', () => {
 
 		expect(startToolCall).toHaveBeenCalledWith('run-1', 'file_read');
 		expect(finishToolCall).not.toHaveBeenCalled();
+	});
+
+	describe('when knowledge is unavailable', () => {
+		const unavailableMessage = 'Knowledge is off: this agent is over its limit.';
+
+		it.each([
+			['find_file', { pattern: '*' }, 'file_find'],
+			['search_text', { pattern: 'refund' }, 'file_search'],
+			['read_file', { file: 'notes.txt' }, 'file_read'],
+		] as const)(
+			'returns the message as the error result of %s without calling the retriever',
+			async (toolName, input, trackedCall) => {
+				const { startToolCall, finishToolCall } = mockToolCallTracking();
+				const retriever = mock<KnowledgeRetriever>();
+				const tool = buildTool(retriever, toolName, startToolCall, async () => unavailableMessage);
+
+				const output = await getToolHandler(tool)(input, { runId: 'run-1' });
+
+				expect(output).toEqual({ error: unavailableMessage, errorType: 'KnowledgeUnavailable' });
+				expect(retriever.findFiles).not.toHaveBeenCalled();
+				expect(retriever.searchText).not.toHaveBeenCalled();
+				expect(retriever.readFile).not.toHaveBeenCalled();
+				expect(startToolCall).toHaveBeenCalledWith('run-1', trackedCall);
+				expect(finishToolCall).toHaveBeenCalledWith(expect.objectContaining({ failed: true }));
+			},
+		);
+
+		it('runs the retriever when the check passes', async () => {
+			const retriever = mock<KnowledgeRetriever>();
+			retriever.findFiles.mockResolvedValue({ files: [], limit: 20, offset: 0, hasMore: false });
+			const getKnowledgeUnavailableReason = vi.fn().mockResolvedValue(undefined);
+			const tool = buildTool(retriever, 'find_file', undefined, getKnowledgeUnavailableReason);
+
+			await getToolHandler(tool)({ pattern: '*' }, {});
+
+			expect(getKnowledgeUnavailableReason).toHaveBeenCalledTimes(1);
+			expect(retriever.findFiles).toHaveBeenCalledTimes(1);
+		});
 	});
 });

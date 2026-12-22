@@ -40,6 +40,7 @@ import {
 	N8nInput,
 	N8nLink,
 	N8nNotice,
+	N8nPreviewBadge,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
@@ -514,7 +515,11 @@ const onSearch = (value: string) => {
 			show-border
 			data-test-id="settings-users-tabs"
 			@update:model-value="onTabChange"
-		/>
+		>
+			<template #trailing="{ option }">
+				<N8nPreviewBadge v-if="option.value === 'service'" />
+			</template>
+		</N8nTabs>
 		<ServiceAccountsTab v-if="activeTab === 'service'" @count="serviceAccountsCount = $event" />
 		<template v-else>
 			<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">

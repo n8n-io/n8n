@@ -9,6 +9,7 @@ import type { ArtifactTurn } from '../artifactTurns';
 import { getDraftWorkflowId, type WorkflowDraftsByFilePath } from '../instanceAi.workflowDrafts';
 import { toStagingNodeTypeInfo } from '../instanceAi.workflowStaging';
 import {
+	ThinkingStreamsProgressKey,
 	ThinkingWordKey,
 	useThinkingWordRotation,
 } from '../../shared/composables/useThinkingWords';
@@ -65,6 +66,7 @@ export function useDraftWorkflowPreview(options: {
 		threadId: options.threadId,
 	});
 	provide(ThinkingWordKey, thinkingWord);
+	provide(ThinkingStreamsProgressKey, enabled);
 
 	/** The build works on this saved workflow, or a draft of the thread belongs to it. */
 	function isBuiltWorkflow(workflowId: string): boolean {

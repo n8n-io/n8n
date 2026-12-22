@@ -24,12 +24,17 @@ import { validateStepContext } from './validate-step-context';
  * `resumeAfterSettledRound`. A round without actions has no such step, so the
  * handler wakes the declaring step itself.
  *
+ * Until the spawned steps exist, the step keeps the `stale_after` time that
+ * `recordRound` gave it, and reconciliation publishes `round:recorded` again.
+ *
  * Safe to repeat. A spawned step is unique per declaring step, round and
  * position, and the wake is a compare-and-set. So a repeated run creates or
  * announces no step a second time.
  *
  * An action whose target node is not in the graph makes the handler throw
- * before it creates any step.
+ * before it creates any step. TODO(CET-316): until internal consistency
+ * errors are handled, reconciliation publishes `round:recorded` again for
+ * such a round at each sweep, so the round stays in an endless loop.
  */
 export class RoundRecordedHandler {
 	constructor(
@@ -104,6 +109,7 @@ export class RoundRecordedHandler {
 		for (const { id } of created) {
 			await this.stepQueue.publish({ type: 'step:ready', executionId: execution.id, stepId: id });
 		}
+		await this.stepStore.acknowledgeStartedRound(step.id, round);
 	}
 }
 

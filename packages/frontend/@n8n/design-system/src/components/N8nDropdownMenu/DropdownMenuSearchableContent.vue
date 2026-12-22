@@ -508,15 +508,26 @@ defineExpose({ resetNavigation, highlightFirstItem });
 	flex-direction: column;
 	min-height: 0;
 	max-height: inherit;
+
+	// The first row is empty when the search input is external.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: auto minmax(var(--height--2xl), 1fr) auto;
+	}
 }
 
 /** Match the items inset, and divide the footer from the list across the full width **/
 .footer {
+	grid-row: 3;
 	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .items {
+	grid-row: 2;
 	min-height: 0;
 	overflow-y: auto;
 	scrollbar-width: none;

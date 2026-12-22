@@ -1,6 +1,11 @@
 import type { InstanceType } from '@n8n/constants';
 import { ModuleMetadata, SystemTaskMetadata } from '@n8n/decorators';
-import type { EntityClass, ModuleContext, ModuleSettings } from '@n8n/decorators';
+import type {
+	EntityClass,
+	ModuleContext,
+	ModuleSettings,
+	PrometheusMetricsCollectorClass,
+} from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { existsSync } from 'fs';
 import type { NodeLoader } from 'n8n-workflow';
@@ -108,6 +113,7 @@ export class ModuleRegistry {
 		'type-availability-policies',
 		'execution-ledger',
 		'execution-limits',
+		'custom-fields',
 	];
 
 	private readonly activeModules: string[] = [];
@@ -277,6 +283,18 @@ export class ModuleRegistry {
 
 			this.activeModules.push(moduleName);
 		}
+	}
+
+	async getPrometheusMetricsCollectors() {
+		const collectors = new Set<PrometheusMetricsCollectorClass>();
+		for (const name of this.activeModules) {
+			const entry = this.moduleMetadata.get(name);
+			if (!entry) continue;
+
+			const classes = await Container.get(entry.class).prometheusMetrics?.();
+			for (const collector of classes ?? []) collectors.add(collector);
+		}
+		return [...collectors].map((Collector) => Container.get(Collector));
 	}
 
 	/** Registers fold steps contributed by every loaded module. Call after DB init. */

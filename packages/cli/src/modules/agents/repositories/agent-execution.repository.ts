@@ -10,6 +10,7 @@ import { AgentExecution } from '../entities/agent-execution.entity';
 import { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { AgentExecutionMessageLink } from '../entities/agent-execution-message-link.entity';
 import { AgentMessageEntity } from '../entities/agent-message.entity';
+import { toolCallTimeMs } from '../utils/tool-call-time';
 import type {
 	AgentExecutionFailureSummary,
 	ThreadFailureSummary,
@@ -180,6 +181,22 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 			);
 		}
 		return rows;
+	}
+
+	/**
+	 * The time that each given execution spent inside tool calls, in milliseconds. The result maps an
+	 * execution id to its time. It loads the timelines, so ask only for the executions that need it.
+	 */
+	async findToolCallTimeByIds(ids: string[]): Promise<Map<string, number>> {
+		const times = new Map<string, number>();
+		for (let i = 0; i < ids.length; i += PARENT_ID_BATCH_SIZE) {
+			const rows = await this.find({
+				select: ['id', 'timeline'],
+				where: { id: In(ids.slice(i, i + PARENT_ID_BATCH_SIZE)) },
+			});
+			for (const row of rows) times.set(row.id, toolCallTimeMs(row.timeline));
+		}
+		return times;
 	}
 
 	/**

@@ -28,6 +28,7 @@ async function main(): Promise<void> {
 		rootDir,
 		changedFiles: parseChangedFiles(process.env.CODE_HEALTH_CHANGED_FILES),
 		addedFiles: parseChangedFiles(process.env.CODE_HEALTH_ADDED_FILES),
+		baseRef: process.env.CODE_HEALTH_BASE_REF || undefined,
 		baseBranch: process.env.CODE_HEALTH_BASE_BRANCH || undefined,
 		masterRef: process.env.CODE_HEALTH_MASTER_REF || undefined,
 	};
