@@ -1,20 +1,22 @@
 <script setup lang="ts">
 /**
- * The top of the Quality tab, as separate cards in one column grid:
+ * The top of the Quality tab: one table of models on the examples.
  *
- * 1. The model of now.
- * 2. Under now, one of: a scheduled check that still runs, or a subtle note that there are too few
- *    examples to compare.
- * 3. The models the builder tests, under "Testing other models", once there is one.
- * 4. "Try another model", which adds a model to the third card.
+ * 1. Now, the model of the agent. Without examples, a line across its metrics says how to get
+ *    one, with "Test the agent".
+ * 2. The models that beat now, with a "Better" tag (the parent orders the rows).
+ * 3. The other models that the builder tested, also the worse ones, until the builder removes them.
+ * 4. "Try a new model", the last row. It adds a pending row whose first cell is the model picker,
+ *    open in place. A pick starts the test. A close without a pick removes the row.
  *
- * The rows of all cards are one radio group, so only one row is selected on the page.
+ * A scheduled check that still runs shows its run tile under the table.
  */
-import { N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, useId, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import AgentModelSelector from '@/features/agents/components/AgentModelSelector.vue';
+import AgentQualityCheckedModels from '@/features/agents/components/quality/AgentQualityCheckedModels.vue';
 import AgentQualityModelTable, {
 	type ModelTableRow,
 } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
@@ -29,6 +31,7 @@ import type {
 	AgentModelSelection,
 	AgentModelsByProvider,
 } from '@/features/agents/model-providers';
+import { SHOW_CHECKED_MODELS_PREVIEW } from '@/features/agents/utils/quality-checked-models';
 import type { ImproveSlotState } from '@/features/agents/utils/quality-landing';
 
 export interface CheckRun {
@@ -39,10 +42,8 @@ export interface CheckRun {
 }
 
 const props = defineProps<{
-	/** The model of now. */
-	baselineRows: ModelTableRow[];
-	/** The models the builder tests. */
-	triedRows: ModelTableRow[];
+	/** All rows, in order: now, the better models, then the other tested models. */
+	rows: ModelTableRow[];
 	state: ImproveSlotState;
 	/** The run tile of the check, when `state` is `checking`. */
 	checkRun?: CheckRun;
@@ -63,6 +64,7 @@ const emit = defineEmits<{
 	retry: [id: string];
 	pickModel: [selection: AgentModelSelection];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
+	testAgent: [];
 }>();
 
 const i18n = useI18n();
@@ -91,10 +93,50 @@ watch(
 const radioName = useId();
 const selector = useTemplateRef('selector');
 
-/** Too few examples to compare: you cannot try a model yet. */
+/** No examples: you cannot try a model yet. The reason shows on the add row. */
 const tryDisabled = computed(() => props.state === 'few');
 
-const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
+const PENDING_ID = '__pending';
+/** The row that "Try a new model" added, until the builder picks a model or closes the picker. */
+const pending = ref(false);
+
+const shownRows = computed<ModelTableRow[]>(() =>
+	pending.value
+		? [...props.rows, { id: PENDING_ID, kind: 'pending', label: '', cells: [] }]
+		: props.rows,
+);
+
+const addRow = computed(() => ({
+	label: i18n.baseText('agentQuality.models.tryAnother'),
+	disabledReason: tryDisabled.value ? i18n.baseText('agentQuality.models.tryDisabled') : undefined,
+}));
+
+async function addPending() {
+	if (tryDisabled.value || pending.value) return;
+	pending.value = true;
+	await nextTick();
+	selector.value?.open();
+}
+
+function onPick(selection: AgentModelSelection, source?: 'user' | 'auto') {
+	if (source === 'auto') return;
+	pending.value = false;
+	emit('pickModel', selection);
+}
+
+/**
+ * The menu closed. Without a pick, the pending row goes away. The menu can close before it reports
+ * the pick, so the row waits a moment: removing it at once would unmount the picker first.
+ */
+function onPickerClose() {
+	setTimeout(() => {
+		pending.value = false;
+	}, 0);
+}
+
+function onNoteAction(id: string) {
+	if (id === 'now') emit('testAgent');
+}
 </script>
 
 <template>
@@ -108,15 +150,43 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 		}}</N8nText>
 
 		<AgentQualityModelTable
-			:rows="baselineRows"
+			:rows="shownRows"
 			:selected-id="selectedId"
 			:radio-name="radioName"
-			:table-label="i18n.baseText('agentQuality.models.baselineTitle')"
+			:table-label="i18n.baseText('agentQuality.models.title')"
+			:add-row="addRow"
 			show-head
-		/>
+			@select="emit('select', $event)"
+			@open="emit('open', $event)"
+			@remove="emit('remove', $event)"
+			@apply="emit('apply')"
+			@undo="emit('undo')"
+			@retry="emit('retry', $event)"
+			@add="addPending"
+			@note-action="onNoteAction"
+		>
+			<template #picker>
+				<div :class="$style.picker" data-test-id="agent-quality-pending-picker">
+					<AgentModelSelector
+						ref="selector"
+						:selected-model="null"
+						:credentials="tryCredentials"
+						:models-by-provider="tryModels"
+						:is-loading="modelsLoading"
+						:project-id="projectId"
+						data-test-id="agent-quality-try-model"
+						@change="onPick"
+						@close="onPickerClose"
+						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+					/>
+				</div>
+			</template>
+			<template v-if="SHOW_CHECKED_MODELS_PREVIEW" #footer>
+				<AgentQualityCheckedModels />
+			</template>
+		</AgentQualityModelTable>
 
 		<Transition
-			mode="out-in"
 			:enter-from-class="$style.blockHidden"
 			:leave-to-class="$style.blockHidden"
 			:enter-active-class="$style.blockEnter"
@@ -125,7 +195,6 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 			<!-- A scheduled check that still runs: its run tile is the card. -->
 			<div
 				v-if="state === 'checking'"
-				key="checking"
 				:class="$style.checking"
 				role="status"
 				data-test-id="agent-quality-checking"
@@ -155,91 +224,7 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 					}}</N8nButton
 				>
 			</div>
-
-			<div
-				v-else-if="state === 'few'"
-				:key="state"
-				:class="$style.note"
-				data-test-id="agent-quality-note"
-				:data-state="state"
-			>
-				<span :class="$style.noteLine">
-					<N8nIcon icon="info" size="small" :class="$style.noteIcon" />
-					<N8nText step="sm" color="text-base">{{ note }}</N8nText>
-				</span>
-			</div>
 		</Transition>
-
-		<Transition
-			:enter-from-class="$style.blockHidden"
-			:leave-to-class="$style.blockHidden"
-			:enter-active-class="$style.blockEnter"
-			:leave-active-class="$style.blockLeave"
-		>
-			<div v-if="triedRows.length" :class="$style.tried" data-test-id="agent-quality-tried">
-				<N8nText tag="h3" step="sm" bold color="text-dark" :class="$style.triedTitle">{{
-					i18n.baseText('agentQuality.models.testingTitle')
-				}}</N8nText>
-				<AgentQualityModelTable
-					:rows="triedRows"
-					:selected-id="selectedId"
-					:radio-name="radioName"
-					:table-label="i18n.baseText('agentQuality.models.testingTitle')"
-					@select="emit('select', $event)"
-					@open="emit('open', $event)"
-					@remove="emit('remove', $event)"
-					@apply="emit('apply')"
-					@undo="emit('undo')"
-					@retry="emit('retry', $event)"
-				/>
-			</div>
-		</Transition>
-
-		<div :class="$style.tryRow">
-			<N8nTooltip
-				v-if="tryDisabled"
-				as-child
-				:content="i18n.baseText('agentQuality.models.tryDisabled')"
-				placement="right"
-			>
-				<N8nButton
-					variant="outline"
-					size="small"
-					icon="plus"
-					disabled
-					focusable-when-disabled
-					data-test-id="agent-quality-try-another"
-					>{{ i18n.baseText('agentQuality.models.tryAnother') }}</N8nButton
-				>
-			</N8nTooltip>
-			<!--
-				The button is the trigger. The model selector sits invisible under it, so its menu opens
-				from the button with the same search, providers and credentials as the Build tab.
-			-->
-			<div v-else :class="$style.tryAnchor">
-				<N8nButton
-					variant="outline"
-					size="small"
-					icon="plus"
-					data-test-id="agent-quality-try-another"
-					@click="selector?.open()"
-					>{{ i18n.baseText('agentQuality.models.tryAnother') }}</N8nButton
-				>
-				<div :class="$style.tryPicker" inert aria-hidden="true">
-					<AgentModelSelector
-						ref="selector"
-						:selected-model="null"
-						:credentials="tryCredentials"
-						:models-by-provider="tryModels"
-						:is-loading="modelsLoading"
-						:project-id="projectId"
-						data-test-id="agent-quality-try-model"
-						@change="(selection, source) => source !== 'auto' && emit('pickModel', selection)"
-						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
-					/>
-				</div>
-			</div>
-		</div>
 	</section>
 </template>
 
@@ -255,7 +240,6 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 	margin: 0;
 }
 
-// A subtle card under now: no shadow, a quiet fill, and one line of plain words.
 // The running check, with its pause control under it.
 .checking {
 	display: flex;
@@ -272,58 +256,14 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 	align-self: flex-end;
 }
 
-.note {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding: var(--spacing--xs) var(--spacing--sm);
-	border: var(--border-width) solid var(--border-color--subtle);
-	border-radius: calc(var(--radius) + var(--spacing--5xs));
-	background-color: var(--background--subtle);
-}
-
-.noteLine {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	min-height: var(--height--xl);
-}
-
-.noteIcon {
-	flex-shrink: 0;
-	color: var(--text-color--subtle);
-}
-
-.tried {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-}
-
-.triedTitle {
-	margin: 0;
-	padding-inline-start: var(--spacing--sm);
-}
-
-.tryRow {
-	display: flex;
-}
-
-.tryAnchor {
-	position: relative;
-	display: inline-flex;
-}
-
-// Invisible and out of the layout. The menu is as wide as this trigger, so the trigger itself gets
-// the width, enough for long model names.
-.tryPicker {
-	position: absolute;
-	inset: 0 auto 0 0;
-	opacity: 0;
-	pointer-events: none;
+// The picker fills the first cell of the pending row. Its menu is as wide as the trigger, so the
+// trigger gets enough width for long model names.
+.picker {
+	width: 100%;
+	min-width: 0;
 
 	:global(button) {
-		min-width: 28rem;
+		width: 100%;
 	}
 }
 

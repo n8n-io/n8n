@@ -1,19 +1,20 @@
 <script setup lang="ts">
 /**
- * One card of model rows on the Quality tab, with the metrics as columns. The tab stacks two of
- * them: the model of now, and the models the builder tests. All cards share one grid template, so
- * their columns line up from card to card.
+ * The one card of model rows on the Quality tab, with the metrics as columns: now on top, then the
+ * models that beat now (with a "Better" tag), then the other models the builder tested. A quiet
+ * "Try a new model" row ends the card. It adds a pending row whose first cell is the model picker
+ * (the `picker` slot).
  *
  * The first column carries the role of a row in bold, with the model under it in secondary text.
  * Each cell shows the value and, under it, how it moved against now. `wins` marks the best value
  * of a metric with a quiet weight.
  *
- * The model rows of all cards are one radio group (`radioName`): a click on a row, or the arrow
+ * The model rows are one radio group (`radioName`): a click on a row, or the arrow
  * keys, select it. The selected row grows a taller second line: a sentence on the switch, View
  * details and Apply to draft. A selected row takes a light grey tint. A row applied to the draft
  * keeps its second line, with Undo.
  */
-import { N8nButton, N8nIconButton, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
@@ -33,14 +34,21 @@ import {
 
 export interface ModelTableRow {
 	id: string;
-	/** Only a `model` row can be selected. */
-	kind: 'now' | 'model';
+	/**
+	 * Only a `model` row can be selected. A `pending` row shows the model picker in its first cell,
+	 * until the builder picks a model.
+	 */
+	kind: 'now' | 'model' | 'pending';
 	/** The role of the row, in bold: "Now", or the model name. */
 	label: string;
 	/** The model, in secondary text under the label. */
 	model?: string;
 	/** Empty while the model still replays its examples. */
 	cells: ModelCell[];
+	/** The model beats now on the examples: a "Better" tag next to its name. */
+	better?: boolean;
+	/** One line across the metric cells instead of values, with an optional action. */
+	note?: { text: string; action?: string };
 	/** The metrics where this row has the best value. Their values carry a quiet weight. */
 	wins?: LandingMetricId[];
 	/** One sentence on the switch, on the second line of the selected row. */
@@ -72,8 +80,10 @@ const props = defineProps<{
 	radioName: string;
 	/** The accessible name of the table. */
 	tableLabel: string;
-	/** The column headers over the card. The first card of the tab carries them. */
+	/** The column headers over the card. */
 	showHead?: boolean;
+	/** The last row of the card, which adds a pending row. Disabled with a visible reason. */
+	addRow?: { label: string; disabledReason?: string };
 }>();
 
 const emit = defineEmits<{
@@ -83,6 +93,15 @@ const emit = defineEmits<{
 	apply: [];
 	undo: [];
 	retry: [id: string];
+	add: [];
+	noteAction: [id: string];
+}>();
+
+defineSlots<{
+	/** The first cell of the `pending` row: the model picker. */
+	picker?: () => unknown;
+	/** Rows at the end of the card, before the add row. They span all columns. */
+	footer?: () => unknown;
 }>();
 
 const i18n = useI18n();
@@ -215,13 +234,24 @@ function formatDelta(delta: LandingDelta | null): string {
 									@change="select(row)"
 									@click.stop
 								/>
-								<N8nText
-									step="sm"
-									bold
-									color="text-dark"
-									data-test-id="agent-quality-model-label"
-									>{{ row.label }}</N8nText
-								>
+								<!-- The picker of a pending row, opened in place. -->
+								<slot v-if="row.kind === 'pending'" name="picker" />
+								<span v-else :class="$style.labelLine">
+									<N8nText
+										step="sm"
+										bold
+										color="text-dark"
+										data-test-id="agent-quality-model-label"
+										>{{ row.label }}</N8nText
+									>
+									<N8nBadge
+										v-if="row.better"
+										variant="success"
+										size="xsmall"
+										data-test-id="agent-quality-model-better"
+										>{{ i18n.baseText('agentQuality.models.better') }}</N8nBadge
+									>
+								</span>
 								<button
 									v-if="row.model && row.openable"
 									type="button"
@@ -246,9 +276,28 @@ function formatDelta(delta: LandingDelta | null): string {
 									>{{ row.running }}</N8nText
 								>
 							</span>
+							<!-- A line across the metrics instead of values, such as the empty state of now. -->
+							<span
+								v-if="row.note"
+								role="cell"
+								:class="[$style.cell, $style.failedCell]"
+								data-test-id="agent-quality-model-note"
+							>
+								<N8nText step="sm" color="text-base">{{ row.note.text }}</N8nText>
+								<span v-if="row.note.action" :class="$style.failedActions">
+									<N8nButton
+										variant="outline"
+										size="small"
+										icon="flask-conical"
+										data-test-id="agent-quality-model-note-action"
+										@click.stop="emit('noteAction', row.id)"
+										>{{ row.note.action }}</N8nButton
+									>
+								</span>
+							</span>
 							<!-- A replay that could not run: the reason across the metrics, then Retry. -->
 							<span
-								v-if="row.failed"
+								v-else-if="row.failed"
 								role="cell"
 								:class="[$style.cell, $style.failedCell]"
 								data-test-id="agent-quality-model-failed"
@@ -410,6 +459,31 @@ function formatDelta(delta: LandingDelta | null): string {
 						</div>
 					</div>
 				</div>
+				<div v-if="$slots.footer" key="__footer" :class="$style.item">
+					<slot name="footer" />
+				</div>
+				<!-- A quiet add row, as at the end of other lists in n8n. -->
+				<div v-if="addRow" key="__add" :class="$style.item">
+					<button
+						type="button"
+						:class="$style.addRow"
+						:disabled="Boolean(addRow.disabledReason)"
+						data-test-id="agent-quality-try-another"
+						@click="emit('add')"
+					>
+						<N8nIcon icon="plus" size="small" :class="$style.addIcon" />
+						<N8nText step="sm" :color="addRow.disabledReason ? 'text-light' : 'text-base'">{{
+							addRow.label
+						}}</N8nText>
+						<N8nText
+							v-if="addRow.disabledReason"
+							step="xs"
+							color="text-light"
+							data-test-id="agent-quality-try-disabled-reason"
+							>{{ addRow.disabledReason }}</N8nText
+						>
+					</button>
+				</div>
 			</TransitionGroup>
 		</div>
 	</div>
@@ -542,6 +616,47 @@ $row-line: var(--border-width) solid var(--border-color--subtle);
 	align-items: flex-start;
 	justify-content: center;
 	gap: var(--spacing--5xs);
+}
+
+.labelLine {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+}
+
+// The last row: a full-width quiet button that adds a model.
+.addRow {
+	display: flex;
+	grid-column: 1 / -1;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	min-height: var(--height--2xl);
+	padding: var(--spacing--2xs) var(--spacing--sm);
+	border: none;
+	background: none;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:not(:disabled):hover {
+			background-color: var(--background--hover);
+		}
+	}
+
+	&:disabled {
+		cursor: default;
+	}
+
+	&:focus-visible {
+		outline: var(--focus--border-width) solid var(--focus--border-color);
+		outline-offset: calc(-1 * var(--focus--border-width));
+	}
+}
+
+.addIcon {
+	color: var(--text-color--subtle);
 }
 
 // The radio stays in the tab order and the accessibility tree; the row's tint shows its state.

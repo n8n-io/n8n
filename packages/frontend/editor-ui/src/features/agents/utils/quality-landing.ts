@@ -135,6 +135,27 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 }
 
 /**
+ * Whether a tried model beats the model of now on the examples, so the Quality tab can list it
+ * directly under now with a "Better" tag. The rule is simple on purpose:
+ *
+ * - More goals reached is better, whatever the cost and the time.
+ * - With the same goals, the model must be cheaper or faster, and no metric may be worse.
+ * - Fewer goals is never better.
+ *
+ * A cost or a time that is not measured (no delta) counts as neither better nor worse.
+ */
+export function isBetterThanNow(cells: ModelCell[]): boolean {
+	const goals = cells.find((cell) => cell.id === 'goals');
+	if (!goals?.delta) return false;
+	if (goals.tone === 'better') return true;
+	if (goals.tone === 'worse') return false;
+	const others = cells.filter((cell) => cell.id !== 'goals');
+	return (
+		others.some((cell) => cell.tone === 'better') && !others.some((cell) => cell.tone === 'worse')
+	);
+}
+
+/**
  * The metrics each row wins: the most goals, the lowest cost, the shortest time. A metric has a
  * winner only when one row alone has the best value, so a tie names nobody.
  */

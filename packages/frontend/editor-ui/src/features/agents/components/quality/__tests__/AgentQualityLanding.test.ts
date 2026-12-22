@@ -1,4 +1,4 @@
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import { defineComponent } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -14,12 +14,38 @@ const RunTileStub = defineComponent({
 		:data-lines="lines.map((line) => line.text).join('|')" />`,
 });
 
+// The table has its own logic. Here it shows the rows it gets, the picker slot and the add row.
+const ModelTableStub = defineComponent({
+	name: 'AgentQualityModelTable',
+	props: ['rows', 'addRow'],
+	emits: ['add', 'noteAction'],
+	template: `<div>
+		<span v-for="row in rows" :key="row.id" data-test-id="row" :data-kind="row.kind">{{ row.id }}</span>
+		<slot v-if="rows.some((row) => row.kind === 'pending')" name="picker" />
+		<button data-test-id="add" :disabled="!!addRow.disabledReason" @click="$emit('add')">
+			{{ addRow.disabledReason }}
+		</button>
+		<button data-test-id="note-action" @click="$emit('noteAction', 'now')" />
+	</div>`,
+});
+
+const open = vi.fn();
+const ModelSelectorStub = defineComponent({
+	name: 'AgentModelSelector',
+	emits: ['change', 'close'],
+	setup: () => ({ open }),
+	template: `<div data-test-id="picker">
+		<button data-test-id="pick" @click="$emit('change', { provider: 'openai', model: 'gpt-5' }, 'user')" />
+		<button data-test-id="close" @click="$emit('close')" />
+	</div>`,
+});
+
 const renderComponent = createComponentRenderer(AgentQualityLanding, {
 	global: {
 		stubs: {
 			AgentRunTile: RunTileStub,
-			AgentQualityModelTable: true,
-			AgentModelSelector: true,
+			AgentQualityModelTable: ModelTableStub,
+			AgentModelSelector: ModelSelectorStub,
 		},
 	},
 });
@@ -31,8 +57,7 @@ const run = (text: string): CheckRun => ({
 });
 
 const props = (checkRun: CheckRun) => ({
-	baselineRows: [],
-	triedRows: [],
+	rows: [{ id: 'now', kind: 'now' as const, label: 'Now', cells: [] }],
 	state: 'checking' as const,
 	checkRun,
 	selectedId: 'now',
@@ -72,5 +97,56 @@ describe('AgentQualityLanding', () => {
 
 		expect(getByTestId('run-tile').dataset.lines).toBe('Next check');
 		expect(getByTestId('run-tile').dataset.paused).toBe('false');
+	});
+
+	describe('Try a new model', () => {
+		const idle = { ...props(run('')), state: 'none' as const, checkRun: undefined };
+
+		it('adds a pending row with the picker open, and a pick starts the test', async () => {
+			const { getByTestId, getAllByTestId, queryByTestId, emitted } = renderComponent({
+				props: idle,
+			});
+
+			await fireEvent.click(getByTestId('add'));
+
+			expect(getAllByTestId('row').map((row) => row.dataset.kind)).toEqual(['now', 'pending']);
+			expect(open).toHaveBeenCalled();
+
+			await fireEvent.click(getByTestId('pick'));
+
+			expect(emitted('pickModel')).toEqual([[{ provider: 'openai', model: 'gpt-5' }]]);
+			expect(queryByTestId('picker')).toBeNull();
+		});
+
+		it('removes the pending row when the picker closes without a pick', async () => {
+			const { getByTestId, getAllByTestId, emitted } = renderComponent({ props: idle });
+
+			await fireEvent.click(getByTestId('add'));
+			await fireEvent.click(getByTestId('close'));
+
+			await waitFor(() => expect(getAllByTestId('row')).toHaveLength(1));
+			expect(emitted('pickModel')).toBeUndefined();
+		});
+
+		it('is disabled without examples, with the reason as text', async () => {
+			const { getByTestId, getAllByTestId } = renderComponent({
+				props: { ...idle, state: 'few' as const },
+			});
+
+			expect(getByTestId('add')).toBeDisabled();
+			expect(getByTestId('add')).toHaveTextContent('Add an example first');
+			await fireEvent.click(getByTestId('add'));
+			expect(getAllByTestId('row')).toHaveLength(1);
+		});
+	});
+
+	it('opens the test chat from the note of now', async () => {
+		const { getByTestId, emitted } = renderComponent({
+			props: { ...props(run('')), state: 'few' as const, checkRun: undefined },
+		});
+
+		await fireEvent.click(getByTestId('note-action'));
+
+		expect(emitted('testAgent')).toHaveLength(1);
 	});
 });

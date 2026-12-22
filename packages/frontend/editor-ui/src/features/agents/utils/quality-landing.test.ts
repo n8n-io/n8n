@@ -4,6 +4,7 @@ import {
 	formatChatCost,
 	formatChatTime,
 	improveSlotState,
+	isBetterThanNow,
 	metricWinners,
 	modelCells,
 	type ModelNumbers,
@@ -140,5 +141,30 @@ describe('improveSlotState', () => {
 	it('has nothing to say once there is an example', () => {
 		expect(improveSlotState(1)).toBe('none');
 		expect(improveSlotState(12)).toBe('none');
+	});
+});
+
+describe('isBetterThanNow', () => {
+	it('is better with more goals, even when it costs more', () => {
+		expect(isBetterThanNow(modelCells({ ...now, reached: 5, costUsd: 0.09 }, now))).toBe(true);
+	});
+
+	it('is better with the same goals when it is cheaper and nothing is worse', () => {
+		expect(isBetterThanNow(modelCells({ ...now, costUsd: 0.02 }, now))).toBe(true);
+	});
+
+	it('is not better with the same goals when one metric is worse', () => {
+		expect(
+			isBetterThanNow(modelCells({ ...now, costUsd: 0.02, durationMs: 600_000 }, now)),
+		).toBe(false);
+	});
+
+	it('is not better with the same numbers, or with fewer goals', () => {
+		expect(isBetterThanNow(modelCells(now, now))).toBe(false);
+		expect(isBetterThanNow(modelCells({ ...now, reached: 3, costUsd: 0.001 }, now))).toBe(false);
+	});
+
+	it('is not better without numbers to compare with', () => {
+		expect(isBetterThanNow(modelCells(now))).toBe(false);
 	});
 });

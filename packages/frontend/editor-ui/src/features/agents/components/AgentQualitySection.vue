@@ -7,10 +7,11 @@
  * query, and "Apply to draft" sets the model of the agent.
  */
 import { useI18n } from '@n8n/i18n';
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
+import { OPEN_AGENT_PREVIEW_KEY } from '@/features/agents/components/agentBuilderInjectionKeys';
 import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import type { ModelTableRow } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
 import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
@@ -25,6 +26,7 @@ import { normalizeWebSearchForModelChange } from '@/features/agents/utils/native
 import { normalizePromptCachingForModelChange } from '@/features/agents/utils/promptCaching';
 import {
 	improveSlotState,
+	isBetterThanNow,
 	metricWinners,
 	modelCells,
 	type LandingDelta,
@@ -47,6 +49,8 @@ const route = useRoute();
 const router = useRouter();
 const { catalog } = useModelCatalog();
 const sidePane = useAgentRunSidePane();
+/** Opens the agent's test chat, from the empty state of now. */
+const agentPreview = inject(OPEN_AGENT_PREVIEW_KEY, undefined);
 
 // The side pane is module state. A run that a comparison opened must not stay over the test chat
 // when the builder leaves the tab.
@@ -195,15 +199,29 @@ const openFound = computed(() => {
 		: undefined;
 });
 
-const baselineRows = computed<ModelTableRow[]>(() => [
-	{
+/** Now, the model of the agent. Without examples, one line says how to get the first one. */
+const nowRow = computed<ModelTableRow>(() => {
+	const noExamples = slotState.value === 'few';
+	return {
 		id: NOW_ID,
 		kind: 'now',
 		label: i18n.baseText('agentQuality.landing.now'),
 		model: props.config?.model,
 		cells: nowNumbers.value ? modelCells(nowNumbers.value) : [],
-	},
-]);
+		note: noExamples
+			? {
+					text: i18n.baseText('agentQuality.models.noExamples'),
+					action: agentPreview?.canOpen.value
+						? i18n.baseText('agentQuality.models.testAgent')
+						: undefined,
+				}
+			: undefined,
+	};
+});
+
+function onTestAgent() {
+	void agentPreview?.open();
+}
 
 /** Why a row has no numbers: the comparison failed, was stopped, or ended without a result. */
 function failedReason(row: (typeof tried.value)[number]): string | undefined {
@@ -228,6 +246,7 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			kind: 'model',
 			label: row.model,
 			cells,
+			better: row.hasResult && isBetterThanNow(cells),
 			wins: row.hasResult ? winners.value[row.modelKey] : undefined,
 			summary: row.hasResult ? summaryOf(cells) : undefined,
 			openable: row.hasResult,
@@ -254,6 +273,16 @@ const triedRows = computed<ModelTableRow[]>(() =>
 		};
 	}),
 );
+
+/**
+ * Now on top, then the models that beat now, then the other tested models. The tested models keep
+ * their own order in each group. A worse model stays until the builder removes it.
+ */
+const rows = computed<ModelTableRow[]>(() => [
+	nowRow.value,
+	...triedRows.value.filter((row) => row.better),
+	...triedRows.value.filter((row) => !row.better),
+]);
 
 // ---------------------------------------------------------------------------
 // The selected row
@@ -389,8 +418,7 @@ function onUndo() {
 
 		<div v-else :class="$style.home" data-test-id="agent-quality-home">
 			<AgentQualityLanding
-				:baseline-rows="baselineRows"
-				:tried-rows="triedRows"
+				:rows="rows"
 				:state="slotState"
 				:check-run="checkRun"
 				:selected-id="shownSelectedId"
@@ -406,6 +434,7 @@ function onUndo() {
 				@retry="retry"
 				@pick-model="(selection) => tryPicked(selection.provider, selection.model)"
 				@select-credential="selectCredential"
+				@test-agent="onTestAgent"
 			/>
 		</div>
 	</div>
