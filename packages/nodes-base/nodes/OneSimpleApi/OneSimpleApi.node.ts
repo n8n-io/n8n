@@ -603,6 +603,18 @@ export class OneSimpleApi implements INodeType {
 		for (let i = 0; i < length; i++) {
 			try {
 				const resource = this.getNodeParameter('resource', 0);
+
+				// The retired resource has no displayed `operation` parameter, so the
+				// saved value is removed before execution. Do this check before the
+				// `operation` read.
+				if (resource === 'socialProfile') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'The One Simple API social profile operations have been retired.',
+						{ itemIndex: i },
+					);
+				}
+
 				const operation = this.getNodeParameter('operation', 0);
 
 				if (resource === 'website') {
@@ -716,14 +728,6 @@ export class OneSimpleApi implements INodeType {
 							qs,
 						);
 					}
-				}
-
-				if (resource === 'socialProfile') {
-					throw new NodeOperationError(
-						this.getNode(),
-						'The One Simple API social profile operations have been retired.',
-						{ itemIndex: i },
-					);
 				}
 
 				if (resource === 'information') {
