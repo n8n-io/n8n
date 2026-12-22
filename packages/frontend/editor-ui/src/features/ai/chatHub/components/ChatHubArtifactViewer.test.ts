@@ -50,7 +50,7 @@ describe('ChatHubArtifactViewer', () => {
 
 		await waitFor(() => {
 			expect(getTooltip()).toBeVisible();
-			expect(getTooltip()).toHaveTextContent('Download JSON');
 		});
+		expect(getTooltip()).toHaveTextContent('Download JSON');
 	});
 });

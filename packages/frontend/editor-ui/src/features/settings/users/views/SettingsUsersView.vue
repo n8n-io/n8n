@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useDebounceFn } from '@vueuse/core';
 import {
 	ROLE,
@@ -28,6 +29,7 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import SettingsUsersTable from '../components/SettingsUsersTable.vue';
+import ServiceAccountsTab from '@/features/settings/users/components/ServiceAccountsTab.vue';
 import { I18nT } from 'vue-i18n';
 import { useUserRoleProvisioningStore } from '@/features/settings/sso/provisioning/composables/userRoleProvisioning.store';
 import {
@@ -38,6 +40,8 @@ import {
 	N8nInput,
 	N8nLink,
 	N8nNotice,
+	N8nPreviewBadge,
+	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -69,6 +73,32 @@ const usersTableState = ref<TableOptions>({
 	],
 });
 const showUMSetupWarning = computed(() => hasPermission(['defaultUser']));
+
+type UsersTab = 'users' | 'service';
+const route = useRoute();
+const router = useRouter();
+
+// Owners and admins hold this scope. The tab shows only with the service accounts feature flag.
+const showServiceAccountsTab = computed(
+	() =>
+		settingsStore.isServiceAccountsEnabled &&
+		!showUMSetupWarning.value &&
+		hasPermission(['rbac'], { rbac: { scope: 'serviceAccount:list' } }),
+);
+const activeTab = computed<UsersTab>(() =>
+	showServiceAccountsTab.value && route.query.tab === 'service' ? 'service' : 'users',
+);
+const tabOptions = computed(() => [
+	{ value: 'users' as const, label: i18n.baseText('settings.users.tabs.people') },
+	{ value: 'service' as const, label: i18n.baseText('settings.users.tabs.serviceAccounts') },
+]);
+const serviceAccountsCount = ref(0);
+
+function onTabChange(tab: UsersTab) {
+	void router.replace({
+		query: { ...route.query, tab: tab === 'service' ? 'service' : undefined },
+	});
+}
 
 const isInstanceRoleProvisioningEnabled = computed(
 	() => userRoleProvisioningStore.provisioningConfig?.scopesProvisionInstanceRole || false,
@@ -456,105 +486,138 @@ const onSearch = (value: string) => {
 <template>
 	<div :class="$style.container">
 		<N8nText tag="h1" step="2xl" class="mb-xl">
-			{{ i18n.baseText('settings.users') }}
-			<N8nText v-if="!showUMSetupWarning" :class="$style.userCount" color="text-light">{{
-				i18n.baseText('settings.users.count', {
-					interpolate: {
-						count: usersStore.usersList.state.count,
-					},
-					adjustToNumber: usersStore.usersList.state.count,
-				})
-			}}</N8nText>
+			<template v-if="activeTab === 'service'">
+				{{ i18n.baseText('settings.users') }}
+				<N8nText :class="$style.userCount" color="text-light">{{
+					i18n.baseText('settings.serviceAccounts.count', {
+						interpolate: { count: serviceAccountsCount },
+						adjustToNumber: serviceAccountsCount,
+					})
+				}}</N8nText>
+			</template>
+			<template v-else>
+				{{ i18n.baseText('settings.users') }}
+				<N8nText v-if="!showUMSetupWarning" :class="$style.userCount" color="text-light">{{
+					i18n.baseText('settings.users.count', {
+						interpolate: {
+							count: usersStore.usersList.state.count,
+						},
+						adjustToNumber: usersStore.usersList.state.count,
+					})
+				}}</N8nText>
+			</template>
 		</N8nText>
-		<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">
-			<N8nEmptyState
-				:heading="
-					i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.title)
-				"
-				:description="
-					i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.description)
-				"
-				:button-text="
-					i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.button)
-				"
-				@click:button="goToUpgrade"
-			/>
-		</div>
-		<N8nNotice v-if="!isAdvancedPermissionsEnabled">
-			<I18nT keypath="settings.users.advancedPermissions.warning" scope="global">
-				<template #link>
-					<N8nLink
-						data-test-id="upgrade-permissions-link"
-						size="small"
-						@click="goToUpgradeAdvancedPermissions"
-					>
-						{{ i18n.baseText('generic.upgrade') }}
-					</N8nLink>
-				</template>
-			</I18nT>
-		</N8nNotice>
-		<div v-if="isExpressionMappingEnabled" :class="$style.container">
-			<N8nAlert
-				type="info"
-				:title="
-					i18n.baseText('settings.provisioningInstanceRolesHandledByExpressionMapping.description')
-				"
-			/>
-		</div>
-		<div v-else-if="isInstanceRoleProvisioningEnabled" :class="$style.container">
-			<N8nAlert
-				type="info"
-				:title="i18n.baseText('settings.provisioningInstanceRolesHandledBySsoProvider.description')"
-			/>
-		</div>
-		<div v-if="!showUMSetupWarning" :class="$style.buttonContainer">
-			<N8nInput
-				:class="$style.search"
-				:model-value="search"
-				:placeholder="i18n.baseText('settings.users.search.placeholder')"
-				clearable
-				data-test-id="users-list-search"
-				@update:model-value="onSearch"
-			>
-				<template #prefix>
-					<N8nIcon icon="search" />
-				</template>
-			</N8nInput>
-			<N8nTooltip as-child :disabled="!isSSOEnabled">
-				<template #content>
-					<span> {{ i18n.baseText('settings.users.invite.tooltip') }} </span>
-				</template>
-				<N8nButton
-					:disabled="
-						isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
-					"
-					:label="i18n.baseText('settings.users.invite')"
-					:focusable-when-disabled="isSSOEnabled"
-					size="large"
-					data-test-id="settings-users-invite-button"
-					@click="onInvite"
-				/>
-			</N8nTooltip>
-		</div>
-		<!-- If there's more than 1 user it means the account quota was more than 1 in the past. So we need to allow instance owner to be able to delete users and transfer workflows.
-		-->
-		<div
-			v-if="usersStore.usersLimitNotReached || usersStore.usersList.state.count > 1"
-			:class="$style.usersContainer"
+		<N8nTabs
+			v-if="showServiceAccountsTab"
+			:model-value="activeTab"
+			:options="tabOptions"
+			:class="$style.tabs"
+			show-border
+			data-test-id="settings-users-tabs"
+			@update:model-value="onTabChange"
 		>
-			<SettingsUsersTable
-				v-model:table-options="usersTableState"
-				data-test-id="settings-users-table"
-				:can-edit-role="!isInstanceRoleProvisioningEnabled && !isExpressionMappingEnabled"
-				:data="usersStore.usersList.state"
-				:loading="usersStore.usersList.isLoading"
-				:updating-role-user-id="updatingRoleUserId"
-				:actions="usersListActions"
-				@update:options="updateUsersTableData"
-				@update:role="onUpdateRole"
-				@action="onUsersListAction"
-			/>
-		</div>
+			<template #trailing="{ option }">
+				<N8nPreviewBadge v-if="option.value === 'service'" />
+			</template>
+		</N8nTabs>
+		<ServiceAccountsTab v-if="activeTab === 'service'" @count="serviceAccountsCount = $event" />
+		<template v-else>
+			<div v-if="!usersStore.usersLimitNotReached" :class="$style.setupInfoContainer">
+				<N8nEmptyState
+					:heading="
+						i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.title)
+					"
+					:description="
+						i18n.baseText(
+							uiStore.contextBasedTranslationKeys.users.settings.unavailable.description,
+						)
+					"
+					:button-text="
+						i18n.baseText(uiStore.contextBasedTranslationKeys.users.settings.unavailable.button)
+					"
+					@click:button="goToUpgrade"
+				/>
+			</div>
+			<N8nNotice v-if="!isAdvancedPermissionsEnabled">
+				<I18nT keypath="settings.users.advancedPermissions.warning" scope="global">
+					<template #link>
+						<N8nLink
+							data-test-id="upgrade-permissions-link"
+							size="small"
+							@click="goToUpgradeAdvancedPermissions"
+						>
+							{{ i18n.baseText('generic.upgrade') }}
+						</N8nLink>
+					</template>
+				</I18nT>
+			</N8nNotice>
+			<div v-if="isExpressionMappingEnabled" :class="$style.container">
+				<N8nAlert
+					type="info"
+					:title="
+						i18n.baseText(
+							'settings.provisioningInstanceRolesHandledByExpressionMapping.description',
+						)
+					"
+				/>
+			</div>
+			<div v-else-if="isInstanceRoleProvisioningEnabled" :class="$style.container">
+				<N8nAlert
+					type="info"
+					:title="
+						i18n.baseText('settings.provisioningInstanceRolesHandledBySsoProvider.description')
+					"
+				/>
+			</div>
+			<div v-if="!showUMSetupWarning" :class="$style.buttonContainer">
+				<N8nInput
+					:class="$style.search"
+					:model-value="search"
+					:placeholder="i18n.baseText('settings.users.search.placeholder')"
+					clearable
+					data-test-id="users-list-search"
+					@update:model-value="onSearch"
+				>
+					<template #prefix>
+						<N8nIcon icon="search" />
+					</template>
+				</N8nInput>
+				<N8nTooltip as-child :disabled="!isSSOEnabled">
+					<template #content>
+						<span> {{ i18n.baseText('settings.users.invite.tooltip') }} </span>
+					</template>
+					<N8nButton
+						:disabled="
+							isSSOEnabled || !usersStore.usersLimitNotReached || isInstanceRoleProvisioningEnabled
+						"
+						:label="i18n.baseText('settings.users.invite')"
+						:focusable-when-disabled="isSSOEnabled"
+						size="large"
+						data-test-id="settings-users-invite-button"
+						@click="onInvite"
+					/>
+				</N8nTooltip>
+			</div>
+			<!-- If there's more than 1 user it means the account quota was more than 1 in the past. So we need to allow instance owner to be able to delete users and transfer workflows.
+		-->
+			<div
+				v-if="usersStore.usersLimitNotReached || usersStore.usersList.state.count > 1"
+				:class="$style.usersContainer"
+			>
+				<SettingsUsersTable
+					v-model:table-options="usersTableState"
+					data-test-id="settings-users-table"
+					:can-edit-role="!isInstanceRoleProvisioningEnabled && !isExpressionMappingEnabled"
+					:data="usersStore.usersList.state"
+					:loading="usersStore.usersList.isLoading"
+					:updating-role-user-id="updatingRoleUserId"
+					:actions="usersListActions"
+					@update:options="updateUsersTableData"
+					@update:role="onUpdateRole"
+					@action="onUsersListAction"
+				/>
+			</div>
+		</template>
 	</div>
 </template>
 
@@ -573,6 +636,10 @@ const onSearch = (value: string) => {
 
 .search {
 	max-width: 300px;
+}
+
+.tabs {
+	margin: 0 0 var(--spacing--lg);
 }
 
 .setupInfoContainer {

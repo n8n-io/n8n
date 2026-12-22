@@ -32,7 +32,15 @@ const server: McpServerResponse = {
 	project: { name: 'Support', type: 'team' },
 	name: 'Support desk',
 	slug: 'support-desk',
+	publishedSlug: null,
 	description: '',
+	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	publishState: {
+		status: 'unpublished',
+		hasPendingChanges: true,
+		publishedVersionNumber: null,
+		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+	},
 	createdAt: '2026-11-24T10:00:00.000Z',
 	updatedAt: '2026-11-24T10:00:00.000Z',
 };
@@ -53,6 +61,8 @@ function makeCall(overrides: Partial<McpServerToolCallResponse> = {}): McpServer
 		targetId: 'wf-1',
 		caller: MAYA,
 		clientName: 'Claude Code',
+		versionNumber: null,
+		isPreview: false,
 		status: 'success',
 		durationMs: 250,
 		executionId: 'exec-123',
@@ -84,7 +94,7 @@ beforeEach(() => {
 });
 
 describe('McpServerLogsTab', () => {
-	it('renders tool call rows with tool, person, client, status, duration, and View execution link', async () => {
+	it('shows the published version for each call and a dash for older calls', async () => {
 		api.listMcpServerToolCalls.mockResolvedValue(
 			makeResponse([
 				makeCall({
@@ -92,6 +102,7 @@ describe('McpServerLogsTab', () => {
 					toolName: 'get_pipeline',
 					targetId: 'wf-1',
 					executionId: 'exec-123',
+					versionNumber: 3,
 					status: 'success',
 					durationMs: 250,
 				}),
@@ -114,12 +125,14 @@ describe('McpServerLogsTab', () => {
 		const rows = within(table).getAllByRole('row');
 		// Header row + 2 data rows
 		expect(rows).toHaveLength(3);
+		expect(within(rows[0]).getAllByRole('columnheader')[3]).toHaveTextContent('Version');
 
 		const firstRow = within(rows[1]);
 		expect(firstRow.getByText('get_pipeline')).toBeInTheDocument();
 		expect(firstRow.getByText('Maya Fischer')).toBeInTheDocument();
 		expect(firstRow.getByText('maya@acme.com')).toBeInTheDocument();
 		expect(firstRow.getByText('Claude Code')).toBeInTheDocument();
+		expect(firstRow.getByText('v3')).toBeInTheDocument();
 		expect(firstRow.getByText('Succeeded')).toBeInTheDocument();
 		const link = firstRow.getByTestId('mcp-server-log-view-execution');
 		expect(link).toHaveAttribute('href', '/workflow/wf-1/executions/exec-123');
@@ -128,6 +141,7 @@ describe('McpServerLogsTab', () => {
 		expect(secondRow.getByText('deleted_tool')).toBeInTheDocument();
 		expect(secondRow.getByText('Unknown person')).toBeInTheDocument();
 		expect(secondRow.getByText('Cursor')).toBeInTheDocument();
+		expect(secondRow.getByText('-')).toBeInTheDocument();
 		expect(secondRow.getByText('Error')).toBeInTheDocument();
 		expect(secondRow.queryByTestId('mcp-server-log-view-execution')).not.toBeInTheDocument();
 	});
@@ -175,6 +189,43 @@ describe('McpServerLogsTab', () => {
 				expect.objectContaining({ sortBy: 'durationMs', sortDirection: 'desc', offset: 0 }),
 			),
 		);
+	});
+
+	it('requests published, test, or all calls when the version filter changes', async () => {
+		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall({ versionNumber: 3 })]));
+		renderComponent({ props: { server } });
+		await screen.findByTestId('mcp-server-logs-table');
+
+		const versions = within(screen.getByRole('radiogroup', { name: 'Version' }));
+		const all = versions.getByRole('radio', { name: 'All' });
+		expect(all).toBeChecked();
+
+		await userEvent.click(versions.getByRole('radio', { name: 'Published' }));
+		expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+			expect.anything(),
+			server.projectId,
+			server.id,
+			expect.objectContaining({ target: 'published' }),
+		);
+
+		api.listMcpServerToolCalls.mockResolvedValueOnce(makeResponse([]));
+		await userEvent.click(versions.getByRole('radio', { name: 'Test' }));
+		expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+			expect.anything(),
+			server.projectId,
+			server.id,
+			expect.objectContaining({ target: 'preview' }),
+		);
+		expect(await screen.findByText('No tool calls match your filters')).toBeInTheDocument();
+
+		await userEvent.click(all);
+		expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+			expect.anything(),
+			server.projectId,
+			server.id,
+			expect.objectContaining({ target: undefined }),
+		);
+		expect(await screen.findByText('v3')).toBeInTheDocument();
 	});
 
 	it('filters by date range, shows active filter count, and resets filters from the empty state', async () => {
@@ -240,27 +291,31 @@ describe('McpServerLogsTab', () => {
 		expect(startedButton.closest('th')).toHaveAttribute('aria-sort', 'ascending');
 	});
 
-	it('renders Reset filters in the filter popover as a keyboard-focusable button', async () => {
+	it('excludes Version from the popover count and reset', async () => {
 		api.listMcpServerToolCalls.mockResolvedValue(makeResponse([makeCall()]));
 
 		renderComponent({ props: { server } });
 		await screen.findByTestId('mcp-server-logs-table');
 
+		const published = screen.getByRole('radio', { name: 'Published' });
+		await userEvent.click(published);
+		expect(screen.queryByTestId('mcp-server-logs-filter-badge')).not.toBeInTheDocument();
+
 		await userEvent.click(screen.getByTestId('mcp-server-logs-filter-trigger'));
 		const startInput = await screen.findByTestId('mcp-server-logs-filter-start-date');
 		await fireEvent.update(startInput, '2026-11-25T10:00');
+		expect(screen.getByTestId('mcp-server-logs-filter-badge')).toHaveTextContent('1');
 
 		const resetButton = await screen.findByTestId('mcp-server-logs-filter-reset');
 		expect(resetButton.tagName).toBe('BUTTON');
 
 		await userEvent.click(resetButton);
-		await waitFor(() =>
-			expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
-				expect.anything(),
-				server.projectId,
-				server.id,
-				expect.objectContaining({ startedAfter: undefined }),
-			),
+		expect(published).toBeChecked();
+		expect(api.listMcpServerToolCalls).toHaveBeenLastCalledWith(
+			expect.anything(),
+			server.projectId,
+			server.id,
+			expect.objectContaining({ target: 'published', startedAfter: undefined }),
 		);
 	});
 
@@ -369,14 +424,18 @@ describe('McpServerLogsTab', () => {
 		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(longToolName);
 	});
 
-	it('shows the error message of a call as text, not as HTML', async () => {
+	it('marks a failed test call and shows its error message as text, not as HTML', async () => {
 		const errorMessage = 'Order failed. <a href="https://example.com">Open</a> <b>bold</b>';
 		api.listMcpServerToolCalls.mockResolvedValue(
-			makeResponse([makeCall({ status: 'error', executionId: null, errorMessage })]),
+			makeResponse([
+				makeCall({ isPreview: true, status: 'error', executionId: null, errorMessage }),
+			]),
 		);
 
 		renderComponent({ props: { server } });
-		await userEvent.hover(await screen.findByTestId('mcp-server-log-status'));
+		const table = await screen.findByTestId('mcp-server-logs-table');
+		expect(within(table).getByText('Test')).toBeInTheDocument();
+		await userEvent.hover(within(table).getByText('Error'));
 
 		const tooltip = await screen.findByTestId('tooltip-content');
 		expect(within(tooltip).getByTestId('mcp-server-log-error-message')).toHaveTextContent(

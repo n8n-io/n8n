@@ -15,6 +15,11 @@ vi.mock('@n8n/design-system', () => ({
 	N8nButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
 	},
+	N8nCheckbox: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template: '<input type="checkbox" v-bind="$attrs" :checked="modelValue" />',
+	},
 	N8nTagsInput2: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],
@@ -71,5 +76,17 @@ describe('AgentSessionsFilter', () => {
 		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
 
 		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([defaultAgentSessionFilters()]);
+	});
+
+	it('offers the replay switch only when it is asked to', async () => {
+		const hidden = mount(AgentSessionsFilter, {
+			props: { modelValue: defaultAgentSessionFilters(), showReplays: false },
+		});
+		expect(hidden.find('[data-test-id="agent-sessions-filter-show-replays"]').exists()).toBe(false);
+
+		const shown = mount(AgentSessionsFilter, {
+			props: { modelValue: defaultAgentSessionFilters(), showReplays: false, offerReplays: true },
+		});
+		expect(shown.find('[data-test-id="agent-sessions-filter-show-replays"]').exists()).toBe(true);
 	});
 });

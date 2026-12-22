@@ -133,6 +133,8 @@ describe('OAuthTokenService', () => {
 			expect(decoded.sub).toBe(userId);
 			expect(decoded.aud).toBe(TEST_RESOURCE_URL);
 			expect(decoded.client_id).toBe(clientId);
+			// A person is behind this grant, so the token carries no mark of a machine.
+			expect(decoded.gty).toBeUndefined();
 			expect(decoded.meta).toBeUndefined();
 			expect(decoded.jti).toBeDefined();
 			expect(decoded.iat).toBeDefined();

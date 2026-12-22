@@ -12,6 +12,7 @@ import {
 	ProjectRepository,
 	WorkflowRepository,
 	UserRepository,
+	type UserKind,
 } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -39,6 +40,8 @@ import { summarizeFootprint } from './cluster-footprint';
 
 /** A full queue of 500 events takes under 2 s on a healthy server. */
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 10_000;
+
+type FlushReason = 'scheduled' | 'shutdown';
 
 type ExecutionTrackDataKey =
 	| 'manual_error'
@@ -83,6 +86,8 @@ interface IExecutionsBuffer {
 
 interface IPublicApiInvocationProperties {
 	user_id: string;
+	/** Whether the caller is a person or a service account. */
+	user_kind: UserKind;
 	route: string;
 	result: PublicApiResult;
 	api_version: string;
@@ -99,6 +104,7 @@ interface IPublicApiRouteCalls {
 }
 
 interface IPublicApiInvocationsBufferEntry {
+	user_kind: UserKind;
 	total_calls: number;
 	first: Date;
 	endpoints: Record<string, number>;
@@ -258,12 +264,12 @@ export class Telemetry implements TelemetryTracker {
 	 * Sends the events buffered in this process and empties the buffers. Does
 	 * nothing while diagnostics are off, because nothing buffers then.
 	 */
-	flushBuffers(): void {
+	flushBuffers(reason: FlushReason = 'scheduled'): void {
 		if (!this.rudderStack) {
 			return;
 		}
 
-		this.flushWorkflowExecutionCounts();
+		this.flushWorkflowExecutionCounts(reason);
 		for (const flush of this.bufferFlushers) flush();
 		this.flushPublicApiInvocations();
 		this.flushInternalApiInvocations();
@@ -294,10 +300,26 @@ export class Telemetry implements TelemetryTracker {
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
 			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
-			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
+				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
+			}),
+			...(await this.countWorkflowsByEngine()),
 		};
 
 		this.track('pulse', pulsePacket);
+	}
+
+	/**
+	 * Workflow counts by engine, without archived workflows. Sent also when the
+	 * `engine-v2` module is off, because v2 workflows then fail and do not run on v1.
+	 * The query reads the engine from the workflow settings, so it does not need the module.
+	 */
+	private async countWorkflowsByEngine() {
+		return {
+			workflows_by_engine: await this.workflowRepository.getCountByEngine({
+				excludeArchived: true,
+			}),
+		};
 	}
 
 	private flushPublicApiInvocations() {
@@ -306,6 +328,7 @@ export class Telemetry implements TelemetryTracker {
 			if (entry.total_calls > 0) {
 				this.track(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
 					user_id: userId,
+					user_kind: entry.user_kind,
 					total_calls: entry.total_calls,
 					first: entry.first.toISOString(),
 					endpoints: JSON.stringify(entry.endpoints),
@@ -336,7 +359,7 @@ export class Telemetry implements TelemetryTracker {
 		this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 	}
 
-	private flushWorkflowExecutionCounts() {
+	private flushWorkflowExecutionCounts(reason: FlushReason) {
 		const workflowIdsToReport = Object.keys(this.executionCountsBuffer).filter((workflowId) => {
 			const data = this.executionCountsBuffer[workflowId];
 			const sum =
@@ -360,6 +383,7 @@ export class Telemetry implements TelemetryTracker {
 
 			this.track('Workflow execution count', {
 				event_version: '3',
+				flush_reason: reason,
 				workflow_id: workflowId,
 				...counts,
 				trigger_counts: triggerCountRows,
@@ -473,9 +497,10 @@ export class Telemetry implements TelemetryTracker {
 	trackPublicApiInvocation(properties: IPublicApiInvocationProperties) {
 		if (!this.rudderStack) return;
 
-		const { user_id, route, result, user_agent, client } = properties;
+		const { user_id, user_kind, route, result, user_agent, client } = properties;
 
 		const entry = (this.publicApiInvocationsBuffer[user_id] ??= {
+			user_kind,
 			total_calls: 0,
 			first: new Date(),
 			endpoints: {},
@@ -538,7 +563,7 @@ export class Telemetry implements TelemetryTracker {
 
 	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
 	async stopTracking(): Promise<void> {
-		this.flushBuffers();
+		this.flushBuffers('shutdown');
 		await Promise.all([this.postHog.stop(), this.flushQueueBeforeExit()]);
 	}
 

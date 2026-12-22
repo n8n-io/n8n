@@ -1,4 +1,4 @@
-import type { Config } from '@oclif/core';
+import { Config } from '@oclif/core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import type { N8nClient } from '../client';
@@ -234,24 +234,55 @@ describe('promotion-settings', () => {
 		expect(commands['promotion-settings:update']).toBe(PromotionSettingsUpdate);
 	});
 
-	it('update sends only the settings of the flags that were given', async () => {
+	it.each([
+		{
+			name: 'require-approval',
+			flags: { 'require-approval': 'alwaysRequired' },
+			body: { requireApproval: 'alwaysRequired' },
+		},
+	])(
+		'update sends only the settings of the flags that were given: $name',
+		async ({ flags, body }) => {
+			const command = instantiate(PromotionSettingsUpdate);
+			const internals = command as unknown as Internals;
+			const updatePromotionSettings = vi.fn().mockResolvedValue({});
+			const client = { updatePromotionSettings };
+			vi.spyOn(internals, 'parse').mockResolvedValue({ args: {}, flags });
+			vi.spyOn(internals, 'getClient').mockReturnValue(client as unknown as N8nClient);
+			vi.spyOn(internals, 'output').mockImplementation(() => {});
+
+			await command.run();
+
+			// The API keeps the other settings, so a newer change by another admin stays.
+			expect(updatePromotionSettings).toHaveBeenCalledWith(body);
+		},
+	);
+
+	it.each(['who-can-promote', 'who-can-apply'])(
+		'update rejects the removed --%s flag',
+		async (flag) => {
+			const config = await Config.load(process.cwd());
+			const command = new PromotionSettingsUpdate([`--${flag}=projectAdmins`], config);
+			const updatePromotionSettings = vi.fn();
+			vi.spyOn(command as unknown as Internals, 'getClient').mockReturnValue({
+				updatePromotionSettings,
+			} as unknown as N8nClient);
+
+			await expect(command.run()).rejects.toThrow(/Nonexistent flag/i);
+			expect(updatePromotionSettings).not.toHaveBeenCalled();
+		},
+	);
+
+	it('update refuses to run without a flag', async () => {
 		const command = instantiate(PromotionSettingsUpdate);
 		const internals = command as unknown as Internals;
-		const updatePromotionSettings = vi.fn().mockResolvedValue({});
-		const client = { updatePromotionSettings };
-		vi.spyOn(internals, 'parse').mockResolvedValue({
-			args: {},
-			flags: { 'who-can-promote': 'projectAdminsAndEditors', 'require-approval': 'alwaysRequired' },
-		});
-		vi.spyOn(internals, 'getClient').mockReturnValue(client as unknown as N8nClient);
-		vi.spyOn(internals, 'output').mockImplementation(() => {});
+		const updatePromotionSettings = vi.fn();
+		vi.spyOn(internals, 'parse').mockResolvedValue({ args: {}, flags: {} });
+		vi.spyOn(internals, 'getClient').mockReturnValue({
+			updatePromotionSettings,
+		} as unknown as N8nClient);
 
-		await command.run();
-
-		// The API keeps the other settings, so a newer change by another admin stays.
-		expect(updatePromotionSettings).toHaveBeenCalledWith({
-			whoCanPromote: 'projectAdminsAndEditors',
-			requireApproval: 'alwaysRequired',
-		});
+		await expect(command.run()).rejects.toThrow('Pass --require-approval');
+		expect(updatePromotionSettings).not.toHaveBeenCalled();
 	});
 });

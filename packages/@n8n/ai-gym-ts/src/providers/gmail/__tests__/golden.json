@@ -1,0 +1,929 @@
+{
+	"header": {
+		"producedBy": "@n8n/ai-gym@0.13.0",
+		"platform": "darwin-arm64",
+		"node": "v26.12.0",
+		"recordedAt": "2026-12-16T19:39:51.117Z",
+		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
+	},
+	"services": ["gmail"],
+	"modes": {
+		"seeded": [
+			{
+				"name": "sign in (refresh token)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.access_token": "<masked>",
+					"body.expires_in": "3599",
+					"body.scope": "\"https://mail.google.com/\"",
+					"body.token_type": "\"Bearer\""
+				}
+			},
+			{
+				"name": "sign in with another client",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error": "\"invalid_client\"",
+					"body.error_description": "\"Unauthorized\""
+				}
+			},
+			{
+				"name": "sign in with an unknown refresh token",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error": "\"invalid_grant\"",
+					"body.error_description": "\"Token has been expired or revoked.\""
+				}
+			},
+			{
+				"name": "sign in without a refresh token",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error": "\"invalid_grant\"",
+					"body.error_description": "\"Malformed auth code.\""
+				}
+			},
+			{
+				"name": "labels (system)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.labels[0].id": "\"CHAT\"",
+					"body.labels[0].name": "\"CHAT\"",
+					"body.labels[0].type": "\"system\"",
+					"body.labels[0].labelListVisibility": "\"labelShow\"",
+					"body.labels[0].messageListVisibility": "\"show\"",
+					"body.labels[1].id": "\"SENT\"",
+					"body.labels[1].name": "\"SENT\"",
+					"body.labels[1].type": "\"system\"",
+					"body.labels[1].labelListVisibility": "\"labelShow\"",
+					"body.labels[1].messageListVisibility": "\"show\"",
+					"body.labels[2].id": "\"INBOX\"",
+					"body.labels[2].name": "\"INBOX\"",
+					"body.labels[2].type": "\"system\"",
+					"body.labels[2].labelListVisibility": "\"labelShow\"",
+					"body.labels[2].messageListVisibility": "\"show\"",
+					"body.labels[3].id": "\"IMPORTANT\"",
+					"body.labels[3].name": "\"IMPORTANT\"",
+					"body.labels[3].type": "\"system\"",
+					"body.labels[3].labelListVisibility": "\"labelShow\"",
+					"body.labels[3].messageListVisibility": "\"show\"",
+					"body.labels[4].id": "\"TRASH\"",
+					"body.labels[4].name": "\"TRASH\"",
+					"body.labels[4].type": "\"system\"",
+					"body.labels[4].labelListVisibility": "\"labelShow\"",
+					"body.labels[4].messageListVisibility": "\"show\"",
+					"body.labels[5].id": "\"DRAFT\"",
+					"body.labels[5].name": "\"DRAFT\"",
+					"body.labels[5].type": "\"system\"",
+					"body.labels[5].labelListVisibility": "\"labelShow\"",
+					"body.labels[5].messageListVisibility": "\"show\"",
+					"body.labels[6].id": "\"SPAM\"",
+					"body.labels[6].name": "\"SPAM\"",
+					"body.labels[6].type": "\"system\"",
+					"body.labels[6].labelListVisibility": "\"labelShow\"",
+					"body.labels[6].messageListVisibility": "\"show\"",
+					"body.labels[7].id": "\"STARRED\"",
+					"body.labels[7].name": "\"STARRED\"",
+					"body.labels[7].type": "\"system\"",
+					"body.labels[7].labelListVisibility": "\"labelShow\"",
+					"body.labels[7].messageListVisibility": "\"show\"",
+					"body.labels[8].id": "\"UNREAD\"",
+					"body.labels[8].name": "\"UNREAD\"",
+					"body.labels[8].type": "\"system\"",
+					"body.labels[8].labelListVisibility": "\"labelShow\"",
+					"body.labels[8].messageListVisibility": "\"show\"",
+					"body.labels[9].id": "\"CATEGORY_PERSONAL\"",
+					"body.labels[9].name": "\"CATEGORY_PERSONAL\"",
+					"body.labels[9].type": "\"system\"",
+					"body.labels[9].labelListVisibility": "\"labelShow\"",
+					"body.labels[9].messageListVisibility": "\"show\"",
+					"body.labels[10].id": "\"CATEGORY_SOCIAL\"",
+					"body.labels[10].name": "\"CATEGORY_SOCIAL\"",
+					"body.labels[10].type": "\"system\"",
+					"body.labels[10].labelListVisibility": "\"labelShow\"",
+					"body.labels[10].messageListVisibility": "\"show\"",
+					"body.labels[11].id": "\"CATEGORY_PROMOTIONS\"",
+					"body.labels[11].name": "\"CATEGORY_PROMOTIONS\"",
+					"body.labels[11].type": "\"system\"",
+					"body.labels[11].labelListVisibility": "\"labelShow\"",
+					"body.labels[11].messageListVisibility": "\"show\"",
+					"body.labels[12].id": "\"CATEGORY_FORUMS\"",
+					"body.labels[12].name": "\"CATEGORY_FORUMS\"",
+					"body.labels[12].type": "\"system\"",
+					"body.labels[12].labelListVisibility": "\"labelShow\"",
+					"body.labels[12].messageListVisibility": "\"show\"",
+					"body.labels[13].id": "\"CATEGORY_UPDATES\"",
+					"body.labels[13].name": "\"CATEGORY_UPDATES\"",
+					"body.labels[13].type": "\"system\"",
+					"body.labels[13].labelListVisibility": "\"labelShow\"",
+					"body.labels[13].messageListVisibility": "\"show\""
+				}
+			},
+			{
+				"name": "profile",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.emailAddress": "\"person@gmail.test\"",
+					"body.messagesTotal": "0",
+					"body.threadsTotal": "0",
+					"body.historyId": "\"1000\""
+				}
+			},
+			{
+				"name": "messages (none yet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.resultSizeEstimate": "0"
+				}
+			},
+			{
+				"name": "send a text email to me",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\""
+				}
+			},
+			{
+				"name": "send an HTML email",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.threadId": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.labelIds[0]": "\"SENT\""
+				}
+			},
+			{
+				"name": "send a multipart email",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.threadId": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\""
+				}
+			},
+			{
+				"name": "send an email without From and Date",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"c435336c15ac0ed54e3a15f04a836569\"",
+					"body.threadId": "\"c435336c15ac0ed54e3a15f04a836569\"",
+					"body.labelIds[0]": "\"SENT\""
+				}
+			},
+			{
+				"name": "send without raw",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"'raw' RFC822 payload message string or uploading message via /upload/* URL required\"",
+					"body.error.errors[0].message": "\"'raw' RFC822 payload message string or uploading message via /upload/* URL required\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "send invalid JSON",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"'raw' RFC822 payload message string or uploading message via /upload/* URL required\"",
+					"body.error.errors[0].message": "\"'raw' RFC822 payload message string or uploading message via /upload/* URL required\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "messages (page size 1)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.resultSizeEstimate": "4",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
+					"body.nextPageToken": "\"p1\""
+				}
+			},
+			{
+				"name": "messages (second page)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.resultSizeEstimate": "4",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
+					"body.nextPageToken": "\"p2\""
+				}
+			},
+			{
+				"name": "messages in INBOX",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.resultSizeEstimate": "4",
+					"body.messages[0].id": "<masked>",
+					"body.messages[0].threadId": "<masked>",
+					"body.messages[1].id": "<masked>",
+					"body.messages[1].threadId": "<masked>",
+					"body.nextPageToken": "\"p2\""
+				}
+			},
+			{
+				"name": "messages (bad maxResults)",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Invalid value at 'max_results'\"",
+					"body.error.errors[0].message": "\"Invalid value at 'max_results'\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "get (metadata, node headers)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\"",
+					"body.snippet": "\"Hi, the report is ready. --- This email was sent automatically with n8n\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "347",
+					"body.payload.partId": "\"\"",
+					"body.payload.mimeType": "\"text/plain\"",
+					"body.payload.filename": "\"\"",
+					"body.payload.headers[0].name": "\"To\"",
+					"body.payload.headers[0].value": "\"<person@gmail.test>\"",
+					"body.payload.headers[1].name": "\"Subject\"",
+					"body.payload.headers[1].value": "\"Report ready\"",
+					"body.payload.headers[2].name": "\"From\"",
+					"body.payload.headers[2].value": "\"<person@gmail.test>\"",
+					"body.payload.body.size": "0"
+				}
+			},
+			{
+				"name": "get (raw)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\"",
+					"body.snippet": "\"Hi, the report is ready. --- This email was sent automatically with n8n\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "347",
+					"body.raw": "\"Q29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi04DQpUbzogPHBlcnNvbkBnbWFpbC50ZXN0Pg0KU3ViamVjdDogUmVwb3J0IHJlYWR5DQpNZXNzYWdlLUlEOiA8MGYwZTBkMGMtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxQGdtYWlsLnRlc3Q-DQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiA3Yml0DQpEYXRlOiBUdWUsIDE1IERlYyAyMDI2IDEwOjAwOjAwICswMDAwDQpNSU1FLVZlcnNpb246IDEuMA0KRnJvbTogPHBlcnNvbkBnbWFpbC50ZXN0Pg0KDQpIaSwgdGhlIHJlcG9ydCBpcyByZWFkeS4NCg0KLS0tDQpUaGlzIGVtYWlsIHdhcyBzZW50IGF1dG9tYXRpY2FsbHkgd2l0aCBuOG4\""
+				}
+			},
+			{
+				"name": "get (full, HTML)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.threadId": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.snippet": "\"All green &amp;amp; on time. Sent with n8n\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "434",
+					"body.payload.partId": "\"\"",
+					"body.payload.mimeType": "\"text/html\"",
+					"body.payload.filename": "\"\"",
+					"body.payload.headers[0].name": "\"Content-Type\"",
+					"body.payload.headers[0].value": "\"text/html; charset=utf-8\"",
+					"body.payload.headers[1].name": "\"From\"",
+					"body.payload.headers[1].value": "\"Ops Bot <person@gmail.test>\"",
+					"body.payload.headers[2].name": "\"To\"",
+					"body.payload.headers[2].value": "\"<bob@example.test>, <carol@example.test>\"",
+					"body.payload.headers[3].name": "\"Cc\"",
+					"body.payload.headers[3].value": "\"<dan@example.test>\"",
+					"body.payload.headers[4].name": "\"Subject\"",
+					"body.payload.headers[4].value": "\"Weekly <b>update</b> & more\"",
+					"body.payload.headers[5].name": "\"Message-ID\"",
+					"body.payload.headers[5].value": "\"<html@gmail.test>\"",
+					"body.payload.headers[6].name": "\"Content-Transfer-Encoding\"",
+					"body.payload.headers[6].value": "\"quoted-printable\"",
+					"body.payload.headers[7].name": "\"Date\"",
+					"body.payload.headers[7].value": "\"Tue, 15 Dec 2026 10:05:00 +0000\"",
+					"body.payload.body.size": "125",
+					"body.payload.body.data": "\"PHA-QWxsIDxiPmdyZWVuPC9iPiAmYW1wOyBvbiB0aW1lLjwvcD48YnI-PGVtPlNlbnQgd2l0aCA8YSBocmVmPSJodHRwczovL244bi5pby8_dXRtX3NvdXJjZT1uOG4iIHRhcmdldD0iX2JsYW5rIj5uOG48L2E-PC9lbT4\""
+				}
+			},
+			{
+				"name": "get (full, multipart)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.threadId": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\"",
+					"body.snippet": "\"Plain body here\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "457",
+					"body.payload.partId": "\"\"",
+					"body.payload.mimeType": "\"multipart/alternative\"",
+					"body.payload.filename": "\"\"",
+					"body.payload.headers[0].name": "\"Content-Type\"",
+					"body.payload.headers[0].value": "\"multipart/alternative; boundary=\\\"--_NmP-abc-Part_1\\\"\"",
+					"body.payload.headers[1].name": "\"To\"",
+					"body.payload.headers[1].value": "\"<person@gmail.test>\"",
+					"body.payload.headers[2].name": "\"Subject\"",
+					"body.payload.headers[2].value": "\"Café menu\"",
+					"body.payload.headers[3].name": "\"Message-ID\"",
+					"body.payload.headers[3].value": "\"<alt@gmail.test>\"",
+					"body.payload.headers[4].name": "\"Date\"",
+					"body.payload.headers[4].value": "\"Tue, 15 Dec 2026 10:10:00 +0000\"",
+					"body.payload.headers[5].name": "\"From\"",
+					"body.payload.headers[5].value": "\"<person@gmail.test>\"",
+					"body.payload.body.size": "0",
+					"body.payload.parts[0].partId": "\"1\"",
+					"body.payload.parts[0].mimeType": "\"text/plain\"",
+					"body.payload.parts[0].filename": "\"\"",
+					"body.payload.parts[0].body.size": "17",
+					"body.payload.parts[0].body.data": "\"UGxhaW4gICBib2R5IGhlcmU\"",
+					"body.payload.parts[1].partId": "\"2\"",
+					"body.payload.parts[1].mimeType": "\"text/html\"",
+					"body.payload.parts[1].filename": "\"\"",
+					"body.payload.parts[1].body.size": "16",
+					"body.payload.parts[1].body.data": "\"PHA-SHRtbCBib2R5PC9wPg\""
+				}
+			},
+			{
+				"name": "get (metadata, all headers)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.threadId": "\"d22fe7a6fb6bd5d6d956086d64f211a1\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"UNREAD\"",
+					"body.labelIds[3]": "\"CATEGORY_PERSONAL\"",
+					"body.snippet": "\"Plain body here\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "457",
+					"body.payload.partId": "\"\"",
+					"body.payload.mimeType": "\"multipart/alternative\"",
+					"body.payload.filename": "\"\"",
+					"body.payload.headers[0].name": "\"Content-Type\"",
+					"body.payload.headers[0].value": "\"multipart/alternative; boundary=\\\"--_NmP-abc-Part_1\\\"\"",
+					"body.payload.headers[1].name": "\"To\"",
+					"body.payload.headers[1].value": "\"<person@gmail.test>\"",
+					"body.payload.headers[2].name": "\"Subject\"",
+					"body.payload.headers[2].value": "\"Café menu\"",
+					"body.payload.headers[3].name": "\"Message-ID\"",
+					"body.payload.headers[3].value": "\"<alt@gmail.test>\"",
+					"body.payload.headers[4].name": "\"Date\"",
+					"body.payload.headers[4].value": "\"Tue, 15 Dec 2026 10:10:00 +0000\"",
+					"body.payload.headers[5].name": "\"From\"",
+					"body.payload.headers[5].value": "\"<person@gmail.test>\"",
+					"body.payload.body.size": "0"
+				}
+			},
+			{
+				"name": "get (minimal)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.threadId": "\"579bc3a6016df24c50d4b111446cf86a\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.historyId": "\"1004\""
+				}
+			},
+			{
+				"name": "get (headers added on send)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"c435336c15ac0ed54e3a15f04a836569\"",
+					"body.threadId": "\"c435336c15ac0ed54e3a15f04a836569\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.snippet": "\"No headers at all\"",
+					"body.historyId": "\"1004\"",
+					"body.internalDate": "<masked>",
+					"body.sizeEstimate": "177",
+					"body.payload.partId": "\"\"",
+					"body.payload.mimeType": "\"text/plain\"",
+					"body.payload.filename": "\"\"",
+					"body.payload.headers[0].name": "\"To\"",
+					"body.payload.headers[0].value": "\"someone@example.test\"",
+					"body.payload.headers[1].name": "\"Subject\"",
+					"body.payload.headers[1].value": "\"Bare\"",
+					"body.payload.headers[2].name": "\"From\"",
+					"body.payload.headers[2].value": "\"<person@gmail.test>\"",
+					"body.payload.headers[3].name": "\"Message-ID\"",
+					"body.payload.headers[3].value": "<masked>",
+					"body.payload.headers[4].name": "\"Date\"",
+					"body.payload.headers[4].value": "<masked>",
+					"body.payload.body.size": "17",
+					"body.payload.body.data": "\"Tm8gaGVhZGVycyBhdCBhbGw\""
+				}
+			},
+			{
+				"name": "create a label",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"Label_yqKKQRhV\"",
+					"body.name": "\"Reports\"",
+					"body.type": "\"user\"",
+					"body.labelListVisibility": "\"labelShow\"",
+					"body.messageListVisibility": "\"show\""
+				}
+			},
+			{
+				"name": "create a label (same name, other case)",
+				"served": true,
+				"status": 409,
+				"paths": {
+					"status": "409",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "409",
+					"body.error.message": "\"Label name exists or conflicts with another label name.\"",
+					"body.error.errors[0].message": "\"Label name exists or conflicts with another label name.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"duplicate\"",
+					"body.error.status": "\"ABORTED\""
+				}
+			},
+			{
+				"name": "create a label without name",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Missing label name\"",
+					"body.error.errors[0].message": "\"Missing label name\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "create a hidden label",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"Label_g6gCnqeS\"",
+					"body.name": "\"Hidden\"",
+					"body.type": "\"user\"",
+					"body.labelListVisibility": "\"labelShow\"",
+					"body.messageListVisibility": "\"show\""
+				}
+			},
+			{
+				"name": "labels (with user labels)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.labels[0].id": "\"CHAT\"",
+					"body.labels[0].name": "\"CHAT\"",
+					"body.labels[0].type": "\"system\"",
+					"body.labels[0].labelListVisibility": "\"labelShow\"",
+					"body.labels[0].messageListVisibility": "\"show\"",
+					"body.labels[1].id": "\"SENT\"",
+					"body.labels[1].name": "\"SENT\"",
+					"body.labels[1].type": "\"system\"",
+					"body.labels[1].labelListVisibility": "\"labelShow\"",
+					"body.labels[1].messageListVisibility": "\"show\"",
+					"body.labels[2].id": "\"INBOX\"",
+					"body.labels[2].name": "\"INBOX\"",
+					"body.labels[2].type": "\"system\"",
+					"body.labels[2].labelListVisibility": "\"labelShow\"",
+					"body.labels[2].messageListVisibility": "\"show\"",
+					"body.labels[3].id": "\"IMPORTANT\"",
+					"body.labels[3].name": "\"IMPORTANT\"",
+					"body.labels[3].type": "\"system\"",
+					"body.labels[3].labelListVisibility": "\"labelShow\"",
+					"body.labels[3].messageListVisibility": "\"show\"",
+					"body.labels[4].id": "\"TRASH\"",
+					"body.labels[4].name": "\"TRASH\"",
+					"body.labels[4].type": "\"system\"",
+					"body.labels[4].labelListVisibility": "\"labelShow\"",
+					"body.labels[4].messageListVisibility": "\"show\"",
+					"body.labels[5].id": "\"DRAFT\"",
+					"body.labels[5].name": "\"DRAFT\"",
+					"body.labels[5].type": "\"system\"",
+					"body.labels[5].labelListVisibility": "\"labelShow\"",
+					"body.labels[5].messageListVisibility": "\"show\"",
+					"body.labels[6].id": "\"SPAM\"",
+					"body.labels[6].name": "\"SPAM\"",
+					"body.labels[6].type": "\"system\"",
+					"body.labels[6].labelListVisibility": "\"labelShow\"",
+					"body.labels[6].messageListVisibility": "\"show\"",
+					"body.labels[7].id": "\"STARRED\"",
+					"body.labels[7].name": "\"STARRED\"",
+					"body.labels[7].type": "\"system\"",
+					"body.labels[7].labelListVisibility": "\"labelShow\"",
+					"body.labels[7].messageListVisibility": "\"show\"",
+					"body.labels[8].id": "\"UNREAD\"",
+					"body.labels[8].name": "\"UNREAD\"",
+					"body.labels[8].type": "\"system\"",
+					"body.labels[8].labelListVisibility": "\"labelShow\"",
+					"body.labels[8].messageListVisibility": "\"show\"",
+					"body.labels[9].id": "\"CATEGORY_PERSONAL\"",
+					"body.labels[9].name": "\"CATEGORY_PERSONAL\"",
+					"body.labels[9].type": "\"system\"",
+					"body.labels[9].labelListVisibility": "\"labelShow\"",
+					"body.labels[9].messageListVisibility": "\"show\"",
+					"body.labels[10].id": "\"CATEGORY_SOCIAL\"",
+					"body.labels[10].name": "\"CATEGORY_SOCIAL\"",
+					"body.labels[10].type": "\"system\"",
+					"body.labels[10].labelListVisibility": "\"labelShow\"",
+					"body.labels[10].messageListVisibility": "\"show\"",
+					"body.labels[11].id": "\"CATEGORY_PROMOTIONS\"",
+					"body.labels[11].name": "\"CATEGORY_PROMOTIONS\"",
+					"body.labels[11].type": "\"system\"",
+					"body.labels[11].labelListVisibility": "\"labelShow\"",
+					"body.labels[11].messageListVisibility": "\"show\"",
+					"body.labels[12].id": "\"CATEGORY_FORUMS\"",
+					"body.labels[12].name": "\"CATEGORY_FORUMS\"",
+					"body.labels[12].type": "\"system\"",
+					"body.labels[12].labelListVisibility": "\"labelShow\"",
+					"body.labels[12].messageListVisibility": "\"show\"",
+					"body.labels[13].id": "\"CATEGORY_UPDATES\"",
+					"body.labels[13].name": "\"CATEGORY_UPDATES\"",
+					"body.labels[13].type": "\"system\"",
+					"body.labels[13].labelListVisibility": "\"labelShow\"",
+					"body.labels[13].messageListVisibility": "\"show\"",
+					"body.labels[14].id": "\"Label_g6gCnqeS\"",
+					"body.labels[14].name": "\"Hidden\"",
+					"body.labels[14].type": "\"user\"",
+					"body.labels[14].labelListVisibility": "\"labelShow\"",
+					"body.labels[14].messageListVisibility": "\"show\"",
+					"body.labels[15].id": "\"Label_yqKKQRhV\"",
+					"body.labels[15].name": "\"Reports\"",
+					"body.labels[15].type": "\"user\"",
+					"body.labels[15].labelListVisibility": "\"labelShow\"",
+					"body.labels[15].messageListVisibility": "\"show\""
+				}
+			},
+			{
+				"name": "add a label and mark as read",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"CATEGORY_PERSONAL\"",
+					"body.labelIds[3]": "\"Label_yqKKQRhV\""
+				}
+			},
+			{
+				"name": "modify (invalid JSON)",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Invalid JSON payload\"",
+					"body.error.errors[0].message": "\"Invalid JSON payload\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "modify an unknown message",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.status": "\"NOT_FOUND\""
+				}
+			},
+			{
+				"name": "get (minimal, after modify)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"CATEGORY_PERSONAL\"",
+					"body.labelIds[3]": "\"Label_yqKKQRhV\"",
+					"body.historyId": "\"1006\""
+				}
+			},
+			{
+				"name": "thread (metadata, node headers)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.historyId": "\"1001\"",
+					"body.messages[0].id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.messages[0].threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.messages[0].labelIds[0]": "\"SENT\"",
+					"body.messages[0].labelIds[1]": "\"INBOX\"",
+					"body.messages[0].labelIds[2]": "\"CATEGORY_PERSONAL\"",
+					"body.messages[0].labelIds[3]": "\"Label_yqKKQRhV\"",
+					"body.messages[0].snippet": "\"Hi, the report is ready. --- This email was sent automatically with n8n\"",
+					"body.messages[0].historyId": "\"1001\"",
+					"body.messages[0].internalDate": "<masked>",
+					"body.messages[0].sizeEstimate": "347",
+					"body.messages[0].payload.partId": "\"\"",
+					"body.messages[0].payload.mimeType": "\"text/plain\"",
+					"body.messages[0].payload.filename": "\"\"",
+					"body.messages[0].payload.headers[0].name": "\"To\"",
+					"body.messages[0].payload.headers[0].value": "\"<person@gmail.test>\"",
+					"body.messages[0].payload.headers[1].name": "\"Subject\"",
+					"body.messages[0].payload.headers[1].value": "\"Report ready\"",
+					"body.messages[0].payload.headers[2].name": "\"From\"",
+					"body.messages[0].payload.headers[2].value": "\"<person@gmail.test>\"",
+					"body.messages[0].payload.body.size": "0"
+				}
+			},
+			{
+				"name": "thread (full)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.historyId": "\"1001\"",
+					"body.messages[0].id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.messages[0].threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.messages[0].labelIds[0]": "\"SENT\"",
+					"body.messages[0].labelIds[1]": "\"INBOX\"",
+					"body.messages[0].labelIds[2]": "\"CATEGORY_PERSONAL\"",
+					"body.messages[0].labelIds[3]": "\"Label_yqKKQRhV\"",
+					"body.messages[0].snippet": "\"Hi, the report is ready. --- This email was sent automatically with n8n\"",
+					"body.messages[0].historyId": "\"1001\"",
+					"body.messages[0].internalDate": "<masked>",
+					"body.messages[0].sizeEstimate": "347",
+					"body.messages[0].payload.partId": "\"\"",
+					"body.messages[0].payload.mimeType": "\"text/plain\"",
+					"body.messages[0].payload.filename": "\"\"",
+					"body.messages[0].payload.headers[0].name": "\"Content-Type\"",
+					"body.messages[0].payload.headers[0].value": "\"text/plain; charset=utf-8\"",
+					"body.messages[0].payload.headers[1].name": "\"To\"",
+					"body.messages[0].payload.headers[1].value": "\"<person@gmail.test>\"",
+					"body.messages[0].payload.headers[2].name": "\"Subject\"",
+					"body.messages[0].payload.headers[2].value": "\"Report ready\"",
+					"body.messages[0].payload.headers[3].name": "\"Message-ID\"",
+					"body.messages[0].payload.headers[3].value": "\"<0f0e0d0c-0000-4000-8000-000000000001@gmail.test>\"",
+					"body.messages[0].payload.headers[4].name": "\"Content-Transfer-Encoding\"",
+					"body.messages[0].payload.headers[4].value": "\"7bit\"",
+					"body.messages[0].payload.headers[5].name": "\"Date\"",
+					"body.messages[0].payload.headers[5].value": "\"Tue, 15 Dec 2026 10:00:00 +0000\"",
+					"body.messages[0].payload.headers[6].name": "\"MIME-Version\"",
+					"body.messages[0].payload.headers[6].value": "\"1.0\"",
+					"body.messages[0].payload.headers[7].name": "\"From\"",
+					"body.messages[0].payload.headers[7].value": "\"<person@gmail.test>\"",
+					"body.messages[0].payload.body.size": "75",
+					"body.messages[0].payload.body.data": "\"SGksIHRoZSByZXBvcnQgaXMgcmVhZHkuDQoNCi0tLQ0KVGhpcyBlbWFpbCB3YXMgc2VudCBhdXRvbWF0aWNhbGx5IHdpdGggbjhu\""
+				}
+			},
+			{
+				"name": "thread (unknown)",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.status": "\"NOT_FOUND\""
+				}
+			},
+			{
+				"name": "get (unknown)",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.status": "\"NOT_FOUND\""
+				}
+			},
+			{
+				"name": "get (invalid id)",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Invalid id value\"",
+					"body.error.errors[0].message": "\"Invalid id value\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalidArgument\"",
+					"body.error.status": "\"INVALID_ARGUMENT\""
+				}
+			},
+			{
+				"name": "profile (after)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.emailAddress": "\"person@gmail.test\"",
+					"body.messagesTotal": "4",
+					"body.threadsTotal": "4",
+					"body.historyId": "\"1006\""
+				}
+			},
+			{
+				"name": "another user",
+				"served": true,
+				"status": 403,
+				"paths": {
+					"status": "403",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "403",
+					"body.error.message": "\"Delegation denied for person@gmail.test\"",
+					"body.error.errors[0].message": "\"Delegation denied for person@gmail.test\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"forbidden\"",
+					"body.error.status": "\"PERMISSION_DENIED\""
+				}
+			},
+			{
+				"name": "the user by address",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.emailAddress": "\"person@gmail.test\"",
+					"body.messagesTotal": "4",
+					"body.threadsTotal": "4",
+					"body.historyId": "\"1006\""
+				}
+			},
+			{
+				"name": "no token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request is missing required authentication credential. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.errors[0].message": "\"Invalid Credentials\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"authError\"",
+					"body.error.errors[0].location": "\"Authorization\"",
+					"body.error.errors[0].locationType": "\"header\"",
+					"body.error.status": "\"UNAUTHENTICATED\""
+				}
+			},
+			{
+				"name": "bad token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.errors[0].message": "\"Invalid Credentials\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"authError\"",
+					"body.error.errors[0].location": "\"Authorization\"",
+					"body.error.errors[0].locationType": "\"header\"",
+					"body.error.status": "\"UNAUTHENTICATED\""
+				}
+			},
+			{
+				"name": "add an unknown label",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.id": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.threadId": "\"0faedbc3ceb07f962bf66233f3005b8e\"",
+					"body.labelIds[0]": "\"SENT\"",
+					"body.labelIds[1]": "\"INBOX\"",
+					"body.labelIds[2]": "\"CATEGORY_PERSONAL\"",
+					"body.labelIds[3]": "\"Label_yqKKQRhV\"",
+					"body.labelIds[4]": "\"Label_unknown\""
+				}
+			}
+		]
+	}
+}

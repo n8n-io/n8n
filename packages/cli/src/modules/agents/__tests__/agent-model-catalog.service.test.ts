@@ -669,6 +669,54 @@ describe('AgentModelCatalogService', () => {
 		});
 	});
 
+	describe('community', () => {
+		it('offers the models that the installed chat model node lists, without the catalog', async () => {
+			const { service, lookupService } = makeService();
+			lookupService.lookupChatModelNodeModels.mockResolvedValue({
+				status: 'success',
+				policy: 'endpoint-only',
+				models: [{ name: 'Gateway Large', value: 'gateway-large' }],
+			});
+
+			const result = await service.getProviderModels(user, 'project-1', 'community', credentialId);
+
+			expect(result).toEqual({
+				provider: 'community',
+				verified: true,
+				models: [{ id: 'gateway-large', name: 'Gateway Large', toolCall: true }],
+			});
+			expect(lookupService.lookupChatModelNodeModels).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				credentialId,
+			);
+			expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		});
+
+		it('offers no models before a credential is connected', async () => {
+			const { service } = makeService();
+
+			const result = await service.getProviderModels(user, 'project-1', 'community');
+
+			expect(result).toEqual({ provider: 'community', verified: false, models: [] });
+			expect(fetchProviderCatalog).not.toHaveBeenCalled();
+		});
+
+		it('reports the list as unavailable when the node cannot list its models', async () => {
+			const { service, lookupService } = makeService();
+			lookupService.lookupChatModelNodeModels.mockRejectedValue(new Error('gateway down'));
+
+			const result = await service.getProviderModels(user, 'project-1', 'community', credentialId);
+
+			expect(result).toEqual({
+				provider: 'community',
+				verified: true,
+				unavailable: true,
+				models: [],
+			});
+		});
+	});
+
 	it('still returns live models (verified: true) when the catalog fetch fails', async () => {
 		const { service, lookupService } = makeService();
 		fetchProviderCatalog.mockRejectedValue(new Error('models.dev unreachable'));

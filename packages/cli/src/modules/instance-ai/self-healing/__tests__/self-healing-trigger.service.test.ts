@@ -1,4 +1,4 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import { SharedWorkflowRepository, type Project } from '@n8n/db';
@@ -33,12 +33,14 @@ describe('SelfHealingTriggerService', () => {
 	const ownership = mockInstance(SharedWorkflowRepository);
 	const logger = mockInstance(Logger);
 	const investigations = mockInstance(SelfHealingInvestigationService);
+	const modules = mock<ModuleRegistry>();
 	const service = new SelfHealingTriggerService(
 		config,
 		instanceSettings,
 		publisher,
 		ownership,
 		logger,
+		modules,
 	);
 	const failedAt = new Date('2026-01-01T00:00:00.000Z');
 	const failure = {
@@ -49,8 +51,17 @@ describe('SelfHealingTriggerService', () => {
 	};
 	let ctx: WorkflowExecuteAfterContext;
 
+	it('does not start a relayed investigation when Agents is inactive on main', async () => {
+		modules.isActive.mockReturnValue(false);
+
+		await service.handleFailure(failure);
+
+		expect(investigations.start).not.toHaveBeenCalled();
+	});
+
 	beforeEach(() => {
 		vi.resetAllMocks();
+		modules.isActive.mockReturnValue(true);
 		config.workflowSuggestionsEnabled = true;
 		Object.assign(instanceSettings, { instanceType: 'main' });
 		globalConfig.executions.saveDataOnError = 'all';
@@ -164,6 +175,7 @@ describe('SelfHealingTriggerService', () => {
 		'waits for relay publication on %s',
 		async (instanceType) => {
 			Object.assign(instanceSettings, { instanceType });
+			modules.isActive.mockReturnValue(false);
 			const publication = createDeferredPromise();
 			publisher.publishCommand.mockReturnValueOnce(publication.promise);
 			const completed = vi.fn();
