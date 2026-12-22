@@ -1,0 +1,31 @@
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/ButtonGroup.stories.ts
+  s_e772d4b619cae4::t_e3858e845d4f30 1-96
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/ButtonGroup.vue
+  s_e772d4b619cae4::t_e3858e845d4f30 1-22,31-32,34-50,63-65
+  s_e772d4b619cae4::t_ff73423b7c88ca 33,51-62
+  s_e772d4b619cae4::t_3f4854409c540f 23-30
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/index.ts
+  s_e772d4b619cae4::t_e3858e845d4f30 1-3
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/ButtonGroup.test.ts
+  s_e772d4b619cae4::t_e3858e845d4f30 1-37
+packages/frontend/@n8n/design-system/src/components/index.ts
+  s_e772d4b619cae4::t_86281824e438ee 71
+packages/frontend/@n8n/design-system/src/components/N8nButtonGroup/__snapshots__/ButtonGroup.test.ts.snap
+  s_e772d4b619cae4::t_0957eb2ba9e618 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2329c342767f6adf17bdef58cc3f3bb0f7ea7cbd",
+  "prompts": {},
+  "sessions": {
+    "s_e772d4b619cae4": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a29d29-8cab-75a0-a68f-02dbdc871404",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
