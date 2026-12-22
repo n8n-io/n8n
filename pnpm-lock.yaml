@@ -1244,7 +1244,7 @@ patchedDependencies:
   multer@2.5.0: 1e0d32774abe65ea5bd9f2b3eb1950d22dd6e9ce84aa58778d9167124c91a22c
   pdf-parse@2.4.5: 3827ce0d19ea8a667a03b05afe753b3d8a7a5a837ccfc4b8f5516e738e6cea82
   pkce-challenge@5.0.0: 651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90
-  reka-ui@2.5.0: aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6
+  reka-ui@2.5.0: 7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae
   sqlite3@5.1.7: 9eb420edc639e2eda723dd5b30ec9548b5d68b720b285771ce22f3e83b2142d8
   v-code-diff: 21588de80e591bbc1e5a068d9bce311db5254686443652945d2c7887fdafe9d9
   vuedraggable@4.1.0: eaa2c80f80cdc4293b0f1c9c0410823960f839fc15f155c8cb23666d5950e049
@@ -6525,7 +6525,7 @@ importers:
         version: 0.11.1
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sanitize-html:
         specifier: 'catalog:'
         version: 2.18.2
@@ -7688,7 +7688,7 @@ importers:
         version: 0.14.1
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       sass-embedded:
         specifier: 'catalog:'
         version: 1.98.0
@@ -7838,7 +7838,7 @@ importers:
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
         version: 3.5.47(typescript@6.0.2)
@@ -8924,7 +8924,7 @@ importers:
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
         version: 3.5.47(typescript@6.0.2)
@@ -9660,7 +9660,7 @@ importers:
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
         version: 3.5.47(typescript@6.0.2)
@@ -10118,7 +10118,7 @@ importers:
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       reka-ui:
         specifier: catalog:frontend
-        version: 2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
+        version: 2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))
       vue:
         specifier: catalog:frontend
         version: 3.5.47(typescript@6.0.2)
@@ -11414,6 +11414,40 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+
+  packages/quality/testing/fault-harness:
+    dependencies:
+      '@n8n/utils':
+        specifier: workspace:*
+        version: link:../../../@n8n/utils
+      n8n-containers:
+        specifier: workspace:*
+        version: link:../../environments/containers
+    devDependencies:
+      '@n8n/oxlint-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
+      '@types/node':
+        specifier: ^20.17.50
+        version: 20.19.41
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.93.0(oxlint-tsgolint@7.0.2007)
+      oxlint-tsgolint:
+        specifier: 'catalog:'
+        version: 7.0.2007
+      typescript:
+        specifier: catalog:typescript
+        version: 7.1.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/quality/testing/janitor:
     dependencies:
@@ -43194,7 +43228,7 @@ snapshots:
 
   reinterval@1.1.0: {}
 
-  reka-ui@2.5.0(patch_hash=aae76c02ce4d2dd6366e80dbb2026f6c8be88e358e9315016de1d82a4469eba6)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)):
+  reka-ui@2.5.0(patch_hash=7c543a47bac853c59e69afe3af4241cc29d77ddb097eb5719ec63be8b9bfc7ae)(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)):
     dependencies:
       '@floating-ui/dom': 1.7.0
       '@floating-ui/vue': 1.1.6(vue@3.5.47(typescript@6.0.2))
