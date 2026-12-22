@@ -591,6 +591,74 @@ describe('SettingsSso View', () => {
 			);
 		});
 
+		describe('trigger settings', () => {
+			const storedConfig = {
+				...oidcConfig,
+				clientId: 'sso-client',
+				clientSecret: 'sso-secret',
+				accessTokenAudience: 'api://default',
+				userClaim: 'uid',
+			};
+
+			const renderOidcForm = (triggersFlag: 'true' | 'false') => {
+				mockedStore(useSettingsStore).settings.envFeatureFlags = {
+					N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS: triggersFlag,
+				} as ReturnType<typeof useSettingsStore>['settings']['envFeatureFlags'];
+				ssoStore.isEnterpriseOidcEnabled = true;
+				ssoStore.isOidcLoginEnabled = true;
+				ssoStore.selectedAuthProtocol = SupportedProtocols.OIDC;
+				ssoStore.oidcConfig = { ...storedConfig, loginEnabled: true };
+				ssoStore.getOidcConfig.mockResolvedValue({ ...storedConfig, loginEnabled: true });
+				ssoStore.saveOidcConfig.mockResolvedValue({ ...storedConfig, loginEnabled: true });
+				return renderView();
+			};
+
+			it('saves the access token audience and the user claim when the SSO source is on triggers', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const audience = await waitFor(() => getByTestId('oidc-access-token-audience'));
+				await waitFor(() => expect(audience).toHaveValue('api://default'));
+				await userEvent.clear(audience);
+				await userEvent.type(audience, ' api://n8n ');
+				await userEvent.clear(getByTestId('oidc-user-claim'));
+				await userEvent.type(getByTestId('oidc-user-claim'), 'oid');
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ accessTokenAudience: 'api://n8n', userClaim: 'oid' }),
+				);
+			});
+
+			it('refuses an expression as the user claim', async () => {
+				const { getByTestId } = renderOidcForm('true');
+
+				const claim = await waitFor(() => getByTestId('oidc-user-claim'));
+				await waitFor(() => expect(claim).toHaveValue('uid'));
+				await userEvent.clear(claim);
+				await userEvent.type(claim, '=uid');
+
+				expect(
+					await screen.findByText('Enter a claim name. Expressions are not allowed.'),
+				).toBeVisible();
+				expect(await screen.findByTestId(SAVE_BUTTON)).toBeDisabled();
+			});
+
+			it('hides the fields without the flag and keeps the stored values on save', async () => {
+				const { getByTestId, queryByTestId } = renderOidcForm('false');
+
+				await waitFor(() => expect(getByTestId('oidc-client-id')).toHaveValue('sso-client'));
+				expect(queryByTestId('oidc-access-token-audience')).not.toBeInTheDocument();
+				expect(queryByTestId('oidc-user-claim')).not.toBeInTheDocument();
+
+				await userEvent.type(getByTestId('oidc-additional-scopes'), 'groups');
+				await clickSave();
+
+				expect(ssoStore.saveOidcConfig).toHaveBeenCalledWith(
+					expect.objectContaining({ accessTokenAudience: 'api://default', userClaim: 'uid' }),
+				);
+			});
+		});
+
 		it('shows error message to user when OIDC config save fails', async () => {
 			const error = new Error('Save failed');
 			ssoStore.saveOidcConfig.mockRejectedValue(error);

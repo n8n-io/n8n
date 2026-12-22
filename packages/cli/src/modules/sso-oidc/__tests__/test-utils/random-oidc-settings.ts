@@ -51,6 +51,9 @@ export const randomStoredOidcSettings = fc
 			additionalScopes: optional(anyText),
 			emailVerifiedRequired: optional(fc.boolean()),
 			rpInitiatedLogoutEnabled: optional(fc.boolean()),
+			accessTokenAudience: optional(anyText),
+			// The settings refuse an expression, as the trusted source does.
+			userClaim: optional(anyText.filter((value) => !value.trim().startsWith('='))),
 		},
 		{ requiredKeys: ['clientId', 'clientSecret', 'discoveryEndpoint'] },
 	)
@@ -81,6 +84,8 @@ export const randomStoredValue = fc.oneof(
 				'additionalScopes',
 				'emailVerifiedRequired',
 				'rpInitiatedLogoutEnabled',
+				'accessTokenAudience',
+				'userClaim',
 			),
 			fc.jsonValue({ maxDepth: 2 }),
 		)

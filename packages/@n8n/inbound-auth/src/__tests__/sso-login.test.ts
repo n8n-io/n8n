@@ -229,6 +229,109 @@ describe('withOidcTrigger', () => {
 		expect(oidcTriggerOf(stripped)).toEqual(ssoTrigger);
 	});
 
+	describe('with the audience and the user claim of the OIDC settings', () => {
+		const settings = {
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			accessTokenAudience: 'api://default',
+			userClaim: 'uid',
+		};
+		const oktaTrigger = oidcTriggerFor(settings);
+		/** `ssoSource` with the settings of `extra` in its OIDC login. */
+		const ssoSourceWith = (extra: { accessTokenAudience?: string; userClaim?: string }) =>
+			parse({
+				version: 3,
+				authentication: { type: 'oauth2' },
+				surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+				'sso-login': { oidc: { ...oidc(true), ...extra } },
+			});
+		const oktaSource = () =>
+			withOidcTrigger(
+				ssoSourceWith({ accessTokenAudience: 'api://default', userClaim: 'uid' }),
+				oktaTrigger,
+			);
+
+		it('accepts the audience of the settings, and access tokens without a type', () => {
+			expect(oktaTrigger).toMatchObject({
+				surface: { audiences: ['api://default'] },
+				missingTokenType: 'accept-unless-id-token',
+				subjectClaim: 'uid',
+			});
+		});
+
+		it('refuses tokens without a type when the audience is the client ID', () => {
+			const trigger = oidcTriggerFor({ ...settings, accessTokenAudience: ' sso-client ' });
+
+			expect(trigger.surface).toEqual({ audiences: ['sso-client'] });
+			expect(trigger).not.toHaveProperty('missingTokenType');
+		});
+
+		it('uses the client ID and `sub` when the settings are empty', () => {
+			const trigger = oidcTriggerFor({ ...settings, accessTokenAudience: ' ', userClaim: 'sub' });
+
+			expect(trigger).toEqual(ssoTrigger);
+		});
+
+		it('writes the audience, the token type rule and the user claim to the source', () => {
+			const config = oktaSource();
+
+			expect(config.surfaces.trigger).toEqual({ audiences: ['api://default'] });
+			expect(config.surfaces['sso-login']).toEqual({ audiences: ['sso-client'] });
+			expect(config.authentication).toMatchObject({ missingTokenType: 'accept-unless-id-token' });
+			expect(config.identity.claimMapping.subject).toBe('uid');
+			expect(oidcTriggerOf(config)).toEqual(oktaTrigger);
+		});
+
+		it('goes back to the client ID, `reject` and `sub` when the admin clears the settings', () => {
+			const config = withOidcTrigger(oktaSource(), ssoTrigger);
+
+			expect(config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(config.authentication).toMatchObject({ missingTokenType: 'reject' });
+			expect(config.identity.claimMapping.subject).toBe('sub');
+		});
+
+		it('puts the defaults back when the save gives the triggers none', () => {
+			const config = withOidcTrigger(oktaSource(), {});
+
+			expect(config.authentication).toMatchObject({ missingTokenType: 'reject' });
+			expect(config.identity.claimMapping.subject).toBe('sub');
+		});
+
+		it('keeps the token type rule and the user claim that an admin set', () => {
+			const adminSource = parse({
+				version: 3,
+				authentication: { type: 'oauth2', missingTokenType: 'accept-unless-id-token' },
+				identity: { claimMapping: { subject: 'oid' } },
+				surfaces: { trigger: { audiences: ['api://n8n'] } },
+			});
+
+			const config = withOidcTrigger(
+				withSsoLoginPartOf(adminSource, ssoSource(), 'oidc'),
+				oktaTrigger,
+			);
+
+			expect(config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
+			expect(config.authentication).toMatchObject({ missingTokenType: 'accept-unless-id-token' });
+			expect(config.identity.claimMapping.subject).toBe('oid');
+		});
+
+		it('is unavailable to triggers when the OIDC login is off', () => {
+			const config = withOidcTrigger(
+				parse({
+					version: 3,
+					authentication: { type: 'oauth2' },
+					surfaces: { 'sso-login': { audiences: ['sso-client'] } },
+					'sso-login': {
+						oidc: { ...oidc(false), accessTokenAudience: 'api://default', userClaim: 'uid' },
+					},
+				}),
+				oktaTrigger,
+			);
+
+			expect(isSsoTriggerUnavailable(config, 'bearer')).toBe(true);
+		});
+	});
+
 	describe('isSsoTriggerUnavailable', () => {
 		const signIns = ['bearer', 'redirect'] as const;
 
