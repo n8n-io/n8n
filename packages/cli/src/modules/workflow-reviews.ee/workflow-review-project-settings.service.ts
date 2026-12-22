@@ -38,24 +38,21 @@ export class WorkflowReviewProjectSettingsService {
 		{ requiredByProject }: UpdateProjectWorkflowReviewSettingsDto,
 	): Promise<ProjectWorkflowReviewSettingsResponse> {
 		await this.featureGate.assertAvailable();
-		const changed = await this.settingsRepository.setRequiredByTeamProject(
+		const result = await this.settingsRepository.setRequiredByTeamProject(
 			projectId,
 			requiredByProject,
 			{},
 		);
-		if (changed === null) throw new NotFoundError('Could not find team project');
-
-		const requirements = await this.settingsRepository.getRequirements(projectId, {});
-		if (changed) {
+		if (result === null) throw new NotFoundError('Could not find team project');
+		if (result.changed) {
 			this.eventService.emit('project-workflow-review-settings-updated', {
 				user,
 				projectId,
-				requiredByProject,
-				requiredByInstance: requirements.requiredByInstance,
+				...result.requirements,
 			});
 		}
 
-		return requirements;
+		return result.requirements;
 	}
 
 	async listInstanceSettings({
@@ -88,19 +85,17 @@ export class WorkflowReviewProjectSettingsService {
 			);
 		}
 
-		const changed = await this.settingsRepository.setRequiredByInstanceForTeamProject(
+		const result = await this.settingsRepository.setRequiredByInstanceForTeamProject(
 			projectId,
 			requiredByInstance,
 			{},
 		);
-		if (changed === null) throw new NotFoundError('Could not find team project');
-		if (changed) {
-			const { requiredByProject } = await this.settingsRepository.getRequirements(projectId, {});
+		if (result === null) throw new NotFoundError('Could not find team project');
+		if (result.changed) {
 			this.eventService.emit('project-workflow-review-required-by-instance-updated', {
 				user,
 				projectId,
-				requiredByProject,
-				requiredByInstance,
+				...result.requirements,
 			});
 		}
 
