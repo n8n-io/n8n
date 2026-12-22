@@ -1,0 +1,34 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_317c9570f4acdf::t_f33e99d2cd6da2 42,62,68,120,176-193
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_317c9570f4acdf::t_44bc6c6d566b93 194-195,498,633,683-720
+  s_317c9570f4acdf::t_489d6523ff0988 551-571
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.vue
+  s_317c9570f4acdf::t_f318bbf220c9c5 28,42-43,68-73,111-116,122,128-143
+packages/modules/promotions/frontend/src/components/PromotionEnvironmentRemoveDialog.vue
+  s_317c9570f4acdf::t_f318bbf220c9c5 26,52,78,81-82,99
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.vue
+  s_317c9570f4acdf::t_f7f3ae27e11f18 350,354-373,377-382,387-395,399-404,428,465,477-490
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_317c9570f4acdf::t_8c7958c365a39f 6509,6512,6572
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  s_317c9570f4acdf::t_f318bbf220c9c5 13,174,193
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_317c9570f4acdf::t_44bc6c6d566b93 102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8825f1facdd1ced3ead20db1b08e1308e7c243f1",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
