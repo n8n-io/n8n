@@ -101,7 +101,7 @@ security/                                               @n8n-io/qa-dx
 OWNERS                                                  @n8n-io/qa-dx required
 
 # @n8n/cli
-packages/@n8n/cli/                                      @n8n-io/context
+packages/@n8n/cli/                                      @n8n-io/ai-surfaces
 packages/@n8n/cli/src/commands/credential/              @n8n-io/iam
 packages/@n8n/cli/src/commands/user/                    @n8n-io/iam
 packages/@n8n/cli/src/commands/data-table/              @n8n-io/knowledge
@@ -194,10 +194,10 @@ packages/cli/src/modules/agents/                        @n8n-io/ai-agents
 packages/cli/test/integration/agents/                   @n8n-io/ai-agents
 packages/cli/src/tool-generation/                       @n8n-io/ai
 packages/modules/workflow-builder/                     @n8n-io/ai-assistant
-packages/cli/src/modules/mcp/                           @n8n-io/context
-packages/cli/test/integration/mcp/                      @n8n-io/context
+packages/cli/src/modules/mcp/                           @n8n-io/ai-surfaces
+packages/cli/test/integration/mcp/                      @n8n-io/ai-surfaces
 packages/cli/src/modules/skills/                        @n8n-io/context
-packages/modules/mcp-servers/                          @n8n-io/context
+packages/modules/mcp-servers/                          @n8n-io/ai-surfaces
 packages/cli/src/modules/chat-hub/                      @n8n-io/ai-assistant
 packages/cli/src/modules/instance-ai/                   @n8n-io/ai-assistant
 packages/cli/test/integration/instance-ai/              @n8n-io/ai-assistant

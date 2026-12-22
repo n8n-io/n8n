@@ -37,7 +37,7 @@ import { test, expect } from '../../../fixtures/base';
 test.describe(
 	'MCP Service',
 	{
-		annotation: [{ type: 'owner', description: 'Context' }],
+		annotation: [{ type: 'owner', description: 'AI Surfaces' }],
 	},
 	() => {
 		// Run tests serially - n8n only supports one MCP API key at a time,

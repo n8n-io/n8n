@@ -21,6 +21,7 @@ const CANONICAL_OWNERS = new Set([
 	'Developer Platform',
 	'NODES',
 	'Context',
+	'AI Surfaces',
 	'Knowledge',
 	'Cloud Growth',
 	'Cloud Platform',
