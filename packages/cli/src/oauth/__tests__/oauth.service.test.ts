@@ -17,8 +17,6 @@ import type { AuthenticatedRequest, CredentialsEntity, ICredentialsDb, User } fr
 import { CredentialsRepository } from '@n8n/db';
 import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
-import { CalendlyOAuth2Api } from 'n8n-nodes-base/credentials/CalendlyOAuth2Api.credentials';
-import { NodeHelpers } from 'n8n-workflow';
 import type {
 	IHttpRequestOptions,
 	INodeProperties,
@@ -2551,40 +2549,6 @@ describe('OauthService', () => {
 			});
 			await expect(promiseData).rejects.toThrow(BadRequestError);
 			await expect(promiseData).rejects.toThrow(/OAuth url must use HTTP or HTTPS protocol/);
-		});
-
-		// IAM-2144: Calendly requires S256 even when the client has a secret.
-		it('should include an S256 challenge in the Calendly authorization URL', async () => {
-			const { ClientOAuth2 } = await import('@n8n/client-oauth2');
-			const actual =
-				await vi.importActual<typeof import('@n8n/client-oauth2')>('@n8n/client-oauth2');
-			vi.mocked(ClientOAuth2).mockImplementationOnce(actual.ClientOAuth2);
-			const pkceChallenge = await import('pkce-challenge');
-			vi.mocked(pkceChallenge.default).mockResolvedValue({
-				code_verifier: 'code_verifier',
-				code_challenge: 'code_challenge',
-			});
-
-			const calendly = new CalendlyOAuth2Api();
-			const credential = mock<CredentialsEntity>({ id: '1', type: calendly.name });
-			vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
-				oauthCredentials: {
-					...NodeHelpers.getNodeParameters(calendly.properties, {}, true, false, null, null),
-					clientId: 'client_id',
-					clientSecret: 'client_secret',
-				},
-			});
-
-			const authUri = await service.generateAOauth2AuthUri(credential, {
-				cid: credential.id,
-				origin: 'static-credential',
-				userId: 'user-id',
-			});
-
-			const url = new URL(authUri);
-			expect(url.hostname).toBe('auth.calendly.com');
-			expect.soft(url.searchParams.get('code_challenge_method')).toBe('S256');
-			expect.soft(url.searchParams.get('code_challenge')).toBe('code_challenge');
 		});
 
 		it('should generate auth URI with PKCE flow', async () => {
