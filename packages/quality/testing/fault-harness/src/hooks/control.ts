@@ -25,7 +25,7 @@ interface HookLogLine {
 export function parseHookLine(line: string): HookLogLine | undefined {
 	const start = line.indexOf(`${LOG_TAG} `);
 	if (start === -1) return undefined;
-	const match = /^(\S+) pid=\d+ (\S+) (\S+)(?: (.*))?$/.exec(
+	const match = /^(\S+) pid=\d+ (?:seq=\d+ )?(\S+) (\S+)(?: (.*))?$/.exec(
 		line.slice(start + LOG_TAG.length + 1).trim(),
 	);
 	if (!match) return undefined;

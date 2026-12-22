@@ -374,4 +374,14 @@ describe('preload', () => {
 		]);
 		expect(result(r, 'first')).toEqual({ doubled: 2 });
 	});
+
+	it('logs a distinct line for each hit in the same millisecond', async () => {
+		const r = await run(
+			[{ ...service, point: 'seen', method: 'work', kind: 'observe' }],
+			`Date.prototype.toISOString = () => '2026-11-10T16:00:00.000Z';
+			await Promise.all([s.work({ value: 1 }), s.work({ value: 1 })]);`,
+		);
+		const hits = r.lines.filter((line) => parseHookLine(line)?.event === 'hit');
+		expect(new Set(hits).size).toBe(2);
+	});
 });

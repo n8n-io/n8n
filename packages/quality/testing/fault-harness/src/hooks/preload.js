@@ -23,10 +23,12 @@
 	 * @typedef {{ args: unknown[], this: unknown, scope?: any, result?: unknown }} Context
 	 */
 
-	/** @param {string} event @param {string} point @param {unknown} [detail] */
+	let seq = 0;
+
+	/** `seq` keeps lines logged in the same millisecond distinct. @param {string} event @param {string} point @param {unknown} [detail] */
 	const log = (event, point, detail) =>
 		process.stdout.write(
-			`${TAG} ${new Date().toISOString()} pid=${process.pid} ${event} ${point}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}\n`,
+			`${TAG} ${new Date().toISOString()} pid=${process.pid} seq=${++seq} ${event} ${point}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}\n`,
 		);
 
 	/** @type {Hook[]} */
