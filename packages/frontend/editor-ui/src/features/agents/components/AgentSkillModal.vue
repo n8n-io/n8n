@@ -113,8 +113,8 @@ export type AgentSkillModalScopeOption = {
 /** What a failed `onConfirm` returns. The modal stays open and shows `nameError` on the name. */
 export type AgentSkillConfirmFailure = { saved: false; nameError?: string };
 
-/** What a create can return to name the new skill. The modal closes. */
-export type AgentSkillConfirmSuccess = { saved: true; skillId: string };
+/** A restore keeps the editor open. The next edit uses the hash from the save. */
+export type AgentSkillConfirmSuccess = { saved: true; skillId: string; skillHash?: string };
 
 /** `undefined` closes the modal. A callback without a `return` gives it. */
 export type AgentSkillConfirmResult =
@@ -795,8 +795,8 @@ function scopeItems(testIdPrefix: string): Array<DropdownMenuItemProps<string>> 
 const skillIsAttached = computed(() => {
 	const id = currentSkillId.value;
 	if (!id) return false;
+	if (props.data.getAttachedSkills) return attachedSkillIds.value.has(id);
 	if (attachmentOverride.value !== null) return attachmentOverride.value;
-	if (attachedSkillIds.value.has(id)) return true;
 	return step.value === 'edit' && !!props.data.skillId && !!props.data.skillRefsEnabled;
 });
 const currentAttachableSkill = computed<AttachableSkill | null>(() => {
@@ -1114,9 +1114,9 @@ async function setSkillAttached(attached: boolean) {
 			if (!props.data.onRemove) return;
 			await props.data.onRemove(id);
 		}
-		// A target can refuse a change without throwing. Trust its current skills when it gives them.
-		const stillAttached = props.data.getAttachedSkills?.().some((skill) => skill.id === id);
-		if (currentSkillId.value === id) attachmentOverride.value = stillAttached ?? attached;
+		if (!props.data.getAttachedSkills && currentSkillId.value === id) {
+			attachmentOverride.value = attached;
+		}
 	} finally {
 		attachmentBusy.value = false;
 	}
@@ -1748,9 +1748,6 @@ async function onSave() {
 			? { availableToAssistant: availableToAssistant.value }
 			: {}),
 		...(availableToMCPChanged.value ? { availableToMCP: availableToMCP.value } : {}),
-		...(currentSkillId.value && skillAccess.value?.skillHash
-			? { baseSkillHash: skillAccess.value.skillHash }
-			: {}),
 		...(isEditing.value ? {} : { method: createMethod.value }),
 		...(!isEditing.value && createTelemetry.value ? { telemetry: createTelemetry.value } : {}),
 	});
@@ -1814,7 +1811,14 @@ async function submit(
 	isSaving.value = true;
 	let result: AgentSkillConfirmResult;
 	try {
-		result = await props.data.onConfirm({ id: currentSkillId.value, skill: payload, ...extras });
+		result = await props.data.onConfirm({
+			id: currentSkillId.value,
+			skill: payload,
+			...(currentSkillId.value && skillAccess.value?.skillHash
+				? { baseSkillHash: skillAccess.value.skillHash }
+				: {}),
+			...extras,
+		});
 	} catch {
 		// The caller reports its own errors. Keep the modal open with the user's edits.
 		return false;
@@ -1827,6 +1831,9 @@ async function submit(
 			await focusName();
 		}
 		return false;
+	}
+	if (result?.saved && result.skillHash && skillAccess.value?.id === result.skillId) {
+		skillAccess.value = { ...skillAccess.value, skillHash: result.skillHash };
 	}
 	return result?.saved ? { skillId: result.skillId } : {};
 }
@@ -2248,12 +2255,7 @@ function onRemove() {
 			/>
 		</template>
 
-		<template v-if="viewingPreview && !cannotEdit" #footerLeft>
-			<N8nButton variant="outline" @click="editingPreview = true">
-				{{ i18n.baseText('agents.builder.skills.editShared') }}
-			</N8nButton>
-		</template>
-		<template v-else-if="showRemove" #footerLeft>
+		<template v-if="showRemove" #footerLeft>
 			<N8nButton variant="ghost" data-testid="agent-skill-remove" @click="onRemove">
 				<template #icon
 					><N8nIcon :icon="data.skillRefsEnabled ? 'unlink' : 'trash-2'" :size="16"
@@ -2275,7 +2277,12 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.picker.manage') }}
 			</N8nButton>
 		</template>
-		<template v-if="footerHint" #footerBeforeCancel>
+		<template v-if="viewingPreview && !cannotEdit" #footerBeforeCancel>
+			<N8nButton variant="outline" @click="editingPreview = true">
+				{{ i18n.baseText('agents.builder.skills.editShared') }}
+			</N8nButton>
+		</template>
+		<template v-else-if="footerHint" #footerBeforeCancel>
 			<N8nText
 				size="small"
 				color="text-light"

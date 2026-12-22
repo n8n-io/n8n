@@ -1948,6 +1948,11 @@ describe('AgentSkillModal', () => {
 			);
 			await waitFor(() => expect(onAttach).toHaveBeenCalledWith(projectSkill));
 			expect(getByTestId('agent-skill-attachment-switch')).toHaveAttribute('data-state', 'checked');
+
+			attached.value = [];
+			await waitFor(() =>
+				expect(queryByTestId('agent-skill-attachment-switch')).not.toBeInTheDocument(),
+			);
 		});
 
 		it('does not apply a slow attach result to the next previewed skill', async () => {
@@ -3954,6 +3959,25 @@ describe('header and footer', () => {
 		await waitFor(() => expect(getByTestId('agent-skill-menu-mcp')).not.toBeDisabled());
 	});
 
+	it('uses the live attachment list when an agent draft changes with the skill editor open', async () => {
+		getSkillDetail.mockResolvedValue(
+			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
+		);
+		const attached = ref([{ id: 'tone', name: 'Tone' }]);
+		const { findByTestId } = renderModal({
+			skillRefsEnabled: true,
+			skill: savedSkill,
+			skillId: 'tone',
+			onRemove: vi.fn(),
+			getAttachedSkills: () => attached.value,
+		});
+
+		const attachment = await findByTestId('agent-skill-attachment-switch');
+		expect(attachment).toBeChecked();
+		attached.value = [];
+		await waitFor(() => expect(attachment).not.toBeChecked());
+	});
+
 	it('detaches a hub skill with the header switch and keeps the editor open', async () => {
 		getSkillDetail.mockResolvedValue(
 			makeDetail({ id: 'tone', name: 'Tone', scope: 'project', canEdit: true }),
@@ -4237,6 +4261,36 @@ describe('Versions panel', () => {
 
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
 		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+	});
+
+	it('uses the current skill hash to restore and then edit a detached skill', async () => {
+		getSkillDetail.mockResolvedValue(makeDetail({ id: 'tone', name: 'Tone', scope: 'project' }));
+		const onConfirm = vi.fn().mockResolvedValue({
+			saved: true,
+			skillId: 'tone',
+			skillHash: 'restored-hash',
+		});
+		const { findByTestId, getByTestId } = renderModal({
+			skill: latest,
+			skillId: 'tone',
+			skillRefsEnabled: true,
+			getAttachedSkills: () => [],
+			onConfirm,
+			onRemove: vi.fn(),
+			latestVersion: 2,
+		});
+
+		await userEvent.click(await findByTestId('agent-skill-versions-button'));
+		await userEvent.click(await findVersionRow(1));
+		await userEvent.click(await findByTestId('agent-skill-version-restore'));
+		expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ baseSkillHash: 'hash' }));
+
+		const input = getByTestId('agent-skill-description-input').querySelector('input')!;
+		await userEvent.type(input, ' revised');
+		await userEvent.click(getByTestId('agent-skill-create-save'));
+		expect(onConfirm).toHaveBeenLastCalledWith(
+			expect.objectContaining({ baseSkillHash: 'restored-hash' }),
+		);
 	});
 
 	it('saves an older version as a new version and keeps the editor open on it', async () => {

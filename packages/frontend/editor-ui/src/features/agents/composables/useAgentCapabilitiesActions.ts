@@ -549,21 +549,78 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		return out;
 	});
 
+	/** Both skill editors can stay open after the user switches agents. */
+	function skillModalTarget() {
+		const targetProjectId = projectId.value;
+		const targetAgentId = agentId.value;
+		const isCurrentTarget = () =>
+			projectId.value === targetProjectId && agentId.value === targetAgentId;
+
+		async function saveSharedSkill(
+			skillId: string,
+			skill: AgentSkill,
+			baseSkillHash: string | undefined,
+		): Promise<AgentSkillConfirmResult> {
+			if (!baseSkillHash || !isCurrentTarget()) return { saved: false };
+			try {
+				await beforeAgentMutation?.();
+			} catch {
+				// The host owns the autosave error message.
+				return { saved: false };
+			}
+			if (!isCurrentTarget()) return undefined;
+			try {
+				const saved = await saveSkill(rootStore.restApiContext, skillId, {
+					...skill,
+					references: skill.references ?? [],
+					baseSkillHash,
+				});
+				if (!isCurrentTarget()) return undefined;
+				updateDetachedSkill(saved);
+				const followsLatest = localConfig.value?.skills?.some(
+					(ref) => ref.id === skillId && !ref.versionId,
+				);
+				if (followsLatest && agent.value?.id === targetAgentId) {
+					agent.value = {
+						...agent.value,
+						skillHashes: {
+							...(agent.value.skillHashes ?? {}),
+							[skillId]: saved.skillHash,
+						},
+						skills: { ...(agent.value.skills ?? {}), [skillId]: saved.skill },
+					};
+				}
+				void refreshAgentAfterMutation?.(targetProjectId, targetAgentId).catch((error) => {
+					showError(error, locale.baseText('agents.builder.loadError'));
+				});
+				return { saved: true, skillId, skillHash: saved.skillHash };
+			} catch (error) {
+				if (isSkillNameTakenError(error)) {
+					return {
+						saved: false,
+						nameError: locale.baseText('settings.context.skills.error.nameTaken'),
+					};
+				}
+				showError(error, locale.baseText('settings.context.skills.error.save'));
+				return { saved: false };
+			}
+		}
+
+		return { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill };
+	}
+
 	function onOpenSkillFromList(id: string, options: { showVersions?: boolean } = {}) {
 		const skill = appliedSkills.value.find((s) => s.id === id)?.skill;
 		if (!skill) return;
 
 		telemetry?.trackOpenedSkillFromList?.(id);
 
-		// Self-address the modal to the agent it was opened for (like the add
-		// modals above): a confirm or remove landing after an agent switch must
-		// not write onto the newly active agent.
-		const targetAgentId = agentId.value;
+		const { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill } = skillModalTarget();
 
 		uiStore.openModalWithData({
 			name: AGENT_SKILL_MODAL_KEY,
 			data: {
-				projectId: projectId.value,
+				projectId: targetProjectId,
 				agentId: targetAgentId,
 				skill,
 				skillId: id,
@@ -576,7 +633,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				agentVersions: skillRefsEnabled.value ? agent.value?.skillVersions?.[id] : undefined,
 				initialVersionsOpen: options.showVersions,
 				onUseVersion: (skillId: string, version: SkillVersionDetail) => {
-					if (agentId.value !== targetAgentId) return;
+					if (!isCurrentTarget()) return;
 					void pinSkillVersion(skillId, version);
 				},
 				projectLabel: projectName.value ?? undefined,
@@ -587,15 +644,15 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
 						librarySkill.id,
-						() => agentId.value === targetAgentId,
+						isCurrentTarget,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
 					),
 				onUseLatestVersion: (skillId: string) => {
-					if (agentId.value !== targetAgentId) return;
+					if (!isCurrentTarget()) return;
 					void useLatestSkillVersion(skillId);
 				},
 				onRemove: (skillId: string) => {
-					if (agentId.value !== targetAgentId) return;
+					if (!isCurrentTarget()) return;
 					onRemoveSkill(skillId);
 				},
 				onMove: async (destination: string) => await moveSkill(id, destination, targetAgentId),
@@ -604,14 +661,16 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					skill: updatedSkill,
 					availableTo,
 					restoredFrom,
+					baseSkillHash,
 				}: {
 					id?: string;
 					skill: AgentSkill;
 					availableTo?: AgentSkillAvailability;
 					restoredFrom?: number;
+					baseSkillHash?: string;
 				}): Promise<AgentSkillConfirmResult> => {
 					if (!skillId) return;
-					if (agentId.value !== targetAgentId) return;
+					if (!isCurrentTarget()) return;
 					const sanitizedSkill = normalizeAgentSkillForSave(updatedSkill);
 
 					if (localSkills) {
@@ -624,6 +683,10 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					}
 
 					if (agent.value?.id !== targetAgentId) return;
+					// The agent can save only skills that its draft still references.
+					if (!localConfig.value?.skills?.some((ref) => ref.id === skillId)) {
+						return await saveSharedSkill(skillId, sanitizedSkill, baseSkillHash);
+					}
 					agent.value = {
 						...agent.value,
 						skills: {
@@ -758,14 +821,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	async function onOpenAddSkillModal() {
 		telemetry?.trackOpenedAddSkillModal?.();
 
-		// Capture the target at open time: the modal can outlive an agent/node
-		// switch, and a late confirm must create the skill on the agent the
-		// modal was opened for — and only mutate local state if that agent is
-		// still the current one.
-		const targetProjectId = projectId.value;
-		const targetAgentId = agentId.value;
-		const isCurrentTarget = () =>
-			projectId.value === targetProjectId && agentId.value === targetAgentId;
+		const { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill } = skillModalTarget();
 
 		if (skillRefsEnabled.value && ensureAgentPersisted) {
 			try {
@@ -842,49 +898,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 
 					const sanitizedSkill = normalizeAgentSkillForSave(skill);
 					if (skillId) {
-						if (!baseSkillHash || !isCurrentTarget()) return { saved: false };
-						try {
-							await beforeAgentMutation?.();
-						} catch {
-							// The host owns the autosave error message.
-							return { saved: false };
-						}
-						if (!isCurrentTarget()) return undefined;
-						try {
-							const saved = await saveSkill(rootStore.restApiContext, skillId, {
-								...sanitizedSkill,
-								references: sanitizedSkill.references ?? [],
-								baseSkillHash,
-							});
-							if (!isCurrentTarget()) return undefined;
-							updateDetachedSkill(saved);
-							const followsLatest = localConfig.value?.skills?.some(
-								(ref) => ref.id === skillId && !ref.versionId,
-							);
-							if (followsLatest && agent.value?.id === targetAgentId) {
-								agent.value = {
-									...agent.value,
-									skillHashes: {
-										...(agent.value.skillHashes ?? {}),
-										[skillId]: saved.skillHash,
-									},
-									skills: { ...(agent.value.skills ?? {}), [skillId]: saved.skill },
-								};
-							}
-							void refreshAgentAfterMutation?.(targetProjectId, targetAgentId).catch((error) => {
-								showError(error, locale.baseText('agents.builder.loadError'));
-							});
-							return { saved: true, skillId };
-						} catch (error) {
-							if (isSkillNameTakenError(error)) {
-								return {
-									saved: false,
-									nameError: locale.baseText('settings.context.skills.error.nameTaken'),
-								};
-							}
-							showError(error, locale.baseText('settings.context.skills.error.save'));
-							return { saved: false };
-						}
+						return await saveSharedSkill(skillId, sanitizedSkill, baseSkillHash);
 					}
 					try {
 						await beforeAgentMutation?.();
@@ -1003,10 +1017,15 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 			if (detached) detachedSkillSnapshots.delete(skillId);
 			return;
 		}
+		let persisted: boolean;
 		try {
-			await flushConfigSave();
+			persisted = isPersistedSave(await flushConfigSave());
 		} catch {
-			if (isCurrentTarget()) undoRefusedAttach(attachedId);
+			persisted = false;
+		}
+		if (!isCurrentTarget()) return;
+		if (!persisted) {
+			undoRefusedAttach(attachedId);
 			return;
 		}
 		if (detached && detachedSkillSnapshots.get(skillId) === detached) {
