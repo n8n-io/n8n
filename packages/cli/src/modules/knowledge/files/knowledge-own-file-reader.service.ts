@@ -1,7 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
-import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
@@ -10,9 +9,9 @@ import type { KnowledgeFileReference } from '../retrieval/retrieval-schemas';
 import { tryKnowledgeContentFileName } from './storage-naming';
 
 /**
- * Reads the own files of an agent for retrieval. With collections off, they are
- * in the `agent_files` table. With collections on, they are in the private
+ * Reads the own files of an agent for retrieval. They are in the private
  * collection of the agent and, until a migration moves them, in `agent_files`.
+ * It does not read the collections flag, which selects only where a new file goes.
  * It uses only repositories, so the sandbox mirror can inject it:
  * `KnowledgeOwnFilesService` refreshes the mirror after a write.
  */
@@ -21,7 +20,6 @@ export class KnowledgeOwnFileReaderService {
 	private readonly logger: Logger;
 
 	constructor(
-		private readonly availabilityService: KnowledgeAvailabilityService,
 		private readonly collectionRepository: KnowledgeCollectionRepository,
 		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 		private readonly fileRepository: KnowledgeFileRepository,
@@ -33,9 +31,6 @@ export class KnowledgeOwnFileReaderService {
 	async has({ agentId }: KnowledgeConsumerScope): Promise<boolean> {
 		if (await this.fileRepository.hasFilesForAgent(agentId, {})) {
 			return true;
-		}
-		if (!(await this.availabilityService.isCollectionsEnabled())) {
-			return false;
 		}
 
 		const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
@@ -53,9 +48,6 @@ export class KnowledgeOwnFileReaderService {
 			agentId,
 			agentFiles.map((file) => ({ ...file, name: file.fileName })),
 		);
-		if (!(await this.availabilityService.isCollectionsEnabled())) {
-			return references;
-		}
 
 		const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
 		if (!collection) {

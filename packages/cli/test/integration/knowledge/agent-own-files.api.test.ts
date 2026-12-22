@@ -266,7 +266,7 @@ describe('agent own file routes', () => {
 		]);
 	});
 
-	it('retrieves the agent files with collections on and off, and the private collection only with collections on', async () => {
+	it('retrieves the agent files and the private collection with collections on and off', async () => {
 		// The file list needs no sandbox, so the test skips the sandbox configuration check.
 		vi.spyOn(Container.get(KnowledgeSandboxProviderProxy), 'assertConfiguration').mockReturnValue();
 		const retrieval = Container.get(KnowledgeRetrievalService);
@@ -291,6 +291,6 @@ describe('agent own file routes', () => {
 		expect(await mirroredFiles()).toEqual(['own.txt', 'private.txt']);
 
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
-		expect(await mirroredFiles()).toEqual(['own.txt']);
+		expect(await mirroredFiles()).toEqual(['own.txt', 'private.txt']);
 	});
 });

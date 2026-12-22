@@ -1,7 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
-import { makeKnowledgeAvailabilityService } from '../../__tests__/test-utils/knowledge-availability.service';
 import type { AgentFile, KnowledgeCollection, KnowledgeFile } from '../../entities';
 import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
@@ -13,7 +12,7 @@ const scope: KnowledgeConsumerScope = { kind: 'agent', projectId: 'project-1', a
 const privateCollection = mock<KnowledgeCollection>({ id: 'private-1', agentId: 'agent-1' });
 const createdAt = new Date('2026-12-01T10:00:00.000Z');
 
-function makeReader({ collectionsEnabled = true }: { collectionsEnabled?: boolean } = {}) {
+function makeReader() {
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 	const fileRepository = mock<KnowledgeFileRepository>();
@@ -25,7 +24,6 @@ function makeReader({ collectionsEnabled = true }: { collectionsEnabled?: boolea
 
 	return {
 		reader: new KnowledgeOwnFileReaderService(
-			makeKnowledgeAvailabilityService({ collectionsFlag: collectionsEnabled }),
 			collectionRepository,
 			collectionFileRepository,
 			fileRepository,
@@ -84,7 +82,7 @@ const collectionFileReference = {
 	createdAt: '2026-12-01T10:00:00.000Z',
 };
 
-describe('KnowledgeOwnFileReaderService with collections on', () => {
+describe('KnowledgeOwnFileReaderService', () => {
 	it('reads no files for an agent without a private collection', async () => {
 		const { reader, collectionFileRepository } = makeReader();
 
@@ -136,20 +134,5 @@ describe('KnowledgeOwnFileReaderService with collections on', () => {
 			agentFileReference,
 			collectionFileReference,
 		]);
-	});
-});
-
-describe('KnowledgeOwnFileReaderService with collections off', () => {
-	it('gives the mirror the agent files at the root, not the private collection', async () => {
-		const { reader, fileRepository, collectionRepository } = makeReader({
-			collectionsEnabled: false,
-		});
-		fileRepository.hasFilesForAgent.mockResolvedValue(true);
-		fileRepository.findByAgentId.mockResolvedValue([agentFile]);
-
-		await expect(reader.has(scope)).resolves.toBe(true);
-		await expect(reader.references(scope)).resolves.toEqual([agentFileReference]);
-		expect(fileRepository.hasFilesForAgent).toHaveBeenCalledWith('agent-1', {});
-		expect(collectionRepository.findPrivateByAgentId).not.toHaveBeenCalled();
 	});
 });
