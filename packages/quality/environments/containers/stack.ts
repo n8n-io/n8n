@@ -41,7 +41,7 @@ import {
 	type TlsProxyResult,
 } from './services/tls-proxy';
 import type {
-	FileToMount,
+	ServiceMeta,
 	HelperContext,
 	HelperFactories,
 	Service,
@@ -664,23 +664,17 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			environment.WEBHOOK_URL = new URL(pathPrefix, environment.WEBHOOK_URL ?? baseUrl).href;
 		}
 
-		// Pin the address so a stopped Gym cannot fall back to public DNS.
-		const gymAddress = serviceResults.gym?.container.getIpAddress(network.getName());
-		const n8nContainer = gymAddress
-			? {
-					...containerOptions,
-					extraHosts: [
-						...(containerOptions?.extraHosts ?? []),
-						{ host: 'slack.com', ipAddress: gymAddress },
-						{ host: 'api.anthropic.com', ipAddress: gymAddress },
-					],
-				}
-			: containerOptions;
-
-		const filesToMount: FileToMount[] = Object.values(serviceResults).flatMap((result) => {
-			const meta = result.meta as { n8nFilesToMount?: FileToMount[] } | undefined;
-			return meta?.n8nFilesToMount ?? [];
+		// Pin service hosts so a stopped container cannot fall back to public DNS.
+		const extraHosts = [...(containerOptions?.extraHosts ?? [])];
+		const filesToMount = Object.values(serviceResults).flatMap(({ container, meta }) => {
+			const { n8nHostnames, n8nFilesToMount } = (meta as ServiceMeta | undefined) ?? {};
+			if (n8nHostnames?.length) {
+				const ipAddress = container.getIpAddress(network.getName());
+				for (const host of n8nHostnames) extraHosts.push({ host, ipAddress });
+			}
+			return n8nFilesToMount ?? [];
 		});
+		const n8nContainer = extraHosts.length ? { ...containerOptions, extraHosts } : containerOptions;
 
 		const customCaCerts = normalizeCustomCaCerts([
 			...(customCaCertsConfig ?? []),

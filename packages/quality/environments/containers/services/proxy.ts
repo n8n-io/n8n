@@ -9,7 +9,7 @@ import type {
 	RequestResponse,
 } from 'mockserver-client/mockServerClient';
 import { join } from 'path';
-import { GenericContainer, Wait } from 'testcontainers';
+import { GenericContainer, Wait, type StartedNetwork } from 'testcontainers';
 
 import { TEST_CONTAINER_IMAGES } from '../test-containers';
 import type { HelperContext, Service, ServiceResult } from './types';
@@ -31,6 +31,36 @@ export interface ProxyMeta {
 
 export type ProxyResult = ServiceResult<ProxyMeta>;
 
+async function startMockServer(
+	network: StartedNetwork,
+	projectName: string,
+	hostname: string,
+): Promise<ProxyResult> {
+	const container = await new GenericContainer(TEST_CONTAINER_IMAGES.mockserver)
+		.withNetwork(network)
+		.withNetworkAliases(hostname)
+		.withExposedPorts(PORT)
+		// Keep MockServer heap predictable under parallel container load.
+		.withEnvironment({ JVM_OPTIONS: '-Xmx512m -Xms512m' })
+		.withWaitStrategy(MOCKSERVER_WAIT_STRATEGY)
+		.withLabels({
+			'com.docker.compose.project': projectName,
+			'com.docker.compose.service': hostname,
+		})
+		.withName(`${projectName}-${hostname}`)
+		.withReuse()
+		.start();
+
+	return {
+		container,
+		meta: {
+			host: hostname,
+			port: PORT,
+			internalUrl: `http://${hostname}:${PORT}`,
+		},
+	};
+}
+
 export const proxy: Service<ProxyResult> = {
 	description: 'HTTP proxy server',
 
@@ -45,31 +75,7 @@ export const proxy: Service<ProxyResult> = {
 		};
 	},
 
-	async start(network, projectName): Promise<ProxyResult> {
-		const container = await new GenericContainer(TEST_CONTAINER_IMAGES.mockserver)
-			.withNetwork(network)
-			.withNetworkAliases(HOSTNAME)
-			.withExposedPorts(PORT)
-			// Keep MockServer heap predictable under parallel container load.
-			.withEnvironment({ JVM_OPTIONS: '-Xmx512m -Xms512m' })
-			.withWaitStrategy(MOCKSERVER_WAIT_STRATEGY)
-			.withLabels({
-				'com.docker.compose.project': projectName,
-				'com.docker.compose.service': HOSTNAME,
-			})
-			.withName(`${projectName}-${HOSTNAME}`)
-			.withReuse()
-			.start();
-
-		return {
-			container,
-			meta: {
-				host: HOSTNAME,
-				port: PORT,
-				internalUrl: `http://${HOSTNAME}:${PORT}`,
-			},
-		};
-	},
+	start: async (network, projectName) => await startMockServer(network, projectName, HOSTNAME),
 
 	env(result: ProxyResult, external?: boolean): Record<string, string> {
 		return {
@@ -80,6 +86,19 @@ export const proxy: Service<ProxyResult> = {
 		};
 	},
 };
+
+/** A direct endpoint for one credential. Do not change proxy or TLS settings. */
+export const mockServer: Service<ProxyResult> = {
+	description: 'MockServer endpoint',
+	start: async (network, projectName) => await startMockServer(network, projectName, 'mockserver'),
+};
+
+export function createMockServerHelper(ctx: HelperContext) {
+	const result = ctx.serviceResults.mockServer as ProxyResult | undefined;
+	if (!result) throw new Error('MockServer service not found');
+	const url = `http://${result.container.getHost()}:${result.container.getMappedPort(PORT)}`;
+	return { client: new ProxyServer(url), internalUrl: result.meta.internalUrl };
+}
 
 // --- ProxyServer helper (MockServer API client) ---
 
@@ -508,5 +527,6 @@ export function createProxyHelper(ctx: HelperContext): ProxyServer {
 declare module './types' {
 	interface ServiceHelpers {
 		proxy: ProxyServer;
+		mockServer: ReturnType<typeof createMockServerHelper>;
 	}
 }

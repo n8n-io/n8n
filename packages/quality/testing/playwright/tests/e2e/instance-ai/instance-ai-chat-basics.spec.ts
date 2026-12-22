@@ -1,38 +1,6 @@
-import type { AnthropicTenant } from 'n8n-containers/services/gym';
+import { test, expect, gymConfig } from './gym-fixtures';
 
-import { test as base, expect } from '../../../fixtures/base';
-import { instanceAiTestConfig, resetInstanceAi } from './fixtures';
-
-const test = base.extend<{ anthropic: AnthropicTenant }>({
-	anthropic: [
-		async ({ n8nContainer, api, backendUrl }, use, testInfo) => {
-			await resetInstanceAi(backendUrl, testInfo.title);
-			await n8nContainer.services.gym.withAnthropicTenant(async (tenant) => {
-				await api.updateInstanceAiSettings({
-					searchDisabled: true,
-					modelName: 'claude-sonnet-4-6',
-					modelConnection: { type: 'anthropicApi', data: { apiKey: tenant.token } },
-				});
-				try {
-					await use(tenant);
-				} finally {
-					await api.updateInstanceAiSettings({ modelConnection: null, modelName: null });
-				}
-			});
-		},
-		{ auto: true },
-	],
-});
-
-const { capability, timezoneId } = instanceAiTestConfig;
-test.use({
-	timezoneId,
-	capability: {
-		...capability,
-		services: ['gym', 'sandbox'],
-		env: { ...capability.env, N8N_INSTANCE_AI_MODEL: '', N8N_INSTANCE_AI_MODEL_API_KEY: '' },
-	},
-});
+test.use(gymConfig);
 
 test.describe(
 	'Instance AI chat basics',

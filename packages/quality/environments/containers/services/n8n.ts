@@ -887,6 +887,7 @@ export async function createN8NInstances(
 	};
 
 	const engineShared: SharedConfig = {
+		n8nContainer: { extraHosts: n8nContainer?.extraHosts },
 		projectName,
 		environment: withCoverageEnv(engineEnvironment ?? {}),
 		network,
