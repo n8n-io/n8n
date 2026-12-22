@@ -19,12 +19,14 @@ import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
+import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 
 const i18n = useI18n();
 const ssoStore = useSSOStore();
 const telemetry = useTelemetry();
 const toast = useToast();
 const message = useMessage();
+const { check: envFeatureFlag } = useEnvFeatureFlag();
 
 const savingForm = ref<boolean>(false);
 const roleMappingRuleEditorRef = ref<InstanceType<typeof RoleMappingRuleEditor> | null>(null);
@@ -88,6 +90,12 @@ const isAdditionalScopesInvalid = computed(() =>
 	[',', ';'].some((c) => additionalScopes.value.includes(c)),
 );
 
+// The settings of triggers that use the SSO source. Without the flag, the form keeps the stored values.
+const isSsoSourceOnTriggers = computed(() => envFeatureFlag.value('SSO_TRUSTED_SOURCE_TRIGGERS'));
+const accessTokenAudience = ref('');
+const userClaim = ref('');
+const isUserClaimInvalid = computed(() => userClaim.value.trim().startsWith('='));
+
 const getOidcConfig = async () => {
 	const config = await ssoStore.getOidcConfig();
 
@@ -99,6 +107,8 @@ const getOidcConfig = async () => {
 		config.authenticationContextClassReference?.join(',') || '';
 	additionalScopes.value = config.additionalScopes ?? '';
 	rpInitiatedLogoutEnabled.value = config.rpInitiatedLogoutEnabled ?? false;
+	accessTokenAudience.value = config.accessTokenAudience ?? '';
+	userClaim.value = config.userClaim ?? '';
 };
 
 const loadOidcConfig = async () => {
@@ -125,6 +135,7 @@ const cannotSaveOidcSettings = computed(() => {
 
 	return (
 		isAdditionalScopesInvalid.value ||
+		isUserClaimInvalid.value ||
 		(ssoStore.oidcConfig?.clientId === clientId.value &&
 			ssoStore.oidcConfig?.clientSecret === clientSecret.value &&
 			ssoStore.oidcConfig?.discoveryEndpoint === discoveryEndpoint.value &&
@@ -132,6 +143,8 @@ const cannotSaveOidcSettings = computed(() => {
 			ssoStore.oidcConfig?.prompt === prompt.value &&
 			ssoStore.oidcConfig?.additionalScopes === additionalScopes.value &&
 			ssoStore.oidcConfig?.rpInitiatedLogoutEnabled === rpInitiatedLogoutEnabled.value &&
+			(ssoStore.oidcConfig?.accessTokenAudience ?? '') === accessTokenAudience.value.trim() &&
+			(ssoStore.oidcConfig?.userClaim ?? '') === userClaim.value.trim() &&
 			!isUserRoleProvisioningChanged.value &&
 			!isRuleMappingDirty &&
 			storedAcrString === authenticationContextClassReference.value &&
@@ -201,6 +214,8 @@ async function onOidcSettingsSave(provisioningChangesConfirmed: boolean = false)
 			authenticationContextClassReference: acrArray,
 			additionalScopes: additionalScopes.value,
 			rpInitiatedLogoutEnabled: rpInitiatedLogoutEnabled.value,
+			accessTokenAudience: accessTokenAudience.value.trim() || undefined,
+			userClaim: userClaim.value.trim() || undefined,
 		});
 		const provisioningResult = await saveProvisioningConfig(isDisablingOidcLogin);
 
@@ -419,6 +434,51 @@ onMounted(async () => {
 					</I18nT>
 				</small>
 			</div>
+			<template v-if="isSsoSourceOnTriggers">
+				<div :class="$style.group">
+					<label
+						>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.label') }}
+						<span :class="$style.optional">{{
+							i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
+						}}</span>
+					</label>
+					<N8nInput
+						:model-value="accessTokenAudience"
+						:disabled="isSsoManagedByEnv"
+						type="text"
+						data-test-id="oidc-access-token-audience"
+						:placeholder="
+							i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.placeholder')
+						"
+						@update:model-value="(v: string) => (accessTokenAudience = v)"
+					/>
+					<small>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.help') }}</small>
+				</div>
+				<div :class="$style.group">
+					<label
+						>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.label') }}
+						<span :class="$style.optional">{{
+							i18n.baseText('settings.sso.settings.oidc.additionalScopes.optional')
+						}}</span>
+					</label>
+					<N8nInput
+						:model-value="userClaim"
+						:disabled="isSsoManagedByEnv"
+						type="text"
+						data-test-id="oidc-user-claim"
+						:placeholder="i18n.baseText('settings.sso.settings.oidc.userClaim.placeholder')"
+						@update:model-value="(v: string) => (userClaim = v)"
+					/>
+					<small v-if="isUserClaimInvalid" :class="$style.fieldError">{{
+						i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
+					}}</small>
+					<small v-else>
+						<I18nT keypath="settings.sso.settings.oidc.userClaim.help" tag="span" scope="global">
+							<template #sub><code>sub</code></template>
+						</I18nT>
+					</small>
+				</div>
+			</template>
 		</div>
 		<div :class="$style.card">
 			<div :class="$style.settingsItem">

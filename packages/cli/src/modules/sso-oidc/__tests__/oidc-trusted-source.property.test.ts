@@ -35,6 +35,14 @@ const storedConfigOf = (settings: OidcConfigDto): TrustedSourceConfigLatest => {
 
 const withoutUndefined = (value: object) => omitBy(value, isUndefined);
 
+/** The settings as the source keeps them: an empty trigger setting is the same as none. */
+const asKeptBySource = (settings: OidcConfigDto) =>
+	withoutUndefined({
+		...settings,
+		accessTokenAudience: settings.accessTokenAudience || undefined,
+		userClaim: settings.userClaim || undefined,
+	});
+
 describe('every OIDC settings row a version of n8n can store', () => {
 	it('is read as the settings the admin saved, with the endpoint as entered', async () => {
 		await fc.assert(
@@ -105,7 +113,7 @@ describe('every OIDC settings row a version of n8n can store', () => {
 			fc.property(randomStoredOidcSettings, (stored) => {
 				const settings = OidcConfigDto.parse(stored);
 				const roundTrip = toOidcSettings(storedConfigOf(settings));
-				expect(roundTrip && withoutUndefined(roundTrip)).toEqual(withoutUndefined(settings));
+				expect(roundTrip && withoutUndefined(roundTrip)).toEqual(asKeptBySource(settings));
 			}),
 			RUNS,
 		);
@@ -195,6 +203,8 @@ describe('the settings page fields', () => {
 			clientSecret: 's',
 			discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
 			emailVerifiedRequired: true,
+			accessTokenAudience: 'api://default',
+			userClaim: 'uid',
 		});
 		const roundTrip = toOidcSettings(storedConfigOf(settings)) ?? {};
 

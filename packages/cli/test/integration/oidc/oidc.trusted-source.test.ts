@@ -312,6 +312,68 @@ describe('OIDC settings as a trusted source', () => {
 			});
 		});
 
+		describe('with the audience and the user claim of the settings', () => {
+			const oktaSettings = () =>
+				settings({ accessTokenAudience: 'api://default', userClaim: 'uid' });
+			const triggerRulesOf = ({ config }: TrustedSource) => ({
+				audiences: config.surfaces.trigger?.audiences,
+				missingTokenType:
+					config.authentication.type === 'oauth2'
+						? config.authentication.missingTokenType
+						: undefined,
+				subject: config.identity.claimMapping.subject,
+			});
+
+			it('accepts access tokens for that audience on triggers and reads the user from that claim', async () => {
+				await oidcService.updateConfig(oktaSettings());
+
+				const source = await ssoSource();
+				expect(triggerRulesOf(source)).toEqual({
+					audiences: ['api://default'],
+					missingTokenType: 'accept-unless-id-token',
+					subject: 'uid',
+				});
+				expect(source.config.surfaces['sso-login']).toEqual({ audiences: ['sso-client'] });
+				expect(oidcService.getRedactedConfig()).toMatchObject({
+					accessTokenAudience: 'api://default',
+					userClaim: 'uid',
+				});
+			});
+
+			it('goes back to the client ID, `reject` and `sub` when the admin clears them', async () => {
+				await oidcService.updateConfig(oktaSettings());
+
+				await oidcService.updateConfig(settings({ accessTokenAudience: '', userClaim: '' }));
+
+				expect(triggerRulesOf(await ssoSource())).toEqual({
+					audiences: ['sso-client'],
+					missingTokenType: 'reject',
+					subject: 'sub',
+				});
+			});
+
+			it('keeps the user claim and the token type rule that an admin set on the source', async () => {
+				await store.create({
+					name: 'Entra triggers',
+					issuer: ISSUER,
+					config: {
+						version: 3,
+						authentication: { type: 'oauth2', missingTokenType: 'accept-unless-id-token' },
+						identity: { claimMapping: { subject: 'oid' } },
+						surfaces: { trigger: { audiences: ['api://n8n'] } },
+					},
+				});
+
+				await oidcService.updateConfig(settings());
+
+				expect(triggerRulesOf(await ssoSource())).toEqual({
+					audiences: ['api://n8n'],
+					missingTokenType: 'accept-unless-id-token',
+					subject: 'oid',
+				});
+			});
+		});
+
 		it('keeps the source on triggers when the login is turned off, and the triggers refuse it', async () => {
 			await oidcService.updateConfig(settings());
 

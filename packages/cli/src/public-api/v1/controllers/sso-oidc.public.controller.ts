@@ -86,7 +86,13 @@ export class SsoOidcPublicController {
 		const previous = this.oidcService.getRedactedConfig();
 		// `updateConfig` swaps the redaction sentinel for the stored secret in place, so decide first.
 		const clientSecretSubmitted = body.clientSecret !== OIDC_CLIENT_SECRET_REDACTED_VALUE;
-		await this.oidcService.updateConfig(body);
+		// The public API does not have the trigger settings yet, so a PUT keeps the stored values.
+		const { accessTokenAudience, userClaim } = previous;
+		await this.oidcService.updateConfig({
+			...body,
+			...(accessTokenAudience && { accessTokenAudience }),
+			...(userClaim && { userClaim }),
+		});
 		const config = await this.oidcService.loadConfig();
 
 		const fieldsChanged = getChangedFields(previous, this.oidcService.getRedactedConfig());

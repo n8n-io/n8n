@@ -200,6 +200,10 @@ export const OidcSsoLoginSchema = z.object({
 	acrValues: z.array(z.string()).default([]),
 	additionalScopes: z.string().default(''),
 	rpInitiatedLogoutEnabled: z.boolean().default(false),
+	/** The audience that triggers accept in an access token. Absent means the client ID. */
+	accessTokenAudience: z.string().min(1).optional(),
+	/** The access-token claim that identifies the user on triggers. Absent means `sub`. */
+	userClaim: claimName.optional(),
 });
 export type OidcSsoLogin = z.infer<typeof OidcSsoLoginSchema>;
 

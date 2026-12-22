@@ -98,12 +98,58 @@ describe('fromOidcSettings', () => {
 			clientSecret: 'sso-secret',
 			scopes: ['openid', 'email', 'profile'],
 		});
+		expect(config.authentication.missingTokenType).toBe('reject');
+	});
+
+	describe('with the audience and the user claim of the settings', () => {
+		const oktaSettings = { ...settings, accessTokenAudience: 'api://default', userClaim: 'uid' };
+
+		it('accepts access tokens for that audience on triggers and reads the user from that claim', () => {
+			const config = parse(oktaSettings, { onTriggers: true });
+
+			expect(config.surfaces).toEqual({
+				'sso-login': { audiences: ['sso-client'] },
+				trigger: { audiences: ['api://default'] },
+			});
+			expect(config.authentication.missingTokenType).toBe('accept-unless-id-token');
+			expect(config.identity.claimMapping.subject).toBe('uid');
+		});
+
+		it('keeps them only in the sso-login block when the source is not on triggers', () => {
+			const config = parse(oktaSettings);
+
+			expect(config['sso-login']?.oidc).toMatchObject({
+				accessTokenAudience: 'api://default',
+				userClaim: 'uid',
+			});
+			expect(config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+			expect(config.authentication.missingTokenType).toBe('reject');
+			expect(config.identity.claimMapping.subject).toBe('sub');
+		});
+
+		it('writes nothing for empty settings', () => {
+			const config = parse(
+				{ ...settings, accessTokenAudience: '', userClaim: '' },
+				{ onTriggers: true },
+			);
+
+			expect(config['sso-login']?.oidc?.accessTokenAudience).toBeUndefined();
+			expect(config['sso-login']?.oidc?.userClaim).toBeUndefined();
+			expect(config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(config.identity.claimMapping.subject).toBe('sub');
+		});
 	});
 });
 
 describe('toOidcSettings', () => {
 	it('reads back the settings it was given', () => {
 		expect(toOidcSettings(parse(settings))).toEqual(settings);
+	});
+
+	it('reads back the audience and the user claim', () => {
+		const oktaSettings = { ...settings, accessTokenAudience: 'api://default', userClaim: 'uid' };
+
+		expect(toOidcSettings(parse(oktaSettings, { onTriggers: true }))).toEqual(oktaSettings);
 	});
 
 	it('returns undefined for a source without an OIDC login block', () => {
