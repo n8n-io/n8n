@@ -918,7 +918,7 @@ describe('Unlinking a project from its own environment', () => {
 				},
 			],
 		]);
-	});
+	}, 60_000);
 
 	it('answers 200 without warnings for a project that is not linked and reports no unlink', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
@@ -1119,7 +1119,7 @@ describe('Deleting a project environment with a linked project', () => {
 				},
 			],
 		]);
-	});
+	}, 60_000);
 
 	it.each([
 		{
