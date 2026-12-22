@@ -102,6 +102,10 @@ export const promotionResourceSchema = z
 			description:
 				'Promote only. For a workflow of another project, such as a sub-workflow that a listed workflow calls: the team project that owns it. Left out when the caller cannot read that project, or when a personal project owns the workflow.',
 		}),
+		ownPersonalProject: z.boolean().optional().openapi({
+			description:
+				'Promote only. True for a workflow of another project that your own personal project owns.',
+		}),
 		revision: revisionSchema,
 	})
 	.openapi('PromotionResource');

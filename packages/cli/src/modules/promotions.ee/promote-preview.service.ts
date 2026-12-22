@@ -118,14 +118,14 @@ export class PromotePreviewService {
 			? await this.markCrossProjectMoves(projectId, compared, branchIndex)
 			: compared;
 		// The lists cover the whole project. A client uses `consumers` to keep the entries of a selection.
-		const { missingDependencies, warnings, workflowProjects } =
+		const { missingDependencies, warnings, workflowProjects, ownPersonalWorkflowIds } =
 			await this.dependencyCheck.checkWithWorkflowProjects({
 				user,
 				manifest: instance.manifest,
 				projectIds: [projectId],
 				branchManifest: branchIndex,
 			});
-		const resources = withOwnerProjects(moved, workflowProjects);
+		const resources = withOwnerProjects(moved, workflowProjects, ownPersonalWorkflowIds);
 		// The branch read resolves the environment again. Name the one it read.
 		const source = previewSource(branch.input);
 		const environment = previewEnvironment(branch.input);
@@ -221,10 +221,12 @@ export class PromotePreviewService {
 function withOwnerProjects(
 	resources: PromotionResource[],
 	projects: ReadonlyMap<string, { id: string; name: string }>,
+	ownPersonal: ReadonlySet<string> = new Set(),
 ): PromotionResource[] {
 	return resources.map((resource) => {
 		if (resource.type !== 'workflow' || resource.parentKey !== null) return resource;
 		const ownerProject = projects.get(resource.id);
-		return ownerProject ? { ...resource, ownerProject } : resource;
+		if (ownerProject) return { ...resource, ownerProject };
+		return ownPersonal.has(resource.id) ? { ...resource, ownPersonalProject: true } : resource;
 	});
 }

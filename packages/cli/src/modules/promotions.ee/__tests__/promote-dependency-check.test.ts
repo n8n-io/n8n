@@ -7,6 +7,7 @@ import type { PackageRequirements } from '@/modules/n8n-packages/spec/requiremen
 import {
 	checkPromoteDependencies,
 	outsideWorkflowProjects,
+	ownPersonalWorkflowIds,
 	type DependencyOwner,
 	type PromoteDependencyFacts,
 } from '../promote-dependency-check';
@@ -667,5 +668,21 @@ describe('outsideWorkflowProjects', () => {
 		{ case: 'no project on this instance', over: { workflowOwners: new Map() } },
 	])('names no project for $case', ({ over }) => {
 		expect(outsideWorkflowProjects(facts(over))).toEqual(new Map());
+	});
+
+	it.each([
+		{ case: 'the personal project of the user', userPersonalProjectId: 'U', expected: ['sub'] },
+		{ case: 'the personal project of another user', userPersonalProjectId: 'V', expected: [] },
+		{
+			case: 'an unknown personal project of the user',
+			userPersonalProjectId: undefined,
+			expected: [],
+		},
+	])('marks a workflow as own only for $case', ({ userPersonalProjectId, expected }) => {
+		const own = ownPersonalWorkflowIds(
+			facts({ workflowOwners: new Map([['sub', PERSONAL_OWNER]]), userPersonalProjectId }),
+		);
+
+		expect([...own]).toEqual(expected);
 	});
 });

@@ -200,6 +200,13 @@ const cases: Case[] = [
 		hides: ['No changes.'],
 	},
 	{
+		name: 'that a sub-workflow is in the personal project of the user',
+		direction: 'promote',
+		resource: { ...billingResources.sharedLogger, ownPersonalProject: true },
+		shows: ['This workflow belongs to another project.', 'In your personal project'],
+		hides: ['In project'],
+	},
+	{
 		name: 'that a sub-workflow of a project that the user cannot read names no project',
 		direction: 'promote',
 		resource: billingResources.sharedLogger,

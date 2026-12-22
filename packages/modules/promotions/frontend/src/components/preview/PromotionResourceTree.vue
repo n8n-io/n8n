@@ -200,7 +200,9 @@ function onToggle(resource: PromotionResource) {
 					</span>
 					<!-- A project row of workflows that the branch already holds has nothing to lock. -->
 					<N8nTooltip
-						v-if="item.children?.some((child) => child.locked)"
+						v-if="
+							item.plain !== 'ownPersonalProject' && item.children?.some((child) => child.locked)
+						"
 						placement="right"
 						as-child
 					>

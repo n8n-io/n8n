@@ -36,7 +36,7 @@ export type PreviewTreeItem = {
 	 * A label row that users cannot select or open: the project of outside workflows, or the one
 	 * row for the projects that users may not know.
 	 */
-	plain?: 'project' | 'otherProjects';
+	plain?: 'project' | 'ownPersonalProject' | 'otherProjects';
 };
 
 export type LockedDependency = Pick<
@@ -173,7 +173,12 @@ function changedWithParents(resources: PromotionResource[]): PromotionResource[]
 }
 
 /** A workflow of another project. The user can access its project, or cannot. */
-type OutsideWorkflow = { item: PreviewTreeItem; project?: { id: string; name: string } };
+type OutsideWorkflow = {
+	item: PreviewTreeItem;
+	project?: { id: string; name: string };
+	/** The personal project of the user owns the workflow. */
+	ownPersonal?: boolean;
+};
 
 /**
  * The workflows of other projects. One that belongs to a project that the user may know is under a
@@ -186,6 +191,7 @@ function outsideWorkflowRows(
 	dependencies: readonly PromotionMissingDependency[],
 	known: ReadonlySet<ResourceKey>,
 	otherProjectsLabel: string,
+	ownPersonalProjectLabel?: string,
 ): PreviewTreeItem[] {
 	const dependencyOf = new Map<string, (typeof dependencies)[number]>(
 		dependencies.flatMap((entry) =>
@@ -212,6 +218,7 @@ function outsideWorkflowRows(
 						: { kind: 'workflow', group: 'outside-access', accessible: false },
 				),
 				project: entry?.project,
+				ownPersonal: resource.ownPersonalProject === true,
 			};
 		}),
 		...dependencies
@@ -243,7 +250,12 @@ function outsideWorkflowRows(
 
 	const byProject = new Map<string, { name: string; items: PreviewTreeItem[] }>();
 	const others: PreviewTreeItem[] = [];
-	for (const { item, project } of outside) {
+	const ownPersonal: PreviewTreeItem[] = [];
+	for (const { item, project, ownPersonal: isOwnPersonal } of outside) {
+		if (!project && isOwnPersonal && ownPersonalProjectLabel) {
+			ownPersonal.push(item);
+			continue;
+		}
 		if (!project) {
 			others.push(item);
 			continue;
@@ -270,6 +282,9 @@ function outsideWorkflowRows(
 		...[...byProject]
 			.sort(([, a], [, b]) => a.name.localeCompare(b.name))
 			.map(([id, { name, items }]) => row(id, name, items)),
+		...(ownPersonal.length > 0 && ownPersonalProjectLabel
+			? [row('own-personal', ownPersonalProjectLabel, ownPersonal, 'ownPersonalProject')]
+			: []),
 		...(others.length > 0 ? [row('other', otherProjectsLabel, others, 'otherProjects')] : []),
 	];
 }
@@ -280,9 +295,18 @@ export function buildPreviewTree(
 		workflows: string;
 		/** The row for outside workflows of projects that users may not know. */
 		otherProjects: string;
+		/** The row for outside workflows of the personal project of the user. */
+		ownPersonalProject?: string;
 		group: (group: PreviewTreeGroup) => string;
 	},
 	dependencies: readonly PromotionMissingDependency[] = [],
+	options: {
+		/**
+		 * Show only the workflows of other projects that the check lists. A Promote does not need
+		 * the others, because the branch already holds them, so the tree does not show them.
+		 */
+		onlyMissingOutsideWorkflows?: boolean;
+	} = {},
 ): PreviewTreeItem[] {
 	// A workflow that the check lists is locked and moves to its project. One whose project the
 	// preview names moves there too, without a lock. Any other workflow of another project stays in
@@ -297,6 +321,13 @@ export function buildPreviewTree(
 	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
 	for (const resource of preview.resources) {
 		const group = groupOf(resource);
+		if (
+			options.onlyMissingOutsideWorkflows &&
+			group === 'subWorkflow' &&
+			!listedWorkflows.has(resource.key)
+		) {
+			continue;
+		}
 		if (group === null) hierarchy.push(resource);
 		else if (
 			group === 'subWorkflow' &&
@@ -317,6 +348,7 @@ export function buildPreviewTree(
 		dependencies,
 		known,
 		labels.otherProjects,
+		labels.ownPersonalProject,
 	);
 	if (hierarchy.some(({ type }) => type === 'workflow')) {
 		sections.push({

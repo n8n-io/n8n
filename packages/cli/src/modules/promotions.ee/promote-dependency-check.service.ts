@@ -18,6 +18,7 @@ import type { BranchPlacements } from './branch-index';
 import {
 	checkPromoteDependencies,
 	outsideWorkflowProjects,
+	ownPersonalWorkflowIds,
 	type DependencyOwner,
 	type PromoteDependencyCheck,
 	type PromoteDependencyFacts,
@@ -54,15 +55,25 @@ export class PromoteDependencyCheckService {
 
 	/**
 	 * The check, and the team project of each workflow outside the Promote that the user can read.
-	 * The preview names that project, also for a workflow that the branch already holds.
+	 * The preview names that project, also for a workflow that the branch already holds. It also
+	 * gives the workflows that the personal project of the user owns.
 	 */
-	async checkWithWorkflowProjects(
-		input: CheckInput,
-	): Promise<
-		PromoteDependencyCheck & { workflowProjects: Map<string, { id: string; name: string }> }
+	async checkWithWorkflowProjects(input: CheckInput): Promise<
+		PromoteDependencyCheck & {
+			workflowProjects: Map<string, { id: string; name: string }>;
+			ownPersonalWorkflowIds: Set<string>;
+		}
 	> {
-		const facts = await this.readFacts(input);
-		return { ...checkPromoteDependencies(facts), workflowProjects: outsideWorkflowProjects(facts) };
+		const [facts, personalProject] = await Promise.all([
+			this.readFacts(input),
+			this.projectService.getPersonalProject(input.user),
+		]);
+		const withUser = { ...facts, userPersonalProjectId: personalProject?.id };
+		return {
+			...checkPromoteDependencies(withUser),
+			workflowProjects: outsideWorkflowProjects(withUser),
+			ownPersonalWorkflowIds: ownPersonalWorkflowIds(withUser),
+		};
 	}
 
 	private async readFacts({

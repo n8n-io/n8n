@@ -87,13 +87,17 @@ const scope = computed(() =>
 const outsideWorkflow = computed(
 	() => props.direction === 'promote' && isOutsideWorkflow(props.resource),
 );
-const ownerProject = computed(() =>
-	outsideWorkflow.value && props.resource.ownerProject
-		? i18n.baseText('promotions.preview.card.ownerProject', {
-				interpolate: { project: props.resource.ownerProject.name },
-			})
-		: undefined,
-);
+const ownerProject = computed(() => {
+	if (!outsideWorkflow.value) return undefined;
+	if (props.resource.ownerProject) {
+		return i18n.baseText('promotions.preview.card.ownerProject', {
+			interpolate: { project: props.resource.ownerProject.name },
+		});
+	}
+	return props.resource.ownPersonalProject
+		? i18n.baseText('promotions.preview.card.ownPersonalProject')
+		: undefined;
+});
 
 type Footer = { keypath: BaseTextKey; workflows: Array<{ key: ResourceKey; name: string }> };
 

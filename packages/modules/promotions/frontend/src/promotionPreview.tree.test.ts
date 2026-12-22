@@ -99,6 +99,73 @@ describe('promotion preview tree', () => {
 		expect(withProject.find((item) => item.id === 'group:subWorkflow')).toBeUndefined();
 	});
 
+	it('should hide a workflow of another project that the check does not list, when asked', () => {
+		const preview = billingPreview();
+		const named = {
+			...preview,
+			resources: preview.resources.map((entry) =>
+				entry.key === 'workflow:w9'
+					? { ...entry, ownerProject: { id: 'p7', name: 'Finance' } }
+					: entry,
+			),
+		};
+		const onlyMissing = { onlyMissingOutsideWorkflows: true };
+
+		const hidden = buildPreviewTree(named, labels, [], onlyMissing);
+		const section = hidden.find((item) => item.id === 'section:workflows');
+		expect(section?.children?.map((item) => item.id)).toEqual(['project:p1']);
+		expect(hidden.find((item) => item.id === 'group:subWorkflow')).toBeUndefined();
+
+		// A workflow that the check lists stays, with its lock.
+		const listed = buildPreviewTree(
+			named,
+			labels,
+			[{ ...outsideAccessWorkflow, id: 'w9', name: 'Normalize contact data' }],
+			onlyMissing,
+		);
+		const rows = listed.find((item) => item.id === 'section:workflows')?.children?.slice(1);
+		expect(rows?.map((row) => row.children?.map((child) => child.id))).toEqual([['workflow:w9']]);
+		expect(rows?.[0].children?.[0].locked).toMatchObject({ group: 'outside-access' });
+	});
+
+	it('should place a sub-workflow of the personal project of the user under its own row', () => {
+		const preview = billingPreview();
+		const own = {
+			...preview,
+			resources: preview.resources.map((entry) =>
+				entry.key === 'workflow:w9' ? { ...entry, ownPersonalProject: true } : entry,
+			),
+		};
+		const personal = {
+			...outsideAccessWorkflow,
+			id: 'w9',
+			name: 'Normalize contact data',
+			group: 'personal' as const,
+			reason: 'personal-project' as const,
+			accessible: true,
+		};
+
+		const withOwn = buildPreviewTree(
+			own,
+			{ ...labels, ownPersonalProject: 'Your personal project' },
+			[personal],
+		);
+		const rows = withOwn.find((item) => item.id === 'section:workflows')?.children?.slice(1);
+
+		expect(rows?.map((row) => [row.id, row.label, row.plain])).toEqual([
+			['locked-project:own-personal', 'Your personal project', 'ownPersonalProject'],
+		]);
+		expect(rows?.[0].children?.[0]).toMatchObject({
+			id: 'workflow:w9',
+			locked: { group: 'personal' },
+		});
+		// Without the label, the row stays with the other projects.
+		const fallback = buildPreviewTree(own, labels, [personal]);
+		expect(fallback.find((item) => item.id === 'section:workflows')?.children?.at(-1)?.id).toBe(
+			'locked-project:other',
+		);
+	});
+
 	it('should keep a sub-workflow that the check does not list in its group, without a lock', () => {
 		const group = tree.find((item) => item.id === 'group:subWorkflow');
 
