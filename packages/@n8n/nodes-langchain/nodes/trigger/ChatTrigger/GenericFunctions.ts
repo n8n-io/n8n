@@ -9,8 +9,11 @@ import {
 
 import { ChatTriggerAuthorizationError } from './error';
 import {
+	clearChatOAuthRetry,
 	clearChatOAuthToken,
 	clearChatRefreshToken,
+	hasChatOAuthRetry,
+	markChatOAuthRetry,
 	readChatOAuthToken,
 	readChatRefreshToken,
 	setChatOAuthToken,
@@ -204,6 +207,9 @@ export async function establishChatSessionIdentity(
 		return null;
 	}
 
+	// Why this attempt failed, when it failed. The flow restarts once after a failure.
+	let failure: { reason: string } | { error: unknown } | undefined;
+
 	if (typeof code === 'string' && typeof state === 'string') {
 		// Handle the AS callback. Stash the token in a one-hop cookie and redirect to
 		// the clean shell URL — the follow-up GET (below) picks up the cookie and
@@ -225,10 +231,10 @@ export async function establishChatSessionIdentity(
 				return null;
 			}
 			// Fall through to restart the OAuth2 flow if the callback is invalid.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { reason: result.reason });
+			failure = { reason: result.reason };
 		} catch (error) {
-			// Ignore errors and fall through to the redirect below.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { error });
+			// Fall through to the redirect below.
+			failure = { error };
 		}
 	} else {
 		// Not an AS callback. If we just completed the flow, the token rides in the
@@ -242,6 +248,7 @@ export async function establishChatSessionIdentity(
 			if (validation.valid) {
 				if (currentUserId === null || validation.user.id === currentUserId) {
 					await context.establishTriggerIdentity(session.token, resourceUrl, validation.user.id);
+					if (hasChatOAuthRetry(req)) clearChatOAuthRetry(res, req, resourceUrl);
 					return {
 						visitor: validation.user,
 						authToken: session.token,
@@ -250,6 +257,9 @@ export async function establishChatSessionIdentity(
 				}
 				clearChatOAuthToken(res, req, resourceUrl);
 				clearChatRefreshToken(res, req, resourceUrl);
+				failure = { reason: 'the token user is not the user of the n8n session' };
+			} else {
+				failure = { reason: validation.reason };
 			}
 			// Invalid cookie — fall through to restart the OAuth2 flow.
 		} else {
@@ -269,6 +279,7 @@ export async function establishChatSessionIdentity(
 							resourceUrl,
 							validation.user.id,
 						);
+						if (hasChatOAuthRetry(req)) clearChatOAuthRetry(res, req, resourceUrl);
 						return {
 							visitor: validation.user,
 							authToken: refreshed.token,
@@ -280,6 +291,20 @@ export async function establishChatSessionIdentity(
 				}
 			}
 		}
+	}
+
+	if (failure) {
+		if (hasChatOAuthRetry(req)) {
+			// The restart failed too. Stop, so the visitor does not go between n8n and the
+			// provider without end. A reload starts a new sign-in.
+			clearChatOAuthRetry(res, req, resourceUrl);
+			context.logger.warn('Chat OAuth2 flow failed again, stopping', failure);
+			res.status(403).send('Sign-in failed');
+			res.end();
+			return null;
+		}
+		context.logger.warn('Chat OAuth2 flow failed, restarting', failure);
+		markChatOAuthRetry(res, req, resourceUrl);
 	}
 
 	try {
