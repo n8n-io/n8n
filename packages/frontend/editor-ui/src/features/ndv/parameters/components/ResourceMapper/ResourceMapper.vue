@@ -369,10 +369,17 @@ const pluralFieldWord = computed<string>(() => {
 	);
 });
 
+// Fetches can overlap, e.g. when the credential changes while a fetch is running.
+// Only the latest one may update the fields and loading flags.
+let latestFetchId = 0;
+
 async function initFetching(
 	inlineLoading = false,
 	preFetchedFields?: ResourceMapperFields | null,
 ): Promise<void> {
+	const fetchId = ++latestFetchId;
+	const isLatestFetch = () => fetchId === latestFetchId;
+
 	state.loadingError = false;
 	if (inlineLoading) {
 		state.refreshInProgress = true;
@@ -380,7 +387,8 @@ async function initFetching(
 		state.loading = true;
 	}
 	try {
-		await loadAndSetFieldsToMap(preFetchedFields);
+		const applied = await loadAndSetFieldsToMap(preFetchedFields, isLatestFetch);
+		if (!applied) return;
 		if (!state.paramValue.matchingColumns || state.paramValue.matchingColumns.length === 0) {
 			onMatchingColumnsChanged(defaultSelectedMatchingColumns.value);
 		}
@@ -390,10 +398,12 @@ async function initFetching(
 		}
 		state.hasStaleFields = false;
 	} catch (error) {
-		state.loadingError = true;
+		if (isLatestFetch()) state.loadingError = true;
 	} finally {
-		state.loading = false;
-		state.refreshInProgress = false;
+		if (isLatestFetch()) {
+			state.loading = false;
+			state.refreshInProgress = false;
+		}
 	}
 }
 
@@ -447,19 +457,24 @@ async function fetchFields(): Promise<ResourceMapperFields | null> {
 	return fetchedFields;
 }
 
+// Returns false when a newer fetch started meanwhile and this result was dropped
 async function loadAndSetFieldsToMap(
 	preFetchedFields?: ResourceMapperFields | null,
-): Promise<void> {
+	isLatestFetch: () => boolean = () => true,
+): Promise<boolean> {
 	if (!props.node) {
-		return;
+		return true;
 	}
 	// Test world fields are not the real schema. Keep the saved schema, so that a refresh or a
 	// mode switch cannot prune the saved values. With no saved schema, there is nothing to keep.
 	if (nodeTypesStore.isParameterListSourceActive && state.paramValue.schema.length > 0) {
-		return;
+		return true;
 	}
 
 	const fetchedFields = preFetchedFields !== undefined ? preFetchedFields : await fetchFields();
+	if (!isLatestFetch()) {
+		return false;
+	}
 
 	if (fetchedFields !== null) {
 		const newSchema = fetchedFields.fields.map((field) => {
@@ -484,6 +499,8 @@ async function loadAndSetFieldsToMap(
 			emitValueChanged();
 		}
 	}
+
+	return true;
 }
 
 async function onModeChanged(mode: string): Promise<void> {

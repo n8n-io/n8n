@@ -237,8 +237,8 @@ describe('ResourceMapper.vue', () => {
 	});
 
 	it('fetches the fields again when the credential is set after an empty first fetch', async () => {
-		// The first fetch goes out before the credential is auto-selected and returns nothing
-		fetchFieldsSpy.mockResolvedValueOnce({ fields: [] });
+		// The first fetch goes out before the credential is auto-selected and fails
+		fetchFieldsSpy.mockResolvedValueOnce(null);
 		const { rerender } = renderComponent();
 		await waitAllPromises();
 		expect(fetchFieldsSpy).toHaveBeenCalledTimes(1);
@@ -255,6 +255,58 @@ describe('ResourceMapper.vue', () => {
 		expect(fetchFieldsSpy.mock.lastCall?.[0]).toMatchObject({
 			credentials: { googleSheetsOAuth2Api: { id: '1', name: 'Google Sheets account' } },
 		});
+	});
+
+	it('keeps the fields of the latest credential when an earlier fetch finishes last', async () => {
+		const field = (id: string) => ({
+			id,
+			displayName: id,
+			required: false,
+			defaultMatch: false,
+			display: true,
+			type: 'string' as const,
+			canBeUsedToMatch: true,
+		});
+		let resolveSlowFetch: (fields: { fields: Array<ReturnType<typeof field>> }) => void = () => {};
+		fetchFieldsSpy
+			.mockResolvedValueOnce(null)
+			.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						resolveSlowFetch = resolve;
+					}),
+			)
+			.mockResolvedValueOnce({ fields: [field('From account B')] });
+
+		const { rerender, emitted, getByTestId } = renderComponent();
+		await waitAllPromises();
+
+		// Account A: this fetch stays pending
+		await rerender({
+			node: {
+				...DEFAULT_SETUP.props?.node,
+				credentials: { googleSheetsOAuth2Api: { id: 'a', name: 'Account A' } },
+			},
+		});
+		// Account B: this fetch finishes first
+		await rerender({
+			node: {
+				...DEFAULT_SETUP.props?.node,
+				credentials: { googleSheetsOAuth2Api: { id: 'b', name: 'Account B' } },
+			},
+		});
+		await waitAllPromises();
+		expect(fetchFieldsSpy).toHaveBeenCalledTimes(3);
+		// B's fetch is the latest, so its result ends the loading state
+		expect(getByTestId('mapping-fields-container')).toBeInTheDocument();
+
+		// The fetch for account A finishes last and must not replace B's fields
+		resolveSlowFetch({ fields: [field('From account A')] });
+		await waitAllPromises();
+
+		const schema = getLatestValueChangeEvent(emitted())[0].value.schema;
+		expect(schema.map((f: { id: string }) => f.id)).toEqual(['From account B']);
+		expect(getByTestId('mapping-fields-container')).toBeInTheDocument();
 	});
 
 	it('does not fetch the fields again on a credential change when fields are already loaded', async () => {
