@@ -5,12 +5,14 @@ import type {
 } from '@n8n/api-types';
 import {
 	formatChatResourceHref,
+	formatChatToken,
 	listChatTokens,
 	parseChatResourceHref,
 	type ChatToken,
 } from '@n8n/utils/chat-tokens';
 
 import type { AssistantMentionItem } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachment';
 
 /**
@@ -21,9 +23,12 @@ import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachme
  * so the agent also gets the details that the token does not carry.
  */
 
-/** A picked mention: what the picker showed and what the message sends. */
+const GATEWAY_ACTION_TARGET = 'gateway-action';
+
+/** A picked mention: what the message sends, and the resource that the picker showed. */
 export interface PickedMention {
-	item: AssistantMentionItem;
+	/** Not set for a Gateway credits action, which is not a resource of a project. */
+	item?: AssistantMentionItem;
 	attachment: InstanceAiResourceAttachment;
 }
 
@@ -37,6 +42,27 @@ export function mentionHref(item: AssistantMentionItem): string {
 /** The token that a pick puts in the text. */
 export function mentionToken(item: AssistantMentionItem): ChatToken {
 	return { label: item.label, href: mentionHref(item) };
+}
+
+/** The token that a picked Gateway credits action puts in the text. */
+export function gatewayActionToken(action: GatewayActionChip): ChatToken {
+	return {
+		label: action.title,
+		href: formatChatResourceHref(GATEWAY_ACTION_TARGET, action.slug),
+	};
+}
+
+/**
+ * The text with each mention of a project resource as plain `@label` words.
+ * A Gateway credits action belongs to no project, so its token stays.
+ */
+export function withoutProjectMentions(text: string): string {
+	return listChatTokens(text)
+		.filter(({ href }) => parseChatResourceHref(href)?.kind !== GATEWAY_ACTION_TARGET)
+		.reduce(
+			(result, token) => result.replace(formatChatToken(token), () => `@${token.label}`),
+			text,
+		);
 }
 
 /** The distinct token targets of a text, in order. */
@@ -97,6 +123,7 @@ function resourceKey(attachment: InstanceAiAttachment): string | undefined {
 		);
 		return `nodes:${attachment.workflowId}:${sets.sort().join('|')}`;
 	}
+	if (attachment.type === 'gateway-action') return `${attachment.type}:${attachment.slug}`;
 	return undefined;
 }
 
@@ -125,6 +152,9 @@ export function isMentionedInline(attachment: InstanceAiResourceAttachment, text
 	}
 	if (attachment.type === 'workflow' || attachment.type === 'agent') {
 		return targets.has(`${attachment.type}:${attachment.id}`);
+	}
+	if (attachment.type === 'gateway-action') {
+		return targets.has(`${GATEWAY_ACTION_TARGET}:${attachment.slug}`);
 	}
 	if (attachment.type !== 'nodes') return false;
 	const { workflowId } = attachment;

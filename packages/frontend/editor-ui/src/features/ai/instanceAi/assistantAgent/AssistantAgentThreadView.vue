@@ -143,10 +143,6 @@ import { toAgentPreviewComposerAttachment } from './assistantAgentPreviewHandoff
 import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import {
-	stagedGatewayActions,
-	toGatewayActionComposerAttachment,
-} from './assistantGatewayActionAttachments';
-import {
 	fetchAssistantAgentThreadTabs,
 	saveAssistantAgentThreadTabs,
 } from './assistantAgentTabs.api';
@@ -845,37 +841,18 @@ const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
 );
 
-const stagedActions = computed(() => stagedGatewayActions(panel.value?.composerAttachments ?? []));
-const gatewayActionSlugs = computed(() =>
-	stagedActions.value.map(({ attachment }) => attachment.slug),
-);
 // An action picked in the @ menu stays out of the offer until the draft is sent.
 const menuGatewayActionSlugs = ref<string[]>([]);
 const mentionGatewayActions = useMentionGatewayActions({
 	menuOpen: () => mentions.menuOpen.value,
-	attachedSlugs: gatewayActionSlugs,
+	attachedSlugs: mentions.gatewayActionSlugs,
 });
-function stageGatewayAction(action: GatewayActionChip): boolean {
-	if (gatewayActionSlugs.value.includes(action.slug)) return true;
-	if (mentions.atAttachmentLimit()) {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
-		return false;
-	}
-	const { chip, clientContextPatch } = toGatewayActionComposerAttachment(action);
-	panel.value?.addComposerAttachment(chip, clientContextPatch);
-	return true;
-}
 
-/** A refused pick keeps the menu open, so the user sees why nothing was added. */
 function handleGatewayActionMention(action: GatewayActionChip): void {
-	if (!stageGatewayAction(action)) return;
+	if (!mentions.handleGatewayActionSelect(action)) return;
 	if (!menuGatewayActionSlugs.value.includes(action.slug)) {
 		menuGatewayActionSlugs.value = [...menuGatewayActionSlugs.value, action.slug];
 	}
-	mentions.clearPickedQuery();
 }
 
 watch(
@@ -1472,10 +1449,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Nodes chips can drop single nodes, so they are not cards. -->
-						<template
-							v-if="stagedNodes.length > 0 || stagedActions.length > 0"
-							#composer-attachments
-						>
+						<template v-if="stagedNodes.length > 0" #composer-attachments>
 							<NodesAttachmentChips
 								v-for="{ id, nodes } in stagedNodes"
 								:key="id"
@@ -1483,13 +1457,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								is-removable
 								@update:attachment="updateStagedNodes"
 								@remove-all="panel?.removeComposerAttachment(id)"
-							/>
-							<AttachmentPreview
-								v-for="{ id, attachment } in stagedActions"
-								:key="id"
-								:attachment="attachment"
-								is-removable
-								@remove-resource="panel?.removeComposerAttachment(id)"
 							/>
 						</template>
 						<template #user-message-references="{ message }">

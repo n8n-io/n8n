@@ -76,7 +76,7 @@ const props = withDefaults(
 		/** The element the menu opens over, at its width, or a place such as the typed `@`. */
 		reference?: HTMLElement | { getBoundingClientRect: () => DOMRect } | null;
 		disabled?: boolean;
-		/** Gateway credits actions to offer. They are not mentions: a pick adds the action. */
+		/** Gateway credits actions to offer. */
 		gatewayActions?: readonly GatewayActionChip[];
 	}>(),
 	{

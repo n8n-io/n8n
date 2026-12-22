@@ -6,7 +6,7 @@ import {
 import { useToast } from '@n8n/composables/useToast';
 import type { ChatInputTokenQueryEnd } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { chatTokensToPlainText, formatChatToken, type ChatToken } from '@n8n/utils/chat-tokens';
+import { formatChatToken, type ChatToken } from '@n8n/utils/chat-tokens';
 import { computed, ref, watch, type MaybeRefOrGetter, type Ref } from 'vue';
 
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
@@ -19,14 +19,20 @@ import type {
 	WorkflowArtifactReference,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability';
+import {
+	toGatewayActionAttachment,
+	type GatewayActionChip,
+} from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { chatResourceTokenIcon } from '@/features/ai/shared/utils/chatResourceTokens';
 
 import { countMentions } from './assistantMentionAttachments';
 import {
+	gatewayActionToken,
 	mentionAttachmentsOf,
 	mentionHrefsOf,
 	mentionToken,
 	withoutAttachedResources,
+	withoutProjectMentions,
 	type PickedMention,
 } from './assistantMentionTokens';
 
@@ -37,7 +43,6 @@ const IME_COMPOSITION_KEYCODE = 229;
 interface TokenEditor {
 	insertToken: (token: ChatToken) => void;
 	removeEmptyTrigger: () => boolean;
-	removeTrigger: () => boolean;
 	dismissTrigger: () => void;
 	getTriggerRect: () => DOMRect | undefined;
 }
@@ -196,26 +201,32 @@ export function useAssistantAgentMentions(options: {
 		return mentionAttachmentsOf(text, picked);
 	}
 
-	function clearPickedQuery() {
-		if (openSource === 'typed') options.composer()?.getTokenEditor()?.removeTrigger();
-		close('selected');
-	}
+	/** The Gateway credits actions that the draft sends. */
+	const gatewayActionSlugs = computed(() =>
+		attachmentsFor(draft.value).flatMap((attachment) =>
+			attachment.type === 'gateway-action' ? [attachment.slug] : [],
+		),
+	);
 
-	function atAttachmentLimit() {
-		const inline = withoutAttachedResources(
-			attachmentsFor(draft.value),
+	/** Keeps the pick for the next message. Shows an error when the message has no room for it. */
+	function addPick(token: ChatToken, pick: PickedMention): boolean {
+		// A repeated mention adds no attachment, and node mentions join their workflow's.
+		// A mention of a reserved resource is sent once, with that resource. The token
+		// goes in its text form, which cleans a label that would not parse back.
+		const withPick = new Map(picked).set(token.href, pick);
+		const sentCount = withoutAttachedResources(
+			mentionAttachmentsOf(`${draft.value} ${formatChatToken(token)}`, withPick),
 			options.reservedResources(),
-		);
-		return (
-			inline.length + options.reservedAttachmentCount() >= MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE
-		);
-	}
-
-	function showLimitError(): void {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
+		).length;
+		if (sentCount + options.reservedAttachmentCount() > MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE) {
+			toast.showError(
+				new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
+				i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
+			);
+			return false;
+		}
+		picked.set(token.href, pick);
+		return true;
 	}
 
 	function handleSelect(selection: AssistantMentionSelection): void {
@@ -223,21 +234,8 @@ export function useAssistantAgentMentions(options: {
 		if (!tokenEditor) return;
 		const { item, attachment } = selection;
 		const token = mentionToken(item);
+		if (!addPick(token, { item, attachment })) return;
 
-		// A repeated mention adds no attachment, and node mentions join their workflow's.
-		// A mention of a reserved resource is sent once, with that resource. The token
-		// goes in its text form, which cleans a label that would not parse back.
-		const withPick = new Map(picked).set(token.href, { item, attachment });
-		const sentCount = withoutAttachedResources(
-			mentionAttachmentsOf(`${draft.value} ${formatChatToken(token)}`, withPick),
-			options.reservedResources(),
-		).length;
-		if (sentCount + options.reservedAttachmentCount() > MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE) {
-			showLimitError();
-			return;
-		}
-
-		picked.set(token.href, { item, attachment });
 		const existingArtifact =
 			item.kind === 'agent'
 				? undefined
@@ -253,13 +251,25 @@ export function useAssistantAgentMentions(options: {
 		close('selected');
 	}
 
+	/** Returns false for a refused pick. The menu then stays open, so the user sees why. */
+	function handleGatewayActionSelect(action: GatewayActionChip): boolean {
+		const tokenEditor = options.composer()?.getTokenEditor();
+		if (!tokenEditor) return false;
+		const token = gatewayActionToken(action);
+		if (!addPick(token, { attachment: toGatewayActionAttachment(action) })) return false;
+
+		tokenEditor.insertToken(token);
+		close('selected');
+		return true;
+	}
+
 	// A token the user deletes counts as a removed mention. A sent text leaves the
 	// draft through `handleSent`, so its tokens are not counted.
 	watch(draft, (text) => {
 		const hrefs = new Set(mentionHrefsOf(text));
 		for (const href of draftHrefs) {
-			const removed = picked.get(href);
-			if (!hrefs.has(href) && removed) telemetry.trackMentionRemoved(removed.item.kind);
+			const removed = picked.get(href)?.item;
+			if (!hrefs.has(href) && removed) telemetry.trackMentionRemoved(removed.kind);
 		}
 		draftHrefs = hrefs;
 	});
@@ -273,8 +283,8 @@ export function useAssistantAgentMentions(options: {
 	function sentMentionCounts(text: string): AssistantMentionCounts {
 		return countMentions(
 			mentionHrefsOf(text).flatMap((href) => {
-				const mention = picked.get(href);
-				return mention ? [mention.item] : [];
+				const item = picked.get(href)?.item;
+				return item ? [item] : [];
 			}),
 		);
 	}
@@ -328,8 +338,10 @@ export function useAssistantAgentMentions(options: {
 		if (!isEnabled.value) return;
 		if (previousProjectId === undefined || projectId === previousProjectId) return;
 		if (menuOpen.value) close('unavailable');
-		draft.value = chatTokensToPlainText(draft.value);
-		picked.clear();
+		draft.value = withoutProjectMentions(draft.value);
+		for (const [href, { item }] of picked) {
+			if (item) picked.delete(href);
+		}
 	});
 
 	return {
@@ -342,9 +354,9 @@ export function useAssistantAgentMentions(options: {
 		query,
 		handleTokenQuery,
 		handleMenuOpenChange,
-		clearPickedQuery,
-		atAttachmentLimit,
+		gatewayActionSlugs,
 		handleSelect,
+		handleGatewayActionSelect,
 		handleEmptySearch,
 		handleKeydown,
 		handleSent,
