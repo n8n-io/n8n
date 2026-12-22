@@ -1765,7 +1765,7 @@ describe('Execution Lifecycle Hooks', () => {
 							.runHook('workflowExecuteAfter', [successfulRun, {}])
 							.catch(() => {})
 							.finally(() => (settled = true));
-						await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
+						await vi.advanceTimersByTimeAsync(30 * 1000 + 1000);
 
 						expect(settled).toBe(true);
 						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
@@ -2503,7 +2503,7 @@ describe('Execution Lifecycle Hooks', () => {
 				.runHook('workflowExecuteAfter', [successfulRun, {}])
 				.catch(() => {})
 				.finally(() => (settled = true));
-			await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
+			await vi.advanceTimersByTimeAsync(30 * 1000 + 1000);
 
 			expect(settled).toBe(true);
 			expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);

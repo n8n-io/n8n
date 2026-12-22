@@ -187,11 +187,11 @@ describe('retryWhileDatabaseUnreachable', () => {
 		expect(write).toHaveBeenCalledTimes(3);
 	});
 
-	it('should double the wait between attempts up to 30 seconds', async () => {
+	it('should double the wait between attempts until the window ends', async () => {
 		const write = vi.fn().mockRejectedValue(connectionRefused());
 		void retryWhileDatabaseUnreachable('exec-1', write).catch(() => {});
 
-		const attemptsAfter = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+		const attemptsAfter = [1000, 2000, 4000, 8000, 15000];
 		for (const [index, waitMs] of attemptsAfter.entries()) {
 			await vi.advanceTimersByTimeAsync(waitMs - 1);
 			expect(write).toHaveBeenCalledTimes(index + 1);
@@ -200,16 +200,16 @@ describe('retryWhileDatabaseUnreachable', () => {
 		}
 	});
 
-	it('should give up when the database stays unreachable for five minutes', async () => {
+	it('should give up when the database stays unreachable for 30 seconds', async () => {
 		const error = connectionRefused();
 		const write = vi.fn().mockRejectedValue(error);
 
 		const result = retryWhileDatabaseUnreachable('exec-1', write);
 		const rejection = expect(result).rejects.toBe(error);
-		await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+		await vi.advanceTimersByTimeAsync(30 * 1000);
 
 		await rejection;
-		expect(write).toHaveBeenCalledTimes(15);
+		expect(write).toHaveBeenCalledTimes(6);
 	});
 
 	it('should not retry an error of the write itself', async () => {

@@ -16,8 +16,9 @@ import type { UpdateExecutionPayload } from '@/interfaces';
 import { ExecutionMetadataService } from '@/services/execution-metadata.service';
 import { isWorkflowIdValid } from '@/utils';
 
-const DATABASE_RETRY_WINDOW_MS = 5 * Time.minutes.toMilliseconds;
-const DATABASE_RETRY_MAX_DELAY_MS = 30 * Time.seconds.toMilliseconds;
+// While the save retries, the run keeps its concurrency slot and its data, and a webhook that
+// responds on the last node keeps waiting.
+const DATABASE_RETRY_WINDOW_MS = 30 * Time.seconds.toMilliseconds;
 
 /** The deadline of one retry window. Share it between writes, so they wait one window in total. */
 export function databaseRetryDeadline() {
@@ -46,11 +47,7 @@ export async function retryWhileDatabaseUnreachable<T>(
 				throw error;
 			}
 
-			const delayMs = Math.min(
-				Time.seconds.toMilliseconds * 2 ** (attempt - 1),
-				DATABASE_RETRY_MAX_DELAY_MS,
-				remainingMs,
-			);
+			const delayMs = Math.min(Time.seconds.toMilliseconds * 2 ** (attempt - 1), remainingMs);
 			logger.warn(
 				`Could not save execution ${executionId} because the database is unreachable, retrying in ${delayMs}ms`,
 				{ executionId, attempt, error: ensureError(error) },
