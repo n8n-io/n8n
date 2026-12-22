@@ -115,6 +115,24 @@ export const LongList: Story = {
 	},
 };
 
+export const InScrollableForm: Story = {
+	...LongList,
+	decorators: [
+		() => ({
+			template: `
+				<div style="height: 20rem; overflow: auto; padding: var(--spacing--md)">
+					<story />
+					<div style="display: grid; gap: var(--spacing--md); justify-content: end">
+						<label v-for="index in 20" :key="index">
+							Field {{ index }} <input type="text" style="pointer-events: auto" />
+						</label>
+					</div>
+				</div>
+			`,
+		}),
+	],
+};
+
 export const WithCustomTrigger: Story = {
 	render: (args) => ({
 		components: { DropdownMenu, N8nButton },

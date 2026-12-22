@@ -7,8 +7,19 @@ import {
 	type FocusOutsideEvent,
 	type PointerDownOutsideEvent,
 } from 'reka-ui';
-import { computed, nextTick, onBeforeUnmount, provide, ref, useCssModule, useId, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onBeforeUnmount,
+	provide,
+	ref,
+	useCssModule,
+	useId,
+	watch,
+	watchPostEffect,
+} from 'vue';
 
+import { isScrollable } from '../../composables/useParentScroll';
 import { useScrollEdges } from '../../composables/useScrollEdges';
 
 import { isAlign, isSide } from './DropdownMenu.typeguards';
@@ -151,10 +162,35 @@ const focusExternalTarget = (allowClosed = false) => {
 	props.externalFocusTarget.focus({ preventScroll: true });
 };
 
-const focusTrigger = () => {
+const getTriggerElement = () => {
 	const root: unknown = triggerRef.value?.$el;
 	const trigger = root instanceof CharacterData ? root.nextElementSibling : root;
-	if (!(trigger instanceof HTMLElement)) return;
+	return trigger instanceof HTMLElement ? trigger : null;
+};
+
+// Reka UI locks the body, but inputs can still scroll the trigger's ancestors.
+watchPostEffect((onCleanup) => {
+	if (!internalOpen.value || !effectiveModal.value) return;
+
+	let parent = getTriggerElement()?.parentElement;
+	while (parent && parent !== document.body) {
+		if (isScrollable(parent)) {
+			const { style } = parent;
+			const { overflowX, overflowY, scrollbarGutter } = style;
+			if (parent.scrollHeight > parent.clientHeight) style.scrollbarGutter = 'stable';
+			style.overflowX = 'hidden';
+			style.overflowY = 'hidden';
+			onCleanup(() => {
+				Object.assign(style, { overflowX, overflowY, scrollbarGutter });
+			});
+		}
+		parent = parent.parentElement;
+	}
+});
+
+const focusTrigger = () => {
+	const trigger = getTriggerElement();
+	if (!trigger) return;
 	const focusTarget =
 		trigger.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]') ??
 		(trigger.matches('button, [href], input, select, textarea, [tabindex]') ? trigger : undefined);

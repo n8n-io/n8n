@@ -9,7 +9,7 @@ const isHTMLElement = (element: unknown): element is HTMLElement => {
 	return element !== undefined && element instanceof HTMLElement;
 };
 
-const isScrollable = (element: Element): boolean => {
+export const isScrollable = (element: Element): boolean => {
 	const computedStyle = window.getComputedStyle(element);
 	const overflowY = computedStyle.overflowY;
 	const overflowX = computedStyle.overflowX;
