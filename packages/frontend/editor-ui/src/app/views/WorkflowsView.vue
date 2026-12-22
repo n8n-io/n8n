@@ -759,6 +759,7 @@ const onFolderDeleted = async (payload: {
 const showInsights = computed(() => {
 	return (
 		projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
 		insightsStore.isSummaryEnabled &&
 		(workflowListResources.value.length > 0 ||
 			(!personalizedTemplatesV2Store.isFeatureEnabled() &&
