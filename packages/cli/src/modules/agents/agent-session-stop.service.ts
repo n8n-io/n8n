@@ -4,7 +4,8 @@ import { Logger } from '@n8n/backend-common';
 import { ExecutionsConfig } from '@n8n/config';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
+import { ConflictError, NotFoundError } from '@n8n/errors';
+import { sleep } from '@n8n/utils/sleep';
 
 import { Publisher } from '@n8n/backend-services';
 
@@ -51,10 +52,13 @@ export class AgentSessionStopService {
 			throw new NotFoundError('Session not found');
 		}
 
+		// Cancel wakeups before the queue drain. A due timer enqueues a hidden
+		// wake message; if the drain runs first, that message can start a new turn
+		// after the user stopped the session.
+		const cancelledWakeups = await this.cancelWakeupsUntilIdle(threadId, { projectId, agentId });
 		const { executionIds, queueIds, attachmentIds } =
 			await this.messageQueue.prepareSessionStop(threadId);
 		if (executionIds.length === 0 && queueIds.length === 0) {
-			const cancelledWakeups = await this.cancelWakeupsSafely(threadId, { projectId, agentId });
 			if (cancelledWakeups === 0) {
 				return { cancelRequested: false };
 			}
@@ -86,33 +90,38 @@ export class AgentSessionStopService {
 				});
 			}
 		} finally {
-			try {
-				await Promise.all([
-					this.chatExecutionService.cancelSessionWork(agentId, threadId, executionIds),
-					this.attachments.deleteByIds(attachmentIds),
-				]);
-			} finally {
-				await this.cancelWakeupsSafely(threadId, { projectId, agentId });
-			}
+			await Promise.all([
+				this.chatExecutionService.cancelSessionWork(agentId, threadId, executionIds),
+				this.attachments.deleteByIds(attachmentIds),
+			]);
 		}
 
 		return { cancelRequested: true };
 	}
 
-	private async cancelWakeupsSafely(
+	private async cancelWakeupsUntilIdle(
 		threadId: string,
 		scope?: { projectId: string; agentId: string },
 	): Promise<number> {
 		if (!this.wakeupTimerService) return 0;
-		try {
-			return (await this.wakeupTimerService.cancelAllForThread(threadId, scope)) ?? 0;
-		} catch (error) {
-			this.logger?.warn('Failed to cancel wakeup timers on session stop', {
-				threadId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-			return 0;
+
+		const maxAttempts = 50;
+		for (let attempt = 0; attempt < maxAttempts; attempt++) {
+			try {
+				return (await this.wakeupTimerService.cancelAllForThread(threadId, scope)) ?? 0;
+			} catch (error) {
+				if (error instanceof ConflictError && attempt < maxAttempts - 1) {
+					await sleep(100);
+					continue;
+				}
+				this.logger?.warn('Failed to cancel wakeup timers on session stop', {
+					threadId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				return 0;
+			}
 		}
+		return 0;
 	}
 
 	/**
@@ -149,6 +158,9 @@ export class AgentSessionStopService {
 
 		for (const thread of await this.threads.findMemoryThreadsForProject(projectId)) {
 			try {
+				if (threadsWithWakeups === null || threadsWithWakeups.has(thread.id)) {
+					await this.cancelWakeupsUntilIdle(thread.id);
+				}
 				const { executionIds, queueIds } = await this.messageQueue.prepareSessionStop(thread.id, {
 					preserveInput: true,
 				});
@@ -163,9 +175,6 @@ export class AgentSessionStopService {
 					await this.publisher.publishCommand({ command: 'stop-agent-session', payload });
 				if (thread.agentId)
 					await this.chatExecutionService.cancelProjectSessionWork(thread.agentId, thread.id);
-				if (threadsWithWakeups === null || threadsWithWakeups.has(thread.id)) {
-					await this.cancelWakeupsSafely(thread.id);
-				}
 			} catch (error) {
 				if (!(error instanceof NotFoundError)) throw error;
 			}

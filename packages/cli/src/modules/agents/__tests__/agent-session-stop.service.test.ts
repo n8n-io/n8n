@@ -1,6 +1,6 @@
 import type { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import type { ExecutionsConfig } from '@n8n/config';
-import { NotFoundError } from '@n8n/errors';
+import { ConflictError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { Publisher } from '@n8n/backend-services';
@@ -67,6 +67,10 @@ describe('AgentSessionStopService', () => {
 		executionService.findAccessibleThreadById.mockResolvedValue(thread);
 		executionService.stopExecution.mockReturnValue(true);
 		queue.prepareSessionStop.mockResolvedValue(prepared);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	it('discards pending work before it aborts the current execution', async () => {
@@ -241,6 +245,41 @@ describe('AgentSessionStopService', () => {
 			projectId: 'project-1',
 			agentId: 'agent-1',
 		});
+	});
+
+	it('cancels wakeup timers before it discards queued session work', async () => {
+		wakeupTimerService.cancelAllForThread.mockResolvedValue(1);
+
+		await expect(stop()).resolves.toEqual({ cancelRequested: true });
+
+		expect(wakeupTimerService.cancelAllForThread.mock.invocationCallOrder[0]).toBeLessThan(
+			queue.prepareSessionStop.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('retries wakeup cancel when a timer is firing, then discards the wake message', async () => {
+		vi.useFakeTimers();
+		wakeupTimerService.cancelAllForThread
+			.mockRejectedValueOnce(
+				new ConflictError('Wakeup timer is currently firing and cannot be cancelled.'),
+			)
+			.mockResolvedValueOnce(0);
+		queue.prepareSessionStop.mockResolvedValue({
+			executionIds: [],
+			queueIds: ['wakeup-queue-1'],
+			attachmentIds: [],
+		});
+
+		const stopped = stop();
+		await vi.runAllTimersAsync();
+		await expect(stopped).resolves.toEqual({ cancelRequested: true });
+
+		expect(wakeupTimerService.cancelAllForThread).toHaveBeenCalledTimes(2);
+		expect(queue.prepareSessionStop).toHaveBeenCalledExactlyOnceWith('thread-1');
+		expect(wakeupTimerService.cancelAllForThread.mock.invocationCallOrder[1]).toBeLessThan(
+			queue.prepareSessionStop.mock.invocationCallOrder[0],
+		);
+		vi.useRealTimers();
 	});
 
 	it('does not cancel wakeup timers when the session is inaccessible', async () => {
