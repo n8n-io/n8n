@@ -219,9 +219,6 @@ export class PromotionEnvironmentsService {
 		const provider = input.providerId
 			? await this.providersService.getEntity(input.providerId)
 			: current.provider;
-		if (provider.id !== current.providerId) {
-			await this.assertProviderAvailable(provider.id, current.scope);
-		}
 		const requested: PromotionEnvironmentRemote =
 			input.remote ?? resolvePromotionRemote(current.provider, current.remote);
 		this.gitService.validateRemoteUrl(requested.remoteUrl, provider.authType);
@@ -246,6 +243,9 @@ export class PromotionEnvironmentsService {
 
 		const updateRows = async () =>
 			await this.txRunner.run({}, async (trxCtx) => {
+				if (provider.id !== current.providerId) {
+					await this.assertProviderAvailable(provider.id, current.scope, trxCtx);
+				}
 				const updated = await this.environmentRepository.updateEnvironment(
 					id,
 					current.providerId,
@@ -612,11 +612,13 @@ export class PromotionEnvironmentsService {
 		return resolved.settings;
 	}
 
+	/** Locks the provider first, so that two requests cannot both find it unused. */
 	private async assertProviderAvailable(
 		providerId: string,
 		scope: PromotionEnvironmentScope,
-		ctx: OperationContext = {},
+		ctx: OperationContext,
 	) {
+		await this.providersService.lock(providerId, ctx);
 		if (await this.environmentRepository.isProviderTaken(providerId, scope, ctx)) {
 			throw new ConflictError(
 				'A project environment needs its own provider. Another environment uses this provider. Create a new provider.',

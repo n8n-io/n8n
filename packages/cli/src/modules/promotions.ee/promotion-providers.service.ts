@@ -244,6 +244,10 @@ export class PromotionProvidersService {
 		if (deleted) this.emitDeleted(provider, actor, ctx);
 	}
 
+	async lock(id: string, ctx: OperationContext): Promise<void> {
+		await this.providerRepository.lockProvider(id, ctx);
+	}
+
 	/** Runs in the caller's transaction. The caller reports the deletion after the commit. */
 	async deleteIfUnused(id: string, ctx: OperationContext): Promise<boolean> {
 		if ((await this.environmentRepository.countByProviderId(id, ctx)) > 0) return false;
