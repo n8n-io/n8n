@@ -798,6 +798,52 @@ describe('AgentTestRunService', () => {
 			expect(session.saveWorld).toHaveBeenCalledTimes(1);
 		});
 
+		it('holds the lock of the test chat from before the session opens until the world is saved', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const order: string[] = [];
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.saveWorld.mockImplementation(async () => {
+				order.push('save');
+			});
+			simulationSessions.holdTestChat.mockImplementation(async () => {
+				order.push('hold');
+				return async () => {
+					order.push('release');
+				};
+			});
+			simulationSessions.openForDraftRun.mockImplementation(async () => {
+				order.push('open');
+				return session;
+			});
+
+			await runWithStream(service, agentExecutionOrchestratorService, [toolResult('tc-1')]);
+
+			expect(order).toEqual(['hold', 'open', 'save', 'release']);
+			expect(simulationSessions.holdTestChat).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: preparedDraftRunInput.sessionId }),
+			);
+		});
+
+		it('gives back the lock of the test chat when the turn fails', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const release = vi.fn(async () => {});
+			simulationSessions.holdTestChat.mockResolvedValue(release);
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				mock<SimulationSession>({ worldId: 'world-1' }),
+			);
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.(config.memory.threadId);
+				yield* [];
+				throw new Error('The model failed');
+			});
+
+			await expect(service.executePreparedDraftRun(preparedDraftRunInput)).rejects.toThrow(
+				'The model failed',
+			);
+
+			expect(release).toHaveBeenCalledTimes(1);
+		});
+
 		it('stores the same decision that it streams, with its evidence', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
 			const session = mock<SimulationSession>({ worldId: 'world-1' });

@@ -27,6 +27,7 @@ const user = mock<User>({ id: 'user-1' });
 function sessionsWithClaims() {
 	const sessions = mock<SimulationSessionService>();
 	sessions.claimHeldAction.mockResolvedValue({ token: 'claim-1' });
+	sessions.holdTestChat.mockResolvedValue(async () => {});
 	return sessions;
 }
 const slackNode = mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' });
@@ -1031,6 +1032,37 @@ describe('HeldActionCommitService', () => {
 			testChatId: 'other-chat',
 		});
 		expect(runtimeCache.getRuntime).not.toHaveBeenCalled();
+	});
+
+	it('holds the lock of the test chat during the Run and gives it back when the Run fails', async () => {
+		const simulationSessions = sessionsWithClaims();
+		const release = vi.fn(async () => {});
+		simulationSessions.holdTestChat.mockResolvedValue(release);
+		simulationSessions.getSession.mockImplementation(async () => {
+			expect(release).not.toHaveBeenCalled();
+			return undefined;
+		});
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			mock<AgentRuntimeCacheService>(),
+			mock<TelemetryProxy>(),
+		);
+
+		await expect(
+			service.commitHeldActions({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
+				testChatId: 'chat-1',
+				actionIds: ['tc-1'],
+			}),
+		).rejects.toThrow(NotFoundError);
+
+		expect(simulationSessions.holdTestChat).toHaveBeenCalledWith(
+			expect.objectContaining({ testChatId: 'chat-1' }),
+		);
+		expect(release).toHaveBeenCalledTimes(1);
 	});
 
 	describe('with the shared claim of the mains', () => {

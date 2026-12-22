@@ -62,6 +62,7 @@ import {
 	IDLE_SESSION_TTL_MS,
 	LOST_WORLD_DETAILS,
 	SimulationSessionService,
+	TEST_CHAT_BUSY,
 	type WorldStoreLimits,
 } from '../simulation-session.service';
 import { InMemorySimulationWorldStore, type SimulationWorldStore } from '../simulation-world-store';
@@ -205,6 +206,7 @@ function delegateTo(
 		reset: async (...args) => await connection.reset(...args),
 		claimAction: async (...args) => await connection.claimAction(...args),
 		releaseAction: async (...args) => await connection.releaseAction(...args),
+		withChatLock: async (...args) => await connection.withChatLock(...args),
 		...overrides,
 	};
 }
@@ -1200,6 +1202,7 @@ export function describeTestChatAcrossMains(
 					reset: down,
 					claimAction: down,
 					releaseAction: down,
+					withChatLock: down,
 				};
 			};
 
@@ -1507,6 +1510,113 @@ export function describeTestChatAcrossMains(
 				// The saved world stays for a main with room.
 				const read = await turn(mainA, saved, 'Read_Slack');
 				expect(messageTexts(read.output)).toContain(MESSAGE);
+			});
+		});
+
+		describe('when a turn and a Run of held actions work on one chat on two mains (TRUST-1669)', () => {
+			const ownerOf = (testChatId: string) => ({
+				user,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				testChatId,
+			});
+			const countOf = (items: INodeExecutionData[]) =>
+				messageTexts(items).filter((text) => text === MESSAGE).length;
+
+			/** A whole turn that holds the lock of the chat, as a draft run does. */
+			async function lockedTurn(main: Main, testChatId: string, name: ToolName) {
+				const release = await main.sessions.holdTestChat(ownerOf(testChatId));
+				try {
+					return await turn(main, testChatId, name);
+				} finally {
+					await release();
+				}
+			}
+
+			it('keeps the held action and the changes of a turn when a Run on another main starts during the turn', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const release = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const second = await startTurn(mainA, testChatId);
+
+				const run = commitOn(mainB, testChatId, [first.toolCallId]);
+				// Without the lock the Run ends and saves in this time, before the turn saves.
+				await Promise.race([run, new Promise((resolve) => setTimeout(resolve, 100))]);
+				const post = await callTool(second, 'Send_Slack');
+				await second.saveWorld();
+				await release();
+
+				await expect(run).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+				const read = await lockedTurn(startMain('main-c'), testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+				const later = await commitOn(mainA, testChatId, [post.toolCallId]);
+				expect(later.results).toEqual([
+					{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+				]);
+			});
+
+			it('keeps the commit of a Run when a turn on another main starts during the Run', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				let open!: () => void;
+				const gate = new Promise<void>((resolve) => (open = resolve));
+				mainB.replay.mockImplementationOnce(async () => {
+					await gate;
+					return { ok: true };
+				});
+
+				const run = commitOn(mainB, testChatId, [first.toolCallId]);
+				await vi.waitFor(() => expect(mainB.replay).toHaveBeenCalled());
+				const turnOnA = lockedTurn(mainA, testChatId, 'Send_Slack');
+				open();
+
+				await expect(run).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+				const post = await turnOnA;
+				const mainC = startMain('main-c');
+				const again = await commitOn(mainC, testChatId, [first.toolCallId, post.toolCallId]);
+				expect(again.results.map((result) => result.status)).toEqual(['already_committed', 'done']);
+				expect(mainC.replay).toHaveBeenCalledTimes(1);
+				const read = await lockedTurn(mainC, testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+			});
+
+			it('fails a Run with a clear error when a turn holds the chat past the wait limit', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const release = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).rejects.toThrow(
+					TEST_CHAT_BUSY,
+				);
+				expect(mainB.replay).not.toHaveBeenCalled();
+
+				await release();
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+			});
+
+			it('runs a Run without the lock when the store does not answer for the lock', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async () => await Promise.reject(new Error('Connection is closed.')),
+					}),
+				);
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
 			});
 		});
 	});

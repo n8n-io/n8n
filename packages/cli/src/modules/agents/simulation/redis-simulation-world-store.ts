@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Logger } from '@n8n/backend-common';
+import { type ILockService, LockNamespace, LockService, Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
@@ -91,6 +91,8 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	constructor(
 		private readonly client: Redis | Cluster,
 		private readonly prefix: string,
+		/** The lock service of n8n. In multi-main and queue mode it holds its locks in Redis. */
+		private readonly locks: ILockService,
 	) {}
 
 	/** The Redis key of a saved world. `key` is the session key of the test chat. */
@@ -188,6 +190,14 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	async releaseAction(key: string, actionId: string, token: string): Promise<void> {
 		await this.client.eval(RELEASE_SCRIPT, 1, this.claimKey(key, actionId), token);
 	}
+
+	async withChatLock<T>(
+		key: string,
+		fn: () => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T> {
+		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
+	}
 }
 
 function toPositiveMs(ms: number): number {
@@ -230,6 +240,7 @@ export function shareTestChatWorldsInScaling(): boolean {
 	const store = new RedisSimulationWorldStore(
 		Container.get(TestChatWorldRedisConnection).open(),
 		Container.get(GlobalConfig).redis.prefix,
+		Container.get(LockService),
 	);
 	Container.get(SimulationSessionService).useWorldStore(store);
 	Container.get(Logger).debug('[SafeTesting] Test chat worlds are saved in Redis after each turn');

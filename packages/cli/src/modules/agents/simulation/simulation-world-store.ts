@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { type ILockService, InProcessLockService, LockNamespace } from '@n8n/backend-common';
+
 /**
  * A store that the mains of an instance share, for the saved worlds of test chats. After each
  * turn, the main that ran the turn saves the world of the chat. A main that does not hold the
@@ -61,6 +63,18 @@ export interface SimulationWorldStore {
 	 * when the claim of `token` expired and another main claimed the action since.
 	 */
 	releaseAction(key: string, actionId: string, token: string): Promise<void>;
+
+	/**
+	 * Runs `fn` while this main holds the lock of the chat. A turn and a Run of held actions
+	 * hold it, so only one of them works on the saved world at a time. Fails with a
+	 * `LockAcquisitionTimeoutError` when the lock stays held for `waitTimeoutMs`. The lock
+	 * of a main that stops expires `leaseTtlMs` after its last renewal.
+	 */
+	withChatLock<T>(
+		key: string,
+		fn: () => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T>;
 }
 
 /**
@@ -79,6 +93,9 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 	private readonly generations = new Map<string, { value: number; expiresAt: number }>();
 
 	private lastRevision = 0;
+
+	/** The mains of one process share this store, so a lock in this process is enough. */
+	private readonly locks: ILockService = new InProcessLockService();
 
 	constructor(private readonly now: () => number = Date.now) {}
 
@@ -149,6 +166,14 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 	async releaseAction(key: string, actionId: string, token: string): Promise<void> {
 		const claimKey = claimKeyOf(key, actionId);
 		if (this.claims.get(claimKey)?.token === token) this.claims.delete(claimKey);
+	}
+
+	async withChatLock<T>(
+		key: string,
+		fn: () => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T> {
+		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
 	}
 
 	private live(key: string) {

@@ -318,6 +318,7 @@ export class AgentTestRunService {
 			onChunk,
 			simulation: simulation.session,
 			turnAdmitted: simulation.turnAdmitted,
+			releaseTestChat: simulation.release,
 			run: execution,
 		});
 	}
@@ -349,6 +350,7 @@ export class AgentTestRunService {
 			onChunk,
 			simulation: simulation.session,
 			turnAdmitted: simulation.turnAdmitted,
+			releaseTestChat: simulation.release,
 			run: execution,
 		});
 	}
@@ -518,9 +520,17 @@ export class AgentTestRunService {
 	) {
 		let resolved: SimulationSession | undefined;
 		let admittedBefore = 0;
+		let release: (() => Promise<void>) | undefined;
 		const { user } = execution;
 		return {
 			resolve: async (threadId: string) => {
+				// A Run of held actions on another main must not save the world during the turn.
+				release ??= await this.simulationSessions.holdTestChat({
+					user,
+					agentId: execution.agentId,
+					projectId: execution.projectId,
+					testChatId: threadId,
+				});
 				resolved = await this.simulationSessions.openForDraftRun({
 					user,
 					agentId: execution.agentId,
@@ -535,6 +545,7 @@ export class AgentTestRunService {
 			},
 			session: () => resolved,
 			turnAdmitted: () => resolved !== undefined && resolved.admittedTurns() > admittedBefore,
+			release: async () => await release?.(),
 		};
 	}
 
@@ -547,10 +558,13 @@ export class AgentTestRunService {
 			onChunk,
 			simulation,
 			turnAdmitted,
+			releaseTestChat,
 			run,
 		}: DraftRunConsumptionOptions & {
 			simulation?: () => SimulationSession | undefined;
 			turnAdmitted?: () => boolean;
+			/** Gives back the lock of the test chat after the world of the turn is saved. */
+			releaseTestChat?: () => Promise<void>;
 			/** Absent for runs outside the test chat, e.g. the public API. */
 			run?: DraftRunIds;
 		},
@@ -574,6 +588,7 @@ export class AgentTestRunService {
 			status = state.endedAs ?? result.status;
 			return result;
 		} finally {
+			await releaseTestChat?.();
 			const session = simulation?.();
 			// A turn that fails before admission never ran, so it has no event.
 			if (session && turnAdmitted?.() && run) this.trackTestRunTurn(session, run, state, status);

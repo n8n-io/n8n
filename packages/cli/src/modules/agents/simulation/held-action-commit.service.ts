@@ -78,6 +78,20 @@ export class HeldActionCommitService {
 			agentId: input.agentId,
 			testChatId: input.testChatId,
 		};
+		// A turn on another main can save the world of the chat at the same time. The lock makes
+		// the Run wait for the turn, so neither drops the changes of the other.
+		const release = await this.simulationSessions.holdTestChat(owner);
+		try {
+			return await this.commitWhileHeld(input, owner);
+		} finally {
+			await release();
+		}
+	}
+
+	private async commitWhileHeld(
+		input: CommitHeldActionsInput,
+		owner: Pick<CommitHeldActionsInput, 'user' | 'projectId' | 'agentId' | 'testChatId'>,
+	): Promise<AgentTestRunCommitResponse> {
 		const session = await this.simulationSessions.getSession(owner);
 		if (!session) {
 			throw new NotFoundError('Test chat session not found.');

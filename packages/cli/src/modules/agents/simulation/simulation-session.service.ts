@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { AgentJsonConfig, ToolTestCapability } from '@n8n/api-types';
 import { AI_GATEWAY_MANAGED_TAG, isCredentialAgentIntegration } from '@n8n/api-types';
 import { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
-import { Logger } from '@n8n/backend-common';
+import { LockAcquisitionTimeoutError, Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -83,6 +83,18 @@ export const SAVED_WORLD_MAX_BYTES = 2 * 1024 * 1024;
 /** The most worlds that one main holds open. A test chat past it runs with every tool blocked. */
 export const MAX_OPEN_WORLDS_PER_MAIN = 500;
 
+/** The longest time a turn or a Run waits for the lock of its test chat. */
+export const TEST_CHAT_LOCK_WAIT_MS = 30 * Time.seconds.toMilliseconds;
+
+/** The lock of a main that stops expires this long after its last renewal. */
+const TEST_CHAT_LOCK_LEASE_MS = 30 * Time.seconds.toMilliseconds;
+
+/** A hold that is never given back ends after this time, so the chat does not stay locked. */
+const TEST_CHAT_MAX_HOLD_MS = 30 * Time.minutes.toMilliseconds;
+
+export const TEST_CHAT_BUSY =
+	'Another reply or Run is in progress in this test chat. Try again when it ends.';
+
 /** The claim of a held action replay. `token` is absent when the mains share no store. */
 export interface HeldActionClaim {
 	token?: string;
@@ -91,6 +103,7 @@ export interface HeldActionClaim {
 export interface WorldStoreLimits {
 	maxSavedWorldBytes?: number;
 	maxOpenWorlds?: number;
+	testChatLockWaitMs?: number;
 }
 
 /** The simulator of a test chat that started before n8n saved the simulator of each chat. */
@@ -136,6 +149,8 @@ export class SimulationSessionService {
 	private maxSavedWorldBytes = SAVED_WORLD_MAX_BYTES;
 
 	private maxOpenWorlds = MAX_OPEN_WORLDS_PER_MAIN;
+
+	private testChatLockWaitMs = TEST_CHAT_LOCK_WAIT_MS;
 
 	/** Worlds that open or restore now, and count for the cap before they are cached. */
 	private reservedWorlds = 0;
@@ -197,6 +212,50 @@ export class SimulationSessionService {
 		if (cached.bindingDigest === undefined) return true;
 		const { config } = await this.describeAgent(params.agentId, params.projectId);
 		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
+	}
+
+	/**
+	 * Holds the lock of the test chat for a turn or a Run of held actions, so that only one of
+	 * them works on the saved world at a time. Returns the function that gives the lock back.
+	 * Without a store each main keeps its worlds to itself, so it needs no lock.
+	 */
+	async holdTestChat(owner: SessionOwner): Promise<() => Promise<void>> {
+		const store = this.worldStore;
+		if (!store) return async () => {};
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		let acquired!: () => void;
+		const held = new Promise<void>((resolve) => (acquired = resolve));
+		const cap = setTimeout(() => release(), TEST_CHAT_MAX_HOLD_MS);
+		cap.unref();
+		const lease = store.withChatLock(
+			sessionKey(owner),
+			async () => {
+				acquired();
+				await released;
+			},
+			{ waitTimeoutMs: this.testChatLockWaitMs, leaseTtlMs: TEST_CHAT_LOCK_LEASE_MS },
+		);
+		// A lease that fails after the race must not be an unhandled rejection.
+		void lease.catch(() => undefined);
+		try {
+			await Promise.race([held, lease]);
+		} catch (error) {
+			clearTimeout(cap);
+			if (error instanceof LockAcquisitionTimeoutError && error.sawContention) {
+				throw new UserError(TEST_CHAT_BUSY);
+			}
+			// The store does not answer. A save still checks its revision, so a lost save shows.
+			this.logger.warn('[SafeTesting] Failed to lock the test chat, so it runs without the lock', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return async () => {};
+		}
+		return async () => {
+			clearTimeout(cap);
+			release();
+			await lease.catch(() => undefined);
+		};
 	}
 
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
@@ -604,6 +663,7 @@ export class SimulationSessionService {
 		this.worldStore = store;
 		this.maxSavedWorldBytes = limits.maxSavedWorldBytes ?? SAVED_WORLD_MAX_BYTES;
 		this.maxOpenWorlds = limits.maxOpenWorlds ?? MAX_OPEN_WORLDS_PER_MAIN;
+		this.testChatLockWaitMs = limits.testChatLockWaitMs ?? TEST_CHAT_LOCK_WAIT_MS;
 	}
 
 	/**
@@ -1362,7 +1422,10 @@ interface DescribedAgent {
 	hostGaps: Map<string, string>;
 }
 
-type SessionOwner = Pick<OpenSimulationInput, 'user' | 'projectId' | 'agentId' | 'testChatId'>;
+export type SessionOwner = Pick<
+	OpenSimulationInput,
+	'user' | 'projectId' | 'agentId' | 'testChatId'
+>;
 
 /** A session belongs to one chat of one agent and user, so a reused chat ID never shares a world. */
 function sessionKey({ user, projectId, agentId, testChatId }: SessionOwner): string {
