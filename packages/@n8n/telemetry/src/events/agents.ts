@@ -484,6 +484,9 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'unknown',
 ]);
 
+/** Why the server refused to add a collection to an agent. Later limits add values. */
+const knowledgeCollectionAddFailureReason = z.enum(['agent_total_limit']);
+
 const knowledgeCollectionSource = z
 	.enum(['settings', 'agent'])
 	.describe('settings: the collections page. agent: the knowledge tab of an agent.');
@@ -1793,6 +1796,18 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'User added knowledge collection to agent',
 		description: 'The user added a knowledge collection to an agent.',
 		properties: knowledgeCollectionLinkProperties,
+	},
+	USER_FAILED_TO_ADD_KNOWLEDGE_COLLECTION_TO_AGENT: {
+		name: 'User failed to add knowledge collection to agent',
+		description:
+			'The server refused to add a knowledge collection to an agent. Not sent for a collection that the editor disables because it does not fit.',
+		properties: z.object({
+			agent_id: z.string(),
+			collection_id: z.string(),
+			project_id: z.string(),
+			user_id: z.string(),
+			reason: knowledgeCollectionAddFailureReason,
+		}),
 	},
 	USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT: {
 		name: 'User removed knowledge collection from agent',

@@ -10,6 +10,7 @@ import multer from 'multer';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import type { KnowledgeFileUploadResult } from '@/modules/knowledge/files/knowledge-file.service';
+import { KnowledgeStorageLimitError } from '@/modules/knowledge/files/knowledge-storage-limit.error';
 import { KnowledgeUploadError } from '@/modules/knowledge/files/knowledge-upload.error';
 import {
 	toUploadedFilesTelemetry,
@@ -162,12 +163,20 @@ export class AgentKnowledgeController {
 		@Param('agentId') agentId: string,
 		@Param('collectionId') collectionId: string,
 	) {
-		const result = await this.agentKnowledgeService.addCollection(
-			req.user,
-			agentId,
-			projectId,
-			collectionId,
-		);
+		let result: AgentKnowledgeCollectionLinkResult;
+		try {
+			result = await this.agentKnowledgeService.addCollection(
+				req.user,
+				agentId,
+				projectId,
+				collectionId,
+			);
+		} catch (error) {
+			if (error instanceof KnowledgeStorageLimitError) {
+				this.trackAddCollectionFailed(req.user.id, projectId, agentId, collectionId);
+			}
+			throw error;
+		}
 		this.runtimeCacheService.clearRuntimes(agentId);
 		this.trackCollectionLink(
 			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
@@ -229,6 +238,21 @@ export class AgentKnowledgeController {
 			collection_agent_count: result.counts.collectionAgentCount,
 			agent_collection_count: result.counts.agentCollectionCount,
 			collection_file_count: result.counts.collectionFileCount,
+		});
+	}
+
+	private trackAddCollectionFailed(
+		userId: string,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+	) {
+		this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_FAILED_TO_ADD_KNOWLEDGE_COLLECTION_TO_AGENT, {
+			agent_id: agentId,
+			collection_id: collectionId,
+			project_id: projectId,
+			user_id: userId,
+			reason: 'agent_total_limit',
 		});
 	}
 

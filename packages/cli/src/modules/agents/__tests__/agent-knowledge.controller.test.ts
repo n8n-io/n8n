@@ -11,6 +11,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 
+import { agentStorageLimitError } from '@/modules/knowledge/files/knowledge-storage-limit.error';
 import {
 	KnowledgeUploadError,
 	type KnowledgeUploadFailureReason,
@@ -575,5 +576,32 @@ describe('AgentKnowledgeController collections', () => {
 
 		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('tracks a refused add when the storage limit refuses it', async () => {
+		const { controller, agentKnowledgeService, runtimeCacheService, telemetry } = makeController();
+		const error = agentStorageLimitError({
+			limitBytes: 100,
+			usedBytes: 80,
+			requiredBytes: 50,
+			addition: 'collection',
+		});
+		agentKnowledgeService.addCollection.mockRejectedValue(error);
+
+		await expect(
+			controller.addCollection(req, undefined as never, 'project-1', 'agent-1', 'collection-1'),
+		).rejects.toBe(error);
+
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_FAILED_TO_ADD_KNOWLEDGE_COLLECTION_TO_AGENT,
+			{
+				agent_id: 'agent-1',
+				collection_id: 'collection-1',
+				project_id: 'project-1',
+				user_id: 'user-1',
+				reason: 'agent_total_limit',
+			},
+		);
+		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 });
