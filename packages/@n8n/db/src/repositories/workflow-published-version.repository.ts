@@ -52,6 +52,18 @@ export class WorkflowPublishedVersionRepository extends BaseRepository<WorkflowP
 		await this.upsert({ workflowId, publishedVersionId, publishedProjectId }, ['workflowId']);
 	}
 
+	async setPublishedProject(
+		workflowId: string,
+		publishedProjectId: string,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.managerFor(ctx).update(
+			WorkflowPublishedVersion,
+			{ workflowId },
+			{ publishedProjectId },
+		);
+	}
+
 	async removePublishedVersion(workflowId: string): Promise<void> {
 		await this.delete({ workflowId });
 	}
