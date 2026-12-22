@@ -570,7 +570,9 @@ export class PromotionsService {
 				signal,
 				buildProjectLeaveCommitMessage(project),
 			);
-			return pushed ? { commitSha: pushed.commitSha } : {};
+			if (pushed) return { commitSha: pushed.commitSha };
+			throwIfLockLost(signal);
+			return {};
 		} catch (error) {
 			throwIfLockLost(signal);
 			if (error instanceof PromotionLockLostError) throw error;

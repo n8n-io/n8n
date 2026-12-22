@@ -1291,6 +1291,37 @@ describe('A failure after the pushed removal from the repository of a Promote en
 	);
 
 	it.each(actions)(
+		'$action stops with 503 and keeps it when the lock is lost during a removal that pushes nothing',
+		async ({ run, kept }) => {
+			await newRemote('own');
+			expect((await link(ownPromote.id, orders.id)).status).toBe(200);
+			emit.mockClear();
+			const controller = new AbortController();
+			const restoreLease = abortableLease(() => ownPromote.id, controller.signal);
+			const gitService = Container.get(PromotionsGitService);
+			const prepare = gitService.prepareCheckoutForPromotion.bind(gitService);
+			const prepareSpy = vi
+				.spyOn(gitService, 'prepareCheckoutForPromotion')
+				.mockImplementation(async (checkout) => {
+					try {
+						return await prepare(checkout);
+					} finally {
+						controller.abort();
+					}
+				});
+
+			const response = await run();
+			restoreLease();
+			prepareSpy.mockRestore();
+
+			expect(response.status, JSON.stringify(response.body)).toBe(503);
+			await kept();
+			expect(unlinkedEvents()).toEqual([]);
+		},
+		60_000,
+	);
+
+	it.each(actions)(
 		'$action says so when the database write fails after the push, and a retry finishes without a second commit',
 		async ({ run, kept, failed, failWrite }) => {
 			const ownRemote = await linkAndPromoteOrders();
