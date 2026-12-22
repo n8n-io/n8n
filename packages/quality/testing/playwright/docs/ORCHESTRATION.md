@@ -194,6 +194,8 @@ capabilities, and services. `distribute-tests.mjs` reads `orchestration` setting
 `distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
 to select the Docker images for each shard.
 
+In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact` and runs Playwright discovery and shard packing while the image builds.
+
 ## Scripts
 
 | Script | Purpose |
