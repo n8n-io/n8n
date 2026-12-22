@@ -312,6 +312,48 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 	}
 
 	/**
+	 * Workflows with a published-version mapping whose `publishedProjectId` equals none of their
+	 * owner rows, with no record in flight and no retry note for the active version; a workflow
+	 * with no owner row is left out.
+	 */
+	async findOwnerMismatchedWorkflowIds(): Promise<string[]> {
+		const outboxTableName = this.getTableName('workflow_publication_outbox');
+		const retryStateTableName = this.getTableName('workflow_publication_retry_state');
+		const workflowTableName = this.getTableName('workflow_entity');
+		const publishedVersionTableName = this.getTableName('workflow_published_version');
+		const sharedWorkflowTableName = this.getTableName('shared_workflow');
+
+		const rows: Array<{ workflowId: string }> = await this.query(
+			`SELECT pv."workflowId" AS "workflowId"
+			 FROM ${publishedVersionTableName} pv
+			 INNER JOIN ${workflowTableName} w ON w."id" = pv."workflowId"
+			 WHERE EXISTS (
+				 SELECT 1 FROM ${sharedWorkflowTableName} sw
+				 WHERE sw."workflowId" = pv."workflowId"
+				 AND sw."role" = 'workflow:owner'
+			 )
+			 AND NOT EXISTS (
+				 SELECT 1 FROM ${sharedWorkflowTableName} sw
+				 WHERE sw."workflowId" = pv."workflowId"
+				 AND sw."role" = 'workflow:owner'
+				 AND sw."projectId" = pv."publishedProjectId"
+			 )
+			 AND NOT EXISTS (
+				 SELECT 1 FROM ${outboxTableName} o
+				 WHERE o."workflowId" = pv."workflowId"
+				 AND o."status" IN ('${Status.Pending}', '${Status.InProgress}')
+			 )
+			 AND NOT EXISTS (
+				 SELECT 1 FROM ${retryStateTableName} retry
+				 WHERE retry."workflowId" = pv."workflowId"
+				 AND retry."targetVersionId" = w."activeVersionId"
+			 )`,
+		);
+
+		return rows.map((row) => row.workflowId);
+	}
+
+	/**
 	 * Published workflows where any trigger-status row was recorded for a version
 	 * other than the workflow's canonical `activeVersionId`. Catches a crash or a
 	 * stale (zombie) writer between the published-version advance and the status

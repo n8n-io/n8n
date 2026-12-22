@@ -166,6 +166,11 @@ export class WorkflowPublicationReconciler {
 						await this.outboxRepository.findVersionSkewedWorkflowIds(),
 						'Re-enqueuing workflows whose published version diverged from the active version',
 					);
+					const ownerMismatched = await this.outboxRepository.findOwnerMismatchedWorkflowIds();
+					const ownerMismatch = await republish(
+						ownerMismatched.filter((id) => !enqueuedThisPass.has(id)),
+						'Re-enqueuing workflows whose published project is no longer an owner',
+					);
 					// Also after the earlier drains, for the same reason: rows those
 					// passes already converged must not be re-detected here.
 					const statusDrift = await republish(
@@ -186,6 +191,7 @@ export class WorkflowPublicationReconciler {
 					span.setAttribute('n8n.publication.deficient_workflows', missing);
 					span.setAttribute('n8n.publication.surplus_workflows', surplus);
 					span.setAttribute('n8n.publication.version_skewed_workflows', versionSkew);
+					span.setAttribute('n8n.publication.owner_mismatched_workflows', ownerMismatch);
 					span.setAttribute('n8n.publication.status_drifted_workflows', statusDrift);
 					span.setAttribute('n8n.publication.unreported_workflows', unreported);
 
@@ -195,6 +201,7 @@ export class WorkflowPublicationReconciler {
 						deficientCount: missing,
 						surplusCount: surplus,
 						versionSkewCount: versionSkew,
+						ownerMismatchCount: ownerMismatch,
 						statusDriftCount: statusDrift,
 						unreportedCount: unreported,
 						durationMs: Date.now() - startedAt,
@@ -207,6 +214,7 @@ export class WorkflowPublicationReconciler {
 						deficientCount: 0,
 						surplusCount: 0,
 						versionSkewCount: 0,
+						ownerMismatchCount: 0,
 						statusDriftCount: 0,
 						unreportedCount: 0,
 						durationMs: Date.now() - startedAt,
