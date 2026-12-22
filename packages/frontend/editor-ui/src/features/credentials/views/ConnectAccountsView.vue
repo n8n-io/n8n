@@ -504,6 +504,7 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 	align-items: center;
 	width: 100%;
 	max-width: 36rem;
+	overflow-wrap: anywhere;
 }
 
 .card {
