@@ -7,7 +7,7 @@ import type {
 	SystemAgentEndedBackgroundJob,
 } from '@/modules/agents/system-agents/system-agent.types';
 
-import { ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
+import { isAssistantBrowserAgent } from './assistant-browser-agent';
 import {
 	AUTO_FOLLOW_UP_MESSAGE,
 	BACKGROUND_TASKS_ENDED_CLOSE_TAG,
@@ -34,7 +34,7 @@ const REPORT_OUTCOMES = ['succeeded', 'blocked', 'denied', 'failed'] as const;
 export type CloudBrowserJobOutcome = (typeof REPORT_OUTCOMES)[number] | 'cancelled' | 'unreported';
 
 export function isCloudBrowserJob(job: SystemAgentEndedBackgroundJob): boolean {
-	return job.subAgentId === ASSISTANT_BROWSER_AGENT_ID;
+	return isAssistantBrowserAgent(job.subAgentId);
 }
 
 /**

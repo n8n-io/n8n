@@ -82,7 +82,7 @@ describe('ModelComparisonPlanner', () => {
 			repeats?: number;
 			goldCaseIds?: string[];
 		},
-		options = { resolveGoals: true },
+		options: { resolveGoals: boolean; onlyCandidates?: boolean } = { resolveGoals: true },
 	) =>
 		await planner().plan(user, 'project-1', 'agent-1', { models: [CANDIDATE], ...input }, options);
 
@@ -128,6 +128,7 @@ describe('ModelComparisonPlanner', () => {
 					caseTitle: 'Message of c000',
 					goal: 'Goal of c000',
 					userMessages: ['Message of c000'],
+					originalCostUsd: 0.1,
 				},
 				expect.objectContaining({ goldCaseId: 'c001' }),
 			]);
@@ -193,6 +194,20 @@ describe('ModelComparisonPlanner', () => {
 			await expect(result).rejects.toThrow(
 				`This comparison needs 201 runs. The limit is ${MAX_RUNS_PER_COMPARISON}. Pick fewer cases, models or repeats.`,
 			);
+		});
+
+		it('counts only the candidate runs for a replay, which keeps the baseline runs', async () => {
+			usage.findUsageByThreadId.mockResolvedValue([{ cost: 0.1 }] as never);
+			// 67 cases x 3 models is over the limit with the baseline, and 134 runs without it.
+			source.listForAgent.mockResolvedValue(rows(67));
+
+			const result = await plan(
+				{ models: [CANDIDATE, OTHER], repeats: 1 },
+				{ resolveGoals: true, onlyCandidates: true },
+			);
+
+			expect(result.totalRuns).toBe(67 * 2);
+			expect(result.estimatedCostUsd).toBeCloseTo(0.1 * 67 * 2, 10);
 		});
 
 		it.each([MIN_REPEATS - 1, MAX_REPEATS + 1, 2.5])('refuses %s repeats', async (repeats) => {
@@ -449,6 +464,15 @@ describe('ModelComparisonPlanner', () => {
 
 			await expect(plan({}, { resolveGoals: false })).rejects.toThrow(UNREADABLE_SESSION_REASON);
 			expect(checker.check).not.toHaveBeenCalled();
+		});
+		it('counts only the cases whose session the user can read', async () => {
+			readableSessions.of.mockResolvedValue(new Set(['thread-c001']));
+
+			expect(await planner().countCases(user, 'project-1', 'agent-1')).toBe(1);
+			expect(readableSessions.of).toHaveBeenCalledWith('user-1', 'project-1', 'agent-1', [
+				'thread-c000',
+				'thread-c001',
+			]);
 		});
 	});
 

@@ -43,6 +43,7 @@ import {
 	safeErrorDetails,
 	type CloudBrowserLoginReporter,
 	type CloudBrowserSavedLoginPolicy,
+	type CloudBrowserSessionHooks,
 	type CloudBrowserStartedSession,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
@@ -262,6 +263,7 @@ export async function createCloudBrowserTools({
 	sessionAttribution,
 	isSavedLoginAllowed: savedLoginPolicy = async () => false,
 	reportLoginResults,
+	onSessionEvent,
 	agentId,
 	projectId,
 	logger,
@@ -279,6 +281,7 @@ export async function createCloudBrowserTools({
 	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
 	/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
 	reportLoginResults?: CloudBrowserLoginReporter;
+	onSessionEvent?: CloudBrowserSessionHooks['onSessionEvent'];
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -314,12 +317,20 @@ export async function createCloudBrowserTools({
 		resources: AffectedResource[],
 	) => {
 		const policy = await siteApprovalPolicy();
+		const loginSite = sessions.savedLoginDomain(threadId);
 		for (const { kind, resource: hostname, description } of resources) {
 			// Only hostnames are checked here, so a call that touches anything else does not run.
 			if (kind !== 'host') return errorResult(UNSUPPORTED_RESOURCE_MESSAGE);
 			if (hostname === NO_HOSTNAME) return errorResult(NO_HOST_MESSAGE);
 			if (policy === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
-			if (policy === 'always_allow') continue;
+			// A session that uses a saved login acts as the user, so it asks before it goes to a
+			// different site, also when the policy allows every site.
+			if (
+				policy === 'always_allow' &&
+				(!loginSite || (await registrableDomainOf(hostname)) === loginSite)
+			) {
+				continue;
+			}
 			if (sessions.isHostnameAllowed(threadId, hostname)) continue;
 			if (ctx.approvalContext?.approvedKeys.has(hostnameGrantKey(hostname))) continue;
 			return await ctx.suspend(
@@ -472,7 +483,7 @@ export async function createCloudBrowserTools({
 					{
 						type: 'approval',
 						toolName: CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
-						displayName: 'Create credential',
+						displayName: `Create credential in ${allowed.projectLabel}`,
 						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
 						args: { name, type, data, resolveData },
@@ -671,7 +682,7 @@ export async function createCloudBrowserTools({
 					loginDomain,
 					...(savedLoginDecision === 'useSavedLogin' && { useSavedLogin: true }),
 				},
-				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults },
+				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults, onSessionEvent },
 			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {
@@ -902,7 +913,7 @@ function kindOf(value: unknown): string {
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */
 function credentialCardDescription(name: string, type: string, sourceHostnames: string[]): string {
-	const credential = `${name} (${type})`;
+	const credential = `"${name}" (${type})`;
 	return sourceHostnames.length > 0
 		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
 		: credential;

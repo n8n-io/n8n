@@ -149,7 +149,22 @@ condition.
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |
 | `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
 | `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/node-icons/*` | The built-in node icons as plain SVG files. See [Node icons](#node-icons).                   |
 | `@n8n/design-system/package.json` | The manifest.                                                                                |
+
+### Node icons
+
+Each built-in node icon `node:<name>` is available as the plain SVG file
+`node-icons/<name>.svg`. Use it in tools that run outside the editor. You do not need Vue
+or a build tool:
+
+```js
+const file = require.resolve('@n8n/design-system/node-icons/http-request.svg');
+const svg = fs.readFileSync(file, 'utf8');
+```
+
+The SVGs use `currentColor`. The matching colours are the
+`--node--icon--color--<iconColor>` tokens in `theme.css`.
 
 ## Develop the package
 
@@ -217,8 +232,18 @@ to an absolute path.
 #### Visual tests in CI
 
 The `Visual tests` check runs on a PR that changes the design system, the storybook package,
-the shared frontend sources they use, or the lockfile. It renders the base branch and your
-branch in the same job, and compares them. It is not a required check yet.
+the shared frontend sources they use, or the lockfile. It compares the screenshots of your branch
+with the base branch. It is not a required check yet.
+
+The first line of the job summary tells where the base screenshots come from:
+
+- "Baseline: `master` run <link>": the job downloaded the screenshots that a `master` run of
+  `Test: Visual baseline` stored for the same visual inputs as your base. This saves the time of
+  a second render.
+- "Baseline: rendered in this run": the job found no usable stored baseline, so it rendered the
+  base branch itself, before your branch. This happens when no baseline matches, when the stored
+  baseline is incomplete or unreadable, or when the lookup or the download fails. A warning in the
+  job log gives the reason for the last three. The result is the same. Only the job takes longer.
 
 To read the result:
 

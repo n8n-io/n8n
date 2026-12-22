@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-base",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "description": "Base nodes of n8n",
   "main": "index.js",
   "typesVersions": {
@@ -235,6 +235,7 @@
       "dist/credentials/Ldap.credentials.js",
       "dist/credentials/LemlistApi.credentials.js",
       "dist/credentials/LinearApi.credentials.js",
+      "dist/credentials/LinearClientCredentialsOAuth2Api.credentials.js",
       "dist/credentials/LinearOAuth2Api.credentials.js",
       "dist/credentials/LineNotifyOAuth2Api.credentials.js",
       "dist/credentials/LingvaNexApi.credentials.js",
@@ -946,11 +947,11 @@
   },
   "dependencies": {
     "@aws-crypto/sha256-js": "5.2.0",
-    "@aws-sdk/credential-providers": "3.808.0",
-    "@smithy/node-http-handler": "4.5.0",
+    "@aws-sdk/credential-providers": "catalog:",
+    "@smithy/node-http-handler": "catalog:",
     "@smithy/protocol-http": "5.3.12",
     "@smithy/signature-v4": "catalog:",
-    "@smithy/types": "4.13.1",
+    "@smithy/types": "catalog:",
     "@n8n/backend-network": "workspace:*",
     "@confluentinc/kafka-javascript": "catalog:",
     "@kafkajs/confluent-schema-registry": "3.8.0",

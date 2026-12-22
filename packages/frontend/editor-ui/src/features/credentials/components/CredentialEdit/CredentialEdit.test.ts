@@ -937,8 +937,7 @@ describe('CredentialEdit', () => {
 			});
 
 			await waitFor(() => {
-				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledTimes(1);
-				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledWith(
+				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledExactlyOnceWith(
 					'personal-project',
 				);
 			});

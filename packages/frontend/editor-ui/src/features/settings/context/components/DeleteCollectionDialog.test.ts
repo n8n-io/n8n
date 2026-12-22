@@ -1,4 +1,4 @@
-import type { KnowledgeCollectionAgentDto, KnowledgeCollectionDto } from '@n8n/api-types';
+import type { KnowledgeCollectionAgentUsageDto, KnowledgeCollectionDto } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
@@ -59,8 +59,13 @@ function collection(overrides: Partial<KnowledgeCollectionDto> = {}): KnowledgeC
 	};
 }
 
-function agentsNamed(names: string[]): KnowledgeCollectionAgentDto[] {
-	return names.map((name, index) => ({ id: `agent-${index + 1}`, name, projectId: 'team-1' }));
+function agentsNamed(names: string[]): KnowledgeCollectionAgentUsageDto[] {
+	return names.map((name, index) => ({
+		id: `agent-${index + 1}`,
+		name,
+		projectId: 'team-1',
+		usedBytes: 0,
+	}));
 }
 
 const renderDialog = createComponentRenderer(DeleteCollectionDialog);
@@ -74,7 +79,7 @@ describe('DeleteCollectionDialog', () => {
 		collectionsStore.deleteCollection.mockResolvedValue(undefined);
 		// The agent names stay pending unless a test resolves them.
 		collectionsStore.listCollectionAgents.mockReturnValue(
-			createDeferredPromise<KnowledgeCollectionAgentDto[]>().promise,
+			createDeferredPromise<KnowledgeCollectionAgentUsageDto[]>().promise,
 		);
 		showError.mockReset();
 		showMessage.mockReset();

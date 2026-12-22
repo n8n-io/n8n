@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
@@ -466,6 +464,13 @@ export const BudgetGuardrailConfigSchema = z
 		enabled: z.boolean(),
 		monthlyBudgetUsd: PositiveUsdSchema.optional(),
 		alertThresholdPercent: z.number().int().min(1).max(100).optional(),
+		/**
+		 * A human-review configuration the monthly threshold alert routes to in
+		 * addition to the Cloud email. Refers to an entry of the agent's
+		 * `hitlConfigurations`; a channel destination is rejected at validation.
+		 * Requires `alertThresholdPercent` (and therefore `monthlyBudgetUsd`).
+		 */
+		alertConfigurationId: z.string().min(1).optional(),
 		sessionCostCapUsd: PositiveUsdSchema.optional(),
 	})
 	.superRefine((budget, ctx) => {
@@ -474,6 +479,13 @@ export const BudgetGuardrailConfigSchema = z
 				code: 'custom',
 				path: ['alertThresholdPercent'],
 				message: 'Set a monthly budget to use an alert threshold',
+			});
+		}
+		if (budget.alertConfigurationId !== undefined && budget.alertThresholdPercent === undefined) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['alertConfigurationId'],
+				message: 'Set an alert threshold to route the alert to a review',
 			});
 		}
 	});

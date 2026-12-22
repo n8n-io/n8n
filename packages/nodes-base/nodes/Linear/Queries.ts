@@ -33,6 +33,7 @@ export const query = {
 							id
 							url
 							enabled
+							secret
 						}
 						pageInfo {
 							hasNextPage

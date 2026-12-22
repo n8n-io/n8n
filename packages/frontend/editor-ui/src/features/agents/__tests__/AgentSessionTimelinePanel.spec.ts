@@ -858,4 +858,75 @@ describe('AgentSessionTimelinePanel', () => {
 			expect(wrapper.find(budgetCard).exists()).toBe(true);
 		});
 	});
+
+	it('renders fired wakeup events between the first agent response and the wake turn response', async () => {
+		const firstReplyAt = new Date('2026-12-15T17:25:48.000Z').getTime();
+		const firedAt = '2026-12-15T17:26:47.000Z';
+		const wakeReplyAt = new Date('2026-12-15T17:26:48.000Z').getTime();
+
+		getThreadDetail.mockResolvedValue({
+			...detail,
+			executions: [
+				{
+					...keyboardExecution,
+					id: 'exec-1',
+					startedAt: '2026-12-15T17:25:45.000Z',
+					userMessage: 'Set a wake timer for 1 minute',
+					timeline: [
+						{
+							type: 'text',
+							content: 'Wake timer set for 1 minute.',
+							timestamp: firstReplyAt,
+						},
+					],
+				},
+				{
+					...keyboardExecution,
+					id: 'exec-2',
+					startedAt: '2026-12-15T17:26:47.100Z',
+					userMessage: null,
+					inputMessages: [],
+					timeline: [
+						{
+							type: 'text',
+							content: 'The wake timer fired.',
+							timestamp: wakeReplyAt,
+						},
+					],
+				},
+			],
+			firedWakeups: [
+				{
+					id: 'timer-fired-1',
+					wakeAt: firedAt,
+					firedAt,
+					status: 'fired',
+					mode: 'same_session',
+					reason: 'Confirm wake timer works',
+					createdAt: '2026-12-15T17:25:47.000Z',
+				},
+			],
+		});
+
+		const wrapper = mountPanel();
+		await flushPromises();
+
+		const items = wrapper.findComponent({ name: 'SessionTimelineTable' }).props('items') as Array<{
+			kind: string;
+			content?: string;
+			timestamp: number;
+		}>;
+		const firstReplyIndex = items.findIndex(
+			(item) => item.kind === 'agent' && item.content === 'Wake timer set for 1 minute.',
+		);
+		const wakeupIndex = items.findIndex((item) => item.kind === 'wakeup');
+		const wakeReplyIndex = items.findIndex(
+			(item) => item.kind === 'agent' && item.content === 'The wake timer fired.',
+		);
+
+		expect(firstReplyIndex).toBeGreaterThanOrEqual(0);
+		expect(wakeupIndex).toBeGreaterThan(firstReplyIndex);
+		expect(wakeReplyIndex).toBeGreaterThan(wakeupIndex);
+		expect(items[wakeupIndex].content).toBe('Confirm wake timer works');
+	});
 });

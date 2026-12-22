@@ -1,14 +1,8 @@
 import type { ExecutionRunBy } from '@n8n/api-types';
-import type {
-	ICredentialsBase,
-	IExecutionBase,
-	IExecutionDb,
-	ITagBase,
-	IWorkflowDb,
-} from '@n8n/db';
+import type { ICredentialsBase, IExecutionBase, IExecutionDb, IWorkflowDb } from '@n8n/db';
 import type { AssignableGlobalRole } from '@n8n/permissions';
 import type { IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import type { Application, Response } from 'express';
+import type { Response } from 'express';
 import type {
 	ExecutionError,
 	ICredentialDataDecryptedObject,
@@ -17,7 +11,6 @@ import type {
 	IRun,
 	ITelemetryTrackProperties,
 	IWorkflowBase,
-	CredentialLoadingDetails,
 	WorkflowExecuteMode,
 	ExecutionStatus,
 	ExecutionSummary,
@@ -29,13 +22,7 @@ import type {
 } from 'n8n-workflow';
 import type PCancelable from 'p-cancelable';
 
-import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { ExternalHooks } from '@/external-hooks';
 import type { LicenseRenewalHealth } from '@/license';
-
-export interface ICredentialsTypeData {
-	[key: string]: CredentialLoadingDetails;
-}
 
 export interface ICredentialsOverwrite {
 	[key: string]: ICredentialDataDecryptedObject;
@@ -63,21 +50,8 @@ export interface ParsedCredentialsOverwrites {
 }
 
 // ----------------------------------
-//               tags
-// ----------------------------------
-
-export interface ITagToImport extends ITagBase {
-	createdAt?: string;
-	updatedAt?: string;
-}
-
-// ----------------------------------
 //            workflows
 // ----------------------------------
-
-export interface IWorkflowResponse extends IWorkflowBase {
-	id: string;
-}
 
 export interface IWorkflowVersionMetadata {
 	versionMetadata?: {
@@ -116,8 +90,6 @@ export type ICredentialsDecryptedDb = ICredentialsBase & ICredentialsDecrypted;
 
 export type ICredentialsDecryptedResponse = ICredentialsDecryptedDb;
 
-export type SaveExecutionDataType = 'all' | 'none';
-
 /** Payload for updating an execution. */
 export type UpdateExecutionPayload = Omit<IExecutionDb, 'id' | 'createdAt' | 'storedAt'>;
 
@@ -133,8 +105,11 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
-	/** Who started this execution. Absent when n8n does not know. */
-	runBy?: ExecutionRunBy;
+	/**
+	 * Who started this execution. `null` when no account started it. The controller
+	 * always sets it, so a missing value means a response from another endpoint.
+	 */
+	runBy?: ExecutionRunBy | null;
 	/** The account that started this execution. The controller replaces it with `runBy`. */
 	startedById?: string | null;
 }
@@ -143,14 +118,6 @@ export interface IExecutionsListResponse {
 	count: number;
 	results: ExecutionSummary[];
 	estimated: boolean;
-}
-
-export interface ExecutionStopResult {
-	finished?: boolean;
-	mode: WorkflowExecuteMode;
-	startedAt: Date;
-	stoppedAt?: Date;
-	status: ExecutionStatus;
 }
 
 export interface IExecutionsCurrentSummary {
@@ -201,14 +168,6 @@ export interface IExecutingWorkflowData {
 	workflowExecution?: PCancelable<IRun>;
 	status: ExecutionStatus;
 	isQueueJob?: boolean;
-}
-
-export interface IActiveDirectorySettings {
-	enabled: boolean;
-}
-
-export interface IPackageVersions {
-	cli: string;
 }
 
 export interface IWorkflowErrorData {
@@ -298,11 +257,4 @@ export interface ILicensePostResponse extends ILicenseReadResponse {
 export interface Invitation {
 	email: string;
 	role: AssignableGlobalRole;
-}
-
-export interface N8nApp {
-	app: Application;
-	restEndpoint: string;
-	externalHooks: ExternalHooks;
-	activeWorkflowManager: ActiveWorkflowManager;
 }

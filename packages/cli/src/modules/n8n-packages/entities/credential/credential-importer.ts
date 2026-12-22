@@ -65,16 +65,19 @@ export class CredentialImporter {
 		context: ImportContext,
 		request: CredentialBindingRequest,
 	): Promise<CredentialImportPlan> {
-		const resolution = await this.withoutAllowedUnresolved(
+		const resolution = await this.withExistingIdsMarked(
 			request,
-			await this.credentialMatcherFactory
-				.getMatcher(request.matchingMode)
-				.match(request.requirements, {
-					projectId: context.projectId,
-					user: context.user,
-					credentialBindings: request.credentialBindings,
-					excludePersonalRoute: request.personalRoute === 'exclude',
-				}),
+			await this.withoutAllowedUnresolved(
+				request,
+				await this.credentialMatcherFactory
+					.getMatcher(request.matchingMode)
+					.match(request.requirements, {
+						projectId: context.projectId,
+						user: context.user,
+						credentialBindings: request.credentialBindings,
+						excludePersonalRoute: request.personalRoute === 'exclude',
+					}),
+			),
 		);
 		const stubIds = new Map(
 			credentialsToStub(request.missingMode, resolution).map(({ sourceId }) => [
@@ -124,17 +127,16 @@ export class CredentialImporter {
 		});
 		const destinations = new Map(credentials.map((credential) => [credential.id, credential]));
 		const ids = [...destinations.keys()];
-		const [updatable, readable] =
-			ids.length > 0
-				? await Promise.all([
-						this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
-							'credential:update',
-						]),
-						this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
-							'credential:read',
-						]),
-					])
-				: [new Set<string>(), new Set<string>()];
+		const [readable, updatable] = await Promise.all([
+			this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+				'credential:read',
+			]),
+			request.allowCredentialValueTransfer
+				? undefined
+				: this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+						'credential:update',
+					]),
+		]);
 
 		for (const packageCredential of requested) {
 			const { id, name, description } = packageCredential;
@@ -158,7 +160,7 @@ export class CredentialImporter {
 					? keepExpressionValues(packageCredential.data)
 					: undefined;
 
-			if (!updatable.has(id)) {
+			if (updatable && !updatable.has(id)) {
 				// Without update scope, do not decrypt: expressions cannot be compared.
 				const plainDiffers =
 					destination.name !== name ||
@@ -228,8 +230,36 @@ export class CredentialImporter {
 	}
 
 	/**
+	 * Under `id-only`, a created credential gets the source id. This method marks each `not_found`
+	 * failure whose id is already on the instance. The mark blocks the import before the first
+	 * write. The matcher gives the reason only to a user who can read all credentials. Thus this
+	 * lookup runs for each user. The import never reports the mark.
+	 */
+	private async withExistingIdsMarked(
+		request: CredentialBindingRequest,
+		resolution: CredentialResolution,
+	): Promise<CredentialResolution> {
+		if (request.matchingMode !== 'id-only') return resolution;
+		const candidates = credentialsToStub(request.missingMode, resolution);
+		if (candidates.length === 0) return resolution;
+
+		const onInstance = await this.credentialsService.findUsageScopes(
+			candidates.map(({ sourceId }) => sourceId),
+		);
+		if (onInstance.size === 0) return resolution;
+		return {
+			...resolution,
+			failures: resolution.failures.map((failure) =>
+				failure.kind === 'not_found' && onInstance.has(failure.sourceId)
+					? { ...failure, existsOnInstance: true }
+					: failure,
+			),
+		};
+	}
+
+	/**
 	 * Compares each matched credential in the update scope that has a package file with its
-	 * stored state. A match the user cannot update is not read. It is `forbidden` unless the
+	 * stored state. A match the operation cannot update is not read. It is `forbidden` unless the
 	 * package would leave it unchanged.
 	 * Decrypted values stay in this method: the plan keeps only ids and the package payload.
 	 */
@@ -278,14 +308,13 @@ export class CredentialImporter {
 			});
 		}
 
-		// Matching needs only use access. The comparison reads the stored secret, so a match in
-		// scope that the user cannot update blocks without being read.
+		// Archive imports require update access. Apply can update readable credentials in scope.
 		const updatableIds =
 			inScope.length > 0
 				? await this.credentialsFinder.findCredentialIdsWithScopeForUser(
 						[...new Set(inScope.map(({ match }) => match.targetId))],
 						user,
-						['credential:update'],
+						[request.allowCredentialValueTransfer ? 'credential:read' : 'credential:update'],
 					)
 				: new Set<string>();
 		const candidates: CredentialUpdateCandidate[] = [];

@@ -401,7 +401,6 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: true,
 			permissions: '',
 			browserUseEnabled: true,
-			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
@@ -837,6 +836,7 @@ describe('GlobalConfig', () => {
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
 			sandboxEnabled: false,
+			sandboxFilesEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
@@ -934,6 +934,14 @@ describe('GlobalConfig', () => {
 
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
 	});
+
+	it.each(['native', 'brave', 'searxng', 'disabled'])(
+		'reads the Assistant search provider %s',
+		(provider) => {
+			process.env = { N8N_INSTANCE_AI_SEARCH_PROVIDER: provider };
+			expect(Container.get(GlobalConfig).instanceAi.searchProvider).toBe(provider);
+		},
+	);
 
 	it.each([
 		['chat', 'chat', 0],

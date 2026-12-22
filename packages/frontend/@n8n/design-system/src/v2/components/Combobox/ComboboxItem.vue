@@ -6,7 +6,7 @@ import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiG
 import type { IconOrEmojiGlyphProps } from '../../../utils/iconOrEmoji';
 
 import { defaultLeadingIconSize, defaultLeadingIconStrokeWidth } from '../../utils/fieldIconSize';
-import type { ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
+import type { ComboboxItemOverflow, ComboboxItemSlots, ComboboxOptionBase } from './Combobox.types';
 import { ComboboxItem, ComboboxItemIndicator } from './reka-ui';
 
 defineOptions({ inheritAttrs: false });
@@ -18,6 +18,11 @@ const props = withDefaults(
 		ComboboxOptionBase & {
 			/** Leading glyph size. The combobox sets this from the field size. */
 			iconSize?: IconOrEmojiGlyphProps['size'];
+			/**
+			 * How the label fits when it is wider than the row.
+			 * @default 'truncate'
+			 */
+			itemOverflow?: ComboboxItemOverflow;
 			/** Leading glyph stroke width. The combobox sets this from the field size. */
 			strokeWidth?: IconOrEmojiGlyphProps['strokeWidth'];
 		}
@@ -25,6 +30,7 @@ const props = withDefaults(
 	{
 		disabled: false,
 		iconSize: defaultLeadingIconSize,
+		itemOverflow: 'truncate',
 		strokeWidth: defaultLeadingIconStrokeWidth,
 	},
 );
@@ -45,7 +51,7 @@ const leadingUi = computed(() => ({
 <template>
 	<ComboboxItem
 		v-if="props.value !== ''"
-		:class="$style.root"
+		:class="[$style.root, props.itemOverflow === 'wrap' && $style.rootWrap]"
 		:disabled="props.disabled"
 		:value="props.value"
 		:text-value="filterText"
@@ -64,7 +70,13 @@ const leadingUi = computed(() => ({
 			/>
 		</slot>
 
-		<span :class="$style.itemText">
+		<span
+			:class="[
+				$style.itemText,
+				props.itemOverflow === 'truncate' ? $style.itemTextTruncate : $style.itemTextWrap,
+			]"
+			:data-overflow="props.itemOverflow"
+		>
 			<slot name="item-label" :item="props">
 				{{ props.label }}
 			</slot>
@@ -80,6 +92,7 @@ const leadingUi = computed(() => ({
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/floating-item' as floating-item;
+@use '@n8n/design-system/css/mixins/utils';
 
 .root {
 	@include floating-item.floating-item;
@@ -105,6 +118,12 @@ const leadingUi = computed(() => ({
 	}
 }
 
+.rootWrap {
+	align-items: flex-start;
+	height: auto;
+	white-space: normal;
+}
+
 .itemLeading {
 	flex-shrink: 0;
 }
@@ -112,9 +131,17 @@ const leadingUi = computed(() => ({
 .itemText {
 	flex: 1;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+
+.itemTextTruncate {
+	@include utils.utils-ellipsis;
+}
+
+.itemTextWrap {
+	overflow: visible;
+	text-overflow: clip;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 .itemIndicator,

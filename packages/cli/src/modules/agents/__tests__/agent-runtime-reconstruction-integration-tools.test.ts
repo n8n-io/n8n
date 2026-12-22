@@ -63,6 +63,7 @@ import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
@@ -110,6 +111,7 @@ import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
@@ -179,6 +181,7 @@ function makeRuntimeReconstructionService(
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 }
 
@@ -340,6 +343,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		agentExecutionOrchestratorService = new AgentExecutionOrchestratorService(
 			logger,
@@ -424,6 +428,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillVersionTelemetry,
 			mock<InstanceSettings>(),
 			mock<CredentialsRepository>(),
+			mock<KnowledgeStorageUsageService>({
+				getAgentUsedBytes: async () => 0,
+			}),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(
@@ -456,6 +463,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock(),
 			mock<AgentServiceAccountService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		service = agentExecutionOrchestratorService;
 		markSharedTestSetupAsUsed(

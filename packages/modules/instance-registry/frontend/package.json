@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-instance-registry",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -20,7 +20,6 @@
   },
   "dependencies": {
     "@n8n/api-types": "workspace:*",
-    "@n8n/design-system": "workspace:*",
     "@n8n/frontend-module-sdk": "workspace:*",
     "@n8n/rest-api-client": "workspace:*",
     "@n8n/stores": "workspace:*",
@@ -28,6 +27,7 @@
     "vue": "catalog:frontend"
   },
   "devDependencies": {
+    "@n8n/design-system": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/frontend-vite-config": "workspace:*",
     "@n8n/playwright-janitor": "workspace:*",

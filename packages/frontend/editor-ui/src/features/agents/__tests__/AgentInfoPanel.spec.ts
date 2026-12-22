@@ -25,6 +25,7 @@ const loadVerifiedModelsMock = vi.fn();
 // call the mock must re-run when tests change the value.
 const defaultModelHolder = ref<Record<string, unknown> | null>(null);
 const getDefaultModelForPickerMock = vi.fn((..._args: unknown[]) => defaultModelHolder.value);
+const verificationStatus = ref<'idle' | 'loading' | 'resolved' | 'failed'>('resolved');
 
 function makeCatalog(): ProviderCatalog {
 	return {
@@ -57,14 +58,17 @@ function makeCatalog(): ProviderCatalog {
 const modelCatalog = ref<ProviderCatalog>(makeCatalog());
 
 // Mutable holder so tests can vary the composable's (localStorage-backed) selection state.
-const { credsHolder, missingCredentialIds, gatewayConfig, gatewayEnabled } = vi.hoisted(() => ({
-	credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
-	// IDs that the credentials store no longer has.
-	missingCredentialIds: new Set<string>(),
-	// `null` until the gateway config loads.
-	gatewayConfig: { value: {} as object | null },
-	gatewayEnabled: { value: true },
-}));
+const { credsHolder, credentialsLoading, missingCredentialIds, gatewayConfig, gatewayEnabled } =
+	vi.hoisted(() => ({
+		credsHolder: { value: { anthropic: 'credential-1' } as Record<string, string | null> },
+		// The agent's credential fetch runs.
+		credentialsLoading: { value: false },
+		// IDs that the credentials store no longer has.
+		missingCredentialIds: new Set<string>(),
+		// `null` until the gateway config loads.
+		gatewayConfig: { value: {} as object | null },
+		gatewayEnabled: { value: true },
+	}));
 
 vi.mock('@vueuse/core', async (importOriginal) => {
 	const actual = await importOriginal<typeof VueUse>();
@@ -142,6 +146,7 @@ vi.mock('../composables/useAgentProjectId', () => ({
 vi.mock('../composables/useAgentModelCredentials', () => ({
 	useAgentModelCredentials: () => ({
 		credentialsByProvider: credsHolder,
+		isLoading: credentialsLoading,
 		selectCredential: selectCredentialMock,
 		getCredentialsForProvider: (provider: string) =>
 			provider === 'anthropic'
@@ -173,38 +178,68 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	}),
 }));
 
-vi.mock('../composables/useModelCatalog', () => ({
-	useModelCatalog: () => ({
-		getModelInfo: (provider: string, model: string) => modelCatalog.value[provider]?.models[model],
-		ensureLoaded: ensureLoadedMock,
-		getModelsForPicker: () => ({
-			anthropic: {
-				models: [
-					{
-						provider: 'anthropic',
-						model: 'claude-sonnet-5-5',
-						name: 'Claude Sonnet 5.5',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
+// As in the real catalog, only the instance that loaded a project reads its models.
+vi.mock('../composables/useModelCatalog', () => {
+	return {
+		useModelCatalog: () => {
+			const instance = { loaded: false };
+			return {
+				getModelInfo: (provider: string, model: string) =>
+					modelCatalog.value[provider]?.models[model],
+				ensureLoaded: (...args: unknown[]) => {
+					instance.loaded = true;
+					return ensureLoadedMock(...args);
+				},
+				getCatalogForPicker: () =>
+					!instance.loaded
+						? {}
+						: {
+								openai: {
+									models: [
+										{
+											provider: 'openai',
+											model: 'gpt-5-mini',
+											name: 'GPT-5 mini',
+											description: null,
+											createdAt: null,
+											metadata: { functionCalling: true, available: true },
+										},
+									],
+								},
+							},
+				getModelsForPicker: () => ({
+					anthropic: {
+						models: [
+							{
+								provider: 'anthropic',
+								model: 'claude-sonnet-5-5',
+								name: 'Claude Sonnet 5.5',
+								description: null,
+								createdAt: null,
+								metadata: { functionCalling: true, available: true },
+							},
+							{
+								provider: 'anthropic',
+								model: 'claude-3-haiku',
+								name: 'Claude 3 Haiku',
+								description: null,
+								createdAt: null,
+								metadata: { functionCalling: true, available: true },
+							},
+						],
 					},
-					{
-						provider: 'anthropic',
-						model: 'claude-3-haiku',
-						name: 'Claude 3 Haiku',
-						description: null,
-						createdAt: null,
-						metadata: { functionCalling: true, available: true },
-					},
-				],
-			},
-		}),
-		getDefaultModelForPicker: getDefaultModelForPickerMock,
-		getVerifiedModels: getVerifiedModelsMock,
-		loadVerifiedModels: loadVerifiedModelsMock,
-		isLoading: ref(false),
-	}),
-}));
+				}),
+				getDefaultModelForPicker: getDefaultModelForPickerMock,
+				getVerificationStatus: () => verificationStatus.value,
+				getVerifiedModels: (...args: unknown[]) =>
+					instance.loaded ? getVerifiedModelsMock(...args) : undefined,
+				loadVerifiedModels: async (...args: unknown[]) =>
+					instance.loaded ? await loadVerifiedModelsMock(...args) : undefined,
+				isLoading: ref(false),
+			};
+		},
+	};
+});
 
 // The mock factory below reads these, so they must exist before the mocked module loads.
 const { gatewayGroup, installedGroups, restrictedCredentialTypes, selectInstalledCredentialMock } =
@@ -298,11 +333,14 @@ vi.mock('../components/model-picker/AgentModelPicker.vue', () => ({
 		template: '<div data-testid="agent-model-picker" />',
 		props: {
 			models: { type: null, default: null },
+			catalog: { type: null, default: null },
 			selected: { type: null, default: null },
 			credentialName: { type: null, default: undefined },
 			credentialMissing: { type: Boolean, default: false },
 			modelUnavailable: { type: Boolean, default: false },
 			providers: { type: null, default: null },
+			providersLoading: { type: Boolean, default: false },
+			defaultLoading: { type: Boolean, default: false },
 			gatewayBalance: { type: null, default: undefined },
 			defaultModelKey: { type: null, default: undefined },
 			canCreateCredential: { type: Boolean, default: false },
@@ -364,7 +402,9 @@ describe('AgentInfoPanel', () => {
 		restrictedCredentialTypes.clear();
 		modelCatalog.value = makeCatalog();
 		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
 		defaultModelHolder.value = null;
+		verificationStatus.value = 'resolved';
 	});
 
 	it('keeps the card heading accessible in the builder', function rendersCardHeader() {
@@ -1024,6 +1064,7 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		vi.clearAllMocks();
 		modelCatalog.value = makeCatalog();
 		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
 		defaultModelHolder.value = null;
 		pickerFlag.value = false;
 		installedGroups.value = [];
@@ -1049,6 +1090,51 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(picker.props('credentialName')).toBe('Credential credential-1');
 	});
 
+	it('waits for the agent credentials only while their fetch runs', () => {
+		pickerFlag.value = true;
+		(credsHolder as { value: unknown }).value = null;
+		credentialsLoading.value = true;
+		const loading = mountModelPanel(config);
+		expect(loading.findComponent({ name: 'AgentModelPicker' }).props('providersLoading')).toBe(
+			true,
+		);
+
+		// The fetch failed, or another view fetched credentials for another scope.
+		credentialsLoading.value = false;
+		const settled = mountModelPanel(config);
+		expect(settled.findComponent({ name: 'AgentModelPicker' }).props('providersLoading')).toBe(
+			false,
+		);
+	});
+
+	it('shows the picker placeholders while a new agent waits for its default model', () => {
+		pickerFlag.value = true;
+		const newAgent = { name: 'Support agent', model: '', instructions: '' };
+		const defaultLoading = () =>
+			mountModelPanel(newAgent).findComponent({ name: 'AgentModelPicker' }).props('defaultLoading');
+
+		(credsHolder as { value: unknown }).value = null;
+		credentialsLoading.value = true;
+		expect(defaultLoading()).toBe(true);
+
+		// The credentials are in. The model list of the default provider still loads.
+		credsHolder.value = { anthropic: 'credential-1' };
+		credentialsLoading.value = false;
+		verificationStatus.value = 'loading';
+		expect(defaultLoading()).toBe(true);
+
+		// The list failed, so no default comes. The user can pick a model.
+		verificationStatus.value = 'failed';
+		expect(defaultLoading()).toBe(false);
+	});
+
+	it('does not wait for a default model without a credential to give one', () => {
+		pickerFlag.value = true;
+		(credsHolder as { value: unknown }).value = {};
+		const wrapper = mountModelPanel({ name: 'Support agent', model: '', instructions: '' });
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultLoading')).toBe(false);
+	});
+
 	it('recommends the default of a personal credential before the managed one', () => {
 		pickerFlag.value = true;
 		credsHolder.value = { openai: AI_GATEWAY_MANAGED_TAG, anthropic: 'credential-1' };
@@ -1062,6 +1148,15 @@ describe('AgentInfoPanel with the model picker flag', () => {
 		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('defaultModelKey')).toBe(
 			'anthropic/claude-sonnet-5-5',
 		);
+	});
+
+	it('passes the public catalog to the new picker, for the provider preview', () => {
+		pickerFlag.value = true;
+		const wrapper = mountModelPanel(config);
+
+		expect(wrapper.findComponent({ name: 'AgentModelPicker' }).props('catalog')).toEqual([
+			expect.objectContaining({ key: 'openai/gpt-5-mini', name: 'GPT-5 mini' }),
+		]);
 	});
 
 	it('saves the model and the credential that the new picker selects', async () => {

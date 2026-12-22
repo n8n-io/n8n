@@ -20,26 +20,50 @@ on:
 permissions: {}
 
 jobs:
-  # Runs PR code (the Vite config and the stories), so its token can only read
-  # the repository contents.
+  # Runs PR code (the Vite config and the stories), so its token can only read:
+  # the repository contents, and with `actions: read` the stored baseline.
   render:
     name: Render screenshots
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
       new: ${{ steps.compare.outputs.new }}
       errors: ${{ steps.compare.outputs.errors }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
           # The merge commit and its parents, so the base renders from the same clone.
           fetch-depth: 2
           persist-credentials: false
+
+      # The stored `master` baseline for the base's visual inputs
+      # (`test-visual-baseline.yml`). It only saves time: on any error in the
+      # lookup or the download, `compare-visual.mjs` renders the base.
+      - name: Find the stored baseline
+        id: baseline
+        uses: ./.github/actions/run-workflow-script
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+        with:
+          script: .github/scripts/visual/find-visual-baseline.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the stored baseline
+        id: download
+        if: fromJSON(steps.baseline.outputs.result).runId != ''
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ fromJSON(steps.baseline.outputs.result).key }}
+          path: ${{ runner.temp }}/visual-references
+          run-id: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
@@ -58,6 +82,8 @@ jobs:
           # Use each checkout’s pinned pnpm to read its frozen lockfile.
           PNPM_CONFIG_PM_ON_FAIL: download
           BASE_REF: ${{ inputs.base-ref }}
+          BASELINE_RUN_ID: ${{ fromJSON(steps.baseline.outputs.result).runId }}
+          BASELINE_DOWNLOAD: ${{ steps.download.outcome }}
           REFERENCE_DIR: ${{ runner.temp }}/visual-references
           DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
         run: node .github/scripts/visual/compare-visual.mjs

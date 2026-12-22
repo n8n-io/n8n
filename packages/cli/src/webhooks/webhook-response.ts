@@ -50,12 +50,6 @@ export const isWebhookStreamResponse = (response: unknown): response is WebhookR
 	return isWebhookResponse(response) && response[WebhookResponseTag] === 'stream';
 };
 
-export const createNoResponse = (): WebhookNoResponse => {
-	return {
-		[WebhookResponseTag]: 'noResponse',
-	};
-};
-
 export const createStaticResponse = (
 	body: unknown,
 	code: number | undefined,

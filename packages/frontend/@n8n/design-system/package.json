@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@n8n/design-system",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,6 +29,7 @@
     "./style.css": "./dist/style.css",
     "./theme.css": "./dist/theme.css",
     "./css/*": "./dist/css/*",
+    "./node-icons/*": "./dist/node-icons/*",
     "./package.json": "./package.json"
   },
   "sideEffects": [
@@ -58,6 +59,7 @@
   },
   "devDependencies": {
     "@iconify/json": "catalog:",
+    "@internationalized/date": "catalog:frontend",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/playwright-janitor": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
@@ -100,7 +102,6 @@
     "vue-router": "catalog:frontend"
   },
   "dependencies": {
-    "@internationalized/date": "catalog:frontend",
     "@n8n/composables": "workspace:*",
     "@n8n/frontend-utils": "workspace:*",
     "@n8n/utils": "workspace:*",
