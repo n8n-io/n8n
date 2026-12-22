@@ -13,7 +13,7 @@
       "testCount": 20,
       "flakyRate": 0.0116
     },
-    "tests/e2e/credentials/crud.spec.ts": {
+    "tests/e2e/credentials/credentials.spec.ts": {
       "avgDuration": 213623,
       "testCount": 14,
       "flakyRate": 0.0173
