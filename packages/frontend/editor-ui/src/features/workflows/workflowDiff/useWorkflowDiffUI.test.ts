@@ -170,6 +170,23 @@ describe('useWorkflowDiffUI', () => {
 			expect(tagsDiff?.before).toContain('tag1');
 			expect(tagsDiff?.after).toContain('tag2');
 		});
+
+		it('should ignore the order of the tags', () => {
+			const billing = { id: '1', name: 'Billing' };
+			const finance = { id: '2', name: 'Finance' };
+			const sourceWorkflow = computed(() => createMockWorkflow({ tags: [billing, finance] }));
+			const targetWorkflow = computed(() => createMockWorkflow({ tags: [finance, billing] }));
+
+			const { settingsDiff } = useWorkflowDiffUI({
+				sourceWorkflow,
+				targetWorkflow,
+				nodesDiff: ref(new Map()),
+				connectionsDiff: ref(new Map()),
+				selectedDetailId: ref(undefined),
+			});
+
+			expect(settingsDiff.value).toEqual([]);
+		});
 	});
 
 	describe('version-scoped settings', () => {

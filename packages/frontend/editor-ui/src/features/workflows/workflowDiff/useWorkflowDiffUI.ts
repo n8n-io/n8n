@@ -82,12 +82,13 @@ export function useWorkflowDiffUI(options: UseWorkflowDiffUIOptions) {
 			});
 		}
 
-		const sourceTags = (sourceWorkflow.value?.tags ?? []).map((tag) =>
-			typeof tag === 'string' ? tag : tag.name,
-		);
-		const targetTags = (targetWorkflow.value?.tags ?? []).map((tag) =>
-			typeof tag === 'string' ? tag : tag.name,
-		);
+		// Sorted, because the two sides can list the same tags in a different order.
+		const sourceTags = (sourceWorkflow.value?.tags ?? [])
+			.map((tag) => (typeof tag === 'string' ? tag : tag.name))
+			.sort();
+		const targetTags = (targetWorkflow.value?.tags ?? [])
+			.map((tag) => (typeof tag === 'string' ? tag : tag.name))
+			.sort();
 
 		if (JSON.stringify(sourceTags) !== JSON.stringify(targetTags)) {
 			settings.push({

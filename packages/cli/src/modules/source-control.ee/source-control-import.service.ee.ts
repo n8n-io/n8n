@@ -748,6 +748,13 @@ export class SourceControlImportService {
 		return { tags: [], mappings: [] };
 	}
 
+	async getRemoteWorkflowTags(context: SourceControlContext, workflowId: string) {
+		const { tags, mappings } = await this.getRemoteTagsAndMappingsFromFile(context);
+		return tags.filter((tag) =>
+			mappings.some((mapping) => mapping.workflowId === workflowId && mapping.tagId === tag.id),
+		);
+	}
+
 	async getLocalTagsAndMappingsFromDb(context: SourceControlContext): Promise<ExportableTags> {
 		const localTags = await this.tagRepository.find({ select: ['id', 'name'] });
 		const localMappings = await this.workflowTagMappingRepository.find({
