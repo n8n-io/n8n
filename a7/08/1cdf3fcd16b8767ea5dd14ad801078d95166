@@ -1,0 +1,31 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemo.vue
+  s_366e9cb0a4ba32::t_51331fc4aa9a0f 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoDisabledReason.vue
+  s_366e9cb0a4ba32::t_561231a9540c7a 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoLabel.vue
+  s_366e9cb0a4ba32::t_73e4469658f319 1-24
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipDemoPlacement.vue
+  s_366e9cb0a4ba32::t_e428f2e6e4b240 1-26
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleNodeToolbar.vue
+  s_366e9cb0a4ba32::t_f2b5bc70477e71 1-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/Tooltip/TooltipExampleVariableRow.vue
+  s_366e9cb0a4ba32::t_5be96e01812d3b 1-36
+packages/frontend/@n8n/design-system-docs/src/pages/components/tooltip.mdx
+  s_366e9cb0a4ba32::t_7972cfc92a4a71 1-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7081cdf3fcd16b8767ea5dd14ad801078d95166",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemo.vue
+  s_366e9cb0a4ba32::t_4926eff13d6bcc 1-14
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoDefault.vue
+  s_366e9cb0a4ba32::t_836f2795637824 1-11
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoOrientation.vue
+  s_366e9cb0a4ba32::t_fb1ae5d9974ff9 1-34
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupDemoSingleOption.vue
+  s_366e9cb0a4ba32::t_b3b943800ca14d 1-39
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleAddDataTable.vue
+  s_366e9cb0a4ba32::t_a6f9b54deb39ab 1-45
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleApiKeyScopes.vue
+  s_366e9cb0a4ba32::t_88d2977a286d28 1-64
+packages/frontend/@n8n/design-system-docs/src/components/demos/RadioGroup/RadioGroupExampleDeleteFolder.vue
+  s_366e9cb0a4ba32::t_7bede094e387bd 1-57
+packages/frontend/@n8n/design-system-docs/src/pages/components/radio-group.mdx
+  s_366e9cb0a4ba32::t_a42672192f33e9 1-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee7803555b4f451b7db50e77771d016a94c47ed3",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
