@@ -59,6 +59,7 @@ import {
 	createAgentSkillRefsService,
 	type AgentFixtureOverrides,
 } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 vi.mock('../integrations/integrations-sync', () => ({ syncAgentIntegrations: vi.fn() }));
 
@@ -187,6 +188,7 @@ function makeService() {
 		chatIntegrationRegistry,
 		mock<AgentDefinitionService>(),
 		skillVersionTelemetry,
+		mock<CustomFieldValuesProxyService>(),
 	);
 
 	return {

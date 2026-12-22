@@ -12,7 +12,6 @@ import {
 	type ProjectExecutionUsageDto,
 	type ProjectExecutionUsagePage,
 } from '@n8n/api-types';
-import { loginOf } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -31,8 +30,8 @@ import type { ServerResponse } from 'node:http';
 
 import { ExecutionLimitAssignmentService } from './execution-limit-assignment.service';
 import { toValidPolicyScope } from './execution-limit-policy-input';
+import { internalApiActor } from './execution-limit-write-actor';
 import { ExecutionLimitsService } from './execution-limits.service';
-import type { LimitWriteActor } from './execution-limits.types';
 
 @RestController('/execution-limits')
 export class ExecutionLimitsController {
@@ -81,7 +80,7 @@ export class ExecutionLimitsController {
 		const policy = await this.assignmentService.assignPolicyToScope(
 			dto.policyId,
 			toValidPolicyScope(scope),
-			this.actor(req),
+			internalApiActor(req),
 		);
 		return toExecutionLimitScopePolicy(policy);
 	}
@@ -96,7 +95,7 @@ export class ExecutionLimitsController {
 	): Promise<void> {
 		await this.assignmentService.unassignPolicyFromScope(
 			toValidPolicyScope(scope),
-			this.actor(req),
+			internalApiActor(req),
 		);
 		res.statusCode = 204;
 		res.end();
@@ -143,11 +142,7 @@ export class ExecutionLimitsController {
 	): Promise<InstanceExecutionLimitDto> {
 		return await this.executionLimitsService.updateInstanceLimits(
 			{ periodUnit: dto.periodUnit, maxExecutions: dto.maxExecutions },
-			this.actor(req),
+			internalApiActor(req),
 		);
-	}
-
-	private actor(req: AuthenticatedRequest): LimitWriteActor {
-		return { userId: req.user.id, loginId: loginOf(req.ctx).loginId, publicApi: false };
 	}
 }
