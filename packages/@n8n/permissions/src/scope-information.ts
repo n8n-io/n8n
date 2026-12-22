@@ -54,6 +54,10 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Connect to MCP server',
 		description: 'Connect an AI client to custom MCP servers of a project.',
 	},
+	'mcpServer:publish': {
+		displayName: 'Publish MCP server',
+		description: 'Publish the draft of custom MCP servers as a new version.',
+	},
 	'mcpServer:manage': {
 		displayName: 'Manage MCP servers',
 		description: 'Enable or disable custom MCP servers for the instance.',
@@ -144,6 +148,11 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		displayName: 'Change Execution Limits',
 		description:
 			'Allows setting and removing the instance execution limit, the default for new projects, and the limit of every project.',
+	},
+	'modelUsage:read': {
+		displayName: 'View Model Usage',
+		description:
+			'Allows viewing the AI model calls of the instance, with their tokens and estimated cost.',
 	},
 	'projectExecutionLimit:read': {
 		displayName: 'View Project Execution Limit',

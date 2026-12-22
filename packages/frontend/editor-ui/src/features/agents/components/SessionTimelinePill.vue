@@ -32,7 +32,11 @@ const icon = computed((): IconName => {
 		case 'memory':
 			return 'brain';
 		case 'tool':
-			return props.toolName === 'do_not_respond' ? 'message-circle-off' : 'wrench';
+			if (props.toolName === 'do_not_respond') return 'message-circle-off';
+			if (props.toolName === 'wakeup_timers') return 'clock';
+			return 'wrench';
+		case 'wakeup':
+			return 'clock';
 		case 'workflow':
 			return 'workflow';
 		case 'node':

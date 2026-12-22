@@ -1,4 +1,4 @@
-import type { UpdatePromotionEnvironmentDto, UpdatePromotionSettingsDto } from '@n8n/api-types';
+import type { UpdatePromotionEnvironmentDto } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { GLOBAL_ADMIN_ROLE, type Project, type User } from '@n8n/db';
@@ -6,7 +6,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import nock from 'nock';
-import { onTestFinished, type MockInstance } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 
 import { PromotionEnvironment } from '@/modules/promotions.ee/database/entities/promotion-environment.entity';
@@ -19,7 +19,6 @@ import { storePromotionRemote } from '@/modules/promotions.ee/git-hosts/git-host
 import { PromotionEnvironmentResolver } from '@/modules/promotions.ee/promotion-environment.resolver';
 import { PromotionEnvironmentsService } from '@/modules/promotions.ee/promotion-environments.service';
 import { PromotionReviewsService } from '@/modules/promotions.ee/promotion-reviews.service';
-import { PromotionSettingsService } from '@/modules/promotions.ee/promotion-settings.service';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import {
@@ -195,17 +194,8 @@ describe('Promotion reviews in the Inbox', () => {
 		return environment.id;
 	}
 
-	/** Lets project admins promote or approve, and adds `member` as an admin of `project`. */
-	async function makeProjectAdmin<T extends User>(
-		member: T,
-		project: Project,
-		setting: 'whoCanPromote' | 'whoCanApprove',
-	) {
-		const settings = Container.get(PromotionSettingsService);
-		onTestFinished(async () => {
-			await settings.update(owner, { [setting]: 'instanceAdmins' } as UpdatePromotionSettingsDto);
-		});
-		await settings.update(owner, { [setting]: 'projectAdmins' } as UpdatePromotionSettingsDto);
+	/** Adds `member` as an admin of `project`. */
+	async function makeProjectAdmin<T extends User>(member: T, project: Project) {
 		await linkUserToProject(member, project, 'project:admin');
 		return member;
 	}
@@ -565,7 +555,7 @@ describe('Promotion reviews in the Inbox', () => {
 		const ofInstance = await insertReview(3);
 		gitlab({ 1: { state: 'opened' }, 2: { state: 'opened' }, 3: { state: 'opened' } });
 		const writes = gitlabWrites(3);
-		const member = await makeProjectAdmin(await createMember(), projectA, 'whoCanApprove');
+		const member = await makeProjectAdmin(await createMember(), projectA);
 
 		const asMember = await inbox(member, { state: 'open', category: 'waiting' });
 		expect(asMember.body.data.data).toEqual([
@@ -595,7 +585,7 @@ describe('Promotion reviews in the Inbox', () => {
 			(await testServer.authAgentFor(member).get(`/promotions/reviews/${ofB}/changes`)).status,
 		).toBe(404);
 
-		// A custom project role reads and approves the reviews of its project, whatever the settings say.
+		// A custom project role reads and approves the reviews of its project.
 		const reviewerRole = await createCustomRoleWithScopeSlugs(
 			['promotions:readReviews', 'promotions:approveReviews'],
 			{ roleType: 'project' },
@@ -636,11 +626,10 @@ describe('Promotion reviews in the Inbox', () => {
 			const reviewId = await insertReview(1, { projectId: project.id });
 			gitlab({ 1: { state: 'opened' } });
 			const writes = gitlabWrites(1);
-			// The approver needs no promote permission.
+			// The approver needs only the readReviews scope on the key.
 			const approver = await makeProjectAdmin(
 				await createMemberWithApiKey({ scopes: ['promotions:readReviews'] }),
 				project,
-				'whoCanApprove',
 			);
 			const readReview = async () => {
 				const response = await testServer
@@ -713,7 +702,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		it('refuses a project admin who made a run in the review, and lets an instance owner approve their own promotion', async () => {
 			const project = await createTeamProject('A', owner);
-			const projectAdmin = await makeProjectAdmin(await createMember(), project, 'whoCanApprove');
+			const projectAdmin = await makeProjectAdmin(await createMember(), project);
 			const ownReview = await insertReview(1, { projectId: project.id, createdBy: projectAdmin });
 			const ownerReview = await insertReview(2);
 			gitlab({ 1: { state: 'opened' }, 2: { state: 'opened' } });
@@ -883,8 +872,7 @@ describe('Promotion reviews in the Inbox', () => {
 
 		it('lets the requester close their review in n8n only, and a later Inbox sync does not open it again', async () => {
 			const project = await createTeamProject('A', owner);
-			// "Who can promote" lets the requester read the reviews of the project, not approve them.
-			const requester = await makeProjectAdmin(await createMember(), project, 'whoCanPromote');
+			const requester = await makeProjectAdmin(await createMember(), project);
 			const reviewId = await insertReview(1, { projectId: project.id, createdBy: requester });
 			// GitLab keeps answering that the merge request is open.
 			gitlab({ 1: { state: 'opened' } });
@@ -932,7 +920,12 @@ describe('Promotion reviews in the Inbox', () => {
 			const reviewId = await insertReview(1, { projectId: project.id });
 			gitlab({ 1: { state: 'opened' } });
 			const writes = gitlabWrites(1);
-			const reader = await makeProjectAdmin(await createMember(), project, 'whoCanPromote');
+			// A custom project role that reads the reviews, but cannot approve them.
+			const readerRole = await createCustomRoleWithScopeSlugs(['promotions:readReviews'], {
+				roleType: 'project',
+			});
+			const reader = await createMember();
+			await linkUserToProject(reader, project, readerRole.slug);
 
 			expect((await close(reader, reviewId)).status).toBe(403);
 			expect((await approve(reader, reviewId)).status).toBe(403);
@@ -940,6 +933,26 @@ describe('Promotion reviews in the Inbox', () => {
 			expect((await close(await createMember(), reviewId)).status).toBe(404);
 			expect(await stateOf(reviewId)).toBe('open');
 			expect((await close(await createAdmin(), uuidv7())).status).toBe(404);
+		});
+
+		it('lets a project editor close the review of another member, and hides the review from a project viewer', async () => {
+			const project = await createTeamProject('A', owner);
+			const reviewId = await insertReview(1, { projectId: project.id });
+			gitlab({ 1: { state: 'opened' } });
+			const editor = await createMember();
+			await linkUserToProject(editor, project, 'project:editor');
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+
+			expect((await approve(viewer, reviewId)).status).toBe(404);
+			expect((await close(viewer, reviewId)).status).toBe(404);
+			expect((await inbox(editor, { state: 'open' })).body.data.data).toEqual([
+				expect.objectContaining({ id: reviewId, viewerApproval: 'allowed', viewerCanClose: true }),
+			]);
+
+			const closed = await close(editor, reviewId);
+			expect(closed.status, closed.text).toBe(200);
+			expect(await stateOf(reviewId)).toBe('closed');
 		});
 
 		it.each(['merged', 'closed'] as const)(

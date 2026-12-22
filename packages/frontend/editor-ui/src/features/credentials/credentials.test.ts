@@ -4,6 +4,9 @@ import { setupServer } from '@/__tests__/server';
 import { useCredentialsStore } from './credentials.store';
 import * as credentialsApi from './credentials.api';
 import type { ICredentialType } from 'n8n-workflow';
+import type { User } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 
 describe('store', () => {
 	let server: ReturnType<typeof setupServer>;
@@ -119,6 +122,60 @@ describe('store', () => {
 
 					expect(spy).toHaveBeenCalledTimes(2);
 					expect(credentialsStore.allCredentialTypes).toEqual([credentialType]);
+				});
+			});
+
+			describe('with a language that the instance offers', () => {
+				const frenchType = {
+					name: 'testApi',
+					displayName: 'API de test',
+					properties: [],
+				} as ICredentialType;
+
+				const signInWithLocale = (id: string, locale: string) => {
+					const usersStore = useUsersStore();
+					usersStore.addUsers([{ id, settings: { locale } } as User]);
+					usersStore.currentUserId = id;
+				};
+
+				beforeEach(() => {
+					useSettingsStore().settings.availableLocales = [
+						{ code: 'en' },
+						{ code: 'es' },
+						{ code: 'fr' },
+					];
+				});
+
+				afterEach(() => {
+					vi.restoreAllMocks();
+				});
+
+				it('should load the credential types of the language of the user', async () => {
+					const spy = vi
+						.spyOn(credentialsApi, 'getCredentialTypes')
+						.mockResolvedValueOnce([frenchType]);
+					signInWithLocale('1', 'fr');
+					const credentialsStore = useCredentialsStore();
+
+					await credentialsStore.fetchCredentialTypes(false);
+
+					expect(spy).toHaveBeenCalledWith(expect.any(String), 'fr');
+					expect(credentialsStore.allCredentialTypes).toEqual([frenchType]);
+				});
+
+				it('should load the credential types again when a user of a different language signs in', async () => {
+					const spy = vi
+						.spyOn(credentialsApi, 'getCredentialTypes')
+						.mockResolvedValue([frenchType]);
+					signInWithLocale('1', 'fr');
+					const credentialsStore = useCredentialsStore();
+					await credentialsStore.fetchCredentialTypes(false);
+
+					signInWithLocale('2', 'es');
+					await credentialsStore.fetchCredentialTypes(false);
+					await credentialsStore.fetchCredentialTypes(false);
+
+					expect(spy.mock.calls.map(([, locale]) => locale)).toEqual(['fr', 'es']);
 				});
 			});
 		});

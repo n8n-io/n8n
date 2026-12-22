@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
@@ -94,6 +95,8 @@ interface ExecuteTurnConfig {
 	acceptsSteering?: boolean;
 	/** Adds one host instruction when the agent tries to stop. See `AgentCompletingBoundaryHook`. */
 	onCompletingBoundary?: AgentCompletingBoundaryHook;
+	/** More fields for the model calls of the turn. See `SystemAgentTurnHandle.modelCallContext`. */
+	modelCallContext?: Required<Pick<ModelCallContext, 'workflowId' | 'executionId'>>;
 	/**
 	 * The controller of the chat turn. Defaults to a new controller. A cancel
 	 * aborts it, and the caller can abort it to stop the turn at any time. The
@@ -861,7 +864,27 @@ export class AgentTurnExecutionService {
 			config.context,
 			turn.options.onThreadTitle,
 		);
-		return await this.startTurn(turn, config, recorder, state);
+		// The system chat runs the system agents of the n8n Assistant, such as the Assistant itself
+		// and self-healing. Their calls are recorded as Assistant calls. The agent ID tells which one.
+		const caller: Pick<ModelCallContext, 'callerType' | 'credential'> =
+			config.chatSurface === 'system'
+				? { callerType: 'instance-ai', credential: { managedBy: 'assistant' } }
+				: { callerType: 'agent' };
+		// Every model call of the turn, side calls included, is recorded for this agent and thread.
+		const modelCallContext: ModelCallContext = {
+			...caller,
+			projectId: config.context.projectId,
+			agentId: config.context.agentId,
+			threadId,
+			executionId,
+			userId: turn.recording.telemetry?.userId ?? chatControl?.userId,
+			// Last, so a workflow that the turn works on comes with its own execution.
+			...config.modelCallContext,
+		};
+		return await runWithModelCallContext(
+			modelCallContext,
+			async () => await this.startTurn(turn, config, recorder, state),
+		);
 	}
 
 	/**

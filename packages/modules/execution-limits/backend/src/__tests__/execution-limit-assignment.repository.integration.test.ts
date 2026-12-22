@@ -456,9 +456,10 @@ describe('ExecutionLimitAssignmentRepository', () => {
 		});
 
 		describe('findScopePolicy', () => {
-			it('finds the id, name, period and maximum of the policy of the scope', async () => {
+			it('finds the id, name, description, period and maximum of the policy of the scope', async () => {
 				const policyId = await insertPolicy({
 					name: 'Personal cap',
+					description: 'For personal projects',
 					periodUnit: 'week',
 					maxExecutions: 7,
 				});
@@ -467,6 +468,7 @@ describe('ExecutionLimitAssignmentRepository', () => {
 				expect(await repository.findScopePolicy('personalProjects', {})).toEqual({
 					policyId,
 					name: 'Personal cap',
+					description: 'For personal projects',
 					periodUnit: 'week',
 					maxExecutions: 7,
 				});

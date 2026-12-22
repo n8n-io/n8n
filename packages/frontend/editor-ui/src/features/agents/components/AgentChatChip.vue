@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nPopover, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { vOnClickOutside } from '@vueuse/components';
 import { computed, onBeforeUnmount, ref, useId } from 'vue';
 
 import { useAgentPermissions } from '../composables/useAgentPermissions';
@@ -142,7 +143,7 @@ function onContentEscape() {
 	closeNow();
 }
 
-// Escape and outside clicks arrive here (Reka UI). Opening stays with hover and focus.
+// Accept close requests from the popover. Only hover and focus can open it.
 function onOpenChange(value: boolean) {
 	if (!value) closeNow();
 }
@@ -185,9 +186,9 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 						>
 							<span :class="$style.label">
 								{{ props.label }}
-								<N8nText v-if="state === 'suggested'" tag="span" step="3xs" color="text-base">
+								<N8nBadge v-if="state === 'suggested'" variant="filled" size="xxsmall">
 									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
-								</N8nText>
+								</N8nBadge>
 								<span
 									v-else-if="state === 'live'"
 									role="img"
@@ -203,6 +204,7 @@ onBeforeUnmount(() => clearTimeout(closeTimer));
 			<template #content>
 				<div
 					ref="contentRef"
+					v-on-click-outside="closeNow"
 					:class="$style.hint"
 					data-test-id="agent-chat-chip-popover"
 					@mouseenter="keepOpen"

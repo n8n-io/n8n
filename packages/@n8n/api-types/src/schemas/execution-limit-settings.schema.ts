@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import validator from 'validator';
 import { z } from 'zod';
 

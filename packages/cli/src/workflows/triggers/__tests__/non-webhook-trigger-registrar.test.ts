@@ -88,6 +88,30 @@ describe('NonWebhookTriggerRegistrar', () => {
 		);
 	});
 
+	test('forwards the run function to the trigger functions of the registration', () => {
+		const factory = mock<TriggerExecutionContextFactory>();
+		const registrar = new NonWebhookTriggerRegistrar(
+			logger,
+			mock<ActiveWorkflowTriggers>(),
+			factory,
+			scheduleTriggerJobRegistrar,
+			pollTriggerJobRegistrar,
+			tracing,
+		);
+		const runWorkflow = vi.fn();
+
+		registrar.createRegistrationContext(mock<WorkflowEntity>(), {
+			activationMode: 'activate',
+			executionMode: 'trigger',
+			additionalData: mock<IWorkflowExecuteAdditionalData>(),
+			resolveWorkflowData: async () => mock<IWorkflowBase>(),
+			onTriggerFailure: vi.fn(),
+			runWorkflow,
+		});
+
+		expect(factory.getExecuteTriggerFunctions.mock.calls[0][7]).toBe(runWorkflow);
+	});
+
 	test('deregisters one trigger or poll node id', async () => {
 		const activeWorkflowTriggers = mock<ActiveWorkflowTriggers>();
 		activeWorkflowTriggers.removeTriggers.mockResolvedValue();
