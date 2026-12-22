@@ -18,6 +18,7 @@ import {
 	useForwardPropsEmits,
 } from 'reka-ui';
 
+import { useI18n } from '../../composables/useI18n';
 import N8nButton from '../N8nButton';
 import IconButton from '../N8nIconButton';
 import { DEFAULT_WEEKDAY_FORMAT } from './DateRangePicker.constants';
@@ -32,6 +33,8 @@ const props = withDefaults(defineProps<N8nDateRangePickerProps>(), {
 });
 
 const emit = defineEmits<N8nDateRangePickerRootEmits>();
+
+const { t } = useI18n();
 
 defineSlots<{
 	presets?: {};
@@ -48,7 +51,11 @@ const forwarded = useForwardPropsEmits(props, emit);
 	<DateRangePickerRoot v-bind="forwarded">
 		<DateRangePickerTrigger as-child>
 			<slot name="trigger">
-				<IconButton variant="outline" icon="calendar" aria-label="Open calendar" />
+				<IconButton
+					variant="outline"
+					icon="calendar"
+					:aria-label="t('dateRangePicker.openCalendar')"
+				/>
 			</slot>
 		</DateRangePickerTrigger>
 
@@ -112,7 +119,7 @@ const forwarded = useForwardPropsEmits(props, emit);
 
 					<div v-if="!hideInputs" :class="$style.DateFieldWrapper">
 						<N8nDateRangePickerField :class="$style.DateField"></N8nDateRangePickerField>
-						<div :class="$style.DateFieldError">Outside of allowed range</div>
+						<div :class="$style.DateFieldError">{{ t('dateRangePicker.outsideRange') }}</div>
 
 						<slot name="footer" :close="closePopover">
 							<N8nButton

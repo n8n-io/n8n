@@ -272,6 +272,8 @@ export default {
 	'combobox.showPopup': 'Show popup',
 	'combobox.placeholder': 'Select an option',
 	'combobox.emptyText': 'No results found.',
+	'dateRangePicker.openCalendar': 'Open calendar',
+	'dateRangePicker.outsideRange': 'Outside of allowed range',
 	'tagsInput.removeTag': 'Remove {tag}',
 	'markdownEditor.bold': 'Bold',
 	'markdownEditor.italic': 'Italic',
