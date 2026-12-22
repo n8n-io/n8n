@@ -2060,7 +2060,7 @@ describe('AgentSkillModal', () => {
 				listAttachableSkills.mockResolvedValue([projectSkill]);
 				getSkillDetail.mockResolvedValue(mentioningDetail());
 				getAgentSkillWorkflowAccess.mockResolvedValue({ outsideProjectWorkflowIds: ['wf2'] });
-				const { findByTestId, findAllByTestId, getByTestId } = renderModal({
+				const { findByTestId, findAllByTestId } = renderModal({
 					skillRefsEnabled: true,
 					onAttach: vi.fn(),
 					onRemove: vi.fn(),
