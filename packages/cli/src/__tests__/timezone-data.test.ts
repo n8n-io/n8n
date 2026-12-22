@@ -1,18 +1,19 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
+import { rawTimeZones } from '@vvo/tzdb';
 import { describe, expect, it } from 'vitest';
 
-describe('generated timezone data', () => {
-	const filePath = join(__dirname, '../../dist/timezones.json');
-	const { data } = JSON.parse(readFileSync(filePath, 'utf8')) as {
-		data: Record<string, string>;
-	};
+import { buildTimezoneData } from '../../scripts/timezone-data.mjs';
+
+describe('buildTimezoneData', () => {
+	const data = buildTimezoneData(rawTimeZones);
 
 	it('includes the required timezone identifiers', () => {
 		expect(data).toHaveProperty('Etc/UTC');
 		expect(data).toHaveProperty('Etc/GMT');
 		expect(data).toHaveProperty('Australia/Melbourne');
+	});
+
+	it('uses the identifier with spaces as the label', () => {
+		expect(data['America/New_York']).toBe('America/New York');
 	});
 
 	it('contains only valid timezone identifiers', () => {
