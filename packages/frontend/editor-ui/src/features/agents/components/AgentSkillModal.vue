@@ -11,7 +11,9 @@ import {
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH,
 	MCP_SKILLS_EXTENSION_FLAG,
+	parseAgentSkillWorkflowMentions,
 	skillNameKey,
+	type ResolvedDependency,
 	type AgentSkillAvailability,
 	type ProjectIcon,
 	type SkillCreateMethod,
@@ -57,6 +59,7 @@ import {
 } from '@/features/settings/context/skills.telemetry';
 import { sourceLineOf } from '@/features/settings/context/skillSourceReview.utils';
 import { useMessage } from '@/app/composables/useMessage';
+import { useDependencyMenu } from '@/app/composables/useDependencyMenu';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
@@ -269,9 +272,15 @@ const modalOpen = computed(
 	() => props.inline || uiStore.modalsById[props.modalName]?.open === true,
 );
 
+const previewSkill = ref<SkillDetail | null>(null);
+const currentSkillId = computed(() => props.data.skillId ?? previewSkill.value?.id);
+
 const existingNameKeys = computed(() => {
 	const names = props.data.getAttachedSkills
-		? props.data.getAttachedSkills().map(({ name }) => name)
+		? props.data
+				.getAttachedSkills()
+				.filter(({ id }) => id !== currentSkillId.value)
+				.map(({ name }) => name)
 		: (props.data.existingSkillNames ?? []);
 	return new Set(names.map(skillNameKey));
 });
@@ -490,12 +499,10 @@ const pickerItemsWithRecommended = computed<SkillConnectionItem[]>(() =>
 		: pickerItems.value,
 );
 
-const previewSkill = ref<SkillDetail | null>(null);
 const previewLoading = ref(false);
 const previewOutsideProjectWorkflowIds = ref<string[]>([]);
 const skillOutsideProjectWorkflowIds = ref<string[]>([]);
 let skillOutsideProjectRequest = 0;
-const currentSkillId = computed(() => props.data.skillId ?? previewSkill.value?.id);
 const attachmentOverride = ref<boolean | null>(null);
 const showRemove = computed(() => {
 	if (!props.data.onRemove) return false;
@@ -834,6 +841,90 @@ const attachmentSwitchDisabled = computed(
 		isSaving.value ||
 		(!skillIsAttached.value && !previewSkill.value && !skillAccess.value),
 );
+const { openDependency } = useDependencyMenu();
+
+/** The agents that use the skill, once each, and the workflows its files link to. */
+const skillDependencies = computed(() => {
+	const usedBy = props.data.usedBy ?? skillAccess.value?.usedBy ?? previewSkill.value?.usedBy;
+	const agents = new Map<string, ResolvedDependency>();
+	for (const agent of [...(usedBy?.drafts ?? []), ...(usedBy?.pins ?? [])]) {
+		if (agents.has(agent.agentId)) continue;
+		agents.set(agent.agentId, {
+			type: 'agentUsage',
+			id: agent.agentId,
+			name: agent.agentName,
+			projectId: agent.projectId,
+		});
+	}
+	const workflows: ResolvedDependency[] = parseAgentSkillWorkflowMentions(
+		viewedVersion.value?.skill ?? skill.value,
+	).map(({ workflowId, name }) => ({
+		type: 'workflowCall',
+		id: workflowId,
+		name: name || workflowId,
+	}));
+	return { agents: [...agents.values()], workflows, hiddenAgents: usedBy?.hiddenAgents ?? 0 };
+});
+
+const dependencyMenuChildren = computed<Array<DropdownMenuItemProps<string>>>(() => {
+	const { agents, workflows, hiddenAgents } = skillDependencies.value;
+	const items: Array<DropdownMenuItemProps<string>> = [];
+	const groups = [
+		{
+			key: 'agents',
+			deps: agents,
+			icon: 'bot' as const,
+			labelKey: 'workflows.dependencies.type.agents',
+		},
+		{
+			key: 'workflows',
+			deps: workflows,
+			icon: 'workflow' as const,
+			labelKey: 'agents.builder.skills.dependencies.workflows',
+		},
+	] as const;
+	for (const { key, deps, icon, labelKey } of groups) {
+		if (deps.length === 0) continue;
+		items.push({
+			id: `dependency-header-${key}`,
+			label: i18n.baseText(labelKey),
+			icon: { type: 'icon', value: icon },
+			disabled: true,
+			divided: items.length > 0,
+			class: $style.menuItem,
+		});
+		for (const dep of deps) {
+			items.push({
+				id: `dependency:${dep.type}:${dep.id}`,
+				label: dep.name,
+				class: $style.menuItem,
+				testId: `agent-skill-dependency-${dep.type}-${dep.id}`,
+			});
+		}
+	}
+	if (hiddenAgents > 0) {
+		items.push({
+			id: 'dependency-hidden',
+			label: i18n.baseText('workflows.dependencies.hiddenNotice', {
+				adjustToNumber: hiddenAgents,
+				interpolate: { count: String(hiddenAgents) },
+			}),
+			disabled: true,
+			divided: items.length > 0,
+			class: $style.menuItem,
+		});
+	}
+	return items;
+});
+
+function onDependencySelect(value: string) {
+	const [type, ...rest] = value.slice('dependency:'.length).split(':');
+	const id = rest.join(':');
+	const { agents, workflows } = skillDependencies.value;
+	const dep = [...agents, ...workflows].find((d) => d.type === type && d.id === id);
+	if (dep) openDependency(dep);
+}
+
 const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	const items: Array<DropdownMenuItemProps<string>> = [];
 	if (showAssistantToggle.value) {
@@ -863,7 +954,7 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 		});
 	}
 	// A synced skill changes scope through its source, so its menu has no scope item.
-	if (showScopeBadge.value && !syncedFrom.value) {
+	if (showScopeBadge.value && !syncedFrom.value && step.value !== 'preview') {
 		// A saved skill moves in a modal, as a workflow does. A new skill still picks its
 		// scope or its availability target here.
 		if (movesInDialog.value) {
@@ -909,6 +1000,16 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			});
 		}
 	}
+	if (currentSkillId.value && dependencyMenuChildren.value.length > 0) {
+		items.push({
+			id: 'dependencies',
+			label: i18n.baseText('menuActions.dependencies'),
+			icon: { type: 'icon', value: 'graph' },
+			class: $style.menuItem,
+			testId: 'agent-skill-menu-dependencies',
+			children: dependencyMenuChildren.value,
+		});
+	}
 	if (props.data.showOpenInHub && props.data.skillId) {
 		items.push({
 			id: 'openInHub',
@@ -918,14 +1019,13 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 			testId: 'agent-skill-open-in-hub',
 		});
 	}
-	if (isEditing.value && (props.data.onDelete || showAttachmentSwitch.value)) {
+	if (isEditing.value && props.data.onDelete) {
 		items.push({
 			id: 'delete',
 			label: i18n.baseText('agents.builder.skills.menu.delete'),
 			icon: { type: 'icon', value: 'trash-2' },
 			divided: items.length > 0,
-			// A skill attached to this agent is in use, so the builder cannot delete it.
-			disabled: !props.data.onDelete || !!props.data.deleteDisabledReason || isSaving.value,
+			disabled: !!props.data.deleteDisabledReason || isSaving.value,
 			class: [$style.menuItem, $style.deleteItem],
 			testId: 'agent-skill-menu-delete',
 		});
@@ -939,6 +1039,10 @@ const menuSwitchTestIds: Record<string, string> = {
 };
 
 function onHeaderMenuSelect(action: string) {
+	if (action.startsWith('dependency:')) {
+		onDependencySelect(action);
+		return;
+	}
 	if (action === 'openInGithub' && syncedFrom.value) {
 		window.open(syncedFrom.value.webUrl, '_blank', 'noopener,noreferrer');
 		return;
@@ -1002,7 +1106,7 @@ async function onAttachmentSwitch(attached: boolean) {
 		}
 		// A target can refuse a change without throwing. Trust its current skills when it gives them.
 		const stillAttached = props.data.getAttachedSkills?.().some((skill) => skill.id === id);
-		attachmentOverride.value = stillAttached ?? attached;
+		if (currentSkillId.value === id) attachmentOverride.value = stillAttached ?? attached;
 	} finally {
 		attachmentBusy.value = false;
 	}
@@ -1559,6 +1663,12 @@ function onBack() {
 		previewSkill.value = null;
 		skillAccess.value = null;
 		attachmentOverride.value = null;
+		initialSkill.value = toFormSkill(undefined);
+		skill.value = cloneDeep(initialSkill.value);
+		serverNameError.value = '';
+		selectedPath.value = SKILL_FILE;
+		submitted.value = false;
+		formIsValid.value = false;
 		step.value = 'select';
 		return;
 	}

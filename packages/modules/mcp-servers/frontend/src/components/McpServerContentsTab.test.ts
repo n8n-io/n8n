@@ -2507,6 +2507,39 @@ describe('McpServerContentsTab', () => {
 				]);
 			});
 
+			it('removes the new row after a detach, attach, and detach cycle', async () => {
+				const reattached = tool({
+					id: '0190a8d6-4a2e-7000-8000-0000000000b3',
+					kind: 'skill',
+					targetId: brandVoice.targetId,
+					toolName: brandVoice.toolName,
+				});
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.removeTool.mockResolvedValue(undefined);
+				api.addSkills.mockResolvedValue([reattached]);
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				await options.onRemove?.();
+				await options.onAttach?.(brandVoice.targetId!);
+				expect(options.getAttachedSkills?.()).toEqual([{ id: 'skill-1', name: 'Brand voice' }]);
+
+				await options.onRemove?.();
+
+				expect(api.removeTool).toHaveBeenNthCalledWith(
+					2,
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					reattached.id,
+				);
+				expect(options.getAttachedSkills?.()).toEqual([]);
+			});
+
 			it('gives no remove action to a user who cannot change the server', async () => {
 				permissions.canUpdate = false;
 				skillViewer.open.mockResolvedValue(true);

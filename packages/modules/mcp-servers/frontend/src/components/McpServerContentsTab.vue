@@ -352,7 +352,10 @@ async function openSkill(skill: McpServerToolResponse) {
 			signal: leftTab.signal,
 			...(canUpdate.value
 				? {
-						onRemove: async () => await onRemove(skill),
+						onRemove: async () => {
+							const attached = skillTools.value.find(({ targetId }) => targetId === skill.targetId);
+							if (attached) await onRemove(attached);
+						},
 						onAttach: addSkill,
 						getAttachedSkills: () =>
 							skillTools.value.flatMap(({ targetId, toolName }) =>

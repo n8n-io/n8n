@@ -115,7 +115,7 @@ export interface UseAgentCapabilitiesActionsDeps {
 	 * Hosts whose agent always exists omit it.
 	 */
 	ensureAgentPersisted?: () => Promise<void>;
-	flushConfigSave?: () => Promise<unknown>;
+	flushConfigSave?: () => Promise<AutosaveResult>;
 	/** Saves a scheduled skill edit now. A restore waits for it so the editor can list the new version. */
 	flushSkillSave?: () => Promise<AutosaveResult>;
 	/**
@@ -138,6 +138,15 @@ export interface UseAgentCapabilitiesActionsDeps {
 	 */
 	canEditAgent?: Ref<boolean> | ComputedRef<boolean>;
 	telemetry?: AgentCapabilitiesTelemetry;
+}
+
+interface DetachedSkillSnapshot {
+	ref: NonNullable<AgentJsonConfig['skills']>[number];
+	position: number;
+	body: AgentSkill | undefined;
+	hash: string | undefined;
+	outdated: boolean;
+	versions: AgentSkillVersionInfo | undefined;
 }
 
 /**
@@ -181,11 +190,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		string,
 		{ original: WorkflowToolRef; draft: WorkflowToolRef }
 	>();
+	const detachedSkillSnapshots = new Map<string, DetachedSkillSnapshot>();
 	watch(
 		[projectId, agentId],
 		() => {
 			pickerWorkflowDraft = undefined;
 			workflowEditDrafts.clear();
+			detachedSkillSnapshots.clear();
 		},
 		{ flush: 'sync' },
 	);
@@ -563,6 +574,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					appliedSkills.value.map(({ id, skill }) => ({ id, name: skill.name })),
 				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
+						librarySkill.id,
 						() => agentId.value === targetAgentId,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
 					),
@@ -708,6 +720,18 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 
 	function onRemoveSkill(id: string) {
 		const currentSkills = localConfig.value?.skills ?? [];
+		const position = currentSkills.findIndex((skillRef) => skillRef.id === id);
+		const ref = currentSkills[position];
+		if (ref && agent.value && skillRefsEnabled.value) {
+			detachedSkillSnapshots.set(id, {
+				ref: { ...ref },
+				position,
+				body: agent.value.skills?.[id],
+				hash: agent.value.skillHashes?.[id],
+				outdated: (agent.value.outdatedSkillIds ?? []).includes(id),
+				versions: agent.value.skillVersions?.[id],
+			});
+		}
 		const nextSkills = currentSkills.filter((skillRef) => skillRef.id !== id);
 		scheduleConfigUpdate({ skills: nextSkills });
 	}
@@ -770,6 +794,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				},
 				onAttach: async (librarySkill: AttachableSkill) =>
 					await attachSkillRef(
+						librarySkill.id,
 						isCurrentTarget,
 						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
 					),
@@ -808,6 +833,13 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					const sanitizedSkill = normalizeAgentSkillForSave(skill);
 					if (skillId) {
 						if (!baseSkillHash || !isCurrentTarget()) return { saved: false };
+						try {
+							await beforeAgentMutation?.();
+						} catch {
+							// The host owns the autosave error message.
+							return { saved: false };
+						}
+						if (!isCurrentTarget()) return undefined;
 						try {
 							const saved = await saveSkill(rootStore.restApiContext, skillId, {
 								...sanitizedSkill,
@@ -930,38 +962,82 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	}
 
 	async function attachSkillRef(
+		skillId: string,
 		isCurrentTarget: () => boolean,
 		loadSkill: () => Promise<SkillDetail>,
 	) {
-		let detail: SkillDetail;
-		try {
-			detail = await loadSkill();
-		} catch (error) {
-			showError(error, locale.baseText('agents.builder.skills.attach.error'));
+		const detached = detachedSkillSnapshots.get(skillId);
+		let attachedId = skillId;
+		if (detached) {
+			if (!isCurrentTarget() || !agent.value || !localConfig.value) return;
+			const name = detached.body?.name ?? skillId;
+			if (hasDuplicateSkillName(name, skillId)) {
+				showDuplicateSkillNameError(name);
+				return;
+			}
+			restoreDetachedSkill(detached);
+		} else {
+			let detail: SkillDetail;
+			try {
+				detail = await loadSkill();
+			} catch (error) {
+				showError(error, locale.baseText('agents.builder.skills.attach.error'));
+				return;
+			}
+			if (!isCurrentTarget() || !agent.value || !localConfig.value) return;
+			if (hasDuplicateSkillName(detail.skill.name)) {
+				showDuplicateSkillNameError(detail.skill.name);
+				return;
+			}
+			attachedId = detail.id;
+			agent.value = {
+				...agent.value,
+				skillHashes: { ...(agent.value.skillHashes ?? {}), [detail.id]: detail.skillHash },
+				skills: { ...(agent.value.skills ?? {}), [detail.id]: detail.skill },
+			};
+			scheduleConfigUpdate({
+				skills: [
+					...(localConfig.value.skills ?? []).filter((ref) => ref.id !== detail.id),
+					{ type: 'skill', id: detail.id },
+				],
+			});
+		}
+		if (!flushConfigSave) {
+			if (detached) detachedSkillSnapshots.delete(skillId);
 			return;
 		}
-		if (!isCurrentTarget() || !agent.value || !localConfig.value) return;
-		if (hasDuplicateSkillName(detail.skill.name)) {
-			showDuplicateSkillNameError(detail.skill.name);
-			return;
-		}
-		agent.value = {
-			...agent.value,
-			skillHashes: { ...(agent.value.skillHashes ?? {}), [detail.id]: detail.skillHash },
-			skills: { ...(agent.value.skills ?? {}), [detail.id]: detail.skill },
-		};
-		scheduleConfigUpdate({
-			skills: [
-				...(localConfig.value.skills ?? []).filter((ref) => ref.id !== detail.id),
-				{ type: 'skill', id: detail.id },
-			],
-		});
-		if (!flushConfigSave) return;
 		try {
 			await flushConfigSave();
 		} catch {
-			if (isCurrentTarget()) undoRefusedAttach(detail.id);
+			if (isCurrentTarget()) undoRefusedAttach(attachedId);
+			return;
 		}
+		if (detached && detachedSkillSnapshots.get(skillId) === detached) {
+			detachedSkillSnapshots.delete(skillId);
+		}
+	}
+
+	function restoreDetachedSkill(snapshot: DetachedSkillSnapshot) {
+		if (!agent.value || !localConfig.value) return;
+		const id = snapshot.ref.id;
+		const { [id]: _body, ...bodies } = agent.value.skills ?? {};
+		const { [id]: _hash, ...hashes } = agent.value.skillHashes ?? {};
+		const { [id]: _versions, ...versionInfo } = agent.value.skillVersions ?? {};
+		const outdatedSkillIds = (agent.value.outdatedSkillIds ?? []).filter(
+			(skillId) => skillId !== id,
+		);
+		if (snapshot.outdated) outdatedSkillIds.push(id);
+		agent.value = {
+			...agent.value,
+			skills: snapshot.body !== undefined ? { ...bodies, [id]: snapshot.body } : bodies,
+			skillHashes: snapshot.hash !== undefined ? { ...hashes, [id]: snapshot.hash } : hashes,
+			skillVersions:
+				snapshot.versions !== undefined ? { ...versionInfo, [id]: snapshot.versions } : versionInfo,
+			outdatedSkillIds,
+		};
+		const skills = (localConfig.value.skills ?? []).filter((ref) => ref.id !== id);
+		skills.splice(Math.min(snapshot.position, skills.length), 0, snapshot.ref);
+		scheduleConfigUpdate({ skills });
 	}
 
 	function undoRefusedAttach(skillId: string) {

@@ -12,12 +12,13 @@ import { openSkillPicker } from '@/features/agents/skillPicker';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
 
-const { createSkill, getNewSkillName, showError } = vi.hoisted(() => ({
+const { createSkill, saveSkill, getNewSkillName, showError } = vi.hoisted(() => ({
 	createSkill: vi.fn(),
+	saveSkill: vi.fn(),
 	getNewSkillName: vi.fn(),
 	showError: vi.fn(),
 }));
-vi.mock('@/features/settings/context/skills.api', () => ({ createSkill }));
+vi.mock('@/features/settings/context/skills.api', () => ({ createSkill, saveSkill }));
 vi.mock('@/features/agents/composables/useAgentApi', () => ({ getNewSkillName }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
 
@@ -113,6 +114,60 @@ describe('openSkillPicker', () => {
 			expect(result).toEqual({ saved: true, skillId: 'new-skill' });
 		},
 	);
+
+	it('saves a previewed skill without creating or attaching a copy', async () => {
+		createSkill.mockResolvedValue({ id: 'copy' });
+		saveSkill.mockResolvedValue({ id: 'skill-1' });
+		const onAttach = vi.fn().mockResolvedValue(undefined);
+		const data = open(options({ onAttach }));
+
+		const result = await data.onConfirm({
+			id: 'skill-1',
+			baseSkillHash: 'hash-old',
+			skill: { ...SKILL, instructions: 'Be concise.', allowedTools: ['x'] },
+		});
+
+		expect(saveSkill).toHaveBeenCalledWith(expect.anything(), 'skill-1', {
+			...SKILL,
+			instructions: 'Be concise.',
+			references: [],
+			baseSkillHash: 'hash-old',
+		});
+		expect(result).toEqual({ saved: true, skillId: 'skill-1' });
+		expect(createSkill).not.toHaveBeenCalled();
+		expect(onAttach).not.toHaveBeenCalled();
+	});
+
+	it('refuses to save a previewed skill without its base hash', async () => {
+		createSkill.mockResolvedValue({ id: 'copy' });
+		const onAttach = vi.fn().mockResolvedValue(undefined);
+		const data = open(options({ onAttach }));
+
+		const result = await data.onConfirm({ id: 'skill-1', skill: SKILL });
+
+		expect(result).toEqual({ saved: false });
+		expect(saveSkill).not.toHaveBeenCalled();
+		expect(createSkill).not.toHaveBeenCalled();
+		expect(onAttach).not.toHaveBeenCalled();
+	});
+
+	it('shows the save error when saving a previewed skill fails', async () => {
+		const failure = new Error('Server down');
+		saveSkill.mockRejectedValue(failure);
+		const onAttach = vi.fn().mockResolvedValue(undefined);
+		const data = open(options({ onAttach }));
+
+		const result = await data.onConfirm({
+			id: 'skill-1',
+			baseSkillHash: 'hash-old',
+			skill: SKILL,
+		});
+
+		expect(result).toEqual({ saved: false });
+		expect(showError).toHaveBeenCalledWith(failure, 'Could not save the skill');
+		expect(createSkill).not.toHaveBeenCalled();
+		expect(onAttach).not.toHaveBeenCalled();
+	});
 
 	it('keeps the modal open with a name error when the scope has the name', async () => {
 		createSkill.mockRejectedValue(
