@@ -90,7 +90,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		lock: string,
 		blockedOn: string,
 		write: (runner: QueryRunner) => Promise<void>,
-	): Promise<boolean> {
+	): Promise<number | null> {
 		const runner = dataSource.createQueryRunner();
 		await runner.connect();
 		await runner.startTransaction();
@@ -117,7 +117,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 	it('writes round 0 with the actions in declared order and sets the step waiting on it', async () => {
 		const { executionId, stepId } = await seedRunningStep();
 
-		expect(await store.recordRound(stepId, 1, round)).toBe(true);
+		expect(await store.recordRound(stepId, 1, round)).toBe(0);
 
 		const rounds = await loadRounds(stepId);
 		expect(rounds).toEqual([
@@ -141,7 +141,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		const { stepId } = await seedRunningStep();
 		await store.recordRound(stepId, 1, round);
 
-		expect(await store.recordRound(stepId, 1, round)).toBe(false);
+		expect(await store.recordRound(stepId, 1, round)).toBeNull();
 
 		expect(await loadRounds(stepId)).toHaveLength(1);
 	});
@@ -169,7 +169,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			},
 		);
 
-		expect(recorded).toBe(false);
+		expect(recorded).toBeNull();
 		expect(await loadRounds(stepId)).toHaveLength(1);
 	});
 
@@ -184,7 +184,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 			async () => {},
 		);
 
-		expect(recorded).toBe(false);
+		expect(recorded).toBeNull();
 		expect(await loadRounds(stepId)).toEqual([]);
 		expect((await loadStep(stepId)).status).toBe('cancelled');
 	});
@@ -205,7 +205,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 	it('writes no round for a step that does not exist', async () => {
 		const stepId = generateId();
 
-		expect(await store.recordRound(stepId, 1, round)).toBe(false);
+		expect(await store.recordRound(stepId, 1, round)).toBeNull();
 
 		expect(await loadRounds(stepId)).toEqual([]);
 	});
@@ -215,7 +215,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		await store.recordRound(stepId, 1, round);
 		await setStatus(stepId, 'running');
 
-		expect(await store.recordRound(stepId, 1, { actions: [], payload: 'second' })).toBe(true);
+		expect(await store.recordRound(stepId, 1, { actions: [], payload: 'second' })).toBe(1);
 
 		expect((await loadRounds(stepId)).map((row) => [row.round, row.payload])).toEqual([
 			[0, round.payload],
@@ -227,7 +227,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 	it('writes no round for a step of another attempt', async () => {
 		const { stepId } = await seedRunningStep();
 
-		expect(await store.recordRound(stepId, 2, round)).toBe(false);
+		expect(await store.recordRound(stepId, 2, round)).toBeNull();
 
 		expect(await loadRounds(stepId)).toEqual([]);
 		expect((await loadStep(stepId)).status).toBe('running');
@@ -238,7 +238,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		async (executionStatus) => {
 			const { stepId } = await seedRunningStep(executionStatus);
 
-			expect(await store.recordRound(stepId, 1, round)).toBe(false);
+			expect(await store.recordRound(stepId, 1, round)).toBeNull();
 
 			expect(await loadRounds(stepId)).toEqual([]);
 			const step = await loadStep(stepId);
