@@ -44,7 +44,7 @@ import type {
 	DataTableColumnType,
 	DataTableRowReturnWithState,
 } from 'n8n-workflow';
-import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workflow';
+import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, getGlobalState, validateFieldType } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
@@ -321,6 +321,8 @@ export class DataTableService {
 			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 
+		const defaultZone = getGlobalState().defaultTimezone;
+
 		const { insertedRowCount, estimatedBytes } = await this.transactionRunner.run(
 			{},
 			async (ctx) => {
@@ -329,7 +331,9 @@ export class DataTableService {
 				let insertedRows = 0;
 
 				for await (const rowsBatch of rowBatches) {
-					const transformedRows = this.validateAndTransformRows(rowsBatch, columns);
+					const transformedRows = this.validateAndTransformRows(rowsBatch, columns, {
+						defaultZone,
+					});
 
 					estimatedBytes += this.estimateRowsSize(transformedRows);
 					if (estimatedBytes > remainingBytes) {
