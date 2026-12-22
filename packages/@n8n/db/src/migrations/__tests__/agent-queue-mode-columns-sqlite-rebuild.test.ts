@@ -28,22 +28,22 @@ describe('Agent queue-mode columns on SQLite', () => {
 
 		// Load the helpers after env isolation, because they read GlobalConfig at import time.
 		const { wrapMigration } = await import('../migration-helpers.js');
-		const { AddAgentExecutionOwnerAndStopRequest1797580429000 } = await import(
-			'../common/1797580429000-AddAgentExecutionOwnerAndStopRequest.js'
+		const { AddAgentExecutionOwnerAndStopRequest1797867135000 } = await import(
+			'../common/1797867135000-AddAgentExecutionOwnerAndStopRequest.js'
 		);
-		const { AddRuntimeRevisionToAgents1797580430000 } = await import(
-			'../common/1797580430000-AddRuntimeRevisionToAgents.js'
+		const { AddRuntimeRevisionToAgents1797867136000 } = await import(
+			'../common/1797867136000-AddRuntimeRevisionToAgents.js'
 		);
 
 		/** Earlier migrations leave both tables in TypeORM's table cache. */
-		class LoadAgentTables1797580428999 implements IrreversibleMigration {
+		class LoadAgentTables1797867134999 implements IrreversibleMigration {
 			async up({ queryRunner, tablePrefix }: MigrationContext) {
 				await queryRunner.getTables([`${tablePrefix}agents`, `${tablePrefix}agent_execution`]);
 			}
 		}
 
 		/** A later migration that rebuilds both tables from the cache. */
-		class RebuildAgentTables1797580439999 implements IrreversibleMigration {
+		class RebuildAgentTables1797867139999 implements IrreversibleMigration {
 			async up({ schemaBuilder: { addColumns, column } }: MigrationContext) {
 				await addColumns('agents', [column('later').varchar(16)], { recreatesOnSqlite: true });
 				await addColumns('agent_execution', [column('later').varchar(16)], {
@@ -53,10 +53,10 @@ describe('Agent queue-mode columns on SQLite', () => {
 		}
 
 		migrations = [
-			LoadAgentTables1797580428999,
-			AddAgentExecutionOwnerAndStopRequest1797580429000,
-			AddRuntimeRevisionToAgents1797580430000,
-			RebuildAgentTables1797580439999,
+			LoadAgentTables1797867134999,
+			AddAgentExecutionOwnerAndStopRequest1797867135000,
+			AddRuntimeRevisionToAgents1797867136000,
+			RebuildAgentTables1797867139999,
 		];
 		for (const migration of migrations) wrapMigration(migration);
 		// The dynamic imports load the migration helpers and their config. Under a
