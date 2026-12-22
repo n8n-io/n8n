@@ -56,13 +56,16 @@ export function scaledEngineTimers(scale: number, roles: Role[]): SetHookSpec[] 
 
 const LICENCE_KEYS = ['N8N_LICENSE_ACTIVATION_KEY', 'N8N_LICENSE_CERT'] as const;
 
+export const hasLicence = (shell: NodeJS.ProcessEnv = process.env): boolean =>
+	LICENCE_KEYS.some((key) => shell[key]);
+
 /** Blanks the licence that the containers package forwards from the shell, except for a multi-main stack, which must have one. */
 export function licenceEnv(
 	mains: number,
 	shell: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
 	if (mains <= 1) return Object.fromEntries(LICENCE_KEYS.map((key) => [key, '']));
-	if (!LICENCE_KEYS.some((key) => shell[key])) {
+	if (!hasLicence(shell)) {
 		throw new Error(`a multi-main stack needs ${LICENCE_KEYS.join(' or ')} in the environment`);
 	}
 	return {};
