@@ -132,10 +132,19 @@ describe('setup_credentials MCP tool', () => {
 	});
 
 	it('waits for the user to finish after the link opens', async () => {
-		const tool = setup(slackNode(), slackNode(), connected);
-		const result = await tool.handler({ workflowId: 'wf-1' }, ctx({ url: {} }, 'accept'));
+		vi.useFakeTimers();
+		try {
+			const tool = setup(slackNode(), slackNode(), connected);
+			const pending = tool.handler({ workflowId: 'wf-1' }, ctx({ url: {} }, 'accept'));
+			await vi.advanceTimersByTimeAsync(40);
 
-		expect(structured(result)).toMatchObject({ status: 'connected', missingCredentials: [] });
+			expect(structured(await pending)).toMatchObject({
+				status: 'connected',
+				missingCredentials: [],
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it.each([['U123'], [undefined]])('reports the account that signed in as %s', async (account) => {
@@ -191,6 +200,19 @@ describe('missing credentials', () => {
 				oneClick: true,
 			},
 		]);
+	});
+
+	it('ignores a credential that the node does not require', () => {
+		const optional = {
+			getByNameAndVersion: () => ({
+				description: {
+					...slackDescription,
+					credentials: [{ name: 'slackOAuth2Api', required: false }],
+				},
+			}),
+		} as unknown as INodeTypes;
+
+		expect(findMissingCredentials([slackNode()], optional, info)).toEqual([]);
 	});
 
 	it('switches a default method to one-click OAuth', () => {

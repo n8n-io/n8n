@@ -40,8 +40,13 @@ export function findMissingCredentials(
 
 	for (const node of nodes) {
 		if (node.disabled) continue;
-		const activeTypes = NodeHelpers.getActiveCredentialTypes(node, getDescription(node, nodeTypes));
+		const description = getDescription(node, nodeTypes);
+		const optionalTypes = new Set(
+			description?.credentials?.filter((c) => c.required === false).map((c) => c.name),
+		);
+		const activeTypes = NodeHelpers.getActiveCredentialTypes(node, description);
 		for (const credentialType of activeTypes ?? []) {
+			if (optionalTypes.has(credentialType)) continue;
 			const assigned = node.credentials?.[credentialType];
 			if (assigned?.id || assigned?.__aiGatewayManaged) continue;
 			nodeNamesByType.set(credentialType, [

@@ -11,13 +11,12 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { getAppNameFromCredType, getAppNameFromNodeName } from '@/app/utils/nodeTypesUtils';
+import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
+import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
+import { useWorkflowCredentialBinding } from '@/features/credentials/composables/useWorkflowCredentialBinding';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import QuickConnectButton from '@/features/credentials/quickConnect/components/QuickConnectButton.vue';
 import { useWorkflowSetupItems } from '@/features/setupPanel/composables/useWorkflowSetupItems';
-
-import CredentialIcon from '../components/CredentialIcon.vue';
-import { useCredentialOAuth } from '../composables/useCredentialOAuth';
-import { useWorkflowCredentialBinding } from '../composables/useWorkflowCredentialBinding';
-import { useCredentialsStore } from '../credentials.store';
-import QuickConnectButton from '../quickConnect/components/QuickConnectButton.vue';
 
 /**
  * The page that an MCP client opens when a workflow needs credentials. It lists each account,
@@ -70,8 +69,9 @@ const isReady = computed(
 const doneCount = computed(() => items.value.filter(({ isDone }) => isDone).length);
 const isComplete = computed(() => isReady.value && doneCount.value === items.value.length);
 
-async function attach(item: AccountItem, credential: { id: string; name: string }) {
+async function attach(item: AccountItem, credentialId: string) {
 	try {
+		const credential = credentialsStore.getCredentialById(credentialId);
 		await bindCredential(
 			workflowId.value,
 			(item.nodeBindings ?? []).map(({ nodeName }) => nodeName),
@@ -100,7 +100,7 @@ async function connect(item: AccountItem) {
 				closeOnSave: true,
 				hideAskAssistant: true,
 				workflowId: workflowId.value,
-				onCredentialCreated: async (credential) => await attach(item, credential),
+				onCredentialCreated: async ({ id }) => await attach(item, id),
 			},
 		);
 		return;
@@ -113,7 +113,7 @@ async function connect(item: AccountItem) {
 			workflowId: workflowId.value,
 			credentialFetchScope: { workflowId: workflowId.value, forAssistant: true },
 		});
-		if (credential) await attach(item, credential);
+		if (credential) await attach(item, credential.id);
 	} finally {
 		busyItemId.value = undefined;
 	}
@@ -126,6 +126,8 @@ onMounted(async () => {
 		const [workflow] = await Promise.all([
 			workflowsListStore.fetchWorkflow(workflowId.value),
 			credentialsStore.fetchCredentialTypes(false),
+			// The setup items read this list too, but do not report when it cannot load.
+			credentialsStore.fetchUsableCredentials({ workflowId: workflowId.value, forAssistant: true }),
 		]);
 		workflowName.value = workflow.name;
 	} catch {
