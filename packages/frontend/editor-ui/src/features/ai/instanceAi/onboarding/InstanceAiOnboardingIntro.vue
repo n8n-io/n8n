@@ -18,6 +18,7 @@ defineProps<{
 	modelValue: string;
 	sandboxValue: string;
 	searchValue: string;
+	searchLocked?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -68,18 +69,23 @@ const i18n = useI18n();
 							title: i18n.baseText('instanceAi.onboarding.model.label'),
 							description: i18n.baseText('instanceAi.onboarding.model.description'),
 							value: modelValue,
+							locked: false,
 						},
 						{
 							id: 'sandbox' as const,
 							title: i18n.baseText('instanceAi.onboarding.sandbox.label'),
 							description: i18n.baseText('instanceAi.onboarding.sandbox.description'),
 							value: sandboxValue,
+							locked: false,
 						},
 						{
 							id: 'search' as const,
 							title: i18n.baseText('instanceAi.onboarding.search.label'),
-							description: i18n.baseText('instanceAi.onboarding.search.description'),
+							description: searchLocked
+								? i18n.baseText('instanceAi.onboarding.env.title')
+								: i18n.baseText('instanceAi.onboarding.search.description'),
 							value: searchValue,
+							locked: searchLocked,
 						},
 					]"
 					:key="item.id"
@@ -87,7 +93,9 @@ const i18n = useI18n();
 				>
 					<template #title>
 						<!-- N8nItem makes a plain title button the click target for the whole item. -->
+						<N8nText v-if="item.locked" bold step="sm" color="text-dark">{{ item.title }}</N8nText>
 						<button
+							v-else
 							type="button"
 							:data-test-id="`assistant-setup-checklist-${item.id}`"
 							@click="emit('openStep', item.id)"
@@ -96,7 +104,8 @@ const i18n = useI18n();
 						</button>
 					</template>
 					<template #actions>
-						<N8nSettingsRowConfigure :value="item.value" />
+						<N8nText v-if="item.locked" size="small" color="text-light">{{ item.value }}</N8nText>
+						<N8nSettingsRowConfigure v-else :value="item.value" />
 					</template>
 				</N8nItem>
 			</N8nItemGroup>

@@ -1621,10 +1621,15 @@ describe('AgentCapabilitiesSection', () => {
 			const wrapper = mountSection([]);
 
 			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
-			expect(suggestions.text()).toContain('n8n-nodes-base.gmail');
-			expect(suggestions.text()).toContain('n8n-nodes-base.googleSheets');
-			expect(suggestions.text()).toContain('n8n-nodes-base.notion');
-			expect(suggestions.text()).toContain('n8n-nodes-base.googleCalendar');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.googleSheets',
+				'n8n-nodes-base.notion',
+				'n8n-nodes-base.googleCalendar',
+			]);
 		});
 
 		it('hides the suggestions when a tool is connected', () => {

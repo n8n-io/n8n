@@ -170,8 +170,7 @@ describe('SettingsUsageAndPlan', () => {
 		await userEvent.click(getByRole('button', { name: /activate/i }));
 
 		await waitFor(() => {
-			expect(usageStore.activateLicense).toHaveBeenCalledTimes(1);
-			expect(usageStore.activateLicense).toHaveBeenLastCalledWith('test-key-123', undefined);
+			expect(usageStore.activateLicense).toHaveBeenCalledExactlyOnceWith('test-key-123', undefined);
 		});
 
 		const successDialog = await findByRole('dialog', { name: 'License activated' });
@@ -244,11 +243,11 @@ describe('SettingsUsageAndPlan', () => {
 
 			await waitFor(() => {
 				expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-				expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
-					'test-key-123',
-					'https://example.com/eula.pdf',
-				);
 			});
+			expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
+				'test-key-123',
+				'https://example.com/eula.pdf',
+			);
 
 			expect(await findByTestId('license-activation-success-dialog')).toHaveTextContent(
 				'Restart n8n to make all licensed features available.',
@@ -318,17 +317,12 @@ describe('SettingsUsageAndPlan', () => {
 			const acceptButton = await findByTestId('eula-accept-button');
 			await userEvent.click(acceptButton);
 
-			// Verify the activation key was preserved and sent with EULA acceptance
+			// The second request must keep the original key and include the EULA URL.
 			await waitFor(() => {
-				expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-				// First call without EULA
-				expect(usageStore.activateLicense).toHaveBeenNthCalledWith(1, 'test-key-123', undefined);
-				// Second call with EULA URL - key should still be present
-				expect(usageStore.activateLicense).toHaveBeenNthCalledWith(
-					2,
-					'test-key-123',
-					'https://example.com/eula.pdf',
-				);
+				expect(usageStore.activateLicense.mock.calls).toStrictEqual([
+					['test-key-123', undefined],
+					['test-key-123', 'https://example.com/eula.pdf'],
+				]);
 			});
 		});
 
@@ -431,12 +425,12 @@ describe('SettingsUsageAndPlan', () => {
 				await waitFor(
 					() => {
 						expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-						expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
-							'query-param-key',
-							'https://example.com/eula.pdf',
-						);
 					},
 					{ timeout: 2000 },
+				);
+				expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
+					'query-param-key',
+					'https://example.com/eula.pdf',
 				);
 
 				expect(mockReplace).toHaveBeenCalledWith({ query: {} });
@@ -530,10 +524,7 @@ describe('SettingsUsageAndPlan', () => {
 
 			await waitFor(
 				() => {
-					const input = document.querySelector('input') as HTMLInputElement;
-					expect(input).toBeTruthy();
-					expect(input).toBeVisible();
-					expect(input.placeholder).toBe('Activation key');
+					expect(document.querySelector('input[placeholder="Activation key"]')).toBeVisible();
 				},
 				{ timeout: 2000 },
 			);
@@ -647,6 +638,105 @@ describe('SettingsUsageAndPlan', () => {
 			await waitAllPromises();
 
 			expect(isModalPrefetchEnabled(COMMUNITY_PLUS_ENROLLMENT_MODAL)).toBe(false);
+		});
+	});
+
+	describe('license renewal failure warning', () => {
+		const failingLicenseData = (overrides: Record<string, string | null> = {}) => ({
+			usage: {
+				activeWorkflowTriggers: { limit: -1, value: 0, warningThreshold: 0.8 },
+				workflowsHavingEvaluations: { value: 0, limit: 0 },
+			},
+			license: {
+				planId: 'enterprise-2024',
+				planName: 'Enterprise',
+				expiresAt: '2026-12-17T12:00:00.000Z',
+				lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+				lastRenewalSuccessAt: '2026-12-10T12:00:00.000Z',
+				lastRenewalError: 'ECONNREFUSED 10.0.0.5:443 internal-host',
+				renewalFailingSince: '2026-12-14T12:00:00.000Z',
+				...overrides,
+			},
+		});
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+			vi.setSystemTime(new Date('2026-12-14T13:00:00.000Z'));
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('shows the warning with failing-since and expiry dates to license:manage users and omits raw error text', async () => {
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			const notice = getByTestId('license-renewal-warning');
+			expect(notice).toBeVisible();
+			expect(notice).toHaveTextContent(
+				'License renewal failing since Dec 14, 2026, expires Dec 17, 2026.',
+			);
+			expect(notice).not.toHaveTextContent('ECONNREFUSED');
+			expect(notice).not.toHaveTextContent('internal-host');
+		});
+
+		it('switches to "expired on ..." once expiresAt is in the past', async () => {
+			vi.setSystemTime(new Date('2026-12-18T12:00:00.000Z'));
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent(
+				'License renewal failing since Dec 14, 2026, expired on Dec 17, 2026.',
+			);
+		});
+
+		it('switches to "expired on ..." when expiry passes while the page is open', async () => {
+			vi.setSystemTime(new Date('2026-12-17T11:59:30.000Z'));
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(failingLicenseData());
+
+			const { getByTestId } = renderComponent();
+			await waitAllPromises();
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expires Dec 17, 2026');
+
+			vi.advanceTimersByTime(60_000);
+			await nextTick();
+
+			expect(getByTestId('license-renewal-warning')).toHaveTextContent('expired on Dec 17, 2026');
+		});
+
+		it('hides the warning for users without license:manage', async () => {
+			rbacStore.setGlobalScopes([]);
+			usageStore.setData(failingLicenseData());
+
+			const { queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(queryByTestId('license-renewal-warning')).toBeNull();
+		});
+
+		it('hides the warning when renewal is healthy', async () => {
+			rbacStore.setGlobalScopes(['license:manage']);
+			usageStore.setData(
+				failingLicenseData({
+					lastRenewalAttemptAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalSuccessAt: '2026-12-14T12:00:00.000Z',
+					lastRenewalError: null,
+					renewalFailingSince: null,
+				}),
+			);
+
+			const { queryByTestId } = renderComponent();
+			await waitAllPromises();
+
+			expect(queryByTestId('license-renewal-warning')).toBeNull();
 		});
 	});
 });

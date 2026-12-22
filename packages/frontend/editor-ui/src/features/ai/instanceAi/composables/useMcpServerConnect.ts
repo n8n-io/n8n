@@ -5,6 +5,7 @@ import type { INode } from 'n8n-workflow';
 import type { McpToolPermissions } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { TIME } from '@/app/constants/durations';
 import { listenForModalChanges, useUIStore } from '@/app/stores/ui.store';
 import {
@@ -13,11 +14,13 @@ import {
 } from '@/features/credentials/credentials.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
+import { mcpCredentialName } from '@/features/shared/toolsConnection/mcpCredentialName';
 import type { ToolConnectionCredentialAdapter } from '@/features/shared/toolsConnection/types';
 import { useInstanceAiMcpStore, type InstanceAiMcpConnection } from '../instanceAiMcp.store';
 
 export interface McpConnectTarget {
 	slug: string;
+	title: string;
 	credentialType: string;
 	credentialTypes?: readonly string[];
 }
@@ -62,6 +65,7 @@ export function useMcpServerConnect() {
 	const mcpStore = useInstanceAiMcpStore();
 	const uiStore = useUIStore();
 	const credentialsStore = useCredentialsStore();
+	const usersStore = useUsersStore();
 	const toast = useToast();
 	const { canOAuthCredentialQuickConnect, createAndAuthorize } = useCredentialOAuth();
 
@@ -191,6 +195,7 @@ export function useMcpServerConnect() {
 		state: McpConnectAttemptState,
 	): Promise<string | null> {
 		const credential = await createAndAuthorize(server.credentialType, undefined, {
+			suggestedName: mcpCredentialName(server.title, usersStore.currentUser),
 			onAuthorizationStarted: (reopen) => {
 				state.reopen = reopen;
 			},
@@ -274,6 +279,7 @@ export function useMcpServerConnect() {
 			});
 
 			try {
+				const suggestedName = mcpCredentialName(server.title, usersStore.currentUser);
 				if (credentialTypes.length > 1) {
 					const contextNode = registryContextNode(server);
 					uiStore.openNewCredential(
@@ -281,12 +287,12 @@ export function useMcpServerConnect() {
 						true,
 						false,
 						undefined,
-						undefined,
+						suggestedName,
 						contextNode.name,
 						contextNode,
 					);
 				} else {
-					uiStore.openNewCredential(server.credentialType);
+					uiStore.openNewCredential(server.credentialType, false, false, undefined, suggestedName);
 				}
 			} catch (error) {
 				listeners.stop();

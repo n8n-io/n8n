@@ -1,7 +1,7 @@
 import type { BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import type { User, WorkflowRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -14,6 +14,7 @@ import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
+import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	SimulationSessionService,
@@ -110,11 +111,14 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 	);
 	const threads = new Map<string, { testChat: boolean }>();
 	const threadRepository = mock<AgentExecutionThreadRepository>();
-	threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
-	threadRepository.markTestChat.mockImplementation(async (id) => {
+	threadRepository.findTestChatState.mockImplementation(async (id) => {
+		const thread = threads.get(id);
+		return thread ? { testChat: thread.testChat, simulator: null } : undefined;
+	});
+	threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 		const thread = threads.get(id);
 		if (thread) thread.testChat = true;
-		return thread !== undefined;
+		return thread ? simulator : undefined;
 	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(false);
@@ -148,6 +152,10 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 		workflowRepository,
 		chatIntegrations,
 		credentialsFinder,
+		mock<TelemetryProxy>(),
+		mock<TestChatSimulatorFlag>({
+			pick: vi.fn().mockResolvedValue({ simulator: 'llm-mock' }),
+		}),
 	);
 
 	const owner = mock<User>({ id: 'user-1' });
@@ -254,6 +262,32 @@ describe('SimulationSessionService connection binding', () => {
 			await turn();
 
 			expect(opened).toHaveLength(2);
+		});
+
+		it('should open a new world with the server when its transport changes from SSE to streamable HTTP', async () => {
+			const { turn, opened, draft } = setup();
+			const toolNames = (index: number) => opened[index].agent.tools.map((tool) => tool.toolName);
+			draft.current = draftWith([{ ...serverA, transport: 'sse' }]);
+
+			const first = await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			const second = await turn();
+
+			// n8n blocks an SSE server, so the first world opens without it.
+			expect(toolNames(0)).not.toContain('tracker');
+			expect(opened).toHaveLength(2);
+			expect(second).not.toBe(first);
+			expect(toolNames(1)).toContain('tracker');
+		});
+
+		it('should reuse the world when a server without a transport gets the default one', async () => {
+			const { turn, opened, draft } = setup();
+
+			await turn();
+			draft.current = draftWith([{ ...serverA, transport: 'streamableHttp' }]);
+			await turn();
+
+			expect(opened).toHaveLength(1);
 		});
 
 		it('should open a new world when a server is added or removed', async () => {

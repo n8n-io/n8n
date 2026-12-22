@@ -51,6 +51,7 @@ erDiagram
 }
 "execution_limit_policy" {
   datetime_3_ createdAt
+  VARCHAR_255_ description
   varchar id PK
   INTEGER maxExecutions
   varchar_128_ name

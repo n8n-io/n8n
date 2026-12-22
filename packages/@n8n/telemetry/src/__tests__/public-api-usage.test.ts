@@ -4,6 +4,7 @@ const { PUBLIC_API_USAGE } = PUBLIC_API_TELEMETRY;
 
 const report = {
 	user_id: 'user-1',
+	user_kind: 'person',
 	total_calls: 3,
 	first: '2026-11-16T10:00:00.000Z',
 	endpoints: JSON.stringify({ 'GET /workflows/{workflowId}': 2, 'GET /executions': 1 }),
@@ -26,6 +27,17 @@ type JsonField = keyof typeof PUBLIC_API_USAGE_JSON_FIELDS;
 describe('Public API usage', () => {
 	it('accepts a complete report', () => {
 		expect(PUBLIC_API_USAGE.getValidationError(report)).toBeNull();
+	});
+
+	it('accepts the caller kinds person and service, and no other', () => {
+		expect(PUBLIC_API_USAGE.getValidationError({ ...report, user_kind: 'service' })).toBeNull();
+		expect(PUBLIC_API_USAGE.getValidationError({ ...report, user_kind: 'robot' })).not.toBeNull();
+	});
+
+	it('rejects a report without the caller kind', () => {
+		const { user_kind: _omitted, ...withoutKind } = report;
+
+		expect(PUBLIC_API_USAGE.getValidationError(withoutKind)).not.toBeNull();
 	});
 
 	it.each(Object.keys(PUBLIC_API_USAGE_JSON_FIELDS) as JsonField[])(

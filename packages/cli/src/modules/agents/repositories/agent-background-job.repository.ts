@@ -458,6 +458,13 @@ export class AgentBackgroundJobRepository {
 		});
 	}
 
+	/** Sub-agent jobs that wait on a suspended call: suspended, or paused by a stop. */
+	async findWaitingSubAgentJobs(ctx: OperationContext): Promise<AgentBackgroundJob[]> {
+		return await this.table.managerFor(ctx).find(AgentBackgroundJob, {
+			where: { status: In(['suspended', 'paused']), kind: 'subagent' },
+		});
+	}
+
 	async findRunningJobs(
 		kind: AgentBackgroundJobKind | undefined,
 		ctx: OperationContext,

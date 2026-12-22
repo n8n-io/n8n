@@ -5,6 +5,7 @@ import {
 	jsonParse,
 	type ICredentialDataDecryptedObject,
 } from 'n8n-workflow';
+import isEqual from 'lodash/isEqual';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsFinderService } from '@n8n/backend-services';
@@ -62,6 +63,8 @@ function makeRequirement(
 
 function makeExporter() {
 	const finder = mock<CredentialsFinderService>();
+	// The user can update every credential unless a test says otherwise.
+	finder.findCredentialIdsWithScopeForUser.mockImplementation(async (ids) => new Set(ids));
 	const credentialTypes = mock<CredentialTypes>();
 	const exporter = new CredentialExporter(finder, new CredentialSerializer(), credentialTypes);
 	return { exporter, finder, credentialTypes };
@@ -511,6 +514,50 @@ describe('CredentialExporter', () => {
 			expect(parsed).not.toHaveProperty('omittedFields');
 			expect(parsed.dataIsComplete).toBe(false);
 		});
+
+		it.each<CredentialExportPolicy>(['expression-values-only', 'expressions-and-settings'])(
+			'writes no values under %s for a credential the user cannot update',
+			async (credentialExportPolicy) => {
+				const { exporter, finder } = makeExporter();
+				const data = await encryptedData({ value: '={{ $secrets.api.key }}' });
+				// Decrypting the read-only credential would fail the export.
+				finder.findCredentialForUser.mockImplementation(async (id) =>
+					makeCredential({ id, name: id, data: id === 'cred_editable' ? data : 'not-ciphertext' }),
+				);
+				finder.findCredentialIdsWithScopeForUser.mockImplementation(
+					async (ids, _user, scopes) =>
+						new Set(
+							isEqual(scopes, ['credential:read', 'credential:update'])
+								? ids.filter((id) => id === 'cred_editable')
+								: ids,
+						),
+				);
+				const writer = new CapturingWriter();
+
+				await exporter.export({
+					user,
+					requirements: [
+						makeRequirement({ credentialId: 'cred_editable' }),
+						makeRequirement({ credentialId: 'cred_read_only' }),
+					],
+					writer,
+					credentialExportPolicy,
+				});
+
+				const files = writer.files.map(({ content }) =>
+					jsonParse<Record<string, unknown>>(content),
+				);
+				expect(files.find(({ id }) => id === 'cred_editable')?.data).toEqual({
+					value: '={{ $secrets.api.key }}',
+				});
+				expect(files.find(({ id }) => id === 'cred_read_only')).toEqual({
+					id: 'cred_read_only',
+					name: 'cred_read_only',
+					type: 'httpHeaderAuth',
+					description: null,
+				});
+			},
+		);
 
 		it('writes no data and never decrypts under no-values', async () => {
 			const { exporter, finder } = makeExporter();
