@@ -15,6 +15,8 @@ const IDENTITY_ID = '01890000-0000-7000-8000-000000000001';
 const CASE_ID = '01890000-0000-7000-8000-000000000002';
 const COMPARISON_ID = '01890000-0000-7000-8000-000000000003';
 const RUN_ID = '01890000-0000-7000-8000-000000000004';
+// A run whose gold case the user removed.
+const ORPHAN_RUN_ID = '01890000-0000-7000-8000-000000000005';
 
 describe('Agent model comparison run goal migration', () => {
 	let dataSource: DataSource;
@@ -51,6 +53,7 @@ describe('Agent model comparison run goal migration', () => {
 				threadId: 'thread-1',
 				state: 'gold',
 				userMessages: '[]',
+				goal: 'Find the order',
 			});
 			await insert('agent_model_comparison', {
 				id: COMPARISON_ID,
@@ -71,8 +74,27 @@ describe('Agent model comparison run goal migration', () => {
 				repeatIndex: 0,
 				status: 'completed',
 			});
+			await insert('agent_model_comparison_run', {
+				id: ORPHAN_RUN_ID,
+				comparisonId: COMPARISON_ID,
+				originalThreadId: 'thread-2',
+				caseTitle: 'Removed case',
+				modelKey: 'openai/gpt-4o@c1',
+				model: 'openai/gpt-4o',
+				repeatIndex: 0,
+				status: 'completed',
+			});
 		});
 	});
+
+	async function goalsById() {
+		return await withContext(async ({ escape, runQuery }) => {
+			const rows = await runQuery<Array<{ id: string; goal: string | null }>>(
+				`SELECT ${escape.columnName('id')}, ${escape.columnName('goal')} FROM ${escape.tableName('agent_model_comparison_run')}`,
+			);
+			return Object.fromEntries(rows.map(({ id, goal }) => [id, goal]));
+		});
+	}
 
 	afterAll(async () => {
 		await Container.get(DbConnection).close();
@@ -92,9 +114,12 @@ describe('Agent model comparison run goal migration', () => {
 		await withContext(async ({ escape, runQuery, isSqlite }) => {
 			expect(
 				await runQuery(
-					`SELECT ${escape.columnName('id')}, ${escape.columnName('goldCaseId')} FROM ${escape.tableName('agent_model_comparison_run')}`,
+					`SELECT ${escape.columnName('id')}, ${escape.columnName('goldCaseId')} FROM ${escape.tableName('agent_model_comparison_run')} ORDER BY ${escape.columnName('id')}`,
 				),
-			).toEqual([{ id: RUN_ID, goldCaseId: CASE_ID }]);
+			).toEqual([
+				{ id: RUN_ID, goldCaseId: CASE_ID },
+				{ id: ORPHAN_RUN_ID, goldCaseId: null },
+			]);
 
 			if (isSqlite) {
 				expect(await runQuery('PRAGMA foreign_key_check')).toEqual([]);
@@ -102,27 +127,27 @@ describe('Agent model comparison run goal migration', () => {
 		});
 	}
 
-	it('adds a nullable goal column, gives existing runs NULL and keeps them', async () => {
+	it('adds a nullable goal column and keeps the runs', async () => {
 		await runSingleMigration(migration);
 
-		await withContext(async ({ escape, runQuery, queryRunner, tablePrefix }) => {
+		await withContext(async ({ queryRunner, tablePrefix }) => {
 			const table = await queryRunner.getTable(`${tablePrefix}agent_model_comparison_run`);
 			expect(table?.findColumnByName('goal')?.isNullable).toBe(true);
-			expect(
-				await runQuery(
-					`SELECT ${escape.columnName('goal')} FROM ${escape.tableName('agent_model_comparison_run')}`,
-				),
-			).toEqual([{ goal: null }]);
-			await runQuery(
-				`UPDATE ${escape.tableName('agent_model_comparison_run')} SET ${escape.columnName('goal')} = 'Find the order'`,
-			);
-			expect(
-				await runQuery(
-					`SELECT ${escape.columnName('goal')} FROM ${escape.tableName('agent_model_comparison_run')}`,
-				),
-			).toEqual([{ goal: 'Find the order' }]);
 		});
 		await expectRunKept();
+	});
+
+	it('saves the current goal of the gold case on the existing runs', async () => {
+		await runSingleMigration(migration);
+
+		// A later edit of the gold case must not change the goal of the existing runs.
+		await withContext(async ({ escape, runQuery }) => {
+			await runQuery(
+				`UPDATE ${escape.tableName('agent_gold_case')} SET ${escape.columnName('goal')} = 'Another goal'`,
+			);
+		});
+
+		expect(await goalsById()).toEqual({ [RUN_ID]: 'Find the order', [ORPHAN_RUN_ID]: null });
 	});
 
 	it('reverts the goal column, keeps the runs, and runs again', async () => {
