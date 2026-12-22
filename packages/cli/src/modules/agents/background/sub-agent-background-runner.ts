@@ -13,6 +13,11 @@ import {
 	SUB_AGENT_BACKGROUND_TIMEOUT_MS,
 	type BackgroundJobReceipt,
 } from './agent-background-job.service';
+import {
+	couldNotResumeMessage,
+	expiredMessage,
+	noLongerAvailableMessage,
+} from './background-job-open-suspension';
 import type {
 	AgentBackgroundJobSettlement,
 	ExpectedBackgroundJobState,
@@ -35,6 +40,8 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'runType'
 	| 'workflowToolExecutionMode'
 	| 'user'
+	| 'attributionUserId'
+	| 'publishedById'
 	| 'instrumentation'
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
@@ -63,6 +70,11 @@ export interface BackgroundSpawnRequest {
 	parentMessageContext?: IntegrationMessageContext | null;
 }
 
+/** The receipt of a sub-agent job. A job that started also names the thread that its run uses. */
+export type SubAgentJobReceipt =
+	| (Extract<BackgroundJobReceipt, { status: 'started' }> & { childThreadId: string })
+	| Exclude<BackgroundJobReceipt, { status: 'started' }>;
+
 /**
  * Dispatches a configured sub-agent as a detached run: the job row and the
  * child thread id are minted before the run starts, the returned receipt is
@@ -85,13 +97,14 @@ export class SubAgentBackgroundRunner {
 		this.logger = this.logger.scoped('agents');
 	}
 
+	/** Starts the job. A job that started names the thread that its run uses. */
 	async spawn(
 		request: BackgroundSpawnRequest,
 		context: {
 			projectId: string;
 			parentAgentId: string;
 		} & BackgroundSubAgentRunContext,
-	): Promise<BackgroundJobReceipt> {
+	): Promise<SubAgentJobReceipt> {
 		// Throws on an unusable task name — before the job row exists, so a bad
 		// name cannot leave a phantom `running` row holding a thread slot.
 		const taskPath = createChildSubAgentTaskPath(request.taskName, this.dispatchCounter++);
@@ -131,7 +144,7 @@ export class SubAgentBackgroundRunner {
 		const expected: ExpectedBackgroundJobState = { status: 'running' };
 		this.jobService.registerAbortController(jobId, abortController);
 		void this.dispatch(jobId, abortController, expected, async () => {
-			const job = await this.jobRepository.findById(jobId);
+			const job = await this.jobRepository.findById(jobId, {});
 			if (job?.status !== 'running') {
 				abortController.abort();
 				abortController.signal.throwIfAborted();
@@ -163,6 +176,10 @@ export class SubAgentBackgroundRunner {
 					runType: context.runType,
 					workflowToolExecutionMode: context.workflowToolExecutionMode,
 					user: context.user,
+					...(context.attributionUserId !== undefined
+						? { attributionUserId: context.attributionUserId }
+						: {}),
+					...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 					instrumentation: context.instrumentation,
 					abortSignal: abortController.signal,
 					backgroundJobId: jobId,
@@ -186,26 +203,36 @@ export class SubAgentBackgroundRunner {
 			this.logger.error('Failed to settle background sub-agent job', { jobId, error });
 		});
 
-		return receipt;
+		return { ...receipt, childThreadId };
 	}
 
+	/** Runs the job on with the answer to its open card. Returns the card that the answer resumed. */
 	async resume(
 		job: AgentBackgroundJob,
 		response: { token: string; resumeData: unknown },
 		context: { projectId: string; parentAgentId: string } & BackgroundSubAgentRunContext,
-	): Promise<void> {
-		const approval =
-			job.status === 'suspended' && !job.pauseRequestId && (await this.jobService.getApproval(job));
+	): Promise<{ toolName: string; suspendPayload: unknown }> {
+		const openSuspension =
+			job.status === 'suspended' &&
+			!job.pauseRequestId &&
+			(await this.jobService.getOpenSuspension(job));
 		if (
-			!approval ||
-			approval.token !== response.token ||
-			approval.scope.projectId !== context.projectId ||
+			!openSuspension ||
+			openSuspension.token !== response.token ||
+			openSuspension.scope.projectId !== context.projectId ||
 			!job.subAgentId ||
 			!job.childThreadId
 		) {
-			throw new UserError('This background approval is no longer available');
+			throw new UserError(
+				noLongerAvailableMessage(openSuspension ? openSuspension.kind : undefined),
+			);
 		}
-		const { metadata, scope } = approval;
+		// An expired job stays suspended until the next timeout sweep ends it. Do not resume it
+		// in that time: what it waited for can be gone, for example a closed browser session.
+		if (openSuspension.expiresAt.getTime() <= Date.now()) {
+			throw new UserError(expiredMessage(openSuspension.kind));
+		}
+		const { metadata, scope } = openSuspension;
 		const workspace = metadata.sharedWorkspace
 			? metadata.sharedWorkspaceEgress !== undefined
 				? await this.workspaceService.getAgentWorkspace(
@@ -235,8 +262,8 @@ export class SubAgentBackgroundRunner {
 						subAgentId: metadata.resumeContext.agentId,
 						childThreadId: job.childThreadId ?? undefined,
 						parentThreadId: job.parentThreadId,
-						childRunId: approval.runId,
-						childToolCallId: approval.pending.toolCallId,
+						childRunId: openSuspension.runId,
+						childToolCallId: openSuspension.pending.toolCallId,
 						resumeData: response.resumeData,
 						taskPath: metadata.taskPath,
 						resumeContext: metadata.resumeContext,
@@ -247,20 +274,30 @@ export class SubAgentBackgroundRunner {
 							job.planId && job.planTaskId
 								? { planId: job.planId, planTaskId: job.planTaskId }
 								: undefined,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						abortSignal: controller.signal,
 						selfDelegationDifficulty: metadata.difficulty,
 						runtimeSnapshot: metadata.runtimeSnapshot,
 						parentWorkspaceHandle: workspace?.handle,
+						// Same root session as the first run and a paused resume: the run debits the parent
+						// thread, and a system agent keeps "for session" approvals there.
+						rootSessionId: job.parentThreadId,
+						rootSessionCapUsd: metadata.rootSessionCapUsd,
+						budgetForwarded: true,
 						beforeResume: async () => {
 							// The child thread is reserved here. Recheck the gate after admission.
-							const currentJob = await this.jobRepository.findById(job.id);
-							const currentApproval =
+							const currentJob = await this.jobRepository.findById(job.id, {});
+							const currentSuspension =
 								currentJob?.status === 'suspended' &&
 								!currentJob.pauseRequestId &&
-								(await this.jobService.getApproval(currentJob));
-							if (!currentApproval || currentApproval.token !== response.token) {
-								throw new UserError('This background approval is no longer available');
+								(await this.jobService.getOpenSuspension(currentJob));
+							if (!currentSuspension || currentSuspension.token !== response.token) {
+								throw new UserError(noLongerAvailableMessage(openSuspension.kind));
+							}
+							// The admission can take long enough for the deadline to pass.
+							if (currentSuspension.expiresAt.getTime() <= Date.now()) {
+								throw new UserError(expiredMessage(currentSuspension.kind));
 							}
 						},
 						onResumeClaimed: async () => {
@@ -278,21 +315,22 @@ export class SubAgentBackgroundRunner {
 					},
 				);
 
-				if (!admitted) throw new UserError('This background approval could not be resumed');
+				if (!admitted) throw new UserError(couldNotResumeMessage(openSuspension.kind));
 
 				return result;
 			},
 			() => claimed,
 		)
 			.then(() => {
-				if (!admitted)
-					started.reject(new UserError('This background approval could not be resumed'));
+				if (!admitted) started.reject(new UserError(couldNotResumeMessage(openSuspension.kind)));
 			})
 			.catch((error: unknown) => {
 				started.reject(ensureError(error));
 				this.logger.warn('Failed to resume background sub-agent', { jobId: job.id, error });
 			});
 		await started.promise;
+		const { toolName, suspendPayload } = openSuspension.pending;
+		return { toolName, suspendPayload };
 	}
 
 	async resumePaused(
@@ -310,15 +348,16 @@ export class SubAgentBackgroundRunner {
 			throw new UserError('This background task is not available');
 		}
 		if (Object.keys(checkpoint.pendingToolCalls).length > 0) {
-			if (!(await this.jobService.getApproval(job)))
-				throw new UserError('This background task cannot be resumed');
+			const openSuspension = await this.jobService.getOpenSuspension(job);
+			if (!openSuspension) throw new UserError('This background task cannot be resumed');
 			if (
 				!(await this.jobRepository.resumeIfPaused(
 					job.id,
 					job.pauseRequestId,
 					'suspended',
-					suspension.expiresAt,
+					openSuspension.expiresAt,
 					reservationTimeoutAt,
+					{},
 				))
 			) {
 				throw new UserError('This background task has already resumed');
@@ -372,9 +411,10 @@ export class SubAgentBackgroundRunner {
 						parentWorkspaceHandle: workspace?.handle,
 						rootSessionId: job.parentThreadId,
 						budgetForwarded: true,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
-							const current = await this.jobRepository.findById(job.id);
+							const current = await this.jobRepository.findById(job.id, {});
 							if (
 								current?.status !== 'suspended' ||
 								current.pauseRequestId !== pauseRequestId ||
@@ -393,6 +433,7 @@ export class SubAgentBackgroundRunner {
 									'running',
 									timeoutAt,
 									reservationTimeoutAt,
+									{},
 								))
 							) {
 								throw new UserError('This background task has already ended');

@@ -1,9 +1,16 @@
 import { BaseError } from '../base.error';
 import { BadRequestError } from '../response-errors/bad-request.error';
+import { ConflictError } from '../response-errors/conflict.error';
+import { ContentTooLargeError } from '../response-errors/content-too-large.error';
 import { InternalServerError } from '../response-errors/internal-server.error';
+import { LockedError } from '../response-errors/locked.error';
 import { NotFoundError } from '../response-errors/not-found.error';
+import { NotImplementedError } from '../response-errors/not-implemented.error';
 import { ResponseError } from '../response-errors/response.error';
 import { ServiceUnavailableError } from '../response-errors/service-unavailable.error';
+import { TooManyRequestsError } from '../response-errors/too-many-requests.error';
+import { UnprocessableRequestError } from '../response-errors/unprocessable.error';
+import { UnsupportedMediaTypeError } from '../response-errors/unsupported-media-type.error';
 
 class TestResponseError extends ResponseError {}
 
@@ -25,15 +32,29 @@ describe('ResponseError', () => {
 	});
 
 	it.each([
-		[400, 'warning'],
-		[499, 'warning'],
-		[500, 'error'],
-		[502, 'info'],
-		[504, 'info'],
-		[505, 'error'],
-	] as const)('should set level for status %i to %s', (status, level) => {
-		expect(new TestResponseError('test', status).level).toBe(level);
-	});
+		[400, 'warning', false],
+		[404, 'warning', false],
+		[409, 'warning', false],
+		[413, 'warning', false],
+		[415, 'warning', false],
+		[422, 'warning', false],
+		[423, 'warning', false],
+		[429, 'warning', false],
+		[499, 'warning', false],
+		[500, 'error', true],
+		[501, 'error', true],
+		[502, 'info', false],
+		[503, 'info', false],
+		[504, 'info', false],
+		[505, 'error', true],
+	] as const)(
+		'should set level to %s and shouldReport to %s for status %i',
+		(status, level, shouldReport) => {
+			const error = new TestResponseError('test', status);
+			expect(error.level).toBe(level);
+			expect(error.shouldReport).toBe(shouldReport);
+		},
+	);
 });
 
 describe('HTTP errors', () => {
@@ -71,11 +92,33 @@ describe('HTTP errors', () => {
 		expect(error.message).toBe('Internal Server Error');
 		expect(error.httpStatusCode).toBe(500);
 		expect(error.level).toBe('error');
+		expect(error.shouldReport).toBe(true);
 	});
 
-	it('ServiceUnavailableError should set 503 and level info', () => {
+	it('NotImplementedError should set 501, level error, and shouldReport true', () => {
+		const error = new NotImplementedError('not implemented');
+		expect(error.httpStatusCode).toBe(501);
+		expect(error.level).toBe('error');
+		expect(error.shouldReport).toBe(true);
+	});
+
+	it('ServiceUnavailableError should set 503, level info, and shouldReport false', () => {
 		const error = new ServiceUnavailableError('down');
 		expect(error.httpStatusCode).toBe(503);
 		expect(error.level).toBe('info');
+		expect(error.shouldReport).toBe(false);
+	});
+
+	it.each([
+		['ConflictError (409)', new ConflictError('conflict'), 409],
+		['ContentTooLargeError (413)', new ContentTooLargeError('too large'), 413],
+		['UnsupportedMediaTypeError (415)', new UnsupportedMediaTypeError('unsupported'), 415],
+		['UnprocessableRequestError (422)', new UnprocessableRequestError('invalid'), 422],
+		['LockedError (423)', new LockedError('locked'), 423],
+		['TooManyRequestsError (429)', new TooManyRequestsError('rate limited'), 429],
+	])('%s should set level warning and shouldReport false', (_label, error, status) => {
+		expect(error.httpStatusCode).toBe(status);
+		expect(error.level).toBe('warning');
+		expect(error.shouldReport).toBe(false);
 	});
 });

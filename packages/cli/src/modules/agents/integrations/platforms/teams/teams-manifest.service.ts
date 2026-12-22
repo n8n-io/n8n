@@ -14,7 +14,8 @@ import { v5 as uuidv5 } from 'uuid';
 import type { TeamsAppIcons } from './teams-app-icons';
 import { sanitiseAppName, truncateToCodePoints } from '../../integration-helpers';
 
-const MANIFEST_VERSION = '1.16';
+// 1.25 is the first version with `supportsChannelFeatures`, which Teams requires.
+const MANIFEST_VERSION = '1.25';
 const MANIFEST_SCHEMA = `https://developer.microsoft.com/json-schemas/teams/v${MANIFEST_VERSION}/MicrosoftTeams.schema.json`;
 
 /** Matches the bundled icons, the default agent icon used when the agent's cannot be drawn. */
@@ -106,7 +107,6 @@ export class TeamsManifestService {
 			manifestVersion: MANIFEST_VERSION,
 			version: this.buildVersion(options.versionAt),
 			id: this.buildManifestId(options.agentId),
-			packageName: `io.n8n.agent.${this.buildManifestId(options.agentId)}`,
 			developer: {
 				name: this.truncate('n8n', LIMITS.developerName),
 				websiteUrl: 'https://n8n.io',
@@ -136,6 +136,7 @@ export class TeamsManifestService {
 			],
 			permissions: ['identity', 'messageTeamMembers'],
 			validDomains: [],
+			supportsChannelFeatures: 'tier1',
 			...this.buildReadPermissions(options.botId, options.settings),
 		};
 	}

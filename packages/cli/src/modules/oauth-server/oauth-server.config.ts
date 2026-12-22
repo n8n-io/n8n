@@ -1,5 +1,5 @@
 import { Config, Env } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Each limit accepts `0` to disable IP rate limiting for its endpoint.
 const rateLimitSchema = z.number({ coerce: true }).int().nonnegative();

@@ -1,5 +1,5 @@
 import { inTest, Logger } from '@n8n/backend-common';
-import { EventService, UrlService, loginIdOf } from '@n8n/backend-services';
+import { EventService, UrlService, loginOf } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { ApiKey, OperationContext, User } from '@n8n/db';
 import { accountSummary, accountFirstName, isPerson, PersonRepository } from '@n8n/db';
@@ -326,7 +326,7 @@ export class UserManagementMailer {
 				user: sharer,
 				messageType,
 				publicApi,
-				loginId: loginIdOf(ctx),
+				...loginOf(ctx),
 			});
 
 			const error = toError(e);

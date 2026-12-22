@@ -99,7 +99,12 @@ const onProjectMouseUp = () => {
 		@mouseup="isDragging ? onProjectMouseUp() : null"
 	>
 		<N8nLink :to="projectLink" :underline="false" :class="[$style['project-link']]">
-			<ProjectIcon :icon="projectIcon" :border-less="true" size="mini" :title="projectName" />
+			<ProjectIcon
+				:icon="projectIcon"
+				:border-less="true"
+				size="mini"
+				:title="projectName ?? undefined"
+			/>
 			<N8nText
 				size="medium"
 				color="text-base"

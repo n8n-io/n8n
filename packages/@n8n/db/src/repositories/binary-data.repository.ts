@@ -23,6 +23,21 @@ export class BinaryDataRepository extends Repository<BinaryDataFile> {
 		return file?.data ?? null;
 	}
 
+	/** The first `maxBytes` of the content, or null when the row is gone. The database cuts the content, so the rest never loads. */
+	async findContentHeadByFileId(fileId: string, maxBytes: number): Promise<Buffer | null> {
+		const tableName = this.getTableName('binary_data');
+		const data = this.getColumnName('data');
+		const fileIdColumn = this.getColumnName('fileId');
+		const [length, id] = dbType === 'postgresdb' ? ['$1', '$2'] : ['?', '?'];
+
+		const rows: Array<{ head: Buffer }> = await this.query(
+			`SELECT SUBSTR(${data}, 1, ${length}) AS head FROM ${tableName} WHERE ${fileIdColumn} = ${id}`,
+			[maxBytes, fileId],
+		);
+
+		return rows[0]?.head ?? null;
+	}
+
 	/** Source that a stored file belongs to, or null when the row is gone. */
 	async findSourceByFileId(
 		fileId: string,

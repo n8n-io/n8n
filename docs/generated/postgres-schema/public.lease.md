@@ -10,29 +10,34 @@
 | dataHash | varchar(64) |  | false |  |  | The SHA-256 of data, which sync compares to find changed leases |
 | failedStartAttempts | integer | 0 | false |  |  | Consecutive failed attempts to start the lease; reset on a successful start |
 | fencingToken | bigint | 0 | false |  |  | The fencing token of the current or last holder |
-| key | varchar(255) |  | false |  |  | The key of the lease in its kind |
+| id | integer |  | false |  |  |  |
 | lastError | varchar(2048) |  | true |  |  | Message of the last failed start attempt, truncated to 2048 characters |
 | lastErrorAt | timestamp(3) with time zone |  | true |  |  | Time of the last failed start attempt |
 | leaseKind | varchar(24) |  | false |  | [public.lease_kind](public.lease_kind.md) |  |
 | leaseSessionId | uuid |  | true |  |  | The holder session, or null when the lease is free, with no foreign key or unique index so that updates stay no-key updates |
 | nextStartAttemptAt | timestamp(3) with time zone |  | true |  |  | Earliest time the lease may be claimed again after a failed start |
+| nodeId | varchar(64) |  | true |  |  | The node ID part of the lease key, or null when the kind does not use it |
 | readyAt | timestamp(3) with time zone |  | true |  |  | The time at which the holder reported the lease as ready |
+| removedAt | timestamp(3) with time zone |  | true |  |  | Time sync removed a lease that was still held; the holder's release deletes the row |
 | revokedAt | timestamp(3) with time zone |  | true |  |  | The time at which sync revoked the lease because it changed or went, or null when not revoked; the hand-over deadline counts from it |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| workflowId | varchar(36) |  | true |  |  | The workflow ID part of the lease key, or null when the kind does not use it |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | CHK_lease_fencingToken | CHECK | CHECK (("fencingToken" >= 0)) |
+| CHK_lease_nodeId | CHECK | CHECK ((("nodeId")::text <> ''::text)) |
+| CHK_lease_workflowId | CHECK | CHECK ((("workflowId")::text <> ''::text)) |
 | FK_lease_leaseKind | FOREIGN KEY | FOREIGN KEY ("leaseKind") REFERENCES lease_kind(kind) ON DELETE CASCADE |
-| PK_c9b9277380ffae18103999d14bf | PRIMARY KEY | PRIMARY KEY ("leaseKind", key) |
+| PK_954811694773f24986695203663 | PRIMARY KEY | PRIMARY KEY (id) |
 | lease_createdAt_not_null | n | NOT NULL "createdAt" |
 | lease_dataHash_not_null | n | NOT NULL "dataHash" |
 | lease_data_not_null | n | NOT NULL data |
 | lease_failedStartAttempts_not_null | n | NOT NULL "failedStartAttempts" |
 | lease_fencingToken_not_null | n | NOT NULL "fencingToken" |
-| lease_key_not_null | n | NOT NULL key |
+| lease_id_not_null | n | NOT NULL id |
 | lease_leaseKind_not_null | n | NOT NULL "leaseKind" |
 | lease_updatedAt_not_null | n | NOT NULL "updatedAt" |
 
@@ -40,8 +45,10 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_lease_key | CREATE UNIQUE INDEX "IDX_lease_key" ON public.lease USING btree ("leaseKind", COALESCE("workflowId", ''::character varying), COALESCE("nodeId", ''::character varying)) |
 | IDX_lease_leaseKind_leaseSessionId | CREATE INDEX "IDX_lease_leaseKind_leaseSessionId" ON public.lease USING btree ("leaseKind", "leaseSessionId") |
-| PK_c9b9277380ffae18103999d14bf | CREATE UNIQUE INDEX "PK_c9b9277380ffae18103999d14bf" ON public.lease USING btree ("leaseKind", key) |
+| IDX_lease_leaseKind_workflowId_nodeId | CREATE INDEX "IDX_lease_leaseKind_workflowId_nodeId" ON public.lease USING btree ("leaseKind", "workflowId", "nodeId") |
+| PK_954811694773f24986695203663 | CREATE UNIQUE INDEX "PK_954811694773f24986695203663" ON public.lease USING btree (id) |
 
 ## Relations
 
@@ -57,15 +64,18 @@ erDiagram
   varchar_64_ dataHash
   integer failedStartAttempts
   bigint fencingToken
-  varchar_255_ key
+  integer id
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
+  varchar_64_ nodeId
   timestamp_3__with_time_zone readyAt
+  timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
+  varchar_36_ workflowId
 }
 "public.lease_kind" {
   timestamp_3__with_time_zone createdAt

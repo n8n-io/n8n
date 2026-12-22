@@ -66,7 +66,10 @@ error-workflow opt-in. Then the final claim.
 3. Judge coverage, not status. Relay `simulationNote`, `nodesNotReached`,
    `resolvedParameterWarnings` and `skippedParameterChecks` to the user.
 4. If `setupRequirement.status === "required"` and setup has not run for this
-   build, call `setup_workflow` with the workflowId. The
+   build, call `setup_workflow` with the workflowId before you reply about the
+   build, also when the user wants to connect accounts later: setup only lists
+   what is open, and the user can skip it. Write one reply that covers the test
+   result and the setup state. The
    inline setup card in the n8n Assistant panel is the user-visible surface.
 5. When `setup_workflow` returns `announced: true`, summarize the panel state
    and end the turn. When it returns `deferred: true`, `skippedByUser` or
@@ -94,9 +97,11 @@ credentials, simulated node output, fixture overrides, or temporary pin data.
 ## Setup follow-up
 
 When the current message contains `<workflow-setup-required>`, call
-`setup_workflow` with the payload `workflowId`. If the result
-has `announced: true`, follow [Setup panel](#setup-panel) and end the turn. Then
-continue with step 6 above.
+`setup_workflow` with the payload `workflowId`. If your earlier reply already
+covered the build and the test, reply only about the setup state, in one or two
+sentences, and do not repeat that reply. If the result has
+`announced: true`, end the turn after that reply. Then continue with step 6
+above.
 
 ## Setup panel
 

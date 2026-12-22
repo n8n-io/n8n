@@ -5,7 +5,7 @@
 // Validates and normalizes arguments into a typed CliArgs interface.
 // ---------------------------------------------------------------------------
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DEFAULT_MCP_BUILD_TIMEOUT_MS, isolatedClaudeAuthError } from './mcp-builder';
 import { ASSISTANT_RUNTIMES, type AssistantRuntime } from '../clients/assistant-agents-api';
@@ -15,7 +15,7 @@ import { BASELINE_EXPERIMENT_PREFIX } from '../comparison/fetch-baseline';
 export const DEFAULT_DATASET = 'instance-ai-workflow-evals';
 
 /** Default Anthropic model for `claude -p` MCP builds when ANTHROPIC_MODEL is unset. */
-export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-4-8';
+export const DEFAULT_MCP_BUILD_MODEL = 'claude-opus-5-5';
 
 /** Resolve the MCP build model from the environment. `claude` natively reads
  *  ANTHROPIC_MODEL, so operators/CI set that env var (matching how the AI
@@ -112,7 +112,8 @@ export interface CliArgs {
 	 *  verifier model (N8N_INSTANCE_AI_MODEL). */
 	buildModel: string;
 	/** Working directory for the `claude` build subprocess (`--build-via-mcp`); loads
-	 *  that project's Claude config/skills. Defaults to the subprocess default. */
+	 *  that project's Claude config/skills. When omitted, each build runs isolated
+	 *  with an empty temp cwd and config dir. */
 	buildCwd?: string;
 	/** Retries per workflow when `claude` returns no WORKFLOW_ID (`--build-via-mcp`). */
 	buildMaxAttempts: number;
@@ -173,7 +174,7 @@ const cliArgsSchema = z.object({
 	suite: z.string().min(1).optional(),
 	buildViaMcp: z.boolean().default(false),
 	mcpServerName: z.string().min(1).default('n8n-local'),
-	buildModel: z.string().min(1).default('claude-opus-4-8'),
+	buildModel: z.string().min(1).default('claude-opus-5-5'),
 	buildCwd: z.string().min(1).optional(),
 	buildMaxAttempts: z.number().int().positive().default(3),
 	buildMcpTimeoutMs: z.number().int().positive().default(120_000),

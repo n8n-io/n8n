@@ -8,6 +8,7 @@ export interface N8nChatTokenProps {
 	label: string;
 	/** The icon of the resource kind. */
 	icon?: IconName;
+	thumbnail?: string;
 	/** Shows the selected state, for example when the token is selected in an editor. */
 	selected?: boolean;
 }
@@ -15,6 +16,7 @@ export interface N8nChatTokenProps {
 defineOptions({ name: 'N8nChatToken' });
 withDefaults(defineProps<N8nChatTokenProps>(), {
 	icon: undefined,
+	thumbnail: undefined,
 	selected: false,
 });
 </script>
@@ -22,10 +24,11 @@ withDefaults(defineProps<N8nChatTokenProps>(), {
 <template>
 	<span
 		:class="[$style.token, { [$style.selected]: selected }]"
-		:title="`@${label}`"
+		:title="thumbnail ? label : `@${label}`"
 		data-test-id="chat-token"
 	>
-		<N8nIcon v-if="icon" :icon="icon" size="small" :class="$style.icon" />
+		<img v-if="thumbnail" :src="thumbnail" :class="$style.thumbnail" alt="" draggable="false" />
+		<N8nIcon v-else-if="icon" :icon="icon" size="small" :class="$style.icon" />
 		<span :class="$style.label">{{ label }}</span>
 	</span>
 </template>
@@ -52,6 +55,13 @@ withDefaults(defineProps<N8nChatTokenProps>(), {
 
 .selected {
 	border-color: var(--focus--border-color);
+}
+
+.thumbnail {
+	width: 1em;
+	height: 1em;
+	object-fit: cover;
+	border-radius: var(--radius--2xs);
 }
 
 .icon {

@@ -1,5 +1,7 @@
 import {
 	AGENT_BUILDER_TOOL_NAMES,
+	appBindingSchema,
+	buildAppBindSessionGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildExecuteNodeSessionGrantKey,
 	buildRunStepSessionGrantKey,
@@ -106,17 +108,24 @@ function buildSingleAlwaysAllowKey(
 	// Going live is always the user's decision, so publishing an agent asks every time and
 	// never offers a grant that would approve the next card on its own (TRUST-1197).
 	if (toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT) return null;
+	// Binding a resource to an app grants "always allow" per app, resource and permissions.
+	if (toolName === SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE) {
+		const binding = appBindingSchema.safeParse(args.binding);
+		if (typeof args.appId !== 'string' || !binding.success) return null;
+		return buildAppBindSessionGrantKey(args.appId, binding.data);
+	}
 	if (toolName === REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW) {
 		const isUpdate = typeof args.workflowId === 'string' && args.workflowId.length > 0;
 		return `${REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW}:${isUpdate ? 'update' : 'create'}`;
 	}
 	const action = typeof args.action === 'string' ? args.action : '';
 	if (toolName === 'skills' && action === 'import-from-source') return null;
-	// The backend asks before each removal of a server tool and before each node tool, so the UI
-	// stores no grant for them.
+	// The backend asks for approval each time, so the UI must not reuse a grant.
 	if (
 		toolName === 'custom-mcp-servers' &&
-		['remove-tool', 'add-node-tool', 'update-node-tool'].includes(action)
+		['publish', 'unpublish', 'revert', 'remove-tool', 'add-node-tool', 'update-node-tool'].includes(
+			action,
+		)
 	)
 		return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);

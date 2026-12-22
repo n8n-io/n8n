@@ -25,7 +25,7 @@ import {
 	type IPinData,
 } from 'n8n-workflow';
 import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	fieldTypeToZod,

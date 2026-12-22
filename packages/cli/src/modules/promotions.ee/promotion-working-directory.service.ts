@@ -17,6 +17,13 @@ export function isMissing(error: unknown): boolean {
 	return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
+/** The path, or a parent of it, does not exist or is not a directory. */
+export function isMissingDirectory(error: unknown): boolean {
+	return (
+		isMissing(error) || (error instanceof Error && 'code' in error && error.code === 'ENOTDIR')
+	);
+}
+
 /**
  * Renames `folder` to a unique name in `trashFolder`. The rename is atomic, so the live
  * path is gone at once, and a Git command that still runs writes into the trash. Returns

@@ -1,8 +1,4 @@
-import type {
-	PromotionDependencyWarning,
-	PromotionMissingDependency,
-	PromotionMissingDependencyReason,
-} from '@n8n/api-types';
+import type { PromotionMissingDependency, PromotionMissingDependencyReason } from '@n8n/api-types';
 import type { CredentialUsageScope } from '@n8n/db';
 import type { IWorkflowSettings, WorkflowSettings } from 'n8n-workflow';
 
@@ -10,8 +6,6 @@ import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
-import type { PackageRequirementReason } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import {
 	compare,
@@ -38,6 +32,17 @@ export type ApplyDependencyFacts = {
 	 * scope. The import tells only a user who can read all credentials that they exist.
 	 */
 	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
+	/**
+	 * The names on this instance of the credentials that the user can read, when the plan did not
+	 * resolve the credential or a workflow references it with two types. A credential with a file on
+	 * the branch shows the name in its file. Otherwise it shows this name, or its id.
+	 */
+	credentialNames: ReadonlyMap<string, string>;
+	/**
+	 * The names on this instance of the referenced workflows that the user can read. A workflow with a
+	 * file on the branch shows the name in its file. Otherwise it shows this name, or its id.
+	 */
+	workflowNames: ReadonlyMap<string, string>;
 	/** The workflows that the Apply imports. The branch gives their state after the Apply. */
 	appliedWorkflowIds: ReadonlySet<string>;
 	/** The referenced workflows that the Apply deletes. A reference to one does not resolve after it. */
@@ -117,22 +122,16 @@ type Finding = Pick<PromotionMissingDependency, 'reason' | 'accessible' | 'condi
 export function missingWorkflowDependencies({
 	references,
 	inventory,
-	manifest,
 	facts,
 	projectOf,
 }: {
 	references: WorkflowReference[];
 	/** The whole package. */
 	inventory: PackageDirectoryInventory;
-	manifest: PackageManifest;
 	facts: ApplyDependencyFacts;
 	projectOf: ProjectLookup;
 }): PromotionMissingDependency[] {
 	const onBranch = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// The name on this instance can belong to a workflow that the user cannot read.
-	const names = new Map(
-		(manifest.requirements?.workflows ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
 
 	return references.flatMap(({ id, workflows }) => {
 		const branchWorkflow = onBranch.get(id);
@@ -164,7 +163,7 @@ export function missingWorkflowDependencies({
 				{
 					kind: 'workflow',
 					id,
-					name: names.get(id) ?? id,
+					name: branchWorkflow?.name ?? facts.workflowNames.get(id) ?? id,
 					...placementOf(reason, accessible),
 					blocking: false,
 					...(condition ? { condition } : {}),
@@ -253,27 +252,6 @@ function unusableFor(
 
 function branchState({ content, projectId }: InventoryWorkflow): ReferencedWorkflowState {
 	return { isArchived: content.isArchived, settings: content.settings, projectId };
-}
-
-/**
- * The dependencies that Promote marked as broken on the source instance. A reference to one of
- * them is not a missing dependency of the Apply.
- */
-export function idsMissingOnSource(
-	rows: ReadonlyArray<{ id: string; reason?: PackageRequirementReason }> | undefined,
-): Set<string> {
-	return new Set(
-		(rows ?? []).filter(({ reason }) => reason === 'missing-on-source').map(({ id }) => id),
-	);
-}
-
-export function toSourceWarning({
-	kind,
-	id,
-	name,
-	consumers,
-}: PromotionMissingDependency): PromotionDependencyWarning {
-	return { kind, code: 'missing-on-source', ...(id !== undefined ? { id } : {}), name, consumers };
 }
 
 /** The preview revision hashes the list, so its order must not depend on the order of a lookup. */

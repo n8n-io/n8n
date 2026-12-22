@@ -91,8 +91,10 @@ export class PromotionCheckoutCleanupService {
 	 * path. Takes one lock for each of them, then runs `update` and resets their checkouts.
 	 */
 	async changeHostUrl<T>(providerId: string, update: () => Promise<T>): Promise<T> {
-		const environmentIds =
-			await this.environmentRepository.findIdsWithRepositoryPathByProvider(providerId);
+		const environmentIds = await this.environmentRepository.findIdsWithRepositoryPathByProvider(
+			providerId,
+			{},
+		);
 		return await this.changeThenRemove(environmentIds, 'updated', update);
 	}
 
@@ -110,7 +112,7 @@ export class PromotionCheckoutCleanupService {
 		}
 		try {
 			const folderIds = await this.workingDirectory.listEnvironmentIds();
-			const existingIds = await this.environmentRepository.findExistingIds(folderIds);
+			const existingIds = await this.environmentRepository.findExistingIds(folderIds, {});
 			const orphanedIds = folderIds.filter((id) => !existingIds.has(id));
 			if (orphanedIds.length === 0) return;
 			this.logger.debug('Removing promotion checkouts of deleted environments', {
@@ -149,7 +151,7 @@ export class PromotionCheckoutCleanupService {
 	}
 
 	private async purgeIfDeleted(environmentIds: string[]) {
-		const existingIds = await this.environmentRepository.findExistingIds(environmentIds);
+		const existingIds = await this.environmentRepository.findExistingIds(environmentIds, {});
 		for (const environmentId of environmentIds) {
 			if (existingIds.has(environmentId)) {
 				this.logger.warn('Kept the promotion checkout of an environment that still exists', {
@@ -163,7 +165,7 @@ export class PromotionCheckoutCleanupService {
 
 	private async resetIfStale(environmentId: string) {
 		try {
-			const environment = await this.environmentRepository.findByIdWithProvider(environmentId);
+			const environment = await this.environmentRepository.findByIdWithProvider(environmentId, {});
 			if (!environment) {
 				await this.purge(environmentId);
 				return;

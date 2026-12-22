@@ -62,4 +62,26 @@ describe('MySQL v2 / transport / createPool', () => {
 
 		expect(createPoolMock.mock.calls[0][0]).not.toHaveProperty('infileStreamFactory');
 	});
+
+	describe('allowPublicKeyRetrieval', () => {
+		const sentOptions = () => createPoolMock.mock.calls[0][0] as Record<string, unknown>;
+
+		it('enables it when SSL is off', async () => {
+			await createPool.call(ctx, { ...credentials(), ssl: false } as MysqlNodeCredentials);
+
+			expect(sentOptions().allowPublicKeyRetrieval).toBe(true);
+		});
+
+		it('does not set it when SSL is on', async () => {
+			await createPool.call(ctx, {
+				...credentials(),
+				ssl: true,
+				caCertificate: '',
+				clientCertificate: '',
+				clientPrivateKey: '',
+			} as MysqlNodeCredentials);
+
+			expect(sentOptions()).not.toHaveProperty('allowPublicKeyRetrieval');
+		});
+	});
 });

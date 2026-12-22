@@ -3,7 +3,7 @@ import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type { JSONWebKeySet, JWTPayload } from 'jose';
 import type { ICredentialContext } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CacheService } from '@n8n/backend-services';
 

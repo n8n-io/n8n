@@ -49,6 +49,7 @@ class IdleMap<T> {
 	constructor(
 		private readonly sizeOf: (value: T) => number = () => 0,
 		private readonly maxSize = Number.POSITIVE_INFINITY,
+		private readonly onEvict?: (value: T, key: string) => void,
 	) {}
 
 	get(key: string, now: number): T | undefined {
@@ -75,34 +76,44 @@ class IdleMap<T> {
 		this.evict(now);
 	}
 
-	private remove(key: string): void {
+	private remove(key: string): Entry<T> | undefined {
 		const entry = this.entries.get(key);
-		if (!entry) return;
+		if (!entry) return undefined;
 		this.entries.delete(key);
 		this.totalSize -= entry.size;
+		return entry;
 	}
 
 	private evict(now: number): void {
 		for (const [key, entry] of this.entries) {
-			if (now - entry.lastUsedAt > IDLE_TTL_MS) this.remove(key);
+			if (now - entry.lastUsedAt > IDLE_TTL_MS) {
+				const removed = this.remove(key);
+				if (removed) this.onEvict?.(removed.value, key);
+			}
 		}
 		while (this.entries.size > MAX_ENTRIES || this.totalSize > this.maxSize) {
 			const oldest = this.entries.keys().next().value;
 			if (oldest === undefined) break;
-			this.remove(oldest);
+			const removed = this.remove(oldest);
+			if (removed) this.onEvict?.(removed.value, oldest);
 		}
 	}
 }
 
 export class EvalAgentThreadStore<World> {
-	private readonly worlds = new IdleMap<World>();
+	private readonly worlds: IdleMap<World>;
 
 	private readonly threads: IdleMap<EvalAgentThread>;
 
 	constructor(
 		private readonly now: () => number = Date.now,
-		options: { maxHistoryChars?: number } = {},
+		options: { maxHistoryChars?: number; onEvictWorld?: (world: World) => void } = {},
 	) {
+		this.worlds = new IdleMap<World>(
+			() => 0,
+			Number.POSITIVE_INFINITY,
+			options.onEvictWorld ? (world) => options.onEvictWorld?.(world) : undefined,
+		);
 		this.threads = new IdleMap<EvalAgentThread>(
 			(thread) => JSON.stringify(thread.messages).length,
 			options.maxHistoryChars ?? MAX_HISTORY_CHARS,

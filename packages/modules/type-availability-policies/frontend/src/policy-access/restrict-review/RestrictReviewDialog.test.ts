@@ -72,6 +72,7 @@ const ON_PROJECT_PAGE = { scope: 'project', projectName: 'Security Engineering' 
 
 const notion: RestrictReviewRequest = {
 	kind: 'node',
+	access: 'deny',
 	name: 'n8n-nodes-base.notion',
 	label: 'Notion',
 	usage: { uses: 3, workflows: 2, activeWorkflows: 0, projects: 1 },
@@ -108,9 +109,27 @@ describe('RestrictReviewDialog', () => {
 		).toBeInTheDocument();
 	});
 
+	it('asks before the instance leaves a node type in use to projects', async () => {
+		open({ ...notion, access: 'delegate' });
+
+		await waitFor(() =>
+			expect(screen.getByText('Let projects decide on "Notion"?')).toBeInTheDocument(),
+		);
+		expect(
+			screen.getByText(
+				"This node will be restricted in every project until a project admin allows it for their project. Personal projects can't allow it. This item is currently used in:",
+			),
+		).toBeInTheDocument();
+		expect(screen.getByTestId('restrict-review-usage')).toHaveTextContent(
+			'3 uses across 2 workflows',
+		);
+		expect(screen.getByRole('button', { name: 'Let projects decide' })).toBeInTheDocument();
+	});
+
 	it('uses the credential text and singular counts', async () => {
 		open({
 			kind: 'credential',
+			access: 'deny',
 			name: 'bitlyApi',
 			label: 'Bitly API',
 			usage: { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
@@ -180,11 +199,23 @@ describe('RestrictReviewDialog', () => {
 				kind: 'node-types',
 				scope: 'instance',
 				type_name: 'n8n-nodes-base.notion',
+				access: 'deny',
 				decision: 'confirm',
 				use_count: 3,
 				workflow_count: 2,
 				active_workflow_count: 0,
 			});
+		});
+
+		it('reports a review of Projects decide with its access', async () => {
+			open({ ...notion, access: 'delegate' });
+
+			await userEvent.click(await screen.findByRole('button', { name: 'Let projects decide' }));
+
+			expect(track).toHaveBeenCalledWith(
+				reviewedEvent,
+				expect.objectContaining({ access: 'delegate', decision: 'confirm' }),
+			);
 		});
 
 		it('reports a cancel by Escape, with unknown counts', async () => {
@@ -198,6 +229,7 @@ describe('RestrictReviewDialog', () => {
 					kind: 'credential-types',
 					scope: 'instance',
 					type_name: 'notionApi',
+					access: 'deny',
 					decision: 'cancel',
 					use_count: null,
 					workflow_count: null,
@@ -225,6 +257,7 @@ describe('RestrictReviewDialog', () => {
 					kind: 'node-types',
 					scope: 'instance',
 					type_name: 'n8n-nodes-base.notion',
+					access: 'deny',
 					decision: 'cancel',
 					use_count: 3,
 					workflow_count: 2,
@@ -291,12 +324,27 @@ describe('RestrictReviewDialog', () => {
 	describe('bulk restriction', () => {
 		const bulk: BulkRestrictReviewRequest = {
 			kind: 'node',
+			access: 'deny',
 			total: 5,
 			items: [
 				{ name: 'n8n-nodes-base.notion', label: 'Notion', usage: notion.usage },
 				{ name: 'n8n-nodes-base.slack', label: 'Slack', usage: null },
 			],
 		};
+
+		it('asks once before the instance leaves several credential types to projects', async () => {
+			openBulk({ ...bulk, kind: 'credential', access: 'delegate' });
+
+			await waitFor(() =>
+				expect(screen.getByText('Let projects decide on 5 credential types?')).toBeInTheDocument(),
+			);
+			expect(
+				screen.getByText(
+					"These credential types will be restricted in every project until a project admin allows them for their project. Personal projects can't allow them. 1 of the 5 selected items is currently used:",
+				),
+			).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Let projects decide on 5' })).toBeInTheDocument();
+		});
 
 		it('lists each type in use with its usage, and the types with no known usage', async () => {
 			openBulk(bulk);
@@ -415,7 +463,7 @@ describe('RestrictReviewDialog', () => {
 			];
 
 			it('names the project and lists the usage of each selected type', async () => {
-				openBulk({ kind: 'node', total: 3, items: used }, ON_PROJECT_PAGE);
+				openBulk({ kind: 'node', access: 'deny', total: 3, items: used }, ON_PROJECT_PAGE);
 
 				expect(
 					await screen.findByText('Restrict 3 nodes in Security Engineering?'),
@@ -438,7 +486,10 @@ describe('RestrictReviewDialog', () => {
 			});
 
 			it('says how many of the selected types are used when not all of them are', async () => {
-				openBulk({ kind: 'node', total: 3, items: used.slice(0, 2) }, ON_PROJECT_PAGE);
+				openBulk(
+					{ kind: 'node', access: 'deny', total: 3, items: used.slice(0, 2) },
+					ON_PROJECT_PAGE,
+				);
 
 				expect(
 					await screen.findByText(
@@ -458,6 +509,7 @@ describe('RestrictReviewDialog', () => {
 				openBulk(
 					{
 						kind: 'node',
+						access: 'deny',
 						total: 2,
 						items: used.slice(0, 2).map((item) => ({ ...item, usage: null })),
 					},
@@ -478,7 +530,10 @@ describe('RestrictReviewDialog', () => {
 			});
 
 			it('uses the singular text when the counts of one type did not load', async () => {
-				openBulk({ kind: 'node', total: 1, items: [{ ...used[0], usage: null }] }, ON_PROJECT_PAGE);
+				openBulk(
+					{ kind: 'node', access: 'deny', total: 1, items: [{ ...used[0], usage: null }] },
+					ON_PROJECT_PAGE,
+				);
 
 				expect(
 					await screen.findByText(
@@ -500,13 +555,16 @@ describe('RestrictReviewDialog', () => {
 					title: 'Restrict 2 credential types in Security Engineering?',
 				},
 			] as const)('names $total $kind type(s) in the title', async ({ kind, total, title }) => {
-				openBulk({ kind, total, items: used.slice(0, total) }, ON_PROJECT_PAGE);
+				openBulk({ kind, access: 'deny', total, items: used.slice(0, total) }, ON_PROJECT_PAGE);
 
 				expect(await screen.findByText(title)).toBeInTheDocument();
 			});
 
 			it('uses the singular description for one type', async () => {
-				openBulk({ kind: 'node', total: 1, items: used.slice(0, 1) }, ON_PROJECT_PAGE);
+				openBulk(
+					{ kind: 'node', access: 'deny', total: 1, items: used.slice(0, 1) },
+					ON_PROJECT_PAGE,
+				);
 
 				expect(
 					await screen.findByText(
@@ -516,7 +574,10 @@ describe('RestrictReviewDialog', () => {
 			});
 
 			it('confirms with Restrict, without the count', async () => {
-				const { resolve } = openBulk({ kind: 'node', total: 3, items: used }, ON_PROJECT_PAGE);
+				const { resolve } = openBulk(
+					{ kind: 'node', access: 'deny', total: 3, items: used },
+					ON_PROJECT_PAGE,
+				);
 
 				await userEvent.click(await screen.findByRole('button', { name: 'Restrict' }));
 

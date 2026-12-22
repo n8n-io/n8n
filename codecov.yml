@@ -6,12 +6,7 @@ bundle_analysis:
   status: warning
   warning_threshold: 1%
 
-comment:
-  require_bundle_changes: bundle_increase
-  bundle_change_threshold: 50Kb
-  require_changes: 'coverage_drop OR uncovered_patch'
-  # PR runs measure only the changed files, so a PR has no full project figure.
-  hide_project_coverage: true
+comment: false
 
 coverage:
   status:

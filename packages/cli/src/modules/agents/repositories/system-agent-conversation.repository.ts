@@ -1,7 +1,10 @@
 import { BaseRepository, escapeLike, LIKE_ESCAPE_CLAUSE, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import { DataSource, type ObjectLiteral, type SelectQueryBuilder } from '@n8n/typeorm';
 
+import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentMessageQueue } from '../entities/agent-message-queue.entity';
 import { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { AgentMessageEntity } from '../entities/agent-message.entity';
 import type {
@@ -42,6 +45,25 @@ export class SystemAgentConversationRepository {
 
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		this.table = new AgentSessionTable(dataSource, transactionRunner);
+	}
+
+	/** A claim starts an execution in the same transaction. A terminal execution can
+	 * still have a queue row until the next drain, but it has no work left. */
+	async hasActiveTurn(agentId: string, threadId: string): Promise<boolean> {
+		if (!this.hasTables()) {
+			throw new UnexpectedError(
+				'Cannot check system agent turn status because the Agents module is not loaded.',
+			);
+		}
+		return await this.table
+			.createQueryBuilder('t')
+			.leftJoin(AgentMessageQueue, 'q', 'q.threadId = t.id AND q.executionId IS NULL')
+			.leftJoin(AgentExecution, 'e', 'e.threadId = t.id AND e.status = :status', {
+				status: 'running',
+			})
+			.where('t.agentId = :agentId AND t.id = :threadId', { agentId, threadId })
+			.andWhere('(q.id IS NOT NULL OR e.id IS NOT NULL)')
+			.getExists();
 	}
 
 	/** Sessions with a title or a shown message that matches, newest first. */

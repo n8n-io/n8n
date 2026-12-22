@@ -21,7 +21,7 @@ const renderComponent = createComponentRenderer(AgentChannelWhatsAppSettings);
 
 const DEFAULTS = { typingIndicator: true, downloadMedia: true, mediaRetentionDays: 30 };
 
-// N8nSwitch2 is a Reka UI switch: a button with aria-checked, not an input.
+// N8nSwitch is a Reka UI switch: a button with aria-checked, not an input.
 const isOn = (el: HTMLElement) => el.getAttribute('aria-checked') === 'true';
 
 // The field's root carries the test ID. The editable element is the input inside it.

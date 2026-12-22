@@ -6,6 +6,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { ref, watch } from 'vue';
 
 import { generateAgentTestScenarios } from '@/features/agents/composables/useAgentApi';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 
 type ScenarioState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const rootStore = useRootStore();
+const agentTelemetry = useAgentTelemetry();
 
 const MAX_SEEN_SCENARIOS = 20;
 
@@ -53,6 +55,10 @@ async function generate(different: boolean) {
 
 	errorMessage.value = null;
 	state.value = 'loading';
+	agentTelemetry.trackGeneratedTestScenarios({
+		agentId: targetAgentId,
+		isRegenerate: different,
+	});
 
 	try {
 		await props.beforeGenerate?.();
@@ -68,16 +74,17 @@ async function generate(different: boolean) {
 
 		if (currentRequest !== requestVersion) return;
 
-		if (response.scenarios.length === 0) {
+		const prompts = response.scenarios.map((scenario) => scenario.prompt);
+		if (prompts.length === 0) {
 			state.value = 'error';
 			return;
 		}
 
-		scenarios.value = response.scenarios;
+		scenarios.value = prompts;
 		seenScenarios.value = [
 			...new Set([
-				...seenScenarios.value.filter((scenario) => !response.scenarios.includes(scenario)),
-				...response.scenarios,
+				...seenScenarios.value.filter((scenario) => !prompts.includes(scenario)),
+				...prompts,
 			]),
 		].slice(-MAX_SEEN_SCENARIOS);
 		state.value = 'ready';
@@ -92,7 +99,11 @@ async function generate(different: boolean) {
 	}
 }
 
-function selectScenario(scenario: string) {
+function selectScenario(scenario: string, index: number) {
+	agentTelemetry.trackSelectedTestScenario({
+		agentId: props.agentId,
+		scenarioIndex: index,
+	});
 	emit('select', scenario);
 }
 
@@ -121,7 +132,7 @@ watch(
 					:class="$style.scenarioRow"
 					data-testid="agent-test-scenario-row"
 					data-attr="agent-test-scenario-row"
-					@click="selectScenario(scenario)"
+					@click="selectScenario(scenario, index)"
 				>
 					{{ scenario }}
 				</button>

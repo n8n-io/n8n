@@ -1,6 +1,7 @@
 import { reconcileNativeWebSearch } from '@n8n/ai-utilities/agent-config';
 import {
 	AgentJsonConfigSchema,
+	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
 	sanitizeAgentJsonConfig,
@@ -26,6 +27,10 @@ import {
 	type AgentConfigSetting,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
+import {
+	findReservedToolNameCollisions,
+	findReservedVectorStoreToolNameCollisions,
+} from './tools/reserved-tool-names';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { Agent, ProjectAgent } from './entities/agent.entity';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
@@ -56,6 +61,7 @@ import {
 } from './utils/extract-agent-workflow-refs';
 import {
 	findChangedCredentialReferences,
+	isUnchangedCredentialReference,
 	visitAgentCredentialReferences,
 } from './utils/visit-agent-credential-references';
 import {
@@ -70,6 +76,49 @@ export interface ConfigReplacement {
 	previousIntegrations: NonNullable<Agent['integrations']>;
 	changedParts: AgentConfigPart[];
 	changedSettings: AgentConfigSetting[];
+}
+
+/** Returns an error when a vector store tool name collides with a configured tool. */
+function findVectorStoreToolNameError(config: AgentJsonConfig): string | undefined {
+	const collisions = findVectorStoreToolNameCollisions(config);
+	if (collisions.length === 0) return undefined;
+	return `Vector store tool name collides with an existing tool: ${collisions.join(', ')}`;
+}
+
+/** The built-in tool names that the tools and vector stores of `config` use. */
+function getReservedToolNamesInUse(config: AgentJsonConfig): Set<string> {
+	return new Set([
+		...findReservedToolNameCollisions(config).map(({ name }) => name),
+		...findReservedVectorStoreToolNameCollisions(config).map(({ toolName }) => toolName),
+	]);
+}
+
+/**
+ * Returns an error when `config` adds a built-in tool name that `storedConfig` does not use.
+ * A name that `storedConfig` already uses is allowed, so the user can still save the agent.
+ */
+function findNewReservedToolNameError(
+	config: AgentJsonConfig,
+	storedConfig: AgentJsonConfig | null,
+): string | undefined {
+	const namesInStoredConfig = storedConfig ? getReservedToolNamesInUse(storedConfig) : new Set();
+	const isNew = (name: string) => !namesInStoredConfig.has(name);
+
+	const newToolNames = findReservedToolNameCollisions(config)
+		.map(({ name }) => name)
+		.filter(isNew);
+	if (newToolNames.length > 0) {
+		return `Tool name is reserved for a built-in tool: ${newToolNames.join(', ')}`;
+	}
+
+	const newVectorStoreToolNames = findReservedVectorStoreToolNameCollisions(config)
+		.map(({ toolName }) => toolName)
+		.filter(isNew);
+	if (newVectorStoreToolNames.length > 0) {
+		return `Vector store tool name is reserved for a built-in tool: ${newVectorStoreToolNames.join(', ')}`;
+	}
+
+	return undefined;
 }
 
 @Service()
@@ -101,16 +150,19 @@ export class AgentConfigPreparationService {
 			actor?: PolicyActor;
 		},
 	) {
+		const previousConfig = isNew ? null : composeJsonConfig(entity, previousSkillRefs);
+		const baseline = await this.normalizeConfigBaseline(previousConfig);
 		const { validatedConfig, credentialProvider } = await this.prepareConfig(
 			rawConfig,
 			entity.projectId,
 			user,
+			baseline,
 		);
-		await this.assertUsableCredentialChanges(
-			validatedConfig,
-			isNew ? null : composeJsonConfig(entity, previousSkillRefs),
-			user,
-		);
+		const reservedToolNameError = findNewReservedToolNameError(validatedConfig, previousConfig);
+		if (reservedToolNameError) {
+			throw new UserError(`Invalid agent config: ${reservedToolNameError}`);
+		}
+		await this.assertUsableCredentialChanges(validatedConfig, baseline, user);
 		const previousSchema = entity.schema ? toAgentDocument(entity.schema, previousSkillRefs) : null;
 		const existingTaskIds = await this.reconcileConfigReferences(
 			entity,
@@ -179,6 +231,8 @@ export class AgentConfigPreparationService {
 			result.config.integrations ?? [],
 		);
 		prepared.config = reconcileNativeWebSearch(result.config);
+		const reservedToolNameError = findNewReservedToolNameError(prepared.config, previousConfig);
+		if (reservedToolNameError) throw new UserError(reservedToolNameError);
 		await assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
 		await assertToolGuardrailsAllowed(prepared.config, previousConfig);
 		this.validateSubAgentRefs(prepared.config.subAgents?.agents ?? [], agentId);
@@ -209,14 +263,20 @@ export class AgentConfigPreparationService {
 		if (prepared.config !== null) {
 			const accessibleCredentials = await credentialProvider.list();
 			const accessibleIds = new Set(accessibleCredentials.map(({ id }) => id));
+			const baseline = await this.normalizeConfigBaseline(previousConfig);
 			visitAgentCredentialReferences(prepared.config, ({ id, path, managedToken }) => {
-				if (id && id !== managedToken && !accessibleIds.has(id)) {
+				if (
+					id &&
+					id !== managedToken &&
+					!accessibleIds.has(id) &&
+					!isUnchangedCredentialReference(prepared.config, baseline, path, id)
+				) {
 					throw new UserError(
 						`Credential "${id}" at ${path.join('.')} is missing or inaccessible.`,
 					);
 				}
 			});
-			await this.assertUsableCredentialChanges(prepared.config, previousConfig, user);
+			await this.assertUsableCredentialChanges(prepared.config, baseline, user);
 			if (prepared.config.tools !== undefined) {
 				await this.nodeToolAiGatewayService.assignManagedCredentials(
 					prepared.config.tools.filter((tool) => tool.enabled !== false),
@@ -225,6 +285,11 @@ export class AgentConfigPreparationService {
 			}
 			await this.validateAgentDestinations(prepared.config, projectId, user, planned);
 			await normalizeWorkflowToolRefs(this.workflowRepository, prepared.config, projectId);
+			// Check tool names after normalization resolves legacy workflow references.
+			const toolNameError =
+				findNewReservedToolNameError(prepared.config, previousConfig) ??
+				findVectorStoreToolNameError(prepared.config);
+			if (toolNameError) throw new UserError(toolNameError);
 			await this.validateWorkflowDestinations(prepared.config, projectId, user, planned);
 		}
 		return { definition: prepared, credentialProvider };
@@ -339,15 +404,19 @@ export class AgentConfigPreparationService {
 		if (missing) throw new UserError(`Workflow "${missing}" is missing or inaccessible.`);
 	}
 
+	/** Apply schema defaults to a stored config so defaults do not count as changes. */
+	private async normalizeConfigBaseline(previous: unknown): Promise<unknown> {
+		if (!previous) return previous;
+		const normalized = await this.validateConfig(previous);
+		return normalized.valid ? normalized.config : previous;
+	}
+
 	/**
 	 * Reading a credential does not grant its use. A user may keep a credential
 	 * that the config already holds, but needs usage rights to add one or to
 	 * change the entry that holds it.
 	 */
-	private async assertUsableCredentialChanges(next: unknown, previous: unknown, user: User) {
-		// Apply the schema defaults to the stored config too, so a default does not count as a change.
-		const normalized = previous ? await this.validateConfig(previous) : undefined;
-		const baseline = normalized?.valid ? normalized.config : previous;
+	private async assertUsableCredentialChanges(next: unknown, baseline: unknown, user: User) {
 		for (const id of findChangedCredentialReferences(next, baseline)) {
 			if (!(await findUsableMcpCredential(this.credentialsFinderService, id, user))) {
 				throw new UserError(`Credential "${id}" is missing or inaccessible.`);
@@ -364,7 +433,7 @@ export class AgentConfigPreparationService {
 		return usable;
 	}
 
-	async prepareConfig(config: unknown, projectId: string, user: User) {
+	async prepareConfig(config: unknown, projectId: string, user: User, previousBaseline?: unknown) {
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -375,9 +444,14 @@ export class AgentConfigPreparationService {
 			accessibleCredentials.map((credential) => credential.id),
 		);
 		const sanitizedBaseConfig = sanitizeAgentJsonConfig(config);
+		const parsedNext = previousBaseline
+			? AgentJsonConfigSchema.safeParse(sanitizedBaseConfig)
+			: undefined;
 		const sanitizedConfig = sanitizeUnknownAgentCredentials(
 			sanitizedBaseConfig,
 			accessibleCredentialIds,
+			previousBaseline,
+			parsedNext?.success ? parsedNext.data : sanitizedBaseConfig,
 		);
 
 		const result = await this.validateConfig(sanitizedConfig);
@@ -395,6 +469,9 @@ export class AgentConfigPreparationService {
 			);
 		}
 		await normalizeWorkflowToolRefs(this.workflowRepository, validatedConfig, projectId);
+		// Check tool names after normalization resolves legacy workflow references.
+		const toolNameError = findVectorStoreToolNameError(validatedConfig);
+		if (toolNameError) throw new UserError(`Invalid agent config: ${toolNameError}`);
 
 		return { validatedConfig, credentialProvider };
 	}
@@ -413,6 +490,14 @@ export class AgentConfigPreparationService {
 		}
 
 		const config = parsed.data;
+
+		const reservedToolCollisions = findReservedToolCatalogNameCollisions(config);
+		if (reservedToolCollisions.length > 0) {
+			return {
+				valid: false,
+				error: `Tool name is reserved for the tool catalog: ${reservedToolCollisions.map(({ name }) => name).join(', ')}`,
+			};
+		}
 
 		const toolNameCollisions = findVectorStoreToolNameCollisions(config);
 		if (toolNameCollisions.length > 0) {

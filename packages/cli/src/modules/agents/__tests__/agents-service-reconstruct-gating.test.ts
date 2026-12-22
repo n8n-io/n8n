@@ -36,11 +36,13 @@ import type { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
 import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -124,6 +126,8 @@ function makeReconstructionService(
 		agentWorkspaceService?: AgentWorkspaceService;
 		knowledgeRetriever?: KnowledgeRetrievalService;
 		knowledgeAvailabilityService?: KnowledgeAvailabilityService;
+		knowledgeStorageUsage?: KnowledgeStorageUsageService;
+		knowledgeUsageTracker?: AgentKnowledgeUsageTracker;
 		agentSandboxFilesService?: AgentSandboxFilesService;
 	} = {},
 ): AgentRuntimeReconstructionService {
@@ -159,17 +163,23 @@ function makeReconstructionService(
 		mock<WorkflowFinderService>(),
 		mock<AgentChatAttachmentService>(),
 		mock<CredentialsService>(),
-		mock<AgentKnowledgeUsageTracker>(),
+		overrides.knowledgeUsageTracker ?? mock<AgentKnowledgeUsageTracker>(),
 		overrides.knowledgeAvailabilityService ?? makeKnowledgeAvailabilityService(),
 		overrides.agentSandboxFilesService ?? mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
+		overrides.knowledgeStorageUsage ?? mock<KnowledgeStorageUsageService>(),
 	);
 }
 
-/** The eager list that the runtime ends with: the builder keeps only the last one it was given. */
-function getFinalEagerToolNames(): readonly string[] {
-	const calls = builtAgent.nativeToolDeferral.mock.calls;
-	return calls[calls.length - 1][0].eagerToolNames;
+function getInjectedDeferredToolNames(): string[] {
+	return builtAgent.deferredTool.mock.calls.flatMap(([tools]) =>
+		(Array.isArray(tools) ? tools : [tools]).map((tool) => {
+			if (tool && typeof tool === 'object' && 'build' in tool && typeof tool.build === 'function') {
+				return (tool.build() as { name: string }).name;
+			}
+			return (tool as { name: string }).name;
+		}),
+	);
 }
 
 function makeAgentEntity(
@@ -473,6 +483,98 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 		expect(getInjectedToolNames()).not.toContain('find_file');
 	});
 
+	describe('knowledge tools and the storage limit', () => {
+		const overLimitMessage = 'Knowledge is off: this agent is over its 1 MB storage limit.';
+		const setUp = (overLimit: boolean) => {
+			const knowledgeRetriever = mock<KnowledgeRetrievalService>();
+			knowledgeRetriever.hasFiles.mockResolvedValue(true);
+			knowledgeRetriever.findFiles.mockResolvedValue({
+				files: [],
+				limit: 20,
+				offset: 0,
+				hasMore: false,
+			});
+			const knowledgeStorageUsage = mock<KnowledgeStorageUsageService>();
+			knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(
+				overLimit ? overLimitMessage : undefined,
+			);
+			const knowledgeUsageTracker = mock<AgentKnowledgeUsageTracker>();
+			knowledgeUsageTracker.startToolCall.mockReturnValue(vi.fn());
+			const service = makeReconstructionService({
+				agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
+				knowledgeRetriever,
+				knowledgeStorageUsage,
+				knowledgeUsageTracker,
+			});
+			return { service, knowledgeRetriever, knowledgeStorageUsage };
+		};
+
+		const reconstruct = async (
+			service: AgentRuntimeReconstructionService,
+			runType: 'test' | 'production',
+		) =>
+			await service.reconstructFromAgentEntity(
+				storedRunSource(makeAgentEntity()),
+				mock<CredentialProvider>(),
+				runType,
+				undefined,
+				undefined,
+				undefined,
+				'manual',
+				principalHash,
+			);
+
+		const runFindFile = async () => {
+			const builders = builtAgent.tool.mock.calls.flatMap(([tools]) =>
+				Array.isArray(tools) ? tools : [tools],
+			) as { name?: string; build?: () => BuiltTool }[];
+			const tool = builders
+				.map((builder) => builder.build?.() ?? (builder as BuiltTool))
+				.find((t) => t.name === 'find_file');
+			return await tool!.handler!({ pattern: '*' }, {});
+		};
+
+		it('returns an error for a draft runtime that is over its limit, and does not search', async () => {
+			const { service, knowledgeRetriever } = setUp(true);
+			await reconstruct(service, 'test');
+
+			await expect(runFindFile()).resolves.toEqual({
+				error: overLimitMessage,
+				errorType: 'KnowledgeUnavailable',
+			});
+			expect(knowledgeRetriever.findFiles).not.toHaveBeenCalled();
+		});
+
+		it('checks at each call, so a draft runtime recovers when the user makes room', async () => {
+			const { service, knowledgeRetriever, knowledgeStorageUsage } = setUp(true);
+			await reconstruct(service, 'test');
+			await runFindFile();
+
+			knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledTimes(2);
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('runs the tools of a draft runtime that is under its limit', async () => {
+			const { service, knowledgeRetriever } = setUp(false);
+			await reconstruct(service, 'test');
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not check the limit for a production runtime', async () => {
+			const { service, knowledgeRetriever, knowledgeStorageUsage } = setUp(true);
+			await reconstruct(service, 'production');
+
+			await expect(runFindFile()).resolves.toMatchObject({ files: [] });
+			expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
+			expect(knowledgeRetriever.findFiles).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it.each([true, false])(
 		'forwards config.sandboxEgress=%s to getAgentWorkspace',
 		async (sandboxEgress) => {
@@ -573,15 +675,12 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 		it('keeps the knowledge tools eager next to the harness tools when it attaches them', async () => {
 			await reconstructWithWorkspace(makeServiceWithKnowledge({ hasFiles: true }));
 
-			expect(getFinalEagerToolNames()).toEqual(
-				expect.arrayContaining([
-					'workspace_read_file',
-					'load_skill',
-					'mark_session_failed',
-					...knowledgeToolNames,
-				]),
-			);
-			expect(getFinalEagerToolNames()).not.toContain('import_files');
+			expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
+			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(knowledgeToolNames));
+			expect(getInjectedToolNames()).not.toContain('import_files');
+			for (const toolName of knowledgeToolNames) {
+				expect(getInjectedDeferredToolNames()).not.toContain(toolName);
+			}
 		});
 
 		it('keeps import_files eager next to the knowledge tools', async () => {
@@ -592,24 +691,17 @@ describe('AgentRuntimeReconstructionService — workspace attachment', () => {
 			expect(getInjectedToolNames()).toEqual(
 				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
 			);
-			// The builder replaces the list on each call, so the last call must carry both.
-			expect(getFinalEagerToolNames()).toEqual(
-				expect.arrayContaining(['import_files', ...knowledgeToolNames]),
-			);
+			expect(getInjectedDeferredToolNames()).not.toContain('import_files');
 		});
 
-		it('names no knowledge tool in the eager list of an agent without knowledge, so a user tool with that name stays deferred', async () => {
+		it('does not attach knowledge tools when the agent has no knowledge files', async () => {
 			await reconstructWithWorkspace(
 				makeServiceWithKnowledge({ hasFiles: false, sandboxFilesEnabled: true }),
 			);
 
-			expect(getFinalEagerToolNames()).toEqual(
-				expect.arrayContaining(['workspace_read_file', 'import_files']),
-			);
-			for (const call of builtAgent.nativeToolDeferral.mock.calls) {
-				for (const toolName of knowledgeToolNames) {
-					expect(call[0].eagerToolNames).not.toContain(toolName);
-				}
+			expect(getInjectedToolNames()).toContain('import_files');
+			for (const toolName of knowledgeToolNames) {
+				expect(getInjectedToolNames()).not.toContain(toolName);
 			}
 		});
 	});
@@ -1111,6 +1203,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				id: 'openai/gpt-4o-mini',
 				apiKey: 'low-key',
 				baseURL: 'https://low.example/v1',
+				modelUsageCredential: { id: 'low-cred' },
 			},
 			medium: {
 				id: 'google-vertex/gemini-3-flash-preview',
@@ -1119,10 +1212,12 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				location: 'europe-west1',
 				clientEmail: 'agent@example.test',
 				privateKey: 'private-key',
+				modelUsageCredential: { id: 'vertex-cred' },
 			},
 			high: {
 				id: 'anthropic/claude-sonnet-5-5',
 				apiKey: 'high-key',
+				modelUsageCredential: { id: 'high-cred' },
 			},
 		});
 	});
@@ -1242,9 +1337,9 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — n8n c
 			N8N_CHAT_INTEGRATION_TYPE,
 		);
 
-		const toolNames = getInjectedToolNames();
-		expect(toolNames).toContain(N8N_CHAT_ACTION_TOOL_NAME);
-		expect(toolNames).toContain(N8N_CHAT_CONTEXT_TOOL_NAME);
+		const deferredToolNames = getInjectedDeferredToolNames();
+		expect(deferredToolNames).toContain(N8N_CHAT_ACTION_TOOL_NAME);
+		expect(deferredToolNames).toContain(N8N_CHAT_CONTEXT_TOOL_NAME);
 	});
 
 	it('does not inject n8n_chat tools when integrationType is absent', async () => {
@@ -1356,6 +1451,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		Container.set(AgentPlanService, mock<AgentPlanService>());
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 		Container.set(AgentWakeService, wakeService);
 	});
@@ -1422,8 +1518,7 @@ describe('AgentRuntimeReconstructionService — plan tools gating', () => {
 			);
 			expect(getInjectedToolNames()).toEqual(expect.arrayContaining(planToolNames));
 			expect(getInjectedToolNames()).not.toContain(WRITE_TODOS_TOOL_NAME);
-			const eagerToolNames = builtAgent.nativeToolDeferral.mock.calls[0][0].eagerToolNames;
-			expect(eagerToolNames.includes('background_jobs')).toBe(backgroundTasksEnabled);
+			expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 			expect(builtAgent.volatileInstructionsProvider).not.toHaveBeenCalled();
 			if (backgroundTasksEnabled) {
 				expect(getInjectedToolNames()).toContain('background_jobs');
@@ -1502,6 +1597,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		builtAgent.hasCheckpointStorage.mockReturnValue(true);
 		builtAgent.tool.mockClear();
 		Container.set(AgentBackgroundJobService, mock<AgentBackgroundJobService>());
+		Container.set(AgentWakeupTimerService, mock<AgentWakeupTimerService>());
 		Container.set(SubAgentBackgroundRunner, mock<SubAgentBackgroundRunner>());
 	});
 
@@ -1571,7 +1667,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			Container.set(AgentPlanService, mock<AgentPlanService>());
 
 			const backgroundRunner = mock<SubAgentBackgroundRunner>();
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			Container.set(SubAgentBackgroundRunner, backgroundRunner);
 
 			try {
@@ -1694,7 +1794,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			handle,
 		});
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService({
 			agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
@@ -1753,7 +1857,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		Container.get(AgentsConfig).backgroundTasksEnabled = true;
 		const principalHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId: 'user-1' });
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService();
 

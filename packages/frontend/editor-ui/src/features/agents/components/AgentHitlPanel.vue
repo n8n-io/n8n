@@ -98,6 +98,7 @@ function remove(id = editing.value?.id) {
 			<template #add>
 				<AgentApprovalDestinationMenu
 					teleported
+					chip-row
 					:context="context"
 					:project-id="projectId"
 					:disabled="disabled"

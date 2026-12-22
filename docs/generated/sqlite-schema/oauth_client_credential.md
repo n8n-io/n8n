@@ -19,7 +19,7 @@ CREATE TABLE "oauth_client_credential" ("id" varchar PRIMARY KEY NOT NULL, "clie
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | createdById | varchar |  | true |  | [user](user.md) |  |
 | expiresAt | datetime(3) |  | true |  |  |  |
-| id | varchar |  | false |  |  |  |
+| id | varchar |  | false | [oauth_access_tokens](oauth_access_tokens.md) |  |  |
 | lastUsedAt | datetime(3) |  | true |  |  |  |
 | name | varchar(128) |  | false |  |  |  |
 | revokedAt | datetime(3) |  | true |  |  |  |
@@ -55,6 +55,7 @@ erDiagram
 
 "oauth_client_credential" }o--|| "oauth_clients" : "FOREIGN KEY (clientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_client_credential" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"oauth_access_tokens" }o--o| "oauth_client_credential" : "FOREIGN KEY (credentialId) REFERENCES oauth_client_credential (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "oauth_client_credential" }o--o| "user" : "FOREIGN KEY (revokedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 
 "oauth_client_credential" {
@@ -85,6 +86,7 @@ erDiagram
   datetime_3_ updatedAt
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email
@@ -102,6 +104,14 @@ erDiagram
   INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
+}
+"oauth_access_tokens" {
+  varchar clientId FK
+  VARCHAR credentialId FK
+  BIGINT expiresAt
+  VARCHAR resource
+  varchar token PK
+  varchar userId FK
 }
 ```
 

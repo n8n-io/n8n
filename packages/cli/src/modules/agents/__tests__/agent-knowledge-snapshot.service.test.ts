@@ -13,7 +13,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 	function makeService(
 		pages: PublishedAgentVectorStores[][],
 		fileTotals: Record<string, KnowledgeFileTotals> = {},
-		{ isKnowledgeActive = true } = {},
+		{ isKnowledgeActive = true, collectionsFlag = true } = {},
 	) {
 		const agentRepository = mock<AgentRepository>();
 		const knowledgeFileRepository = mock<KnowledgeFileRepository>();
@@ -36,7 +36,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 			service: new AgentKnowledgeSnapshotService(
 				agentRepository,
 				knowledgeFileRepository,
-				makeKnowledgeAvailabilityService({ isKnowledgeActive }),
+				makeKnowledgeAvailabilityService({ isKnowledgeActive, collectionsFlag }),
 			),
 			agentRepository,
 			knowledgeFileRepository,
@@ -60,6 +60,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 		);
 
 		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: true,
 			published_agent_count: 4,
 			published_with_files_count: 2,
 			published_with_vector_stores_count: 2,
@@ -87,6 +88,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 		);
 
 		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: false,
 			published_agent_count: 2,
 			published_with_files_count: 0,
 			published_with_vector_stores_count: 1,
@@ -103,6 +105,7 @@ describe('AgentKnowledgeSnapshotService', () => {
 		const { service } = makeService([]);
 
 		await expect(service.collect()).resolves.toEqual({
+			collections_enabled: true,
 			published_agent_count: 0,
 			published_with_files_count: 0,
 			published_with_vector_stores_count: 0,
@@ -112,6 +115,14 @@ describe('AgentKnowledgeSnapshotService', () => {
 			vector_store_count: 0,
 			vector_store_providers: {},
 		});
+	});
+
+	it.each([true, false])('follows the collections feature when it is %s', async (enabled) => {
+		const { service } = makeService([], {}, { collectionsFlag: enabled });
+
+		const snapshot = await service.collect();
+
+		expect(snapshot.collections_enabled).toBe(enabled);
 	});
 
 	it('reads the next page after a full page and counts the agents of all pages', async () => {

@@ -17,10 +17,12 @@ import {
 	ExecutionStartHandler,
 	OrchestrationWorker,
 	ResumeRequestService,
+	RoundRecordedHandler,
 	StartExecutionService,
 	StepReadyHandler,
 	StepSettledHandler,
 	StepWorker,
+	TimeoutSweeper,
 	WaitSweeper,
 } from '../execution';
 import type { StalenessThresholds } from '../execution';
@@ -50,6 +52,8 @@ import {
 	ReconciliationSweeper,
 	RunningStepDetector,
 	RunningStepRepair,
+	RoundStepDetector,
+	RoundStepRepair,
 	SettledStepDetector,
 	SettledStepRepair,
 } from '../reconciliation';
@@ -205,11 +209,10 @@ export function createEngineRuntime({
 		workQueueFactory.createPublisher<OrchestrationMessage>('orchestration');
 	const stepPublisher = workQueueFactory.createPublisher<StepMessage>('step');
 	const builtStores = createStores(dataSource, staleness);
-	const { executionStore, stepStore, executionViewStore } =
-		instrumentation?.wrapStores(builtStores) ?? builtStores;
+	const stores = instrumentation?.wrapStores(builtStores) ?? builtStores;
+	const { executionStore, stepStore, executionViewStore, stepJournalStore } = stores;
 	// Built once, not per handler: the factory must not run twice.
-	const dependencies =
-		externalDependencies?.({ executionStore, stepStore, executionViewStore }) ?? {};
+	const dependencies = externalDependencies?.(stores) ?? {};
 	const lifecycleEventPublisher: LifecycleEventPublisher = dependencies.lifecycleEventCallback
 		? new BatchingLifecycleEventPublisher(dependencies.lifecycleEventCallback)
 		: noopLifecycleEventPublisher;
@@ -242,6 +245,7 @@ export function createEngineRuntime({
 		responseSender,
 		stepPublisher,
 	);
+	const timeoutSweeper = new TimeoutSweeper(executionStore, cancelExecution, logger);
 	const waitSweeper = new WaitSweeper(stepStore, stepPublisher, logger, waitSweepIntervalMs);
 	const reconciliationSweeper = new ReconciliationSweeper(
 		[
@@ -265,6 +269,7 @@ export function createEngineRuntime({
 				reconciliationIntervalMs,
 				DEFAULT_RECONCILIATION_BATCH_SIZE,
 			),
+			new RoundStepDetector(stepStore, reconciliationIntervalMs, DEFAULT_RECONCILIATION_BATCH_SIZE),
 			new PendingErrorWorkflowDetector(
 				executionStore,
 				reconciliationIntervalMs,
@@ -282,9 +287,9 @@ export function createEngineRuntime({
 				stepStore,
 				stepPublisher,
 				orchestrationPublisher,
-				lifecycleEventPublisherFactory,
 			),
 			'step-settled-no-message': new SettledStepRepair(stepStore, orchestrationPublisher),
+			'round-not-started': new RoundStepRepair(stepStore, orchestrationPublisher),
 			'execution-error-workflow-pending': new PendingErrorWorkflowRepair(
 				executionStore,
 				errorWorkflowStarter,
@@ -322,7 +327,8 @@ export function createEngineRuntime({
 	const { app } = createEngineServer(apiDeps);
 
 	const workers: Array<OrchestrationWorker | StepWorker> = [];
-	const sweepers: Array<ReconciliationSweeper | WaitSweeper | RetentionSweeper> = [];
+	const sweepers: Array<ReconciliationSweeper | WaitSweeper | RetentionSweeper | TimeoutSweeper> =
+		[];
 	// Only for the roles of this process: a consumer can hold a connection.
 	if (runs.has('orchestrator')) {
 		workers.push(
@@ -337,6 +343,8 @@ export function createEngineRuntime({
 					stepStore,
 					orchestrationPublisher,
 					lifecycleEventPublisherFactory,
+					// A deadline set after the sweeper armed would otherwise wait for its next pass.
+					(deadline) => timeoutSweeper.noteDeadline(deadline),
 				),
 				new StepSettledHandler(
 					executionStore,
@@ -349,10 +357,18 @@ export function createEngineRuntime({
 					logger,
 					errorWorkflowStarter,
 				),
+				new RoundRecordedHandler(
+					executionStore,
+					stepStore,
+					stepPublisher,
+					lifecycleEventPublisherFactory,
+				),
 			),
 		);
 		// Not with the step worker: it repairs what a crashed step worker leaves behind.
 		sweepers.push(reconciliationSweeper);
+		// With the start handler, which re-arms it when an execution with a deadline starts.
+		sweepers.push(timeoutSweeper);
 		// Only here: the role with the fewest replicas, so fewer processes race to delete the same rows.
 		if (retentionSweeper) sweepers.push(retentionSweeper);
 		if (retention) logger.info('Execution retention is on', { ...retention });
@@ -369,6 +385,7 @@ export function createEngineRuntime({
 				new StepReadyHandler(
 					executionStore,
 					stepStore,
+					stepJournalStore,
 					orchestrationPublisher,
 					dependencies,
 					lifecycleEventPublisherFactory,

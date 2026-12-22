@@ -233,7 +233,7 @@ describe('SubagentStepTimeline', () => {
 		expect(triggerButton).toBeTruthy();
 	});
 
-	it('labels a settled reasoning entry with its first sentence', () => {
+	it('shows a settled reasoning entry as plain text', () => {
 		const { getByText } = renderComponent({
 			props: {
 				agentNode: makeAgentNode({
@@ -248,7 +248,7 @@ describe('SubagentStepTimeline', () => {
 			},
 		});
 
-		expect(getByText('Checking the node schema.')).toBeInTheDocument();
+		expect(getByText('Checking the node schema. More detail.')).toBeInTheDocument();
 	});
 
 	it('streams the trailing reasoning entry on an active node', () => {

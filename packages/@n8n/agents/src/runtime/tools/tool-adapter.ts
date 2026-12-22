@@ -1,6 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { Tool as AiSdkTool } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isCancellation } from '../../sdk/cancellation';
 import {

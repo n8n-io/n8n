@@ -13,7 +13,7 @@ const FileTypeSchema = z.enum([
 	'project',
 	'datatable',
 ]);
-export const SOURCE_CONTROL_FILE_TYPE = FileTypeSchema.Values;
+export const SOURCE_CONTROL_FILE_TYPE = FileTypeSchema.enum;
 
 const FileStatusSchema = z.enum([
 	'new',
@@ -26,7 +26,7 @@ const FileStatusSchema = z.enum([
 	'staged',
 	'unknown',
 ]);
-export const SOURCE_CONTROL_FILE_STATUS = FileStatusSchema.Values;
+export const SOURCE_CONTROL_FILE_STATUS = FileStatusSchema.enum;
 
 /** The Environments version an instance shows: `v1` is source control, `v2` is promotions. */
 const EnvironmentsVersionSchema = z.enum(['v1', 'v2']);
@@ -40,7 +40,7 @@ export function isSourceControlledFileStatus(value: unknown): value is SourceCon
 }
 
 const FileLocationSchema = z.enum(['local', 'remote']);
-export const SOURCE_CONTROL_FILE_LOCATION = FileLocationSchema.Values;
+export const SOURCE_CONTROL_FILE_LOCATION = FileLocationSchema.enum;
 
 const ResourceOwnerSchema = z.object({
 	type: z.enum(['personal', 'team']),

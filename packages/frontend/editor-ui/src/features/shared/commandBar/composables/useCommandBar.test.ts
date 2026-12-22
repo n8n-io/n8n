@@ -3,7 +3,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { describe, it, beforeEach, vi, expect } from 'vitest';
 import { renderComponent } from '@/__tests__/render';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENTS_LIST_VIEW } from '@/features/agents/constants';
 import type {
 	CommandBarItem,

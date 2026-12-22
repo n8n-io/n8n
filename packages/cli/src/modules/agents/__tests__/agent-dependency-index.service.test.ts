@@ -35,7 +35,7 @@ describe('AgentDependencyIndexService', () => {
 		await service.refresh('agent-1');
 
 		expect(dependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1', {});
-		expect(workflowDependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1');
+		expect(workflowDependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1', {});
 	});
 
 	it('removes all rows as an idempotent fallback when an agent is deleted', async () => {
@@ -44,7 +44,7 @@ describe('AgentDependencyIndexService', () => {
 		await service.remove('agent-1');
 
 		expect(dependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1', {});
-		expect(workflowDependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1');
+		expect(workflowDependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1', {});
 	});
 
 	it('rebuilds every agent in batches and continues after an individual failure', async () => {

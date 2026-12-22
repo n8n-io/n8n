@@ -105,7 +105,7 @@ vi.mock('testcontainers', async (importOriginal) => {
 });
 
 vi.mock('get-port', () => ({ default: vi.fn().mockResolvedValue(5678) }));
-vi.mock('../network-stabilization', () => ({ waitForNetworkQuiet: vi.fn() }));
+vi.mock('../network-stabilization', () => ({ observeNetwork: vi.fn() }));
 vi.mock('../services/registry', async () => ({
 	services: {
 		mailpit: {

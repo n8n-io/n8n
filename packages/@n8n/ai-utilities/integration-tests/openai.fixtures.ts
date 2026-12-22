@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { tool } from 'langchain';
 import { Readable } from 'node:stream';
-import z from 'zod';
+import z from 'zod/v3';
 
 export const weatherTool = tool(
 	({ city }) => {

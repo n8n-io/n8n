@@ -9,13 +9,14 @@ import type {
 } from '@n8n/db';
 import type { DesiredJob, ProvisionSummary, ScheduleDefinition } from '@n8n/scheduler';
 import type { EntityManager } from '@n8n/typeorm';
-import type { Tracing } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { DurableJobProvisioner } from '../durable-job-provisioner';
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
+import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
+import type { AgentQualityCheckScheduledJobOwner } from '../agent-quality-check-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
 const CLOCK = new Date('2026-01-05T09:00:00.000Z');
@@ -67,9 +68,9 @@ describe('DurableJobProvisioner', () => {
 	const dataSource = mock<DataSource>();
 	const jobs = mock<ScheduledJobRepository>();
 	const tasks = mock<ScheduledTaskRepository>();
-	const tracing = mock<Tracing>();
 	const workflowOwner = mock<WorkflowScheduledJobOwner>();
 	const agentOwner = mock<AgentScheduledJobOwner>();
+	const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 	const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
 
 	let provisioner: DurableJobProvisioner;
@@ -99,7 +100,8 @@ describe('DurableJobProvisioner', () => {
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,
-			tracing,
+			mock<AgentQualityCheckScheduledJobOwner>(),
+			agentSessionOwner,
 		);
 	};
 
@@ -176,11 +178,6 @@ describe('DurableJobProvisioner', () => {
 		dataSource.transaction.mockImplementation(
 			(async (runInTransaction: (em: EntityManager) => Promise<unknown>) =>
 				await runInTransaction(manager)) as typeof dataSource.transaction,
-		);
-		// Run the span body, standing in for a real tracer.
-		tracing.startSpan.mockImplementation(
-			(async (_options: unknown, run: (span: unknown) => Promise<unknown>) =>
-				await run({ setAttribute() {}, setStatus() {} })) as typeof tracing.startSpan,
 		);
 		jobs.findManyByOwner.mockResolvedValue([]);
 		jobs.findManyByIds.mockResolvedValue([]);

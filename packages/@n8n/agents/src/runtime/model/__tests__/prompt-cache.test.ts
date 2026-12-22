@@ -1,6 +1,7 @@
 import type { ModelMessage, SystemModelMessage, ToolSet } from 'ai';
 
 import {
+	applyBedrockCachePoints,
 	applyRuntimeCacheBreakpoints,
 	buildCallPromptCacheOptions,
 	buildInstructionPromptCacheOptions,
@@ -575,6 +576,12 @@ describe('getPromptCacheRetentionMs', () => {
 		expect(getPromptCacheRetentionMs({ enabled: true }, 'anthropic/claude-sonnet-5-5')).toBe(HOUR);
 	});
 
+	it('uses the five minute lifetime of a Bedrock cache point for Claude on Bedrock', () => {
+		const model = 'aws-bedrock/eu.anthropic.claude-sonnet-4-6';
+		expect(getPromptCacheRetentionMs({ enabled: true }, model)).toBe(5 * 60_000);
+		expect(getPromptCacheRetentionMs({ enabled: false }, model)).toBe(HOUR);
+	});
+
 	it('uses the OpenAI retention, which defaults to 24 hours', () => {
 		expect(getPromptCacheRetentionMs({ enabled: true }, 'openai/gpt-5')).toBe(24 * HOUR);
 		expect(
@@ -612,5 +619,41 @@ describe('getPromptCacheRetentionMs', () => {
 
 	it('falls back to one hour for other providers', () => {
 		expect(getPromptCacheRetentionMs({ enabled: true }, 'google/gemini-2.5-flash')).toBe(HOUR);
+	});
+});
+
+describe('applyBedrockCachePoints', () => {
+	const BEDROCK_CACHE_POINT = { amazonBedrock: { cachePoint: { type: 'default' } } };
+
+	it('adds a cache point to a marked message and to a marked content part', () => {
+		const { messages } = applyBedrockCachePoints({
+			system: plainSystem,
+			modelId: 'aws-bedrock/eu.anthropic.claude-sonnet-4-6',
+			messages: [
+				makeUserMessage('first', ANTHROPIC_CACHE_CONTROL),
+				{
+					role: 'user',
+					content: [
+						{ type: 'text', text: 'plain' },
+						{ type: 'text', text: 'marked', providerOptions: ANTHROPIC_CACHE_CONTROL },
+					],
+				},
+			],
+		});
+
+		expect(messages).toEqual([
+			makeUserMessage('first', { ...ANTHROPIC_CACHE_CONTROL, ...BEDROCK_CACHE_POINT }),
+			{
+				role: 'user',
+				content: [
+					{ type: 'text', text: 'plain' },
+					{
+						type: 'text',
+						text: 'marked',
+						providerOptions: { ...ANTHROPIC_CACHE_CONTROL, ...BEDROCK_CACHE_POINT },
+					},
+				],
+			},
+		]);
 	});
 });

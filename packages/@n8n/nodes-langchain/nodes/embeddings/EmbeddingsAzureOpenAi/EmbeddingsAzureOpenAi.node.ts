@@ -20,6 +20,11 @@ import {
 } from 'n8n-workflow';
 
 import { getRequiredApiKey } from '@utils/helpers';
+import {
+	azureAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 
 import { N8nOAuth2TokenCredential } from '../../llms/LmChatAzureOpenAi/credentials/N8nOAuth2TokenCredential';
 import {
@@ -335,7 +340,8 @@ export class EmbeddingsAzureOpenAi implements INodeType {
 			// only setting azureOpenAIBasePath worked
 			azureOpenAIBasePath: target.endpoint ? `${target.endpoint}/openai/deployments` : undefined,
 			configuration: {
-				fetch: aiClientFetch,
+				fetch: withoutHostEnvHeaders(aiClientFetch, azureAuthHeaders({ apiKey, tokenProvider })),
+				...getOpenAiClientIdentity(),
 				fetchOptions: {
 					// Resolve the proxy against the host LangChain dials so NO_PROXY applies to it.
 					dispatcher: getProxyAgent(dialledHost, {}, this.helpers.getSecureEgressFilter()),

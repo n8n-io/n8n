@@ -18,7 +18,7 @@ export function createEngineStepDataLoader(
 ): StepDataLoader {
 	return async (context): Promise<StepData> => {
 		const execution = await executionStore.loadExecution(context.executionId);
-		const steps = await stepStore.loadAllSteps(context.executionId);
+		const steps = await stepStore.loadAllGraphSteps(context.executionId);
 
 		const byNode = new Map<string, Record<number, StepSlots>>();
 		const sourcesByNode = new Map<string, Record<number, StepOutputSources>>();

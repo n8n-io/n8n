@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nBadge from '../N8nBadge/Badge.vue';
@@ -11,9 +11,10 @@ import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 import { useDropdownSearch } from './composables/useDropdownSearch';
 import type { DropdownMenuExposed, DropdownMenuItemProps } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Record<keyof C, unknown>;
+	component: Partial<Record<keyof C, unknown>>;
 };
 
 const meta = {
@@ -708,6 +709,108 @@ export const SearchableRoot: Story = {
 	},
 };
 
+export const SearchableWithAction: Story = {
+	args: { items: [], searchable: true },
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Use an N8nDropdownMenuItem in the footer for an action that stays visible below search results. ArrowDown reaches it and Enter selects it.',
+			},
+		},
+	},
+	render: (args) => ({
+		components: { DropdownMenu, DropdownMenuItem, N8nButton },
+		setup() {
+			const agents: Array<DropdownMenuItemProps<string>> = [
+				{ id: 'support', label: 'Customer support' },
+				{ id: 'sales', label: 'Sales assistant' },
+				{ id: 'onboarding', label: 'Onboarding guide' },
+				{ id: 'research', label: 'Research helper' },
+			];
+
+			const { filteredItems, handleSearch } = useDropdownSearch(agents);
+
+			const handleSelect = (id: string) => console.log('Open agent:', id);
+			const handleCreate = () => console.log('Create agent');
+
+			return { args, filteredItems, handleSearch, handleSelect, handleCreate };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="filteredItems"
+				placement="bottom-start"
+				:searchable="args.searchable"
+				:max-height="args.maxHeight"
+				:model-value="args.modelValue"
+				search-placeholder="Search agents"
+				@search="handleSearch"
+				@select="handleSelect"
+			>
+				<template #trigger>
+					<N8nButton label="Choose an agent" />
+				</template>
+				<template #footer>
+					<DropdownMenuItem
+						id="create"
+						label="New agent"
+						:icon="{ type: 'icon', value: 'plus' }"
+						@select="handleCreate"
+					/>
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
+};
+
+export const SearchableWithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: true, modelValue: true, maxHeight: 160 },
+};
+
+export const WithActionOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	render: SearchableWithAction.render,
+	args: { items: [], searchable: false, modelValue: true, maxHeight: 160 },
+};
+
+export const WithTallFooterOpen: Story = {
+	tags: ['visual'],
+	parameters: { visual: { target: 'viewport' } },
+	args: {
+		items: [
+			{ id: 'publish', label: 'Publish', disabled: true },
+			{ id: 'edit', label: 'Continue in editor' },
+		],
+		modelValue: true,
+		maxHeight: 120,
+		width: '14rem',
+		placement: 'bottom-start',
+	},
+	render: (args) => ({
+		components: { DropdownMenu, N8nButton },
+		setup: () => ({ args }),
+		template: `
+		<div>
+			<DropdownMenu v-bind="args">
+				<template #trigger>
+					<N8nButton label="Review changes" />
+				</template>
+				<template #footer>
+					You need permission to publish this workflow. You can still open the editor
+					and save your changes as a draft. Ask a project admin for access to publish.
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
+};
+
 export const ExternalSearch: Story = {
 	render: () => ({
 		components: { DropdownMenu },
@@ -1072,6 +1175,163 @@ export const SearchableSubmenu: Story = {
 				:activator-icon="{ type: 'icon', value: 'plus' }"
 				placement="bottom-start"
 				@search="handleSearch"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+const PAGE_SIZE = 20;
+const PAGE_DELAY_MS = 600;
+const allUsers = Array.from({ length: 95 }, (_, index) => ({
+	id: `user-${index + 1}`,
+	label: `User ${index + 1}`,
+}));
+
+/** Simulates a server that returns one page of users for a search term. */
+async function fetchUsersPage(term: string, offset: number) {
+	await new Promise((resolve) => setTimeout(resolve, PAGE_DELAY_MS));
+	const matches = allUsers.filter((user) => user.label.toLowerCase().includes(term.toLowerCase()));
+	return {
+		items: matches.slice(offset, offset + PAGE_SIZE),
+		hasMore: offset + PAGE_SIZE < matches.length,
+	};
+}
+
+/** Pages through async search results for one list. */
+function usePagedUserSearch() {
+	const users = shallowRef<Array<DropdownMenuItemProps<string>>>([]);
+	const loading = ref(false);
+	const hasMore = ref(false);
+	const loadingMore = ref(false);
+	let term = '';
+	let requestId = 0;
+
+	async function search(searchTerm: string) {
+		term = searchTerm;
+		const id = ++requestId;
+		loading.value = true;
+		loadingMore.value = false;
+		try {
+			const page = await fetchUsersPage(searchTerm, 0);
+			if (id !== requestId) return;
+			users.value = page.items;
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loading.value = false;
+		}
+	}
+
+	async function loadMore() {
+		if (loading.value) return;
+		const id = requestId;
+		loadingMore.value = true;
+		try {
+			const page = await fetchUsersPage(term, users.value.length);
+			if (id !== requestId) return;
+			users.value = [...users.value, ...page.items];
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loadingMore.value = false;
+		}
+	}
+
+	return { users, loading, hasMore, loadingMore, search, loadMore };
+}
+
+export const PagedAsyncSearch: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const { users, loading, hasMore, loadingMore, search, loadMore } = usePagedUserSearch();
+
+			const items = computed<Array<DropdownMenuItemProps<string>>>(() => [
+				{
+					id: 'assign',
+					label: 'Assign to',
+					icon: { type: 'icon', value: 'user' },
+					searchable: true,
+					searchPlaceholder: 'Search users',
+					loading: loading.value,
+					hasMore: hasMore.value,
+					loadingMore: loadingMore.value,
+					children: users.value,
+				},
+			]);
+
+			const handleSubmenuToggle = (itemId: string, open: boolean) => {
+				if (itemId === 'assign' && open) void search('');
+			};
+
+			const handleSearch = (term: string, itemId?: string) => {
+				if (itemId === 'assign') void search(term);
+			};
+
+			const handleLoadMore = (itemId?: string) => {
+				if (itemId === 'assign') void loadMore();
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { items, handleSubmenuToggle, handleSearch, handleLoadMore, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="items"
+				:activator-icon="{ type: 'icon', value: 'plus' }"
+				placement="bottom-start"
+				sub-menu-max-height="320px"
+				@submenu:toggle="handleSubmenuToggle"
+				@search="handleSearch"
+				@load-more="handleLoadMore"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+export const PagedAsyncSearchRoot: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const pagedSearch = usePagedUserSearch();
+
+			const handleOpenChange = (open: boolean) => {
+				if (open) void pagedSearch.search('');
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { ...pagedSearch, handleOpenChange, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="users"
+				:loading="loading"
+				:has-more="hasMore"
+				:loading-more="loadingMore"
+				placement="bottom-start"
+				max-height="320px"
+				searchable
+				search-placeholder="Search users"
+				:search-debounce="300"
+				@update:model-value="handleOpenChange"
+				@search="search"
+				@load-more="loadMore"
 				@select="handleSelect"
 			/>
 		</div>

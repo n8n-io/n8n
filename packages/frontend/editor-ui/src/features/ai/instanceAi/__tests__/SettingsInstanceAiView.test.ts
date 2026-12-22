@@ -1,20 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
-import { fireEvent, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { ResponseError } from '@n8n/rest-api-client';
 import { setActivePinia } from 'pinia';
 import { createComponentRenderer } from '@/__tests__/render';
 import { MODAL_CANCEL, MODAL_CLOSE, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import SettingsInstanceAiView from '../views/SettingsInstanceAiView.vue';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import { fetchSettings } from '../instanceAi.settings.api';
-import type { FrontendModuleSettings } from '@n8n/api-types';
+import { fetchInstanceModelCredentials, fetchSettings } from '../instanceAi.settings.api';
+import type { FrontendModuleSettings, InstanceAiPermissions } from '@n8n/api-types';
 import type { ICredentialType } from 'n8n-workflow';
 import type { NavigationGuard } from 'vue-router';
 import { defaultModuleSettings } from './createThreadComponentRenderer';
@@ -114,13 +116,16 @@ const renderSearchDialog = ({ props }: { props: Record<string, unknown> }) =>
 	renderConnectionDialog({ props: { kind: 'search', ...props } });
 
 async function selectOption(select: HTMLElement, label: string) {
-	const listboxId = select.querySelector('input')?.getAttribute('aria-controls');
-	expect(listboxId).toBeTruthy();
-	const option = Array.from(
-		document.getElementById(listboxId!)?.querySelectorAll('[role="option"]') ?? [],
-	).find((element) => element.textContent === label);
-	expect(option).toBeDefined();
-	await fireEvent.click(option!);
+	// N8nSelect2 portals the menu and mounts it when the trigger opens.
+	await userEvent.click(select);
+	const option = await waitFor(() => {
+		const match = Array.from(document.querySelectorAll('[data-test-id="select-item"]')).find(
+			(element) => element.textContent?.includes(label),
+		);
+		expect(match).toBeTruthy();
+		return match as HTMLElement;
+	});
+	await userEvent.click(option);
 }
 
 function setPlanName(settingsStore: ReturnType<typeof useSettingsStore>, planName: string) {
@@ -241,7 +246,7 @@ describe('SettingsInstanceAiView', () => {
 			expect(queryByTestId('n8n-agent-search-dialog-back')).toBeNull();
 		});
 
-		it('offers compatible credentials without listing the assigned credential twice', async () => {
+		it('opens the active connection for an edit, without a list of connections', async () => {
 			vi.spyOn(useCredentialsStore(), 'getCredentialData').mockResolvedValue({
 				data: { apiKey: 'stored-key' },
 			} as never);
@@ -257,14 +262,14 @@ describe('SettingsInstanceAiView', () => {
 				],
 			});
 
-			const { findByTestId, findByText, queryByText } = renderModelDialog({
+			const { findByTestId, queryByTestId } = renderModelDialog({
 				props: { open: true },
 			});
-			const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-			await fireEvent.click(existing.querySelector('input')!);
 
-			expect(await findByText('Backup model · Anthropic')).toBeInTheDocument();
-			expect(queryByText('Current model · OpenAI')).toBeNull();
+			const name = await findByTestId('assistant-model-connection-name');
+			await waitFor(() => expect(name).toHaveValue('Current model'));
+			// The page starts a switch, so the dialog has no list
+			expect(queryByTestId('n8n-agent-model-existing-credential-select')).toBeNull();
 		});
 
 		it('does not show an empty credential selector during fresh setup', async () => {
@@ -516,6 +521,38 @@ describe('SettingsInstanceAiView', () => {
 			expect(store.settings?.sandboxEnabled).toBe(true);
 		});
 
+		it('explains why setup cannot start when an env var keeps the sandbox off', async () => {
+			disable({
+				modelEnvConfigured: true,
+				sandboxEnabled: false,
+				searchDisabled: true,
+				envManaged: {
+					model: { provider: false, apiKey: false, baseUrl: false, model: false },
+					sandbox: { provider: false, serviceUrl: false, apiKey: false },
+					search: { provider: false, apiKey: false, url: false },
+					enabled: false,
+					sandboxEnabled: true,
+					browserUseEnabled: false,
+					cloudBrowserEnabled: false,
+				},
+			});
+			const persistEnabled = mockPersistEnabled();
+			const save = mockSave();
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-enable-toggle'));
+
+			expect(toastMock.showMessage).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'settings.n8nAgent.envManaged.sandboxOff.title',
+					type: 'warning',
+				}),
+			);
+			expect(getByTestId('n8n-agent-enable-toggle')).toHaveAttribute('aria-checked', 'false');
+			expect(persistEnabled).not.toHaveBeenCalled();
+			expect(save).not.toHaveBeenCalled();
+		});
+
 		describe('with a saved model credential', () => {
 			const savedModel = {
 				modelCredentialId: 'openai-id',
@@ -643,7 +680,8 @@ describe('SettingsInstanceAiView', () => {
 
 		it('shows the missing model warning while on', () => {
 			const { getByText } = renderComponent();
-			expect(getByText('settings.n8nAgent.modelCredential.missing.description')).toBeVisible();
+			expect(getByText('settings.n8nAgent.modelConnections.empty.title')).toBeVisible();
+			expect(getByText('settings.n8nAgent.modelConnections.empty.description')).toBeVisible();
 		});
 	});
 
@@ -729,6 +767,18 @@ describe('SettingsInstanceAiView', () => {
 			expect(await findByTestId('n8n-agent-search-provider-select')).toBeVisible();
 		});
 
+		it('shows when the saved model no longer supports web search', async () => {
+			store.$patch({ settings: { searchNative: true, searchNativeAvailable: false } });
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByText, getByTestId, findByTestId, queryByTestId } = renderComponent();
+
+			await flushPromises();
+			expect(getByText('instanceAi.onboarding.search.unavailable')).toBeVisible();
+			await userEvent.click(getByTestId('n8n-agent-search-row'));
+			expect(await findByTestId('assistant-search-brave')).toBeVisible();
+			expect(queryByTestId('assistant-search-native')).not.toBeInTheDocument();
+		});
+
 		it('shows an explicit disabled search decision as configured', () => {
 			store.$patch({ settings: { ...store.settings!, searchDisabled: true } });
 
@@ -738,15 +788,315 @@ describe('SettingsInstanceAiView', () => {
 			expect(getByText('instanceAi.onboarding.disabled')).toBeVisible();
 		});
 
-		it('shows the configured model value once a credential pair is set', () => {
-			store.$patch({
-				settings: { ...store.settings!, modelCredentialId: 'openai-id', modelName: 'gpt-4o' },
-				instanceModelCredentials: [{ id: 'openai-id', name: 'OpenAI', type: 'openAiApi' }],
+		describe('model connections', () => {
+			beforeEach(() => {
+				store.$patch({
+					settings: { ...store.settings!, modelCredentialId: 'openai-id', modelName: 'gpt-4o' },
+					instanceModelCredentials: [
+						{ id: 'openai-id', name: 'EU production', type: 'openAiApi', modelName: 'gpt-4o' },
+						{
+							id: 'bedrock-id',
+							name: 'n8n Assistant model',
+							type: 'aws',
+							modelName: null,
+							detail: 'eu-central-1',
+						},
+						{ id: 'anthropic-id', name: 'Backup', type: 'anthropicApi' },
+						// The form cannot show this type. The page lists it too.
+						{ id: 'other-id', name: 'Other', type: 'groqApi' },
+					],
+				});
+				// The page loads the settings and the connections again when it opens
+				vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+				vi.mocked(fetchInstanceModelCredentials).mockResolvedValue(store.instanceModelCredentials);
+				vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
+				vi.spyOn(store, 'refreshInstanceModelCredentials').mockResolvedValue(undefined);
 			});
 
-			const { getByText, queryByTestId } = renderComponent();
-			expect(queryByTestId('n8n-agent-model-add')).toBeNull();
-			expect(getByText('OpenAI · gpt-4o')).toBeVisible();
+			async function openMenu(id: string) {
+				// The page shows a loading state while it loads the settings
+				await flushPromises();
+				await userEvent.click(screen.getByTestId(`n8n-agent-model-connection-menu-${id}`));
+			}
+
+			it('lists the saved connections in their own section, with the active one first', () => {
+				const { getByTestId, getAllByTestId, queryByTestId } = renderComponent();
+
+				const section = getByTestId('n8n-agent-model-section');
+				expect(section).toHaveTextContent('settings.n8nAgent.modelCredential.label');
+				expect(section).toHaveTextContent('settings.n8nAgent.modelConnections.description');
+				// The sandbox has its own section, below the section of the connections
+				expect(section).not.toHaveTextContent('settings.n8nAgent.sandbox.label');
+				const sandboxSection = getByTestId('n8n-agent-sandbox-section');
+				expect(sandboxSection).toHaveTextContent('settings.n8nAgent.sandbox.label');
+				expect(sandboxSection).toHaveTextContent('settings.n8nAgent.sandbox.description');
+				expect(
+					section.compareDocumentPosition(sandboxSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+				).toBeTruthy();
+				// The row names the state, so it does not repeat the title of its section
+				expect(within(sandboxSection).getByTestId('n8n-agent-sandbox-title')).toHaveTextContent(
+					'settings.n8nAgent.sandbox.missing.title',
+				);
+				expect(queryByTestId('n8n-agent-model-add')).toBeNull();
+				// The label "Backup" sorts before the label of the active connection
+				const rows = within(getByTestId('n8n-agent-model-connections'))
+					.getAllByTestId(/^n8n-agent-model-connection-(openai|anthropic|bedrock|other)-id$/)
+					.map((row) => row.getAttribute('data-test-id'));
+				expect(rows).toEqual([
+					'n8n-agent-model-connection-openai-id',
+					'n8n-agent-model-connection-anthropic-id',
+					'n8n-agent-model-connection-bedrock-id',
+					'n8n-agent-model-connection-other-id',
+				]);
+				const active = getByTestId('n8n-agent-model-connection-openai-id');
+				expect(active).toHaveTextContent('EU production');
+				expect(active).toHaveTextContent('instanceAi.modelConnections.status.active');
+				expect(active).toHaveTextContent('gpt-4o');
+				expect(getAllByTestId('n8n-agent-model-connection-active')).toHaveLength(1);
+				// An old connection has no name and no model on record
+				const other = getByTestId('n8n-agent-model-connection-bedrock-id');
+				expect(other).toHaveTextContent('instanceAi.modelConnections.label.withSignIn');
+				expect(other).toHaveTextContent('instanceAi.modelConnections.meta.providerSignInDetail');
+				expect(other).toHaveTextContent('settings.n8nAgent.modelConnections.noModel');
+			});
+
+			it('warns in the section when connections are saved and none is active', () => {
+				store.$patch({
+					settings: { ...store.settings!, modelCredentialId: null, modelName: null },
+				});
+
+				const { getByTestId, queryByTestId } = renderComponent();
+
+				expect(getByTestId('n8n-agent-model-section-description')).toHaveTextContent(
+					'settings.n8nAgent.modelCredential.missing.description',
+				);
+				expect(queryByTestId('n8n-agent-model-connection-active')).toBeNull();
+			});
+
+			it('sets a connection as active from its menu and reports the switch', async () => {
+				vi.spyOn(store, 'save').mockImplementation(async () => {
+					store.$patch({
+						settings: { ...store.settings!, modelCredentialId: store.draft.modelCredentialId },
+					});
+					return true;
+				});
+				const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+
+				await openMenu('bedrock-id');
+				await userEvent.click(await screen.findByTestId('n8n-agent-model-connection-set-active'));
+
+				expect(await findByTestId('assistant-model-connection-summary')).toHaveValue(
+					'instanceAi.modelConnections.label.withSignIn',
+				);
+				expect(screen.getByText('instanceAi.modelConnections.title.setActive')).toBeVisible();
+				await fireEvent.update(getByTestId('n8n-agent-model-name-input'), 'eu.claude');
+				const save = getByTestId('n8n-agent-model-dialog-save');
+				expect(save).toHaveTextContent('instanceAi.modelConnections.action.setActive');
+				await fireEvent.click(save);
+
+				await waitFor(() => expect(queryByTestId('n8n-agent-model-dialog')).toBeNull());
+				expect(store.verifyModel).toHaveBeenCalledWith({
+					credentialId: 'bedrock-id',
+					modelName: 'eu.claude',
+				});
+				expect(toastMock.showMessage).toHaveBeenCalledWith({
+					title: 'settings.n8nAgent.modelConnections.toast.setActive',
+					type: 'success',
+				});
+				expect(
+					within(getByTestId('n8n-agent-model-connection-bedrock-id')).getByTestId(
+						'n8n-agent-model-connection-active',
+					),
+				).toBeVisible();
+			});
+
+			it('changes the model of the active connection from its menu and shows no message', async () => {
+				vi.spyOn(store, 'save').mockResolvedValue(true);
+				const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+
+				await openMenu('openai-id');
+				await userEvent.click(await screen.findByTestId('n8n-agent-model-connection-change-model'));
+
+				expect(await findByTestId('assistant-model-connection-summary')).toHaveValue(
+					'EU production',
+				);
+				expect(screen.getByText('instanceAi.modelConnections.title.changeModel')).toBeVisible();
+				const setField = vi.spyOn(store, 'setField');
+				const modelName = getByTestId('n8n-agent-model-name-input');
+				await userEvent.click(modelName.querySelector('button') ?? modelName);
+				await userEvent.click(await screen.findByRole('option', { name: 'gpt-6.3-astra' }));
+				await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
+
+				await waitFor(() => expect(queryByTestId('n8n-agent-model-dialog')).toBeNull());
+				expect(setField).toHaveBeenCalledWith('modelName', 'gpt-6.3-astra');
+				expect(toastMock.showMessage).not.toHaveBeenCalled();
+			});
+
+			it('deletes a connection that is not active after a confirmation', async () => {
+				const deleteCredential = vi
+					.spyOn(useCredentialsStore(), 'deleteCredential')
+					.mockResolvedValue(true);
+				renderComponent();
+
+				await openMenu('bedrock-id');
+				await userEvent.click(await screen.findByTestId('n8n-agent-model-connection-delete'));
+				expect(deleteCredential).not.toHaveBeenCalled();
+				await userEvent.click(
+					await screen.findByRole('button', {
+						name: 'instanceAi.modelConnections.delete.confirm',
+					}),
+				);
+
+				await waitFor(() =>
+					expect(toastMock.showMessage).toHaveBeenCalledWith({
+						title: 'settings.n8nAgent.modelConnections.toast.deleted',
+						type: 'success',
+					}),
+				);
+				expect(deleteCredential).toHaveBeenCalledWith({ id: 'bedrock-id' });
+				expect(store.refreshInstanceModelCredentials).toHaveBeenCalled();
+			});
+
+			it.each([
+				['fails', async () => await Promise.reject(new Error('in use'))],
+				['is not confirmed by the server', async () => false],
+			])('reports a delete that %s', async (_case, deleteCredential) => {
+				vi.spyOn(useCredentialsStore(), 'deleteCredential').mockImplementation(deleteCredential);
+				renderComponent();
+
+				await openMenu('bedrock-id');
+				await userEvent.click(await screen.findByTestId('n8n-agent-model-connection-delete'));
+				await userEvent.click(
+					await screen.findByRole('button', {
+						name: 'instanceAi.modelConnections.delete.confirm',
+					}),
+				);
+
+				await waitFor(() =>
+					expect(toastMock.showError).toHaveBeenCalledWith(
+						expect.any(Error),
+						'settings.n8nAgent.modelConnections.toast.deleteError',
+					),
+				);
+				expect(toastMock.showMessage).not.toHaveBeenCalled();
+			});
+
+			it('shows one row and no list when the connection comes from the environment', () => {
+				store.$patch({
+					settings: {
+						...store.settings!,
+						modelEnvConfigured: true,
+						envManaged: {
+							model: { provider: true, apiKey: true, baseUrl: false, model: true },
+							sandbox: { provider: false, serviceUrl: false, apiKey: false },
+							search: { provider: false, apiKey: false, url: false },
+						},
+					},
+				});
+
+				const { getByTestId, queryByTestId } = renderComponent();
+
+				expect(getByTestId('n8n-agent-model-row')).toHaveTextContent(
+					'settings.n8nAgent.modelConnections.env.title',
+				);
+				expect(getByTestId('n8n-agent-model-env-value')).toHaveTextContent(
+					'instanceAi.onboarding.foundOnServer',
+				);
+				expect(queryByTestId('n8n-agent-model-connections-add')).toBeNull();
+				expect(queryByTestId('n8n-agent-model-connections')).toBeNull();
+			});
+
+			it.each([
+				[
+					'the form for a new connection on "Add connection"',
+					true,
+					'n8n-agent-model-connections-add',
+					'instanceAi.modelConnections.title.new',
+					['assistant-model-connection-name', 'Anthropic'],
+					0,
+				],
+				[
+					'the form of a connection on a click on its row',
+					true,
+					'n8n-agent-model-connection-bedrock-id',
+					'instanceAi.modelConnections.title.edit',
+					['assistant-model-connection-name', 'instanceAi.modelConnections.label.withSignIn'],
+					1,
+				],
+				[
+					'"Set as active" on a click on a row, without credential rights',
+					false,
+					'n8n-agent-model-connection-bedrock-id',
+					'instanceAi.modelConnections.title.setActive',
+					['assistant-model-connection-summary', 'instanceAi.modelConnections.label.withSignIn'],
+					0,
+				],
+				[
+					'"Change model" on a click on the active row, without credential rights',
+					false,
+					'n8n-agent-model-connection-openai-id',
+					'instanceAi.modelConnections.title.changeModel',
+					['assistant-model-connection-summary', 'EU production'],
+					0,
+				],
+			])('opens %s', async (_case, canManage, trigger, title, [field, value], dataReads) => {
+				vi.mocked(hasPermission).mockImplementation(
+					(_types, options) => canManage || options?.rbac?.scope !== 'credential:manageInstance',
+				);
+				const getCredentialData = vi
+					.spyOn(useCredentialsStore(), 'getCredentialData')
+					.mockResolvedValue({ data: { region: 'eu-central-1' } } as never);
+				const { findByTestId, getByTestId, queryByTestId } = renderComponent();
+
+				await flushPromises();
+				// Only a user with credential rights can add a connection
+				expect(queryByTestId('n8n-agent-model-connections-add') !== null).toBe(canManage);
+				await userEvent.click(getByTestId(trigger));
+
+				const dialog = await findByTestId('n8n-agent-model-dialog');
+				expect(within(dialog).getByText(title)).toBeVisible();
+				await waitFor(() => expect(getByTestId(field)).toHaveValue(value));
+				// The form of a connection, with its name and its data, needs credential rights
+				expect(queryByTestId('assistant-model-connection-name') !== null).toBe(canManage);
+				expect(getCredentialData).toHaveBeenCalledTimes(dataReads);
+			});
+		});
+
+		it('marks an active connection of a type that the form cannot show as active', () => {
+			store.$patch({
+				settings: { ...store.settings!, modelCredentialId: 'groq-id', modelName: 'llama-4' },
+				instanceModelCredentials: [{ id: 'groq-id', name: 'Groq', type: 'groqApi' }],
+			});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-model-connection-groq-id')).toHaveTextContent(
+				'instanceAi.modelConnections.status.active',
+			);
+		});
+
+		it('shows the model on the single row when the list of connections did not load', () => {
+			store.$patch({
+				settings: { ...store.settings!, modelCredentialId: 'openai-id', modelName: 'gpt-4o' },
+			});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-model-row')).toHaveTextContent('gpt-4o');
+		});
+
+		it('shows the call to action in the Model section when no connection is saved', async () => {
+			vi.mocked(store.fetch).mockResolvedValue(true);
+			const { findByTestId, getByTestId } = renderComponent();
+
+			const section = getByTestId('n8n-agent-model-section');
+			expect(section).toHaveTextContent('settings.n8nAgent.modelConnections.empty.title');
+			expect(section).toHaveTextContent('settings.n8nAgent.modelConnections.empty.description');
+			await fireEvent.click(within(section).getByTestId('n8n-agent-model-add'));
+
+			// "Connect" starts the setup, which opens the first missing step
+			expect(await findByTestId('n8n-agent-model-dialog')).toBeVisible();
+			expect(screen.getByText('instanceAi.onboarding.model.title')).toBeVisible();
 		});
 
 		it('keeps the model name editable when only the model connection is environment-managed', async () => {
@@ -766,26 +1116,25 @@ describe('SettingsInstanceAiView', () => {
 			vi.spyOn(store, 'save').mockResolvedValue(true);
 			vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
 
-			const { findByTestId, findByText, getByTestId } = renderComponent();
+			const { findByTestId, getByTestId } = renderComponent();
 			await fireEvent.click(getByTestId('n8n-agent-model-row'));
 
 			const providerInput = await findByTestId('n8n-agent-model-provider-input');
 			const apiKeyInput = getByTestId('n8n-agent-model-api-key-input');
 			const modelField = getByTestId('n8n-agent-model-name-input');
-			const modelInput =
-				modelField.tagName === 'INPUT'
-					? (modelField as HTMLInputElement)
-					: modelField.querySelector('input')!;
 			expect(providerInput.querySelector('input') ?? providerInput).toBeDisabled();
 			expect(apiKeyInput.querySelector('input') ?? apiKeyInput).toBeDisabled();
-			expect(modelInput).not.toBeDisabled();
+			expect(modelField).not.toHaveAttribute('data-disabled');
 
-			await fireEvent.click(modelInput);
-			await fireEvent.click(
-				await findByText('claude-opus-5-5 · instanceAi.onboarding.recommended'),
+			const modelTrigger = modelField.querySelector('button') ?? modelField;
+			await userEvent.click(modelTrigger);
+			await userEvent.click(
+				await screen.findByRole('option', {
+					name: 'claude-sonnet-5-5 · instanceAi.onboarding.recommended',
+				}),
 			);
 			await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
-			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-opus-5-5' }));
+			await waitFor(() => expect(store.draft).toMatchObject({ modelName: 'claude-sonnet-5-5' }));
 		});
 
 		it('shows fully environment-managed model and sandbox rows without edit affordances', async () => {
@@ -837,16 +1186,51 @@ describe('SettingsInstanceAiView', () => {
 			expect(queryByTestId('n8n-agent-sandbox-dialog')).toBeNull();
 		});
 
-		it('shows environment-managed search without an edit affordance', async () => {
-			store.$patch({ settings: { ...store.settings!, searchEnvConfigured: true } });
+		it.each([
+			{ searchDisabled: false, searchNative: false, label: 'instanceAi.onboarding.foundOnServer' },
+			{ searchDisabled: true, searchNative: false, label: 'instanceAi.onboarding.disabled' },
+			{
+				searchDisabled: false,
+				searchNative: true,
+				label: 'instanceAi.onboarding.search.nativeValue',
+			},
+		])(
+			'shows $label without an edit affordance for environment search',
+			async ({ searchDisabled, searchNative, label }) => {
+				store.$patch({ settings: { searchEnvConfigured: true, searchDisabled, searchNative } });
+				vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+				const { getByTestId, queryByTestId } = renderComponent();
+				expect(queryByTestId('n8n-agent-search-setup')).toBeNull();
+				expect(getByTestId('n8n-agent-search-env-value')).toHaveTextContent(label);
 
-			const { getByText, getByTestId, queryByTestId } = renderComponent();
-			expect(queryByTestId('n8n-agent-search-setup')).toBeNull();
-			expect(getByText('instanceAi.onboarding.foundOnServer')).toBeVisible();
-			expect(getByTestId('n8n-agent-search-env-value')).toBeVisible();
+				await userEvent.click(getByTestId('n8n-agent-search-row'));
+				expect(queryByTestId('n8n-agent-search-provider-select')).toBeNull();
+			},
+		);
 
-			await fireEvent.click(getByTestId('n8n-agent-search-row'));
-			expect(queryByTestId('n8n-agent-search-provider-select')).toBeNull();
+		it.each([
+			[false, 'permissionRequired'],
+			[true, 'permissionEnv'],
+		] as const)('explains why native search is off (permission managed: %s)', (managed, key) => {
+			store.$patch({
+				settings: {
+					searchEnvConfigured: true,
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'require_approval' },
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: true, apiKey: false, url: false },
+						permissions: managed ? ['webSearch'] : [],
+					},
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('n8n-agent-search-row')).toHaveTextContent(
+				`instanceAi.onboarding.search.${key}`,
+			);
 		});
 
 		it('fetches credential types on mount so deep links can render connection fields', () => {
@@ -876,7 +1260,11 @@ describe('SettingsInstanceAiView', () => {
 
 	describe('data sharing', () => {
 		const setDataSharing = (allowSendingParameterValues: boolean) => {
-			settingsStore.settings.ai = { allowSendingParameterValues, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('shows the AI usage controls inline with a docs link', () => {
@@ -969,7 +1357,11 @@ describe('SettingsInstanceAiView', () => {
 		const enableOptOut = () => {
 			setModuleSettings(settingsStore, { ...defaultModuleSettings, proxyEnabled: true });
 			usePostHog().overrides[MODEL_TRAINING_OPT_OUT_EXPERIMENT.name] = { value: true };
-			settingsStore.settings.ai = { allowSendingParameterValues: true, allowModelTraining: true };
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: true,
+				allowModelTrainingManagedByEnv: false,
+			};
 		};
 
 		it('keeps the old section copy and hides the switch while the flag is off', () => {
@@ -1040,6 +1432,24 @@ describe('SettingsInstanceAiView', () => {
 			expect(toggleAfter).not.toBeDisabled();
 		});
 
+		it('locks the switch and says why when an env var sets it', () => {
+			enableOptOut();
+			settingsStore.settings.ai = {
+				allowSendingParameterValues: true,
+				allowModelTraining: false,
+				allowModelTrainingManagedByEnv: true,
+			};
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-model-training-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-model-training-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+
 		it('locks the switch without permission to manage AI usage', () => {
 			enableOptOut();
 			vi.mocked(hasPermission).mockImplementation(
@@ -1059,6 +1469,215 @@ describe('SettingsInstanceAiView', () => {
 		});
 	});
 
+	describe('Sandbox internet access', () => {
+		it('hides the toggle while the sandbox is off', () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: false } });
+			const { queryByTestId } = renderComponent();
+			expect(queryByTestId('n8n-agent-sandbox-egress-toggle')).toBeNull();
+		});
+
+		it('shows internet access as on by default when the sandbox is on', () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: true } });
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('n8n-agent-sandbox-egress-toggle')).toHaveAttribute(
+				'aria-checked',
+				'true',
+			);
+		});
+
+		it('persists turning off internet access, which is on by default', async () => {
+			store.$patch({ settings: { ...store.settings!, sandboxEnabled: true } });
+			const setField = vi.spyOn(store, 'setField');
+			const save = vi.spyOn(store, 'save').mockResolvedValue(true);
+			const { getByTestId } = renderComponent();
+
+			await fireEvent.click(getByTestId('n8n-agent-sandbox-egress-toggle'));
+
+			expect(setField).toHaveBeenCalledWith('sandboxEgressEnabled', false);
+			expect(save).toHaveBeenCalled();
+		});
+
+		it('locks the toggle and shows the value when an env var sets it', () => {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					sandboxEnabled: true,
+					sandboxEgressEnabled: false,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						sandboxEgressEnabled: true,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+					},
+				},
+			});
+
+			const { getByTestId } = renderComponent();
+
+			const toggle = getByTestId('n8n-agent-sandbox-egress-toggle');
+			expect(toggle).toBeDisabled();
+			expect(toggle).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('n8n-agent-sandbox-egress-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+		});
+	});
+
+	describe('switches set by env vars', () => {
+		beforeEach(() => {
+			// The cloud browser switch shows only with Gateway credits on Cloud usage-based billing.
+			settingsStore.settings = {
+				...settingsStore.settings,
+				aiGateway: { enabled: true, budget: 0, cloudUbbEnabled: true },
+			};
+		});
+
+		function setEnvManaged(
+			switches: Record<string, boolean>,
+			overrides = {},
+			permissions: Array<keyof InstanceAiPermissions> = [],
+		) {
+			store.$patch({
+				settings: {
+					...store.settings!,
+					...overrides,
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: false, apiKey: false, url: false },
+						enabled: false,
+						sandboxEnabled: false,
+						browserUseEnabled: false,
+						cloudBrowserEnabled: false,
+						mcpAccessEnabled: false,
+						permissions,
+						...switches,
+					},
+				},
+			});
+		}
+
+		it('locks the switches that env vars set', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).not.toBeDisabled();
+		});
+
+		it('shows why each locked switch is locked and links the reason to the switch', () => {
+			setEnvManaged({ enabled: true, browserUseEnabled: true, cloudBrowserEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			for (const [toggle, reason] of [
+				['n8n-agent-enable-toggle', 'settings-enable-row-disabled-reason'],
+				['n8n-agent-browser-use-toggle', 'n8n-agent-browser-use-env-reason'],
+				['n8n-agent-cloud-browser-toggle', 'n8n-agent-cloud-browser-env-reason'],
+			]) {
+				const reasonText = getByTestId(reason);
+				expect(reasonText).toHaveTextContent('settings.n8nAgent.envManaged.description');
+				expect(getByTestId(toggle)).toHaveAttribute('aria-describedby', reasonText.id);
+			}
+		});
+
+		it('locks the MCP access switch that an env var sets and says why', () => {
+			setEnvManaged({ mcpAccessEnabled: true });
+
+			const { getByTestId } = renderComponent();
+
+			const reason = getByTestId('n8n-agent-mcp-access-env-reason');
+			expect(reason).toHaveTextContent('settings.n8nAgent.envManaged.description');
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toBeDisabled();
+			expect(getByTestId('n8n-agent-mcp-access-toggle')).toHaveAttribute(
+				'aria-describedby',
+				reason.id,
+			);
+		});
+
+		it('locks only the approval settings that the env var sets and says why', async () => {
+			setEnvManaged({}, {}, ['fetchUrl']);
+			// The page loads the settings on mount, so the load returns the ones set here.
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+
+			const { getByTestId, getByLabelText, queryByTestId } = renderComponent();
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-fetchUrl')).toBeVisible());
+
+			const lockedSelect = getByTestId('n8n-agent-permission-fetchUrl');
+			const openSelect = getByTestId('n8n-agent-permission-webSearch');
+			const reason = getByTestId('n8n-agent-permission-group-web-env-reason');
+			expect(lockedSelect).toBeDisabled();
+			expect(openSelect).not.toBeDisabled();
+			expect(reason).toHaveTextContent('settings.n8nAgent.permissions.envManaged');
+			// The locked select can't take focus to open its tooltip, so screen readers get the reason.
+			expect(reason.id).not.toBe('');
+			expect(lockedSelect).toHaveAttribute('aria-describedby', reason.id);
+			expect(openSelect).not.toHaveAttribute('aria-describedby');
+
+			await fireEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.folders'));
+			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
+			expect(queryByTestId('n8n-agent-permission-group-folders-env-reason')).toBeNull();
+		});
+
+		it('leaves the switches unlocked when no env var sets them', () => {
+			setEnvManaged({});
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('n8n-agent-enable-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-browser-use-toggle')).not.toBeDisabled();
+			expect(getByTestId('n8n-agent-cloud-browser-toggle')).not.toBeDisabled();
+		});
+
+		it('shows the locked switch instead of the empty state when an env var keeps it off', () => {
+			setEnvManaged({ enabled: true }, { enabled: false });
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+
+			const { getByTestId, queryByText } = renderComponent();
+
+			expect(queryByText('settings.n8nAgent.empty.title')).toBeNull();
+			expect(getByTestId('n8n-agent-enable-toggle')).toBeDisabled();
+		});
+
+		it('disables enabling the sandbox when an env var keeps it off', () => {
+			setEnvManaged(
+				{ sandboxEnabled: true },
+				{ sandboxEnabled: false, sandboxEnvConfigured: true },
+			);
+
+			const { getByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-enable');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).toHaveAttribute(
+				'aria-describedby',
+				getByTestId('n8n-agent-sandbox-env-reason').id,
+			);
+		});
+
+		it('disables adding a sandbox when an env var keeps it off', async () => {
+			setEnvManaged({ sandboxEnabled: true }, { sandboxEnabled: false });
+
+			const { getByTestId, queryByTestId } = renderComponent();
+
+			const button = getByTestId('n8n-agent-sandbox-add');
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(getByTestId('n8n-agent-sandbox-env-reason')).toHaveTextContent(
+				'settings.n8nAgent.envManaged.description',
+			);
+			await fireEvent.click(button);
+			expect(queryByTestId('n8n-agent-sandbox-dialog-save')).toBeNull();
+		});
+	});
+
 	describe('Cloud browser settings', () => {
 		const enableGatewayCredits = ({ cloudUbbEnabled = true } = {}) => {
 			settingsStore.settings = {
@@ -1073,6 +1692,25 @@ describe('SettingsInstanceAiView', () => {
 			const { getByTestId } = renderComponent();
 
 			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeVisible();
+		});
+
+		it('names the browser use row "Local browser" next to the cloud browser row', () => {
+			enableGatewayCredits();
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.localBrowser.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.browserUse.label')).toBeNull();
+		});
+
+		it('keeps the browser use row name when the cloud browser row is hidden', () => {
+			enableGatewayCredits();
+			cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(false) });
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.browserUse.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.localBrowser.label')).toBeNull();
 		});
 
 		it('hides the cloud browser toggle when the flag is off', () => {
@@ -1105,6 +1743,33 @@ describe('SettingsInstanceAiView', () => {
 			const { queryByTestId } = renderComponent();
 
 			expect(queryByTestId('n8n-agent-cloud-browser-toggle')).toBeNull();
+		});
+
+		it('links the cloud browser and saved logins rows to the virtual browser docs', () => {
+			enableGatewayCredits();
+
+			const { getAllByRole } = renderComponent();
+
+			expect(
+				getAllByRole('link', { name: /generic.learnMore/ }).map((link) =>
+					link.getAttribute('href'),
+				),
+			).toEqual([
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser',
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser#save-logins-for-later-tasks',
+			]);
+		});
+
+		it('keeps the saved logins docs link clickable when the cloud browser is off', () => {
+			enableGatewayCredits();
+			store.settings = { ...store.settings!, cloudBrowserEnabled: false };
+
+			const { getAllByRole } = renderComponent();
+
+			const savedLoginsLink = getAllByRole('link', { name: /generic.learnMore/ }).find((link) =>
+				link.getAttribute('href')?.endsWith('#save-logins-for-later-tasks'),
+			);
+			expect(savedLoginsLink?.className).toMatch(/docsLink/);
 		});
 
 		it('persists turning off the cloud browser, which is on by default', async () => {
@@ -1140,6 +1805,8 @@ describe('SettingsInstanceAiView', () => {
 				const setField = vi.spyOn(store, 'setField');
 				const save = vi.spyOn(store, 'save').mockResolvedValue(true);
 				const { getByTestId } = renderComponent();
+				// The page load replaces the select. Open it after that load finishes.
+				await flushPromises();
 
 				await selectOption(
 					getByTestId('n8n-agent-saved-logins-mode'),
@@ -1276,7 +1943,7 @@ describe('SettingsInstanceAiView', () => {
 
 				const { getByTestId } = renderComponent();
 
-				expect(getByTestId('n8n-agent-saved-logins-mode').querySelector('input')).toBeDisabled();
+				expect(getByTestId('n8n-agent-saved-logins-mode')).toHaveAttribute('data-disabled');
 			});
 
 			it.each(['off', 'all'] as const)('hides the site list in the %s mode', (mode) => {
@@ -1600,32 +2267,67 @@ describe('SettingsInstanceAiView', () => {
 			expect(save).toHaveBeenCalled();
 		});
 
+		it('shows approval as blocked for native environment search without changing permissions', async () => {
+			store.$patch({
+				settings: {
+					searchEnvConfigured: true,
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'require_approval' },
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByLabelText, findByTestId, queryByRole } = renderComponent();
+			await flushPromises();
+			await userEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			const select = await findByTestId('n8n-agent-permission-webSearch');
+			expect(select).toHaveTextContent('settings.n8nAgent.permissions.blocked');
+			await userEvent.click(select);
+			expect(
+				queryByRole('option', { name: 'settings.n8nAgent.permissions.needsApproval' }),
+			).not.toBeInTheDocument();
+			expect(store.getPermission('webSearch')).toBe('require_approval');
+		});
+
+		it('offers only allow and block for model provider search', async () => {
+			store.$patch({
+				settings: {
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'always_allow' },
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByLabelText, findByTestId, findByRole, queryByRole } = renderComponent();
+			await flushPromises();
+			await userEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await userEvent.click(await findByTestId('n8n-agent-permission-webSearch'));
+
+			expect(
+				await findByRole('option', { name: 'settings.n8nAgent.permissions.blocked' }),
+			).toBeVisible();
+			expect(
+				queryByRole('option', { name: 'settings.n8nAgent.permissions.needsApproval' }),
+			).not.toBeInTheDocument();
+		});
+
 		it('offers only always_allow and blocked for createPreference', async () => {
-			// N8nSelect (element-plus) teleports its option list to the document
-			// body and only mounts it once open, so the options never show up in
-			// `select.textContent`. Open the select and read the teleported list
-			// instead of the select's own DOM subtree.
-			const { getByTestId, getByLabelText } = renderComponent();
+			// The menu is portaled and mounts when the trigger opens.
+			const { getByTestId, getByLabelText, queryAllByText } = renderComponent();
 			await fireEvent.click(
 				getByLabelText('Toggle settings.n8nAgent.permissions.group.preferences'),
 			);
 			const select = await waitFor(() => getByTestId('n8n-agent-permission-createPreference'));
 			expect(select).toBeVisible();
 
-			const input = select.querySelector('input')!;
-			await fireEvent.click(input);
-			const listboxId = input.getAttribute('aria-controls');
-			const options = await waitFor(() => {
-				const listbox = document.getElementById(listboxId!);
-				expect(listbox).not.toBeNull();
-				return Array.from(listbox!.querySelectorAll('[role="option"]')).map(
-					(option) => option.textContent,
-				);
-			});
-			expect(options).toEqual([
-				'settings.n8nAgent.permissions.alwaysAllow',
-				'settings.n8nAgent.permissions.blocked',
-			]);
+			await userEvent.click(select);
+			await waitFor(() =>
+				expect(queryAllByText('settings.n8nAgent.permissions.alwaysAllow').length).toBeGreaterThan(
+					0,
+				),
+			);
+			expect(queryAllByText('settings.n8nAgent.permissions.blocked').length).toBeGreaterThan(0);
+			expect(queryAllByText('settings.n8nAgent.permissions.needsApproval')).toHaveLength(0);
 		});
 	});
 
@@ -1657,13 +2359,7 @@ describe('SettingsInstanceAiView', () => {
 			);
 		});
 
-		it('explains who confirms Ask first only while approval modes are available', async () => {
-			const first = renderComponent();
-			await first.findByText(/settings.n8nAgent.permissions.description/);
-			expect(first.queryByText(/settings.n8nAgent.permissions.askFirst.description/)).toBeNull();
-			first.unmount();
-
-			store.$patch({ approvalModesAvailable: true });
+		it('explains who confirms Ask first', async () => {
 			const { findByText } = renderComponent();
 
 			await expect(
@@ -1756,11 +2452,86 @@ describe('SettingsInstanceAiView', () => {
 			await waitFor(() => expect(getByTestId('n8n-agent-permission-createFolder')).toBeVisible());
 
 			const select = getByTestId('n8n-agent-permission-createFolder');
-			await fireEvent.click(select.querySelector('input')!);
-			await fireEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
+			await userEvent.click(select);
+			await userEvent.click(getAllByText('settings.n8nAgent.permissions.alwaysAllow')[0]);
 
 			expect(setPermission).toHaveBeenCalledWith('createFolder', 'always_allow');
 			expect(save).toHaveBeenCalled();
+		});
+	});
+
+	describe('usage insights', () => {
+		const insightsSettings = {
+			summary: true,
+			dashboard: true,
+			dateRanges: [],
+			earliestDataDate: null,
+		};
+		const useInsights = () => {
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: insightsSettings,
+			};
+			settingsStore.settings.activeModules = ['insights'];
+		};
+
+		it('links to the Assistant tab of Insights', () => {
+			useInsights();
+
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs: { RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' } },
+				},
+			});
+
+			expect(getByTestId('n8n-agent-usage-insights-section')).toHaveTextContent(
+				'settings.n8nAgent.usageInsights.title',
+			);
+			expect(getByTestId('n8n-agent-usage-insights-link')).toHaveAttribute(
+				'data-to',
+				VIEWS.INSIGHTS_ASSISTANT,
+			);
+		});
+
+		it('hides the section when the Assistant is off', () => {
+			setModuleSettings(settingsStore, { ...defaultModuleSettings, enabled: false });
+			settingsStore.settings.activeModules = ['insights'];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when Insights is off', () => {
+			useInsights();
+			settingsStore.settings.activeModules = [];
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section when the license has no Insights dashboard', () => {
+			useInsights();
+			settingsStore.moduleSettings = {
+				'instance-ai': defaultModuleSettings,
+				insights: { ...insightsSettings, dashboard: false },
+			};
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
+		});
+
+		it('hides the section from a viewer who cannot see the usage', () => {
+			useInsights();
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => options?.rbac?.scope !== 'instanceAi:viewUsage',
+			);
+
+			const { queryByTestId } = renderComponent();
+
+			expect(queryByTestId('n8n-agent-usage-insights-section')).toBeNull();
 		});
 	});
 });

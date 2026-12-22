@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
@@ -33,7 +33,7 @@ const flagOverridesSchema = z
 		try {
 			return JSON.parse(value);
 		} catch {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be valid JSON' });
+			ctx.addIssue({ code: 'custom', message: 'must be valid JSON' });
 			return z.NEVER;
 		}
 	})

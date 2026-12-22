@@ -25,6 +25,7 @@ import {
 	type DropdownMenuSearchMode,
 } from './DropdownMenu.types';
 import DropdownMenuItemTooltip from './DropdownMenuItemTooltip.vue';
+import N8nDropdownMenuLoadMore from './DropdownMenuLoadMore.vue';
 import DropdownMenuSearchableContent from './DropdownMenuSearchableContent.vue';
 import N8nText from '../N8nText/Text.vue';
 
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 	search: [searchTerm: string, itemId: T];
 	'update:subMenuOpen': [open: boolean];
 	pointermove: [event: PointerEvent];
+	'load-more': [itemId: T];
 }>();
 
 const $style = useCssModule();
@@ -83,6 +85,14 @@ const waitForLayout = async () => {
 
 const handleChildSearch = (term: string, itemId: T) => {
 	emit('search', term, itemId);
+};
+
+const handleLoadMore = () => {
+	emit('load-more', props.id);
+};
+
+const handleChildLoadMore = (itemId: T) => {
+	emit('load-more', itemId);
 };
 
 const hasChildren = computed(() => props.children && props.children.length > 0);
@@ -269,7 +279,7 @@ onBeforeUnmount(() => {
 			@update:open="handleSubMenuOpenChange"
 		>
 			<DropdownMenuSubTrigger
-				:id="htmlId"
+				:data-searchable-item-id="htmlId"
 				:data-virtual-highlighted="highlighted ? '' : undefined"
 				:disabled="disabled"
 				:data-test-id="testId"
@@ -404,6 +414,7 @@ onBeforeUnmount(() => {
 									data-menu-items
 									v-bind="scrollMaskAttrs"
 								>
+									<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 									<template v-for="(child, childIndex) in props.children" :key="child.id">
 										<N8nDropdownMenuItem
 											v-bind="child"
@@ -415,6 +426,7 @@ onBeforeUnmount(() => {
 											:divided="child.divided && childIndex > 0"
 											@select="handleSelect"
 											@search="handleChildSearch"
+											@load-more="handleChildLoadMore"
 											@update:sub-menu-open="
 												searchableContent.onSubMenuOpenChange(childIndex, $event)
 											"
@@ -431,6 +443,12 @@ onBeforeUnmount(() => {
 											</template>
 										</N8nDropdownMenuItem>
 									</template>
+									<N8nDropdownMenuLoadMore
+										v-if="hasMore"
+										:item-count="props.children?.length ?? 0"
+										:loading="!!loadingMore"
+										@load-more="handleLoadMore"
+									/>
 								</div>
 							</template>
 							<div v-else :class="$style['empty-state']">No items</div>
@@ -454,6 +472,7 @@ onBeforeUnmount(() => {
 								data-menu-items
 								v-bind="scrollMaskAttrs"
 							>
+								<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 								<template v-for="(child, childIndex) in props.children" :key="child.id">
 									<N8nDropdownMenuItem
 										v-bind="child"
@@ -461,6 +480,7 @@ onBeforeUnmount(() => {
 										:search-mode="searchMode"
 										@select="handleSelect"
 										@search="handleChildSearch"
+										@load-more="handleChildLoadMore"
 									>
 										<template #item-leading="leadingProps">
 											<slot name="item-leading" v-bind="leadingProps" />
@@ -473,6 +493,12 @@ onBeforeUnmount(() => {
 										</template>
 									</N8nDropdownMenuItem>
 								</template>
+								<N8nDropdownMenuLoadMore
+									v-if="hasMore"
+									:item-count="props.children?.length ?? 0"
+									:loading="!!loadingMore"
+									@load-more="handleLoadMore"
+								/>
 							</div>
 						</template>
 					</template>
@@ -641,7 +667,8 @@ onBeforeUnmount(() => {
 
 	// Searchable menus keep Reka focus on the row under the pointer.
 	// Hide that highlight when keyboard focus is on a different row.
-	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]) {
+	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]),
+	:global([data-footer-highlighted]) &:not([data-virtual-highlighted]) {
 		&[data-highlighted] {
 			background-color: transparent;
 

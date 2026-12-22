@@ -304,12 +304,12 @@ export const arrayMethods: NativeDoc = {
 					},
 					{
 						example: "['hello', 'old', 'chap'].map(word => word.toUpperCase())",
-						evaluated: "['HELLO', 'OLD', 'CHAP']]",
+						evaluated: "['HELLO', 'OLD', 'CHAP']",
 						description: 'Convert elements to uppercase (using arrow function notation)',
 					},
 					{
 						example: "['hello', 'old', 'chap'].map(function(word) { return word.toUpperCase() })",
-						evaluated: "['HELLO', 'OLD', 'CHAP']]",
+						evaluated: "['HELLO', 'OLD', 'CHAP']",
 						description: 'Or using traditional function notation',
 					},
 				],
@@ -546,7 +546,7 @@ export const arrayMethods: NativeDoc = {
 					'Adds and/or removes array elements at a given position. \n\nSee also <code>slice()</code> and <code>append()</code>.',
 				examples: [
 					{
-						example: "['Jan', 'Mar'.toSpliced(1, 0, 'Feb')",
+						example: "['Jan', 'Mar'].toSpliced(1, 0, 'Feb')",
 						evaluated: "['Jan', 'Feb', 'Mar']",
 						description: 'Insert element at index 1',
 					},

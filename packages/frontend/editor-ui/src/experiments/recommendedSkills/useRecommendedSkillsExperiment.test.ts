@@ -2,7 +2,11 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 
-import { EXPERIMENTS_TO_TRACK, RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	EXPERIMENTS_TO_TRACK,
+	RECOMMENDED_SKILLS_EXPERIMENT,
+	SKILLS_DISCOVER_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { LOCAL_STORAGE_ADDED_RECOMMENDED_SKILLS } from '@/app/constants/localStorage';
 
 import { useRecommendedSkillsExperiment } from './useRecommendedSkillsExperiment';
@@ -13,7 +17,7 @@ const track = vi.fn();
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
-		isVariantEnabled: (flag: string, variant: string) => getVariant(flag) === variant,
+		getVariant,
 		trackExposure,
 	})),
 }));
@@ -29,7 +33,7 @@ const experimentProperties = {
 
 describe('useRecommendedSkillsExperiment', () => {
 	beforeEach(() => {
-		getVariant.mockReset();
+		getVariant.mockReset().mockReturnValue('variant');
 		trackExposure.mockReset();
 		track.mockReset();
 		localStorage.clear();
@@ -39,10 +43,13 @@ describe('useRecommendedSkillsExperiment', () => {
 		['variant', true],
 		['control', false],
 		[undefined, false],
-	])('shows the recommended skills for the flag value %s: %s', (assigned, expected) => {
+		[true, false],
+		['unknown', false],
+	])('sets recommendation visibility for %s', (assigned, recommendations) => {
 		getVariant.mockReturnValue(assigned);
 
-		expect(useRecommendedSkillsExperiment().showRecommendedSkills.value).toBe(expected);
+		const experiment = useRecommendedSkillsExperiment();
+		expect(experiment.showRecommendedSkills.value).toBe(recommendations);
 	});
 
 	it('tracks the exposure of the experiment', () => {
@@ -52,22 +59,26 @@ describe('useRecommendedSkillsExperiment', () => {
 	});
 
 	it('reports the cards shown with the entry point and the variant', () => {
+		getVariant.mockReturnValue('variant');
 		useRecommendedSkillsExperiment().trackCardsShown('create_menu');
 
 		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
 			entry_point: 'create_menu',
-			...experimentProperties,
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
 		});
 	});
 
 	it('reports the added skill with the recommended skill, the new skill and the entry point', () => {
+		getVariant.mockReturnValue('variant');
 		useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
 
 		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
 			recommended_skill_id: 'research',
 			skill_id: 'skill-1',
 			entry_point: 'empty_state',
-			...experimentProperties,
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
 		});
 	});
 
@@ -153,7 +164,8 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(useRecommendedSkillsExperiment().addedSkillIds.value).toEqual([]);
 	});
 
-	it('registers the experiment for centralized enrollment tracking', () => {
+	it('registers both skills experiments for centralized enrollment tracking', () => {
 		expect(EXPERIMENTS_TO_TRACK).toContain(RECOMMENDED_SKILLS_EXPERIMENT.name);
+		expect(EXPERIMENTS_TO_TRACK).toContain(SKILLS_DISCOVER_EXPERIMENT.name);
 	});
 });

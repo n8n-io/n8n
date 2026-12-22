@@ -88,16 +88,20 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	});
 
 	it('reads a server with its tools and whether drafts work, with the read scope', async () => {
-		servers.get.mockResolvedValue(server);
+		const details = mock<Awaited<ReturnType<McpServersService['getWithChangeset']>>>({
+			...server,
+			previewUrl: 'https://n8n.test/mcp-servers/tools/preview',
+		});
+		servers.getWithChangeset.mockResolvedValue(details);
 		tools.listTools.mockResolvedValue([tool]);
 		tools.draftsAvailable.mockResolvedValue(true);
 
 		const detail = await createService().get({ serverId: SERVER_ID });
 
 		expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:read'], undefined);
-		expect(servers.get).toHaveBeenCalledWith('bound', SERVER_ID);
+		expect(servers.getWithChangeset).toHaveBeenCalledWith('bound', SERVER_ID);
 		expect(tools.listTools).toHaveBeenCalledWith('bound', SERVER_ID);
-		expect(detail).toEqual({ ...server, tools: [tool], toolDraftsAvailable: true });
+		expect(detail).toEqual({ ...details, tools: [tool], toolDraftsAvailable: true });
 	});
 
 	describe('reads for an approval card', () => {
@@ -128,7 +132,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 	});
 
 	describe('assertCanWrite', () => {
-		it.each(['create', 'update', 'delete'] as const)(
+		it.each(['create', 'update', 'delete', 'publish'] as const)(
 			'checks the %s scope and the bound project',
 			async (change) => {
 				await createService().assertCanWrite('project-1', change);
@@ -158,6 +162,26 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		});
 	});
 
+	it.each(['publish', 'unpublish', 'revert'] as const)(
+		'rechecks publish access in the bound project before %s',
+		async (action) => {
+			const ref = { serverId: SERVER_ID, projectId: 'project-2' };
+			const service = createService();
+			access.assertInBoundProject.mockImplementation(() => {
+				throw new Error('Wrong project');
+			});
+			const call =
+				action === 'publish'
+					? service.publish(ref, { draftVersionId: TOOL_ID, versionName: 'Release' })
+					: action === 'revert'
+						? service.revert(ref, TOOL_ID)
+						: service.unpublish(ref);
+			await expect(call).rejects.toThrow('Wrong project');
+			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:publish'], 'project-2');
+			expect(servers[action]).not.toHaveBeenCalled();
+		},
+	);
+
 	describe('input checks of the REST DTOs', () => {
 		const ref = { serverId: SERVER_ID, projectId: 'project-1' };
 		const ids = (count: number) => Array.from({ length: count }, (_, i) => `workflow-${i}`);
@@ -172,7 +196,9 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 
 			await createService().addTools(ref, ids(100));
 
-			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor);
+			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor, {
+				allowDraft: true,
+			});
 		});
 
 		it('refuses a server description over the limit', async () => {
@@ -290,6 +316,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			SERVER_ID,
 			['workflow-1'],
 			actor,
+			{ allowDraft: true },
 		);
 		// The Assistant wrote the text, so the tool keeps the draft source of an AI draft.
 		expect(tools.updateTool).toHaveBeenCalledWith(

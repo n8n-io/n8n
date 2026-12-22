@@ -61,19 +61,18 @@ export class OAuthAuthorizationCodeService {
 		authorizationCode: string,
 		clientId: string,
 	): Promise<AuthorizationCode> {
-		const authRecord = await this.authorizationCodeRepository.findOne({
-			where: {
-				code: authorizationCode,
-				clientId,
-			},
-		});
+		const authRecord = await this.authorizationCodeRepository.findByCodeAndClient(
+			authorizationCode,
+			clientId,
+			{},
+		);
 
 		if (!authRecord) {
 			throw new InvalidGrantError('Invalid authorization code');
 		}
 
 		if (authRecord.expiresAt < Date.now()) {
-			await this.authorizationCodeRepository.remove(authRecord);
+			await this.authorizationCodeRepository.removeCode(authRecord, {});
 			throw new InvalidGrantError('Authorization code expired');
 		}
 
@@ -90,17 +89,15 @@ export class OAuthAuthorizationCodeService {
 		clientId: string,
 		redirectUri?: string,
 	): Promise<AuthorizationCode | null> {
-		const authCode = await this.authorizationCodeRepository.findOne({
-			where: {
-				code,
-				clientId,
-				used: false,
-			},
-		});
+		const authCode = await this.authorizationCodeRepository.findUnusedByCodeAndClient(
+			code,
+			clientId,
+			{},
+		);
 
 		if (!authCode) return null;
 		if (authCode.expiresAt < Date.now()) {
-			await this.authorizationCodeRepository.remove(authCode);
+			await this.authorizationCodeRepository.removeCode(authCode, {});
 			return null;
 		}
 		if (redirectUri && authCode.redirectUri !== redirectUri) return null;
@@ -124,13 +121,7 @@ export class OAuthAuthorizationCodeService {
 			throw new Error('Redirect URI mismatch');
 		}
 
-		const result = await this.authorizationCodeRepository.update(
-			{ code: authorizationCode, used: false },
-			{ used: true },
-		);
-
-		const numAffected = result.affected ?? 0;
-		if (numAffected < 1) {
+		if (!(await this.authorizationCodeRepository.markAsUsed(authorizationCode, {}))) {
 			throw new InvalidGrantError('Authorization code already used');
 		}
 
@@ -151,7 +142,7 @@ export class OAuthAuthorizationCodeService {
 
 	/** Deletes every authorization code a user holds for a client. */
 	async deleteForGrant(clientId: string, userId: string): Promise<void> {
-		await this.authorizationCodeRepository.delete({ clientId, userId });
+		await this.authorizationCodeRepository.deleteByClientAndUser(clientId, userId, {});
 	}
 
 	// Routed through findAuthorizationCode (filters `used: false`) so a consumed code's PKCE

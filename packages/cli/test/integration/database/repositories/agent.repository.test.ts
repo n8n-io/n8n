@@ -1,4 +1,3 @@
-import type { AgentsConfig } from '@n8n/config';
 import type { FolderService } from '@/services/folder.service';
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
@@ -50,6 +49,7 @@ import {
 	storedSkillRefs,
 	type AgentFixtureOverrides,
 } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const writingSkill = {
 	name: 'Writing',
@@ -230,8 +230,8 @@ describe('AgentRepository', () => {
 				mock<FolderService>(),
 				mock(),
 				Container.get(AgentServiceAccountService),
-				mock<AgentsConfig>({ allowReportingTraces: false }),
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -334,6 +334,7 @@ describe('AgentRepository', () => {
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {

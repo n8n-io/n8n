@@ -342,5 +342,66 @@ describe('components', () => {
 				expect(menu?.style.getPropertyValue('--n8n--dropdown-menu-width')).toBe('13rem');
 			});
 		});
+
+		it('uses a custom ariaLabel for the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					ariaLabel: 'Source actions',
+				},
+			});
+
+			expect(getByRole('button', { name: 'Source actions' })).toBeInTheDocument();
+		});
+
+		it('renders a trailing icon for external-link items', async () => {
+			const wrapper = render(N8nActionDropdown, {
+				props: {
+					items: [
+						{ id: 'viewDocs', label: 'View docs', trailingIcon: 'external-link' },
+						{
+							id: 'disabledDocs',
+							label: 'Disabled docs',
+							trailingIcon: 'external-link',
+							disabled: true,
+						},
+						{ id: 'uninstall', label: 'Uninstall' },
+					],
+				},
+			});
+
+			await userEvent.click(wrapper.container.querySelector('button')!);
+
+			const viewDocsItem = await wrapper.findByRole('menuitem', { name: 'View docs' });
+			const enabledIcon = viewDocsItem.querySelector<HTMLElement>('[data-icon="external-link"]');
+			expect(enabledIcon).toBeInTheDocument();
+			expect(enabledIcon?.style.color).toBe('');
+
+			const disabledDocsItem = wrapper.getByRole('menuitem', { name: 'Disabled docs' });
+			const disabledIcon = disabledDocsItem.querySelector<HTMLElement>(
+				'[data-icon="external-link"]',
+			);
+			expect(disabledIcon).toBeInTheDocument();
+			expect(disabledIcon?.style.color).toBe('');
+
+			const uninstallItem = wrapper.getByRole('menuitem', { name: 'Uninstall' });
+			expect(uninstallItem.querySelector('[data-icon="external-link"]')).toBeNull();
+		});
+
+		it('forwards activatorSize and activatorIconSize to the default activator button', () => {
+			const { getByRole } = render(N8nActionDropdown, {
+				props: {
+					items: [{ id: 'edit', label: 'Edit' }],
+					activatorIcon: 'ellipsis-12',
+					activatorSize: 'xsmall',
+					activatorIconSize: 'small',
+				},
+			});
+
+			const button = getByRole('button');
+			expect(button.className).toMatch(/xsmall/);
+			expect(button.querySelector('svg')).toHaveAttribute('data-icon', 'ellipsis-12');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		});
 	});
 });

@@ -1,6 +1,6 @@
 import { AgentJsonConfigBaseSchema, WORKFLOW_TOOL_TRIGGER_DISPLAY_NAME } from '@n8n/api-types';
 import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE } from 'n8n-workflow';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { z } from 'zod';
 
 export const AGENT_BUILDER_REFERENCE_URI = 'n8n://agents/reference';
 
@@ -8,8 +8,11 @@ export const AGENT_BUILDER_REFERENCE_URI = 'n8n://agents/reference';
 // never part of the editable draft config the model reads and writes.
 const EditableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.omit({ integrations: true });
 
-export const AGENT_CONFIG_JSON_SCHEMA = zodToJsonSchema(EditableAgentJsonConfigSchema, {
-	name: 'AgentJsonConfig',
+// The model writes this config, so describe the input side of the schema.
+export const AGENT_CONFIG_JSON_SCHEMA = z.toJSONSchema(EditableAgentJsonConfigSchema, {
+	target: 'draft-07',
+	io: 'input',
+	unrepresentable: 'any',
 });
 
 export const AGENT_BUILDER_GUIDE = `# n8n Agent management

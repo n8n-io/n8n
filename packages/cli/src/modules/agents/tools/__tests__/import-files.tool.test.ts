@@ -2,7 +2,8 @@ import type { Workspace } from '@n8n/agents';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
-import { createImportFilesTool, IMPORT_FILES_TOOL_NAME } from '../import-files.tool';
+import { IMPORT_FILES_TOOL_NAME } from '../built-in-tool-names';
+import { createImportFilesTool } from '../import-files.tool';
 
 describe('createImportFilesTool', () => {
 	const workspace = mock<Workspace>();

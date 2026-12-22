@@ -914,6 +914,36 @@ describe('CredentialsHelper', () => {
 			});
 		});
 
+		test.each([
+			['hidden', 'https://new.example.com/mcp'],
+			['string', 'https://stored.example.com/mcp'],
+		] as const)('with a %s serverUrl property, resolves to %s', async (propertyType, expected) => {
+			const mcpType: ICredentialType = {
+				name: 'mcpRegistryOAuth2Api',
+				displayName: 'MCP Registry OAuth2 API',
+				properties: [
+					{
+						displayName: 'Server URL',
+						name: 'serverUrl',
+						type: propertyType,
+						default: 'https://new.example.com/mcp',
+					},
+				],
+			};
+			registerType(mcpType);
+			const credentialsOverwrites = mock<CredentialsOverwrites>();
+			credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
+
+			const result = await buildHelper(credentialsOverwrites).applyDefaultsAndOverwrites(
+				mock<IWorkflowExecuteAdditionalData>({ variables: {} }),
+				{ serverUrl: 'https://stored.example.com/mcp' },
+				mcpType.name,
+				'internal',
+			);
+
+			expect(result.serverUrl).toBe(expected);
+		});
+
 		test('resolves a hidden dynamic client registration flag before evaluating displayOptions', async () => {
 			const databricksOAuth2Type: ICredentialType = {
 				name: 'databricksOAuth2Api',

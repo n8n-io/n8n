@@ -13,6 +13,7 @@ model configuration, and model output.
 - `json-schema`
 - `llm-output`
 - `model-discovery`
+- `model-usage`
 - `node-catalog`
 - `refreshing-auth-fetch`
 - `text-editor`

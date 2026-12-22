@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nButton, N8nIcon, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
 
@@ -145,8 +144,12 @@ function isPermission(value: unknown): value is McpToolPermission {
 	return value === 'always_allow' || value === 'require_approval' || value === 'blocked';
 }
 
-function onToolChange(toolId: string, category: McpToolCategory, value: unknown) {
-	if (isPermission(value)) updateTool(toolId, category, value);
+function onToolChange(
+	toolId: string,
+	category: McpToolCategory,
+	value: string | number | undefined,
+) {
+	if (typeof value === 'string' && isPermission(value)) updateTool(toolId, category, value);
 }
 
 function hasCategoryOverrides(category: McpToolCategory): boolean {
@@ -218,7 +221,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 						<N8nText size="small" color="text-light">{{ group.description }}</N8nText>
 					</div>
 					<PermissionDropdown
-						:class="$style.permissionSelect"
 						:model-value="categories[group.category]"
 						:custom="hasCategoryOverrides(group.category)"
 						:disabled="isCategoryDisabled(group.tools)"
@@ -256,20 +258,15 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 								{{ tool.description }}
 							</N8nText>
 						</div>
-						<N8nSelect
-							:class="$style.permissionSelect"
-							:model-value="toolPermissions[tool.id] ?? categories[group.category]"
-							size="small"
-							:disabled="arePermissionsDisabled"
-							@update:model-value="onToolChange(tool.id, group.category, $event)"
-						>
-							<N8nOption
-								v-for="option in permissionOptions"
-								:key="option.value"
-								:value="option.value"
-								:label="option.label"
+						<div :class="$style.permissionSelect">
+							<N8nSelect2
+								:model-value="toolPermissions[tool.id] ?? categories[group.category]"
+								:items="permissionOptions"
+								size="small"
+								:disabled="arePermissionsDisabled"
+								@update:model-value="onToolChange(tool.id, group.category, $event)"
 							/>
-						</N8nSelect>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -402,7 +399,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 }
 
 .permissionSelect {
-	flex: 0 0 auto;
-	width: auto;
+	width: 140px;
 }
 </style>

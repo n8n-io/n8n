@@ -90,7 +90,9 @@ watch(
 );
 
 function getBubbleMenuContainer() {
-	return isExpandedViewActive.value ? dialogContainer.value : document.body;
+	return isExpandedViewActive.value && dialogContainer.value
+		? dialogContainer.value
+		: document.body;
 }
 
 const contentExceedsCollapsedHeight = ref(false);

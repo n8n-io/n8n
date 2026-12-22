@@ -515,10 +515,18 @@ export interface ObservationWindowShares {
 	workingSetAt?: number;
 }
 
+/**
+ * The clock that dates memory: message times, observation log entries and
+ * episodic memory. Memory reads the same clock when it compares those dates
+ * with now. The default is the real clock.
+ */
+export type MemoryClock = () => Date;
+
 interface MemoryConfigBase {
 	observationLog?: ObservationLogMemoryConfig;
 	episodicMemory?: EpisodicMemoryConfig;
 	titleGeneration?: TitleGenerationConfig;
+	clock?: MemoryClock;
 }
 
 /** Full memory configuration bundle passed from builder to runtime. */

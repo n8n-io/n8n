@@ -2,7 +2,7 @@
 import { defineComponent, h, nextTick, reactive } from 'vue';
 import { render } from '@testing-library/vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 
 import { useUnpublishedWorkflowsReminderAutoOpen } from './useUnpublishedWorkflowsReminderAutoOpen';

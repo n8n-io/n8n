@@ -6,6 +6,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { rawTimeZones } from '@vvo/tzdb';
 import glob from 'fast-glob';
 import cliPackageJson from '../package.json' with { type: 'json' };
+import { buildTimezoneData } from './timezone-data.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -41,9 +42,12 @@ function generateUserManagementEmailTemplates() {
 	// One mjml process for all templates: each `pnpm mjml` start costs about 0.3s.
 	// With several inputs, mjml writes `<name>.html` into the output directory.
 	const sources = templates.map((template) => `"${path.resolve(sourceDir, template)}"`).join(' ');
-	const result = shell.exec(`pnpm mjml ${sources} --output "${destinationDir}"`, {
-		silent: false,
-	});
+	const result = shell.exec(
+		`pnpm mjml ${sources} --config.allowIncludes=true --output "${destinationDir}"`,
+		{
+			silent: false,
+		},
+	);
 	if (result.code !== 0) {
 		throw new Error(`mjml failed to compile the email templates (exit code ${result.code})`);
 	}
@@ -211,10 +215,6 @@ function copyAgentIntegrationAssets() {
 }
 
 function generateTimezoneData() {
-	const timezones = ['Etc/UTC', 'Etc/GMT', ...rawTimeZones.map((tz) => tz.name)];
-	const data = timezones.sort().reduce((acc, name) => {
-		acc[name] = name.replaceAll('_', ' ');
-		return acc;
-	}, {});
+	const data = buildTimezoneData(rawTimeZones);
 	writeFileSync(path.resolve(ROOT_DIR, 'dist/timezones.json'), JSON.stringify({ data }));
 }

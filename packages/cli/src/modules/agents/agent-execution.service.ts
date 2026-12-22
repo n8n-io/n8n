@@ -1,4 +1,3 @@
-import type { Thread } from '@n8n/agents';
 import type {
 	AgentExecutionStatus,
 	AgentMessageAuthor,
@@ -6,12 +5,15 @@ import type {
 	AgentN8nChatThreadsResponse,
 	AgentSessionPreviewAccess,
 	AgentSessionQueryFilters,
+	AgentSessionLatestActivity,
 	AgentSessionStatus,
 	AgentTokenUsage,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
@@ -82,6 +84,8 @@ import {
 	type AgentSessionMode,
 } from './utils/agent-thread-access';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
+import { AgentWakeupTimerRepository } from './repositories/agent-wakeup-timer.repository';
+import { toAgentWakeupTimerDto, wakeupTargetThreadId } from './scheduling/agent-wakeup-timer-job';
 import type { AgentExecutionThreadMetadata } from './repositories/agent-execution-thread.repository';
 import {
 	AgentExecutionRepository,
@@ -94,6 +98,7 @@ import {
 } from './utils/execution-failure-summary';
 import { applyFatalSessionOutcome } from './utils/fatal-session-outcome';
 import type { ChatHistoryPageRequest } from './utils/chat-history-page';
+import { latestSessionActivity } from './utils/latest-session-activity';
 
 export interface RecordMessageParams {
 	threadId: string;
@@ -144,7 +149,6 @@ export interface StartExecutionParams extends Omit<RecordMessageParams, 'record'
 
 export interface AgentExecutionReservation {
 	execution: AgentExecution;
-	needsTitleSync: boolean;
 	threadCreated?: boolean;
 	inputMessageIds: string[];
 }
@@ -157,6 +161,8 @@ interface TimelineSnapshotParams extends AgentExecutionLogRef {
 export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
+	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 /** One page of a thread's turns, oldest first. */
@@ -176,6 +182,8 @@ export interface ThreadListItem
 	source: string | null;
 	failureSummary: ThreadFailureSummary | null;
 	status: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
+	latestActivity?: AgentSessionLatestActivity | null;
 }
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
@@ -195,8 +203,6 @@ export class AgentExecutionService {
 
 	private readonly timelineSnapshotWrites = new Map<string, Promise<void>>();
 	private readonly pausedTimelineSnapshots = new Set<string>();
-
-	private readonly executionsNeedingTitleSync = new Set<string>();
 
 	/**
 	 * Side-call cost report ids with an in-flight transaction. Concurrent
@@ -235,6 +241,8 @@ export class AgentExecutionService {
 		private readonly metrics: AgentExecutionMetrics,
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
+		private readonly eventService: EventService,
+		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
 	) {}
 
 	async startExecutionRecording(
@@ -332,7 +340,6 @@ export class AgentExecutionService {
 		}
 		return {
 			execution: inserted,
-			needsTitleSync: prepared.created || !prepared.thread.title,
 			threadCreated: prepared.created,
 			inputMessageIds,
 		};
@@ -439,13 +446,12 @@ export class AgentExecutionService {
 
 	/** Activate only after the reservation transaction commits. */
 	activateExecution(
-		{ execution, needsTitleSync, threadCreated }: AgentExecutionReservation,
+		{ execution, threadCreated }: AgentExecutionReservation,
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
 		this.startHeartbeat(execution.id);
 		this.metrics.started(execution.id, metricsSubjectOf(params));
-		if (needsTitleSync) this.executionsNeedingTitleSync.add(execution.id);
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
@@ -566,7 +572,10 @@ export class AgentExecutionService {
 			this.errorReporter.error(error);
 			throw error;
 		} finally {
-			this.executionsNeedingTitleSync.delete(executionId);
+			// The run ended, unless it is suspended or paused: then it waits for the user and continues.
+			if (params.hitlStatus !== 'suspended' && params.record.finishReason !== 'paused') {
+				this.eventService.emit('agent-run-ended', { threadId: params.threadId });
+			}
 		}
 	}
 
@@ -626,7 +635,10 @@ export class AgentExecutionService {
 				ctx,
 			);
 		});
-		if (finalized) void this.notifyAbandonedExecution(execution);
+		if (finalized) {
+			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
+			void this.notifyAbandonedExecution(execution);
+		}
 		return finalized;
 	}
 
@@ -762,9 +774,6 @@ export class AgentExecutionService {
 			status,
 			duration: record.duration,
 		});
-		if (this.executionsNeedingTitleSync.has(executionId)) {
-			await this.syncTitleFromMemory(params);
-		}
 	}
 
 	/**
@@ -823,29 +832,6 @@ export class AgentExecutionService {
 	}
 
 	/**
-	 * Copy the title from the SDK memory thread to the execution thread when the
-	 * execution ends. Workflow-invoked and sub-agent runs do not report titles
-	 * through `onThreadTitle`, so this is their only path to the thread list. For
-	 * chat turns, it retries a live title write that failed.
-	 */
-	private async syncTitleFromMemory(params: RecordMessageParams): Promise<void> {
-		const { projectId, agentId, threadId } = params;
-		let memoryThread: Thread | null;
-		try {
-			memoryThread = await this.n8nMemory.getImplementation(agentId).getThread(threadId);
-		} catch {
-			// Memory thread may not exist (agent without memory configured) — ignore
-			return;
-		}
-		if (!memoryThread?.title) return;
-		const emoji =
-			memoryThread.metadata && typeof memoryThread.metadata.emoji === 'string'
-				? memoryThread.metadata.emoji
-				: null;
-		await this.applyGeneratedTitle({ projectId, agentId, threadId }, memoryThread.title, emoji);
-	}
-
-	/**
 	 * Delete a thread and all its associated runs. The FK on agent_execution
 	 * cascades, so deleting the thread removes the runs in one statement.
 	 * The transaction removes all database rows. External data is deleted after commit.
@@ -877,12 +863,15 @@ export class AgentExecutionService {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
 		const { refs, boundThreadIds } = result;
+		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
+		this.eventService.emit('agent-run-ended', { threadId });
 
 		// The thread is already deleted, so a failed cleanup here only leaves stale data.
 		await Promise.all([
 			this.agentChatAttachmentService.deleteStoredData(refs.attachmentBinaryDataIds, { threadId }),
 			this.deleteThreadExecutionLogs(agentId, threadId, refs.executionLogs),
 			this.clearSessionBindings(threadId, boundThreadIds),
+			this.cancelDeletedThreadWakeups(threadId),
 		]);
 		return true;
 	}
@@ -1015,7 +1004,12 @@ export class AgentExecutionService {
 			filters,
 		);
 
-		return { ...page, threads: await this.toThreadListItems(page.threads, userId) };
+		return {
+			...page,
+			threads: await this.toThreadListItems(page.threads, userId, {
+				includeActivity: !filters.previewOnly,
+			}),
+		};
 	}
 
 	/**
@@ -1090,22 +1084,46 @@ export class AgentExecutionService {
 		return await this.agentExecutionThreadRepository.countN8nChatThreadsByAgent(userId, projectIds);
 	}
 
+	private async cancelDeletedThreadWakeups(threadId: string): Promise<void> {
+		try {
+			const { Container } = await import('@n8n/di');
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			await Container.get(AgentWakeupTimerService).cleanupDeletedThread(threadId);
+		} catch (error) {
+			this.logger.warn('Failed to deprovision wakeup timers for deleted thread', {
+				threadId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	private async toThreadListItems(
 		threads: AgentExecutionThread[],
 		userId: string,
+		{ includeActivity }: { includeActivity: boolean },
 	): Promise<ThreadListItem[]> {
 		if (threads.length === 0) return [];
 		const threadIds = threads.map((t) => t.id);
-		const [previews, sourceMap, failureSummaryMap, latestStatusMap] = await Promise.all([
-			this.findFirstMessagePreviews(threads),
-			this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
-			this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
-			this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds),
-		]);
+		const [previews, sourceMap, failureSummaryMap, latestExecutionMap, nextWakeupMap] =
+			await Promise.all([
+				this.findFirstMessagePreviews(threads),
+				this.agentExecutionRepository.findFirstSourceByThreadIds(threadIds),
+				this.agentExecutionRepository.findFailureSummariesByThreadIds(threadIds),
+				this.agentExecutionRepository.findLatestStatusesByThreadIds(threadIds, {
+					includeTimeline: includeActivity,
+				}),
+				this.wakeupTimerRepository?.findNextPendingByThreadIds(threadIds) ??
+					Promise.resolve(new Map()),
+			]);
 
 		return threads.map((thread) => {
 			const { ownerId: _ownerId, accessScope: _accessScope, owner: _owner, ...t } = thread;
 			const source = sourceMap.get(t.id) ?? null;
+			const latestExecution = latestExecutionMap.get(t.id);
+			const nextWakeup = nextWakeupMap.get(t.id);
+			const status = toSessionStatus(latestExecution?.status, Boolean(nextWakeup));
 			return {
 				...t,
 				canContinueInPreview: canContinueThreadInPreview(
@@ -1117,7 +1135,12 @@ export class AgentExecutionService {
 				firstMessage: previews.get(t.id) ?? null,
 				source,
 				failureSummary: failureSummaryMap.get(t.id) ?? null,
-				status: toSessionStatus(latestStatusMap.get(t.id)),
+				status,
+				nextWakeAt: nextWakeup ? nextWakeup.nextWakeAt.toISOString() : null,
+				latestActivity:
+					latestExecution?.status === 'running'
+						? latestSessionActivity(latestExecution.timeline)
+						: null,
 			};
 		});
 	}
@@ -1136,10 +1159,24 @@ export class AgentExecutionService {
 		if (!thread) return null;
 		if (!threadBelongsTo(thread, projectId, agentId, userId)) return null;
 
-		const executions = await this.agentExecutionRepository.findByThreadIdOrdered(threadId);
+		const [executions, pendingTimers, firedTimers] = await Promise.all([
+			this.agentExecutionRepository.findByThreadIdOrdered(threadId),
+			this.wakeupTimerRepository?.findPendingByThread(threadId) ?? Promise.resolve([]),
+			this.wakeupTimerRepository?.findFiredByThread?.(threadId) ?? Promise.resolve([]),
+		]);
 		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
-		return { thread, executions };
+		const pendingWakeups: AgentWakeupTimerDto[] = pendingTimers.map(toAgentWakeupTimerDto);
+		const firedWakeups: AgentWakeupTimerDto[] = (firedTimers ?? []).map((timer) => ({
+			...toAgentWakeupTimerDto(timer),
+			...(timer.mode === 'new_session' ? { targetThreadId: wakeupTargetThreadId(timer) } : {}),
+		}));
+		return {
+			thread,
+			executions,
+			...(pendingWakeups.length > 0 ? { pendingWakeups } : {}),
+			...(firedWakeups.length > 0 ? { firedWakeups } : {}),
+		};
 	}
 
 	/**
@@ -1769,7 +1806,12 @@ export class AgentExecutionService {
 
 export function toSessionStatus(
 	latestStatus: AgentExecutionStatus | undefined,
+	hasPendingWakeup = false,
 ): AgentSessionStatus | null {
+	if (latestStatus === 'running' || latestStatus === 'error' || latestStatus === 'awaiting') {
+		return latestStatus;
+	}
+	if (hasPendingWakeup) return 'awaiting';
 	if (!latestStatus) return null;
 	if (latestStatus === 'success') return 'succeeded';
 	return latestStatus;

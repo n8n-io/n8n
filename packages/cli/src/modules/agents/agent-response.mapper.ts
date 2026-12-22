@@ -143,7 +143,7 @@ export function mapAgentListItem(
 		name: agent.name ?? '',
 		projectId: agent.projectId ?? '',
 		parentFolderId: agent.parentFolderId ?? null,
-		project: mapProject(agent.project),
+		project: mapListProject(agent.project),
 		availableInMCP: agent.availableInMCP ?? false,
 		isArchived: agent.isArchived,
 		versionId: agent.versionId ?? null,
@@ -163,6 +163,18 @@ function mapProject(project: Agent['project']): AgentDto['project'] {
 		return null;
 	}
 	return { id: project.id, name: project.name, type: project.type };
+}
+
+function mapListProject(project: Agent['project']): AgentListItemDto['project'] {
+	if (!project?.id || !project.name || !isPresent(project.type)) {
+		return null;
+	}
+	return {
+		id: project.id,
+		name: project.name,
+		type: project.type,
+		icon: project.icon ?? null,
+	};
 }
 
 function mapActiveVersion(agent: Agent): AgentDto['activeVersion'] {

@@ -16,6 +16,7 @@ import {
 	isTriggerAt,
 	textToDoc,
 	textToSlice,
+	type ChatInputImage,
 	type ChatInputTokenQueryEnd,
 	type ChatTokenTrigger,
 } from './chatInputTokens';
@@ -30,6 +31,8 @@ export interface ChatInputTokenEditorProps {
 	/** Reports a token query while the user types after `@`. */
 	trigger?: boolean;
 	icon?: (href: string) => IconName | undefined;
+	images?: () => ChatInputImage[];
+	imagesOnly?: boolean;
 	blockCanvasShortcuts?: boolean;
 	inputTestId?: string;
 	minRows?: number;
@@ -45,6 +48,8 @@ const props = withDefaults(defineProps<ChatInputTokenEditorProps>(), {
 	maxLength: undefined,
 	trigger: false,
 	icon: undefined,
+	images: undefined,
+	imagesOnly: false,
 	blockCanvasShortcuts: true,
 	inputTestId: undefined,
 	minRows: 1,
@@ -95,7 +100,7 @@ function updateTrigger(state: EditorState, transaction?: Transaction): void {
 }
 
 const editor = useEditor({
-	content: textToDoc(props.modelValue),
+	content: textToDoc(props.modelValue, props),
 	editable: !props.disabled,
 	extensions: [
 		// Plain text only: paragraphs for lines, no marks or other blocks.
@@ -120,7 +125,10 @@ const editor = useEditor({
 			underline: false,
 		}),
 		Placeholder.configure({ placeholder: () => props.placeholder }),
-		ChatTokenNode.configure({ icon: (href: string) => props.icon?.(href) }),
+		ChatTokenNode.configure({
+			imagesOnly: props.imagesOnly,
+			icon: (href: string) => props.icon?.(href),
+		}),
 		createSubmitKeymap(
 			() => emit('submit'),
 			() => props.singleLine,
@@ -139,10 +147,12 @@ const editor = useEditor({
 			]
 				.filter(Boolean)
 				.join(' '),
-			// No `role`: an open picker makes the editor its combobox, and the editor
-			// would set its own role back on the next update.
+			// Let the mention picker manage the combobox role when the chat supports mentions.
+			...(props.imagesOnly ? { role: 'textbox' } : {}),
 			'aria-multiline': 'true',
-			...(props.placeholder ? { 'aria-placeholder': props.placeholder } : {}),
+			...(props.placeholder
+				? { [props.imagesOnly ? 'aria-label' : 'aria-placeholder']: props.placeholder }
+				: {}),
 			...(props.inputTestId ? { 'data-test-id': props.inputTestId } : {}),
 		}),
 		// Pasted content is plain text. Tokens in it come back as tokens. Files are
@@ -159,7 +169,7 @@ const editor = useEditor({
 				text = text.slice(0, Math.max(0, props.maxLength - kept));
 				if (!text) return true;
 			}
-			view.dispatch(view.state.tr.replaceSelection(textToSlice(view.state.schema, text)));
+			view.dispatch(view.state.tr.replaceSelection(textToSlice(view.state.schema, text, props)));
 			return true;
 		},
 		// Stops typed text before the browser changes the page. The limit plugin checks every other change.
@@ -174,6 +184,7 @@ const editor = useEditor({
 		instance.commands.setTextSelection(instance.state.doc.content.size);
 	},
 	onUpdate: ({ editor: instance }) => {
+		if (syncImages()) return;
 		currentText = docToText(instance.state.doc);
 		emit('update:modelValue', currentText);
 	},
@@ -190,7 +201,7 @@ watch(
 		const instance = editor.value;
 		if (!instance || value === currentText) return;
 		currentText = value;
-		instance.commands.setContent(textToDoc(value), { emitUpdate: false });
+		instance.commands.setContent(textToDoc(value, props), { emitUpdate: false });
 		instance.commands.setTextSelection(instance.state.doc.content.size);
 	},
 );
@@ -287,12 +298,52 @@ function dismissTrigger(): void {
 	activeTrigger = undefined;
 }
 
+/** Link new images at the selection, without replacing an active @ query. */
+function insertImages(count: number): void {
+	const state = editor.value?.state;
+	const images = props.images?.();
+	if (!state || !images || !count || !currentText.trim()) return;
+	const { $from, $to } = state.selection;
+	const before = $from.nodeBefore;
+	const after = $to.nodeAfter;
+	const prefix = before && !/\s$/.test(before.text ?? '') ? ' ' : '';
+	const suffix = after?.text?.startsWith(' ') ? '' : ' ';
+	const markers = images.slice(-count).map((_, i) => `[Image ${images.length - count + i + 1}]`);
+	insertText(prefix + markers.join(' ') + suffix);
+}
+
+/** Match by preview URL, not position. Undo must not link a removed chip to another file. */
+function syncImages(): boolean {
+	const instance = editor.value;
+	const images = props.images?.();
+	if (!instance || !images) return false;
+	const { state, view } = instance;
+	const tr = state.tr;
+	state.doc.descendants((node, pos) => {
+		if (!node.attrs.thumbnail) return;
+		const index = images.findIndex(({ thumbnail }) => thumbnail === node.attrs.thumbnail);
+		const at = tr.mapping.map(pos);
+		if (index === -1) {
+			const space = state.doc.resolve(pos + 1).nodeAfter?.text?.startsWith(' ');
+			tr.delete(at, at + (space ? 2 : 1));
+		} else if (node.attrs.imageNumber !== index + 1) {
+			tr.setNodeMarkup(at, undefined, { ...images[index], imageNumber: index + 1 });
+		}
+	});
+	if (!tr.docChanged) return false;
+	view.dispatch(tr.setMeta('addToHistory', false));
+	return true;
+}
+
+// Apply a new draft first. Otherwise removing chips can write the old text back after send.
+watch(() => props.images?.(), syncImages, { flush: 'post' });
+
 /** Inserts text at the caret, replacing the selection. Tokens in the text stay tokens. */
 function insertText(text: string): void {
 	const instance = editor.value;
 	if (!instance) return;
 	const { state, view } = instance;
-	view.dispatch(state.tr.replaceSelection(textToSlice(state.schema, text)).scrollIntoView());
+	view.dispatch(state.tr.replaceSelection(textToSlice(state.schema, text, props)).scrollIntoView());
 	instance.commands.focus();
 }
 
@@ -308,6 +359,7 @@ defineExpose({
 	focus,
 	getElement,
 	insertToken,
+	insertImages,
 	removeEmptyTrigger,
 	dismissTrigger,
 	insertText,

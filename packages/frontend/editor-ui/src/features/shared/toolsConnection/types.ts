@@ -155,6 +155,8 @@ export interface CollectionConnectionItem extends BaseConnectionItem {
 	attached: boolean;
 	/** A short line about the contents, such as "3 files", shown before the action. */
 	summary: string;
+	/** Disables only the Add action and shows this reason in its tooltip. Remove stays usable. */
+	addDisabledReason?: string;
 }
 
 export type ToolConnectionItem =

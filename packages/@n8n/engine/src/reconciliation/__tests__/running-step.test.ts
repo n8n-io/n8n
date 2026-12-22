@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExecutionRecord, ExecutionStore, StepRecord, StepStore } from '../../execution';
-import { LifecycleEventPublisherFactory } from '../../lifecycle-events';
-import type { LifecycleEventPublisher } from '../../lifecycle-events';
 import type { OrchestrationMessage, StepMessage, WorkQueuePublisher } from '../../queue';
 import { RunningStepDetector } from '../running-step-detector';
 import { RunningStepRepair } from '../running-step-repair';
@@ -16,6 +14,7 @@ const step: StepRecord = {
 	executionId: 'exec-1',
 	nodeId: 'node-a',
 	iteration: 0,
+	kind: 'graph',
 	status: 'running',
 	outputs: null,
 	outputSources: null,
@@ -58,15 +57,13 @@ function makeRepair(stepStore = makeStepStore(), execution = makeExecution()) {
 	};
 	const stepQueue: WorkQueuePublisher<StepMessage> = fakeWorkQueuePublisher();
 	const orchestrationQueue: WorkQueuePublisher<OrchestrationMessage> = fakeWorkQueuePublisher();
-	const publisher: LifecycleEventPublisher = { publish: vi.fn(), stop: vi.fn() };
 	const repair = new RunningStepRepair(
 		executionStore as unknown as ExecutionStore,
 		stepStore as unknown as StepStore,
 		stepQueue,
 		orchestrationQueue,
-		new LifecycleEventPublisherFactory(publisher),
 	);
-	return { repair, stepStore, executionStore, stepQueue, orchestrationQueue, publisher };
+	return { repair, stepStore, executionStore, stepQueue, orchestrationQueue };
 }
 
 describe('RunningStepDetector', () => {
@@ -110,7 +107,7 @@ describe('RunningStepRepair', () => {
 		const idempotent = makeExecution({ idempotent: true });
 
 		it('queues the step again with the observed time, then publishes the ready event', async () => {
-			const { repair, stepStore, stepQueue, orchestrationQueue, publisher } = makeRepair(
+			const { repair, stepStore, stepQueue, orchestrationQueue } = makeRepair(
 				makeStepStore(),
 				idempotent,
 			);
@@ -132,7 +129,6 @@ describe('RunningStepRepair', () => {
 			// The step did not settle, so the repair announces no outcome.
 			expect(stepStore.failStaleRunningStep).not.toHaveBeenCalled();
 			expect(orchestrationQueue.publish).not.toHaveBeenCalled();
-			expect(publisher.publish).not.toHaveBeenCalled();
 		});
 
 		it('publishes nothing when the requeue changed no row', async () => {
@@ -211,41 +207,35 @@ describe('RunningStepRepair', () => {
 		});
 	});
 
-	it('announces the failure after the write: the lifecycle event, then the settled event', async () => {
-		const { repair, stepStore, orchestrationQueue, publisher } = makeRepair();
+	it('announces the failure after the write as a settled event only', async () => {
+		// The orchestrator publishes step:failed when it handles the settled event.
+		const { repair, stepStore, orchestrationQueue } = makeRepair();
 
 		await repair.apply(finding);
 
-		expect(publisher.publish).toHaveBeenCalledExactlyOnceWith({
-			type: 'step:failed',
-			executionId: 'exec-1',
-			stepId: 'step-1',
-			nodeId: 'node-a',
-			nodeName: 'Send mail',
-			iteration: 0,
-			at: expect.any(String) as string,
-			error: stepStore.failStaleRunningStep.mock.calls[0][2],
-		});
 		expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
 			type: 'step:settled',
 			executionId: 'exec-1',
 			stepId: 'step-1',
 		});
 		const written = stepStore.failStaleRunningStep.mock.invocationCallOrder[0];
-		const announced = vi.mocked(publisher.publish).mock.invocationCallOrder[0];
 		const settled = vi.mocked(orchestrationQueue.publish).mock.invocationCallOrder[0];
-		expect(written).toBeLessThan(announced);
-		expect(announced).toBeLessThan(settled);
+		expect(written).toBeLessThan(settled);
 	});
 
 	it('announces nothing when the write changed no row', async () => {
-		const stepStore = makeStepStore();
+		const stepStore = makeStepStore({
+			...step,
+			kind: 'spawned',
+			declaringStepId: 'step-0',
+			round: 0,
+			position: 0,
+		});
 		stepStore.failStaleRunningStep.mockResolvedValue(false);
-		const { repair, orchestrationQueue, publisher } = makeRepair(stepStore);
+		const { repair, orchestrationQueue } = makeRepair(stepStore);
 
 		expect(await repair.apply(finding)).toBe(false);
 
-		expect(publisher.publish).not.toHaveBeenCalled();
 		expect(orchestrationQueue.publish).not.toHaveBeenCalled();
 	});
 });

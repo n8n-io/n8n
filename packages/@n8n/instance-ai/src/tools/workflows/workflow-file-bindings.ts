@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { OperationalError } from '@n8n/errors';
 
 import { getThread, patchThread } from '../../storage/thread-patch';

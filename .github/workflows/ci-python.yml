@@ -9,6 +9,9 @@ on:
     paths:
       - packages/@n8n/task-runner-python/**
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     name: Checks

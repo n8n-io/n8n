@@ -41,7 +41,7 @@ const emit = defineEmits<{
 }>();
 
 const tableOptions = defineModel<TableOptions>('tableOptions', {
-	default: () => ({}),
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
 });
 
 const i18n = useI18n();

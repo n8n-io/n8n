@@ -2,8 +2,8 @@
 import {
 	MFA_AUTHENTICATION_CODE_INPUT_MAX_LENGTH,
 	MFA_AUTHENTICATION_CODE_WINDOW_EXPIRED,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { MFA_SETUP_MODAL_KEY } from '../auth.constants';
 import { computed, nextTick, ref, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';

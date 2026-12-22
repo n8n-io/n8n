@@ -4,7 +4,7 @@ import { CommandMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Mock, MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CommandRegistry } from '../command-registry';
 import { packagedModules } from '../modules/modules.manifest';

@@ -108,10 +108,10 @@ const RestoreThreadEnvelope = z.object({
 		threadId: z.string(),
 		restored: z.number(),
 		workflowIds: z.array(z.string()),
-		dataTableIds: z.array(z.string()).default([]),
-		agentIds: z.array(z.string()).default([]),
-		folderIds: z.array(z.string()).default([]),
-		knowledgeFileCount: z.number().default(0),
+		dataTableIds: z.array(z.string()).prefault([]),
+		agentIds: z.array(z.string()).prefault([]),
+		folderIds: z.array(z.string()).prefault([]),
+		knowledgeFileCount: z.number().prefault(0),
 	}),
 });
 

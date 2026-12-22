@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentApprovalRoute, AgentConfigValidationIssue } from '@n8n/api-types';
 import { createReusableTemplate } from '@vueuse/core';
-import { N8nCallout, N8nSettingsRowGroup, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nCallout, N8nItemGroup, N8nTabs, N8nText } from '@n8n/design-system';
 import {
 	RestrictedTypeCallout,
 	useNodeTypeRestriction,
@@ -31,6 +31,7 @@ import {
 	updateWorkflowToolRef,
 } from '../composables/useAgentToolRefAdapter';
 import { nodeToMcpServer } from '../composables/useMcpServerAdapter';
+import { useTestWorldNodeParameterLists } from '@/features/agents/composables/useTestWorldNodeParameterLists';
 import { isRestrictedByInlineTool } from '../utils/validationIssues';
 import { hitlMcpServerKey, hitlToolKey } from '../utils/hitlConfiguration';
 import type {
@@ -67,6 +68,7 @@ interface ToolModalData {
 	kind?: 'tool';
 	initialTab?: ToolConfigTab;
 	draftToolRef?: AgentJsonToolRef;
+	onWorkflowPublishHelpAccepted?: (draft: WorkflowToolRef) => void;
 	/**
 	 * Tool-guardrails wiring. Present only on hosts whose agent supports
 	 * guardrails, and only for existing node/workflow tools; commits are
@@ -284,18 +286,24 @@ const currentNode = computed(() => draftNode.value ?? initialNode.value);
 const embedsRestrictedTool = computed(() =>
 	toolValidationIssues.value.some(isRestrictedByInlineTool),
 );
-const hasHttpRequestUrlIssue = computed(() => {
+const httpRequestUrlIssueFields = computed<Array<'url' | 'baseUrl'>>(() => {
 	const data = toolModalData.value;
-	if (data?.toolRef.type !== 'node') return false;
-	if (
-		!toolValidationIssues.value.some(
-			(issue) => issue.code === 'invalid_value' && issue.path.endsWith('.node.nodeParameters.url'),
-		)
-	) {
-		return false;
+	if (data?.toolRef.type !== 'node') return [];
+
+	const fields: Array<'url' | 'baseUrl'> = [];
+	for (const field of ['url', 'baseUrl'] as const) {
+		const hasIssue = toolValidationIssues.value.some(
+			(issue) =>
+				issue.code === 'invalid_value' && issue.path.endsWith(`.node.nodeParameters.${field}`),
+		);
+		if (hasIssue && containsFromAiCall(currentNode.value?.parameters[field])) {
+			fields.push(field);
+		}
 	}
-	return containsFromAiCall(currentNode.value?.parameters.url);
+	return fields;
 });
+
+const hasHttpRequestUrlIssue = computed(() => httpRequestUrlIssueFields.value.length > 0);
 
 const canSave = computed(() => {
 	if (isCustomTool.value) return true;
@@ -312,15 +320,15 @@ const fromAiDisabledParameters = computed(() => {
 		(toolRef.node.nodeType === HTTP_REQUEST_NODE_TYPE ||
 			toolRef.node.nodeType === HTTP_REQUEST_TOOL_NODE_TYPE)
 	) {
-		return ['url'];
+		return ['url', 'baseUrl'];
 	}
 	return [];
 });
 
 const nodeParameterIssues = computed<Record<string, string[]>>(() => {
 	const issues: Record<string, string[]> = {};
-	if (hasHttpRequestUrlIssue.value) {
-		issues.url = [i18n.baseText(httpRequestUrlErrorKey)];
+	for (const field of httpRequestUrlIssueFields.value) {
+		issues[field] = [i18n.baseText(httpRequestUrlErrorKey)];
 	}
 	return issues;
 });
@@ -420,6 +428,13 @@ function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
 
+// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
+const { hint: testWorldListHint } = useTestWorldNodeParameterLists(() =>
+	initialNode.value && toolModalData.value?.toolRef.type === 'node'
+		? toolModalData.value.agentId
+		: undefined,
+);
+
 const credentialListeners = effectScope(true);
 credentialListeners.run(() => {
 	listenForCredentialChanges({
@@ -452,6 +467,13 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 			data-test-id="inline-restricted-tool-callout"
 		>
 			{{ i18n.baseText('agents.toolConfig.restrictedInlineTool' as BaseTextKey) }}
+		</N8nCallout>
+		<N8nCallout v-if="testWorldListHint" theme="info" data-test-id="test-world-list-hint">
+			{{
+				i18n.baseText('agents.toolConfig.testWorldListHint', {
+					interpolate: { hint: testWorldListHint },
+				})
+			}}
 		</N8nCallout>
 		<N8nText
 			v-if="submitCount && !canSave"
@@ -551,9 +573,13 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 						:project-id="data.projectId"
 						:disabled="isRestricted"
 					/>
-					<N8nSettingsRowGroup v-else-if="supportsApproval" :class="$style.approvalFallback">
+					<N8nItemGroup
+						v-else-if="supportsApproval"
+						divider="none"
+						:class="$style.approvalFallback"
+					>
 						<AgentToolConfigApprovalSetting v-model="approvalRequired" :disabled="isRestricted" />
-					</N8nSettingsRowGroup>
+					</N8nItemGroup>
 				</div>
 			</template>
 		</N8nTabs>
@@ -578,6 +604,8 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 }
 
 .approvalFallback {
+	--n8n-item-group--shadow: none;
+
 	background: transparent;
 }
 

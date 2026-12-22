@@ -16,12 +16,15 @@ const TRUNCATION_FOOTER = '… [truncated]';
 const TRANSCRIPT_PAGE_CHARS = 40_000;
 const TURN_START = '\n## Turn (';
 
-interface ValueLimits {
+export interface ValueLimits {
 	text: number;
 	toolValue: number;
 }
 
-const COMPACT_LIMITS: ValueLimits = { text: MAX_TEXT_CHARS, toolValue: MAX_TOOL_VALUE_CHARS };
+export const COMPACT_LIMITS: ValueLimits = {
+	text: MAX_TEXT_CHARS,
+	toolValue: MAX_TOOL_VALUE_CHARS,
+};
 
 function truncate(value: string, max: number): string {
 	if (value.length <= max) return value;
@@ -109,7 +112,7 @@ function formatTimelineEvent(
 	].join('\n');
 }
 
-function formatExecution(execution: AgentSessionTurn, limits: ValueLimits): string {
+export function formatExecution(execution: AgentSessionTurn, limits: ValueLimits): string {
 	const headerParts = [`id=${execution.id}`, `status=${execution.status}`];
 	if (execution.model) headerParts.push(`model=${execution.model}`);
 	headerParts.push(`duration=${execution.duration}ms`);

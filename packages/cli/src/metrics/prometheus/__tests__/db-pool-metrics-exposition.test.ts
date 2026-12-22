@@ -1,4 +1,4 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { CacheService } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { DatabaseConfig, GlobalConfig } from '@n8n/config';
@@ -34,6 +34,11 @@ import type { PrometheusSchedulerMetricsService } from '../scheduler-metrics.ser
 import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
 import type { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
+import type { PrometheusLeaseMetricsService } from '../lease-metrics.service';
+import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
+import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
+import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
+import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
@@ -84,6 +89,11 @@ describe('database pool metrics exposition', () => {
 		memoryGuard: mock<PrometheusMemoryGuardMetricsService>({ enabled: false }),
 		executionLedger: mock<PrometheusExecutionLedgerMetricsService>({ enabled: false }),
 		executionLimits: mock<PrometheusExecutionLimitsMetricsService>({ enabled: false }),
+		lease: mock<PrometheusLeaseMetricsService>({ enabled: false }),
+		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
+		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
+		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
+		codeSandbox: mock<PrometheusCodeSandboxMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -111,7 +121,7 @@ describe('database pool metrics exposition', () => {
 		promClient.register.clear();
 	});
 
-	const mountMetrics = () => {
+	const mountMetrics = async () => {
 		const activeWorkflowMetrics = new PrometheusActiveWorkflowMetricsService(
 			config.endpoints.metrics,
 			new DatabaseMetricQueryService(
@@ -162,13 +172,19 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.memoryGuard,
 			disabledCollectors.executionLedger,
 			disabledCollectors.executionLimits,
+			disabledCollectors.lease,
+			disabledCollectors.license,
+			disabledCollectors.ssoLogin,
+			disabledCollectors.modelUsage,
+			disabledCollectors.codeSandbox,
 			Container.get(DatabaseIndependentRoutes),
+			Container.get(ModuleRegistry),
 		);
-		prometheusMetrics.init(server.app);
+		await prometheusMetrics.init(server.app);
 	};
 
 	it('exports both outcomes at zero and counts each completed attempt by result', async () => {
-		mountMetrics();
+		await mountMetrics();
 		const initial = await request(server.app).get('/metrics').expect(200);
 		expect(initial.text).toContain('test_db_pool_recovery_attempts_total{result="success"} 0');
 		expect(initial.text).toContain('test_db_pool_recovery_attempts_total{result="failure"} 0');
@@ -187,7 +203,7 @@ describe('database pool metrics exposition', () => {
 	});
 
 	it('serves recovery metrics during an outage without querying the database', async () => {
-		mountMetrics();
+		await mountMetrics();
 		server.markAsReady();
 		await request(server.app).get('/healthz/readiness').expect(200);
 
@@ -213,7 +229,7 @@ describe('database pool metrics exposition', () => {
 
 	it('does not register pool metrics or observers when the pool metrics flag is disabled', async () => {
 		config.endpoints.metrics.includeDbPoolMetrics = false;
-		mountMetrics();
+		await mountMetrics();
 
 		const response = await request(server.app).get('/metrics').expect(200);
 		expect(response.text).not.toContain('db_pool_');
@@ -222,7 +238,7 @@ describe('database pool metrics exposition', () => {
 	});
 
 	it('reports startup before migrations finish', async () => {
-		mountMetrics();
+		await mountMetrics();
 		dbConnection.connectionState.migrated = false;
 
 		const response = await request(server.app).get('/metrics').expect(200);
@@ -245,14 +261,14 @@ describe('database pool metrics exposition', () => {
 	it.each(['/metrics/', '/metrics?format=prometheus'])(
 		'serves %s during an outage',
 		async (path) => {
-			mountMetrics();
+			await mountMetrics();
 			dbConnection.connectionState.connected = false;
 			await request(server.app).get(path).expect(200);
 		},
 	);
 
 	it('serves HEAD requests and rejects other methods during an outage', async () => {
-		mountMetrics();
+		await mountMetrics();
 		dbConnection.connectionState.connected = false;
 
 		await request(server.app).head('/metrics').expect(200);

@@ -94,7 +94,10 @@ describe('waitForHealth', () => {
 	it('resolves true once the endpoint answers ok', async () => {
 		const { server, port } = await healthServer(200);
 		try {
-			assert.equal(await waitForHealth(port, '/healthz', 5000, 10), true);
+			assert.equal(
+				await waitForHealth(port, '/healthz', { timeoutMs: 5000, intervalMs: 10 }),
+				true,
+			);
 		} finally {
 			server.close();
 		}
@@ -104,14 +107,63 @@ describe('waitForHealth', () => {
 	it('does not accept a non-ok status', async () => {
 		const { server, port } = await healthServer(503);
 		try {
-			assert.equal(await waitForHealth(port, '/healthz', 60, 10), false);
+			assert.equal(await waitForHealth(port, '/healthz', { timeoutMs: 60, intervalMs: 10 }), false);
 		} finally {
 			server.close();
 		}
 	});
 
 	it('resolves false when nothing is listening', async () => {
-		assert.equal(await waitForHealth(1, '/healthz', 60, 10), false);
+		assert.equal(await waitForHealth(1, '/healthz', { timeoutMs: 60, intervalMs: 10 }), false);
+	});
+
+	it('stops before probing when isAlive is already false', async () => {
+		let requests = 0;
+		const server = createServer((_req, res) => {
+			requests += 1;
+			res.writeHead(200).end('');
+		});
+		const port = await new Promise((resolve) => {
+			server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+		});
+		try {
+			const ok = await waitForHealth(port, '/healthz', {
+				timeoutMs: 5000,
+				intervalMs: 10,
+				isAlive: () => false,
+			});
+			assert.equal(ok, false);
+			assert.equal(requests, 0);
+		} finally {
+			server.close();
+		}
+	});
+
+	// A crashed backend must fail fast instead of waiting out the full 2-minute timeout.
+	it('stops early without sleeping when isAlive turns false after a failed probe', async () => {
+		let alive = true;
+		let requests = 0;
+		const server = createServer((_req, res) => {
+			requests += 1;
+			alive = false;
+			res.writeHead(503).end('');
+		});
+		const port = await new Promise((resolve) => {
+			server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+		});
+		try {
+			const startedAt = Date.now();
+			const ok = await waitForHealth(port, '/healthz', {
+				timeoutMs: 500,
+				intervalMs: 200,
+				isAlive: () => alive,
+			});
+			assert.equal(ok, false);
+			assert.equal(requests, 1);
+			assert.ok(Date.now() - startedAt < 150, 'should not sleep intervalMs after process exits');
+		} finally {
+			server.close();
+		}
 	});
 });
 
@@ -165,7 +217,7 @@ describe('waitForReady', () => {
 	it('probes the readiness path, not the health path', async () => {
 		const { server, port, paths } = await readinessServer();
 		try {
-			assert.equal(await waitForReady(port, '/healthz', 5000, 10), true);
+			assert.equal(await waitForReady(port, '/healthz', { timeoutMs: 5000, intervalMs: 10 }), true);
 			assert.deepEqual(paths, ['/healthz/readiness']);
 		} finally {
 			server.close();
@@ -177,7 +229,33 @@ describe('waitForReady', () => {
 	it('does not accept the 503 a booting backend serves', async () => {
 		const { server, port } = await healthServer(503);
 		try {
-			assert.equal(await waitForReady(port, '/healthz', 60, 10), false);
+			assert.equal(await waitForReady(port, '/healthz', { timeoutMs: 60, intervalMs: 10 }), false);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('stops early when isAlive returns false', async () => {
+		let alive = true;
+		let requests = 0;
+		const server = createServer((_req, res) => {
+			requests += 1;
+			alive = false;
+			res.writeHead(503).end('');
+		});
+		const port = await new Promise((resolve) => {
+			server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+		});
+		try {
+			const startedAt = Date.now();
+			const ok = await waitForReady(port, '/healthz', {
+				timeoutMs: 500,
+				intervalMs: 200,
+				isAlive: () => alive,
+			});
+			assert.equal(ok, false);
+			assert.equal(requests, 1);
+			assert.ok(Date.now() - startedAt < 150, 'should not wait for timeout after process exits');
 		} finally {
 			server.close();
 		}

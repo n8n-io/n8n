@@ -915,14 +915,22 @@ describe('AgentTaskService', () => {
 			);
 		});
 
-		it('registers no crons when durable scheduling is on, even for a broadcast from a legacy peer', async () => {
-			durableJobRegistrar.isEnabled.mockReturnValue(true);
+		it.each([
+			['leader', true],
+			['follower', false],
+		])(
+			'reconciles durable jobs without registering crons on a %s when durable scheduling is on',
+			async (_role, isLeader) => {
+				const peer = buildService(isLeader);
+				durableJobRegistrar.isEnabled.mockReturnValue(true);
 
-			await service.handleTasksChanged({ agentId: AGENT_ID });
+				await peer.handleTasksChanged({ agentId: AGENT_ID });
 
-			expect(agentTaskScheduler.register).not.toHaveBeenCalled();
-			expect(agentRepository.findOne).not.toHaveBeenCalled();
-		});
+				expect(durableJobRegistrar.reconcile).toHaveBeenCalledWith(AGENT_ID);
+				expect(agentTaskScheduler.register).not.toHaveBeenCalled();
+				expect(agentRepository.findOne).not.toHaveBeenCalled();
+			},
+		);
 	});
 
 	describe('deregisterAgentTasks', () => {
@@ -1102,6 +1110,7 @@ describe('AgentTaskService', () => {
 				expect(taskRunLockRepository.renew).toHaveBeenCalledWith(
 					expect.objectContaining({ agentId: AGENT_ID, taskId: 'task-1' }),
 					expect.any(Number),
+					{},
 				);
 
 				finishRun();
@@ -1144,6 +1153,15 @@ describe('AgentTaskService', () => {
 			);
 
 			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			expect(taskRunLockRepository.acquire).toHaveBeenCalledWith(
+				AGENT_ID,
+				'task-1',
+				{
+					holderId: expect.any(String),
+					ttlMs: 300_000,
+				},
+				{},
+			);
 			await flushAsyncWork();
 			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
 
@@ -1235,6 +1253,37 @@ describe('AgentTaskService', () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			expect(taskRepository.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('buildTaskTestMessage', () => {
+		it('formats the given objective like a scheduled run, with the task timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(
+				makeTask({ timezone: 'Europe/London' }),
+			);
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(taskRepository.findByIdAndAgentId).toHaveBeenCalledWith('task-1', AGENT_ID);
+			expect(message).toMatch(
+				/^Summarize\n\nCurrent date and time: .+ \(timezone: UTC\)\nThis task is scheduled in Europe\/London\.$/,
+			);
+		});
+
+		it('names no schedule timezone for a task that follows the instance timezone', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(makeTask({ timezone: null }));
+
+			const message = await service.buildTaskTestMessage(AGENT_ID, 'task-1', 'Summarize');
+
+			expect(message).not.toContain('This task is scheduled in');
+		});
+
+		it('throws NotFoundError for a task that is not on the agent', async () => {
+			(taskRepository.findByIdAndAgentId as Mock).mockResolvedValue(null);
+
+			await expect(service.buildTaskTestMessage(AGENT_ID, 'other', 'Objective')).rejects.toThrow(
+				NotFoundError,
+			);
 		});
 	});
 });

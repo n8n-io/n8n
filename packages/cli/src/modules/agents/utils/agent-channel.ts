@@ -21,6 +21,13 @@ export function agentChannelKey(ref: AgentChannelRef): string {
 	return `${ref.agentId}:${ref.integrationType}:${ref.credentialId}`;
 }
 
+export function isIntegrationOfType<T extends AgentIntegrationConfig['type']>(
+	integration: AgentIntegrationConfig | undefined,
+	type: T,
+): integration is Extract<AgentIntegrationConfig, { type: T }> {
+	return integration?.type === type;
+}
+
 /** The draft of a channel type. Completing setup for that type replaces it. */
 export function findDraftIntegration<T extends string>(
 	integrations: AgentIntegrationConfig[],

@@ -272,6 +272,15 @@ const tagNote = computed(() => {
 					>
 						{{ i18n.baseText('promotions.preview.card.credential.valuesNotPromoted') }}
 					</N8nText>
+					<N8nText
+						v-if="graph.outsideAccess.has(resource.key)"
+						step="2xs"
+						color="text-light"
+						:class="$style.padded"
+						data-test-id="promotion-preview-card-outside-access"
+					>
+						{{ i18n.baseText('promotions.preview.card.credential.outsideAccess') }}
+					</N8nText>
 				</template>
 
 				<footer v-if="footer || scope" :class="$style.footer">

@@ -75,10 +75,11 @@ export async function getGoogleAccessToken(
 		| IPollFunctions,
 	credentials: IDataObject,
 	service: GoogleServiceAccount,
+	scopeOverride?: readonly string[],
 ): Promise<IDataObject> {
 	//https://developers.google.com/identity/protocols/oauth2/service-account#httprest
 
-	const scopes = googleServiceAccountScopes[service];
+	const scopes = scopeOverride ?? googleServiceAccountScopes[service];
 
 	const privateKey = formatPemBlock(credentials.privateKey as string);
 	credentials.email = ((credentials.email as string) || '').trim();

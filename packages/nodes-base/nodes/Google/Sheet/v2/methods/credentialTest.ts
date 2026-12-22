@@ -1,17 +1,26 @@
+import { parseGoogleScopes } from '@credentials/common/google/scopes';
 import type {
 	ICredentialsDecrypted,
 	ICredentialTestFunctions,
 	INodeCredentialTestResult,
 } from 'n8n-workflow';
 
-import { getGoogleAccessToken } from '../../../GenericFunctions';
+import { getGoogleAccessToken, googleServiceAccountScopes } from '../../../GenericFunctions';
 
 export async function googleApiCredentialTest(
 	this: ICredentialTestFunctions,
 	credential: ICredentialsDecrypted,
 ): Promise<INodeCredentialTestResult> {
+	const data = credential.data ?? {};
+
+	// This test runs for every googleApi credential. Only HTTP Request setups have their own scopes.
+	const configuredScopes =
+		data.httpNode === true && typeof data.scopes === 'string' ? parseGoogleScopes(data.scopes) : [];
+	const scopes =
+		configuredScopes.length > 0 ? configuredScopes : googleServiceAccountScopes.sheetV2;
+
 	try {
-		const tokenRequest = await getGoogleAccessToken.call(this, credential.data!, 'sheetV2');
+		const tokenRequest = await getGoogleAccessToken.call(this, data, 'sheetV2', scopes);
 		if (!tokenRequest.access_token) {
 			return {
 				status: 'Error',
@@ -21,7 +30,7 @@ export async function googleApiCredentialTest(
 	} catch (err) {
 		return {
 			status: 'Error',
-			message: `Private key validation failed: ${err.message}`,
+			message: `Could not get an access token: ${err.message} (requested scopes: ${scopes.join(', ')})`,
 		};
 	}
 

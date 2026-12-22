@@ -52,7 +52,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		this,
 		url,
 		'video/mp4',
-		{ key: credentials.apiKey as string },
+		{ 'x-goog-api-key': credentials.apiKey as string },
 		allowedDomains,
 	);
 	const fileName = getFilenameFromMimeType(mimeType, 'video', 'mp4');

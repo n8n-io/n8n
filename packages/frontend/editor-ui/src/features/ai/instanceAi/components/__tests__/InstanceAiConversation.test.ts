@@ -12,6 +12,7 @@ import {
 	defaultModuleSettings,
 	InstanceAiInputStub,
 	inputFocusSpy,
+	inputSetTextSpy,
 	makeThread,
 } from '../../__tests__/createThreadComponentRenderer';
 import InstanceAiConversation from '../InstanceAiConversation.vue';
@@ -19,7 +20,10 @@ import { provideThread, useInstanceAiStore, type ThreadRuntime } from '../../ins
 import { useAssistantCreditsStore } from '../../assistantCredits.store';
 import {
 	consumePendingFirstMessage,
+	getPendingComposerDraft,
+	getPendingHandoffContext,
 	getPendingWorkflowAttachment,
+	stashPendingComposerDraft,
 	stashPendingFirstMessage,
 	stashPendingAgentAttachment,
 	stashPendingRedirectLanding,
@@ -471,6 +475,23 @@ describe('InstanceAiConversation', () => {
 		expect(getByTestId('inline-offers-slot')).toBeInTheDocument();
 	});
 
+	it('renders the composer-header slot above the composer, outside its toolbar', () => {
+		const renderer = createThreadComponentRenderer(
+			InstanceAiConversation,
+			{
+				global: { stubs: { InstanceAiInput: InstanceAiInputStub } },
+				slots: { 'composer-header': () => h('div', { 'data-test-id': 'composer-header-slot' }) },
+			},
+			() => thread,
+		);
+		const { getByTestId } = renderer();
+		const header = getByTestId('composer-header-slot');
+		const input = getByTestId('instance-ai-input-stub');
+
+		expect(input.contains(header)).toBe(false);
+		expect(header.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	it('keeps the chat input while the onboarding follow-up is held', async () => {
 		vi.useFakeTimers();
 		store.isOnboardingChromeHidden.mockReturnValue(true);
@@ -860,6 +881,157 @@ describe('InstanceAiConversation', () => {
 			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
 				instanceAiAgentPreviewView: { agentId: 'agent-1', threadId: 'preview-1' },
 			});
+		});
+
+		it('queues setPrefill while the composer is unmounted for an onboarding greeting and applies it on mount', async () => {
+			store.isOnboardingChromeHidden.mockReturnValue(true);
+			thread.hydrationStatus = 'hydrating';
+
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+
+			expect(wrapper.findComponent(InstanceAiInputStub).exists()).toBe(false);
+			expect(conversation.vm.isDirty()).toBe(false);
+
+			conversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			expect(inputSetTextSpy).not.toHaveBeenCalled();
+			expect(conversation.vm.isDirty()).toBe(true);
+			expect(getPendingComposerDraft('thread-1')).toEqual({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			thread.hydrationStatus = 'ready';
+			await nextTick();
+			await nextTick();
+
+			expect(wrapper.findComponent(InstanceAiInputStub).exists()).toBe(true);
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			expect(conversation.vm.isDirty()).toBe(true);
+			wrapper.unmount();
+		});
+
+		it('overwrites a stale stashed draft when setPrefill queues while the composer is unmounted', async () => {
+			store.isOnboardingChromeHidden.mockReturnValue(true);
+			thread.hydrationStatus = 'hydrating';
+			stashPendingComposerDraft('thread-1', {
+				text: 'Stale draft',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			const firstMount = mountConversation();
+			const firstConversation = firstMount.findComponent(InstanceAiConversation);
+			firstConversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+				prefillId: 'publish-workflow',
+			});
+
+			expect(getPendingComposerDraft('thread-1')).toEqual({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+				prefillId: 'publish-workflow',
+			});
+			firstMount.unmount();
+
+			thread.hydrationStatus = 'ready';
+			const secondMount = mountConversation();
+			await nextTick();
+			await nextTick();
+
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			secondMount.unmount();
+		});
+
+		it('forwards setPrefill directly to the mounted composer and clears any stale stashed draft', () => {
+			stashPendingComposerDraft('thread-1', {
+				text: 'Stale draft',
+				prefillType: 'handoff_agent_change_request',
+			});
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+
+			conversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			expect(inputSetTextSpy).toHaveBeenCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			);
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
+			wrapper.unmount();
+		});
+
+		it('still clears the hand-off context when setPrefill runs during a pending hand-off send', async () => {
+			let resolveFirstSend!: (sent: boolean) => void;
+			vi.mocked(thread.sendMessage).mockReturnValueOnce(
+				new Promise<boolean>((resolve) => {
+					resolveFirstSend = resolve;
+				}),
+			);
+
+			const wrapper = mountConversation();
+			const conversation = wrapper.findComponent(InstanceAiConversation);
+			const context: InstanceAiHandoffContext = {
+				source: 'agent-preview',
+				agentId: 'agent-1',
+				threadId: 'preview-1',
+			};
+
+			conversation.vm.applyHandoff(context, {
+				text: 'Fix the previous preview reply',
+				prefillType: 'handoff_agent_change_request',
+			});
+			await nextTick();
+
+			const input = wrapper.findComponent(InstanceAiInputStub);
+			input.vm.$emit(
+				'submit',
+				'Fix the previous preview reply',
+				undefined,
+				vi.fn(() => true),
+				USER_TYPED_MESSAGE,
+			);
+			await vi.waitFor(() => expect(thread.sendMessage).toHaveBeenCalledTimes(1));
+			expect(thread.sendMessage).toHaveBeenLastCalledWith(
+				'Fix the previous preview reply',
+				expect.objectContaining({ handoffContext: context }),
+			);
+
+			conversation.vm.setPrefill({
+				text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				prefillType: 'handoff_agent_change_request',
+			});
+
+			resolveFirstSend(true);
+			await flushPromises();
+
+			expect(conversation.vm.pendingComposerContext).toBeNull();
+			expect(getPendingHandoffContext('thread-1')).toBeNull();
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
+
+			input.vm.$emit(
+				'submit',
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				undefined,
+				vi.fn(() => true),
+				USER_TYPED_MESSAGE,
+			);
+			await vi.waitFor(() => expect(thread.sendMessage).toHaveBeenCalledTimes(2));
+			expect(thread.sendMessage).toHaveBeenLastCalledWith(
+				'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+				expect.objectContaining({ handoffContext: undefined }),
+			);
+			wrapper.unmount();
 		});
 	});
 

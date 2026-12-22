@@ -29,7 +29,11 @@ vi.mock('ai', async () => {
 });
 
 vi.mock('../model/model-factory', () => ({
-	createModel: () => ({}) as LanguageModel,
+	// Mirror the provider and model id that a built model reports.
+	createModel: (config: string | { id: string }) => {
+		const [provider, ...model] = (typeof config === 'string' ? config : config.id).split('/');
+		return { provider, modelId: model.join('/') } as unknown as LanguageModel;
+	},
 }));
 
 vi.mock('../../sdk/catalog', async (importOriginal) => ({
@@ -440,5 +444,24 @@ describe('generateThreadTitle title text', () => {
 		await titleWith('');
 
 		expect(mockGenerateText).not.toHaveBeenCalled();
+	});
+
+	it('sets low effort from the title model, not the agent model', async () => {
+		const memory = new InMemoryMemory();
+		await generateThreadTitle({
+			memory,
+			threadId: THREAD_ID,
+			resourceId: RESOURCE_ID,
+			titleConfig: { model: 'anthropic/claude-haiku-5-5' },
+			agentModel: 'openai/gpt-4o',
+			turnDelta: contextInput,
+			titleText: 'Build a daily Berlin rain alert workflow',
+		});
+
+		expect(mockGenerateText).toHaveBeenCalledWith(
+			expect.objectContaining({
+				providerOptions: { anthropic: { effort: 'low' } },
+			}),
+		);
 	});
 });

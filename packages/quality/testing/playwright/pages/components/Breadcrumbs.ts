@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
 
-import { ActionToggle } from './ActionToggle';
+import { ActionDropdown } from './action-dropdown';
 
 export class Breadcrumbs {
-	private readonly actionToggle: ActionToggle;
+	private readonly actionDropdown: ActionDropdown;
 
 	constructor(private readonly page: Page) {
-		this.actionToggle = new ActionToggle(page);
+		this.actionDropdown = new ActionDropdown(page);
 	}
 
 	getBreadcrumbs() {
@@ -28,11 +28,11 @@ export class Breadcrumbs {
 		return this.page.getByTestId('home-project');
 	}
 
-	getActionToggleDropdown(resourceName: string) {
-		return this.actionToggle.getAction(resourceName);
+	getActionDropdownItem(resourceName: string) {
+		return this.actionDropdown.getAction(resourceName);
 	}
 
-	getFolderBreadcrumbsActionToggle() {
+	getFolderBreadcrumbsActions() {
 		return this.page.getByTestId('folder-breadcrumbs-actions');
 	}
 

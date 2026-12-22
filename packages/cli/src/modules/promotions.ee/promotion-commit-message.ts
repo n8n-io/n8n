@@ -1,6 +1,6 @@
 import type { PromotionMissingDependency } from '@n8n/api-types';
 
-type NamedRef = { id: string; name: string };
+export type NamedRef = { id: string; name: string };
 
 /** Keeps the body readable when a selection holds many items. */
 const MAX_LISTED_ITEMS = 50;
@@ -86,4 +86,11 @@ export function buildSelectionPromotionCommitMessage({
 		listSection('Credentials', credentials),
 	];
 	return [title, ...sections].filter(Boolean).join('\n\n');
+}
+
+const singleLineTitleName = (name: string) => name.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ');
+
+/** The commit that removes a project from the instance Promote repository when it gets its own. */
+export function buildProjectRemovalCommitMessage({ id, name }: NamedRef): string {
+	return `Move project "${singleLineTitleName(name)}" to its own Promote environment\n\nProject ID: ${id}`;
 }
