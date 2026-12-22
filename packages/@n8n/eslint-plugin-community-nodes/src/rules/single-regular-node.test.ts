@@ -253,6 +253,42 @@ exports.Bar = Bar;
 				code: packageJson,
 			};
 		})(),
+		(() => {
+			const packageDir = join(fixturesDir, `package-${++packageCount}`);
+			const packageJson = JSON.stringify({
+				name: 'n8n-nodes-example',
+				n8n: { nodes: [node('Slack'), node('SlackTool')] },
+			});
+			writeFile(join(packageDir, 'package.json'), packageJson);
+			writeFile(
+				join(packageDir, node('Slack')),
+				`"use strict";
+class Slack {
+    constructor() {
+        this.description = { displayName: 'Slack', name: 'slack', version: 1, group: ['transform'], inputs: ['main'], outputs: ['main'], properties: [] };
+    }
+}
+exports.Slack = Slack;
+`,
+			);
+			writeFile(
+				join(packageDir, node('SlackTool')),
+				`"use strict";
+const n8n_workflow_1 = require("n8n-workflow");
+class SlackTool {
+    constructor() {
+        this.description = { displayName: 'Slack Tool', name: 'slackTool', version: 1, group: ['transform'], inputs: [], outputs: [n8n_workflow_1.NodeConnectionTypes.AiTool], properties: [] };
+    }
+}
+exports.SlackTool = SlackTool;
+`,
+			);
+			return {
+				name: 'a published package with a compiled node and a compiled AI tool',
+				filename: join(packageDir, 'package.json'),
+				code: packageJson,
+			};
+		})(),
 		{
 			name: 'a package without registered nodes',
 			filename: join(fixturesDir, 'no-nodes', 'package.json'),
@@ -338,6 +374,24 @@ exports.${name} = ${name};
 			}
 			return {
 				name: 'a published package with two compiled nodes',
+				filename: join(packageDir, 'package.json'),
+				code: packageJson,
+				errors: [{ messageId: 'multipleRegularNodes' as const, data: { count: '2' } }],
+			};
+		})(),
+		(() => {
+			const cjsNode = (name: string) => `dist/nodes/${name}/${name}.node.cjs`;
+			const packageDir = join(fixturesDir, `package-${++packageCount}`);
+			const packageJson = JSON.stringify({
+				name: 'n8n-nodes-example',
+				n8n: { nodes: [cjsNode('Slack'), cjsNode('Bar')] },
+			});
+			writeFile(join(packageDir, 'package.json'), packageJson);
+			for (const name of ['Slack', 'Bar']) {
+				writeFile(join(packageDir, `nodes/${name}/${name}.node.cts`), regular(name));
+			}
+			return {
+				name: 'two regular .cts nodes before the first build',
 				filename: join(packageDir, 'package.json'),
 				code: packageJson,
 				errors: [{ messageId: 'multipleRegularNodes' as const, data: { count: '2' } }],

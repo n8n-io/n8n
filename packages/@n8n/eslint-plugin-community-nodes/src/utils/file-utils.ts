@@ -30,6 +30,11 @@ export function isContainedWithin(parentPath: string, childPath: string): boolea
 	return childPath.startsWith(parentPath + path.sep);
 }
 
+/** The source of a registered file: `dist/nodes/Slack/Slack.node.js` → `nodes/Slack/Slack.node.ts`, `.cjs` → `.cts` */
+export function sourcePathOf(registeredPath: string): string {
+	return registeredPath.replace(/^dist\//, '').replace(/js$/, 'ts');
+}
+
 /** n8n reads the codex of `nodes/Slack/Slack.node.js` from `nodes/Slack/Slack.node.json` */
 export function codexPathOf(nodePath: string): string {
 	const { dir, name } = path.parse(nodePath);
@@ -148,8 +153,7 @@ export function readPackageJsonRegisteredFiles(packageJsonPath: string): Registe
 	const registeredFiles: RegisteredFile[] = [];
 
 	for (const registeredPath of registeredPaths) {
-		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/\.js$/, '.ts');
-		const filePath = [registeredPath, sourcePath]
+		const filePath = [registeredPath, sourcePathOf(registeredPath)]
 			.map((candidate) => safeJoinPath(packageDir, candidate))
 			.find((candidate) => existsSync(candidate));
 
