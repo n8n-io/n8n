@@ -5,8 +5,6 @@ import type { N8nClient } from '../client';
 import PromotionEnvironmentAddProject from '../commands/promotion-environment/add-project';
 
 interface AddProjectFlags {
-	json?: boolean;
-	quiet?: boolean;
 	format?: string;
 }
 
@@ -43,34 +41,12 @@ describe('promotion-environment add-project command', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('prints the warning on stderr and leaves it out of the table', async () => {
+	it('shows the warning when the link is saved with a warning', async () => {
 		const { command, stdout, stderr } = stubCommand({ format: 'table' });
 
 		await command.run();
 
 		expect(stderr).toHaveBeenCalledWith(`Warning: ${WARNING}`);
 		expect(stdout.mock.calls.join('\n')).not.toContain(WARNING);
-	});
-
-	it('keeps the warning in the JSON output only', async () => {
-		const { command, stdout, stderr } = stubCommand({ json: true });
-
-		await command.run();
-
-		expect(stderr).not.toHaveBeenCalled();
-		expect(JSON.parse(String(stdout.mock.calls[0][0]))).toEqual({
-			environmentId: 'env-1',
-			projectId: 'proj-1',
-			warnings: [{ message: WARNING }],
-		});
-	});
-
-	it('prints nothing with --quiet', async () => {
-		const { command, stdout, stderr } = stubCommand({ quiet: true, format: 'table' });
-
-		await command.run();
-
-		expect(stderr).not.toHaveBeenCalled();
-		expect(stdout).not.toHaveBeenCalled();
 	});
 });

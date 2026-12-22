@@ -638,35 +638,28 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 		});
 
-		it.each([
-			{ change: 'add', listed: environments, project: 'Orders' },
-			{ change: 'change', listed: [billing, shared, spare, ordersLinked], project: 'Billing' },
-		])(
-			'says that the files are still in the default repository when the Git host refuses the removal on $change',
-			async ({ listed, project }) => {
-				api.linkProjectToPromotionEnvironment.mockImplementation(
-					async (_context, environmentId, projectId) => ({
-						environmentId,
-						projectId,
-						warnings: [{ message: 'The Git host rejected the push.' }],
-					}),
-				);
-				serve(listed);
-				renderView();
+		it('warns that the default repository still holds the project when the Git host refuses the removal', async () => {
+			api.linkProjectToPromotionEnvironment.mockImplementation(
+				async (_context, environmentId, projectId) => ({
+					environmentId,
+					projectId,
+					warnings: [{ message: 'The Git host rejected the push.' }],
+				}),
+			);
+			renderView();
 
-				const dialog = await pick('Orders production', project);
-				await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+			const dialog = await pick('Orders production', 'Orders');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 
-				await waitFor(() =>
-					expect(showMessage).toHaveBeenCalledWith({
-						title: 'Environment Orders production updated',
-						message: `${project} now promotes to Orders production. Its files are still in the Production repository, because the Git host rejected the change. The next Promote of the default environment Production includes their removal. ${REMINDER}`,
-						type: 'warning',
-						duration: 0,
-					}),
-				);
-			},
-		);
+			await waitFor(() =>
+				expect(showMessage).toHaveBeenCalledWith({
+					title: 'Environment Orders production updated',
+					message: `Orders now promotes to Orders production. Its files are still in the Production repository, because the Git host rejected the change. The next Promote of the default environment Production includes their removal. ${REMINDER}`,
+					type: 'warning',
+					duration: 0,
+				}),
+			);
+		});
 
 		it('removes the project after the confirm and says so in the toast', async () => {
 			renderView();

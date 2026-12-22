@@ -604,7 +604,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it('fails with the Git error when the remote is not reachable, and links after the cause is fixed', async () => {
+	it('fails and saves nothing when another Git error occurs, and links after the cause is fixed', async () => {
 		const before = await head();
 		await rename(remoteUrl, `${remoteUrl}.offline`);
 
@@ -621,7 +621,7 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(await commitsSince(before)).toBe(1);
 	}, 30_000);
 
-	it('links with a warning when the Git host rejects the push, and the next Promote of the default environment removes the project', async () => {
+	it('saves the link with a warning when the Git host refuses the push, and the next Promote of the default environment removes the project', async () => {
 		const before = await head();
 		const hook = path.join(remoteUrl, 'hooks', 'pre-receive');
 		await writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
