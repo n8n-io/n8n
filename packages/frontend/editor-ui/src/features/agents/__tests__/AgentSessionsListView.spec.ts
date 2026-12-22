@@ -461,12 +461,10 @@ describe('AgentSessionsListView', () => {
 			);
 		});
 
-		it('toggles a session as an example from its thumbs up', async () => {
+		it('shows no thumbs up button on the row', async () => {
 			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
 
-			await wrapper.get('[data-test-id="agent-session-example-toggle"]').trigger('click');
-
-			expect(examples.setState).toHaveBeenCalledWith('project-1', 'agent-1', 'thread-1', 'gold');
+			expect(wrapper.find('[data-test-id="agent-session-example-toggle"]').exists()).toBe(false);
 		});
 
 		it('marks examples and shows only them in the Examples view', async () => {
@@ -477,8 +475,16 @@ describe('AgentSessionsListView', () => {
 					makeThread({ id: 'chat-2', title: 'Billing question' }),
 				],
 			});
-			const toggles = wrapper.findAll('[data-test-id="agent-session-example-toggle"]');
-			expect(toggles.map((toggle) => toggle.attributes('aria-pressed'))).toEqual(['true', 'false']);
+			expect(
+				wrapper
+					.findAllComponents({ name: 'N8nDropdownMenu' })
+					.map(
+						(menu) =>
+							(menu.props('items') as Array<{ id: string; label: string }>).find(
+								({ id }) => id === 'example',
+							)?.label,
+					),
+			).toEqual(['agentSessions.example.action.remove', 'agentSessions.example.action.mark']);
 			expect(wrapper.get('[data-test-id="view-examples"]').text()).toContain('1');
 
 			await wrapper.get('[data-test-id="view-examples"]').trigger('click');
