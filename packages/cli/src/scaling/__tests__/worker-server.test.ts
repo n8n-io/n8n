@@ -115,6 +115,20 @@ describe('WorkerServer', () => {
 	});
 
 	describe('init', () => {
+		it('fails startup if Prometheus discovery fails', async () => {
+			const server = mock<http.Server>();
+			vi.spyOn(http, 'createServer').mockReturnValue(server);
+			server.listen.mockImplementation((...args: unknown[]) => {
+				args.find((arg) => typeof arg === 'function')?.();
+				return server;
+			});
+			prometheusMetricsService.init.mockRejectedValueOnce(new Error('Discovery failed'));
+
+			await expect(
+				newWorkerServer().init({ health: true, overwrites: false, metrics: true }),
+			).rejects.toThrow('Discovery failed');
+		});
+
 		it('should mount all endpoints when all are enabled', async () => {
 			const server = mock<http.Server>();
 			vi.spyOn(http, 'createServer').mockReturnValue(server);
@@ -172,7 +186,7 @@ describe('WorkerServer', () => {
 			);
 		});
 
-		it('should mount only health and overwrites endpoints if only those are enabled', async () => {
+		it('skips Prometheus when only health checks are enabled', async () => {
 			const server = mock<http.Server>();
 			vi.spyOn(http, 'createServer').mockReturnValue(server);
 
@@ -184,11 +198,11 @@ describe('WorkerServer', () => {
 
 			const workerServer = newWorkerServer();
 
-			await workerServer.init({ health: true, overwrites: false, metrics: true });
+			await workerServer.init({ health: true, overwrites: false, metrics: false });
 
 			expect(app.get).toHaveBeenCalledWith('/internal/health', expect.any(Function));
 			expect(app.post).not.toHaveBeenCalled();
-			expect(prometheusMetricsService.init).toHaveBeenCalledWith(app);
+			expect(prometheusMetricsService.init).not.toHaveBeenCalled();
 		});
 
 		it('should throw if no endpoints are enabled', async () => {

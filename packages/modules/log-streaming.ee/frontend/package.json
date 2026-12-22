@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-log-streaming",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -36,8 +36,7 @@
     "n8n-workflow": "workspace:*",
     "pinia": "catalog:frontend",
     "uuid": "catalog:",
-    "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend"
+    "vue": "catalog:frontend"
   },
   "devDependencies": {
     "@iconify/json": "catalog:",

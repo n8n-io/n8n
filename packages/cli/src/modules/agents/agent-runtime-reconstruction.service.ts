@@ -72,6 +72,7 @@ import { ProxyTokenManager } from '@/services/proxy-token-manager';
 import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { withSkillWorkflowMentionHint, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { EmbeddingProviderOptions } from '@/modules/knowledge/vector-stores/embedding-credential';
@@ -499,7 +500,12 @@ function buildToolGuardrailApprovalContext(
 ): ToolGuardrailApprovalContext | undefined {
 	const tools = options.config.config?.guardrails?.tools ?? [];
 	const main = options.config.config?.guardrails?.main ?? [];
-	if (!tools.some((g) => g.response === 'approval') && !main.some((g) => g.response === 'approval'))
+	const budgetAlert = options.config.config?.guardrails?.budget?.alertConfigurationId;
+	if (
+		!tools.some((g) => g.response === 'approval') &&
+		!main.some((g) => g.response === 'approval') &&
+		budgetAlert === undefined
+	)
 		return undefined;
 	return {
 		agentId: options.memoryOwnerAgentId,
@@ -536,6 +542,7 @@ export class AgentRuntimeReconstructionService {
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly sandboxFiles: AgentSandboxFilesService,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
 	) {}
 
 	async reconstructFromAgentEntity(
@@ -1813,6 +1820,13 @@ export class AgentRuntimeReconstructionService {
 					retriever: this.knowledgeRetriever,
 					startToolCall: (runId, call) => this.knowledgeUsageTracker.startToolCall(runId, call),
 					collectionsEnabled,
+					// Over the limit, every draft run (test chat, evals, Run now, workflow runs of the draft)
+					// has knowledge off; a published agent keeps it. Asked at each tool call: a cached
+					// runtime lives on while the user makes room.
+					getKnowledgeUnavailableReason:
+						params.runType === 'test'
+							? async () => await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+							: undefined,
 				}),
 			);
 		}
@@ -2048,6 +2062,18 @@ export class AgentRuntimeReconstructionService {
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			const { createWakeupTimersTool } = await import('./scheduling/wakeup-timer-tools.js');
+			throwIfAborted(params.abortSignal);
+			agent.tool(
+				createWakeupTimersTool({
+					agentId,
+					projectId,
+					wakeupTimerService: Container.get(AgentWakeupTimerService),
+				}),
+			);
 		}
 
 		throwIfAborted(params.abortSignal);

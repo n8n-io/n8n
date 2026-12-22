@@ -209,21 +209,8 @@ function changedResources({ resources }: { resources: PromotionResource[] }) {
 	return resources.filter(({ change }) => change !== 'unchanged');
 }
 
-/** A member with `role` in the project, while the given project access settings apply. */
-async function createProjectMemberWithAccess(
-	owner: User,
-	project: Project,
-	role: 'project:admin' | 'project:editor',
-	access: Parameters<PromotionSettingsService['update']>[1],
-) {
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, {
-			whoCanPromote: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
-		});
-	});
-	await settings.update(owner, access);
+/** A member with `role` in the project. */
+async function createProjectMember(project: Project, role: 'project:admin' | 'project:editor') {
 	const member = await createMember();
 	await linkUserToProject(member, project, role);
 	return member;
@@ -982,9 +969,7 @@ describe('resources in the preview', () => {
 		await workflowRepository.update(workflow.id, { name: 'Invoice (local)' });
 		// Project editors do not hold project:update, which the project details need otherwise.
 		await projects.update(project.id, { name: 'Billing (local)', description: 'Local notes' });
-		const editor = await createProjectMemberWithAccess(owner, project, 'project:editor', {
-			whoCanApply: 'projectAdminsAndEditors',
-		});
+		const editor = await createProjectMember(project, 'project:editor');
 
 		const agent = server.publicApiAgentWithCookie(editor);
 		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
@@ -1105,9 +1090,7 @@ describe('resources in the preview', () => {
 		const workflowRepository = Container.get(WorkflowRepository);
 		await workflowRepository.update(invoice.id, { name: 'Invoice (local)' });
 		await workflowRepository.update(reminder.id, { name: 'Reminder (local)' });
-		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
-			whoCanPromote: 'projectAdmins',
-		});
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const loadPreview = async () =>
@@ -1508,10 +1491,7 @@ describe('resources in the preview', () => {
 		// Both environments read the same branch.
 		const environments = await createInstanceEnvironments(['promote', 'apply']);
 		await exportPreviewBaseline(environments.promote, owner);
-		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
-			whoCanPromote: 'projectAdmins',
-			whoCanApply: 'projectAdmins',
-		});
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const credentialKey = `credential:${credential.id}`;
 		const workflowKey = `workflow:${charge.id}`;

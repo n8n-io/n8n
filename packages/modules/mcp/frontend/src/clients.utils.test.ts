@@ -16,6 +16,7 @@ describe('getClientBrand', () => {
 		['Mistral Vibe', 'assistant'],
 		['Vibe', 'assistant'],
 		['Nod', 'assistant'],
+		['n8n Werk', 'assistant'],
 		['Node.js MCP client', null],
 		['Some Unknown Client', null],
 	])('derives the type of %s as %s', (name, type) => {
@@ -30,8 +31,9 @@ describe('getClientBrand', () => {
 	});
 
 	// CONTEXT-714
-	it('resolves a logo for a Nod client', () => {
+	it('resolves a logo for Nod and n8n Werk clients', () => {
 		expect(getClientBrand('Nod').icon).not.toBeNull();
+		expect(getClientBrand('n8n Werk').icon).not.toBeNull();
 	});
 });
 
