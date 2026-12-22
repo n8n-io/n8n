@@ -169,7 +169,7 @@ describe('PromotionEnvironmentsService', () => {
 		environmentRepository.deleteEnvironment.mockResolvedValue(true);
 		vi.spyOn(workingDirectory, 'purge').mockRejectedValueOnce(new Error('EBUSY'));
 
-		await expect(service.delete(ENVIRONMENT_ID, actor)).resolves.toBeUndefined();
+		await expect(service.delete(ENVIRONMENT_ID, actor)).resolves.toEqual({});
 
 		expect(environmentRepository.deleteEnvironment).toHaveBeenCalledWith(ENVIRONMENT_ID, {});
 		expect(logger.warn).toHaveBeenCalledWith('Failed to remove the local promotion checkout', {
@@ -783,7 +783,7 @@ describe('PromotionEnvironmentsService', () => {
 
 			await expect(
 				service.removeProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
-			).resolves.toBeUndefined();
+			).resolves.toEqual({});
 		});
 	});
 });

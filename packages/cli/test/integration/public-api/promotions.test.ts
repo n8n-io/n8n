@@ -231,7 +231,8 @@ describe('Promotions in Public API', () => {
 		});
 
 		const deleteResponse = await agent.delete(`/promotions/environments/${id}`);
-		expect(deleteResponse.status).toBe(204);
+		expect(deleteResponse.status).toBe(200);
+		expect(deleteResponse.body).toEqual({});
 		expect(await environmentRows().findOneBy({ id })).toBeNull();
 		// The provider outlives its environment.
 		expect(await providerRows().findOneBy({ id: providerId })).not.toBeNull();
@@ -2447,7 +2448,7 @@ describe('Promotions in Public API', () => {
 			expect(list.body).toEqual({ projectIds: [project.id] });
 
 			const remove = await agent.delete(`/promotions/environments/${id}/projects/${project.id}`);
-			expect(remove.status).toBe(204);
+			expect(remove.status).toBe(200);
 
 			const listAfter = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(listAfter.body).toEqual({ projectIds: [] });
@@ -2713,7 +2714,7 @@ describe('Promotions in Public API', () => {
 			failClone();
 			const connect = await agent.post(`/promotions/environments/${id}/connect`);
 			expect(connect.body.message).toBe('Clone stopped for test');
-			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(204);
+			expect((await agent.delete(`/promotions/environments/${id}`)).status).toBe(200);
 		});
 
 		it('lists the linked project of each environment', async () => {
