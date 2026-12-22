@@ -1,4 +1,3 @@
-import { hook } from './hooks/control';
 import { FILES } from './hooks/spec';
 import { docker, freeze, logs, signal, startAgain, waitForExit, waitForLog } from './process';
 import { HarnessStack, stopAllStacks } from './stack';
@@ -30,11 +29,11 @@ describe('harness smoke', () => {
 		const workflowId = await harness.api.createWorkflow(
 			chain('smoke', [
 				nodes.webhook(path),
-				nodes.code('Code', 'return [{ json: { smoke: true } }];'),
+				nodes.code('Code', 'return [{ json: { codeRan: true } }];'),
 			]),
 		);
 		const worker = harness.worker(1);
-		const point = hook([worker], 'job-start');
+		const point = harness.hook('job-start');
 		await point.arm();
 		const hit = point.waitHit(30_000);
 		expect((await harness.api.webhook(path)).status).toBe(200);
@@ -44,7 +43,7 @@ describe('harness smoke', () => {
 		expect((await harness.redis.bull()).active).toContain(String(detail.jobId));
 		expect(await point.release(worker)).toBeGreaterThan(0);
 		expect((await harness.db.waitForExecution(executionId, 60_000)).status).toBe('success');
-		expect(await harness.db.executionDataContains(executionId, 'smoke')).toBe(true);
+		expect(await harness.db.executionDataContains(executionId, 'codeRan')).toBe(true);
 		expect(await harness.db.statusesOf(workflowId)).toEqual({ [executionId]: 'success' });
 
 		await freeze(worker, true);

@@ -14,6 +14,11 @@ export interface ServiceContext {
 	/** `true` when the tenant minted the token for this service. */
 	ownsToken(service: string, token: string): boolean;
 	/**
+	 * `true` when the request carries a token that the tenant minted for this service, in the
+	 * place that the sign-in type of the service names.
+	 */
+	ownsRequest(service: string, request: RequestTarget): boolean;
+	/**
 	 * A new secret for a URL, for example the last segment of a Slack incoming webhook. It names
 	 * the tenant, as a URL token of the reference Gym does.
 	 */

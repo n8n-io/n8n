@@ -24,7 +24,6 @@ type InternalModelOverride = Partial<
 >;
 
 export const EXECUTION_POLL_INTERVAL = 1000;
-export const STREAM_CLOSE_TIMEOUT = 5 * 60 * 1000; // 5 minutes
 export const EXECUTION_FINISHED_STATUSES: ExecutionStatus[] = [
 	'canceled',
 	'crashed',
@@ -112,15 +111,6 @@ export const NODE_NAMES = {
 	CLEAR_CHAT_MEMORY: 'Clear Chat Memory',
 	MERGE: 'Merge',
 } as const;
-
-/* eslint-disable @typescript-eslint/naming-convention */
-export const JSONL_STREAM_HEADERS = {
-	'Content-Type': 'application/json-lines; charset=utf-8',
-	'Transfer-Encoding': 'chunked',
-	'Cache-Control': 'no-cache',
-	Connection: 'keep-alive',
-};
-/* eslint-enable @typescript-eslint/naming-convention */
 
 // Default internal metadata for all LLM models
 const DEFAULT_INTERNAL_METADATA: InternalModelOverride &

@@ -309,6 +309,7 @@ vi.mock('../composables/useAgentApi', () => ({
 	archiveAgent: archiveAgentMock,
 	publishAgent: publishAgentMock,
 	commitAgentTestRunActions: commitAgentTestRunActionsMock,
+	generateAgentTestScenarios: vi.fn().mockRejectedValue(new Error('Not configured in this test')),
 	getIntegrationStatus: getIntegrationStatusMock,
 	getModelCatalog: vi.fn().mockResolvedValue({}),
 	getAgentConfigValidation: getAgentConfigValidationMock,
@@ -745,6 +746,7 @@ const commonStubs = {
 			'configValidationStatus',
 			'saveStatus',
 			'beforePublish',
+			'isOverStorageLimit',
 			'tasks',
 		],
 		emits: [
@@ -810,7 +812,7 @@ const commonStubs = {
 	AgentVersionHistoryPanel: {
 		name: 'AgentVersionHistoryPanel',
 		template: '<aside />',
-		props: ['activeTab', 'beforePublish'],
+		props: ['activeTab', 'beforePublish', 'isOverStorageLimit'],
 		emits: ['update:activeTab', 'close'],
 	},
 	InstanceAiChatPanel: {
@@ -1848,8 +1850,22 @@ describe('AgentBuilderView — preview routing', () => {
 		}
 	});
 
+	// AGENT-1896
+	it('keeps Test closed by default when returning to an agent', async () => {
+		const wrapper = await renderView();
+		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
+		expect(dock.props('isOpen')).toBe(false);
+
+		wrapper.getComponent({ name: 'AgentBuilderEditorColumn' }).vm.$emit('open-preview', 'primary');
+		await flushPromises();
+		expect(dock.props('isOpen')).toBe(true);
+		wrapper.unmount();
+
+		const reopened = await renderView();
+		expect(reopened.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
+	});
+
 	it('opens the preview dock with a new session when requested by the route', async () => {
-		localStorage.removeItem('N8N_AGENT_PREVIEW_OPEN:p1:a1');
 		routeQuery[NEW_SESSION_PARAM] = 'true';
 
 		const wrapper = await renderView();
@@ -2029,7 +2045,7 @@ describe('AgentBuilderView — preview routing', () => {
 		'opens the embedded assistant panel and hands it the active preview session $label',
 		async ({ event }) => {
 			handoffMock.mockReturnValueOnce(true);
-			localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+			routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 			routeQuery.continueSessionId = 'thread-1';
 			fetchedSessionThreads.push({
 				id: 'thread-1',
@@ -2081,11 +2097,11 @@ describe('AgentBuilderView — preview routing', () => {
 	);
 
 	it.each([
-		['closes the preview once the panel accepts the hand-off', true, 'false'],
-		['leaves the preview open when the panel refuses the hand-off', false, 'true'],
-	])('%s', async (_label, handed, expectedStored) => {
+		['closes the preview once the panel accepts the hand-off', true, false],
+		['leaves the preview open when the panel refuses the hand-off', false, true],
+	])('%s', async (_label, handed, expectedOpen) => {
 		handoffMock.mockReturnValueOnce(handed);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -2093,14 +2109,14 @@ describe('AgentBuilderView — preview routing', () => {
 		wrapper.findComponent({ name: 'AgentTestDock' }).vm.$emit('send-to-assistant');
 		await flushPromises();
 
-		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe(expectedStored);
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(expectedOpen);
 	});
 
 	it('clears the pending session fix before handing it to the Assistant and closing preview', async ({
 		onTestFinished,
 	}) => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 		const text = 'Find and fix the errors in session thread-1';
@@ -2148,7 +2164,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
 		instanceAiReadyRef.value = false;
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -2161,7 +2177,7 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 		expect(routerPush).not.toHaveBeenCalled();
 		expect(handoffMock).not.toHaveBeenCalled();
-		expect(localStorage.getItem('N8N_AGENT_PREVIEW_OPEN:p1:a1')).toBe('true');
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 	});
 
 	it.each([true, false])(
@@ -2422,7 +2438,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('dismisses handed-off tool calls after the assistant writes the agent', async () => {
 		handoffMock.mockReturnValueOnce(true);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00.000Z' });
 
@@ -2446,7 +2462,7 @@ describe('AgentBuilderView — preview routing', () => {
 
 	it('keeps handed-off tool calls when the assistant refuses the hand-off', async () => {
 		handoffMock.mockReturnValueOnce(false);
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'thread-1';
 		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00.000Z' });
 
@@ -2710,10 +2726,46 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+	});
+
+	describe('knowledge storage when the user returns to the tab', () => {
+		const overLimitFile = {
+			id: 'file-1',
+			agentId: 'a1',
+			fileName: 'existing.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES + 1,
+			createdAt: '2026-06-01T10:00:00.000Z',
+		};
+
+		it('allows publishing and adding again after space was freed in another tab', async () => {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+			listAgentFilesMock.mockResolvedValue([overLimitFile]);
+			const wrapper = await renderView({ knowledgeBaseEnabled: true });
+			const header = () => wrapper.getComponent({ name: 'AgentBuilderHeader' });
+			const column = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			header().vm.$emit('open-publish-timeline');
+			await flushPromises();
+			const panel = () => wrapper.getComponent({ name: 'AgentVersionHistoryPanel' });
+			expect(header().props('isOverStorageLimit')).toBe(true);
+			expect(panel().props('isOverStorageLimit')).toBe(true);
+			expect(column().props('knowledgeStorage')).toMatchObject({
+				state: 'over',
+				availableBytes: 0,
+			});
+
+			listAgentFilesMock.mockResolvedValue([]);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flushPromises();
+
+			expect(header().props('isOverStorageLimit')).toBe(false);
+			expect(panel().props('isOverStorageLimit')).toBe(false);
+			expect(column().props('knowledgeStorage').availableBytes).toBeGreaterThan(0);
+		});
 	});
 
 	describe('knowledge funnel telemetry', () => {
@@ -3257,7 +3309,7 @@ describe('AgentBuilderView — preview routing', () => {
 		});
 
 		it('drops Run again when the route moves to another session while the schedule loads', async () => {
-			localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+			routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 			routeQuery.continueSessionId = 'thread-1';
 			fetchedSessionThreads.push(
 				{ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' },
@@ -3977,7 +4029,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('keeps a known continued session selected even when it has no persisted messages', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'faulty-thread';
 		fetchedSessionThreads.push({ id: 'faulty-thread', updatedAt: '2026-01-01T00:00:00Z' });
 
@@ -3999,7 +4051,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('replaces an unknown continued session with a fresh chat when there is no history', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-missing-thread';
 
 		const wrapper = await renderView();
@@ -4028,7 +4080,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('rebinds an unknown session introduced by an in-place route change', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		fetchedSessionThreads.push({ id: 'thread-latest', updatedAt: '2026-01-01T00:00:00Z' });
 		const wrapper = await renderView();
 		routerReplace.mockClear();
@@ -4054,7 +4106,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('ignores stale validation and history responses after New session takes ownership', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-route-thread';
 		const detail = Promise.withResolvers<{ thread: SessionThread; executions: [] }>();
 		getSessionThreadDetailMock.mockReturnValueOnce(detail.promise);
@@ -4087,7 +4139,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('removes a new session from the URL when its empty history loads before the URL update', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const preview = wrapper.findComponent({ name: 'AgentTestDock' });
 		routerReplace.mockClear();
@@ -4117,7 +4169,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('ignores session validation after Preview closes', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		routeQuery.continueSessionId = 'stale-route-thread';
 		const detail = Promise.withResolvers<{ thread: SessionThread; executions: [] }>();
 		getSessionThreadDetailMock.mockReturnValueOnce(detail.promise);
@@ -4138,7 +4190,7 @@ describe('AgentBuilderView — preview routing', () => {
 	});
 
 	it('does not warm the knowledge sandbox again when switching preview sessions', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
 
 		const wrapper = await renderView({ knowledgeBaseEnabled: true });
@@ -5875,7 +5927,7 @@ describe('AgentBuilderView — three-column shell', () => {
 	});
 
 	it('resets the preview to the current responsive default', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const vm = wrapper.vm as unknown as {
 			builderContainerWidth: number;
@@ -5903,7 +5955,7 @@ describe('AgentBuilderView — three-column shell', () => {
 
 	it('closes the preview when opening the AI panel would make the editor too narrow', async () => {
 		getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		const vm = wrapper.vm as unknown as {
 			builderContainerWidth: number;
@@ -5922,7 +5974,7 @@ describe('AgentBuilderView — three-column shell', () => {
 	});
 
 	it('keeps both the preview and AI dock open before the first resize measurement', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 
 		expect(wrapper.findComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
@@ -6010,10 +6062,14 @@ describe('AgentBuilderView — three-column shell', () => {
 		});
 	});
 
-	it('drops the assistantThread query param when switching to another agent', async () => {
+	it('drops the assistant thread and closes Test when switching to another agent', async () => {
 		routeQuery.assistantThread = 'thread-99';
 		routeQuery.section = 'knowledge';
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+		routeQuery.continueSessionId = 'thread-1';
+		fetchedSessionThreads.push({ id: 'thread-1', updatedAt: '2026-01-01T00:00:00Z' });
 		const wrapper = await renderView();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 
 		await wrapper.find('[data-testid="stub-switch-agent"]').trigger('click');
 
@@ -6023,6 +6079,13 @@ describe('AgentBuilderView — three-column shell', () => {
 				query: { section: 'knowledge' },
 			}),
 		);
+
+		delete routeQuery[OPEN_PREVIEW_PARAM];
+		delete routeQuery.continueSessionId;
+		delete routeQuery.assistantThread;
+		routeParams.agentId = 'a2';
+		await flushPromises();
+		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(false);
 	});
 
 	it('renders artifact mode with the editor and without the build chat', async () => {
@@ -8484,13 +8547,13 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		const sendPrompt = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentTestDock: {
 					...commonStubs.AgentTestDock,
 					template:
-						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" /></aside>',
+						'<aside data-testid="stub-agent-preview-dock"><slot name="empty-state" :send-prompt="sendPrompt" simulation-backend="llm-mock" /></aside>',
 					setup: () => ({ sendPrompt }),
 				},
 			},
@@ -8498,18 +8561,18 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
 		expect(dock.props('chatMode')).toBe('test');
-		expect(wrapper.get('[data-testid="agent-test-run-empty-title"]').text()).toBe(
-			'agents.testRun.holdReplay.emptyState.title',
+		expect(wrapper.get('[data-testid="agent-test-run-intro"]').text()).toContain(
+			'agents.testRun.holdReplay.emptyState.intro.title',
 		);
-		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
-			'agents.testRun.holdReplay.emptyState.bulletReads',
-		);
-		expect(wrapper.get('[data-testid="agent-test-run-empty-bullets"]').text()).toContain(
-			'agents.testRun.holdReplay.emptyState.bulletHolds',
+		// The dock passes the simulator that the test-run tools route reports.
+		expect(wrapper.get('[data-testid="agent-test-run-intro-description"]').text()).toBe(
+			'agents.testRun.holdReplay.emptyState.intro.llmMock',
 		);
 
+		// Scenario generation fails in this test, so the generic starters show.
+		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
-		expect(firstChip).toBeDefined();
+		expect(firstChip.text()).toBe('agents.testRun.holdReplay.emptyState.defaultStarter.summarize');
 		await firstChip.trigger('click');
 		await nextTick();
 		// Starters go through the host send, so the composer draft stays as it is.
@@ -8541,7 +8604,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentTestDock: {
@@ -8610,7 +8673,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentTestDock: {
@@ -8629,7 +8692,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		expect(modal.props('open')).toBe(false);
@@ -8642,6 +8705,68 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		expect(modal.props('open')).toBe(true);
 		wrapper.unmount();
 	});
+
+	it.each([
+		{ host: 'dock', standalone: false },
+		{ host: 'standalone test chat page', standalone: true },
+	])(
+		'disables Run on an earlier reply while a later reply streams, in the $host',
+		async ({ standalone }) => {
+			if (standalone) routeState.name = AGENT_PREVIEW_VIEW;
+			const heldToolCalls = [
+				{
+					tool: 'slack__post_message',
+					toolCallId: 'call-1',
+					state: 'done',
+					simulation: {
+						route: 'simulated',
+						reason: 'served_from_world',
+						evidence: ['world_write'],
+					},
+				},
+			];
+			// Shows one complete reply. The streaming flag stands for a later reply of the same chat.
+			const host = {
+				data: () => ({ heldToolCalls, streaming: false }),
+				template:
+					'<aside><button data-testid="toggle-streaming" @click="streaming = !streaming" /><slot name="after-reply" group-id="reply-1" :tool-calls="heldToolCalls" :complete="true" :streaming="streaming" /></aside>',
+			};
+
+			const wrapper = await renderView({
+				seedStores: () => {
+					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
+				},
+				stubs: standalone
+					? {
+							AgentChatPanel: { name: 'AgentChatPanel', ...host, methods: { focusInput: vi.fn() } },
+						}
+					: { AgentTestDock: { ...commonStubs.AgentTestDock, ...host } },
+			});
+
+			await wrapper
+				.getComponent({ name: standalone ? 'AgentTestChatPage' : 'AgentTestDock' })
+				.vm.$emit('new-session');
+			await nextTick();
+			await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
+			await nextTick();
+			const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
+			const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
+			expect(runButton().attributes('disabled')).toBeUndefined();
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBe('');
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(false);
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBeUndefined();
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(true);
+			wrapper.unmount();
+		},
+	);
 
 	it('disables Run until the test chat has a session', async () => {
 		const heldToolCalls = [
@@ -8659,7 +8784,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentTestDock: {
@@ -8674,7 +8799,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
 		await nextTick();
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
@@ -8709,7 +8834,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentTestDock: {
@@ -8740,26 +8865,33 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		routeState.name = AGENT_PREVIEW_VIEW;
 		const sendHostMessage = vi.fn().mockResolvedValue('accepted');
 		const sendMessageFromOutside = vi.fn();
+		const focusInput = vi.fn();
 		const wrapper = await renderView({
 			seedStores: () => {
-				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: true } };
+				usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
 			},
 			stubs: {
 				AgentChatPanel: {
 					name: 'AgentChatPanel',
-					template: '<div><slot name="empty-state" /></div>',
-					methods: { sendHostMessage, sendMessageFromOutside },
+					template: '<div><slot name="empty-state" simulation-backend="gym" /></div>',
+					methods: { sendHostMessage, sendMessageFromOutside, focusInput },
 				},
 			},
 		});
 
 		const page = wrapper.getComponent({ name: 'AgentTestChatPage' });
+		expect(wrapper.get('[data-testid="agent-test-run-intro-description"]').text()).toBe(
+			'agents.testRun.holdReplay.emptyState.intro.gym',
+		);
+		// Scenario generation fails in this test, so the generic starters show.
+		await flushPromises();
 		const firstChip = wrapper.findAll('[data-testid="agent-test-run-starter-chip"]')[0];
-		expect(firstChip).toBeDefined();
+		expect(firstChip.text()).toBe('agents.testRun.holdReplay.emptyState.defaultStarter.summarize');
 		await firstChip.trigger('click');
 		await flushPromises();
 
-		// A host send leaves the user's composer draft alone.
+		// A host send leaves the user's composer draft alone, and focus moves to the composer.
+		expect(focusInput).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
 		expect(sendHostMessage).toHaveBeenCalledExactlyOnceWith(firstChip.text());
 		expect(sendMessageFromOutside).not.toHaveBeenCalled();
 		expect(page.props('initialPrompt')).toBeUndefined();
@@ -9179,7 +9311,7 @@ describe('AgentBuilderView — full-width AI panel', () => {
 		expect(dock().attributes('data-full-width')).toBe('true');
 	});
 
-	it('should close a saved preview when the chat opens full width', async () => {
+	it('should ignore a saved preview preference when the chat opens full width', async () => {
 		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
 		useBlankSavedAgent();
 		const wrapper = await renderView();
@@ -9247,7 +9379,7 @@ describe('AgentBuilderView — full-width AI panel', () => {
 	});
 
 	it('should not animate the dock width while the user resizes the preview dock', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 		expect(wrapper.getComponent({ name: 'AgentTestDock' }).props('isOpen')).toBe(true);
 		const resizer = wrapper

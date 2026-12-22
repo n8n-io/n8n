@@ -30,7 +30,14 @@ const methodRef = z.object({
 });
 
 const point = z.string().regex(/^[\w-]+$/, 'letters, digits, _ and - only');
-const roles = z.array(z.enum(ROLES)).min(1).optional();
+
+const installOptions = {
+	roles: z.array(z.enum(ROLES)).min(1).optional(),
+	/** Set when the patched file loads only on first use, so the install check skips it. */
+	lazy: z.boolean().optional(),
+	/** Set when older images lack the file; the install check then fails only when the file loads and the method is missing. */
+	optional: z.boolean().optional(),
+};
 
 export const hookSpecSchema = methodRef
 	.extend({
@@ -58,11 +65,7 @@ export const hookSpecSchema = methodRef
 		phase: z.enum(['before', 'after']).optional(),
 		returns: z.unknown().optional(),
 		preserve: z.array(z.string()).optional(),
-		roles,
-		/** Set when the patched file loads only on first use, so the install check skips it. */
-		lazy: z.boolean().optional(),
-		/** Set when older images lack the file; the install check then fails only when the file loads and the method is missing. */
-		optional: z.boolean().optional(),
+		...installOptions,
 	})
 	.strict()
 	.refine((spec) => spec.kind !== 'drop' || spec.phase !== 'after', {
@@ -90,9 +93,7 @@ export const setHookSpecSchema = z
 			.record(z.string(), z.unknown())
 			.refine((values) => Object.keys(values).length > 0, 'set at least one value')
 			.refine(survivesJson, 'use JSON values only'),
-		roles,
-		lazy: z.boolean().optional(),
-		optional: z.boolean().optional(),
+		...installOptions,
 	})
 	.strict();
 
@@ -103,6 +104,9 @@ export type SetHookSpec = z.infer<typeof setHookSpecSchema>;
 
 /** Any spec a stack accepts: a method hook or a `set` hook. */
 export type HarnessHookSpec = HookSpec | SetHookSpec;
+
+/** Roles of the containers that a hook must install in. */
+export const rolesOf = (spec: HarnessHookSpec): Role[] => spec.roles ?? ['worker'];
 
 const isSetSpec = (spec: unknown) =>
 	typeof spec === 'object' && spec !== null && 'kind' in spec && spec.kind === 'set';

@@ -5,10 +5,11 @@ import type { AgentJsonConfig } from '@n8n/api-types';
 import { nodeNameToToolName } from 'n8n-workflow';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { N8nApprovalCard, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nApprovalCard, N8nIcon, N8nText, type ApprovalOption } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useApprovalCardLabels } from '@/app/composables/useApprovalCardLabels';
-import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
+import { formatSavedLoginDate } from '@/features/ai/instanceAi/cloudBrowserAgents';
 import ApprovalAskReason from './ApprovalAskReason.vue';
 
 const props = withDefaults(
@@ -26,7 +27,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-	submit: [resumeData: ApprovalResume];
+	submit: [resumeData: ApprovalCardResume];
 }>();
 
 const i18n = useI18n();
@@ -38,11 +39,47 @@ const agentLabel = computed(
 );
 
 /** Set when the card asks to open a site in the cloud browser. */
-const browserHostname = computed(() =>
-	props.input.cloudBrowser?.kind === 'cloud-browser-hostname'
-		? props.input.cloudBrowser.hostname
+const browserHostname = computed(() => props.input.cloudBrowser?.hostname);
+
+/** Set when the user has a saved login for the site. The card then asks whether to use it. */
+const savedLogin = computed(() =>
+	props.input.cloudBrowser?.kind === 'cloud-browser-saved-login'
+		? props.input.cloudBrowser.savedLogin
 		: undefined,
 );
+
+const approvalDescription = computed(() => {
+	const login = savedLogin.value;
+	if (!login) return props.input.description;
+	return i18n.baseText('instanceAi.cloudBrowserConfirmation.savedLoginDetails', {
+		interpolate: { domain: login.domain, date: formatSavedLoginDate(login.savedAt) },
+	});
+});
+
+const savedLoginOptions = computed<ApprovalOption[] | undefined>(() => {
+	if (!savedLogin.value) return undefined;
+	return [
+		{
+			key: 'useSavedLogin',
+			icon: 'check',
+			label: i18n.baseText('instanceAi.cloudBrowserConfirmation.allowWithSavedLogin'),
+			testId: 'cloud-browser-decision-allow-with-saved-login',
+		},
+		{
+			key: 'withoutSavedLogin',
+			icon: 'check',
+			label: i18n.baseText('instanceAi.cloudBrowserConfirmation.allowWithoutSavedLogin'),
+			testId: 'cloud-browser-decision-allow-without-saved-login',
+		},
+		{
+			key: 'deny',
+			icon: 'ban',
+			label: i18n.baseText('instanceAi.domainAccess.deny'),
+			withArrow: false,
+			testId: 'cloud-browser-decision-deny',
+		},
+	];
+});
 
 /** A hostname card asks only about the site, so it shows no tool args. */
 const approvalArgs = computed(() => (browserHostname.value ? undefined : props.input.args));
@@ -90,6 +127,12 @@ const nodeType = computed(() => {
 
 function submit(key: string) {
 	if (props.disabled) return;
+	if (savedLogin.value) {
+		if (key === 'useSavedLogin' || key === 'withoutSavedLogin' || key === 'deny') {
+			emit('submit', { decision: key });
+		}
+		return;
+	}
 	if (key === 'always-allow') {
 		emit('submit', { approved: true, scope: 'session' });
 		return;
@@ -104,8 +147,9 @@ function submit(key: string) {
 	<N8nApprovalCard
 		:title="approvalTitle"
 		:labels="approvalLabels"
-		:description="input.description"
+		:description="approvalDescription"
 		:args="approvalArgs"
+		:options="savedLoginOptions"
 		:supports-session-approval="input.supportsSessionApproval"
 		:disabled="disabled"
 		:auto-focus="autoFocus"

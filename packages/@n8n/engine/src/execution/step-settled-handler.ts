@@ -31,7 +31,7 @@ import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
-import { refreshLiveStatusAndAnnounceWait } from './step-events';
+import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
 	collectSubExecutionResult,
@@ -86,18 +86,46 @@ export class StepSettledHandler {
 		});
 	}
 
+	/**
+	 * Applies the failure of a step, and returns whether the orchestration goes
+	 * on to plan the next steps. A failed spawned step goes to its declaring
+	 * step. A failed graph step ends the whole execution, not just its branch
+	 * (v1 parity).
+	 */
+	private async handleFailedStep(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<boolean> {
+		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
+		if (step.kind === 'spawned') return true;
+		await this.failExecution(execution, step, node);
+		return false;
+	}
+
 	/** Applies the consequences of the settled step to its execution. */
 	private async advanceExecution(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
-		// v1 parity: an error that escapes a node ends the whole execution, not
-		// just its branch.
-		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
-		if (step.status === 'failed' && step.kind === 'graph') {
-			await this.failExecution(execution, step, node);
+		if (step.status === 'failed') this.announceFailure(execution, step, node);
+
+		// The timeout sweep cancels the execution at its deadline, but a sweep can
+		// be late. So a step that settles after the deadline cancels the execution
+		// here, and no next step is planned. A failed step cancels it too: when the
+		// sweep is on time, its cancel also wins over a failure that comes later,
+		// so the end state does not depend on when the sweep runs. This also covers
+		// a parent step that fails because its sub-execution was cancelled at the
+		// same deadline.
+		if (isLiveExecutionStatus(execution.status) && isPastDeadline(execution)) {
+			await this.cancelExecution.cancel(execution.id);
 			return;
+		}
+
+		if (step.status === 'failed') {
+			const shouldPlanNextSteps = await this.handleFailedStep(execution, step, node);
+			if (!shouldPlanNextSteps) return;
 		}
 
 		// A `waiting` execution is live, and this settlement may be what lets it
@@ -125,6 +153,21 @@ export class StepSettledHandler {
 			this.lifecycleEventPublisherFactory,
 			execution,
 		);
+	}
+
+	/**
+	 * Announces a step failure.
+	 *
+	 * NOTE: in certain cases when two terminal branches finish concurrently, we
+	 * may get a race in event publishing that results in events being dropped.
+	 * We tolerate that for now, and plan to fix it in the event relay.
+	 */
+	private announceFailure(execution: ExecutionRecord, step: StepRecord, node: GraphNode): void {
+		this.lifecycleEventPublisherFactory.create(execution).publish({
+			type: 'step:failed',
+			...stepEventFields(step, node),
+			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+		});
 	}
 
 	private async failExecution(
@@ -348,6 +391,15 @@ export class StepSettledHandler {
 		}
 		return reachable;
 	}
+}
+
+/**
+ * Whether the deadline of the execution is now or earlier, as the timeout sweep
+ * tests it. The cancel records a finish time at or after the deadline, which is
+ * what the read tests to report a timeout.
+ */
+function isPastDeadline(execution: ExecutionRecord): boolean {
+	return execution.deadline !== null && execution.deadline.getTime() <= Date.now();
 }
 
 /**

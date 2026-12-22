@@ -20,6 +20,8 @@ class Service {
 const LIMITS = { low: 1, high: 2 };
 module.exports = { Service, LIMITS, INTERVAL: 10 };
 Object.defineProperty(module.exports, 'ALIAS', { enumerable: true, get: () => module.exports.INTERVAL });
+Object.defineProperty(module.exports, 'run', { enumerable: true, get: () => () => 'ran' });
+Object.defineProperty(module.exports, 'BROKEN', { get: () => { throw new Error('broken getter'); } });
 `;
 
 const FILE = 'fake-pkg/dist/service.js';
@@ -481,5 +483,65 @@ describe('preload', () => {
 			['getter', ['ALIAS']],
 			['nowhere', ['a']],
 		]);
+	});
+
+	it('logs a method hook as missing when its method or target cannot be patched', async () => {
+		const r = await run(
+			[
+				{ point: 'getter', file: FILE, target: '', method: 'run' },
+				{ point: 'broken', file: FILE, target: 'BROKEN', method: 'work' },
+			],
+			"await settle('first', () => s.work({ value: 1 }));",
+		);
+		expect(events(r.lines, 'missing').map((e) => e?.point)).toEqual(['getter', 'broken']);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
+	});
+
+	it('logs an error and lets the call through when a where path throws', async () => {
+		arm('work');
+		const r = await run(
+			[
+				{
+					...service,
+					point: 'work',
+					method: 'work',
+					where: [{ path: 'args.0.bad', truthy: true }],
+				},
+			],
+			"await settle('first', () => s.work({ value: 1, get bad() { throw new Error('bad getter'); } }));",
+		);
+		expect(events(r.lines, 'error').map((e) => [e?.point, e?.detail])).toEqual([
+			['work', { reason: 'bad getter' }],
+		]);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
+	});
+
+	it('logs the hit when a detail path throws', async () => {
+		const r = await run(
+			[
+				{
+					...service,
+					point: 'seen',
+					method: 'work',
+					kind: 'observe',
+					detail: { bad: 'args.0.bad', value: 'args.0.value' },
+				},
+			],
+			"await settle('first', () => s.work({ value: 1, get bad() { throw new Error('bad getter'); } }));",
+		);
+		expect(events(r.lines, 'hit').map((e) => e?.detail)).toEqual([
+			{ bad: '[unreadable]', value: 1 },
+		]);
+		expect(result(r, 'first')).toEqual({ doubled: 2 });
+	});
+
+	it('logs a distinct line for each hit in the same millisecond', async () => {
+		const r = await run(
+			[{ ...service, point: 'seen', method: 'work', kind: 'observe' }],
+			`Date.prototype.toISOString = () => '2026-11-10T16:00:00.000Z';
+			await Promise.all([s.work({ value: 1 }), s.work({ value: 1 })]);`,
+		);
+		const hits = r.lines.filter((line) => parseHookLine(line)?.event === 'hit');
+		expect(new Set(hits).size).toBe(2);
 	});
 });

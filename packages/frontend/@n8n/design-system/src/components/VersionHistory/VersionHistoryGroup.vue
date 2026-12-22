@@ -124,7 +124,7 @@ const iconProps = {
 
 .chevron {
 	display: flex;
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 }
 
 .group[data-highlighted] .chevron {

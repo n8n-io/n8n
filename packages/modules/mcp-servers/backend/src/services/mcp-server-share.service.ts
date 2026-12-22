@@ -8,8 +8,9 @@ import { EventService } from '@n8n/backend-services';
 import { isPerson, UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
+import { McpServerUnpublishedError } from '../errors/mcp-server-unpublished.error';
 import { McpServerToolsService } from './mcp-server-tools.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 
@@ -31,13 +32,13 @@ export class McpServerShareService {
 	async publicShare(slug: string): Promise<McpServerSharePublic | null> {
 		const server = await this.resources.findServer(slug);
 		const share = server ? await this.toPublic(server) : null;
-		this.trackView(share);
+		await this.trackView(slug, share);
 		return share;
 	}
 
 	async shareFor(slug: string, user: User): Promise<McpServerShare | null> {
 		const share = await this.findShareFor(slug, user);
-		this.trackView(share, user.id);
+		await this.trackView(slug, share, user.id);
 		return share;
 	}
 
@@ -63,10 +64,12 @@ export class McpServerShareService {
 		const server = await this.resources.findServer(slug);
 		if (!server) return null;
 		const share = await this.toPublic(server);
-		if (!share || !(await this.resources.canConnect(server, user))) return share;
+		if (!share || !(await this.resources.canConnect({ server, target: 'published' }, user)))
+			return share;
 
-		// A broken tool fails on each call, so the page does not offer it.
-		const tools = await this.tools.listTools(server.projectId, server.id);
+		// A broken tool fails on each call, so the page does not offer it. The page shows the tools
+		// of the published version, which the server URL serves.
+		const tools = await this.tools.listToolsOf(server);
 		return {
 			...share,
 			canConnect: true,
@@ -82,16 +85,17 @@ export class McpServerShareService {
 	 * The backend sends the page view, because the editor starts telemetry only after a sign-in.
 	 * Each page load reads exactly one of the two routes.
 	 */
-	private trackView(share: McpServerShare | null, userId?: string) {
+	private async trackView(slug: string, share: McpServerShare | null, userId?: string) {
 		this.events.emit('mcp-server-share-viewed', {
 			serverId: share?.id,
 			userId,
 			canConnect: share?.canConnect ?? false,
 			result: share ? 'found' : 'not_found',
 		});
+		if (!share && (await this.resources.isUnpublished(slug))) throw new McpServerUnpublishedError();
 	}
 
-	private async toPublic(server: McpServer): Promise<McpServerSharePublic | null> {
+	private async toPublic(server: McpServerRecord): Promise<McpServerSharePublic | null> {
 		const [row] = await this.servers.withProjects([server]);
 		if (!row) return null;
 		return {

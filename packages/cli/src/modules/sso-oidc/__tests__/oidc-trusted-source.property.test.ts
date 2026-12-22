@@ -130,6 +130,8 @@ describe('any OIDC settings row, valid or not', () => {
 		mock(),
 		mock(),
 		mock(),
+		mock(),
+		mock(),
 	);
 
 	beforeEach(() => {
