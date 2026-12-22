@@ -98,12 +98,12 @@ watch(
 	(id) => {
 		const context = props.telemetryContext ?? skillTelemetry.context;
 		if (!id) {
-			skillTelemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG, {
+			skillTelemetry.trackDiscover(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILL_CATALOG, {
 				...context,
 				catalog_version: CATALOG_REVIEWED_AT,
 			});
 		} else if (selected.value) {
-			skillTelemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL, {
+			skillTelemetry.trackDiscover(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_CATALOG_SKILL, {
 				...context,
 				catalog_skill_id: selected.value.id,
 				category: selected.value.category,
