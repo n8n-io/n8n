@@ -261,6 +261,11 @@ export class CredentialsPermissionChecker {
 		return unusable.map((c) => c.id);
 	}
 
+	/** The ids among `credentialIds` that a team project owns. */
+	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
+		return await this.credentialsFinderService.findTeamOwnedCredentialIds(credentialIds);
+	}
+
 	/**
 	 * {@link resolveInaccessibleCredentialIdsForUser}, split by whether each
 	 * credential still exists. Nobody can use a deleted credential, so redaction

@@ -15,6 +15,8 @@ import {
 import type { CredentialSharingRole, ProjectRole, Scope } from '@n8n/permissions';
 import { RoleService } from '../services/role.service';
 
+const TEAM_OWNER_CREDENTIAL_ROLES: CredentialSharingRole[] = ['credential:owner'];
+
 /**
  * The credential scopes an instance role can hold without being allowed to use a
  * credential — the "View" rung of the instance-role editor's Credentials group.
@@ -323,6 +325,15 @@ export class CredentialsFinderService {
 		);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));
+	}
+
+	/** The ids among `credentialIds` that a team project owns. A share does not count. */
+	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
+		if (credentialIds.length === 0) return new Set();
+		return await this.credentialAccessRepository.findTeamProjectCredentialIds(
+			credentialIds,
+			TEAM_OWNER_CREDENTIAL_ROLES,
+		);
 	}
 
 	/**
