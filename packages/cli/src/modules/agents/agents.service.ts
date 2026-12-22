@@ -70,7 +70,6 @@ import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentPolicyService } from './agent-policy.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
 import { AgentTestChatService } from './agent-test-chat.service';
@@ -184,7 +183,6 @@ export class AgentsService {
 		private readonly projectRepository: ProjectRepository,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
 		private readonly agentKnowledgeService: AgentKnowledgeService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly testChatService: AgentTestChatService,
 		private readonly agentTaskRepository: AgentTaskRepository,
 		private readonly subAgentCleanupService: SubAgentCleanupService,
@@ -1127,8 +1125,6 @@ export class AgentsService {
 
 			await this.agentExecutionService.deleteMemoryThreadsForAgent(agentId);
 		});
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		await this.removeDeletedAgentIntegrations(agent, actor);
 

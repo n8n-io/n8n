@@ -138,7 +138,7 @@ const UNRESOLVED_CREDENTIAL_URL = 'https://credential-unresolved.invalid/';
  * (`agent.mcp(client)` → `client.listTools()` during agent run).
  *
  * Callers are responsible for keeping the returned client referenced for the
- * lifetime of the runtime and calling `.close()` when the runtime is evicted.
+ * lifetime of the runtime and calling `.close()` when the run finishes.
  */
 export async function buildMcpClientForServer(
 	server: AgentJsonMcpServerConfig,
