@@ -1319,6 +1319,7 @@ async function startAssistantAgentThread(
 			if (to.name === INSTANCE_AI_THREAD_VIEW && to.params.threadId === pendingMessage.threadId) {
 				return autoBuild.isCurrent();
 			}
+			return true;
 		});
 	// EOF Experiment cleanup
 	try {
