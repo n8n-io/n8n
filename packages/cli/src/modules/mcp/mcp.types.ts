@@ -1,6 +1,6 @@
 import type { CallToolResult, InputRequiredResult } from '@modelcontextprotocol/server';
 import type { WorkflowPublishBlockedReason } from '@n8n/api-types';
-import type { AuthenticatedRequest } from '@n8n/db';
+import type { AuthenticatedRequest, UserKind } from '@n8n/db';
 import type { INode } from 'n8n-workflow';
 import type z from 'zod';
 
@@ -186,6 +186,8 @@ export type McpAuthContext = {
 // Telemetry payloads
 export type UserConnectedToMCPEventPayload = {
 	user_id?: string;
+	/** Whether the caller is a person or a service account. Absent when no user is known. */
+	user_kind?: UserKind;
 	client_name?: string;
 	client_version?: string;
 	/** Protocol revision the client declared in its `_meta` envelope (2026-07-28+). */

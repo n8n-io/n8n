@@ -240,6 +240,11 @@ export function isThinkingBlock(block: unknown): block is ThinkingContentBlock {
 }
 
 /**
+ * Placeholder tool call ID used when a streaming model does not return one.
+ */
+export const UNKNOWN_TOOL_CALL_ID = 'unknown';
+
+/**
  * Internal key used to stash user arguments that collide with engine metadata.
  * MCP schemas must not declare this key.
  */

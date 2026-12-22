@@ -1,6 +1,7 @@
 import type {
 	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionListResponse,
 	KnowledgeCollectionTransferPreviewDto,
@@ -34,6 +35,7 @@ import type { KnowledgeCollection } from '../entities';
 import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
+import { KnowledgeStorageUsageService } from '../files/knowledge-storage-usage.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
@@ -44,6 +46,7 @@ import {
 } from '../repositories/knowledge-collection.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 import { SLUG_SUFFIX_LENGTH, slugFromName, slugWithSuffix } from './collection-slug';
+import { KnowledgeCollectionsSettingsService } from './knowledge-collections-settings.service';
 import { KnowledgeProjectBeingDeletedError } from './knowledge-project-being-deleted.error';
 
 const MAX_SLUG_ATTEMPTS = 5;
@@ -94,6 +97,8 @@ export class KnowledgeCollectionCatalogService {
 		private readonly collectionUsage: KnowledgeCollectionUsageProxy,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly telemetry: TelemetryProxy,
+		private readonly collectionsSettings: KnowledgeCollectionsSettingsService,
+		private readonly storageUsage: KnowledgeStorageUsageService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -132,6 +137,8 @@ export class KnowledgeCollectionCatalogService {
 		if (await this.collectionRepository.existsByProjectIdAndName(projectId, trimmedName, {})) {
 			throw this.nameTakenError();
 		}
+
+		await this.collectionsSettings.saveOnIfUnset();
 
 		for (let attempt = 1; ; attempt++) {
 			const slug = await this.findFreeSlug(trimmedName);
@@ -464,10 +471,14 @@ export class KnowledgeCollectionCatalogService {
 		return collection;
 	}
 
-	/** The ids of the agents that use the collection. */
-	async listAgentIds(user: User, ref: KnowledgeCollectionRef): Promise<string[]> {
+	/** The agents that use the collection and are not archived, with their storage use, by name. */
+	async listAgentsWithUsage(
+		user: User,
+		ref: KnowledgeCollectionRef,
+	): Promise<KnowledgeCollectionAgentUsageDto[]> {
 		await this.getInProject(user, ref, 'agent:read');
-		return await this.collectionRepository.findAgentIds(ref.collectionId, {});
+		const agents = await this.storageUsage.getUsageOfCollectionAgents(ref.collectionId, {});
+		return agents.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	/** Counts the collections that an agent can search, without a permission check. */
@@ -476,7 +487,7 @@ export class KnowledgeCollectionCatalogService {
 	}
 
 	/**
-	 * The collections that the project owns, by name, each with its file count and
+	 * The collections that the project owns, by name, each with its file count and size and
 	 * whether the agent uses it. Without an agent, as for an agent that is not saved
 	 * yet, no collection is used.
 	 */
@@ -503,14 +514,15 @@ export class KnowledgeCollectionCatalogService {
 				name,
 				description: description ?? '',
 				fileCount: fileTotals.get(id)?.fileCount ?? 0,
+				totalSizeBytes: fileTotals.get(id)?.totalFileSizeBytes ?? 0,
 				usedByAgent: usedIds.has(id),
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	/**
-	 * Adds the agent to the collection. A repeat add changes nothing. The caller
-	 * checks that the agent is in the project and is not archived.
+	 * Adds the agent to the collection. A repeat add changes nothing and has no storage
+	 * check. The caller checks that the agent is in the project and is not archived.
 	 */
 	async addAgent(
 		user: User,
@@ -528,6 +540,9 @@ export class KnowledgeCollectionCatalogService {
 			) {
 				throw new NotFoundError('Knowledge collection not found');
 			}
+
+			// `getInProject` refuses while collections are off, so here they count.
+			await this.storageUsage.assertAgentHasRoomForCollection(agentId, collectionId, ctx);
 
 			return await this.collectionRepository.addAgent(collectionId, agentId, ctx);
 		});

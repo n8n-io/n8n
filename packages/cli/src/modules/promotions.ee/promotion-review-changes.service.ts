@@ -41,6 +41,7 @@ import {
 	type PreviewSide,
 	type SideResource,
 } from './promotion-preview';
+import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { PromotionReviewHostResolver } from './promotion-review-host.resolver';
 import { PromotionReviewInboxService } from './promotion-review-inbox.service';
@@ -69,6 +70,7 @@ export class PromotionReviewChangesService {
 		private readonly mergeRequests: GitLabMergeRequestClient,
 		private readonly promotionsService: PromotionsService,
 		private readonly dependencyCheck: PromoteDependencyCheckService,
+		private readonly credentialSelection: PromotionCredentialSelectionService,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('promotions');
@@ -238,7 +240,8 @@ export class PromotionReviewChangesService {
 		);
 		const hiddenKeys = await unreadableCredentialKeys(user, keys, headIndex, baseIndex);
 		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
-		const [baseContents, headContents] = await Promise.all([
+		const [updatableIds, baseContents, headContents] = await Promise.all([
+			this.credentialSelection.findUpdatableIds(user, readableKeys, headIndex, baseIndex),
 			commits.baseline.readFiles(readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? [])),
 			commits.head.readFiles(readableKeys.flatMap((key) => headIndex.get(key)?.path ?? [])),
 		]);
@@ -268,6 +271,7 @@ export class PromotionReviewChangesService {
 						credentialOf(after, headCredentials),
 					),
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
+					includeCredentialValues: updatableIds.has(resource.id),
 				}),
 			];
 		});

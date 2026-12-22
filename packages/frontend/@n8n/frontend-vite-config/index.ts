@@ -45,6 +45,7 @@ export const sourcePackages = [
  * The module tsconfig base holds that boundary.
  */
 export const modulePackages: Array<{ name: string; dir: string; entry?: boolean }> = [
+	{ name: '@n8n/frontend-module-model-usage', dir: 'modules/model-usage/frontend' },
 	{ name: '@n8n/frontend-module-log-streaming', dir: 'modules/log-streaming.ee/frontend' },
 	{ name: '@n8n/frontend-module-roles', dir: 'modules/roles/frontend' },
 	{ name: '@n8n/frontend-module-api-keys', dir: 'modules/api-keys/frontend' },
@@ -102,9 +103,10 @@ export const frontendModuleAliases = (packagesDir: string): Alias[] =>
 
 /**
  * `n8n-workflow` imports `astVisit` from `@n8n/tournament/transform` for its expression sandbox,
- * and the editor loads `@n8n/tournament` for the legacy engine. `@n8n/tournament` has no `paths`
- * entry in `editor-ui/tsconfig.json`. The table above must agree with those paths, so it cannot go
- * in that table.
+ * and the editor loads `@n8n/tournament` for the legacy engine. The `paths` entries of
+ * `@n8n/tournament` in `editor-ui/tsconfig.json` point `vize check` at its `dist` declaration files,
+ * and not at `src`. The table above must agree with the `src` entries of those paths, so this alias
+ * cannot go in that table.
  *
  * The `dist` of `@n8n/tournament` is CJS. Vite skips optimizeDeps for a linked workspace package,
  * so the dev server sends that file as it is. The browser then fails to parse a named export from

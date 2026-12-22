@@ -1110,6 +1110,7 @@ describe('AgentTaskService', () => {
 				expect(taskRunLockRepository.renew).toHaveBeenCalledWith(
 					expect.objectContaining({ agentId: AGENT_ID, taskId: 'task-1' }),
 					expect.any(Number),
+					{},
 				);
 
 				finishRun();
@@ -1152,6 +1153,15 @@ describe('AgentTaskService', () => {
 			);
 
 			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			expect(taskRunLockRepository.acquire).toHaveBeenCalledWith(
+				AGENT_ID,
+				'task-1',
+				{
+					holderId: expect.any(String),
+					ttlMs: 300_000,
+				},
+				{},
+			);
 			await flushAsyncWork();
 			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
 

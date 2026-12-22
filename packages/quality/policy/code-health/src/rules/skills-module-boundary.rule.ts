@@ -1,5 +1,6 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
@@ -7,9 +8,12 @@ import {
 	CLI_PATH,
 	MODULES_PATH,
 	entryPointOf,
+	findCliFiles,
+	hasAliasInto,
 	importReferences,
 	isWithin,
-	loadCliFiles,
+	loadCliCompilerOptions,
+	parseSourceFile,
 	resolveLocalImport,
 } from '../utils/cli-imports.js';
 
@@ -48,27 +52,30 @@ export class SkillsModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 
 	analyze({ rootDir }: CodeHealthContext): Violation[] {
 		const cliPath = path.join(rootDir, CLI_PATH);
-		const { files, options } = loadCliFiles(rootDir, [
-			`${cliPath}/src/**/*.ts`,
-			`${cliPath}/test/**/*.ts`,
-		]);
+		const options = loadCliCompilerOptions(rootDir);
+		const filePaths = findCliFiles([`${cliPath}/src/**/*.ts`, `${cliPath}/test/**/*.ts`]);
 		const skillsPath = path.join(rootDir, MODULES_PATH, 'skills');
+		const skillsHasAlias = hasAliasInto(rootDir, options, skillsPath);
 
-		return files.flatMap((file) => {
-			const filePath = file.getFilePath();
+		const violations: Violation[] = [];
+		for (const filePath of filePaths) {
 			const isTest = isTestFile(rootDir, filePath);
 			const fromSkills = isWithin(skillsPath, filePath);
 			// Tests inside the module may reach any of its files and any cli helper.
-			if (fromSkills && isTest) return [];
+			if (fromSkills && isTest) continue;
 
-			return importReferences(file).flatMap((reference) => {
+			const content = fs.readFileSync(filePath, 'utf8');
+			if (!fromSkills && !skillsHasAlias && !content.includes('skills')) continue;
+
+			const file = parseSourceFile(filePath, content);
+			for (const reference of importReferences(file)) {
 				const target = resolveLocalImport(rootDir, filePath, reference.specifier, options);
-				if (!target) return [];
+				if (!target) continue;
 				const message = fromSkills
 					? this.isolationError(cliPath, skillsPath, target, reference.specifier)
 					: this.entryError(skillsPath, target, reference.specifier, isTest);
-				if (!message) return [];
-				return [
+				if (!message) continue;
+				violations.push(
 					this.createViolation(
 						filePath,
 						reference.line,
@@ -76,9 +83,11 @@ export class SkillsModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 						message,
 						fromSkills ? ISOLATION_SUGGESTION : ENTRY_SUGGESTION,
 					),
-				];
-			});
-		});
+				);
+			}
+		}
+
+		return violations;
 	}
 
 	private entryError(

@@ -494,6 +494,8 @@ export class ProjectPackageImporter {
 			personalRoute: request.credentialPersonalRoute,
 			packageCredentials: importWide.packageCredentials,
 			updateScope: importWide.credentialUpdateScope,
+			allowCredentialValueTransfer:
+				importSource === 'git-pull' && request.allowCredentialValueTransfer,
 			...(request.allowUnresolvedCredentialIds?.length
 				? { allowUnresolvedIds: new Set(request.allowUnresolvedCredentialIds) }
 				: {}),

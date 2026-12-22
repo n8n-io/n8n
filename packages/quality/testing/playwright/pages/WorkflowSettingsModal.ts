@@ -65,10 +65,6 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-timeout-workflow');
 	}
 
-	getTimeoutInput(): Locator {
-		return this.container.getByTestId('workflow-settings-timeout-form').locator('input').first();
-	}
-
 	/** The timeout inputs have no test ids. Their order is hours, minutes, seconds. */
 	private getTimeoutInputs(): Locator {
 		return this.container.getByTestId('workflow-settings-timeout-form').locator('input');

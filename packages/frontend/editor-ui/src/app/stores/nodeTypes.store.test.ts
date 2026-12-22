@@ -5,7 +5,8 @@ import type { INodeTypeDescription } from 'n8n-workflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { CommunityNodeType } from '@n8n/api-types';
+import { useUsersStore } from '@n8n/stores/users.store';
+import type { CommunityNodeType, User } from '@n8n/api-types';
 
 const mocks = vi.hoisted(() => ({
 	rootStore: {
@@ -315,7 +316,7 @@ describe('useNodeTypesStore', () => {
 			setActivePinia(createTestingPinia({ stubActions: false }));
 		});
 
-		it('should update computed dependents when the catalog is replaced', () => {
+		it('should update computed dependents when the catalog is replaced', async () => {
 			const store = useNodeTypesStore();
 
 			// Read before writing so the computeds cache and track the catalog ref
@@ -327,7 +328,7 @@ describe('useNodeTypesStore', () => {
 			expect(store.allNodeTypes).toEqual([nodeType]);
 			expect(store.getNodeType(nodeType.name)).toEqual(nodeType);
 
-			store.removeNodeTypes([nodeType]);
+			await store.removeNodeTypes([nodeType]);
 
 			expect(store.allNodeTypes).toEqual([]);
 			expect(store.getNodeType(nodeType.name)).toBeNull();
@@ -354,12 +355,22 @@ describe('useNodeTypesStore', () => {
 			mocks.getAllNodeTypes.mockResolvedValue({ etag: 'e1', nodeTypes: [dbNode] });
 		});
 
+		it('should load the node types of a language that the instance offers', async () => {
+			mocks.rootStore.defaultLocale = 'es';
+			useSettingsStore().settings.availableLocales = [{ code: 'en' }, { code: 'es' }];
+			const store = useNodeTypesStore();
+
+			await store.getNodeTypes();
+
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, 'es');
+		});
+
 		it('should load node types from REST when the data worker is disabled', async () => {
 			const store = useNodeTypesStore();
 
 			await store.getNodeTypes();
 
-			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl);
+			expect(nodeTypesApi.getNodeTypes).toHaveBeenCalledWith(mocks.rootStore.baseUrl, undefined);
 			expect(mocks.getAllNodeTypes).not.toHaveBeenCalled();
 			expect(store.nodeTypes[restNode.name]).toBeDefined();
 		});
@@ -577,6 +588,25 @@ describe('useNodeTypesStore', () => {
 			await store.loadNodeTypesIfNotLoaded();
 
 			expect(nodeTypesApi.getNodeTypes).not.toHaveBeenCalled();
+		});
+
+		it('should load the node types again when a user of a different language signs in', async () => {
+			mocks.rootStore.defaultLocale = 'en';
+			vi.mocked(nodeTypesApi.getNodeTypes).mockResolvedValue([restNode]);
+			useSettingsStore().settings.availableLocales = [{ code: 'en' }, { code: 'fr' }];
+			const store = useNodeTypesStore();
+			await store.loadNodeTypesIfNotLoaded();
+
+			const usersStore = useUsersStore();
+			usersStore.addUsers([{ id: '1', settings: { locale: 'fr' } } as User]);
+			usersStore.currentUserId = '1';
+			await store.loadNodeTypesIfNotLoaded();
+			await store.loadNodeTypesIfNotLoaded();
+
+			expect(vi.mocked(nodeTypesApi.getNodeTypes).mock.calls).toEqual([
+				[mocks.rootStore.baseUrl, undefined],
+				[mocks.rootStore.baseUrl, 'fr'],
+			]);
 		});
 
 		it('should sync the data worker once for calls that start together', async () => {

@@ -1,4 +1,6 @@
-import { Service } from '@n8n/di';
+import type { User } from '@n8n/db';
+import { Container, Service } from '@n8n/di';
+import { NotFoundError } from '@n8n/errors';
 
 import { SystemAgentConversationRepository } from '../repositories/system-agent-conversation.repository';
 
@@ -74,6 +76,60 @@ export interface SystemAgentMessageQuery {
 @Service()
 export class SystemAgentConversationService {
 	constructor(private readonly repository: SystemAgentConversationRepository) {}
+
+	/** The provider gets the input in options. A retry uses the same message ID. */
+	async startInternalTurn(params: {
+		agentId: string;
+		threadId: string;
+		projectId: string;
+		user: User;
+		messageId: string;
+		options: Record<string, unknown>;
+	}): Promise<void> {
+		const { agentId, threadId, projectId, user, messageId, options } = params;
+		// History reads also run when Agents is off. Load the runtime only for writes.
+		const { SystemAgentExecutionService } = await import('./system-agent-execution.service.js');
+		const execution = Container.get(SystemAgentExecutionService);
+		if (execution.getProvider(agentId).visibility !== 'internal') {
+			throw new NotFoundError('Internal agent not found');
+		}
+		await execution.createThread({ agentId, threadId, projectId, user });
+		await execution.sendMessage({
+			agentId,
+			threadId,
+			user,
+			messageId,
+			options,
+			message: '',
+			hidden: true,
+		});
+	}
+
+	async cancelInternalTurn(
+		agentId: string,
+		threadId: string,
+	): Promise<'absent' | 'discarded' | 'running'> {
+		const { AgentMessageQueueService } = await import('../agent-message-queue.service.js');
+		const queue = Container.get(AgentMessageQueueService);
+		let stop;
+		try {
+			stop = await queue.prepareSessionStop(threadId, { agentId });
+		} catch (error) {
+			if (error instanceof NotFoundError) return 'absent';
+			throw error;
+		}
+		if (stop.executionIds.length === 0) return stop.queueIds.length > 0 ? 'discarded' : 'absent';
+		const { AgentSessionStopService } = await import('../agent-session-stop.service.js');
+		const sessions = Container.get(AgentSessionStopService);
+		for (const id of stop.executionIds) {
+			await sessions.abortExecution(agentId, threadId, id);
+		}
+		return 'running';
+	}
+
+	async isInternalTurnActive(agentId: string, threadId: string): Promise<boolean> {
+		return await this.repository.hasActiveTurn(agentId, threadId);
+	}
 
 	/**
 	 * Sessions whose title contains `query`, or that have a message that

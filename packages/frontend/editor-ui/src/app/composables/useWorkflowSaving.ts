@@ -1,4 +1,3 @@
-import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { LocationQuery, NavigationGuardNext, useRouter } from 'vue-router';
 import { computed, getCurrentInstance, watch } from 'vue';
@@ -125,7 +124,6 @@ export function useWorkflowSaving({
 	ownsAutoSave?: boolean;
 }) {
 	const uiStore = useUIStore();
-	const npsSurveyStore = useNpsSurveyStore();
 	const message = useMessage();
 	const i18n = useI18n();
 	const workflowsStore = useWorkflowsStore();
@@ -237,9 +235,8 @@ export function useWorkflowSaving({
 			sharing_role: getWorkflowProjectRole(currentWorkflow),
 		});
 
-		// Hide modal if we already showed it
-		// So that user could explore the workflow
-		if (!saveStore.conflictModalShown) {
+		// Hide modal on repeat autosave conflicts so the user can explore the workflow
+		if (!autosaved || !saveStore.conflictModalShown) {
 			if (autosaved) {
 				saveStore.setConflictModalShown(true);
 			}
@@ -372,7 +369,6 @@ export function useWorkflowSaving({
 				const saved = await saveCurrentWorkflow({}, false);
 
 				if (saved) {
-					await npsSurveyStore.showNpsSurveyIfPossible();
 					uiStore.markStateClean();
 					const goToNext = await confirm();
 					next(goToNext);

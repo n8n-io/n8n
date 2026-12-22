@@ -203,6 +203,11 @@ export interface WorkflowToolContext {
 	publishedN8nChat?: boolean;
 	userId?: string;
 	/**
+	 * User the workflow credential check uses. The marker `userId` stays the
+	 * interactive or attribution user. This one may be the publisher.
+	 */
+	actingUserId?: string;
+	/**
 	 * Set only for an interactive user. A guardrail check calls it before the
 	 * workflow runs. Published and integration runs leave it unset and keep the
 	 * project-scoped trust boundary.
@@ -343,6 +348,7 @@ export async function executeWorkflow(
 		| 'instrumentToolAdditionalData'
 		| 'executionMetadata'
 		| 'timeoutMs'
+		| 'actingUserId'
 	> & { executionProjectId?: string },
 	allOutputs = false,
 	/** Sanitized tool name for eval instrumentation; set only on instrumented runs. */
@@ -375,6 +381,7 @@ export async function executeWorkflow(
 		workflowData,
 		startNodes: [{ name: triggerNode.name, sourceData: null }],
 		pinData: triggerPinData,
+		userId: context.actingUserId,
 		executionData: createRunExecutionData({
 			binaryDataAccess,
 			...(context.agentRun ? { parentAgentRun: context.agentRun } : {}),

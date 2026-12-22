@@ -129,7 +129,7 @@ Single-main stacks start with an empty licence, so a licence in your shell canno
 
 ### Hook specs
 
-A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call, make it fail, or skip it. The test arms a method hook with `hook(containers, point).arm()`, waits for it with `waitHit`, and lets the call continue with `release`. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts.
+A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call, make it fail, or skip it. The test arms a method hook with `harness.hook(point).arm()`, waits for it with `waitHit`, which returns each hit once, and lets the call continue with `release`. `harness.hook` controls the hook in every container of its `roles`; pass a list of containers as the second argument to use fewer. All controls of one hook share the hits they returned, so only one of two waits gets a hit. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release. `HarnessStack.start` fails at once if a hook did not install, so a wrong file or method name fails before the test starts. The error names a temp folder with the log of each n8n container.
 
 | Field | Meaning |
 |---|---|
@@ -149,7 +149,7 @@ A hook wraps one method in a compiled n8n file. By default it pauses the call un
 | `roles`, `lazy` | Containers that must show the hook installed before the test starts (`main` or `worker`; default `worker`); `lazy` skips that check for a file that loads only on first use |
 | `optional` | For a file that older images do not have: the install check passes when the file never loads, and still fails when it loads without the method or keys |
 
-Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. A paused call continues by itself after two minutes if the test never releases it.
+Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. If a `where` path throws, the hook logs `error` and the call runs as normal. A paused call continues by itself after two minutes if the test never releases it.
 
 ### Network faults
 

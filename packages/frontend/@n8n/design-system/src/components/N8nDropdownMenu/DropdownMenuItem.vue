@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
 			@update:open="handleSubMenuOpenChange"
 		>
 			<DropdownMenuSubTrigger
-				:id="htmlId"
+				:data-searchable-item-id="htmlId"
 				:data-virtual-highlighted="highlighted ? '' : undefined"
 				:disabled="disabled"
 				:data-test-id="testId"
@@ -414,6 +414,7 @@ onBeforeUnmount(() => {
 									data-menu-items
 									v-bind="scrollMaskAttrs"
 								>
+									<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 									<template v-for="(child, childIndex) in props.children" :key="child.id">
 										<N8nDropdownMenuItem
 											v-bind="child"
@@ -471,6 +472,7 @@ onBeforeUnmount(() => {
 								data-menu-items
 								v-bind="scrollMaskAttrs"
 							>
+								<!-- @vue-expect-error The item id type has no bound, but Vue types `key` as `PropertyKey`. -->
 								<template v-for="(child, childIndex) in props.children" :key="child.id">
 									<N8nDropdownMenuItem
 										v-bind="child"
@@ -665,7 +667,8 @@ onBeforeUnmount(() => {
 
 	// Searchable menus keep Reka focus on the row under the pointer.
 	// Hide that highlight when keyboard focus is on a different row.
-	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]) {
+	:global([data-menu-items]:has([data-virtual-highlighted])) &:not([data-virtual-highlighted]),
+	:global([data-footer-highlighted]) &:not([data-virtual-highlighted]) {
 		&[data-highlighted] {
 			background-color: transparent;
 

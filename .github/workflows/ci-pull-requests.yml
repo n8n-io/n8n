@@ -21,7 +21,6 @@ jobs:
         github.event.pull_request.draft == true &&
         !contains(github.event.pull_request.labels.*.name, 'run-ci') &&
         github.event.pull_request.base.ref != 'master' &&
-        github.event.pull_request.base.ref != '3.x' &&
         github.event.pull_request.base.ref != '1.x' &&
         github.event.pull_request.base.ref != '2.x' &&
         !startsWith(github.event.pull_request.base.ref, 'release/') &&
@@ -67,6 +66,7 @@ jobs:
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
+      typecheck_filters: ${{ steps.typecheck-scope.outputs.filters }}
       lockfile_base: ${{ steps.affected-base.outputs.lockfile-base }}
       # The merge base, or the last green commit when this run tests only the newer commits.
       diff_base: ${{ steps.ci-filter.outputs.diff-base }}
@@ -127,7 +127,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup and Build
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).unit || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
@@ -135,6 +135,21 @@ jobs:
       - name: Report build critical path
         if: fromJSON(steps.ci-filter.outputs.results).ci
         run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      # Use the checkout that already has the Git history for --affected.
+      - name: Select packages to typecheck
+        id: typecheck-scope
+        if: fromJSON(steps.ci-filter.outputs.results).ci
+        shell: bash
+        env:
+          TURBO_SCM_BASE: ${{ steps.affected-base.outputs.sha }}
+          TURBO_SCM_HEAD: ${{ steps.affected-base.outputs.head || 'HEAD' }}
+        run: |
+          # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
+          plan="$RUNNER_TEMP/typecheck-plan.json"
+          pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
+          jq -er '[.tasks[] | select(.task == "typecheck" and .command != "<NONEXISTENT>")
+            | "--filter=" + .package] | "filters=" + join(" ")' "$plan" >> "$GITHUB_OUTPUT"
 
       # Generated here because a reusable workflow cannot resolve its own matrix.
       # PRs and the merge queue run SQLite plus the primary Postgres leg.
@@ -156,8 +171,6 @@ jobs:
           MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
           JANITOR=packages/quality/testing/janitor/dist/cli.js
-          # Without a built janitor (a workflow-only PR skips the build), report no
-          # signal: every package then treats a lockfile change as a full run.
           LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
           echo "Lockfile impact: $LOCKFILE_IMPACT"
           echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
@@ -180,12 +193,19 @@ jobs:
       - name: Install format tools
         uses: ./.github/actions/setup-nodejs
         with:
-          install-command: pnpm install --frozen-lockfile --filter n8n-monorepo --ignore-scripts
+          # The setup action splits this input on spaces. Quotes would become part of the selectors.
+          install-command: >-
+            pnpm install --frozen-lockfile --ignore-scripts
+            --filter .>turbo
+            --filter .>@biomejs/biome
+            --filter .>prettier
+            --filter .>yaml
           build-command: ''
-          # Keep the partial pnpm store separate from the full install cache.
+          # Use a separate store cache when the list of tools changes.
           cache-dependency-path: |
             pnpm-lock.yaml
             package.json
+            .github/workflows/ci-pull-requests.yml
 
       - name: Check dependency policy
         run: pnpm check:dependencies
@@ -197,6 +217,8 @@ jobs:
   unit-test:
     name: Unit tests
     if: needs.install-and-build.outputs.unit == 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/test-unit-reusable.yml
     needs: [install-and-build, format-check]
     with:
@@ -212,41 +234,27 @@ jobs:
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: blacksmith-4vcpu-bmi-n8n
+    runs-on: ${{ needs.install-and-build.outputs.typecheck_filters && 'blacksmith-8vcpu-bmi-n8n' || 'ubuntu-slim' }}
     needs: [install-and-build, format-check]
     env:
-      # Inherited by every worker turbo spawns. Two workers at this cap fit in
-      # the 15.2 GB of a 4vcpu BMI runner. n8n-editor-ui sets a larger cap in
-      # its typecheck script, so it runs alone in its own step.
+      # The 8-vCPU runner has enough memory to check the editor alongside other packages.
       NODE_OPTIONS: --max-old-space-size=6144
-      # Read by `turbo --affected`. If the base is missing, turbo checks every package.
-      TURBO_SCM_BASE: ${{ needs.install-and-build.outputs.affected_base }}
-      TURBO_SCM_HEAD: ${{ needs.install-and-build.outputs.affected_head || 'HEAD' }}
+      TYPECHECK_FILTERS: ${{ needs.install-and-build.outputs.typecheck_filters }}
     steps:
+      - name: No affected packages
+        if: env.TYPECHECK_FILTERS == ''
+        run: echo 'Turbo selected no type checks.'
+
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        if: env.TYPECHECK_FILTERS != ''
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
-      # Turbo needs the history back to the base to find the merge base.
-      - name: Fetch history back to the affected base
-        if: env.TURBO_SCM_BASE != ''
-        run: |
-          for depth in 2 10 50 200; do
-            git merge-base --is-ancestor "$TURBO_SCM_BASE" HEAD 2>/dev/null && exit 0
-            git fetch --no-tags --quiet --depth="$depth" origin "$(git rev-parse HEAD)" || break
-          done
-          git merge-base --is-ancestor "$TURBO_SCM_BASE" HEAD || echo "::warning::Base $TURBO_SCM_BASE is not reachable. Typecheck runs on all packages."
-
-      - name: Setup Node.js
+      - name: Set up Node.js and run type checks
+        if: env.TYPECHECK_FILTERS != ''
         uses: ./.github/actions/setup-nodejs
         with:
-          # turbo directly, not the root `typecheck` script, to keep the
-          # concurrency bound CI-only.
-          build-command: pnpm turbo typecheck --concurrency=2 --filter=!n8n-editor-ui${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
-
-      # With --affected, turbo runs no task if n8n-editor-ui is not affected.
-      - name: Typecheck n8n-editor-ui
-        run: pnpm turbo typecheck --filter=n8n-editor-ui ${TURBO_SCM_BASE:+--affected}
+          build-command: pnpm turbo run typecheck --concurrency=6 ${{ env.TYPECHECK_FILTERS }}
 
   lint:
     name: Lint
@@ -559,7 +567,7 @@ jobs:
         workflow-scripts,
         validate-sbom,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-slim
     steps:
       - name: Validate required checks
@@ -568,6 +576,24 @@ jobs:
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.install-and-build.result != 'success' ||
+            needs.format-check.result != 'success' ||
+            (needs.install-and-build.outputs.unit != 'false' && needs.unit-test.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.typecheck.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.lint.result != 'success') ||
+            (needs.install-and-build.outputs.packaging != 'false' && needs.check-packaging.result != 'success') ||
+            (needs.install-and-build.outputs.frontend_declarations != 'false' && needs.frontend-declarations.result != 'success') ||
+            (needs.install-and-build.outputs.db != 'false' && needs.db-tests.result != 'success') ||
+            (needs.install-and-build.outputs.workflows != 'false' && needs.security-checks.result != 'success') ||
+            (needs.install-and-build.outputs.workflow_scripts != 'false' && needs.workflow-scripts.result != 'success') ||
+            (needs.install-and-build.outputs.sbom != 'false' && needs.validate-sbom.result != 'success'))
+        run: |
+          echo '::error::A required merge queue job did not succeed. Check the job results and the change filter.'
+          exit 1
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'

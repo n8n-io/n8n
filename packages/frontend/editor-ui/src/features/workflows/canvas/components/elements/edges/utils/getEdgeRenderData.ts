@@ -1,5 +1,5 @@
-import type { EdgeProps } from '@vue-flow/core';
-import { getBezierPath, getSmoothStepPath, Position } from '@vue-flow/core';
+import type { EdgeProps } from '@xyflow/vue';
+import { getBezierPath, getSmoothStepPath, Position } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { NodeConnectionType } from 'n8n-workflow';
 

@@ -293,7 +293,7 @@ describe('Linear MCP', () => {
 
 	it('answers 501 for each tool that the reference Gym lists and this Gym does not serve', async () => {
 		const golden = readGolden(join(__dirname, 'golden.json'));
-		const listed = golden.modes.plain.find((reply) => reply.name === 'tools/list');
+		const listed = golden.modes.plain?.find((reply) => reply.name === 'tools/list');
 		const referenceTools = Object.keys(listed?.paths ?? {}).flatMap(
 			(path) => /^body\.result\.tools\.([a-z_]+)\.name$/.exec(path)?.[1] ?? [],
 		);

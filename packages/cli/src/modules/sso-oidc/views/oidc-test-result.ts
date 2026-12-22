@@ -1,3 +1,5 @@
+import type { OidcLoginFallbackReason, OidcLoginPath } from '../oidc-login-path';
+
 const PAGE_STYLES = `
 body { background: rgb(251,252,254); font-family: 'Open Sans', sans-serif; padding: 10px; margin: auto; max-width: 700px; }
 h1 { font-size: 16px; font-weight: 400; margin: 0 0 10px 0; }
@@ -30,6 +32,41 @@ function renderClaimsSection(label: string, payload: Record<string, unknown>): s
 	</div>`;
 }
 
+const LOGIN_PATH_SOURCE_LABELS: Record<OidcLoginPath['path'], string> = {
+	'trusted-source': 'Trusted source',
+	'settings-row': 'Saved OIDC settings',
+};
+
+const FALLBACK_REASON_SENTENCES: Record<OidcLoginFallbackReason, string> = {
+	'source-unreadable': "n8n couldn't read the trusted source.",
+	'no-holder': "There isn't exactly one trusted source for OIDC login.",
+	'discovery-failed': "n8n couldn't run discovery with the settings of the trusted source.",
+	'idp-error': 'The identity provider returned an error.',
+	'code-exchange-failed': "n8n couldn't exchange the authorization code.",
+	'token-invalid': "n8n couldn't read the claims of the ID token.",
+	'userinfo-failed': "n8n couldn't get the user info.",
+	'unexpected-error': 'An unexpected error occurred.',
+};
+
+/**
+ * Shows which settings the test used and, after a fallback, why. Without a login path the
+ * result is empty, so the page is the same as before.
+ */
+function renderLoginPath(loginPath: OidcLoginPath | undefined): string {
+	if (!loginPath) return '';
+
+	const fallbackLine = loginPath.fallbackReason
+		? `
+		<li><strong>Fallback reason:</strong> ${escapeHtml(FALLBACK_REASON_SENTENCES[loginPath.fallbackReason])}</li>`
+		: '';
+
+	return `
+	<h2>Settings used for this test:</h2>
+	<ul>
+		<li><strong>Source:</strong> ${escapeHtml(LOGIN_PATH_SOURCE_LABELS[loginPath.path])}</li>${fallbackLine}
+	</ul>`;
+}
+
 /**
  * The click handler lives in a script that carries the response's Content-Security-Policy
  * nonce. An event-handler attribute such as `onclick` cannot carry a nonce, so a policy
@@ -46,9 +83,12 @@ export function renderOidcTestSuccess(
 	{
 		claims,
 		userInfo,
+		loginPath,
 	}: {
 		claims: Record<string, unknown>;
 		userInfo: Record<string, unknown>;
+		/** Where the test read its settings. When it is absent, the page has no settings section. */
+		loginPath?: OidcLoginPath;
 	},
 	cspNonce: string,
 ): string {
@@ -71,7 +111,7 @@ export function renderOidcTestSuccess(
 		<li><strong>First Name:</strong> ${firstName}</li>
 		<li><strong>Last Name:</strong> ${lastName}</li>
 		<li><strong>Subject:</strong> ${sub}</li>
-	</ul>
+	</ul>${renderLoginPath(loginPath)}
 	<details>
 		<summary>Show full claims (for debugging role mapping)</summary>
 		<p class="claims-warning">Contains identity data from your IdP. Avoid sharing publicly.</p>
