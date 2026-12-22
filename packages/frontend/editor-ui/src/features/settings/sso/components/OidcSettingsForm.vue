@@ -9,6 +9,7 @@ import {
 	N8nCombobox,
 	N8nInput,
 	N8nSelect2,
+	N8nText,
 	type SelectOptionBase,
 	type SelectValue,
 } from '@n8n/design-system';
@@ -23,6 +24,7 @@ import { type OidcConfigDto } from '@n8n/api-types';
 import ConfirmProvisioningDialog from '../provisioning/components/ConfirmProvisioningDialog.vue';
 import EnabledStateDot from './EnabledStateDot.vue';
 import RoleMappingRuleEditor from '../provisioning/components/RoleMappingRuleEditor.vue';
+import RuleSectionHeader from '@/features/settings/sso/provisioning/components/RuleSectionHeader.vue';
 import UserRoleProvisioningDropdown from '../provisioning/components/UserRoleProvisioningDropdown.vue';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
@@ -103,6 +105,7 @@ const accessTokenAudience = ref('');
 const userClaim = ref('');
 const userClaimSearch = ref('');
 const DEFAULT_USER_CLAIM = 'sub';
+const USER_CLAIM_ERROR_ID = 'oidc-user-claim-error';
 // IdPs put the user ID in different access token claims. The list shows the usual ones, and an
 // admin can type another claim name.
 const userClaimHints = computed<Record<string, string>>(() => ({
@@ -477,6 +480,11 @@ onMounted(async () => {
 				</small>
 			</div>
 			<template v-if="isSsoSourceOnTriggers">
+				<RuleSectionHeader
+					data-test-id="oidc-triggers-heading"
+					:title="i18n.baseText('settings.sso.settings.oidc.triggers.title')"
+					:description="i18n.baseText('settings.sso.settings.oidc.triggers.description')"
+				/>
 				<div :class="$style.group">
 					<label
 						>{{ i18n.baseText('settings.sso.settings.oidc.accessTokenAudience.label') }}
@@ -516,14 +524,25 @@ onMounted(async () => {
 								? i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
 								: undefined
 						"
+						:aria-invalid="isUserClaimSearchInvalid || undefined"
+						:aria-describedby="isUserClaimSearchInvalid ? USER_CLAIM_ERROR_ID : undefined"
 						@update:model-value="onUserClaimSelect"
 						@update:search-term="(term: string) => (userClaimSearch = term)"
 					>
 						<template #item-trailing="{ item, ui }">
-							<span :class="[ui.class, $style.claimHint]">{{ userClaimHint(item.value) }}</span>
+							<N8nText :class="[ui.class, $style.claimHint]" step="2xs" color="text-light">{{
+								userClaimHint(item.value)
+							}}</N8nText>
 						</template>
 					</N8nCombobox>
-					<small>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.help') }}</small>
+					<small
+						v-if="isUserClaimSearchInvalid"
+						:id="USER_CLAIM_ERROR_ID"
+						:class="$style.fieldError"
+						data-test-id="oidc-user-claim-error"
+						>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.invalid') }}</small
+					>
+					<small v-else>{{ i18n.baseText('settings.sso.settings.oidc.userClaim.help') }}</small>
 				</div>
 			</template>
 		</div>

@@ -636,6 +636,7 @@ describe('SettingsSso View', () => {
 				const { getByTestId } = renderOidcForm('true');
 
 				const audience = await waitFor(() => getByTestId('oidc-access-token-audience'));
+				expect(getByTestId('oidc-triggers-heading')).toHaveTextContent('SSO on triggers');
 				await waitFor(() => expect(audience).toHaveValue('api://default'));
 				await userEvent.clear(audience);
 				await userEvent.type(audience, ' api://n8n ');
@@ -687,11 +688,12 @@ describe('SettingsSso View', () => {
 				);
 			});
 
-			it('offers no expression as the user claim', async () => {
+			it('offers no expression as the user claim and marks the input invalid', async () => {
 				const { getByTestId } = renderOidcForm('true');
 
 				const claim = await getUserClaimInput(getByTestId);
 				await waitFor(() => expect(claim).toHaveValue('uid'));
+				expect(claim).not.toHaveAttribute('aria-invalid');
 				await userEvent.clear(claim);
 				await userEvent.type(claim, '=uid');
 				const listbox = await getOpenListbox();
@@ -700,12 +702,17 @@ describe('SettingsSso View', () => {
 					await within(listbox).findByText('Enter a claim name. Expressions are not allowed.'),
 				).toBeVisible();
 				expect(within(listbox).queryByRole('option', { name: /^=uid/ })).not.toBeInTheDocument();
+				const error = getByTestId('oidc-user-claim-error');
+				expect(error).toHaveTextContent('Enter a claim name. Expressions are not allowed.');
+				expect(claim).toHaveAttribute('aria-invalid', 'true');
+				expect(claim).toHaveAttribute('aria-describedby', error.id);
 			});
 
 			it('hides the fields without the flag and keeps the stored values on save', async () => {
 				const { getByTestId, queryByTestId } = renderOidcForm('false');
 
 				await waitFor(() => expect(getByTestId('oidc-client-id')).toHaveValue('sso-client'));
+				expect(queryByTestId('oidc-triggers-heading')).not.toBeInTheDocument();
 				expect(queryByTestId('oidc-access-token-audience')).not.toBeInTheDocument();
 				expect(queryByTestId('oidc-user-claim')).not.toBeInTheDocument();
 
