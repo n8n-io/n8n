@@ -1490,11 +1490,24 @@ export class EnterpriseWorkflowService {
 		destinationProject: Project,
 		toUnpublish: Map<string, WorkflowEntity> = new Map(),
 	) {
-		let movedWorkflowIds: string[] = [];
-		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
-			movedWorkflowIds = await this.writeOwnerSharings(workflows, destinationProject, ctx);
+		const movedWorkflowIds = workflows
+			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
+			.map((workflow) => workflow.id);
 
+		await this.workflowRepository.manager.transaction(async (trx) => {
 			for (const workflow of workflows) {
+				// Remove all sharings
+				await trx.remove(workflow.shared);
+
+				// Create new owner-sharing
+				await trx.save(
+					trx.create(SharedWorkflow, {
+						workflowId: workflow.id,
+						projectId: destinationProject.id,
+						role: 'workflow:owner',
+					}),
+				);
+
 				const loaded = toUnpublish.get(workflow.id);
 				if (!loaded || !this.isActiveWorkflow(workflow)) continue;
 
