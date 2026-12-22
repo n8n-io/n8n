@@ -2,8 +2,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { withTimeout } from '@n8n/utils/promise/with-timeout';
-
 import { logs } from './process';
 import type { HarnessStack } from './stack';
 
@@ -51,7 +49,11 @@ type Check = [label: string, actual: unknown, expected: Expectation];
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const TEARDOWN_MS = 60_000;
+export interface ScenarioTestInfo {
+	readonly error?: { message?: string };
+	outputPath(...segments: string[]): string;
+	attach(name: string, options: { body: string; contentType: string }): Promise<void>;
+}
 
 export class Scenario {
 	readonly variant: Variant = variant();
@@ -130,49 +132,30 @@ export class Scenario {
 		return out;
 	}
 
-	/** Limits the body to the test timeout and extends the test, so a late body still leaves its logs and record. */
-	async run(
-		testInfo: {
-			readonly timeout: number;
-			setTimeout(timeoutMs: number): void;
-			attach(name: string, options: { body: string; contentType: string }): Promise<void>;
-		},
-		body: () => Promise<void>,
-	) {
-		const errors: unknown[] = [];
-		const bodyMs = testInfo.timeout;
-		if (bodyMs > 0) testInfo.setTimeout(2 * bodyMs + TEARDOWN_MS);
+	/** Saves the logs, stops the stack and attaches the record; returns what failed besides the test itself. */
+	async finish(testInfo: Pick<ScenarioTestInfo, 'error' | 'attach'>): Promise<string[]> {
+		// A test body that timed out still runs and can add to `result` while the stack stops.
+		const record: Record<string, unknown> = { ...this.result, timeline: [...this.timeline] };
+		const failures = ((record.failedChecks as string[] | undefined) ?? []).map(
+			(check) => `failed check: ${check}`,
+		);
+		if (testInfo.error) record.error = testInfo.error.message;
 		try {
-			const finished = body();
-			await (bodyMs > 0
-				? withTimeout(
-						finished,
-						bodyMs,
-						() => new Error(`scenario body did not finish in ${bodyMs}ms`),
-					)
-				: finished);
+			await this.collectLogs();
 		} catch (error) {
-			errors.push(error);
-			this.result.error = message(error);
-			await this.collectLogs().catch((logError: unknown) => {
-				this.result.logsError = message(logError);
-			});
+			record.logsError = message(error);
 		}
 		try {
 			await this.harness.stop();
 		} catch (error) {
-			errors.push(error);
-			this.result.stopError = message(error);
+			record.stopError = message(error);
+			failures.push(`the stack did not stop: ${message(error)}`);
 		}
-		const failed = (this.result.failedChecks as string[] | undefined) ?? [];
-		if (errors.length === 0 && failed.length > 0)
-			errors.push(new Error(`failed checks: ${failed.join('; ')}`));
-		this.result.scenarioMs = Date.now() - this.started;
-		this.result.timeline = this.timeline;
+		record.scenarioMs = Date.now() - this.started;
 		await testInfo.attach('scenario', {
-			body: JSON.stringify(this.result, null, 2),
+			body: JSON.stringify(record, null, 2),
 			contentType: 'application/json',
 		});
-		if (errors.length > 0) throw errors[0];
+		return failures;
 	}
 }

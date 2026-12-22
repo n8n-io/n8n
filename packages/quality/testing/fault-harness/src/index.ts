@@ -1,5 +1,6 @@
 export { FILES } from './hooks/spec';
 export { hook } from './hooks/control';
+export { scenarioFixture } from './fixture';
 export { HarnessStack, stopAllStacks } from './stack';
 export { freeze, signal, startAgain, until, waitForExit, waitForLog } from './process';
 export { anything, below, excludes, includes, is, isNot, Scenario } from './scenario';

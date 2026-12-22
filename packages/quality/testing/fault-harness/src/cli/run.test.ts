@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { MANIFEST_PATH, PLAYWRIGHT_DIR } from './manifest';
-import { parseRunArgs, runFailed, variantEnv } from './run';
+import { formatTable, parseRunArgs, runFailed, variantEnv } from './run';
 
 const row = { name: 'a', variant: 'before' as const, image: 'n8nio/n8n:1', passed: 2, total: 2 };
 
@@ -30,6 +30,19 @@ describe('runFailed', () => {
 	it('does not fail on a variant with no image', () => {
 		expect(runFailed([row, { ...row, image: '-', passed: 0, total: 0, note: 'no image' }])).toBe(
 			false,
+		);
+	});
+});
+
+describe('formatTable', () => {
+	it('lists the failures of a variant under its row', () => {
+		expect(formatTable([{ ...row, passed: 1, failures: ['run 2: boom'] }, row])).toBe(
+			[
+				'scenario | variant | image | passed',
+				'a | before | n8nio/n8n:1 | 1/2',
+				'  run 2: boom',
+				'a | before | n8nio/n8n:1 | 2/2',
+			].join('\n'),
 		);
 	});
 });

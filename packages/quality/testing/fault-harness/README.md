@@ -19,7 +19,7 @@ Docker must be running. A stack starts Postgres, Redis, a main and its workers a
 
 A scenario reproduces one bug, and it runs twice. The `before` variant runs on a release that has the bug and checks that the bug shows. The `after` variant runs on the first release with the fix and checks that the bug is gone.
 
-The scenarios live in `packages/quality/testing/playwright/tests/infrastructure/fault-harness/`. The file `scenarios.json` in that directory lists each one with its spec file and its `before` and `after` images. The `pnpm scenarios` command reads that list, pulls the images it needs, runs each variant several times and prints a table of passes. Build the packages the Playwright suite depends on first:
+The scenarios live in `packages/quality/testing/playwright/tests/infrastructure/fault-harness/`. The file `scenarios.json` in that directory lists each one with its spec file and its `before` and `after` images. The `pnpm scenarios` command reads that list, pulls the images it needs, runs each variant several times and prints a table of passes, with the reason for each run that failed. Build the packages the Playwright suite depends on first:
 
 ```bash
 pnpm turbo build --filter='n8n-playwright^...' > build.log 2>&1
@@ -35,7 +35,7 @@ A `before` run passes only when it shows the bug as the spec describes. A `befor
 
 The command prints the results directory when it finishes. By default it is `fault-harness-results/<timestamp>/` under your system temporary directory, and `--out` changes it. Each variant writes a Playwright JSON report, `<scenario>.<variant>.json`, with one test result per run. Each result has a `scenario` attachment, base64-encoded JSON, that holds the record of the run: the values the scenario recorded, the checks that failed, any error, and a timeline of the steps with their times in milliseconds.
 
-The container logs of a run are in `<scenario>.<variant>/<test>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on. The runner writes them when the scenario body throws or runs longer than the test timeout. A spec that calls `s.collectLogs()` writes them on every run.
+The container logs of a run are in `<scenario>.<variant>/<test>/<scenario>/logs/`, one file for each n8n process: `main.log`, `worker-1.log` and so on. Playwright adds `-repeat1` to the `<test>` folder of the second run, `-repeat2` to the third, and so on; the table shows that suffix. If a log cannot be saved, the record has a `logsError`.
 
 To run one spec without the table, run Playwright from its package:
 
@@ -48,17 +48,16 @@ Set `TEST_IMAGE_N8N` on the command itself, because the containers package reads
 
 ## Write a scenario
 
-A scenario is a Playwright spec in the fault-harness directory plus an entry in `scenarios.json`. The spec starts a stack with `HarnessStack.start`, declares the hooks it needs, drives the stack, and then checks the outcome for the variant under test. This example pauses a job on the worker, sends SIGTERM, releases the job and checks that the execution still finishes:
+A scenario is a Playwright spec in the fault-harness directory plus an entry in `scenarios.json`. The spec starts a stack with the `scenario` fixture, declares the hooks it needs, drives the stack, and then checks the outcome for the variant under test. This example pauses a job on the worker, sends SIGTERM, releases the job and checks that the execution still finishes:
 
 ```ts
-import { expect, test } from '@playwright/test';
-import { chain, FILES, hook, is, nodes, HarnessStack, Scenario, signal, stopAllStacks, waitForExit, webhookPath } from '@n8n/fault-harness';
+import { test as base } from '@playwright/test';
+import { chain, FILES, is, nodes, scenarioFixture, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
 
-test.afterEach(async () => await stopAllStacks());
+const test = base.extend({ scenario: scenarioFixture });
 
-test('worker drain: a running job finishes before the worker exits', async () => {
-	const harness = await HarnessStack.start({
-		name: 'drain-example',
+test('worker drain: a running job finishes before the worker exits', async ({ scenario }) => {
+	const { s, harness } = await scenario('drain-example', {
 		workers: 1,
 		runners: 'internal',
 		scale: 6,
@@ -72,37 +71,33 @@ test('worker drain: a running job finishes before the worker exits', async () =>
 			},
 		],
 	});
-	const s = new Scenario('drain-example', harness, test.info().outputPath());
 
-	await s.run(test.info(), async () => {
-		await harness.api.signIn();
-		const path = webhookPath('drain');
-		await harness.api.createWorkflow(chain('drain', [nodes.webhook(path), nodes.code('Code', 'return [{ json: {} }];')]));
+	await harness.api.signIn();
+	const path = webhookPath('drain');
+	await harness.api.createWorkflow(chain('drain', [nodes.webhook(path), nodes.code('Code', 'return [{ json: {} }];')]));
 
-		const worker = harness.worker(1);
-		const point = hook([worker], 'job-start');
-		await point.arm();
-		const hit = point.waitHit(30_000);
-		await harness.api.webhook(path);
-		const { detail } = await hit;
+	const worker = harness.worker(1);
+	const point = harness.hook('job-start');
+	await point.arm();
+	const hit = point.waitHit(30_000);
+	await harness.api.webhook(path);
+	const { detail } = await hit;
 
-		await signal(worker, 'SIGTERM');
-		await point.release(worker);
-		const exit = await waitForExit(worker, 90_000);
-		const execution = await harness.db.waitForExecution(String(detail.executionId), 90_000);
+	await signal(worker, 'SIGTERM');
+	await point.release(worker);
+	const exit = await waitForExit(worker, 90_000);
+	const execution = await harness.db.waitForExecution(String(detail.executionId), 90_000);
 
-		const failed = s.verify({
-			always: [['worker exit code', exit?.exitCode, is(0)]],
-			after: [['execution status', execution.status, is('success')]],
-		});
-		expect(failed).toEqual([]);
+	s.verify({
+		always: [['worker exit code', exit?.exitCode, is(0)]],
+		after: [['execution status', execution.status, is('success')]],
 	});
 });
 ```
 
 Always wait on something the product does: a log line that names an execution id, a process exit, a row in Postgres, or a state in Bull. Never wait a fixed time, because Docker timing varies from run to run. Log text can change between versions, so when the line you need differs between the `before` and `after` images, add an `observe` hook on the method instead and wait for its hit.
 
-Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of `[label, value, expectation]` entries, runs the lists for the current variant together with `always`, and returns the labels that failed. The expectations are `is`, `isNot`, `below`, `includes`, `excludes` and `anything`. Use `s.mark`, `s.step` and `s.race` to add steps to the timeline, and `s.set` to record values in the record. `s.run` stops the stack and attaches the record to the test whatever happens, and it fails the test when a check failed or the stack did not stop. `s.run` gives the body the whole test timeout, so the start of the stack does not use it up. `s.collectLogs` saves the container logs and returns them by container name. It throws when it cannot read or write one.
+Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of `[label, value, expectation]` entries, runs the lists for the current variant together with `always`, and returns the labels that failed. The expectations are `is`, `isNot`, `below`, `includes`, `excludes` and `anything`. Use `s.mark`, `s.step` and `s.race` to add steps to the timeline, and `s.set` to record values in the record. After the test, the fixture saves the logs, stops the stack and attaches the record, also when the test timed out. It fails the test when a check failed or the stack did not stop, so a spec needs no assertion on `s.verify`. Do not stop the stack in an `afterEach`, because it runs before the fixture saves the logs. Call `s.collectLogs` to read the logs in a check: it saves the container logs and returns them by container name. It throws when it cannot read or write one.
 
 To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. The key is the scenario name, in lower case with dashes. The entry names the `spec` file, the released `before` and `after` images (`null` when no release has the fix yet), the `issue` it reproduces, and optionally `env` values whose names start with `FAULT_HARNESS_`. Two entries can share one spec and differ only in `env`; the external runner variants do this with `FAULT_HARNESS_RUNNERS=external`.
 
@@ -144,7 +139,7 @@ Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`.
 
 Hooks depend on compiled file paths and on class and method names, so a refactor in n8n can break them. The install check names every hook that does not install. Log text can change between versions.
 
-The runners image follows `TEST_IMAGE_N8N` with the same registry, organisation and tag: `ghcr.io/n8n-io/n8n:pr-1` gives `ghcr.io/n8n-io/runners:pr-1`. `TEST_IMAGE_TASK_RUNNER` overrides it. The `image` option of `HarnessStack.start` changes only the n8n image, so use it only with internal runners.
+The runners image follows `TEST_IMAGE_N8N` with the same registry, organisation and tag: `ghcr.io/n8n-io/n8n:pr-1` gives `ghcr.io/n8n-io/runners:pr-1`. `TEST_IMAGE_TASK_RUNNER` overrides it, but `pnpm scenarios` ignores that value and always uses the runners image of each variant. The `image` option of `HarnessStack.start` changes only the n8n image, so use it only with internal runners.
 
 A test with shortened timeouts shows the mechanism of a bug, not its timing in production.
 
