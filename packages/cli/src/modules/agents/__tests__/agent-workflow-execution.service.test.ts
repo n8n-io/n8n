@@ -1497,6 +1497,62 @@ describe('AgentWorkflowExecutionService', () => {
 			expect(waitForRoom).toHaveBeenCalledWith('background');
 		});
 
+		it('does not start a waiting stored or inline turn after the workflow stops', async () => {
+			for (const mode of ['stored', 'inline'] as const) {
+				const gate = makeGate(1);
+				const { service, agentRepository, reconstructionService } = makeService({ gate });
+				const holder = await gate.waitForRoom('chat');
+				expect(holder.admitted).toBe(true);
+				if (!holder.admitted) throw new Error('expected holder admission');
+
+				const abortController = new AbortController();
+				const workflowContext: ExecuteAgentWorkflowContext = {
+					workflowId: 'wf-1',
+					callingNodeName: 'Message an Agent',
+					nodes: [],
+					runExecutionData: { resultData: { runData: {} } } as unknown as IRunExecutionData,
+					abortSignal: abortController.signal,
+				};
+
+				const waiting =
+					mode === 'stored'
+						? service.executeForWorkflow(
+								agentId,
+								'hello',
+								'execution-1',
+								'thread-1',
+								projectId,
+								undefined,
+								undefined,
+								undefined,
+								workflowContext,
+							)
+						: service.executeInlineForWorkflow(
+								inlinePayload,
+								'hello',
+								'execution-1',
+								'thread-1',
+								projectId,
+								undefined,
+								'production',
+								undefined,
+								workflowContext,
+							);
+				await Promise.resolve();
+				expect(gate.waiting()).toBe(1);
+
+				abortController.abort(new DOMException('Execution stopped', 'AbortError'));
+
+				await expect(waiting).rejects.toThrow('Execution stopped');
+				expect(gate.waiting()).toBe(0);
+
+				holder.claim.release();
+				expect(gate.turnsHere()).toBe(0);
+				expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+				expect(reconstructionService.reconstructFromResolvedSource).not.toHaveBeenCalled();
+			}
+		});
+
 		it('stops a loop between an agent and its approval workflow at the depth limit', async () => {
 			const { service, reconstructionService } = makeService();
 			reconstructionService.reconstructFromResolvedSource.mockResolvedValue(

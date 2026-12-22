@@ -268,7 +268,8 @@ export class AgentWorkflowExecutionService {
 	 * limit, so a loop through it stops too. A worker runs workflows within its
 	 * own job limit, so the gate applies only on mains.
 	 */
-	private async runWorkflowTurn<T>(turn: () => Promise<T>): Promise<T> {
+	private async runWorkflowTurn<T>(turn: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
+		abortSignal?.throwIfAborted();
 		const depth = turnDepth();
 		if (depth >= MAX_TURN_DEPTH) {
 			throw new UserError(
@@ -276,11 +277,23 @@ export class AgentWorkflowExecutionService {
 			);
 		}
 		if (this.cluster.isWorker) return await turn();
-		const admission = await this.gate.waitForRoom(runsInParentPlace() ? 'nested' : 'background');
+		const turnClass = runsInParentPlace() ? 'nested' : 'background';
+		const admission = await this.gate.waitForRoom(
+			turnClass,
+			...(abortSignal ? [{ abortSignal }] : []),
+		);
 		if (!admission.admitted) {
+			abortSignal?.throwIfAborted();
+			if (admission.reason === 'left') {
+				throw new DOMException('Workflow execution stopped', 'AbortError');
+			}
 			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
 				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
 			});
+		}
+		if (abortSignal?.aborted) {
+			admission.claim.release();
+			abortSignal.throwIfAborted();
 		}
 		return await admission.claim.run(turn);
 	}
@@ -894,6 +907,7 @@ export class AgentWorkflowExecutionService {
 					streamObserver,
 					prepareForEval,
 				}),
+			workflowContext?.abortSignal,
 		);
 	}
 
@@ -1346,6 +1360,7 @@ export class AgentWorkflowExecutionService {
 					workflowContext,
 					options,
 				),
+			workflowContext?.abortSignal,
 		);
 	}
 
