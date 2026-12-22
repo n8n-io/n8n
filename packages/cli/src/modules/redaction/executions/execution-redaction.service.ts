@@ -429,10 +429,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				(id) => !own.includes(id),
 			);
 			if (own.length === 0 && reported.length === 0) continue;
-			const fromStoredSubWorkflows = this.storedSubWorkflowCredentialIds(
-				execution.workflowData.nodes,
-				runData,
-			);
+			const fromStoredSubWorkflows =
+				reported.length > 0
+					? this.storedSubWorkflowCredentialIds(execution.workflowData.nodes, runData)
+					: new Set<string>();
 			credentialIdsByExecution.set(execution, { own, reported, fromStoredSubWorkflows });
 		}
 		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted };
