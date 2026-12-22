@@ -192,6 +192,7 @@ export function checkCallableWorkflowCompatibility(
 }
 
 interface RawFormField {
+	requiredField?: unknown;
 	fieldLabel?: unknown;
 	fieldName?: unknown;
 	fieldType?: unknown;
@@ -200,6 +201,7 @@ interface RawFormField {
 }
 
 interface ResolvedFormField {
+	required: boolean;
 	schemaKey: string;
 	rawIdentifier: string;
 	type: string;
@@ -317,6 +319,7 @@ function resolveFormTriggerFields(triggerNode: INode): ResolvedFormField[] {
 			schemaKey,
 			rawIdentifier,
 			type: formFieldInputType(raw),
+			required: raw.requiredField === true && raw.fieldType !== 'hiddenField',
 			...(schemaKey !== rawIdentifier ? { description: rawIdentifier } : {}),
 			...(label !== schemaKey ? { label } : {}),
 		};
@@ -366,14 +369,17 @@ export function listCallableTriggerInputFields(
 	}
 }
 
-/** The label of each input whose name differs from its text in the trigger, by input name. */
-export function listCallableTriggerInputLabels(
-	trigger: DetectedCallableTrigger,
-): Record<string, string> | undefined {
-	const entries = listCallableTriggerInputFields(trigger).flatMap((field) =>
-		field.label ? [[field.name, field.label] as const] : [],
+// Keep form defaults separate from runtime validation. Existing tools keep their own settings.
+export function callableTriggerInputMetadata(trigger: DetectedCallableTrigger) {
+	if (trigger.triggerType !== 'formTrigger') return {};
+	const fields = resolveFormTriggerFields(trigger.node);
+	const labels = fields.flatMap(({ schemaKey, label }) =>
+		label ? [[schemaKey, label] as const] : [],
 	);
-	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+	return {
+		...(labels.length > 0 && { inputLabels: Object.fromEntries(labels) }),
+		requiredFormInputs: fields.filter((field) => field.required).map((field) => field.schemaKey),
+	};
 }
 
 function requiredFieldTypeToZod(type: string | undefined, label: string): z.ZodTypeAny {

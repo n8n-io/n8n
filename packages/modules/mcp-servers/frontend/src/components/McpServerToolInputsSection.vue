@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
 	MCP_SERVER_TOOL_INPUT_DESCRIPTION_MAX_LENGTH,
+	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolAiInputSettings,
 	type McpServerToolFieldType,
 	type McpServerToolInputField,
@@ -21,6 +22,7 @@ import {
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, useId } from 'vue';
+import { I18nT } from 'vue-i18n';
 
 import {
 	DEFAULT_AI_INPUT_SETTINGS,
@@ -49,6 +51,7 @@ function fixedPlaceholderKey(type: Exclude<McpServerToolFieldType, 'boolean'>) {
 // description for the model and a Required setting) or pinned to a fixed value. A viewer sees the
 // configured settings as text.
 const props = defineProps<{
+	trigger?: CustomMcpWorkflowTriggerKind;
 	inputs: McpServerToolInputField[];
 	settings: Record<string, McpServerToolInputSettings>;
 	fixedRawValues: Record<string, string>;
@@ -116,6 +119,11 @@ function readonlyFixedText(field: McpServerToolInputField): string | null {
 	return formatReadonlyFixedValue(current.value, field.type);
 }
 
+// Quote strings on an untyped input so that "1" and 1 stay distinct when a tag changes.
+function choiceTags(field: McpServerToolInputField): string[] {
+	return aiSetting(field.name).enum?.map((value) => formatFixedInputValue(value, field.type)) ?? [];
+}
+
 function isJsonType(type: McpServerToolFieldType): type is 'array' | 'object' | 'any' {
 	return type === 'array' || type === 'object' || type === 'any';
 }
@@ -157,7 +165,13 @@ function inputErrorId(index: number) {
 			</N8nText>
 		</div>
 		<N8nText tag="p" size="small" color="text-light">
-			{{ i18n.baseText('mcpServers.tools.modal.inputs.intro') }}
+			<template v-if="trigger === 'webhook'">{{
+				i18n.baseText('mcpServers.tools.modal.inputs.webhook')
+			}}</template>
+			<template v-else-if="trigger === 'chatTrigger'">{{
+				i18n.baseText('mcpServers.tools.modal.inputs.chatTrigger')
+			}}</template>
+			<template v-else>{{ i18n.baseText('mcpServers.tools.modal.inputs.intro') }}</template>
 		</N8nText>
 
 		<N8nLoading v-if="loading" :rows="2" data-test-id="mcp-tool-dialog-inputs-loading" />
@@ -314,13 +328,20 @@ function inputErrorId(index: number) {
 						}}
 					</N8nText>
 					<template v-if="!isJsonType(field.type) || aiSetting(field.name).enum">
-						<label v-if="canUpdate" :for="choicesId(index)" :class="$style.subLabel">
+						<N8nText
+							v-if="canUpdate"
+							tag="label"
+							:for="choicesId(index)"
+							step="2xs"
+							color="text-light"
+							bold
+						>
 							{{ i18n.baseText('mcpServers.tools.modal.inputs.choices') }}
-						</label>
+						</N8nText>
 						<N8nTagsInput2
 							v-if="canUpdate"
 							:id="choicesId(index)"
-							:model-value="aiSetting(field.name).enum?.map(String) ?? []"
+							:model-value="choiceTags(field)"
 							:placeholder="i18n.baseText('mcpServers.tools.modal.inputs.choicesPlaceholder')"
 							:disabled="drafting || busy"
 							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
@@ -339,11 +360,13 @@ function inputErrorId(index: number) {
 							size="small"
 							:class="$style.readonlyValue"
 						>
-							{{
-								i18n.baseText('mcpServers.tools.modal.inputs.choicesReadonly', {
-									interpolate: { values: aiSetting(field.name).enum?.join(', ') ?? '' },
-								})
-							}}
+							<I18nT keypath="mcpServers.tools.modal.inputs.choicesReadonly" scope="global">
+								<template #values>
+									<template v-for="(value, i) in choiceTags(field)" :key="i">
+										{{ i ? ', ' : '' }}<bdi>{{ value }}</bdi>
+									</template>
+								</template>
+							</I18nT>
 						</N8nText>
 						<N8nText
 							v-if="inputErrors[field.name]"

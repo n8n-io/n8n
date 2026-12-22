@@ -37,7 +37,7 @@ import {
 	findCallableTriggerNode,
 	inferCallableTriggerInputSchema,
 	isCapturedHttpResponse,
-	listCallableTriggerInputLabels,
+	callableTriggerInputMetadata,
 	resolveCallableTriggerOutput,
 	shouldCaptureCallableTriggerResponse,
 	toCallableTriggerInputJsonSchema,
@@ -88,6 +88,7 @@ export type CallableWorkflowDescription =
 			trigger: CallableWorkflowTriggerKind;
 			/** The text of each input in the trigger, by input name, when the name differs from it. */
 			inputLabels?: Record<string, string>;
+			requiredFormInputs?: string[];
 			/** The node names of the workflow version that was read. */
 			nodeNames: string[];
 	  }
@@ -202,7 +203,6 @@ export class CallableWorkflowRunner {
 		});
 		if ('reason' in checked) return { callable: false, reason: checked.reason };
 		const { workflow, trigger, published } = checked;
-		const inputLabels = listCallableTriggerInputLabels(trigger);
 		return {
 			callable: true,
 			...(published ? {} : { published: false as const }),
@@ -210,7 +210,7 @@ export class CallableWorkflowRunner {
 			description: workflow.description ?? null,
 			inputSchema: toCallableTriggerInputJsonSchema(trigger),
 			trigger: trigger.triggerType,
-			...(inputLabels ? { inputLabels } : {}),
+			...callableTriggerInputMetadata(trigger),
 			nodeNames: workflow.nodes.map((node) => node.name),
 		};
 	}

@@ -204,13 +204,20 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		}
 
 		const [inputs, outputs] = await Promise.all([
-			this.listInputs(projectId, workflowId),
+			this.inspectInputs(projectId, workflowId),
 			this.inspectOutputs(workflowId, user),
 		]);
-		return { sourceName: workflow.name, inputs, outputs };
+		return { sourceName: workflow.name, ...inputs, outputs };
 	}
 
 	async listInputs(projectId: string, workflowId: string): Promise<McpServerToolField[]> {
+		return (await this.inspectInputs(projectId, workflowId)).inputs;
+	}
+
+	private async inspectInputs(
+		projectId: string,
+		workflowId: string,
+	): Promise<Pick<WorkflowToolInspection, 'inputs' | 'trigger'>> {
 		let loaded = null;
 		try {
 			loaded = await this.workflowLoader.loadWorkflow(
@@ -225,19 +232,20 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 					workflowName: '',
 				});
 			} else if (error instanceof CallableWorkflowUnavailableError) {
-				return [];
+				return { inputs: [] };
 			} else {
 				throw error;
 			}
 		}
-		if (!loaded) return [];
+		if (!loaded) return { inputs: [] };
 		const trigger = findCallableTriggerNode(loaded, SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS);
-		if (!trigger) return [];
-		return listCallableTriggerInputFields(trigger).map((field) => ({
+		if (!trigger) return { inputs: [] };
+		const inputs = listCallableTriggerInputFields(trigger).map((field) => ({
 			name: field.name,
 			type: normalizeInputFieldType(field.type),
 			...(field.label ? { label: field.label } : {}),
 		}));
+		return { inputs, trigger: trigger.triggerType };
 	}
 
 	private async inspectOutputs(

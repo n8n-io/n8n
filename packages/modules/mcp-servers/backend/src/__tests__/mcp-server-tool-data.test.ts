@@ -227,6 +227,14 @@ describe('applyInputSettings', () => {
 		expect(applyInputSettings(SCHEMA, new Map())).toBe(SCHEMA);
 	});
 
+	it('omits saved choices that conflict with the current trigger type', () => {
+		const schema = applyInputSettings(
+			SCHEMA,
+			new Map([['days', { mode: 'ai', description: '', required: true, enum: ['one'] }]]),
+		);
+		expect(schema.properties?.days).toEqual({ description: 'days', anyOf: [{ type: 'number' }] });
+	});
+
 	it('adds AI descriptions and required flags without null, and omits fixed inputs from the schema', () => {
 		const schema = applyInputSettings(
 			SCHEMA,

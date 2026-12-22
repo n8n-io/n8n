@@ -57,6 +57,7 @@ export type WorkflowToolDescription =
 			trigger?: CustomMcpWorkflowTriggerKind;
 			/** The text of each input in the trigger, by input name, when the name differs from it. */
 			inputLabels?: Record<string, string>;
+			requiredFormInputs?: string[];
 			nodeNames: string[];
 	  }
 	| { callable: false; reason: WorkflowToolRefusal };
@@ -115,6 +116,7 @@ export type WorkflowToolRunResult =
  * of a workflow, filtered to the data that the user can already see.
  */
 export interface WorkflowToolInspection {
+	trigger?: CustomMcpWorkflowTriggerKind;
 	sourceName: string | null;
 	inputs: McpServerToolField[];
 	outputs: McpServerToolField[] | null;

@@ -1451,6 +1451,18 @@ describe('McpServerContentsTab', () => {
 			expect(link.closest('a') ?? link).toHaveAttribute('target', '_blank');
 		});
 
+		it.each([
+			['webhook', 'The Webhook trigger provides these inputs automatically.'],
+			['chatTrigger', 'The Chat Trigger provides these inputs automatically.'],
+		] as const)('explains the generated inputs for %s', async (trigger, hint) => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+			api.getToolDetail.mockResolvedValue(toolDetail({ trigger }));
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			expect(await screen.findByText(hint, { exact: false })).toBeVisible();
+		});
+
 		it('shows the Form label next to an input name that differs from it', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			api.getToolDetail.mockResolvedValue(
@@ -2037,6 +2049,43 @@ describe('McpServerContentsTab', () => {
 								required: true,
 								enum: ['spring', 'fall'],
 							},
+						},
+					},
+				),
+			);
+		});
+
+		it('keeps strings distinct from numbers and booleans when editing choices on an any input', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'id',
+							type: 'any',
+							mode: 'ai',
+							description: '',
+							required: false,
+							enum: ['1', 1, 'true', true, 'remove'],
+						},
+					],
+				}),
+			);
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			await userEvent.click(await screen.findByRole('button', { name: /Remove .*remove/ }));
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: {
+							id: { mode: 'ai', description: '', required: false, enum: ['1', 1, 'true', true] },
 						},
 					},
 				),

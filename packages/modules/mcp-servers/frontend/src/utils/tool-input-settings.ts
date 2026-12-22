@@ -96,7 +96,12 @@ export function parseInputChoices(
 	return tags.map((tag) => {
 		if (type === 'string') return tag;
 		const parsed = parseFixedInputValue(tag, type);
-		if (parsed.ok && (typeof parsed.value === 'number' || typeof parsed.value === 'boolean')) {
+		if (
+			parsed.ok &&
+			(typeof parsed.value === 'number' ||
+				typeof parsed.value === 'boolean' ||
+				typeof parsed.value === 'string')
+		) {
 			return parsed.value;
 		}
 		return tag;

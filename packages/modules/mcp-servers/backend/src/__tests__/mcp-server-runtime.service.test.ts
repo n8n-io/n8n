@@ -541,6 +541,20 @@ describe('McpServerRuntimeService error_reason mapping', () => {
 			expected: { status: 'error', errorReason: 'refused', refusalReason: 'invalid_fixed_value' },
 		},
 		{
+			name: 'incompatible saved choices to refused and invalid_allowed_values',
+			tool: {
+				toolData: {
+					inputs: { count: { mode: 'ai', description: '', required: true, enum: ['one'] } },
+				},
+			},
+			arrange: (ports) => ports.workflows.describe.mockResolvedValue(describedWorkflow),
+			expected: {
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'invalid_allowed_values',
+			},
+		},
+		{
 			name: 'missing required input to invalid_input',
 			tool: {
 				toolData: { inputs: { topic: { mode: 'ai', description: 'Topic', required: true } } },

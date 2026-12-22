@@ -43,6 +43,7 @@ import {
 import {
 	applyFixedInputs,
 	applyInputSettings,
+	invalidChoiceInput,
 	invalidFixedInputs,
 	invalidInputChoice,
 	missingRequiredInputs,
@@ -1124,7 +1125,7 @@ export class McpServerRuntimeService {
 				ok: false;
 				error: string;
 				errorReason: 'invalid_input' | 'refused';
-				refusalReason?: 'invalid_fixed_value';
+				refusalReason?: 'invalid_fixed_value' | 'invalid_allowed_values';
 		  }
 	> {
 		const settings = readInputSettings(tool.toolData);
@@ -1139,6 +1140,15 @@ export class McpServerRuntimeService {
 		);
 		// A broken tool goes on to the run, which returns the reason.
 		if (!described.callable) return { ok: true, input };
+		const invalidChoice = invalidChoiceInput(described.inputSchema, settings);
+		if (invalidChoice !== undefined) {
+			return {
+				ok: false,
+				error: `The allowed values for input "${invalidChoice}" no longer match the workflow trigger. Ask a server builder to update the tool.`,
+				errorReason: 'refused',
+				refusalReason: 'invalid_allowed_values',
+			};
+		}
 		const invalidFixed = invalidFixedInputs(described.inputSchema, settings);
 		if (invalidFixed.length > 0) {
 			return {

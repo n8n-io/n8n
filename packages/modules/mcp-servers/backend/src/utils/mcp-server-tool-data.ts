@@ -101,6 +101,31 @@ export function invalidFixedInputs(
 	return invalid;
 }
 
+export function choicesMatchType(
+	choices: NonNullable<McpServerToolAiInputSettings['enum']>,
+	type: McpServerToolFieldType,
+): boolean {
+	return choices.every((value) => isValidFixedInputValue(value, type));
+}
+
+/** A published workflow can change its input types after the builder saves the tool. */
+export function invalidChoiceInput(
+	schema: WorkflowToolInputSchema,
+	settings: InputSettings,
+): string | undefined {
+	for (const [name, property] of Object.entries(schema.properties ?? {})) {
+		const setting = settings.get(name);
+		if (
+			setting?.mode === 'ai' &&
+			setting.enum &&
+			!choicesMatchType(setting.enum, declaredInputType(property))
+		) {
+			return name;
+		}
+	}
+	return undefined;
+}
+
 /** The trigger inputs with their settings. Settings of inputs that the trigger lost are left out. */
 export function withInputSettings(
 	fields: McpServerToolField[],
@@ -149,7 +174,9 @@ export function applyInputSettings(
 		}
 		let next = isRecord(property) ? property : {};
 		if (setting.description) next = { ...next, description: setting.description };
-		if (setting.enum) next = { ...next, enum: setting.enum };
+		if (setting.enum && choicesMatchType(setting.enum, declaredInputType(property))) {
+			next = { ...next, enum: setting.enum };
+		}
 		if (setting.required) {
 			required.add(name);
 			next = withoutNullType(next);

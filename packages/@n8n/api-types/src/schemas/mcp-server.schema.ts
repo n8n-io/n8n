@@ -8,6 +8,7 @@ import {
 	AgentPersonalisationConfigSchema,
 	NodeConfigSchema,
 } from '../agents/agent-json-config.schema';
+import { CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS } from '../mcp-triggers';
 import { jsonValueSchema } from './json-value.schema';
 import { projectTypeSchema } from './project.schema';
 
@@ -304,6 +305,7 @@ export const mcpServerToolBrokenReasonSchema = z.enum([
 	'deleted',
 	'moved',
 	'invalid_fixed_value',
+	'invalid_allowed_values',
 	'node_unavailable',
 	'credential_unavailable',
 ]);
@@ -638,6 +640,7 @@ export function isMcpServerNodeToolVariableRoute(nodeType: string, options: unkn
 }
 
 export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
+	trigger: z.enum(CUSTOM_MCP_WORKFLOW_TRIGGER_KINDS).optional(),
 	sourceName: z.string().nullable(),
 	inputs: z.array(mcpServerToolInputFieldSchema),
 	outputs: z.array(mcpServerToolFieldSchema).nullable(),
@@ -863,6 +866,7 @@ export const MCP_SERVER_TOOL_REFUSAL_REASONS = [
 	'node_unavailable',
 	'credential_unavailable',
 	'invalid_fixed_value',
+	'invalid_allowed_values',
 ] as const;
 export const mcpServerToolRefusalReasonSchema = z.enum(MCP_SERVER_TOOL_REFUSAL_REASONS);
 export type McpServerToolRefusalReason = z.infer<typeof mcpServerToolRefusalReasonSchema>;
