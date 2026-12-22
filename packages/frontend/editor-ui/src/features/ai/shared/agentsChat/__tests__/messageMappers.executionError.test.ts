@@ -85,8 +85,39 @@ describe('convertDbMessages — execution errors', () => {
 
 		const messages = convertDbMessages(dbMessages);
 
-		const errorBubble = messages.find((m) => m.content === 'fetch failed');
-		expect(errorBubble).toMatchObject({ role: 'assistant', status: 'error', errorNotice: true });
+		// Only the error bubble, as the live stream shows it: an empty reply bubble
+		// above it would move the error down after the reload.
+		expect(messages).toHaveLength(1);
+		expect(messages[0]).toMatchObject({
+			role: 'assistant',
+			content: 'fetch failed',
+			status: 'error',
+			errorNotice: true,
+			executionId: 'exec-1',
+		});
+	});
+
+	it('keeps the empty reply of a failed turn that carries a background job signal', () => {
+		const backgroundTaskSignal = {
+			kind: 'received',
+			tasks: [{ taskId: 'task-1', title: 'Check the inbox', status: 'completed' }],
+		} as unknown as AgentPersistedMessageDto['backgroundTaskSignal'];
+		const messages = convertDbMessages([
+			{
+				id: 'exec-1:assistant',
+				role: 'assistant',
+				content: [],
+				executionId: 'exec-1',
+				executionStatus: 'error',
+				executionError: 'fetch failed',
+				backgroundTaskSignal,
+			},
+		]);
+
+		// The signal draws the job card, so the reply stays above the error bubble.
+		expect(messages).toHaveLength(2);
+		expect(messages[0]).toMatchObject({ backgroundJobSignal: backgroundTaskSignal });
+		expect(messages[1]).toMatchObject({ content: 'fetch failed', errorNotice: true });
 	});
 
 	it('adds no error bubble to successful turns', () => {

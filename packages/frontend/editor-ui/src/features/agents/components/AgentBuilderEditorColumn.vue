@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
-import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nItemGroup, N8nTabs, N8nText } from '@n8n/design-system';
 import { formatStorageSize } from '@n8n/utils/number/bytes';
 import { useI18n } from '@n8n/i18n';
 import type {
@@ -97,6 +97,8 @@ const props = defineProps<{
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	/** Open and scroll to the budget ("Monthly usage") disclosure; a nonce, so repeats re-focus. */
+	focusBudget?: number;
 	/** Whether the header's Publish button can run now; the Chat chip's "Publish agent" follows it. */
 	publishReady?: boolean;
 	previewDisabledReason?: string;
@@ -547,6 +549,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
 							:validation-issues="configValidationIssues ?? []"
+							:focus-budget="focusBudget"
 							:tool-guardrails-enabled="approvalDestinationsEnabled"
 							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
 							@update:config="emit('update:config', $event)"
@@ -702,31 +705,27 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							@update:config="emit('update:config', $event)"
 						/>
-						<N8nCard
-							v-if="isMcpAvailable"
-							:class="$style.settingsCard"
+						<N8nItemGroup
+							v-if="isMcpAvailable || isTraceCollectionAvailable"
 							data-testid="agent-settings-card"
 						>
 							<AgentMcpPanel
+								v-if="isMcpAvailable"
 								:available-in-mcp="agentAvailableInMcp ?? false"
 								:disabled="childrenDisabled"
 								data-testid="agent-mcp-panel"
 								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
 							/>
-						</N8nCard>
-						<N8nCard
-							v-if="isTraceCollectionAvailable"
-							:class="$style.settingsCard"
-							data-testid="agent-trace-collection-card"
-						>
 							<AgentTraceCollectionPanel
+								v-if="isTraceCollectionAvailable"
 								:project-id="projectId"
 								:agent-id="agentId"
 								:collect-traces="agent?.collectTraces ?? false"
 								:disabled="childrenDisabled"
+								data-testid="agent-trace-collection-card"
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
-						</N8nCard>
+						</N8nItemGroup>
 						<AgentQualitySettingsPanel
 							:project-id="projectId"
 							:agent-id="agentId"
@@ -868,13 +867,6 @@ defineExpose({ onSetupTaskAction });
 	flex-direction: column;
 	gap: var(--spacing--lg);
 	width: 100%;
-}
-
-.settingsCard.settingsCard {
-	--card--padding: var(--spacing--sm);
-
-	align-items: stretch;
-	background-color: var(--background--surface);
 }
 
 .identityHeaderRow {

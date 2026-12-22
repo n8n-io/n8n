@@ -750,10 +750,6 @@ async function onFiltersChange(value: AgentSessionFilters) {
 }
 
 .filtersStart {
-	// The DS switch fills its on state with the brand token. Agents use the V4 near-black primary
-	// for a selected state, as on the solid button and the radio in How Improve works.
-	--switch--color--background--active: var(--color--primary);
-
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--sm);

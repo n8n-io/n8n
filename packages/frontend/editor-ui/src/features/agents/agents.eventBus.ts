@@ -36,6 +36,11 @@ export interface AgentsEventBusEvents {
 	credentialHelpRequested: AgentCredentialHelpRequest;
 	/** The workflow tool modal cannot inject the mounted Agent builder. */
 	workflowPublishHelpRequested: AgentWorkflowPublishHelpRequest;
+	/**
+	 * A budget notice's Guardrails link clicked while the builder for this agent
+	 * is already open — a same-URL navigation would be dropped as redundant.
+	 */
+	budgetFocusRequested: { agentId: string };
 }
 
 export const agentsEventBus = createEventBus<AgentsEventBusEvents>();

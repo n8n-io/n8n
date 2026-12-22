@@ -100,6 +100,18 @@ describe('aiGateway.store', () => {
 			expect(store.config).toBeNull();
 		});
 
+		it('should keep the config error when a later wallet fetch works', async () => {
+			mockGetGatewayConfig.mockRejectedValue(new Error('Network failure'));
+			mockGetGatewayWallet.mockResolvedValue({ balance: 3, budget: 10 });
+			const store = useAiGatewayStore();
+
+			await store.fetchConfig();
+			await store.fetchWallet();
+
+			expect(store.fetchError).toBeNull();
+			expect(store.configError?.message).toBe('Network failure');
+		});
+
 		it('should coerce non-Error throws into an Error', async () => {
 			mockGetGatewayConfig.mockRejectedValue('string error');
 			const store = useAiGatewayStore();

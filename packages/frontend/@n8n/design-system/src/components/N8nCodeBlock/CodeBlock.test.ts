@@ -31,6 +31,7 @@ describe('N8nCodeBlock', () => {
 			props: { code: 'const active = true;', language: ' TypeScript ' },
 		});
 		expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const');
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-typescript');
 	});
 
 	it('escapes unknown languages', () => {
@@ -38,6 +39,7 @@ describe('N8nCodeBlock', () => {
 		const { container } = render(CodeBlock, { props: { code, language: 'unknown-language' } });
 		expect(container.querySelector('code')?.textContent).toBe(code);
 		expect(container.querySelector('code img')).toBeNull();
+		expect(container.querySelector('code')?.className).toBe('hljs');
 	});
 
 	it('renders highlighted code', () => {
@@ -47,6 +49,16 @@ describe('N8nCodeBlock', () => {
 
 		expect(container.querySelector('code')).toHaveTextContent('const active = true;');
 		expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const');
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-typescript');
+	});
+
+	it('adds the language class for JSON', () => {
+		const { container } = render(CodeBlock, {
+			props: { code: '{"key": 1}', language: 'json' },
+		});
+
+		expect(container.querySelector('code')).toHaveClass('hljs', 'language-json');
+		expect(container.querySelector('.hljs-attr')).toHaveTextContent('"key"');
 	});
 
 	it('copies code and emits the copy event', async () => {

@@ -81,11 +81,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		emits: ['click'],
 	},
 	N8nButtonGroup: { template: '<div><slot /></div>' },
-	N8nCard: {
-		name: 'N8nCard',
-		template: '<div v-bind="$attrs"><slot /></div>',
-		props: ['hoverable'],
-	},
 	N8nDialog: {
 		template: '<div v-if="open"><slot /></div>',
 		props: ['open'],
@@ -638,7 +633,7 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		const previewButton = wrapper.find('[data-testid="agent-header-preview-btn"]');
 
-		expect(previewButton.attributes('disabled')).toBeDefined();
+		expect(previewButton.element).toBeDisabled();
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-disabled')).toBe('false');
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-content')).toBe(
 			'agents.builder.preview.disabledTooltip',
@@ -1158,8 +1153,9 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		await flushPromises();
 
-		const panel = wrapper.findComponent({ name: 'AgentTraceCollectionPanel' });
-		expect(panel.exists()).toBe(true);
+		const group = wrapper.get('[data-testid="agent-settings-card"]');
+		const panel = group.getComponent({ name: 'AgentTraceCollectionPanel' });
+		expect(panel.attributes('data-testid')).toBe('agent-trace-collection-card');
 		expect(panel.props()).toMatchObject({
 			projectId: 'project-1',
 			agentId: 'agent-1',
@@ -1175,6 +1171,7 @@ describe('AgentBuilderEditorColumn', () => {
 		const wrapper = await mountColumn({ activeMainTab: 'settings' });
 		await flushPromises();
 
+		expect(wrapper.find('[data-testid="agent-settings-card"]').exists()).toBe(false);
 		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
 	});
 

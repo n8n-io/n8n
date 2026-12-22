@@ -9,7 +9,7 @@ import {
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
-import { N8nInputNumber, N8nSelect2, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nInputNumber, N8nItem, N8nSelect2, N8nSwitch } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import AgentMemoryModelSetting from './AgentMemoryModelSetting.vue';
@@ -322,237 +322,173 @@ function onSandboxEgressToggle(enabled: boolean) {
 </script>
 
 <template>
-	<div :class="$style.panels" data-testid="agent-behavior-panel">
-		<AgentPanel
-			:header="i18n.baseText('agents.builder.advanced.title')"
-			:description="i18n.baseText('agents.builder.advanced.description')"
+	<AgentPanel
+		:header="i18n.baseText('agents.builder.advanced.title')"
+		:description="i18n.baseText('agents.builder.advanced.description')"
+		data-testid="agent-behavior-panel"
+	>
+		<AgentMemoryModelSetting
+			:config="props.config"
+			:disabled="props.disabled"
+			:project-id="props.projectId"
+			@update:config="emit('update:config', $event)"
+		/>
+
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.reasoning.label')"
+			:description="i18n.baseText(reasoningHintKey)"
+			data-testid="agent-reasoning-row"
 		>
-			<div :class="$style.content">
-				<AgentMemoryModelSetting
-					:config="props.config"
-					:disabled="props.disabled"
-					:project-id="props.projectId"
-					@update:config="emit('update:config', $event)"
+			<template #actions>
+				<N8nSwitch
+					:model-value="reasoningEnabled"
+					:disabled="props.disabled || isReasoningUnavailable"
+					:class="$style.switchControl"
+					data-testid="agent-reasoning-toggle"
+					@update:model-value="(v) => onReasoningToggle(Boolean(v))"
 				/>
+			</template>
+		</N8nItem>
 
-				<div :class="$style.settingGroup">
-					<div :class="shared.settingRow">
-						<div :class="shared.settingLabel">
-							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-								i18n.baseText('agents.builder.advanced.reasoning.label')
-							}}</N8nText>
-							<N8nText
-								size="small"
-								:class="shared.dataEntrySubLabel"
-								data-testid="agent-reasoning-hint"
-							>
-								{{ i18n.baseText(reasoningHintKey) }}
-							</N8nText>
-						</div>
-						<N8nSwitch
-							:model-value="reasoningEnabled"
-							:disabled="props.disabled || isReasoningUnavailable"
-							:class="[$style.switchControl, shared.settingControl]"
-							data-testid="agent-reasoning-toggle"
-							@update:model-value="(v) => onReasoningToggle(Boolean(v))"
-						/>
-					</div>
-
-					<div
-						v-if="reasoningEnabled"
-						:class="$style.subSettings"
-						data-testid="agent-reasoning-settings"
-					>
-						<div :class="shared.settingRow">
-							<div :class="shared.settingLabel">
-								<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-									i18n.baseText('agents.builder.advanced.reasoningEffort.label')
-								}}</N8nText>
-							</div>
-							<div :class="shared.settingControlShort">
-								<N8nSelect2
-									:model-value="reasoningLevel"
-									:items="reasoningLevelItems"
-									size="medium"
-									:disabled="props.disabled || isReasoningUnavailable"
-									data-testid="agent-reasoning-effort-select"
-									@update:model-value="onReasoningLevelChange"
-								/>
-							</div>
-						</div>
-					</div>
+		<N8nItem
+			v-if="reasoningEnabled"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.reasoningEffort.label')"
+			data-testid="agent-reasoning-settings"
+		>
+			<template #actions>
+				<div :class="shared.settingControlShort">
+					<N8nSelect2
+						:model-value="reasoningLevel"
+						:items="reasoningLevelItems"
+						size="medium"
+						:disabled="props.disabled || isReasoningUnavailable"
+						data-testid="agent-reasoning-effort-select"
+						@update:model-value="onReasoningLevelChange"
+					/>
 				</div>
+			</template>
+		</N8nItem>
 
-				<div
-					v-if="showResponsesApiToggle"
-					:class="shared.settingRow"
-					data-testid="agent-responses-api-row"
-				>
-					<div :class="shared.settingLabel">
-						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-							i18n.baseText('agents.builder.advanced.responsesApi.label')
-						}}</N8nText>
-						<N8nText size="small" :class="shared.dataEntrySubLabel">
-							{{ i18n.baseText('agents.builder.advanced.responsesApi.hint') }}
-						</N8nText>
-					</div>
-					<N8nSwitch
-						:model-value="responsesApiEnabled"
+		<N8nItem
+			v-if="showResponsesApiToggle"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.responsesApi.label')"
+			:description="i18n.baseText('agents.builder.advanced.responsesApi.hint')"
+			data-testid="agent-responses-api-row"
+		>
+			<template #actions>
+				<N8nSwitch
+					:model-value="responsesApiEnabled"
+					:disabled="props.disabled"
+					:class="$style.switchControl"
+					data-testid="agent-responses-api-toggle"
+					data-attr="agent-responses-api-toggle"
+					@update:model-value="(v) => onResponsesApiToggle(Boolean(v))"
+				/>
+			</template>
+		</N8nItem>
+
+		<N8nItem
+			v-if="promptCachingCapability"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.promptCaching.label')"
+			:description="i18n.baseText('agents.builder.advanced.promptCaching.hint')"
+		>
+			<template #actions>
+				<N8nSwitch
+					:model-value="promptCachingEnabled"
+					:disabled="props.disabled"
+					:class="$style.switchControl"
+					data-testid="agent-prompt-caching-toggle"
+					data-attr="agent-prompt-caching-toggle"
+					@update:model-value="(v) => emitPromptCaching(Boolean(v))"
+				/>
+			</template>
+		</N8nItem>
+
+		<N8nItem
+			v-if="promptCachingEnabled && promptCachingCapability === 'ttl'"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.promptCachingTtl.label')"
+		>
+			<template #actions>
+				<div :class="shared.settingControlShort">
+					<N8nSelect2
+						:model-value="anthropicTtl"
+						:items="anthropicTtlItems"
+						size="medium"
 						:disabled="props.disabled"
-						:class="[$style.switchControl, shared.settingControl]"
-						data-testid="agent-responses-api-toggle"
-						data-attr="agent-responses-api-toggle"
-						@update:model-value="(v) => onResponsesApiToggle(Boolean(v))"
+						data-testid="agent-prompt-caching-ttl-select"
+						@update:model-value="onAnthropicTtlChange"
 					/>
 				</div>
+			</template>
+		</N8nItem>
 
-				<div v-if="promptCachingCapability" :class="$style.settingGroup">
-					<div :class="shared.settingRow">
-						<div :class="shared.settingLabel">
-							<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-								i18n.baseText('agents.builder.advanced.promptCaching.label')
-							}}</N8nText>
-							<N8nText size="small" :class="shared.dataEntrySubLabel">
-								{{ i18n.baseText('agents.builder.advanced.promptCaching.hint') }}
-							</N8nText>
-						</div>
-						<N8nSwitch
-							:model-value="promptCachingEnabled"
-							:disabled="props.disabled"
-							:class="[$style.switchControl, shared.settingControl]"
-							data-testid="agent-prompt-caching-toggle"
-							data-attr="agent-prompt-caching-toggle"
-							@update:model-value="(v) => emitPromptCaching(Boolean(v))"
-						/>
-					</div>
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.concurrency.label')"
+			:description="i18n.baseText('agents.builder.advanced.concurrency.hint')"
+		>
+			<template #actions>
+				<N8nInputNumber
+					:model-value="concurrencyModelValue"
+					:min="CONCURRENCY_MIN"
+					:max="CONCURRENCY_MAX"
+					:precision="0"
+					:controls="false"
+					:disabled="props.disabled"
+					:class="shared.settingControlShort"
+					data-testid="agent-concurrency-input"
+					@update:model-value="onConcurrencyChange"
+				/>
+			</template>
+		</N8nItem>
 
-					<div
-						v-if="promptCachingEnabled && promptCachingCapability === 'ttl'"
-						:class="$style.subSettings"
-					>
-						<div :class="shared.settingRow">
-							<div :class="shared.settingLabel">
-								<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-									i18n.baseText('agents.builder.advanced.promptCachingTtl.label')
-								}}</N8nText>
-							</div>
-							<div :class="shared.settingControlShort">
-								<N8nSelect2
-									:model-value="anthropicTtl"
-									:items="anthropicTtlItems"
-									size="medium"
-									:disabled="props.disabled"
-									data-testid="agent-prompt-caching-ttl-select"
-									@update:model-value="onAnthropicTtlChange"
-								/>
-							</div>
-						</div>
-					</div>
-				</div>
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.maxIterations.label')"
+			:description="i18n.baseText('agents.builder.advanced.maxIterations.hint')"
+		>
+			<template #actions>
+				<N8nInputNumber
+					:model-value="maxIterationsModelValue"
+					:min="MAX_ITERATIONS_MIN"
+					:max="MAX_ITERATIONS_MAX"
+					:precision="0"
+					:controls="false"
+					:disabled="props.disabled"
+					:class="shared.settingControlShort"
+					data-testid="agent-max-iterations-input"
+					@update:model-value="onMaxIterationsChange"
+				/>
+			</template>
+		</N8nItem>
 
-				<div :class="shared.settingRow">
-					<div :class="shared.settingLabel">
-						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-							i18n.baseText('agents.builder.advanced.concurrency.label')
-						}}</N8nText>
-						<N8nText size="small" :class="shared.dataEntrySubLabel">
-							{{ i18n.baseText('agents.builder.advanced.concurrency.hint') }}
-						</N8nText>
-					</div>
-					<N8nInputNumber
-						:model-value="concurrencyModelValue"
-						:min="CONCURRENCY_MIN"
-						:max="CONCURRENCY_MAX"
-						:precision="0"
-						:controls="false"
-						:disabled="props.disabled"
-						:class="shared.settingControlShort"
-						data-testid="agent-concurrency-input"
-						@update:model-value="onConcurrencyChange"
-					/>
-				</div>
-
-				<div :class="shared.settingRow">
-					<div :class="shared.settingLabel">
-						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-							i18n.baseText('agents.builder.advanced.maxIterations.label')
-						}}</N8nText>
-						<N8nText size="small" :class="shared.dataEntrySubLabel">
-							{{ i18n.baseText('agents.builder.advanced.maxIterations.hint') }}
-						</N8nText>
-					</div>
-					<N8nInputNumber
-						:model-value="maxIterationsModelValue"
-						:min="MAX_ITERATIONS_MIN"
-						:max="MAX_ITERATIONS_MAX"
-						:precision="0"
-						:controls="false"
-						:disabled="props.disabled"
-						:class="shared.settingControlShort"
-						data-testid="agent-max-iterations-input"
-						@update:model-value="onMaxIterationsChange"
-					/>
-				</div>
-
-				<div
-					v-if="isSandboxEnabled"
-					:class="shared.settingRow"
-					data-testid="agent-sandbox-egress-row"
-				>
-					<div :class="shared.settingLabel">
-						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
-							i18n.baseText('agents.builder.advanced.sandboxEgress.label')
-						}}</N8nText>
-						<N8nText
-							size="small"
-							:class="shared.dataEntrySubLabel"
-							data-testid="agent-sandbox-egress-hint"
-						>
-							{{ i18n.baseText(sandboxEgressHintKey) }}
-						</N8nText>
-					</div>
-					<N8nSwitch
-						:model-value="sandboxEgressEnabled"
-						:disabled="props.disabled || isSandboxEgressLockedByInstance"
-						:class="[$style.switchControl, shared.settingControl]"
-						data-testid="agent-sandbox-egress-toggle"
-						data-attr="agent-sandbox-egress-toggle"
-						@update:model-value="(v) => onSandboxEgressToggle(Boolean(v))"
-					/>
-				</div>
-			</div>
-		</AgentPanel>
-	</div>
+		<N8nItem
+			v-if="isSandboxEnabled"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.sandboxEgress.label')"
+			:description="i18n.baseText(sandboxEgressHintKey)"
+			data-testid="agent-sandbox-egress-row"
+		>
+			<template #actions>
+				<N8nSwitch
+					:model-value="sandboxEgressEnabled"
+					:disabled="props.disabled || isSandboxEgressLockedByInstance"
+					:class="$style.switchControl"
+					data-testid="agent-sandbox-egress-toggle"
+					data-attr="agent-sandbox-egress-toggle"
+					@update:model-value="(v) => onSandboxEgressToggle(Boolean(v))"
+				/>
+			</template>
+		</N8nItem>
+	</AgentPanel>
 </template>
 
 <style module>
-.panels {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--lg);
-}
-
-.content {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
-.settingGroup {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-}
-
-.subSettings {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding-left: var(--spacing--sm);
-	border-left: var(--border);
-}
-
 .switchControl:not([data-disabled]) {
 	cursor: pointer;
 }
