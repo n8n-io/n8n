@@ -1488,7 +1488,9 @@ onMounted(async () => {
 	// Once for the visit, not once for each page. A failed load reports nothing, so a zero
 	// here is an empty list and never a broken one.
 	if (!loadFailed.value && (activeView.value === 'discover' || showRecommendedSkills.value)) {
-		skillTelemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, {
+		const trackView =
+			activeView.value === 'discover' ? skillTelemetry.trackDiscover : skillTelemetry.track;
+		trackView(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, {
 			...skillTelemetry.context,
 			count: skillsStore.count,
 			view: catalogDetailOpen.value ? 'detail' : activeView.value,

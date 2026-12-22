@@ -61,11 +61,14 @@ const workflowMentionCount = z
 	);
 
 const recommendedSkillsVariant = z
-	.enum([RECOMMENDED_SKILLS_VARIANTS.variant, RECOMMENDED_SKILLS_VARIANTS.discovery])
+	.literal(RECOMMENDED_SKILLS_VARIANTS.variant)
 	.describe('Assigned treatment for recommended skills.');
 
 const skillAttribution = {
-	variant: recommendedSkillsVariant.optional().describe('Assigned treatment for the skill event.'),
+	variant: z
+		.literal('variant')
+		.optional()
+		.describe('Assigned variant. Read it with the `$feature/*` property, which names its flag.'),
 	'$feature/143_recommended_skills': recommendedSkillsVariant.optional(),
 	'$feature/178_skills_discover': z.literal(SKILLS_DISCOVER_ENABLED_VARIANT).optional(),
 	navigation_source: z

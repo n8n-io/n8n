@@ -11,8 +11,8 @@ existing GitHub import flow. Catalog changes ship with n8n releases.
 
 Two independent PostHog flags control Skills:
 
-- `143_recommended_skills` shows the three recommendations for `variant` and the
-  legacy `recommended_skills_and_discovery` treatment. Neither grants catalog access.
+- `143_recommended_skills` shows the three recommendations for `variant`.
+  It does not grant catalog access.
 - `178_skills_discover` enables Discover only for `variant`. The tab, detail links,
   picker link, catalog files, and installed-skill metadata also require Skill Sync.
   Users must be able to read and create skills in the same project or globally.
@@ -24,9 +24,6 @@ and adds report `178_skills_discover`. Recommendation events keep the assigned
 `178_skills_discover` is a user flag in Staging and Production. It is active, with
 a **0%** release condition and all of that release on `variant`. Raise the release
 condition to roll out Discover.
-
-The `recommended_skills_and_discovery` treatment stayed at 0% in Production, so
-there is no audience to move to the new flag.
 
 ## Installed skills
 

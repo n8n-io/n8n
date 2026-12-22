@@ -200,10 +200,6 @@ describe('SkillSourceController', () => {
 			},
 			{ skillSyncOn: true, flags: {} },
 			{ skillSyncOn: true, flags: { [SKILLS_DISCOVER_FLAG]: 'control' } },
-			{
-				skillSyncOn: true,
-				flags: { [RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery },
-			},
 			{ skillSyncOn: true, flags: { [RECOMMENDED_SKILLS_FLAG]: 'variant' } },
 		])(
 			'requires Skill Sync and the discovery flag before serving a file ($skillSyncOn)',
@@ -1564,9 +1560,9 @@ describe('SkillSourceController', () => {
 			);
 		});
 
-		it('imports normally without Discover attribution for the legacy combined variant', async () => {
+		it('imports normally without Discover attribution when only recommendations are on', async () => {
 			postHog.getFeatureFlags.mockResolvedValue({
-				[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.discovery,
+				[RECOMMENDED_SKILLS_FLAG]: RECOMMENDED_SKILLS_VARIANTS.variant,
 			});
 			const { data } = await connectPdf(owner, { scope: 'instance', telemetry: attribution });
 			expect(data.imported).toHaveLength(1);

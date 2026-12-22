@@ -41,7 +41,6 @@ describe('useRecommendedSkillsExperiment', () => {
 
 	it.each([
 		['variant', true],
-		['recommended_skills_and_discovery', true],
 		['control', false],
 		[undefined, false],
 		[true, false],
@@ -59,35 +58,29 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(trackExposure).toHaveBeenCalledWith(RECOMMENDED_SKILLS_EXPERIMENT.name);
 	});
 
-	it.each(['variant', 'recommended_skills_and_discovery'])(
-		'reports the cards shown with the entry point and the variant (%s)',
-		(variant) => {
-			getVariant.mockReturnValue(variant);
-			useRecommendedSkillsExperiment().trackCardsShown('create_menu');
+	it('reports the cards shown with the entry point and the variant', () => {
+		getVariant.mockReturnValue('variant');
+		useRecommendedSkillsExperiment().trackCardsShown('create_menu');
 
-			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
-				entry_point: 'create_menu',
-				'$feature/143_recommended_skills': variant,
-				variant,
-			});
-		},
-	);
+		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
+			entry_point: 'create_menu',
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
+		});
+	});
 
-	it.each(['variant', 'recommended_skills_and_discovery'])(
-		'reports the added skill with the recommended skill, the new skill and the entry point (%s)',
-		(variant) => {
-			getVariant.mockReturnValue(variant);
-			useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
+	it('reports the added skill with the recommended skill, the new skill and the entry point', () => {
+		getVariant.mockReturnValue('variant');
+		useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
 
-			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
-				recommended_skill_id: 'research',
-				skill_id: 'skill-1',
-				entry_point: 'empty_state',
-				'$feature/143_recommended_skills': variant,
-				variant,
-			});
-		},
-	);
+		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
+			recommended_skill_id: 'research',
+			skill_id: 'skill-1',
+			entry_point: 'empty_state',
+			'$feature/143_recommended_skills': 'variant',
+			variant: 'variant',
+		});
+	});
 
 	it('reports the added skill without a skill id from the agent skill picker', () => {
 		useRecommendedSkillsExperiment().trackSkillAdded('humanizer', undefined, 'agent_skill_modal');

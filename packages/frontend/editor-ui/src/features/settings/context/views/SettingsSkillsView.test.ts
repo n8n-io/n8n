@@ -1432,7 +1432,6 @@ describe('SettingsSkillsView', () => {
 			{ variant: undefined, recommendations: false, discovery: false },
 			{ variant: 'control', recommendations: false, discovery: false },
 			{ variant: 'variant', recommendations: true, discovery: false },
-			{ variant: RECOMMENDED_SKILLS_EXPERIMENT.discovery, recommendations: true, discovery: false },
 			{ variant: undefined, recommendations: false, discovery: true },
 			{ variant: 'variant', recommendations: true, discovery: true },
 		])(

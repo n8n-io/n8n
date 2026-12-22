@@ -16,7 +16,7 @@ beforeEach(() => {
 	track.mockReset();
 	createTestingPinia();
 	mockedStore(usePostHog).getVariant.mockImplementation((flag) => {
-		if (flag === RECOMMENDED_SKILLS_EXPERIMENT.name) return RECOMMENDED_SKILLS_EXPERIMENT.discovery;
+		if (flag === RECOMMENDED_SKILLS_EXPERIMENT.name) return RECOMMENDED_SKILLS_EXPERIMENT.variant;
 		if (flag === SKILLS_DISCOVER_EXPERIMENT.name) return 'variant';
 		return undefined;
 	});
@@ -44,8 +44,8 @@ it('keeps the navigation origin and visit ID through each add flow', () => {
 	expect(manual?.flow_id).toBe(attribution!.flow_id);
 	expect(track).toHaveBeenLastCalledWith(TELEMETRY_EVENT.CONTEXT.USER_STARTED_ADDING_SKILL, {
 		...manual,
-		variant: 'recommended_skills_and_discovery',
-		'$feature/143_recommended_skills': 'recommended_skills_and_discovery',
+		variant: 'variant',
+		'$feature/143_recommended_skills': 'variant',
 	});
 	expect(useSkillTelemetry(query.skillsFrom).context.flow_id).not.toBe(attribution!.flow_id);
 });
