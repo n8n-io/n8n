@@ -2504,6 +2504,7 @@
 	"executionsList.statusRunning": "{status} for {time}",
 	"executionsList.statusWaiting": "{status} until {time}",
 	"executionsList.statusUnknown": "Could not complete",
+	"executionsList.statusUnknownLabel": "Status unknown",
 	"executionsList.stopExecution": "Stop Execution",
 	"executionsList.success": "Success",
 	"executionsList.successRetry": "Success retry",

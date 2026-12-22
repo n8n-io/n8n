@@ -26,7 +26,7 @@ export function useExecutionHelpers() {
 			name: 'unknown',
 			createdAt: execution.createdAt?.toString() ?? '',
 			startTime: formatDate(execution.startedAt ?? execution.createdAt),
-			label: 'Status unknown',
+			label: i18n.baseText('executionsList.statusUnknownLabel'),
 			runningTime: '',
 			showTimestamp: true,
 			tags: execution.annotation?.tags ?? [],
