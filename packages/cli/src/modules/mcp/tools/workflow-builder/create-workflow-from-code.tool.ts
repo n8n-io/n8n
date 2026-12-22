@@ -32,6 +32,12 @@ import {
 import { validateDataTableReferencesForWorkflow } from './data-table-validation';
 import { getErrorCode } from './error-code.utils';
 import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
+import {
+	findMissingCredentials,
+	missingCredentialSchema,
+	preferOneClickAuthentication,
+	type CredentialSetupInfo,
+} from './missing-credentials';
 import { validateScheduleTriggerIntervals } from './schedule-trigger-validation';
 import { sanitizeSkillsUsed, SKILLS_USED_PARAM_DESCRIPTION } from './skills-used';
 import { topLevelItemsWarning } from './top-level-items-warning';
@@ -49,7 +55,7 @@ import {
 } from './uninstalled-node-warnings';
 import { toStoredPinData } from './workflow-operations';
 import type { McpPostSaveMetricsService } from '../../mcp-post-save-metrics.service';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
+import { MCP_SETUP_CREDENTIALS_TOOL_NAME, USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { getSdkReferenceHint } from '../workflow-validation.utils';
 
@@ -75,6 +81,8 @@ export type CreateWorkflowFromCodeToolOptions = {
 	installToolAvailable?: boolean;
 	/** Maximum length, in characters, accepted for the workflow code input. */
 	maxWorkflowCodeLength?: number;
+	/** Supplied only while the session can call `setup_credentials`. */
+	credentialSetup?: CredentialSetupInfo;
 };
 
 function normalizeWorkflowDescription(description?: string) {
@@ -157,6 +165,11 @@ const outputSchema = {
 		)
 		.optional()
 		.describe('List of credentials that were automatically assigned to nodes'),
+	missingCredentials: z
+		.array(missingCredentialSchema)
+		.optional()
+		.describe('Credentials that the workflow still needs before it can run.'),
+	nextStep: z.string().optional().describe('What to do now to make the workflow ready to run.'),
 	targetProject: z
 		.object({
 			id: z.string().describe('The ID of the project the workflow was created in'),
@@ -491,6 +504,11 @@ export const createCreateWorkflowFromCodeTool = (
 				aiGatewayService,
 			);
 
+			// After auto-assignment, so a credential that the user already has comes first.
+			if (options.credentialSetup) {
+				preferOneClickAuthentication(newWorkflow.nodes, nodeTypes, options.credentialSetup);
+			}
+
 			// Explicit credential ids in the generated code bypass auto-assignment,
 			// so verify they're reachable from the target project. This matches the
 			// runtime permission gate and prevents persisting a cross-project id that
@@ -539,12 +557,22 @@ export const createCreateWorkflowFromCodeTool = (
 					: undefined,
 			].filter((note): note is string => note !== undefined);
 
+			const missingCredentials = options.credentialSetup
+				? findMissingCredentials(savedWorkflow.nodes, nodeTypes, options.credentialSetup)
+				: [];
+
 			const baseOutput = {
 				workflowId: savedWorkflow.id,
 				name: savedWorkflow.name,
 				nodeCount: savedWorkflow.nodes.length,
 				url: workflowUrl,
 				autoAssignedCredentials: credentialAssignments,
+				...(missingCredentials.length > 0
+					? {
+							missingCredentials,
+							nextStep: `Call ${MCP_SETUP_CREDENTIALS_TOOL_NAME} now with this workflowId, so that the user can connect the accounts on one page. Do not list manual credential steps.`,
+						}
+					: {}),
 				targetProject: {
 					id: landingProject.id,
 					name: landingProject.name,

@@ -44,7 +44,9 @@ import {
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
+import { CredentialTypes } from '@/credential-types';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { ExecutionListService } from '@/executions/execution-list.service';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -79,6 +81,7 @@ import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
 	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
+	MCP_SETUP_CREDENTIALS_TOOL_NAME,
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
@@ -89,6 +92,7 @@ import {
 	areMcpPreferencesAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
+	isCredentialSetupAvailable,
 } from './mcp-tool-availability';
 import type {
 	McpAuthContext,
@@ -124,7 +128,7 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
-import { createHttpPolicyReader } from './tools/credential-utils';
+import { createAccountReader, createHttpPolicyReader } from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -156,6 +160,7 @@ import { createMoveWorkflowsToFolderTool } from './tools/move-workflows-to-folde
 import { createPrepareTestPinDataTool } from './tools/prepare-workflow-pin-data.tool';
 import { createPublishWorkflowTool } from './tools/publish-workflow.tool';
 import { createSaveUserPreferenceTool } from './tools/save-user-preference.tool';
+import { createSetupCredentialsTool } from './tools/setup-credentials.tool';
 import { createSearchExecutionsTool } from './tools/search-executions.tool';
 import { createSearchFoldersTool } from './tools/search-folders.tool';
 import { createSearchProjectsTool } from './tools/search-projects.tool';
@@ -176,6 +181,7 @@ import { createGetWorkflowBestPracticesTool } from './tools/workflow-builder/get
 import { createGetWorkflowNodeTypesTool } from './tools/workflow-builder/get-workflow-node-types.tool';
 import { createGetWorkflowSdkReferenceTool } from './tools/workflow-builder/get-workflow-sdk-reference.tool';
 import { getMcpInstructions } from './tools/workflow-builder/mcp-instructions';
+import type { CredentialSetupInfo } from './tools/workflow-builder/missing-credentials';
 import { createRestoreWorkflowVersionTool } from './tools/workflow-builder/restore-workflow-version.tool';
 import { getSdkReferenceContent } from './tools/workflow-builder/sdk-reference-content';
 import { createSearchWorkflowNodesTool } from './tools/workflow-builder/search-workflow-nodes.tool';
@@ -1200,6 +1206,28 @@ export class McpService {
 		const validateNodeTool = createValidateNodeTool(user, this.telemetry);
 		registerIfAllowed(validateNodeTool);
 
+		const credentialSetup = await this.getCredentialSetupInfo(allowedToolNames);
+		if (credentialSetup) {
+			registerIfAllowed(
+				createSetupCredentialsTool(
+					user,
+					this.workflowFinderService,
+					this.nodeTypes,
+					this.urlService,
+					this.telemetry,
+					credentialSetup,
+					{
+						readAccount: createAccountReader(
+							user,
+							allowedToolNames,
+							this.credentialsService,
+							this.credentialsFinderService,
+						),
+					},
+				),
+			);
+		}
+
 		const createTool = createCreateWorkflowFromCodeTool(
 			user,
 			this.workflowCreationService,
@@ -1215,6 +1243,7 @@ export class McpService {
 				...uninstalledNodeOptions,
 				readCredential,
 				maxWorkflowCodeLength,
+				credentialSetup,
 			},
 			this.logger,
 			this.postSaveMetrics,
@@ -1369,6 +1398,24 @@ export class McpService {
 		// so all clients can access the SDK reference regardless of resource support.
 		const sdkRefTool = createGetWorkflowSdkReferenceTool(user, this.telemetry);
 		registerIfAllowed(sdkRefTool);
+	}
+
+	/** `undefined` when the session cannot call `setup_credentials`. */
+	private async getCredentialSetupInfo(
+		allowedToolNames: Set<string> | undefined,
+	): Promise<CredentialSetupInfo | undefined> {
+		if (!(await isCredentialSetupAvailable(this.globalConfig))) return undefined;
+		if (allowedToolNames && !allowedToolNames.has(MCP_SETUP_CREDENTIALS_TOOL_NAME)) {
+			return undefined;
+		}
+
+		const credentialTypes = Container.get(CredentialTypes);
+		const credentialsOverwrites = Container.get(CredentialsOverwrites);
+		return {
+			getDisplayName: (type) =>
+				credentialTypes.recognizes(type) ? credentialTypes.getByName(type).displayName : type,
+			isOneClick: (type) => credentialsOverwrites.isManagedOAuthType(type),
+		};
 	}
 
 	/**

@@ -24,6 +24,30 @@ export const readCredentialDataForEditor = async (
 	}
 };
 
+/**
+ * Reads the account that a credential signs in as, for example a Slack user ID. The value is a
+ * label from the service, so it survives redaction. `undefined` when the grant cannot read
+ * credentials.
+ */
+export function createAccountReader(
+	user: User,
+	allowedToolNames: Set<string> | undefined,
+	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
+) {
+	if (allowedToolNames && !allowedToolNames.has('list_credentials')) return undefined;
+	return async (id: string): Promise<string | undefined> => {
+		const credential = await readCredentialDataForEditor(
+			user,
+			id,
+			credentialsService,
+			credentialsFinderService,
+		);
+		const account = credential?.data.accountIdentifier;
+		return typeof account === 'string' && account ? account : undefined;
+	};
+}
+
 export function createHttpPolicyReader(
 	user: User,
 	allowedToolNames: Set<string> | undefined,

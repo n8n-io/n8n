@@ -38,6 +38,9 @@ export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const MCP_MINIFIED_INSTRUCTIONS_FLAG = '166_minified_mcp_server_instructions';
 
+/** Boolean, read for the instance because the consent screen has no user to read it for. */
+export const MCP_CREDENTIAL_SETUP_FLAG = '177_mcp_credential_setup';
+
 /**
  * Message constants
  */
@@ -60,6 +63,7 @@ export const MCP_GET_USER_PREFERENCES_TOOL_NAME = 'get_user_preferences';
 export const MCP_SAVE_USER_PREFERENCE_TOOL_NAME = 'save_user_preference';
 export const MCP_UPDATE_USER_PREFERENCE_TOOL_NAME = 'update_user_preference';
 export const MCP_UNDO_USER_PREFERENCE_TOOL_NAME = 'undo_user_preference';
+export const MCP_SETUP_CREDENTIALS_TOOL_NAME = 'setup_credentials';
 
 /**
  * Installs a vetted community package so its nodes become usable. Not in

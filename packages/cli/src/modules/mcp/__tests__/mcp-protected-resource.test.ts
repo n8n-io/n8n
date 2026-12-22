@@ -28,7 +28,7 @@ const denyGlobalScopes = (...denied: string[]) =>
 
 import type { McpConfig } from '../mcp.config';
 import type { McpSettingsService } from '../mcp.settings.service';
-import type { UrlService } from '@n8n/backend-services';
+import { PostHogClient, type UrlService } from '@n8n/backend-services';
 
 import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
 import { Container } from '@n8n/di';
@@ -57,6 +57,7 @@ describe('McpProtectedResource', () => {
 	const mcpConfig = mock<McpConfig>();
 	const moduleRegistry = mock<ModuleRegistry>({ settings: mock<ModuleRegistry['settings']>() });
 	const licenseState = mock<LicenseState>();
+	const postHogClient = mock<PostHogClient>();
 	const globalConfig = makeGlobalConfig();
 	const resource = new McpProtectedResource(
 		urlService,
@@ -88,6 +89,7 @@ describe('McpProtectedResource', () => {
 			CommunityPackagesConfig,
 			mock<CommunityPackagesConfig>({ enabled: true, verifiedEnabled: true }),
 		);
+		Container.set(PostHogClient, postHogClient);
 		Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
 		Container.set(SkillSyncGate, mock<SkillSyncGate>({ isEnabled: true }));
 		Container.set(
@@ -101,6 +103,18 @@ describe('McpProtectedResource', () => {
 	});
 
 	describe('getScopeTools', () => {
+		it.each([
+			[true, true],
+			['variant', false],
+			[undefined, false],
+		])('with the credential setup flag %j, lists the tool: %j', async (flag, listed) => {
+			postHogClient.getFeatureFlagForInstance.mockResolvedValue(flag);
+
+			const tools = (await resource.getScopeTools())['workflow:write'];
+
+			expect(tools.includes('setup_credentials')).toBe(listed);
+		});
+
 		it('lists the workflow form tools only while forms and MCP Apps are on', async () => {
 			expect((await resource.getScopeTools())['workflow:execute']).toEqual(
 				expect.arrayContaining(['open_workflow_form', 'submit_workflow_form']),
