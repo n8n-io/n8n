@@ -1,5 +1,9 @@
 <script lang="ts" setup>
-import { ProjectSelfHealingSection } from '@n8n/frontend-module-self-healing';
+import {
+	ProjectSelfHealingSection,
+	SelfHealingBehaviorPreview,
+	SHOW_SELF_HEALING_BEHAVIOR_PREVIEW,
+} from '@n8n/frontend-module-self-healing';
 import type { Role } from '@n8n/permissions';
 import type { ServiceAccountResponse } from '@n8n/api-types';
 import { getServiceAccounts } from '@n8n/rest-api-client';
@@ -121,6 +125,13 @@ const formData = ref<
 	defaultPool: null,
 	requiredByProject: false,
 });
+// DESIGN PREVIEW: the members who can be self-healing reviewers.
+const behaviorPreviewMembers = computed(() =>
+	formData.value.relations.map(({ id, firstName, lastName, email }) => ({
+		id,
+		name: [firstName, lastName].filter(Boolean).join(' ') || email || id,
+	})),
+);
 // Used to skip one watcher sync after targeted server updates (e.g., immediate removal)
 const suppressNextSync = ref(false);
 
@@ -963,6 +974,12 @@ onMounted(async () => {
 				<ProjectSelfHealingSection
 					v-if="isSelfHealingEnabled() && projectsStore.currentProject"
 					:project-id="projectsStore.currentProject.id"
+				/>
+				<!-- DESIGN PREVIEW: how the project behaves, see SelfHealingBehaviorPreview.vue. -->
+				<SelfHealingBehaviorPreview
+					v-if="SHOW_SELF_HEALING_BEHAVIOR_PREVIEW && projectsStore.currentProject"
+					:project-id="projectsStore.currentProject.id"
+					:members="behaviorPreviewMembers"
 				/>
 			</template>
 

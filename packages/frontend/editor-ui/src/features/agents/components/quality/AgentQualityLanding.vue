@@ -145,9 +145,12 @@ function onNoteAction(id: string) {
 		:aria-label="i18n.baseText('agentQuality.models.title')"
 		data-test-id="agent-quality-landing"
 	>
-		<N8nText tag="p" step="sm" color="text-light" :class="$style.intro">{{
-			i18n.baseText('agentQuality.models.intro')
-		}}</N8nText>
+		<div :class="$style.introRow">
+			<N8nText tag="p" step="sm" color="text-light" :class="$style.intro">{{
+				i18n.baseText('agentQuality.models.intro')
+			}}</N8nText>
+			<slot name="intro-action" />
+		</div>
 
 		<AgentQualityModelTable
 			:rows="shownRows"
@@ -234,6 +237,13 @@ function onNoteAction(id: string) {
 	flex-direction: column;
 	gap: var(--spacing--md);
 	min-width: 0;
+}
+
+.introRow {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
 }
 
 .intro {

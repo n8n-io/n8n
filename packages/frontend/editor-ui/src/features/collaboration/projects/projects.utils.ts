@@ -1,4 +1,5 @@
 import { SELF_HEALING_FLAG } from '@n8n/api-types';
+import { SHOW_SELF_HEALING_BEHAVIOR_PREVIEW } from '@n8n/frontend-module-self-healing';
 import type { SelfHealingLocation } from '@n8n/frontend-constants/self-healing';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -153,6 +154,23 @@ export function canConfigureSelfHealing(
 	);
 }
 
+/**
+ * DESIGN PREVIEW ONLY. Shows the personal Self-healing tab with the mock behavior
+ * settings when the dev flag is on, also without the license.
+ */
+export function canOpenSelfHealingPreview(
+	project: Parameters<typeof canConfigureSelfHealing>[0],
+): boolean {
+	if (!SHOW_SELF_HEALING_BEHAVIOR_PREVIEW || !project) return false;
+	if (project.type !== ProjectTypes.Personal) return false;
+	if (project.role !== undefined) return project.role === 'project:personalOwner';
+	const userId = useUsersStore().currentUserId;
+	return (
+		project.relations?.some(({ id, role }) => id === userId && role === 'project:personalOwner') ??
+		false
+	);
+}
+
 export function selfHealingLocation(project: Pick<Project, 'type'>): SelfHealingLocation {
 	return project.type === ProjectTypes.Personal ? 'personalTab' : 'projectSettings';
 }
@@ -169,11 +187,11 @@ export async function canOpenSelfHealingRoute(
 		const project = projectsStore.myProjects.find(({ id }) => id === projectId);
 		if (!project || selfHealingLocation(project) !== location) return false;
 
-		return canConfigureSelfHealing(
+		const resolved =
 			project.type === ProjectTypes.Personal
 				? await projectsStore.fetchProject(projectId)
-				: project,
-		);
+				: project;
+		return canConfigureSelfHealing(resolved) || canOpenSelfHealingPreview(resolved);
 	} catch {
 		return false;
 	}

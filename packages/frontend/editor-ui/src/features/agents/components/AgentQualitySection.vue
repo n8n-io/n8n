@@ -6,6 +6,15 @@
  * the comparison runs, then its numbers. A finished model opens its comparison from the `comparison`
  * query, and "Apply to draft" sets the model of the agent.
  */
+import { N8nLink } from '@n8n/design-system';
+import {
+	INBOX_VIEW,
+	PROJECT_FILTER_QUERY,
+	SHOW_INBOX_FINDINGS_PREVIEW,
+	SOURCE_FILTER_QUERY,
+	SOURCE_NAME_QUERY,
+	openFindingsForAgent,
+} from '@n8n/frontend-module-inbox';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -60,6 +69,25 @@ const queryString = (key: string) => {
 	const value = route.query[key];
 	return typeof value === 'string' && value ? value : undefined;
 };
+
+// DESIGN PREVIEW: the open Inbox items of this agent, from the mock in the Inbox module.
+const openInInbox = computed(() =>
+	SHOW_INBOX_FINDINGS_PREVIEW
+		? openFindingsForAgent({
+				id: props.agentId,
+				name: props.agentName ?? '',
+				projectId: props.projectId,
+			})
+		: 0,
+);
+const inboxLocation = computed(() => ({
+	name: INBOX_VIEW,
+	query: {
+		[PROJECT_FILTER_QUERY]: props.projectId,
+		[SOURCE_FILTER_QUERY]: `agent:${props.agentId}`,
+		[SOURCE_NAME_QUERY]: props.agentName ?? '',
+	},
+}));
 
 const openComparisonId = computed(() => queryString(COMPARISON_QUERY_PARAM) ?? null);
 const arrivedFrom = computed(() => {
@@ -435,7 +463,21 @@ function onUndo() {
 				@pick-model="(selection) => tryPicked(selection.provider, selection.model)"
 				@select-credential="selectCredential"
 				@test-agent="onTestAgent"
-			/>
+			>
+				<template v-if="openInInbox > 0" #intro-action>
+					<N8nLink
+						:to="inboxLocation"
+						size="small"
+						:class="$style.inboxLink"
+						data-test-id="agent-quality-open-in-inbox"
+						>{{
+							i18n.baseText('inbox.findings.openInInbox', {
+								interpolate: { count: String(openInInbox) },
+							})
+						}}</N8nLink
+					>
+				</template>
+			</AgentQualityLanding>
 		</div>
 	</div>
 </template>
@@ -448,5 +490,10 @@ function onUndo() {
 	flex-direction: column;
 	gap: var(--spacing--lg);
 	width: 100%;
+}
+
+.inboxLink {
+	flex-shrink: 0;
+	white-space: nowrap;
 }
 </style>

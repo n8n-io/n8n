@@ -7,7 +7,11 @@ import type { SlotProjectHeaderMainButton, SlotProjectHeaderProps } from '@n8n/f
 import { useI18n } from '@n8n/i18n';
 import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
-import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
+import {
+	canConfigureSelfHealing,
+	canOpenSelfHealingPreview,
+	selfHealingLocation,
+} from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -181,7 +185,7 @@ const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
 		!project ||
 		project.id !== route?.params?.projectId ||
 		selfHealingLocation(project) !== 'personalTab' ||
-		!canConfigureSelfHealing(project)
+		!(canConfigureSelfHealing(project) || canOpenSelfHealingPreview(project))
 	) {
 		return null;
 	}
