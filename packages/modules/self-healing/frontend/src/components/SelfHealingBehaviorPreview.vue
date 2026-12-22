@@ -2,7 +2,7 @@
 /**
  * DESIGN PREVIEW ONLY. NOT CONNECTED TO THE BACKEND.
  *
- * How a project behaves with self-healing: who reviews, a spend limit, and per kind of result
+ * How a project behaves with self-healing: a spend limit, and per kind of result
  * whether the Assistant only tells or also prepares a change. The choices stay in this browser.
  * Shows only in a dev build when localStorage N8N_DEV_INBOX_FINDINGS_PREVIEW is 'true'.
  */
@@ -10,7 +10,6 @@ import {
 	N8nInputNumber,
 	N8nPreviewBadge,
 	N8nSegmentControl,
-	N8nSelect2,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
 	N8nText,
@@ -21,7 +20,6 @@ import { computed, ref, watch } from 'vue';
 
 type Mode = 'notify' | 'suggest';
 type Behavior = {
-	reviewerIds: string[];
 	limit: number;
 	period: 'week' | 'month';
 	failures: Mode;
@@ -30,7 +28,6 @@ type Behavior = {
 
 const props = defineProps<{
 	projectId: string;
-	members: Array<{ id: string; name: string }>;
 }>();
 const i18n = useI18n();
 
@@ -38,7 +35,6 @@ const storageKey = computed(() => `N8N_DEV_SELF_HEALING_BEHAVIOR_${props.project
 
 function load(): Behavior {
 	const fallback: Behavior = {
-		reviewerIds: props.members.slice(0, 1).map(({ id }) => id),
 		limit: 100,
 		period: 'month',
 		failures: 'suggest',
@@ -65,9 +61,6 @@ watch(
 	{ deep: true },
 );
 
-const reviewerItems = computed(() =>
-	props.members.map(({ id, name }) => ({ value: id, label: name })),
-);
 const periodOptions = computed(() => [
 	{ value: 'week', label: i18n.baseText('selfHealing.findings.budget.week') },
 	{ value: 'month', label: i18n.baseText('selfHealing.findings.budget.month') },
@@ -85,9 +78,6 @@ function modeDescription(kind: 'failures' | 'improvements') {
 	return `${i18n.baseText(`selfHealing.findings.${kind}.description`)}. ${i18n.baseText(`selfHealing.findings.mode.${behavior.value[kind]}.description`)}.`;
 }
 
-function onReviewers(value: unknown) {
-	if (Array.isArray(value)) behavior.value.reviewerIds = value.map(String);
-}
 function onPeriod(value: string | boolean) {
 	if (value === 'week' || value === 'month') behavior.value.period = value;
 }
@@ -106,24 +96,6 @@ function onLimit(value: number | null | undefined) {
 			<N8nPreviewBadge size="xsmall" />
 		</h3>
 		<N8nSettingsRowGroup>
-			<N8nSettingsRow
-				:title="i18n.baseText('selfHealing.findings.reviewers')"
-				:description="i18n.baseText('selfHealing.findings.reviewers.description')"
-			>
-				<template #action>
-					<N8nSelect2
-						:model-value="behavior.reviewerIds"
-						:items="reviewerItems"
-						multiple
-						size="small"
-						:class="$style.reviewers"
-						:placeholder="i18n.baseText('selfHealing.findings.reviewers.placeholder')"
-						:aria-label="i18n.baseText('selfHealing.findings.reviewers')"
-						data-test-id="self-healing-behavior-reviewers"
-						@update:model-value="onReviewers"
-					/>
-				</template>
-			</N8nSettingsRow>
 			<N8nSettingsRow
 				:title="i18n.baseText('selfHealing.findings.failures')"
 				:description="modeDescription('failures')"
@@ -230,9 +202,6 @@ function onLimit(value: number | null | undefined) {
 /* A disabled option does not get pointer events, so the label carries the tooltip target. */
 .later {
 	pointer-events: auto;
-}
-.reviewers {
-	width: 16rem;
 }
 .budget {
 	display: flex;

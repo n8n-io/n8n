@@ -20,14 +20,7 @@ const projectId = computed(() => {
 	return id && id === route.params.projectId ? id : undefined;
 });
 
-// DESIGN PREVIEW: without the license only the mock behavior settings show.
 const sectionEnabled = isSelfHealingEnabled();
-const previewMembers = computed(() =>
-	(projectsStore.currentProject?.relations ?? []).map(({ id, firstName, lastName, email }) => ({
-		id,
-		name: [firstName, lastName].filter(Boolean).join(' ') || email || id,
-	})),
-);
 </script>
 
 <template>
@@ -44,12 +37,11 @@ const previewMembers = computed(() =>
 				<template #loading>
 					<ResourcesListSkeleton />
 				</template>
+				<!-- DESIGN PREVIEW: shows only once the project has a configuration. -->
+				<template v-if="SHOW_SELF_HEALING_BEHAVIOR_PREVIEW" #configured>
+					<SelfHealingBehaviorPreview :project-id="projectId" />
+				</template>
 			</ProjectSelfHealingSection>
-			<SelfHealingBehaviorPreview
-				v-if="SHOW_SELF_HEALING_BEHAVIOR_PREVIEW"
-				:project-id="projectId"
-				:members="previewMembers"
-			/>
 		</template>
 		<ResourcesListSkeleton v-else />
 	</PageViewLayout>

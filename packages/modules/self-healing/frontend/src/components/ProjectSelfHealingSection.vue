@@ -361,6 +361,8 @@ async function onAction(configuration: SelfHealingConfigurationDto, action: stri
 			@click="edit('new')"
 			>{{ i18n.baseText('selfHealing.config.create') }}</N8nButton
 		>
+		<!-- Settings that need at least one configuration, for example the design preview. -->
+		<slot v-if="!failed && configurations.length" name="configured" />
 	</component>
 </template>
 

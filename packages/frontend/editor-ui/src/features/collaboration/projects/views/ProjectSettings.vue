@@ -126,12 +126,6 @@ const formData = ref<
 	requiredByProject: false,
 });
 // DESIGN PREVIEW: the members who can be self-healing reviewers.
-const behaviorPreviewMembers = computed(() =>
-	formData.value.relations.map(({ id, firstName, lastName, email }) => ({
-		id,
-		name: [firstName, lastName].filter(Boolean).join(' ') || email || id,
-	})),
-);
 // Used to skip one watcher sync after targeted server updates (e.g., immediate removal)
 const suppressNextSync = ref(false);
 
@@ -974,13 +968,12 @@ onMounted(async () => {
 				<ProjectSelfHealingSection
 					v-if="isSelfHealingEnabled() && projectsStore.currentProject"
 					:project-id="projectsStore.currentProject.id"
-				/>
-				<!-- DESIGN PREVIEW: how the project behaves, see SelfHealingBehaviorPreview.vue. -->
-				<SelfHealingBehaviorPreview
-					v-if="SHOW_SELF_HEALING_BEHAVIOR_PREVIEW && projectsStore.currentProject"
-					:project-id="projectsStore.currentProject.id"
-					:members="behaviorPreviewMembers"
-				/>
+				>
+					<!-- DESIGN PREVIEW: shows only once the project has a configuration. -->
+					<template v-if="SHOW_SELF_HEALING_BEHAVIOR_PREVIEW" #configured>
+						<SelfHealingBehaviorPreview :project-id="projectsStore.currentProject.id" />
+					</template>
+				</ProjectSelfHealingSection>
 			</template>
 
 			<ProjectExternalSecrets :class="$style.externalSecrets" />
