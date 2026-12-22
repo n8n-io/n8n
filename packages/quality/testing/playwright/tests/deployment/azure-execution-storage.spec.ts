@@ -188,11 +188,20 @@ test(
 					`Expected execution payload blobs in Azurite container "${containerName}"`,
 				).toBeGreaterThan(0);
 
-				const expectedBlobName = `workflows/${workflowId}/executions/${executionId}/execution_data/bundle.json`;
+				// Older images write `bundle.json`, newer images write `bundle-{random}.json`.
+				const bundlePrefix = `workflows/${workflowId}/executions/${executionId}/execution_data/`;
+				const bundleKeys = blobs
+					.map((blob) => blob.name)
+					.filter(
+						(name) =>
+							name.startsWith(bundlePrefix) &&
+							/^bundle(-[0-9a-f]{16})?\.json$/.test(name.slice(bundlePrefix.length)),
+					);
 				expect(
-					blobs.map((blob) => blob.name),
-					`Expected execution bundle "${expectedBlobName}" in Azurite container "${containerName}"`,
-				).toContain(expectedBlobName);
+					bundleKeys,
+					`Expected one execution bundle in Azurite container "${containerName}"`,
+				).toHaveLength(1);
+				const [expectedBlobName] = bundleKeys;
 
 				const rawBundle = await stack.services.azurite.blob.downloadBlobText(
 					containerName,

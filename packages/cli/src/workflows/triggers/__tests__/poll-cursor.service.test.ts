@@ -59,6 +59,15 @@ describe('PollCursorService', () => {
 			workflowData: mock<IWorkflowBase>({ id: 'wf-1' }),
 		}) as CreateExecutionPayload;
 
+	const writtenData = {
+		workflowId: 'wf-1',
+		executionId: 'exec-1',
+		bundleFileName: 'bundle-a.json',
+		storedAt: 'fs' as const,
+		jsonSizeBytes: 10,
+		binaryDataSizeBytes: 0,
+	};
+
 	beforeEach(() => {
 		vi.resetAllMocks();
 	});
@@ -194,6 +203,7 @@ describe('PollCursorService', () => {
 		it('advances the cursor and creates the execution in one transaction when the flag is on', async () => {
 			const service = buildService(true);
 			pollerStateRepository.advanceCursor.mockResolvedValue(true);
+			executionPersistence.writeExecutionDataBeforeInsert.mockResolvedValue(writtenData);
 			executionPersistence.createForAdmittedRun.mockResolvedValue('exec-1');
 			const createPayload = payload();
 
@@ -220,8 +230,52 @@ describe('PollCursorService', () => {
 			expect(executionPersistence.createForAdmittedRun).toHaveBeenCalledWith(
 				createPayload,
 				{ ...ctx, policyCleared: admission },
-				{ projectId: 'project-1' },
+				{ projectId: 'project-1', writtenData },
 			);
+			expect(executionPersistence.writeExecutionDataBeforeInsert).toHaveBeenCalledWith(
+				createPayload,
+			);
+			expect(
+				executionPersistence.writeExecutionDataBeforeInsert.mock.invocationCallOrder[0],
+			).toBeLessThan(txRunner.run.mock.invocationCallOrder[0]);
+			expect(executionPersistence.deleteIfUnreferenced).not.toHaveBeenCalled();
+		});
+
+		it('discards the written data when the fence rejects the advance', async () => {
+			const service = buildService(true);
+			pollerStateRepository.advanceCursor.mockResolvedValue(false);
+			executionPersistence.writeExecutionDataBeforeInsert.mockResolvedValue(writtenData);
+
+			const result = await service.commitWithExecution({
+				admission,
+				workflowId: 'wf-1',
+				nodeId: 'node-1',
+				cursor: { lastItemId: 'b' },
+				payload: payload(),
+			});
+
+			expect(result).toBeNull();
+			expect(executionPersistence.deleteIfUnreferenced).toHaveBeenCalledWith(writtenData);
+		});
+
+		it('discards the written data when the transaction fails', async () => {
+			const service = buildService(true);
+			const insertError = new Error('insert failed');
+			pollerStateRepository.advanceCursor.mockResolvedValue(true);
+			executionPersistence.writeExecutionDataBeforeInsert.mockResolvedValue(writtenData);
+			executionPersistence.createForAdmittedRun.mockRejectedValue(insertError);
+
+			await expect(
+				service.commitWithExecution({
+					admission,
+					workflowId: 'wf-1',
+					nodeId: 'node-1',
+					cursor: { lastItemId: 'b' },
+					payload: payload(),
+				}),
+			).rejects.toBe(insertError);
+
+			expect(executionPersistence.deleteIfUnreferenced).toHaveBeenCalledWith(writtenData);
 		});
 
 		it('advances the cursor and creates the execution as two separate writes when the flag is off', async () => {

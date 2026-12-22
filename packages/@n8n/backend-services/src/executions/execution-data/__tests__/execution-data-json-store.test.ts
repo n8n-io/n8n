@@ -48,8 +48,8 @@ it('should surface a corrupted bundle as `CorruptedExecutionDataError`', async (
 });
 
 it('should report corrupted bundles from a batch read to the error reporter', async () => {
-	const good = createExecutionRef(workflowId, 'good');
-	const bad = createExecutionRef(workflowId, 'bad');
+	const good = { ...createExecutionRef(workflowId, 'good'), bundleFileName: 'bundle.json' };
+	const bad = { ...createExecutionRef(workflowId, 'bad'), bundleFileName: 'bundle.json' };
 	fsByteStore.read
 		.mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...payload, version: 1 }), 'utf-8'))
 		.mockResolvedValueOnce(Buffer.from('invalid json{{{', 'utf-8'));
