@@ -1,0 +1,33 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemo.vue
+  s_366e9cb0a4ba32::t_f99ff120223dbe 1-9
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAction.vue
+  s_366e9cb0a4ba32::t_d55585bb29b90c 1-19
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoAlert.vue
+  s_366e9cb0a4ba32::t_9d1d245c4fde32 1-44
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutDemoDefault.vue
+  s_366e9cb0a4ba32::t_49be02761dd879 1-55
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleMigrateResult.vue
+  s_366e9cb0a4ba32::t_aafe7f712b7c35 1-22
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExamplePublishIssues.vue
+  s_366e9cb0a4ba32::t_72cb16d3155ef6 1-25
+packages/frontend/@n8n/design-system-docs/src/components/demos/Callout/CalloutExampleStaleFields.vue
+  s_366e9cb0a4ba32::t_1de60d2815e449 1-19
+packages/frontend/@n8n/design-system-docs/src/pages/components/callout.mdx
+  s_366e9cb0a4ba32::t_5161aaf647a26c 1-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60a066b0f2a0ed197dc22c0a06f30c8593f4c30b",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
