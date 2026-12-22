@@ -28,7 +28,8 @@ const valueEntities = {
 
 /**
  * Builds a subquery that returns the ids of the resources that have `value` for the custom
- * field `key`. A select value matches an option id, or an option label without case. A user
+ * field `key`. A select value matches an option label without case. When no option of the
+ * field has `value` as its label, a select value matches an option id. A user
  * value matches the user id. A multi-select matches when one of its values matches. An unknown
  * key matches nothing. `index` makes the parameter names unique for each key.
  */
@@ -53,7 +54,15 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	const matches = [`cfo.labelKey = :${labelParam}`];
 	// Only compare IDs with values that the database can store in the ID column.
 	if (/^[1-9]\d*$/.test(value) && Number(value) <= 2_147_483_647) {
-		matches.push(`cfv.optionId = :${valueParam}`);
+		// A label wins over an ID, so that one value never matches two different options.
+		const labelExists = qb
+			.subQuery()
+			.select('1')
+			.from(CustomFieldOption, 'cfol')
+			.where('cfol.definitionId = cfd.id')
+			.andWhere(`cfol.labelKey = :${labelParam}`)
+			.getQuery();
+		matches.push(`(cfv.optionId = :${valueParam} AND NOT EXISTS ${labelExists})`);
 	}
 	if (UUID_PATTERN.test(value)) matches.push(`cfv.userId = :${userParam}`);
 
