@@ -426,7 +426,7 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 			};
 		}
 
-		if (surface === 'trigger' && isSsoTriggerUnavailable(source.config)) {
+		if (surface === 'trigger' && isSsoTriggerUnavailable(source.config, 'redirect')) {
 			return { ok: false, reason: SSO_NOT_AVAILABLE_MESSAGE, ssoNotAvailable: true };
 		}
 
