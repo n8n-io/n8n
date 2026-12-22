@@ -1,3 +1,5 @@
+import { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { CredentialsRepository, User, WorkflowRepository } from '@n8n/db';
 import type {
@@ -675,6 +677,71 @@ describe('WorkflowValidationService', () => {
 			// Should be invalid because authentication='basicAuth' but no credential is set
 			expect(result.isValid).toBe(false);
 			expect(result.error).toContain('Missing required credential: Basic Auth');
+		});
+
+		describe('in override mode', () => {
+			beforeEach(() => {
+				Container.get(GlobalConfig).credentials.typeOverride = 'platformGatewayApi';
+			});
+
+			afterEach(() => {
+				Container.get(GlobalConfig).credentials.typeOverride = '';
+			});
+
+			const webhookType = () => {
+				const nodeType = createMockNodeType([], [], true);
+				nodeType.description.credentials = [
+					{
+						name: 'httpBasicAuth',
+						required: true,
+						displayOptions: { show: { authentication: ['basicAuth'] } },
+					},
+				];
+				return nodeType;
+			};
+
+			const mockTypes = () =>
+				mockNodeTypes.getByNameAndVersion.mockImplementation(((type: string) =>
+					type === 'n8n-nodes-base.webhook'
+						? webhookType()
+						: createMockNodeType([
+								{ name: 'slackApi', displayName: 'Slack API', required: true },
+							])) as any);
+
+			it('should accept a node that uses the override credential', async () => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Slack: createNode('Slack', 'n8n-nodes-base.slack', {
+						credentials: { platformGatewayApi: { id: 'gateway-1' } },
+					}),
+				};
+				mockTypes();
+
+				const result = await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Slack']]),
+					mockNodeTypes,
+				);
+
+				expect(result).toEqual({ isValid: true });
+			});
+
+			it('should reject a node with no override credential', async () => {
+				const nodes = {
+					Webhook: createNode('Webhook', 'n8n-nodes-base.webhook'),
+					Slack: createNode('Slack', 'n8n-nodes-base.slack'),
+				};
+				mockTypes();
+
+				const result = await service.validateForActivation(
+					nodes,
+					createConnections([['Webhook', 'Slack']]),
+					mockNodeTypes,
+				);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain('Missing required credential: platformGatewayApi');
+			});
 		});
 	});
 

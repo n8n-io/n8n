@@ -50,6 +50,7 @@ import {
 	CredentialTypeConflictError,
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
+import { applyCredentialTypeOverrideToTypes } from '@/credential-type-override';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
@@ -788,6 +789,8 @@ export class LoadNodesAndCredentials {
 		this.injectCustomApiCallOptions();
 
 		this.injectContextEstablishmentHooks();
+
+		applyCredentialTypeOverrideToTypes(this.types);
 
 		for (const postProcessor of this.postProcessors) {
 			await postProcessor();
