@@ -94,6 +94,7 @@ describe('McpServerMiddlewareService', () => {
 		admission = mock<ResourceAdmission>();
 		userRepository = mock<UserRepository>();
 		telemetry = mockInstance(TelemetryProxy);
+		telemetry.isEnabled.mockReturnValue(true);
 		logger = mock<Logger>();
 		clientUsage = mock<OAuthClientUsageService>();
 
@@ -171,8 +172,8 @@ describe('McpServerMiddlewareService', () => {
 				mcp_connection_status: 'error',
 				error: 'MCP access is disabled',
 				http_status: 404,
-				client_name: 'Claude',
-				client_version: '1.0.0',
+				client_name: 'claude',
+				client_version: '1.0',
 			});
 		});
 
@@ -623,6 +624,7 @@ describe('McpServerMiddlewareService', () => {
 				mcp_connection_status: 'error',
 				http_status: 401,
 				error: 'Unauthorized',
+				client_name: 'other',
 				auth_type: 'api_key',
 				reason: 'invalid_token',
 				error_details: 'invalid_token',
@@ -637,8 +639,7 @@ describe('McpServerMiddlewareService', () => {
 				mcp_connection_status: 'error',
 				http_status: 401,
 				error: 'Unauthorized',
-				client_name: 'test-client',
-				client_version: '1.0.0',
+				client_name: 'other',
 				auth_type: 'unknown',
 				error_details: 'Authorization header not sent',
 				reason: 'missing_authorization_header',
@@ -667,8 +668,8 @@ describe('McpServerMiddlewareService', () => {
 				mcp_connection_status: 'error',
 				http_status: 401,
 				error: 'Unauthorized',
-				client_name: 'Claude',
-				client_version: '3.0.0',
+				client_name: 'claude',
+				client_version: '3.0',
 				protocol_version: '2026-07-28',
 				auth_type: 'unknown',
 				error_details: 'Authorization header not sent',

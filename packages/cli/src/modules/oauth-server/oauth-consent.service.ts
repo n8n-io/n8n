@@ -112,7 +112,10 @@ export class OAuthConsentService {
 					};
 				}
 
-				if (!(await resource.authorize(user))) return await this.forbidden(resource, user);
+				if (!(await resource.authorize(user))) {
+					this.recordConsentStep('refused', sessionPayload.resource, resource);
+					return await this.forbidden(resource, user);
+				}
 
 				const scopes = this.grantableScopes(
 					await this.supportedScopesFor(resource, user),
@@ -137,6 +140,7 @@ export class OAuthConsentService {
 			const defaultResource = this.protectedResourceRegistry.getDefaultResource();
 
 			if (defaultResource && !(await defaultResource.authorize(user))) {
+				this.recordConsentStep('refused', undefined, defaultResource);
 				return { ok: false, reason: 'forbidden' };
 			}
 

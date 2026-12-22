@@ -15,13 +15,40 @@ describe('McpConnectionTelemetry', () => {
 	const events = new EventService();
 	const issued = { step: 'token', outcome: 'ok', surface: 'instance-mcp' } as const;
 
+	const success = {
+		request_category: 'initialize',
+		mcp_connection_status: 'success',
+		auth_type: 'oauth',
+	} as const;
+	const summary = TELEMETRY_EVENT.MCP.OAUTH_FLOW_SUMMARY;
 	let service: McpConnectionTelemetry;
+	let flush: () => void;
 	beforeEach(() => {
 		vi.clearAllMocks();
+		telemetry.isEnabled.mockReturnValue(true);
 		settings = mock<InstanceSettings>({ isMultiMain: false });
 		resource.getResourceUrls.mockReturnValue([url, alias]);
 		service = new McpConnectionTelemetry(events, telemetry, resource, settings);
+		flush = telemetry.addBufferFlusher.mock.calls[0][0];
 		return service.subscribe();
+	});
+
+	it('counts grants and first handshakes locally without sending a link between events', () => {
+		events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
+		expect(telemetry.track).not.toHaveBeenCalled();
+		service.trackConnection(success, 'local');
+		flush();
+		flush();
+		expect(telemetry.track.mock.calls).toEqual([
+			[TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, success],
+			[
+				summary,
+				{
+					steps: [{ step: 'token', outcome: 'ok', count: 1 }],
+					matched_handshakes: 1,
+				},
+			],
+		]);
 	});
 
 	it('reports only the OAuth steps that belong to the instance server', () => {
@@ -55,25 +82,34 @@ describe('McpConnectionTelemetry', () => {
 		events.emit('oauth-flow-step', { step: 'refresh', outcome: 'ok', resourceUrl: url });
 		events.emit('oauth-flow-step', { step: 'refresh', outcome: 'invalid_grant', resourceUrl: url });
 
-		const event = TELEMETRY_EVENT.MCP.OAUTH_FLOW_STEP;
-		expect(telemetry.track.mock.calls).toEqual([
-			[event, { step: 'register', outcome: 'ok' }],
-			[event, { step: 'authorize', outcome: 'unavailable' }],
-			[event, { step: 'authorize', outcome: 'ok' }],
-			[event, { step: 'consent', outcome: 'approved' }],
-			[event, { step: 'consent', outcome: 'denied' }],
-			[event, { step: 'token', outcome: 'invalid_grant' }],
-			[event, { step: 'refresh', outcome: 'ok' }],
-			[event, { step: 'refresh', outcome: 'invalid_grant' }],
-		]);
+		flush();
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(summary, {
+			steps: [
+				{ step: 'register', outcome: 'ok', count: 1 },
+				{ step: 'authorize', outcome: 'unavailable', count: 1 },
+				{ step: 'authorize', outcome: 'ok', count: 1 },
+				{ step: 'consent', outcome: 'approved', count: 1 },
+				{ step: 'consent', outcome: 'denied', count: 1 },
+				{ step: 'token', outcome: 'invalid_grant', count: 1 },
+				{ step: 'refresh', outcome: 'ok', count: 1 },
+				{ step: 'refresh', outcome: 'invalid_grant', count: 1 },
+			],
+			matched_handshakes: 0,
+		});
 	});
 
 	it.each([
-		['@n8n/agents', '@n8n/agents'],
-		['@scope/client/extra', undefined],
-		['https://example.com/client', undefined],
-		['@scope/192.0.2.1', undefined],
-		['@scope/' + 'a'.repeat(122), undefined],
+		['Anthropic/ClaudeAI', 'claude'],
+		['Anthropic/Toolbox', 'claude'],
+		['Codex Desktop', 'codex'],
+		['Antigravity', 'antigravity'],
+		['Cursor', 'cursor'],
+		['Private Company Laptop', 'other'],
+		['@n8n/agents', 'n8n'],
+		['@scope/client/extra', 'other'],
+		['https://example.com/client', 'other'],
+		['@scope/192.0.2.1', 'other'],
+		['@scope/' + 'a'.repeat(122), 'other'],
 	])('filters the client name %s without relaxing version checks', (name, expected) => {
 		service.trackConnection({
 			request_category: 'initialize',
@@ -89,37 +125,48 @@ describe('McpConnectionTelemetry', () => {
 		);
 	});
 
-	it('links only the first successful handshake for each issued token', () => {
+	it.each(['192.0.2.1', '2.1.3-private', '1.2.3.4', 'private', ''])(
+		'omits unrecognized versions %s',
+		(version) => {
+			service.trackConnection({
+				...success,
+				client_name: 'Claude',
+				client_version: version,
+				protocol_version: version,
+			});
+			expect(telemetry.track.mock.calls[0][1]).toEqual({ ...success, client_name: 'claude' });
+		},
+	);
+
+	it('matches each grant once across flushes and ignores other clients and failed handshakes', () => {
 		events.emit('oauth-flow-step', { ...issued, tokenId: 'client-a' });
 		events.emit('oauth-flow-step', { ...issued, tokenId: 'client-b' });
-		const success = {
-			request_category: 'initialize',
-			mcp_connection_status: 'success',
-			auth_type: 'oauth',
-		} as const;
 		service.trackConnection({ ...success, mcp_connection_status: 'error' }, 'client-a');
 		service.trackConnection(success, 'unknown');
 		service.trackConnection(success, 'client-b');
+		flush();
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [{ step: 'token', outcome: 'ok', count: 2 }],
+			matched_handshakes: 1,
+		});
+		service.trackConnection(success, 'client-b');
 		service.trackConnection(success, 'client-a');
 		service.trackConnection(success, 'client-a');
+		flush();
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, { steps: [], matched_handshakes: 1 });
+	});
 
-		const payloads = telemetry.track.mock.calls.map(([, payload]) => payload);
-		const a = payloads[0]?.attempt_id;
-		const b = payloads[1]?.attempt_id;
-		expect(a).toEqual(expect.any(String));
-		expect(b).toEqual(expect.any(String));
-		expect(a).not.toBe(b);
-		expect(a).not.toBe('client-a');
-		expect(b).not.toBe('client-b');
-		expect(payloads).toEqual([
-			{ step: 'token', outcome: 'ok', attempt_id: a },
-			{ step: 'token', outcome: 'ok', attempt_id: b },
-			{ ...success, mcp_connection_status: 'error' },
+	it('does not collect grants or connections while diagnostics are disabled', () => {
+		telemetry.isEnabled.mockReturnValue(false);
+		events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
+		service.trackConnection(success);
+		telemetry.isEnabled.mockReturnValue(true);
+		service.trackConnection(success, 'local');
+		flush();
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
 			success,
-			{ ...success, attempt_id: b },
-			{ ...success, attempt_id: a },
-			success,
-		]);
+		);
 	});
 
 	it('leaves a late handshake unlinked', () => {
@@ -131,7 +178,11 @@ describe('McpConnectionTelemetry', () => {
 				{ request_category: 'discover', mcp_connection_status: 'success', auth_type: 'oauth' },
 				'local',
 			);
-			expect(telemetry.track.mock.calls[1][1]).not.toHaveProperty('attempt_id');
+			flush();
+			expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+				steps: [{ step: 'token', outcome: 'ok', count: 1 }],
+				matched_handshakes: 0,
+			});
 		} finally {
 			clock.mockRestore();
 		}
@@ -140,14 +191,23 @@ describe('McpConnectionTelemetry', () => {
 	it('leaves the grant unlinked when another main can serve the first handshake', () => {
 		Object.assign(settings, { isMultiMain: true });
 		events.emit('oauth-flow-step', { ...issued, tokenId: 'local' });
-		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.OAUTH_FLOW_STEP, {
-			step: 'token',
-			outcome: 'ok',
+		service.trackConnection(success, 'local');
+		flush();
+		expect(telemetry.track).toHaveBeenLastCalledWith(summary, {
+			steps: [{ step: 'token', outcome: 'ok', count: 1 }],
 		});
 	});
 
-	it('does not interrupt other listeners if telemetry fails', () => {
+	it('lets other buffers flush when the summary fails', () => {
+		events.emit('oauth-flow-step', issued);
 		telemetry.track.mockImplementationOnce(() => {
+			throw new Error('offline');
+		});
+		expect(flush).not.toThrow();
+	});
+
+	it('does not interrupt other listeners if telemetry fails', () => {
+		telemetry.isEnabled.mockImplementationOnce(() => {
 			throw new Error('offline');
 		});
 		const otherListener = vi.fn();

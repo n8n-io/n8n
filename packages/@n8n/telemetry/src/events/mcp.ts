@@ -22,23 +22,28 @@ const nudgeSurface = z
 		'The action that opened the nudge: the Export JSON menu item, Import from file, Import from URL, copying nodes, or pasting workflow JSON onto the canvas',
 	);
 
-const attemptId = z
-	.uuid()
-	.optional()
-	.describe(
-		'Random ID that links an issued grant to its first successful handshake within five minutes. Absent when the server cannot match the two.',
-	);
-
 export const MCP_TELEMETRY = defineTelemetryEvents({
-	OAUTH_FLOW_STEP: {
-		name: 'MCP server recorded OAuth flow step',
+	OAUTH_FLOW_SUMMARY: {
+		name: 'MCP server recorded OAuth flow summary',
 		description:
-			'The instance MCP server recorded one OAuth step for its protected resource. An unavailable authorization means that instance MCP access was off.',
+			'Counts OAuth outcomes for the instance MCP server each time the telemetry buffer flushes. An unavailable authorization means that instance MCP access was off.',
 		userIdOptional: true,
 		properties: z.object({
-			attempt_id: attemptId,
-			step: z.enum(MCP_SERVER_OAUTH_STEPS),
-			outcome: z.enum(MCP_SERVER_OAUTH_OUTCOMES),
+			steps: z.array(
+				z.object({
+					step: z.enum(MCP_SERVER_OAUTH_STEPS),
+					outcome: z.enum(MCP_SERVER_OAUTH_OUTCOMES),
+					count: z.number().int().positive(),
+				}),
+			),
+			matched_handshakes: z
+				.number()
+				.int()
+				.nonnegative()
+				.optional()
+				.describe(
+					'First successful handshakes within five minutes of code exchange. The exchange can fall in the previous interval. Omitted on multi-main instances.',
+				),
 		}),
 	},
 	USER_CONNECTED_TO_MCP_SERVER: {
@@ -47,13 +52,18 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 			'The instance MCP server accepted or rejected a handshake, or rejected a request before authentication. A signed-out probe does not indicate an OAuth attempt.',
 		userIdOptional: true,
 		properties: z.object({
-			attempt_id: attemptId,
 			request_category: z.enum(['get_probe', 'initialize', 'discover', 'other']),
 			mcp_connection_status: z.enum(['success', 'error']),
 			user_id: z.string().optional(),
 			user_kind: z.enum(['person', 'service']).optional(),
-			client_name: z.string().optional(),
-			client_version: z.string().optional(),
+			client_name: z
+				.enum([...clientBrand.unwrap().options, 'codex', 'antigravity', 'n8n', 'other'])
+				.optional()
+				.describe('Known client family or other. Absent when the client gives no name.'),
+			client_version: z
+				.string()
+				.optional()
+				.describe('Major and minor version of a recognized client.'),
 			protocol_version: z.string().optional(),
 			auth_type: z.enum(['oauth', 'api_key', 'unknown']).optional(),
 			http_status: z.number().int().optional(),

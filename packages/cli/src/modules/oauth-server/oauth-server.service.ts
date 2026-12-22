@@ -46,6 +46,7 @@ import {
 } from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
 import type { OAuthFlowOutcome, OAuthFlowStep } from './oauth-server.events';
+import { oauthFlowContext } from './oauth-flow-context';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthClientLimitReachedError } from './oauth.errors';
 import { isSameProtectedResource } from './resource-identity';
@@ -486,6 +487,17 @@ export class OAuthServerService implements OAuthServerProvider {
 		return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 	}
 
+	/** Record requests that the controller or SDK rejects before the provider runs. */
+	recordRejectedRequest(
+		step: 'authorize' | 'token' | 'refresh',
+		outcome: OAuthFlowOutcome,
+		resource: unknown,
+	) {
+		const resourceUrl = typeof resource === 'string' ? resource : undefined;
+		if (!resourceUrl && oauthFlowContext.getStore()?.approvedResource === undefined) return;
+		this.recordFlowStep(step, outcome, resourceUrl);
+	}
+
 	/** Telemetry only. A failing listener must not change the result of the OAuth flow. */
 	private recordFlowStep(
 		step: OAuthFlowStep,
@@ -495,6 +507,17 @@ export class OAuthServerService implements OAuthServerProvider {
 		tokenId?: string,
 	): void {
 		try {
+			const context = oauthFlowContext.getStore();
+			if (context) {
+				// The provider and the SDK response can both report the same failure.
+				if (context.reported) return;
+				context.reported = true;
+				if (step === 'token' && !resource && context.approvedResource !== undefined) {
+					resourceUrl =
+						context.approvedResource ??
+						this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+				}
+			}
 			this.eventService.emit('oauth-flow-step', {
 				step,
 				outcome,

@@ -154,13 +154,18 @@ export class McpController {
 		// to ensure complete isolation. A single instance would cause request ID collisions
 		// when multiple clients connect concurrently.
 		try {
-			const servedHandshake = await this.handleTransportRequest(req, res, featureFlags, category);
+			const { servedHandshake, reportedError } = await this.handleTransportRequest(
+				req,
+				res,
+				featureFlags,
+				category,
+			);
 			if (isHandshake) {
 				// JSON-RPC errors can arrive with HTTP 200. Check the SDK result as well.
 				const unservableDiscover = category === 'discover' && !telemetryPayload.protocol_version;
 				const failed = res.statusCode !== 200 || !servedHandshake || unservableDiscover;
 				// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-				if (!failed)
+				if (res.statusCode < 400 && !unservableDiscover && !reportedError)
 					this.mcpService.recordDiscoveryConnection(
 						req.user.id,
 						clientInfo?.name,
@@ -214,7 +219,7 @@ export class McpController {
 		res: FlushableResponse,
 		featureFlags: McpFeatureFlags,
 		category: ReturnType<typeof getRequestCategory>,
-	): Promise<boolean> {
+	): Promise<{ servedHandshake: boolean; reportedError: boolean }> {
 		const { createMcpHandler, isInitializeRequest } = await lazyImport<
 			typeof import('@modelcontextprotocol/server')
 		>(async () => await import('@modelcontextprotocol/server'));
@@ -257,8 +262,10 @@ export class McpController {
 
 		// A legacy handler cannot serve discovery. It can also reject an invalid
 		// initialize inside an SSE response without calling onerror.
-		if (reportedError) return false;
-		if (category === 'initialize') return era === 'legacy' && isInitializeRequest(req.body);
-		return category === 'discover' && era === 'modern';
+		const servedHandshake =
+			category === 'initialize'
+				? era === 'legacy' && isInitializeRequest(req.body)
+				: category === 'discover' && era === 'modern';
+		return { servedHandshake: !reportedError && servedHandshake, reportedError };
 	}
 }

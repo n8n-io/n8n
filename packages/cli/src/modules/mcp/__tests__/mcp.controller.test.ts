@@ -118,6 +118,7 @@ describe('McpController', () => {
 
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		telemetry.isEnabled.mockReturnValue(true);
 
 		// Default mock — the controller resolves the MCP feature flags for
 		// every request, so tests that don't care about them still need a sane
@@ -170,8 +171,20 @@ describe('McpController', () => {
 	test('does not report an invalid initialize as a connection even at HTTP 200', async () => {
 		const res = createRes();
 		await controller.build(
-			createReq({ body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } }),
+			createReq({
+				body: {
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: { clientInfo: { name: 'Claude' } },
+				},
+			}),
 			res,
+		);
+		expect(mcpService.recordDiscoveryConnection).toHaveBeenCalledWith(
+			'user-1',
+			'Claude',
+			undefined,
 		);
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
@@ -183,7 +196,7 @@ describe('McpController', () => {
 		);
 	});
 
-	test('links a successful initialize to the issued token and keeps the connection fields', async () => {
+	test('keeps the connection fields without sending a grant identifier', async () => {
 		const unsubscribe = Container.get(McpConnectionTelemetry).subscribe();
 		Container.get(EventService).emit('oauth-flow-step', {
 			step: 'token',
@@ -192,8 +205,7 @@ describe('McpController', () => {
 			tokenId: 'issued-id',
 		});
 		unsubscribe();
-		const attemptId = telemetry.track.mock.calls[0][1]?.attempt_id;
-		expect(attemptId).toEqual(expect.any(String));
+		expect(telemetry.track).not.toHaveBeenCalled();
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
 		(mcpService.getServer as unknown as Mock).mockReturnValue({
 			connect: vi.fn().mockResolvedValue(undefined),
@@ -230,10 +242,9 @@ describe('McpController', () => {
 		// EOF Experiment cleanup
 		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
 			request_category: 'initialize',
-			attempt_id: attemptId,
 			user_id: 'user-1',
-			client_name: 'Claude',
-			client_version: '1.0.0',
+			client_name: 'claude',
+			client_version: '1.0',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
 			'$feature/140_mcp_empty_preferences_note': 'control',
@@ -300,8 +311,8 @@ describe('McpController', () => {
 		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
 			request_category: 'discover',
 			user_id: 'user-1',
-			client_name: 'Claude',
-			client_version: '3.0.0',
+			client_name: 'claude',
+			client_version: '3.0',
 			protocol_version: '2026-07-28',
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
@@ -344,7 +355,7 @@ describe('McpController', () => {
 			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
 			expect.objectContaining({
 				user_id: 'user-1',
-				client_name: 'Claude',
+				client_name: 'claude',
 				protocol_version: '2026-07-28',
 				mcp_connection_status: 'error',
 				error: 'MCP handshake failed',

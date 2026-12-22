@@ -131,6 +131,7 @@ describe('OAuthConsentService', () => {
 			oauthSessionService.verifySession.mockReturnValue(sessionPayload);
 			oauthClientRepository.findById.mockResolvedValue(mock<OAuthClient>({ id: 'client-123' }));
 			protectedResourceRegistry.getDefaultResource.mockReturnValue({
+				surface: 'instance-mcp',
 				scopes: INSTANCE_SCOPES,
 				authorize: async () => false,
 			} as unknown as ProtectedResource);
@@ -138,6 +139,11 @@ describe('OAuthConsentService', () => {
 			const result = await service.getConsentDetails('token', mock<User>({ id: 'user-1' }));
 
 			expect(result).toEqual({ ok: false, reason: 'forbidden' });
+			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('oauth-flow-step', {
+				step: 'consent',
+				outcome: 'refused',
+				surface: 'instance-mcp',
+			});
 		});
 
 		it('returns the reason, the resource name, and the hints when the resource describes its refusal', async () => {
