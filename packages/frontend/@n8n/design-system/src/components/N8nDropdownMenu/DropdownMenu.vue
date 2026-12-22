@@ -128,7 +128,6 @@ const contentContainerStyle = computed(() => {
 	const maxHeightStyle = props.maxHeight
 		? {
 				maxHeight: typeof props.maxHeight === 'number' ? `${props.maxHeight}px` : props.maxHeight,
-				overflowY: 'auto',
 			}
 		: {};
 
@@ -645,9 +644,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 								<slot name="item-trailing" v-bind="slotProps" />
 							</template>
 						</DropdownMenuItems>
-						<div v-if="slots.footer" :class="$style.footer">
-							<slot name="footer" />
-						</div>
+					</div>
+					<div v-if="!searchable && slots.footer" :class="$style.footer">
+						<slot name="footer" />
 					</div>
 				</template>
 			</DropdownMenuContent>
@@ -689,6 +688,12 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 		overflow-y: hidden;
 	}
 
+	// Keep one item visible before the footer starts to scroll.
+	&:has(> .footer) {
+		display: grid;
+		grid-template-rows: minmax(var(--height--2xl), 1fr) auto;
+	}
+
 	&[data-state='open'] {
 		@include motion.popover-in;
 	}
@@ -709,7 +714,10 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 /** Match the items inset, and divide the footer from the list across the full width **/
 .footer {
 	padding: var(--spacing--4xs);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	border-top: var(--border);
+	@include scrollbar-mixins.hoverable-scroll-bar;
 }
 
 .content[data-state='open'][data-side='top'] {
