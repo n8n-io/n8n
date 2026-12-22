@@ -62,6 +62,8 @@ export async function executeBoundOperation(
 		binding,
 		node,
 	);
+	// The kind is known only now: an action writes, so its entity set URL gets the write checks
+	if (operation.kind === 'Action') await getEntitySet(context, itemIndex, true);
 
 	let resource = buildResourcePath(entitySet);
 	if (binding === 'entity') {

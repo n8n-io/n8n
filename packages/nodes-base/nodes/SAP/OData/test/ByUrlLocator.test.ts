@@ -125,7 +125,7 @@ describe('Entity "By URL"', () => {
 			`${HOST}${SERVICE}/Suppliers('1000')`,
 			'The entity URL names entity set Suppliers, but Entity Set is Customers',
 		],
-		[`${HOST}${SERVICE}/Customers('A')/Orders`, 'contains no entity key'],
+		[`${HOST}${SERVICE}/Customers('A')/Orders`, 'navigation path is not supported'],
 		[`${HOST}${SERVICE}/Customers('ZZ%E0')`, 'invalid percent-encoding'],
 		[
 			`${HOST}${SERVICE}/Items(OrderID=10248,ValidTo=2024-01-01%2Fx)`,
@@ -149,6 +149,21 @@ describe('Entity "By URL"', () => {
 	it.each([
 		['delete', {}],
 		['update', { data: '{"CompanyName":"x"}' }],
+		[
+			'create',
+			{
+				entitySet: { mode: 'url', value: `https://backend.internal${SERVICE}/Customers` },
+				data: '{}',
+			},
+		],
+		[
+			'update',
+			{
+				entitySet: { mode: 'url', value: `https://backend.internal${SERVICE}/Customers` },
+				entityKey: { mode: 'id', value: "'ALFKI'" },
+				data: '{"CompanyName":"x"}',
+			},
+		],
 	])(
 		'stops a %s whose entity URL names another host before any request',
 		async (operation, extra) => {
@@ -202,6 +217,7 @@ describe('"By URL" in another service or client', () => {
 		`https://sandbox.api.sap.com/s4hanacloud${SERVICE}/Customers('ALFKI')`,
 		`${HOST}${SERVICE.toLowerCase()}/Customers('ALFKI')`,
 		`${HOST}${SERVICE}/Customers('ALFKI')?sap-client=100`,
+		`${HOST}${SERVICE};v=0001/Customers('ALFKI')`,
 	])('accepts the selected service in %s', async (url) => {
 		const { ctx } = context({ entityKey: { mode: 'url', value: url } });
 		(ctx.getCredentials as Mock).mockResolvedValue({
@@ -214,8 +230,12 @@ describe('"By URL" in another service or client', () => {
 	});
 
 	it.each([
-		// A URL with no service at all, and a navigation URL
+		// A URL with no service at all
 		`${HOST}/sap/opu/odata/sap/Customers('ALFKI')`,
+		// Another host: the path must still end with the service
+		"https://proxy.internal/gw/sap/opu/odata/sap/ZZ_OTHER_SRV/Customers('ALFKI')",
+		"https://proxy.internal/gwsap/opu/odata/sap/API_BUSINESS_PARTNER/Customers('ALFKI')",
+		"https://proxy.internal/sap/opu/odata/sap/ZZ_API_BUSINESS_PARTNER/Customers('ALFKI')",
 		// Same host, but another path prefix in front of the service
 		`${HOST}/prd${SERVICE}/Customers('ALFKI')`,
 	])('refuses %s on the credential host', async (url) => {
@@ -310,5 +330,21 @@ describe('"By URL" with a client and no client in the credential', () => {
 		await new SapOData().execute.call(ctx);
 		expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
 		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('SAP client 200'));
+	});
+});
+
+describe('"By URL" with a path in the credential host', () => {
+	it.each([
+		[`${HOST}/prefix${SERVICE}/Customers('ALFKI')`, undefined],
+		[`${HOST}${SERVICE}/Customers('ALFKI')`, `but Service is ${SERVICE}`],
+	])('%s', async (url, error) => {
+		const { ctx } = context({ entityKey: { mode: 'url', value: url } }, true);
+		(ctx.getCredentials as Mock).mockResolvedValue({
+			host: `${HOST}/prefix`,
+			authentication: 'basicAuth',
+		});
+		const [items] = await new SapOData().execute.call(ctx);
+		if (error) expect(String(items[0].json.error)).toContain(error);
+		else expect(resources()).toEqual(["GET /Customers('ALFKI')"]);
 	});
 });

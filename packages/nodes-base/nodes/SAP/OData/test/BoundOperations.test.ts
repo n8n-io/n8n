@@ -539,6 +539,25 @@ describe('bound calls through node execution', () => {
 		expect(calls()[0][1]).toBe('/Tickets(7)/MockService.Age()');
 	});
 
+	it('stops an action whose entity set URL names another host', async () => {
+		serve(V4_METADATA);
+		const [items] = await run(
+			context(
+				'callEntityOperation',
+				{
+					entitySet: { mode: 'url', value: 'https://backend.internal/service/Tickets' },
+					entityKey: '7',
+					boundOperation: list('Action::MockService.Close'),
+				},
+				true,
+			),
+		);
+		expect(calls().filter(([method]) => method !== 'GET')).toHaveLength(0);
+		expect(String(items[0].json.error)).toContain(
+			'The entity URL names host https://backend.internal, but the credential host is https://sap.example.com',
+		);
+	});
+
 	it('stops an action whose entity URL names another host', async () => {
 		serve(V4_METADATA);
 		const [items] = await run(

@@ -2,7 +2,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { IExecuteFunctions, IDataObject, INode } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { buildODataQuery } from './QueryBuilder';
-import type { IODataQueryOptions } from '../types';
+import type { IODataQueryOptions, ISapOdataCredentials } from '../types';
 import {
 	GUID_PREFIXED_REGEX,
 	GUID_REGEX,
@@ -94,6 +94,12 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	} catch {
 		throw new NodeOperationError(node, 'Entity URL contains invalid percent-encoding');
 	}
+	// A key in front of the last segment is a navigation path, not an entity URL
+	if (segments.slice(0, -1).some((part) => part.endsWith(')'))) {
+		throw new NodeOperationError(node, 'Entity URL with a navigation path is not supported', {
+			description: "Enter the URL of the entity set or entity, e.g. .../EntitySet('KEY')",
+		});
+	}
 	const common = {
 		origin: parsed.origin,
 		servicePath: '/' + segments.slice(0, -1).join('/'),
@@ -117,7 +123,10 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	};
 }
 
-/** Segments decoded once; ICF paths ignore case, so the comparison does too */
+/**
+ * Segments decoded once; ICF paths ignore case, so the comparison does too.
+ * Version 1 is the default (`;v=0001` = no version), as in constructServicePath.
+ */
 function normalizePath(path: string): string {
 	return path
 		.split('/')
@@ -129,6 +138,7 @@ function normalizePath(path: string): string {
 				return segment.toLowerCase();
 			}
 		})
+		.map((segment) => segment.replace(/;v=0*(\d+)/, ';v=$1').replace(/;v=1(?=;|$)/, ''))
 		.join('/');
 }
 
@@ -146,7 +156,7 @@ async function checkUrlTarget(
 	write: boolean,
 ): Promise<void> {
 	const node = context.getNode();
-	let credentials: { host?: unknown; sapClient?: unknown } | undefined;
+	let credentials: ISapOdataCredentials | undefined;
 	try {
 		credentials = (await getSapCredentialInfo(context, itemIndex)).credentials;
 	} catch {
@@ -155,7 +165,7 @@ async function checkUrlTarget(
 
 	let sameHost = true;
 	if (credentials) {
-		const credentialOrigin = new URL(String(credentials.host)).origin;
+		const credentialOrigin = new URL(credentials.host).origin;
 		sameHost = credentialOrigin === parts.origin;
 		if (!sameHost) {
 			if (write) {
@@ -180,8 +190,7 @@ async function checkUrlTarget(
 	const selected = resolveServicePath(context, undefined, itemIndex);
 	const urlPath = normalizePath(parts.servicePath);
 	const expected = normalizePath(
-		new URL(buildSecureUrl(String(credentials?.host ?? 'http://localhost'), selected, '', node))
-			.pathname,
+		credentials ? new URL(buildSecureUrl(credentials.host, selected, '', node)).pathname : selected,
 	);
 	const service = normalizePath(selected);
 	const matches =
@@ -288,7 +297,7 @@ export async function getEntityKey(
 	}
 	// The key alone would address a record of the Entity Set field, not the
 	// one the URL names
-	const entitySet = await getEntitySet(context, itemIndex);
+	const entitySet = await getEntitySet(context, itemIndex, write);
 	if (parts.entitySet !== entitySet) {
 		throw new NodeOperationError(
 			context.getNode(),

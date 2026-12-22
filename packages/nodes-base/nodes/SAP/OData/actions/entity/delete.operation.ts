@@ -17,7 +17,7 @@ async function executeDelete(
 ): Promise<INodeExecutionData[]> {
 	// Service path of this item: expressions may differ per item
 	const servicePath = resolveServicePath(context, undefined, itemIndex);
-	const entitySet = await getEntitySet(context, itemIndex);
+	const entitySet = await getEntitySet(context, itemIndex, true);
 	const entityKey = await getEntityKey(context, itemIndex, true);
 	const odataVersion = await ODataVersionHelper.getODataVersion(context, servicePath, itemIndex);
 	const keyTypes = await declaredKeyTypes(context, itemIndex, entitySet, entityKey);

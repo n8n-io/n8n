@@ -256,7 +256,6 @@ describe('parseEntityUrl (By URL modes)', () => {
 		[`${base}/Customers('A(1)')`, 'Customers', "'A(1)'"],
 		[`${base}/Customers('O''Brien')`, 'Customers', "'O''Brien'"],
 		[`${base}/Items(OrderID=10248,ProductID=11)`, 'Items', 'OrderID=10248,ProductID=11'],
-		[`${base}/Customers('A')/Orders`, 'Orders', undefined],
 	])('parses %s', (url, entitySet, entityKey) => {
 		const parts = parseEntityUrl(url, node);
 		expect(parts.entitySet).toBe(entitySet);
@@ -268,8 +267,8 @@ describe('parseEntityUrl (By URL modes)', () => {
 		[`${base}/Customers`, '/sap/opu/odata/sap/API_BUSINESS_PARTNER', []],
 		[`${base}/Customers/?sap-client=100`, '/sap/opu/odata/sap/API_BUSINESS_PARTNER', ['100']],
 		[
-			`${base}/Customers('A')/Orders?SAP-Client=100&sap-client=200`,
-			"/sap/opu/odata/sap/API_BUSINESS_PARTNER/Customers('A')",
+			`${base}/Customers?SAP-Client=100&sap-client=200`,
+			'/sap/opu/odata/sap/API_BUSINESS_PARTNER',
 			['100', '200'],
 		],
 	])('reads service path and SAP clients of %s', (url, servicePath, sapClients) => {
@@ -283,6 +282,7 @@ describe('parseEntityUrl (By URL modes)', () => {
 		[`${base}/Customers('ZZ%E0')`, /invalid percent-encoding/],
 		[`${base}/Customers(`, /incomplete key/],
 		[`${base}/Customers()`, /incomplete key/],
+		[`${base}/Customers('A')/Orders`, /navigation path/],
 	])('rejects %s', (url, message) => {
 		expect(() => parseEntityUrl(url, node)).toThrow(message);
 	});
