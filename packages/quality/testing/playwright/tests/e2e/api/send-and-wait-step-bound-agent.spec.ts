@@ -3,7 +3,8 @@ import type { ProxyServer } from 'n8n-containers/services/proxy';
 import type { IWorkflowBase } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
-import { test as base, expect } from '../../../fixtures/slack';
+import { test as base, expect } from '../../../fixtures/base';
+import { setupSlack } from '../../../helpers/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 import type { CredentialResponse } from '../../../services/credential-api-helper';
 import { parseBody } from '../../../utils/log-streaming-sink';
@@ -148,10 +149,10 @@ test.describe(
 	() => {
 		test('should run the gated tool and give its result to the agent after the approve link @engine:v2', async ({
 			api,
-			slack,
 			modelCredential,
 			services,
 		}) => {
+			await using slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath } = await startAndReadButtons(
 				api,
 				slack,
@@ -170,10 +171,10 @@ test.describe(
 
 		test('should not run the gated tool and tell the agent after the reject link @engine:v2', async ({
 			api,
-			slack,
 			modelCredential,
 			services,
 		}) => {
+			await using slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(
 				api,
 				slack,
@@ -193,9 +194,10 @@ test.describe(
 
 		test('should refuse the execution resume URL while the approval step of an agent waits @engine:v2-only', async ({
 			api,
-			slack,
+			services,
 			modelCredential,
 		}) => {
+			await using slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath } = await startAndReadButtons(
 				api,
 				slack,

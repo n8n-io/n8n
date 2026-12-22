@@ -1,7 +1,8 @@
 import type { SlackBlock } from 'n8n-containers/services/gym';
 
-import { test, expect } from '../../../fixtures/slack';
+import { test, expect } from '../../../fixtures/base';
 import { PublicFormPage } from '../../../pages/PublicFormPage';
+import { setupSlack } from '../../../helpers/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 
 const NOT_A_BOT_USER_AGENT =
@@ -40,7 +41,8 @@ test.describe(
 	'Send and Wait workflow interactions',
 	{ annotation: [{ type: 'owner', description: 'NODES' }] },
 	() => {
-		test('should complete approval flow when clicking approve URL', async ({ n8n, slack }) => {
+		test('should complete approval flow when clicking approve URL', async ({ n8n, services }) => {
+			await using slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -59,7 +61,8 @@ test.describe(
 			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
 		});
 
-		test('should complete rejection flow when clicking reject URL', async ({ n8n, slack }) => {
+		test('should complete rejection flow when clicking reject URL', async ({ n8n, services }) => {
+			await using slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -78,7 +81,8 @@ test.describe(
 			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
 		});
 
-		test('should reject requests with invalid signatures', async ({ n8n, slack }) => {
+		test('should reject requests with invalid signatures', async ({ n8n, services }) => {
+			await using slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -102,7 +106,8 @@ test.describe(
 			expect(tamperedResponse.status()).toBe(401);
 		});
 
-		test('should complete form submission flow', async ({ n8n, slack }) => {
+		test('should complete form submission flow', async ({ n8n, services }) => {
+			await using slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-form.json',
 				{ transform: slack.withCredential },
@@ -141,8 +146,9 @@ test.describe(
 
 		test('should complete approval flow in production mode (activated workflow)', async ({
 			n8n,
-			slack,
+			services,
 		}) => {
+			await using slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId, webhookPath } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },

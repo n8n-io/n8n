@@ -521,21 +521,17 @@ Do not use external mode, the global `proxy` service, Keycloak or Redis TLS with
 The `mockServer` service provides a direct endpoint for a single credential. It does
 not set a global proxy. Use it when a test must inspect a model request body.
 
-The Playwright `gym` fixture creates one tenant per test and deletes it after the test.
-Use `gym.slack` and `gym.anthropic` together to share that tenant. Each provider has its
-own credential. To add a provider, define its hostname and helper in `services/gym/`
-and register it in `services/gym/tenant.ts`.
+Use the standard Playwright `services` fixture. For stacks with Gym, it creates one
+tenant per test and deletes it after the test. `services.gym.slack` and
+`services.gym.anthropic` share the tenant but have separate credentials.
+To add a provider, define its hostname and helper in `services/gym/` and register
+it in `services/gym/tenant.ts`. The stack routes the provider hostname to Gym.
 
-For Slack workflows, import `test` and `expect` from the Playwright `fixtures/slack`
-module. Request the `slack` fixture and pass `transform: slack.withCredential` when
-you import the workflow. The fixture creates channel `C12345678`. Use
-`slack.createChannel(id, name)` for another channel and `slack.getMessages(id)` to
-read its messages. For Send and Wait, call `slack.deliveredBlocks()` after the
-workflow enters the waiting state. The fixture deletes the credential and tenant
-after each test.
-
-To route another provider, add its API hostnames to `n8nHostnames` in the service
-metadata. The stack pins these names on the mains, workers, webhooks and engine.
+For Send and Wait, use `await using slack = await setupSlack(api, services.gym.slack)`.
+This helper creates channel `C12345678` and an n8n credential. Pass
+`transform: slack.withCredential` when you import the workflow. Call
+`slack.deliveredBlocks()` when the workflow enters the waiting state. The helper
+deletes the credential when it goes out of scope.
 
 ## AI Gateway (LiteLLM)
 
