@@ -1,18 +1,12 @@
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
-import type { IconName } from '@n8n/design-system';
 import {
 	AGENT_BUILDER_TOOL_NAMES,
-	CHANGE_DATA_TABLES_TOOL_NAME,
-	REMOVED_BUILDER_TOOL_NAMES,
 	SHARED_BUILDER_TOOL_NAMES,
 	WORKFLOW_BUILDER_TOOL_NAMES,
-	WORKFLOW_TOOL_NAMES,
 	getDataTableCallAction,
 	getExecutionCallAction,
 	getWorkspaceCallAction,
-	isFormerExecutionsTool,
-	EXECUTION_TOOL_NAMES,
 	isFormerWorkflowsTool,
 	resolveBuilderToolName,
 } from '@n8n/api-types';
@@ -29,22 +23,6 @@ const NO_TOGGLE_TOOLS = new Set<string>([
 	'updateWorkingMemory',
 	WORKFLOW_BUILDER_TOOL_NAMES.TASK_CONTROL,
 ]);
-const SKILL_TOOLS = new Set<string>([
-	AGENT_BUILDER_TOOL_NAMES.CREATE_SKILLS,
-	'list_skills',
-	'read_skill',
-	AGENT_BUILDER_TOOL_NAMES.UPDATE_SKILL,
-	'load_skill',
-	'skills',
-]);
-const CREDENTIAL_TOOL_NAMES = new Set<string>([
-	SHARED_BUILDER_TOOL_NAMES.LIST_CREDENTIALS,
-	SHARED_BUILDER_TOOL_NAMES.SEARCH_CREDENTIAL_TYPES,
-	SHARED_BUILDER_TOOL_NAMES.SETUP_CREDENTIALS,
-	SHARED_BUILDER_TOOL_NAMES.TEST_CREDENTIAL,
-	SHARED_BUILDER_TOOL_NAMES.DELETE_CREDENTIAL,
-]);
-const WORKFLOW_BUILDER_PREFIX_PATTERN = /^workflow_builder_/;
 const N8N_SKILL_DIR_TEMPLATE = '$' + '{N8N_SKILL_DIR}';
 type I18n = ReturnType<typeof useI18n>;
 type SkillFileGroup = 'references' | 'scripts' | 'templates' | 'examples' | 'assets';
@@ -198,60 +176,6 @@ function requestedNodeTypes(args: Record<string, unknown> | undefined): string[]
 		if (typeof request === 'string') return [request];
 		return isRecord(request) && typeof request.nodeType === 'string' ? [request.nodeType] : [];
 	});
-}
-
-export function getToolIcon(rawToolName: string): IconName {
-	const toolName = resolveBuilderToolName(rawToolName);
-	if (toolName.endsWith('-with-agent')) return 'share';
-	if (toolName === 'resolve_integration') return 'share';
-	if (SKILL_TOOLS.has(toolName) || toolName === 'n8n-docs') return 'book-open';
-	if (
-		getDataTableCallAction(rawToolName) ||
-		toolName === DATA_TABLE_LABEL_TOOL_NAME ||
-		toolName === CHANGE_DATA_TABLES_TOOL_NAME
-	)
-		return 'table';
-	if (toolName === 'activity') return 'history';
-	if (toolName === 'conversation-history') return 'message-square';
-	if (toolName === 'mcp-servers') return 'plug';
-	if (
-		WORKFLOW_TOOL_NAMES.includes(toolName) ||
-		EXECUTION_TOOL_NAMES.includes(toolName) ||
-		isFormerExecutionsTool(rawToolName) ||
-		toolName === WORKFLOW_BUILDER_TOOL_NAMES.NODES ||
-		toolName === SHARED_BUILDER_TOOL_NAMES.SEARCH_NODES ||
-		toolName === SHARED_BUILDER_TOOL_NAMES.GET_NODE_TYPES ||
-		toolName === SHARED_BUILDER_TOOL_NAMES.GET_NODE_PARAMETER_OPTIONS ||
-		toolName === SHARED_BUILDER_TOOL_NAMES.EXECUTE_NODE ||
-		toolName === 'templates' ||
-		toolName === AGENT_BUILDER_TOOL_NAMES.SEARCH_NODES ||
-		toolName === AGENT_BUILDER_TOOL_NAMES.GET_NODE_TYPES
-	)
-		return 'workflow';
-	if (toolName === 'research') return 'search';
-	if (CREDENTIAL_TOOL_NAMES.has(toolName)) return 'key-round';
-	if (toolName === WORKFLOW_BUILDER_TOOL_NAMES.TASK_CONTROL || toolName === 'updateWorkingMemory')
-		return 'brain';
-	if (toolName === 'filesystem') return 'file-text';
-	if (
-		toolName === WORKSPACE_LABEL_TOOL_NAME ||
-		getWorkspaceCallAction(toolName) ||
-		toolName.startsWith('workspace_')
-	)
-		return 'folder';
-	// The prefix contains "workflow", so match on the rest of the name only.
-	const unprefixedName = toolName.replace(WORKFLOW_BUILDER_PREFIX_PATTERN, '');
-	if (unprefixedName.includes('data-table')) return 'table';
-	if (
-		unprefixedName.includes('workflow') ||
-		toolName === REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW ||
-		toolName === 'materialize-node-type'
-	) {
-		return 'workflow';
-	}
-	if (unprefixedName.includes('credential')) return 'key-round';
-	// Fallback for tools without a dedicated mapping.
-	return 'wrench';
 }
 
 /**
