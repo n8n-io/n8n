@@ -91,6 +91,7 @@ export function applySelectionRequest(
 		layoutConflictPolicy: LayoutConflictPolicy.FollowPackage,
 		// A credential must be usable by the project, not only by the user who applies.
 		credentialPersonalRoute: CredentialPersonalRoute.Exclude,
+		allowCredentialValueTransfer: true,
 		// Project editors may apply without `project:update`. The project details come from the branch.
 		projectWriteScope: 'promotions:apply',
 		// No `apiKeyScopes`: an Apply key needs only `promotions:apply`, and the role of the user
@@ -98,11 +99,8 @@ export function applySelectionRequest(
 	};
 }
 
-/**
- * Leaves out the expressions of a missing credential unless the user can create it in its owner
- * project. They fill the editor of that create action, and nobody else should read them.
- */
-export async function withCreatableExpressions(
+/** Check the owner project because a missing credential has no local sharing record. */
+async function filterCredentialExpressions(
 	user: User,
 	check: PromotionPreviewCheck,
 ): Promise<PromotionPreviewCheck> {
@@ -110,7 +108,13 @@ export async function withCreatableExpressions(
 		check.missingBindings.map(async (binding) => {
 			if (binding.kind !== 'credential' || binding.expressionData === undefined) return binding;
 			const projectId = binding.ownerProject.id;
-			if (await userHasScopes(user, ['credential:create'], false, { projectId })) return binding;
+			const canShow = await userHasScopes(
+				user,
+				['credential:create', 'credential:read', 'credential:update'],
+				false,
+				{ projectId },
+			);
+			if (canShow) return binding;
 			const { expressionData: _, ...rest } = binding;
 			return rest;
 		}),
@@ -239,13 +243,7 @@ export class ApplyPreviewService {
 			manifest: plan?.manifest ?? manifest,
 			visibleCredentialIds: new Set(selection.selectedCredentialIds),
 		});
-		return await this.finish(
-			user,
-			resources,
-			dependencies,
-			await withCreatableExpressions(user, check),
-			projectId,
-		);
+		return await this.finish(user, resources, dependencies, check, projectId);
 	}
 
 	/**
@@ -443,7 +441,7 @@ export class ApplyPreviewService {
 		};
 		const workflows = collectWorkflowReferences(scoped);
 		const credentials = collectCredentialReferences(scoped);
-		return toPreviewCheck({
+		const check = toPreviewCheck({
 			plan,
 			inventory,
 			credentials,
@@ -460,6 +458,7 @@ export class ApplyPreviewService {
 				selectionOpen,
 			}),
 		});
+		return await filterCredentialExpressions(plan.request.user, check);
 	}
 
 	/**

@@ -836,6 +836,7 @@ describe('GlobalConfig', () => {
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
 			sandboxEnabled: false,
+			sandboxFilesEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
