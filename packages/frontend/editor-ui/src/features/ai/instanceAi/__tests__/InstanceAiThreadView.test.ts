@@ -175,6 +175,38 @@ vi.mock('@/features/agents/composables/useAgentCapabilitySummary', () => ({
 	}),
 }));
 
+const gatewayActionsOfferState = vi.hoisted(() => ({
+	current: null as unknown,
+	options: undefined as
+		| {
+				artifactTurns: () => unknown[];
+				requestText: () => string;
+				isStreaming: () => boolean;
+				canSend: () => boolean;
+				attachedSlugs: () => string[];
+				hiddenSlugs: () => string[];
+		  }
+		| undefined,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useGatewayActionsOffer', async () => {
+	const { computed, shallowRef } = await import('vue');
+	// Reactive, so a test can set the offer after the render.
+	const state = shallowRef(gatewayActionsOfferState.current);
+	Object.defineProperty(gatewayActionsOfferState, 'current', {
+		get: () => state.value,
+		set: (value: unknown) => {
+			state.value = value;
+		},
+	});
+	return {
+		useGatewayActionsOffer: (options: NonNullable<typeof gatewayActionsOfferState.options>) => {
+			gatewayActionsOfferState.options = options;
+			return computed(() => gatewayActionsOfferState.current);
+		},
+	};
+});
+
 const mockRouteState = vi.hoisted(() => ({
 	params: { threadId: 'thread-1' } as { threadId?: string },
 	query: { value: {} } as Ref<Record<string, string | undefined>>,
@@ -3575,6 +3607,71 @@ describe('InstanceAiThreadView', () => {
 			await emitFailure();
 
 			expect(queryByTestId('instance-ai-fix-with-ai-panel')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Gateway credits actions offer', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['web'],
+		};
+
+		afterEach(() => {
+			gatewayActionsOfferState.current = null;
+		});
+
+		it('reads the thread, the credits and the composer for the offer', async () => {
+			thread.messages = [
+				{
+					id: 'msg-user',
+					role: 'user',
+					content: 'Build an agent that reads web pages',
+					isStreaming: false,
+					createdAt: '2026-04-01T00:00:00.000Z',
+				},
+			] as typeof thread.messages;
+			store.composerGatewayActionSlugs = ['n8n-connect-search-the-web'];
+			store.menuGatewayActionSlugs = [readWebPage.slug];
+			renderView({ props: { threadId: 'thread-1' } });
+			await flushPromises();
+
+			const options = gatewayActionsOfferState.options;
+			expect(options?.artifactTurns()).toEqual(thread.artifactTurns);
+			expect(options?.requestText()).toBe('Build an agent that reads web pages');
+			expect(options?.isStreaming()).toBe(false);
+			expect(options?.attachedSlugs()).toEqual(['n8n-connect-search-the-web']);
+			expect(options?.hiddenSlugs()).toEqual([readWebPage.slug]);
+
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			expect(options?.canSend()).toBe(false);
+		});
+
+		it('sends every offered action in one message and hides the card', async () => {
+			gatewayActionsOfferState.current = { targetId: 'agent-1', chips: [readWebPage] };
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await userEvent.click(await findByTestId('instance-ai-gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(thread.sendMessage).toHaveBeenCalledWith(
+				'Add these tools to the agent, then test it again.',
+				expect.objectContaining({
+					authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+					attachments: [
+						{
+							type: 'gateway-action',
+							slug: readWebPage.slug,
+							nodeTypeName: readWebPage.nodeTypeName,
+							title: readWebPage.title,
+						},
+					],
+				}),
+			);
+			expect(queryByTestId('instance-ai-gateway-actions-offer')).not.toBeInTheDocument();
 		});
 	});
 

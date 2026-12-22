@@ -508,6 +508,7 @@ defineExpose({ onSetupTaskAction });
 									: ['tools', 'subAgents', 'tasks']
 							"
 							:row-variant="isCapabilitiesSubSectionsEnabled ? 'subSection' : 'chipRow'"
+							:offer-gateway-actions="!artifactMode"
 							@open-tool="emit('open-tool', $event)"
 							@open-skill="emit('open-skill', $event)"
 							@add-skill="emit('add-skill')"
