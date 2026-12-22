@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
-import { effectScope, ref, type EffectScope } from 'vue';
+import { effectScope, nextTick, ref, type EffectScope } from 'vue';
 import { AI_GATEWAY_MANAGED_TAG, type McpRegistryServerResponse } from '@n8n/api-types';
 
 const fetchMcpRegistryCatalog = vi.fn();
@@ -47,12 +47,13 @@ let scope: EffectScope | undefined;
 
 function setup() {
 	const isBlank = ref(true);
+	const agentId = ref('agent-1');
 	scope = effectScope();
 	const result = scope.run(() =>
-		useBlankAgentGatewayActions({ agentId: 'agent-1', projectId: 'project-1', isBlank }),
+		useBlankAgentGatewayActions({ agentId, projectId: 'project-1', isBlank }),
 	);
 	if (!result) throw new Error('The composable did not run');
-	return { ...result, isBlank };
+	return { ...result, isBlank, agentId };
 }
 
 describe('useBlankAgentGatewayActions', () => {
@@ -191,5 +192,16 @@ describe('useBlankAgentGatewayActions', () => {
 		dismiss();
 
 		expect(chips.value).toEqual([]);
+	});
+
+	it('shows a dismissed card again on another Agent', async () => {
+		const { chips, dismiss, agentId } = setup();
+		await flushPromises();
+		dismiss();
+
+		agentId.value = 'agent-2';
+		await nextTick();
+
+		expect(chips.value.map(({ title }) => title)).toEqual(['Search the web', 'Read web page']);
 	});
 });
