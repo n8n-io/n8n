@@ -31,7 +31,7 @@ import {
 import { In, QueryFailedError } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import * as fastGlob from 'fast-glob';
-import { type InstanceSettings } from 'n8n-core';
+import { Credentials, type InstanceSettings } from 'n8n-core';
 import type { IWorkflowSettings } from 'n8n-workflow';
 import fsp from 'node:fs/promises';
 import { mockServiceAccount } from '@test/mock-objects';
@@ -186,6 +186,7 @@ describe('SourceControlImportService', () => {
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
 		workflowPublishedVersionRepository.getPublishedVersionId.mockResolvedValue(null);
 		credentialsRepository.find.mockResolvedValue([]);
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
 		// Default: deleted projects own no credentials.
 		sharedCredentialsRepository.findOwnedCredentialsByProjects.mockResolvedValue([]);
 		variablesRepository.find.mockResolvedValue([]);
@@ -2452,6 +2453,60 @@ describe('SourceControlImportService', () => {
 			// Verify the credential data was sanitized properly
 			const upsertCall = credentialsRepository.upsert.mock.calls[0][0] as Record<string, unknown>;
 			expect(upsertCall.data).toBeDefined();
+		});
+
+		describe('fields left at their default value', () => {
+			const candidates: SourceControlledFile[] = [
+				{
+					file: '/mock/credential_stubs/cred1.json',
+					id: 'cred1',
+					name: 'GitHub App',
+					type: 'credential',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					updatedAt: '',
+				},
+			];
+
+			// A stub carries a field left at its default as `''`.
+			const stub = {
+				id: 'cred1',
+				name: 'GitHub App',
+				type: 'githubAppApi',
+				data: { server: '', appId: '' },
+				ownedBy: null,
+				isGlobal: false,
+			};
+
+			beforeEach(() => {
+				credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+					{
+						displayName: 'GitHub Server',
+						name: 'server',
+						type: 'string',
+						default: 'https://api.github.com',
+					},
+					{ displayName: 'App ID', name: 'appId', type: 'string', default: '' },
+				]);
+				fsReadFile.mockResolvedValue(JSON.stringify(stub));
+				sharedCredentialsRepository.find.mockResolvedValue([]);
+				credentialsRepository.upsert.mockResolvedValue({
+					identifiers: [],
+					generatedMaps: [],
+					raw: [],
+				});
+			});
+
+			it('should not store a blank value for a new credential', async () => {
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+				credentialsRepository.find.mockResolvedValue([]);
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ appId: '' });
+				setData.mockRestore();
+			});
 		});
 
 		it('should carry resolvable credential fields across environments', async () => {
