@@ -62,6 +62,8 @@ export function hook(containers: Container[], point: string) {
 	const path = (kind: string) => `${HOOK_DIR}/${point}.${kind}`;
 	const releaseFile = () =>
 		`${path('release')}.${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+	const returnedHits = new Set<string>();
+	const hitKey = (container: Container, line: string) => `${container.getId()} ${line}`;
 	return {
 		async arm(only?: Container[]) {
 			await Promise.all(
@@ -84,13 +86,16 @@ export function hook(containers: Container[], point: string) {
 					}),
 			);
 		},
+		/** Returns each hit once, so a second wait never gets the hit that the first one returned. */
 		async waitHit(timeoutMs: number, abort?: AbortSignal): Promise<HookHit> {
 			const { container, line, at } = await waitForLog(
 				containers,
 				` hit ${point} `,
 				timeoutMs,
 				abort,
+				(c, text) => returnedHits.has(hitKey(c, text)),
 			);
+			returnedHits.add(hitKey(container, line));
 			return { container, detail: parseHookLine(line)?.detail ?? {}, hitAt: at };
 		},
 		/** Returns the exec round trip, or undefined when the container is gone. */

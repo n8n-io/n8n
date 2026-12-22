@@ -19,7 +19,7 @@ The harness builds on the `n8n-containers` stacks. It loads a preload script int
 
 ### Hook specs
 
-A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call. The test arms a method hook with `hook(containers, point).arm()`, waits for it with `waitHit`, and lets the call continue with `release`. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release.
+A hook wraps one method in a compiled n8n file. By default it pauses the call until the test releases it. It can also only log the call. The test arms a method hook with `hook(containers, point).arm()`, waits for it with `waitHit`, which returns each hit once, and lets the call continue with `release`. A `set` hook wraps no method: it writes fixed values into the module when the file loads, before n8n reads them. It logs no hit and needs no arm or release.
 
 | Field | Meaning |
 |---|---|
@@ -35,7 +35,7 @@ A hook wraps one method in a compiled n8n file. By default it pauses the call un
 | `phase` | `before` the call (default) or `after` it resolves, when `where` and `detail` can also read `result` |
 | `values` | For a `set` hook: JSON values to write onto the `target` object, such as `{ runningStepMs: 20000 }`. Each key must already be a writable data property of the target, so write a constant on the module that defines it, not on an `index.js` that re-exports it through a getter. Otherwise the hook logs `missing` and writes nothing. The only other fields a `set` hook takes are `point` and `file` |
 
-Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. A paused call continues by itself after two minutes if the test never releases it.
+Paths in `where` and `detail` start at `args`, `this`, `scope.args` or `result`. If a `where` path throws, the hook logs `error` and the call runs as normal. A paused call continues by itself after two minutes if the test never releases it.
 
 ## Limits
 

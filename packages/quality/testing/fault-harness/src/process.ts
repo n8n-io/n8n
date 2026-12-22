@@ -102,14 +102,14 @@ export async function logs(container: Container): Promise<string> {
 	return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Splits chunked text into whole lines and returns the first line that contains one of the snippets. */
-function lineMatcher(snippets: string[]) {
+/** Splits chunked text into whole lines and returns the first line that `matches` accepts. */
+function lineMatcher(matches: (line: string) => boolean) {
 	let buffer = '';
 	return (chunk: string): string | undefined => {
 		buffer += chunk;
 		const lines = buffer.split('\n');
 		buffer = lines.pop() ?? '';
-		return lines.find((line) => snippets.some((snippet) => line.includes(snippet)));
+		return lines.find(matches);
 	};
 }
 
@@ -121,12 +121,13 @@ export interface LogMatch {
 
 const LOG_LOOKBACK_MS = 200;
 
-/** Resolves on the first line containing one of the snippets that any of the containers logged from 200 ms before the call on. */
+/** Resolves on the first line containing one of the snippets that any of the containers logged from 200 ms before the call on, except lines that `skip` accepts. */
 export async function waitForLog(
 	containers: Container[],
 	snippet: string | string[],
 	timeoutMs: number,
 	abort?: AbortSignal,
+	skip?: (container: Container, line: string) => boolean,
 ): Promise<LogMatch> {
 	const wanted = Array.isArray(snippet) ? snippet : [snippet];
 	const label = `log "${wanted.join('" | "')}"`;
@@ -148,7 +149,9 @@ export async function waitForLog(
 					if (code) reject(new Error(`docker logs ${container.getName()} exited with ${code}`));
 				});
 				for (const stream of [follower.stdout, follower.stderr]) {
-					const match = lineMatcher(wanted);
+					const match = lineMatcher(
+						(line) => wanted.some((text) => line.includes(text)) && !skip?.(container, line),
+					);
 					stream.setEncoding('utf8');
 					stream.on('error', reject);
 					stream.on('data', (chunk: string) => {

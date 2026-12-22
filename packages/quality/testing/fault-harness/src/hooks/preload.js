@@ -70,17 +70,27 @@
 	function details(hook, ctx) {
 		/** @type {Record<string, unknown>} */
 		const out = {};
-		for (const [key, dotted] of Object.entries(hook.detail || {}))
-			out[key] = plain(get(ctx, dotted));
+		for (const [key, dotted] of Object.entries(hook.detail || {})) {
+			try {
+				out[key] = plain(get(ctx, dotted));
+			} catch {
+				out[key] = '[unreadable]';
+			}
+		}
 		return out;
 	}
 
-	/** @param {Hook} hook @param {Context} ctx */
+	/** A `where` path that throws counts as no match, so the n8n call still runs. @param {Hook} hook @param {Context} ctx */
 	function matches(hook, ctx) {
-		return (hook.where || []).every((rule) => {
-			const value = get(ctx, rule.path);
-			return 'equals' in rule ? value === rule.equals : Boolean(value) === rule.truthy;
-		});
+		try {
+			return (hook.where || []).every((rule) => {
+				const value = get(ctx, rule.path);
+				return 'equals' in rule ? value === rule.equals : Boolean(value) === rule.truthy;
+			});
+		} catch (error) {
+			log('error', hook.point, { reason: String(/** @type {any} */ (error)?.message ?? error) });
+			return false;
+		}
 	}
 
 	const isArmed = (/** @type {Hook} */ hook) =>
@@ -214,11 +224,24 @@
 		};
 	}
 
-	/** @param {any} owner @param {string} method @param {(original: Function) => Function} wrapper */
+	/** @param {any} exports @param {string} target */
+	function ownerOf(exports, target) {
+		try {
+			return target ? get(exports, target) : exports;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** Returns false when the method is absent or read-only, such as a getter export. @param {any} owner @param {string} method @param {(original: Function) => Function} wrapper */
 	function patch(owner, method, wrapper) {
-		if (!owner || typeof owner[method] !== 'function') return false;
-		owner[method] = wrapper(owner[method]);
-		return true;
+		try {
+			if (typeof owner[method] !== 'function') return false;
+			owner[method] = wrapper(owner[method]);
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	/** Writes the values onto `owner` and returns the keys that are not writable data properties of it. @param {any} owner @param {Record<string, unknown>} values */
@@ -254,7 +277,7 @@
 	function onLoad(module, filename) {
 		for (const [key, scope] of scopes) {
 			if (scope.installed || !matchesFile(filename, scope.file)) continue;
-			const owner = scope.target ? get(module.exports, scope.target) : module.exports;
+			const owner = ownerOf(module.exports, scope.target);
 			scope.installed = patch(owner, scope.method, scopeWrapper(scope));
 			const name = `${scope.target || 'exports'}.${scope.method}`;
 			if (scope.installed) {
@@ -267,7 +290,7 @@
 		}
 		for (const hook of hooks) {
 			if (hook.installed || !matchesFile(filename, hook.file)) continue;
-			const owner = hook.target ? get(module.exports, hook.target) : module.exports;
+			const owner = ownerOf(module.exports, hook.target);
 			if (hook.kind === 'set') {
 				const unwritable = assign(owner, hook.values || {});
 				hook.installed = unwritable.length === 0;
