@@ -37,6 +37,7 @@ export const MCP_EMPTY_PREFERENCES_NOTE_MAX_IMPRESSIONS = 3;
 export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const MCP_MINIFIED_INSTRUCTIONS_FLAG = '166_minified_mcp_server_instructions';
+export const MCP_WORKFLOW_PREVIEW_FLAG = '179_mcp_workflow_preview';
 
 /**
  * Message constants

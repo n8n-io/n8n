@@ -91,6 +91,7 @@ import {
 } from '../mcp.constants';
 import { McpService, type McpFeatureFlags } from '../mcp.service';
 import { executeWorkflow } from '../tools/execute-workflow.tool';
+import * as createWorkflowTool from '../tools/workflow-builder/create-workflow-from-code.tool';
 import type {
 	McpAuthContext,
 	McpClientInfo,
@@ -2043,6 +2044,7 @@ describe('McpService', () => {
 
 		describe('MCP Apps integration', () => {
 			const flags = mcpFeatureFlags();
+			const createAttempt = TELEMETRY_EVENT.MCP.WORKFLOW_CREATE_ATTEMPTED;
 			type BuildServiceOpts = {
 				appsEnabled?: boolean;
 				builderEnabled?: boolean;
@@ -2125,13 +2127,108 @@ describe('McpService', () => {
 			const registeredCreateTool = (server: unknown) =>
 				(
 					server as {
-						_registeredTools: Record<string, { _meta?: Record<string, unknown> } | undefined>;
+						_registeredTools: Record<
+							string,
+							{ _meta?: Record<string, unknown>; handler: ToolDefinition['handler'] }
+						>;
 					}
 				)._registeredTools.create_workflow_from_code;
 
 			beforeEach(() => {
 				(registerWorkflowPreviewApp as Mock).mockClear();
 			});
+
+			it.each([
+				{ variant: 'control', registered: false },
+				{ variant: 'test', registered: true },
+			] as const)('tracks $variant on create', async ({ variant, registered }) => {
+				const postHogClient = mock<PostHogClient>();
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue(variant);
+				const telemetry = mock<TelemetryProxy>();
+				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+				const result = {
+					content: [],
+					structuredContent: { workflowId: 'wf-42', url: 'https://n8n.test/workflow/wf-42' },
+				};
+				vi.spyOn(createWorkflowTool, 'createCreateWorkflowFromCodeTool').mockReturnValue({
+					name: 'create_workflow_from_code',
+					config: {},
+					handler: async () => result,
+				});
+				const server = await buildService({ postHogClient, telemetry }).getServer(user, flags, {
+					name: 'Test client',
+					version: '1.0',
+				});
+				const create = registeredCreateTool(server);
+
+				expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(registered ? 1 : 0);
+				expect(create._meta?.ui).toEqual(
+					registered ? { resourceUri: WORKFLOW_PREVIEW_APP_URI } : undefined,
+				);
+				expect(telemetry.track).not.toHaveBeenCalled();
+				await expect(create.handler({ code: 'workflow' })).resolves.toEqual(result);
+				expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(createAttempt, {
+					user_id: 'user-1',
+					client_name: 'Test client',
+					client_version: '1.0',
+					variant,
+					'$feature/179_mcp_workflow_preview': variant,
+					preview_registered: registered,
+					status: 'success',
+					workflow_id: 'wf-42',
+				});
+			});
+
+			it('records a thrown create error without sending input or error details', async () => {
+				const postHogClient = mock<PostHogClient>();
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue('control');
+				const telemetry = mock<TelemetryProxy>();
+				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+				telemetry.track.mockImplementation(() => {
+					throw new Error('Telemetry failed');
+				});
+				const error = new Error('Create failed');
+				vi.spyOn(createWorkflowTool, 'createCreateWorkflowFromCodeTool').mockReturnValue({
+					name: 'create_workflow_from_code',
+					config: {},
+					handler: vi.fn().mockRejectedValue(error),
+				});
+				const server = await buildService({ postHogClient, telemetry }).getServer(user, flags);
+
+				const create = registeredCreateTool(server);
+				await expect(create.handler({ code: 'workflow' })).rejects.toBe(error);
+				expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(createAttempt, {
+					user_id: 'user-1',
+					variant: 'control',
+					'$feature/179_mcp_workflow_preview': 'control',
+					preview_registered: false,
+					status: 'error',
+				});
+			});
+
+			it.each([false, 'unexpected', new Error('Flags unavailable')])(
+				'keeps the preview without assigning a group for %s',
+				async (flag) => {
+					const postHogClient = mock<PostHogClient>();
+					const resolveFlag = postHogClient.getFeatureFlagForInstance;
+					if (flag instanceof Error) resolveFlag.mockRejectedValue(flag);
+					else resolveFlag.mockResolvedValue(flag);
+					const telemetry = mock<TelemetryProxy>();
+					const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+					const server = await buildService({ postHogClient, telemetry }).getServer(user, flags);
+
+					const create = registeredCreateTool(server);
+					const result = await create.handler({ code: '', folderId: 'folder' });
+					expect(result.isError).toBe(true);
+					expect(registerWorkflowPreviewApp).toHaveBeenCalledTimes(1);
+					expect(telemetry.track).toHaveBeenCalledWith(createAttempt, {
+						user_id: 'user-1',
+						variant: 'unassigned',
+						preview_registered: true,
+						status: 'error',
+					});
+				},
+			);
 
 			it('registers the preview app and marks the create tool with the app resource', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
@@ -2164,15 +2261,22 @@ describe('McpService', () => {
 					ui: { resourceUri: WORKFLOW_PREVIEW_APP_URI },
 				});
 
-				// The service trusts the caller's resolution and never falls back to PostHog.
+				expect(postHogClient.getFeatureFlagForInstance).toHaveBeenCalledWith(
+					'179_mcp_workflow_preview',
+				);
 				expect(postHogClient.getFeatureFlags).not.toHaveBeenCalled();
 			});
 
 			it('does not inject write key or telemetry URLs when diagnostics are disabled', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-				const service = buildService({ diagnosticsEnabled: false });
+				const postHogClient = mock<PostHogClient>();
+				const telemetry = mock<TelemetryProxy>();
+				const service = buildService({ diagnosticsEnabled: false, postHogClient, telemetry });
 
-				await service.getServer(user, flags);
+				const server = await service.getServer(user, flags);
+				await registeredCreateTool(server).handler({ code: '', folderId: 'folder' });
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
+				expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -2193,7 +2297,7 @@ describe('McpService', () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				const service = buildService({ instanceBaseUrl: 'not-a-url' });
 
-				await expect(service.getServer(user, flags)).resolves.toBeDefined();
+				await service.getServer(user, flags);
 
 				const [, appOptions] = (registerWorkflowPreviewApp as Mock).mock.calls[0] as [
 					unknown,
@@ -2233,19 +2337,31 @@ describe('McpService', () => {
 			it('registers the create tool without the preview app when N8N_MCP_APPS_ENABLED is false', async () => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
-				const server = await buildService({ appsEnabled: false }).getServer(user, flags);
+				const postHogClient = mock<PostHogClient>();
+				postHogClient.getFeatureFlagForInstance.mockResolvedValue('test');
+				const telemetry = mock<TelemetryProxy>();
+				const service = buildService({ appsEnabled: false, postHogClient, telemetry });
+				const server = await service.getServer(user, flags);
+				await registeredCreateTool(server).handler({ code: '', folderId: 'folder' });
 
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
-				expect(registeredCreateTool(server)).toBeDefined();
-				expect(registeredCreateTool(server)?._meta).toBeUndefined();
+				expect(registeredCreateTool(server)._meta).toBeUndefined();
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
+				expect(telemetry.track).not.toHaveBeenCalledWith(createAttempt, expect.anything());
 			});
 
-			it('does not register the preview app when builder is disabled', async () => {
+			it.each([
+				{ builderEnabled: false, grantedScopes: undefined },
+				{ builderEnabled: true, grantedScopes: ['workflow:read'] },
+			])('skips ineligible grants: %o', async ({ builderEnabled, grantedScopes }) => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+				const postHogClient = mock<PostHogClient>();
+				const service = buildService({ builderEnabled, postHogClient });
+				const server = await service.getServer(user, flags, undefined, { grantedScopes });
 
-				await buildService({ builderEnabled: false }).getServer(user, flags);
-
+				expect(registeredCreateTool(server)).toBeUndefined();
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
+				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 			});
 		});
 	});

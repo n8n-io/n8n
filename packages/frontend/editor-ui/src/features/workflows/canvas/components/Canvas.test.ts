@@ -3552,6 +3552,25 @@ describe('Canvas', () => {
 			await waitFor(() => expect(getByTestId('canvas-minimap')).toBeVisible());
 		});
 
+		it('reports the rendered nodes only after the deferred fit completes', async () => {
+			const eventBus = createEventBus<CanvasEventBusEvents>();
+			const { rerender, container } = renderComponent({ props: { eventBus } });
+			await waitFor(() => expect(getTestVueFlow().viewportInitialized.value).toBe(true));
+			const onFitted = vi.fn();
+			eventBus.emit('setConnections:onNodesInit', {});
+			eventBus.emit('fitView:onNodesInit', { onFitted });
+			await nextTick();
+			expect(onFitted).not.toHaveBeenCalled();
+
+			await rerender({ nodes: [createCanvasNodeElement({ id: 'preview-node' })] });
+			// jsdom does not measure nodes with ResizeObserver.
+			getTestVueFlow().updateNodeInternals(['preview-node']);
+			await waitFor(() =>
+				expect(onFitted).toHaveBeenCalledExactlyOnceWith(new Set(['preview-node'])),
+			);
+			expect(container.querySelector('.vue-flow__node')).toBeVisible();
+		});
+
 		describe('fit padding', () => {
 			// Vue Flow 2 reads a number as pixels, so each padding is the percentage that gives the
 			// space of the padding ratio of Vue Flow 1

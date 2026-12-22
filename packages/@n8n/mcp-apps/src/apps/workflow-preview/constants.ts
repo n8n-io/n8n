@@ -1,6 +1,7 @@
 export const WORKFLOW_PREVIEW_APP_SLUG = 'workflow-preview';
 
 export const WORKFLOW_PREVIEW_TELEMETRY_EVENTS = {
+	CANVAS_RENDERED: 'MCP preview rendered workflow canvas',
 	PREVIEW_CRASHED: 'workflow-preview app crashed',
 	PREVIEW_RENDERED_SUCCESSFULLY: 'workflow-preview app rendered successfully',
 	PREVIEW_RENDER_FAILED: 'workflow-preview app render failed',
@@ -42,10 +43,12 @@ export type WorkflowPreviewCrashSource =
 	(typeof WORKFLOW_PREVIEW_CRASH_SOURCES)[keyof typeof WORKFLOW_PREVIEW_CRASH_SOURCES];
 
 export const WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS = {
+	FRAME_BLOCKED: 'frame_blocked',
 	HOST_CONNECTION_FAILED: 'host_connection_failed',
 	INVALID_WORKFLOW: 'invalid_workflow',
 	PREVIEW_CRASHED: 'preview_crashed',
 	PREVIEW_NOT_SUPPORTED: 'preview_not_supported',
+	PREVIEW_READY_TIMEOUT: 'preview_ready_timeout',
 	WORKFLOW_DETAILS_UNAVAILABLE: 'workflow_details_unavailable',
 } as const;
 

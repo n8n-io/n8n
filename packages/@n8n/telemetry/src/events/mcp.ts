@@ -22,6 +22,21 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	WORKFLOW_CREATE_ATTEMPTED: {
+		name: 'MCP workflow create attempted',
+		description:
+			'The instance MCP server handled create_workflow_from_code with MCP apps enabled. Registration does not confirm that the client displayed the preview. Exclude unassigned attempts from the experiment.',
+		properties: z.object({
+			user_id: z.string(),
+			client_name: z.string().optional(),
+			client_version: z.string().optional(),
+			variant: z.enum(['control', 'test', 'unassigned']),
+			'$feature/179_mcp_workflow_preview': z.enum(['control', 'test']).optional(),
+			preview_registered: z.boolean(),
+			status: z.enum(['success', 'error']),
+			workflow_id: z.string().optional(),
+		}),
+	},
 	UNAVAILABLE_TOOL_REQUESTED: {
 		name: 'MCP client requested unavailable tool',
 		description:

@@ -1735,12 +1735,17 @@ async function onFitBounds(nodes: CanvasNodeOrGroup[]) {
 
 async function onFitView(options?: CanvasFitViewOptions) {
 	if (document.hidden) {
-		fitViewWhileHidden = true;
+		fitViewWhileHidden = options?.onFitted ? options : (fitViewWhileHidden ?? {});
 		return;
 	}
 	// E2E tests click nodes right after the fit, so the view must not animate there
 	const duration = settingsStore.isE2ETestMode ? 0 : options?.duration;
-	await fitView({ maxZoom: defaultZoom, padding: FIT_VIEW_PADDING, duration });
+	const fitted = await fitView({ maxZoom: defaultZoom, padding: FIT_VIEW_PADDING, duration });
+	if (fitted && options?.onFitted) {
+		await nextTick();
+		const nodes = graphNodes.value.filter((node) => !isCanvasGroupNode(node));
+		options.onFitted(new Set(nodes.map(({ id }) => id)));
+	}
 }
 
 async function onZoomTo(zoomLevel: number) {
@@ -2117,12 +2122,12 @@ let pendingConnections: IConnections | null = null;
 // container dimensions are 0 (offsetWidth/offsetHeight return 0 for hidden
 // tabs) and fall back to 500×500, producing a wrong viewport transform.
 // Track this so we can re-run fitView once the tab becomes visible.
-let fitViewWhileHidden = false;
+let fitViewWhileHidden: CanvasFitViewOptions;
 
 function onVisibilityChange() {
 	if (!document.hidden && fitViewWhileHidden) {
-		fitViewWhileHidden = false;
-		void onFitView();
+		void onFitView(fitViewWhileHidden);
+		fitViewWhileHidden = undefined;
 	}
 }
 

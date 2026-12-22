@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { shallowRef } from 'vue';
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { jsonParse } from 'n8n-workflow';
@@ -425,6 +426,110 @@ describe('usePostMessageHandler', () => {
 			expect(canOpenNDV.value).toBe(false);
 
 			cleanup();
+		});
+	});
+
+	describe('workflow preview acknowledgement', () => {
+		const previewRequestId = '95b87649-ed04-4398-8134-e37147f4314f';
+		const origin = 'https://preview.example';
+		const postMessage = vi.fn();
+		let cleanup: () => void;
+
+		beforeEach(() => {
+			mockRoute.name = 'WorkflowDemo';
+			vi.stubGlobal('parent', { postMessage });
+			const handler = usePostMessageHandler({ currentWorkflowDocumentStore: shallowRef(null) });
+			handler.setup();
+			cleanup = handler.cleanup;
+			postMessage.mockClear();
+		});
+
+		afterEach(() => {
+			cleanup();
+			vi.unstubAllGlobals();
+		});
+
+		function openPreview(requestId = previewRequestId, event: MessageEventInit = {}) {
+			window.dispatchEvent(
+				new MessageEvent('message', {
+					origin,
+					source: window.parent,
+					...event,
+					data: JSON.stringify({
+						command: 'openWorkflow',
+						workflow: { nodes: [{ id: 'a' }], connections: {} },
+						previewRequestId: requestId,
+					}),
+				}),
+			);
+		}
+
+		function finishFit(id = 'a') {
+			const fit = mockCanvasEventBusEmit.mock.calls.find(
+				([name]) => name === 'fitView:onNodesInit',
+			);
+			fit?.[1].onFitted(new Set([id]));
+		}
+
+		it.each([
+			{ reason: 'a non-parent sender', event: { source: window } },
+			{ reason: 'an opaque origin', event: { origin: 'null' } },
+			{ reason: 'an invalid request ID', requestId: 'invalid' },
+			{ reason: 'a non-demo view', route: 'workflow' },
+		])('does not confirm a preview for $reason', async ({ event, requestId, route }) => {
+			if (route) mockRoute.name = route;
+			openPreview(requestId, event);
+			await flushPromises();
+			finishFit();
+			expect(postMessage).not.toHaveBeenCalled();
+		});
+
+		it.each(['openWorkflow', 'openExecution', 'openExecutionPreview', 'resetWorkflow', 'cleanup'])(
+			'ignores a late fit after %s',
+			async (command) => {
+				openPreview();
+				await flushPromises();
+				if (command === 'cleanup') {
+					cleanup();
+				} else {
+					dispatchPostMessage({ command, workflow: { nodes: [], connections: {} } });
+				}
+				finishFit();
+				expect(postMessage).not.toHaveBeenCalled();
+			},
+		);
+
+		it('does not confirm a failed workflow import', async () => {
+			mockImportWorkflowExact.mockRejectedValueOnce(new Error('Import failed'));
+			openPreview();
+			await flushPromises();
+			finishFit();
+			expect(postMessage).not.toHaveBeenCalled();
+		});
+
+		it('does not confirm a canvas that shows a different workflow', async () => {
+			openPreview();
+			await flushPromises();
+			finishFit('different-node');
+			expect(postMessage).not.toHaveBeenCalled();
+		});
+
+		it('confirms the preview to its parent only after import and canvas fit', async () => {
+			const pending = Promise.withResolvers<void>();
+			mockImportWorkflowExact.mockReturnValueOnce(pending.promise);
+			openPreview();
+			await flushPromises();
+			expect(postMessage).not.toHaveBeenCalled();
+			pending.resolve();
+			await flushPromises();
+			expect(postMessage).not.toHaveBeenCalled();
+
+			finishFit();
+			await flushPromises();
+			expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+				'{"command":"workflowRendered","previewRequestId":"95b87649-ed04-4398-8134-e37147f4314f"}',
+				origin,
+			);
 		});
 	});
 
