@@ -551,12 +551,14 @@ export class DataTableService {
 		projectId: string,
 		rows: DataTableRows,
 		returnType?: T,
+		options?: { defaultZone?: string },
 	): Promise<DataTableInsertRowsResult<T>>;
 	async insertRows(
 		dataTableId: string,
 		projectId: string,
 		rows: DataTableRows,
 		returnType: DataTableInsertRowsReturnType = 'count',
+		options?: { defaultZone?: string },
 	) {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
@@ -564,7 +566,9 @@ export class DataTableService {
 		const { result, estimatedBytes } = await this.dataTableColumnRepository.manager.transaction(
 			async (trx) => {
 				const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
-				const transformedRows = this.validateAndTransformRows(rows, columns);
+				const transformedRows = this.validateAndTransformRows(rows, columns, {
+					defaultZone: options?.defaultZone,
+				});
 
 				const inserted = await this.dataTableRowsRepository.insertRows(
 					dataTableId,
