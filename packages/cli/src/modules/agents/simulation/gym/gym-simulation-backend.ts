@@ -393,6 +393,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			backend: this.id,
 			handleRequest: async (request, call) => {
 				if (!isOpen()) return WORLD_CLOSED;
+				if (call.lookup) return { outcome: 'unavailable', detail: GYM_NOT_LOADED };
 				const reply = await mock.handleRequest(request, call);
 				// A reply from a world that closed during the request is never served.
 				if (!isOpen()) return WORLD_CLOSED;
@@ -691,7 +692,8 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulatedReply> {
 		const fallback = this.fallback();
 		const { scope } = world;
-		if (!fallback) return unserved;
+		// A lookup gets only what the world holds, so the LLM mock never fills a dropdown.
+		if (!fallback || call.lookup) return unserved;
 		// One deadline for the whole fallback, so an LLM mock that does not answer cannot hold the
 		// tool call. A stopped run ends the wait at once.
 		const deadline = new AbortController();
@@ -815,6 +817,8 @@ export class GymSimulationBackend implements SimulationBackend {
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		// A lookup is not a request of the agent, and it keeps the lost world to report for one.
+		if (call.lookup) return;
 		// The MCP client lists the tools of a server at the start of each turn. That is not a tool call.
 		if (request.protocol === 'mcp' && !isMcpToolCall(request.body)) return;
 		const { input, lostWorld } = scope;
