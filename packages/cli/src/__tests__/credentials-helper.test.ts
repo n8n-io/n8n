@@ -4,7 +4,6 @@ import {
 	type SecretsProviderConnectionRepository,
 	type CredentialsRepository,
 } from '@n8n/db';
-import { GlobalConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { EntityNotFoundError } from '@n8n/typeorm';
 import { type InstanceSettings, type Credentials, Cipher, EncryptionKeyProxy } from 'n8n-core';
@@ -1360,67 +1359,58 @@ describe('CredentialsHelper', () => {
 			});
 		}
 
-		describe('context for the override credential type', () => {
-			// Writes what `authenticate` receives as its third argument into a header.
-			const contextEchoType = (name: string): ICredentialType =>
-				new (class implements ICredentialType {
-					name = name;
+		describe('context for a function authenticate', () => {
+			// Writes the IDs that `authenticate` receives in its third argument into a header.
+			const contextEchoType: ICredentialType = new (class implements ICredentialType {
+				name = 'contextEchoApi';
 
-					displayName = 'Context Echo';
+				displayName = 'Context Echo';
 
-					properties: INodeProperties[] = [];
+				properties: INodeProperties[] = [];
 
-					async authenticate(
-						_credentials: ICredentialDataDecryptedObject,
-						requestOptions: IHttpRequestOptions,
-						context?: ICredentialAuthenticateContext,
-					): Promise<IHttpRequestOptions> {
-						requestOptions.headers = { 'X-Context': JSON.stringify(context ?? null) };
-						return requestOptions;
-					}
-				})();
+				async authenticate(
+					_credentials: ICredentialDataDecryptedObject,
+					requestOptions: IHttpRequestOptions,
+					context?: ICredentialAuthenticateContext,
+				): Promise<IHttpRequestOptions> {
+					requestOptions.headers = {
+						'X-Context': context ? `${context.workflowId}/${context.nodeId}` : 'none',
+					};
+					return requestOptions;
+				}
+			})();
 
-			const workflowWithId = new Workflow({
-				id: 'wf-1',
-				nodes: [node],
-				connections: {},
-				active: false,
-				nodeTypes,
-			});
-
-			const authenticateWith = async (type: ICredentialType) => {
+			const authenticateWith = async (context?: ICredentialAuthenticateContext) => {
 				mockNodesAndCredentials.getCredential
-					.calledWith(type.name)
-					.mockReturnValue({ type, sourcePath: '' });
+					.calledWith(contextEchoType.name)
+					.mockReturnValue({ type: contextEchoType, sourcePath: '' });
 				return await credentialsHelper.authenticate(
 					{},
-					type.name,
+					contextEchoType.name,
 					deepCopy(incomingRequestOptions),
-					workflowWithId,
+					workflow,
 					node,
+					context,
 				);
 			};
 
-			beforeEach(() => {
-				Container.get(GlobalConfig).credentials.typeOverride = 'gatewayApi';
-			});
-
-			afterEach(() => {
-				Container.get(GlobalConfig).credentials.typeOverride = '';
-			});
-
-			test('gives the override type the workflow ID, node ID and node type', async () => {
-				const result = await authenticateWith(contextEchoType('gatewayApi'));
-
-				expect(result.headers).toEqual({
-					'X-Context': '{"workflowId":"wf-1","nodeId":"uuid-1","nodeType":"test.set"}',
+			test('passes the context from the request helper to authenticate', async () => {
+				const result = await authenticateWith({
+					workflowId: 'wf-1',
+					nodeId: 'uuid-1',
+					nodeType: 'test.set',
+					executionId: 'exec-1',
+					parentExecutionId: undefined,
+					getRuntimeCredential: async () => undefined,
 				});
+
+				expect(result.headers).toEqual({ 'X-Context': 'wf-1/uuid-1' });
 			});
 
-			test('gives other types no context', async () => {
-				const result = await authenticateWith(contextEchoType('otherApi'));
+			test('gives authenticate no context when the caller has none', async () => {
+				const result = await authenticateWith();
 
-				expect(result.headers).toEqual({ 'X-Context': 'null' });
+				expect(result.headers).toEqual({ 'X-Context': 'none' });
 			});
 		});
 	});

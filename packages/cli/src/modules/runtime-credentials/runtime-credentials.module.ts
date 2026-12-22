@@ -14,6 +14,7 @@ export class RuntimeCredentialsModule implements ModuleInterface {
 		Container.get(RuntimeCredentialsService).init();
 
 		await import('./runtime-credentials-context-hook.js');
+		await import('./runtime-credentials-lifecycle-handler.js');
 		await import('./runtime-credentials.config.js');
 		const { RuntimeCredentialsAccessService } = await import(
 			'./runtime-credentials-access.service.js'

@@ -5,10 +5,12 @@ import { removeEmptyBody } from '@n8n/backend-network';
 import type {
 	IAdditionalCredentialOptions,
 	IAllExecuteFunctions,
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	IHttpRequestOptions,
 	IN8nHttpFullResponse,
 	INode,
+	IRunExecutionData,
 	LegacyRequestOptions,
 	IWorkflowExecuteAdditionalData,
 	WithRequestTarget,
@@ -28,6 +30,7 @@ import {
 	resolveEvalMockRequestUrl,
 } from '@/execution-engine/eval-mock-helpers';
 
+import { getCredentialTypeOverride } from '../credential-type-override';
 import { proxyRequestToAxios } from './legacy-request-adapter';
 import {
 	hasSingleUseBody,
@@ -59,6 +62,52 @@ function shouldRetryAfterPreAuthentication(
 	}
 	if (status === 401 || options?.skipPreAuthenticationRetryWhileTokenIsFresh !== true) return true;
 	return !isTokenExpiryInFuture(credentials.n8n_expires_at);
+}
+
+function getRunExecutionData(executeFunctions: IAllExecuteFunctions): IRunExecutionData | null {
+	// Every node context has `runExecutionData`, but the public function types do not show it.
+	if (!('runExecutionData' in executeFunctions)) return null;
+	const { runExecutionData } = executeFunctions;
+	return isRunExecutionData(runExecutionData) ? runExecutionData : null;
+}
+
+function isRunExecutionData(value: unknown): value is IRunExecutionData {
+	return typeof value === 'object' && value !== null && 'resultData' in value;
+}
+
+/**
+ * The context for a function `authenticate`. Every type can read runtime credentials,
+ * as node code can. Only the override type can write them: a write changes the
+ * credential that later requests use, so only code that the operator chose may do it.
+ */
+export function buildAuthenticateContext(
+	executeFunctions: IAllExecuteFunctions,
+	credentialsType: string,
+	workflow: Workflow,
+	node: INode,
+	additionalData: IWorkflowExecuteAdditionalData,
+): ICredentialAuthenticateContext {
+	const runExecutionData = getRunExecutionData(executeFunctions);
+	const runtimeData = runExecutionData?.executionData?.runtimeData;
+	const canSet = credentialsType === getCredentialTypeOverride();
+
+	return {
+		workflowId: workflow.id,
+		nodeId: node.id,
+		nodeType: node.type,
+		executionId: executeFunctions.getExecutionId(),
+		parentExecutionId: runtimeData?.parentExecutionId,
+		getRuntimeCredential: async (alias) =>
+			runExecutionData
+				? await additionalData.getRuntimeCredential(runExecutionData, alias)
+				: undefined,
+		setRuntimeCredential: canSet
+			? async (alias, value) => {
+					if (!runExecutionData) return;
+					await additionalData.setRuntimeCredential(runExecutionData, alias, value);
+				}
+			: undefined,
+	};
 }
 
 export async function httpRequestWithAuthentication(
@@ -147,6 +196,7 @@ export async function httpRequestWithAuthentication(
 			requestOptions,
 			workflow,
 			node,
+			buildAuthenticateContext(this, credentialsType, workflow, node, additionalData),
 		);
 		requestSent = true;
 		return await sendHttpRequest(requestOptions, additionalData, node);
@@ -197,6 +247,7 @@ export async function httpRequestWithAuthentication(
 					requestOptions,
 					workflow,
 					node,
+					buildAuthenticateContext(this, credentialsType, workflow, node, additionalData),
 				);
 				return await sendHttpRequest(requestOptions, additionalData, node);
 			} catch (error) {
@@ -253,6 +304,7 @@ export async function requestWithAuthentication(
 				requestOptions as IHttpRequestOptions,
 				workflow,
 				node,
+				buildAuthenticateContext(this, credentialsType, workflow, node, additionalData),
 			);
 			// oxlint-disable-next-line typescript/no-deprecated
 			return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
@@ -331,6 +383,7 @@ export async function requestWithAuthentication(
 			requestOptions as IHttpRequestOptions,
 			workflow,
 			node,
+			buildAuthenticateContext(this, credentialsType, workflow, node, additionalData),
 		);
 		requestSent = true;
 		if (requestOptions.simple === false) {

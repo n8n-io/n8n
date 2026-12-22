@@ -1,6 +1,7 @@
 import { UnimplementedError } from '@n8n/engine';
 import type { AdditionalDataContext } from '@n8n/node-engine-compatibility';
 import type {
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentials,
 	ICredentialsExpressionResolveValues,
@@ -191,8 +192,16 @@ export class RemoteCredentialsHelper extends ICredentialsHelper {
 		requestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		context?: ICredentialAuthenticateContext,
 	): Promise<IHttpRequestOptions> {
-		return await this.delegate.authenticate(credentials, typeName, requestOptions, workflow, node);
+		return await this.delegate.authenticate(
+			credentials,
+			typeName,
+			requestOptions,
+			workflow,
+			node,
+			context,
+		);
 	}
 
 	async runPreAuthentication(

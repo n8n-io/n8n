@@ -15,9 +15,11 @@
 
 import { ModuleRegistry } from '@n8n/backend-common';
 import { createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import { Publisher } from '@n8n/backend-services';
+import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import { ExecutionRepository, type IWorkflowDb, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ExecutionContextHookRegistry } from 'n8n-core';
+import { Cipher, ExecutionContextHookRegistry } from 'n8n-core';
 import type {
 	IExecuteData,
 	IExecuteFunctions,
@@ -31,7 +33,12 @@ import type {
 } from 'n8n-workflow';
 import { createRunExecutionData, NodeConnectionTypes } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
+import { mock } from 'vitest-mock-extended';
 
+import { type AtExecutionStartHookContext, ExternalHooks } from '@/external-hooks';
+import { JobProcessor } from '@/scaling/job-processor';
+import { ScalingService } from '@/scaling/scaling.service';
+import type { Job, JobData } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from '../shared/db/users';
@@ -164,7 +171,8 @@ function buildWorkflow() {
 function buildExecutionData(triggerNode: INode): IRunExecutionData {
 	const startItem: IExecuteData = {
 		node: triggerNode,
-		data: { main: [[{ json: { ...TRIGGER_PAYLOAD } }]] },
+		// A deep copy: stripping changes the nested objects, and each run needs the full payload.
+		data: { main: [[{ json: structuredClone(TRIGGER_PAYLOAD) }]] },
 		source: null,
 	};
 	return createRunExecutionData({
@@ -177,6 +185,7 @@ function buildExecutionData(triggerNode: INode): IRunExecutionData {
 // ---------------------------------------------------------------------------
 
 describe('runtime-credentials module — integration', () => {
+	let atExecutionStart: ((context: AtExecutionStartHookContext) => Promise<void>) | undefined;
 	let owner: User;
 	let workflowRunner: WorkflowRunner;
 	let executionRepository: ExecutionRepository;
@@ -203,12 +212,17 @@ describe('runtime-credentials module — integration', () => {
 		await utils.initNodeTypes(NODE_TYPES);
 		await utils.initBinaryDataService();
 
+		Container.get(ExternalHooks).registerHook('workflow.atExecutionStart', async (context) => {
+			await atExecutionStart?.(context);
+		});
+
 		owner = await createOwner();
 		workflowRunner = Container.get(WorkflowRunner);
 		executionRepository = Container.get(ExecutionRepository);
 	});
 
 	afterEach(async () => {
+		atExecutionStart = undefined;
 		await testDb.truncate(['ExecutionEntity', 'WorkflowEntity']);
 	});
 
@@ -222,7 +236,7 @@ describe('runtime-credentials module — integration', () => {
 		const start = Date.now();
 		while (Date.now() - start < timeout) {
 			const execution = await executionRepository.findOneBy({ id: executionId });
-			if (execution?.finished) return;
+			if (execution?.finished || execution?.status === 'error') return;
 			await new Promise((r) => setTimeout(r, 50));
 		}
 		throw new Error(`Execution ${executionId} did not complete within ${timeout}ms`);
@@ -297,5 +311,116 @@ describe('runtime-credentials module — integration', () => {
 		expect(typeof secureArtifacts).toBe('string');
 		expect(secureArtifacts as string).not.toContain('secret-A');
 		expect(secureArtifacts as string).not.toContain('pw-B');
+	});
+	async function runWorkflow(aliases: string[]) {
+		const workflowData = buildWorkflow();
+		workflowData.nodes[1].parameters = { aliases: aliases.join(',') };
+		const workflow = await createWorkflow(workflowData as Partial<IWorkflowDb>, owner);
+		const triggerNode = workflow.nodes.find((n) => n.name === 'Trigger') as INode;
+		const executionId = await workflowRunner.run(
+			{
+				workflowData: workflow,
+				userId: owner.id,
+				executionMode: 'webhook',
+				executionData: buildExecutionData(triggerNode),
+			},
+			true,
+		);
+		await waitForExecution(executionId);
+		return await loadExecution(executionId);
+	}
+
+	it('gives the value that the atExecutionStart hook sets to later nodes, and stores it', async () => {
+		atExecutionStart = async (context) => {
+			const callerToken = await context.getRuntimeCredential('apiKey');
+			await context.setRuntimeCredential('workflow_token', `exchanged:${String(callerToken)}`);
+		};
+
+		const execution = await runWorkflow(['workflow_token']);
+
+		expect(execution.status).toBe('success');
+		const [echo] = execution.data.resultData.runData.Echo?.[0]?.data?.main?.[0] ?? [];
+		expect(echo?.json.value).toBe('exchanged:secret-A');
+
+		const secureArtifacts = execution.data.executionData?.runtimeData?.secureArtifacts;
+		expect(typeof secureArtifacts).toBe('string');
+		const stored = JSON.parse(await Container.get(Cipher).decryptV2(secureArtifacts as string)) as {
+			artifacts: Record<string, unknown>;
+		};
+		expect(stored.artifacts).toMatchObject({
+			apiKey: ['secret-A'],
+			workflow_token: 'exchanged:secret-A',
+		});
+	});
+
+	it('fails the execution before the first node when the atExecutionStart hook throws', async () => {
+		atExecutionStart = async () => {
+			throw new Error('The caller token is not valid');
+		};
+
+		const execution = await runWorkflow(['apiKey']);
+
+		expect(execution.status).toBe('error');
+		expect(execution.data.resultData.error?.message).toBe('The caller token is not valid');
+		expect(execution.data.resultData.runData.Echo).toBeUndefined();
+	});
+	describe('in queue mode', () => {
+		/** Jobs that main put on the queue. This test has no Redis. */
+		const jobs: Job[] = [];
+
+		beforeAll(() => {
+			Container.get(GlobalConfig).executions.mode = 'queue';
+			Container.get(ExecutionsConfig).mode = 'queue';
+			Container.get(GlobalConfig).cache.backend = 'memory';
+			Container.set(Publisher, mock<Publisher>());
+			// The queue hands each job to the real worker code in this process.
+			Container.set(
+				ScalingService,
+				mock<ScalingService>({
+					setupQueue: async () => {},
+					addJob: async (data: JobData) => {
+						const job = mock<Job>({ id: String(jobs.length + 1), data });
+						jobs.push(job);
+						return job;
+					},
+					waitForJob: async (job: Job) => {
+						await Container.get(JobProcessor).processJob(job);
+					},
+					popJobResult: () => undefined,
+				}),
+			);
+		});
+
+		afterAll(() => {
+			Container.get(GlobalConfig).executions.mode = 'regular';
+			Container.get(ExecutionsConfig).mode = 'regular';
+		});
+
+		it('runs the atExecutionStart hook once, on the worker, and later nodes read its value', async () => {
+			const hookExecutionIds: string[] = [];
+			atExecutionStart = async (context) => {
+				hookExecutionIds.push(context.executionId);
+				const callerToken = await context.getRuntimeCredential('apiKey');
+				await context.setRuntimeCredential('workflow_token', `exchanged:${String(callerToken)}`);
+			};
+
+			const execution = await runWorkflow(['workflow_token']);
+
+			expect(jobs.map((job) => job.data.executionId)).toEqual([execution.id]);
+			// Main skips the hook when it enqueues the job; only the worker runs it.
+			expect(hookExecutionIds).toEqual([execution.id]);
+			expect(execution.status).toBe('success');
+			const [echo] = execution.data.resultData.runData.Echo?.[0]?.data?.main?.[0] ?? [];
+			expect(echo?.json.value).toBe('exchanged:secret-A');
+
+			const secureArtifacts = execution.data.executionData?.runtimeData?.secureArtifacts;
+			const stored = JSON.parse(
+				await Container.get(Cipher).decryptV2(secureArtifacts as string),
+			) as { artifacts: Record<string, unknown> };
+			expect(stored.artifacts).toMatchObject({
+				apiKey: ['secret-A'],
+				workflow_token: 'exchanged:secret-A',
+			});
+		});
 	});
 });
