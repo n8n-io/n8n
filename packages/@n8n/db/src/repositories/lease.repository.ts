@@ -45,6 +45,7 @@ export interface ClaimableFilter {
 	leaseKind: string;
 	claimingSessionId: string;
 	maxFailedStartAttempts: number | null;
+	/** Must hold every key that runs in the claiming process, because rows of its own session are claimable. */
 	excludedKeys: readonly StoredLeaseKey[];
 	handoverSeconds: number;
 }
@@ -875,7 +876,7 @@ export class LeaseRepository {
 			assertNonNegativeSafeInteger(filter.maxFailedStartAttempts, 'maxFailedStartAttempts');
 		}
 		assertNonNegativeSafeInteger(filter.handoverSeconds, 'handoverSeconds');
-		// After the deadline another live session may take a revoked lease, but never the revoked rows of the claimer's own session.
+		// After the deadline another live session may take a revoked lease.
 		const handoverDeadline = dbStatementStartPlusMsLiteral(
 			this.isPostgres,
 			-filter.handoverSeconds * 1000,
@@ -883,17 +884,20 @@ export class LeaseRepository {
 		query
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
 			.andWhere('l.removedAt IS NULL')
+			// A row of the claimer's own session is stranded unless its key is in `excludedKeys`.
 			.andWhere(
-				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND (NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))))`,
+				`(l.leaseSessionId IS NULL OR l.leaseSessionId = :claimingSessionId OR NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))`,
 				{ claimingSessionId: filter.claimingSessionId },
 			)
 			.andWhere(
 				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbStatementStartLiteral(this.isPostgres)})`,
 			);
 		if (filter.maxFailedStartAttempts !== null) {
-			query.andWhere('l.failedStartAttempts < :maxFailedStartAttempts', {
-				maxFailedStartAttempts: filter.maxFailedStartAttempts,
-			});
+			// The attempt of a stranded row can be counted without a failed start.
+			query.andWhere(
+				'(l.failedStartAttempts < :maxFailedStartAttempts OR l.leaseSessionId = :claimingSessionId)',
+				{ maxFailedStartAttempts: filter.maxFailedStartAttempts },
+			);
 		}
 		if (filter.excludedKeys.length > 0) {
 			// One bound parameter for the whole list, so its length is not limited by the driver.
@@ -904,13 +908,14 @@ export class LeaseRepository {
 		}
 	}
 
-	/** COALESCE compares an unused field as equal on both sides, and lets Postgres hash the anti-join. */
+	/** An uncorrelated NOT IN lets Postgres hash the list once, and COALESCE keeps an unused field from making the comparison null. */
 	private postgresKeyExclusion(): string {
 		const fields = LEASE_KEY_COLUMNS.map((column) => `"${column}" text`).join(', ');
-		const matches = LEASE_KEY_COLUMNS.map(
-			(column) => `COALESCE(x."${column}", '') = COALESCE(${aliasedKeyColumn(column)}, '')`,
-		).join(' AND ');
-		return `NOT EXISTS (SELECT 1 FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}) WHERE ${matches})`;
+		const stored = LEASE_KEY_COLUMNS.map(
+			(column) => `COALESCE(${aliasedKeyColumn(column)}, '')`,
+		).join(', ');
+		const excluded = LEASE_KEY_COLUMNS.map((column) => `COALESCE(x."${column}", '')`).join(', ');
+		return `(${stored}) NOT IN (SELECT ${excluded} FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}))`;
 	}
 
 	/** A NOT IN over one expression lets SQLite index the list once, instead of a scan of the list for each row. */

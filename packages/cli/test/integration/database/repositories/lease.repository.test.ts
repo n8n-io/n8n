@@ -184,7 +184,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it('applies the same predicate as lockAndFetchClaimable', async () => {
-			await insertLease('held', { leaseSessionId: ownSessionId });
+			await insertLease('held', { leaseSessionId: await insertSession() });
 			await insertLease('backoff', { nextStartAttemptAt: new Date(Date.now() + 60_000) });
 			await insertLease('exhausted', { failedStartAttempts: 5 });
 			await insertLease('unfinished');
@@ -221,21 +221,31 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys()).toEqual(['kept']);
 		});
 
-		it.each([
-			['the own session', async () => ({ holder: ownSessionId, own: ownSessionId })],
-			['another live session', async () => ({ holder: await insertSession(), own: ownSessionId })],
-			[
-				'the own session even when it has expired',
-				async () => {
-					const expiredOwn = await insertSession(-60_000);
-					return { holder: expiredOwn, own: expiredOwn };
-				},
-			],
-		])('skips rows held by %s', async (_name, sessions) => {
-			const { holder, own } = await sessions();
-			await insertLease('a', { leaseSessionId: holder });
+		it('skips rows held by another live session', async () => {
+			await insertLease('a', { leaseSessionId: await insertSession() });
 
-			expect(await claimableKeys({ claimingSessionId: own })).toEqual([]);
+			expect(await claimableKeys()).toEqual([]);
+		});
+
+		it('takes rows of the own session that have no unfinished holder', async () => {
+			await insertLease('stranded', { leaseSessionId: ownSessionId });
+			await insertLease('running', { leaseSessionId: ownSessionId });
+
+			expect(await claimableKeys({ excludedKeys: k('running') })).toEqual(['stranded']);
+		});
+
+		it('takes rows of the own session at maxFailedStartAttempts once their next start attempt has passed', async () => {
+			const exhausted = { leaseSessionId: ownSessionId, failedStartAttempts: 5 };
+			await insertLease('passed', {
+				...exhausted,
+				nextStartAttemptAt: new Date(Date.now() - 60_000),
+			});
+			await insertLease('future', {
+				...exhausted,
+				nextStartAttemptAt: new Date(Date.now() + 60_000),
+			});
+
+			expect(await claimableKeys({ maxFailedStartAttempts: 5 })).toEqual(['passed']);
 		});
 
 		it('takes rows whose next start attempt has passed and skips the ones in the future', async () => {
@@ -340,6 +350,12 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys()).toEqual(['a']);
 		});
 
+		it('takes a revoked row of the own session before the hand-over deadline', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, revokedAt: new Date() });
+
+			expect(await claimableKeys()).toEqual(['a']);
+		});
+
 		it('returns the revoke time of a revoked row', async () => {
 			const revokedAt = new Date(
 				Math.floor(Date.now() / 1000) * 1000 - (HANDOVER_SECONDS + 30) * 1000,
@@ -386,10 +402,6 @@ describe('LeaseRepository', () => {
 					revokedAt: pastDeadline(),
 					removedAt: pastDeadline(),
 				}),
-			],
-			[
-				'a row held by the own session',
-				async () => ({ leaseSessionId: ownSessionId, revokedAt: pastDeadline() }),
 			],
 			[
 				'an unrevoked row of another live session',

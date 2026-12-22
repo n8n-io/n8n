@@ -49,7 +49,7 @@ export class LeasesConfig {
 	claimBatch: number = 25;
 
 	/**
-	 * How long an instance waits for the database when it checks which leases it still holds, in milliseconds, as a whole number from 1 to 2147483647. If the check takes longer, the instance gives up on it and checks again at a later renewal. The same limit applies when an instance releases a lease, and it tries a release that takes longer again at a later renewal. If unset, it defaults to the shortest renewal wait: `N8N_LEASES_RENEW_SECONDS` times 1000 times one minus `N8N_LEASES_RENEW_JITTER_RATIO`, which is 4500 with the default values. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this value is longer than the shortest renewal wait.
+	 * How long an instance waits for the database when it checks which leases it still holds, in milliseconds, as a whole number from 1 to 2147483647. If the check takes longer, the instance gives up on it and checks again at a later renewal. The same limit applies when an instance releases a lease. If the release takes longer, the instance gives up on it and can take the lease again. If unset, it defaults to the shortest renewal wait: `N8N_LEASES_RENEW_SECONDS` times 1000 times one minus `N8N_LEASES_RENEW_JITTER_RATIO`, which is 4500 with the default values. If you enable the `durable-leases` module (`N8N_ENABLED_MODULES=durable-leases`), n8n doesn't start when this value is longer than the shortest renewal wait.
 	 */
 	@Env('N8N_LEASES_HELD_CHECK_TIMEOUT_MS', positiveIntSchema.max(2_147_483_647))
 	heldLeaseCheckTimeoutMs: number;

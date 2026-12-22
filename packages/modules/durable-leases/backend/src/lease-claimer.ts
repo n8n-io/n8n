@@ -69,19 +69,12 @@ function messageOf(error: unknown): string {
 	}
 }
 
-interface FailedRelease {
-	lease: HeldLease;
-	ending: LeaseHoldEnding;
-}
-
 export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
 	private readonly keysWithUnfinishedHolders = new Map<string, StoredLeaseKey>();
-
-	private readonly failedReleases: FailedRelease[] = [];
 
 	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
 	private heldCount = 0;
@@ -93,8 +86,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 	private checkingHeldLeases = false;
 
 	private queuedCheckSessionId: string | undefined;
-
-	private retryingReleases = false;
 
 	private abandonedReadPending = false;
 
@@ -119,14 +110,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	onSessionRenewed(sessionId: string): void {
 		if (this.stopped) return;
-		// One run at a time, because a release that timed out can still hold a pooled connection.
-		if (!this.retryingReleases) {
-			this.retryingReleases = true;
-			const retries = this.retryFailedReleases().finally(() => {
-				this.retryingReleases = false;
-			});
-			track(this.holdersInFlight, retries);
-		}
 		if (this.checkingHeldLeases) {
 			// Queue one follow-up check so a renewal during a running check is not dropped.
 			this.queuedCheckSessionId = sessionId;
@@ -201,7 +184,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 	}
 
-	/** Keeps a release that throws or times out, so the next renewal sends it again. */
+	/** Never throws: after a release that throws or times out, a later claim round takes the row again. */
 	private async release(lease: HeldLease, ending: LeaseHoldEnding): Promise<void> {
 		const { kind, config, leases, logger, metrics } = this.deps;
 		const timeoutMs = config.heldLeaseCheckTimeoutMs;
@@ -212,15 +195,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 		} catch (error) {
 			logger.warn('Failed to release lease', { kind, key: lease.key, error });
 			metrics.recordError(kind, 'release');
-			this.failedReleases.push({ lease, ending });
-		}
-	}
-
-	private async retryFailedReleases(): Promise<void> {
-		for (const { lease, ending } of this.failedReleases.splice(0)) {
-			if (!this.stopped) {
-				await this.release(lease, ending);
-			}
 		}
 	}
 
@@ -513,7 +487,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		await lease.readyCallSettled();
 		clearTimeout(startTimer);
 		const ending = this.endingOf(lease, threw, message);
-		// The claim already wrote the attempt, so the lease leaves the claim set also when the release fails.
+		// Counted before the release, so a failed release does not lose the count.
 		if (ending.type === 'start-failed' && failedStartAttempts === maxFailedStarts) {
 			metrics.recordParked(kind);
 		}
