@@ -24,6 +24,7 @@ import {
 	type ISupplyDataFunctions,
 	type ITaskData,
 	type IDataObject,
+	type INode,
 	type INodeExecutionData,
 	type IWorkflowExecuteAdditionalData,
 	Workflow,
@@ -58,8 +59,9 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
+import { JOB_FINISHED_ERROR_MAX_BYTES } from '../job-finished-error';
 import { JobProcessor } from '../job-processor';
-import type { Job } from '../scaling.types';
+import type { Job, JobMessage } from '../scaling.types';
 import type { SubExecutionTracker } from '../sub-execution-tracker';
 import { WebhookResponseRelay } from '../webhook-response-relay';
 import { CHAT_TRIGGER_NODE_TYPE } from 'n8n-workflow';
@@ -797,6 +799,70 @@ describe('JobProcessor', () => {
 				success: false,
 			}),
 		);
+	});
+
+	it('should send a large error as a summary in job-finished, and leave the run error unchanged', async () => {
+		const executionPersistence = mock<ExecutionPersistence>();
+		executionPersistence.findSingleExecution.mockResolvedValueOnce(
+			mock<IExecutionResponse>({
+				mode: 'manual',
+				workflowData: { nodes: [], staticData: {} },
+				data: mock<IRunExecutionData>({
+					executionData: undefined,
+				}),
+			}),
+		);
+
+		const body = 'x'.repeat(JOB_FINISHED_ERROR_MAX_BYTES);
+		const node: INode = {
+			id: 'node-id',
+			name: 'HTTP Request',
+			type: 'n8n-nodes-base.httpRequest',
+			typeVersion: 4.2,
+			position: [0, 0],
+			parameters: {},
+		};
+		const thrown = new NodeOperationError(node, 'Request failed');
+		// The engine puts a plain copy of the error in run data
+		const error: ExecutionError = { ...thrown, message: thrown.message, stack: thrown.stack };
+		error.context.request = { body };
+		// A plain run, since a deep mock does not serialize as the error does
+		const run: IRun = {
+			mode: 'trigger',
+			status: 'error',
+			startedAt: new Date(),
+			stoppedAt: new Date(),
+			storedAt: 'db',
+			data: createRunExecutionData({ resultData: { error }, executionData: null }),
+		};
+
+		const jobProcessor = new JobProcessor(
+			logger,
+			mock(),
+			executionPersistence,
+			mock(),
+			mock(),
+			mock(),
+			createManualExecutionServiceMock(run),
+			executionsConfig,
+			mock(),
+			mock(),
+			mock(),
+		);
+
+		const job = mock<Job>();
+
+		await jobProcessor.processJob(job);
+
+		const msg = job.progress.mock.calls
+			.map(([sent]) => sent as JobMessage)
+			.find((sent) => sent.kind === 'job-finished');
+		expect(Buffer.byteLength(JSON.stringify(msg))).toBeLessThan(JOB_FINISHED_ERROR_MAX_BYTES);
+		expect(msg).toMatchObject({
+			success: false,
+			error: { message: 'Request failed', node: { name: 'HTTP Request' } },
+		});
+		expect(run.data.resultData.error?.context.request).toEqual({ body });
 	});
 
 	// A plain run, since a deep mock answers every flag with a truthy function.
