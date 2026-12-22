@@ -2878,6 +2878,20 @@ describe('TaskBroker', () => {
 			expect(expiryReasonOf('request1')).toBe('not-picked-up');
 		});
 
+		it('is `not-picked-up` when a busy runner never acknowledged the task it was matched with', async () => {
+			await connectBusyRunner('runner1');
+
+			await requestTask('request1');
+			// `runner1` acknowledges only its first task, so replace its callback with a silent one.
+			connectRunner('runner1');
+			await offerTask('runner1');
+			// The missed acknowledgement gives the request a full new timeout.
+			await vi.advanceTimersByTimeAsync(2_000);
+			await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
+			expect(expiryReasonOf('request1')).toBe('not-picked-up');
+		});
+
 		it('is `not-picked-up` for a silent runner, also when the expiry disconnects it', async () => {
 			let isReachable = true;
 			connectRunner('runner1', { isReachable: () => isReachable });

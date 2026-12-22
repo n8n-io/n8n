@@ -70,6 +70,8 @@ export interface TaskRequest {
 	timeoutRefreshes?: number;
 	/** Whether the last match ended with a launcher that deferred the task to start a runner. */
 	isAwaitingRunnerStart?: boolean;
+	/** Whether the last match ended because the runner did not acknowledge the task in time. */
+	hasMissedAcknowledgement?: boolean;
 }
 
 export type MessageCallback = (message: BrokerMessage.ToRunner.All) => Promise<void> | void;
@@ -218,8 +220,8 @@ export class TaskBroker {
 			return request.isAwaitingRunnerStart ? 'runner-not-started' : 'no-runner';
 		}
 
-		// A runner is still acknowledging this task, so its other tasks are not the cause.
-		if (request.acceptInProgress) return 'not-picked-up';
+		// A runner had a free slot for this task, so its other tasks are not the cause.
+		if (request.acceptInProgress || request.hasMissedAcknowledgement) return 'not-picked-up';
 
 		return runners.every(({ id }) => this.getInFlightTaskIds(id).length > 0)
 			? 'at-capacity'
@@ -772,6 +774,7 @@ export class TaskBroker {
 		} catch (e) {
 			request.acceptInProgress = false;
 			request.isAwaitingRunnerStart = e instanceof TaskDeferredError;
+			request.hasMissedAcknowledgement = e instanceof TaskRunnerAcceptTimeoutError;
 			if (e instanceof TaskRejectError) {
 				this.logger.info(`Task (${taskId}) rejected by Runner with reason "${e.reason}"`);
 				this.settleTasks();
