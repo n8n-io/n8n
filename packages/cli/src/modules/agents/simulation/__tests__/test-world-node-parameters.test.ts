@@ -56,7 +56,7 @@ describe('node setting lists of a test chat', () => {
 	const owner = { user, projectId: 'project-1', agentId: 'agent-1' };
 	const nodeTypeByName: Record<string, INodeType> = {
 		[SLACK_TOOL]: new Slack().getNodeType(2.3),
-		[LINEAR_TOOL]: new Linear(),
+		[LINEAR_TOOL]: new Linear().getNodeType(1.1),
 		[POSTGRES_TOOL]: new Postgres().getNodeType(2.6),
 		[DATA_TABLE_TOOL]: new DataTable(),
 	};
@@ -146,6 +146,7 @@ describe('node setting lists of a test chat', () => {
 			ready: async () => {},
 			vendorForNodeType: async (nodeType) => (nodeType === LINEAR_TOOL ? 'linear' : undefined),
 			vendorForHost: async (host) => (host === 'api.linear.app' ? 'linear' : undefined),
+			mcpServerForHost: async () => undefined,
 			credentialFields: async () => undefined,
 			openTenant: async (id) => ({
 				id,
