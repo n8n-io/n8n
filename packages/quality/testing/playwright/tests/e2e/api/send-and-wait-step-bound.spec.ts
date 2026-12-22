@@ -10,9 +10,10 @@ import {
 	request,
 	expectNoActionPage,
 	startAndReadButtons,
+	stepBoundCapability,
 } from './send-and-wait-step-bound';
 
-test.use({ capability: 'gym-with-mock-server' });
+test.use({ capability: stepBoundCapability });
 
 async function submit(api: ApiHelpers, path: string, value: string) {
 	const response = await api.webhooks.trigger(path, {
@@ -47,7 +48,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			await using slack = await setupSlack(api, services.gym.slack);
+			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
 				transform: (workflow) => {
 					const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');
@@ -65,7 +66,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			await using slack = await setupSlack(api, services.gym.slack);
+			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack);
 
 			expect(await request(api, rejectPath!)).toBe(200);
@@ -79,7 +80,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			await using slack = await setupSlack(api, services.gym.slack);
+			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
 				transform: (workflow) => {
 					workflow.nodes!.push({
@@ -112,7 +113,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			await using slack = await setupSlack(api, services.gym.slack);
+			const slack = await setupSlack(api, services.gym.slack);
 			const { workflowId, executionId, approvePath, rejectPath } = await startAndReadButtons(
 				api,
 				slack,
@@ -137,7 +138,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			await using slack = await setupSlack(api, services.gym.slack);
+			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath } = await startAndReadButtons(api, slack);
 			const { data } = await api.workflows.getExecution(executionId);
 			const resumeUrl = new URL(
@@ -176,7 +177,7 @@ test.describe(
 				api,
 				services,
 			}) => {
-				await using slack = await setupSlack(api, services.gym.slack);
+				const slack = await setupSlack(api, services.gym.slack);
 				const { executionId, approvePath } = await startAndReadButtons(api, slack, {
 					transform: (workflow) => {
 						const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');

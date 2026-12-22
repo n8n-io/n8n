@@ -3,16 +3,16 @@ import { GenericContainer, Wait } from 'testcontainers';
 import { TEST_CONTAINER_IMAGES } from '../../test-containers';
 import type { HelperContext, Service, ServiceMeta, ServiceResult } from '../types';
 
-import { GymHelper, providers } from './tenant';
+import { createGymTenant, providers, type GymTenant } from './tenant';
 
-export { GymHelper, type GymTenant } from './tenant';
+export type { GymTenant } from './tenant';
 export type { SlackBlock, SlackMessage, SlackHelper } from './slack';
 export type { AnthropicHelper } from './anthropic';
 
 const PORT = 8080;
 const CA_PATH = '/tmp/gym-ca.pem';
 
-type GymResult = ServiceResult<ServiceMeta & { apiUrl: string }>;
+type GymResult = ServiceResult<ServiceMeta> & { tenant: GymTenant };
 
 export const gym: Service<GymResult> = {
 	description: 'AI Gym',
@@ -48,8 +48,8 @@ export const gym: Service<GymResult> = {
 		if (!response.ok) throw new Error('Cannot read the Gym CA');
 		return {
 			container,
+			tenant: await createGymTenant(apiUrl),
 			meta: {
-				apiUrl,
 				n8nHostnames: Object.values(providers).map(({ hostname }) => hostname),
 				n8nFilesToMount: [{ content: await response.text(), target: CA_PATH }],
 			},
@@ -61,11 +61,11 @@ export const gym: Service<GymResult> = {
 export function createGymHelper(ctx: HelperContext) {
 	const result = ctx.serviceResults.gym as GymResult | undefined;
 	if (!result) throw new Error('Gym service not found');
-	return new GymHelper(result.meta.apiUrl);
+	return result.tenant;
 }
 
 declare module '../types' {
 	interface ServiceHelpers {
-		gym: GymHelper;
+		gym: GymTenant;
 	}
 }

@@ -22,8 +22,6 @@ export const CAPABILITIES = {
 		},
 	},
 	kent: { services: ['kent'] },
-	gym: { services: ['gym'] },
-	'gym-with-mock-server': { services: ['gym', 'mockServer'] },
 	/**
 	 * Community packages installed from an offline Verdaccio the test seeds
 	 * (`n8nContainer.services.npmRegistry`). n8n only honours a non-default

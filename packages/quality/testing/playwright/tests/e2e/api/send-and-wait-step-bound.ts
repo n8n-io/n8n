@@ -6,6 +6,8 @@ import { expect } from '../../../fixtures/base';
 import type { setupSlack } from '../../../helpers/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 
+export const stepBoundCapability = { services: ['gym', 'mockServer'] } as const;
+
 // Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
 export const WORKFLOW_FILE = 'send-and-wait-step-bound.json';
 
