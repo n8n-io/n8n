@@ -346,6 +346,7 @@ describe('AgentTestRunController', () => {
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
 		sessions.claimHeldAction.mockResolvedValue({});
+		sessions.holdTestChat.mockResolvedValue(async () => {});
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
