@@ -23,6 +23,14 @@ import {
 	getRoutesByHandlerName,
 } from './test-utils/controller-route-metadata';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
+/** Returns the items as they are, as when the custom fields module is off. */
+function passthroughCustomFieldValues() {
+	const customFieldValues = mock<CustomFieldValuesProxyService>();
+	customFieldValues.addTo.mockImplementation(async (_resource, items) => items);
+	return customFieldValues;
+}
 
 function makeController({
 	agentsService = mock<
@@ -72,6 +80,7 @@ function makeController({
 			agentWriteLockService,
 			agentConfigService,
 			mock<WorkflowDependencyQueryService>(),
+			passthroughCustomFieldValues(),
 		),
 		agentsService,
 		agentPublishService,

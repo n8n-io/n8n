@@ -4201,6 +4201,9 @@ importers:
         specifier: 13.0.1
         version: 13.0.1
     devDependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
       '@n8n/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
@@ -4222,6 +4225,9 @@ importers:
       '@testcontainers/postgresql':
         specifier: 'catalog:'
         version: 11.13.0(supports-color@8.1.1)
+      '@testcontainers/redis':
+        specifier: 'catalog:'
+        version: 11.13.0(supports-color@8.1.1)
       n8n-nodes-base:
         specifier: workspace:*
         version: link:../../nodes-base
@@ -4231,12 +4237,18 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      testcontainers:
+        specifier: 'catalog:'
+        version: 11.13.0(supports-color@8.1.1)
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/@n8n/nodes-langchain:
     dependencies:
@@ -11423,6 +11435,9 @@ importers:
       n8n-containers:
         specifier: workspace:*
         version: link:../../environments/containers
+      nanoid:
+        specifier: 'catalog:'
+        version: 3.3.18
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*

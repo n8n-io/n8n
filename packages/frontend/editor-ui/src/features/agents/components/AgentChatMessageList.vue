@@ -1117,6 +1117,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:code="notice.code"
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
+						:project-id="projectId"
+						:agent-id="agentId"
 						@increase="emit('increase-budget', $event)"
 					/>
 					<AgentChatGuardrailReviewFailedCallout
@@ -1370,6 +1372,8 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:code="notice.code"
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
+						:project-id="projectId"
+						:agent-id="agentId"
 						@increase="emit('increase-budget', $event)"
 					/>
 					<AgentChatGuardrailReviewFailedCallout
