@@ -1,0 +1,23 @@
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  s_5f427d1f5340e3::t_f9475affa9faf7 102-168
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  s_5f427d1f5340e3::t_a9afe0ad25742b 39,176-181,194,221,253-258,285-287,298-299,303-309,324-330,351
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_5f427d1f5340e3::t_3ced866337ff49 231,236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c6d71f0772879f397f2de1fb2dd4fc488b3c456",
+  "prompts": {},
+  "sessions": {
+    "s_5f427d1f5340e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eaf52c11-a8ad-4e23-b569-4304de0ebbbd",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
