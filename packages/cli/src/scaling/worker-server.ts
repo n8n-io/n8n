@@ -138,7 +138,7 @@ export class WorkerServer {
 		}
 
 		if (metrics) {
-			this.prometheusMetricsService.init(this.app);
+			await this.prometheusMetricsService.init(this.app);
 		}
 
 		// Workers have no REST server, so the test-only diagnostics routes live here.

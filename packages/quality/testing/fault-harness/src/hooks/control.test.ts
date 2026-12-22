@@ -1,3 +1,7 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { hitBetween, hook, parseHookLine } from './control';
 import type { Container } from '../process';
 
@@ -99,5 +103,44 @@ describe('hook disarm', () => {
 		await hook([a.c, b.c], 'p').disarm(b.c, { release: true });
 		expect(a.scripts).toHaveLength(2);
 		expect(b.scripts).toHaveLength(0);
+	});
+});
+
+describe('hook waitHit', () => {
+	let root: string;
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'fault-harness-control-'));
+		const docker = join(root, 'docker');
+		writeFileSync(docker, '#!/bin/sh\nfor id; do :; done\nexec tail -n +1 -f "$id"\n');
+		chmodSync(docker, 0o755);
+		vi.stubEnv('PATH', `${root}:${process.env.PATH}`);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const hitLine = (value: number) =>
+		`[fault-harness] 2026-11-10T16:00:00.000Z pid=1 hit p {"value":${value}}\n`;
+
+	const container = (name: string, log: string) => {
+		const id = join(root, name);
+		writeFileSync(id, log);
+		return { getName: () => name, getId: () => id } as unknown as Container;
+	};
+
+	it('returns each hit of a container once', async () => {
+		const point = hook([container('a', hitLine(1) + hitLine(2))], 'p');
+		expect((await point.waitHit(2000)).detail).toEqual({ value: 1 });
+		expect((await point.waitHit(2000)).detail).toEqual({ value: 2 });
+	});
+
+	it('returns hits that two containers logged at the same time', async () => {
+		const point = hook([container('a', hitLine(1)), container('b', hitLine(1))], 'p');
+		const first = await point.waitHit(2000);
+		const second = await point.waitHit(2000);
+		expect([first, second].map((hit) => hit.container.getName()).sort()).toEqual(['a', 'b']);
 	});
 });

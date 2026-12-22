@@ -23,7 +23,7 @@ const CHECKOUT_BINARY = 'bin/main';
 const BINARY_NAME = 'task-runner-launcher';
 const REPOSITORY = 'https://github.com/n8n-io/task-runner-launcher';
 /** The runners image pins the launcher release that n8n ships with. */
-const RUNNERS_DOCKERFILE = 'docker/images/runners/Dockerfile.debian';
+const RUNNERS_DOCKERFILE = 'docker/images/runners/Dockerfile';
 /** Used when neither the global config nor the checkout names a version. */
 export const DEFAULT_LAUNCHER_VERSION = '1.6.0';
 /** Release builds exist only for Linux. */

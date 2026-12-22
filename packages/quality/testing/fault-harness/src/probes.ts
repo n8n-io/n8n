@@ -1,4 +1,4 @@
-import { sleep } from '@n8n/utils/sleep';
+import { poll } from './poll';
 
 /** Runs one command in a container and returns its trimmed output. */
 type Exec = (command: string[]) => Promise<string>;
@@ -6,6 +6,7 @@ type Exec = (command: string[]) => Promise<string>;
 export const FINAL_STATUSES: readonly string[] = ['success', 'error', 'crashed', 'canceled'];
 export const ENGINE_FINAL_STATUSES: readonly string[] = ['completed', 'failed', 'cancelled'];
 const PENDING_STATUSES = ['', 'new', 'running', 'waiting'];
+const STALLED_ERROR = 'failed to be processed too many times';
 
 export interface ExecutionState {
 	status: string;
@@ -13,10 +14,10 @@ export interface ExecutionState {
 	stalledError: boolean;
 }
 
-const quote = (text: string) => `'${text.replace(/'/g, "''")}'`;
+const quote = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 
 /** Splits `psql -tA` or `redis-cli --raw` output into non-empty lines. */
-export const lines = (output: string) => output.split('\n').filter(Boolean);
+export const lines = (output: string): string[] => output.split('\n').filter(Boolean);
 
 /** Parses `HGETALL` output into a record, leaving out the bulky `data` and `opts` fields. */
 function parseHash(output: string): Record<string, string> {
@@ -38,14 +39,10 @@ export class PostgresProbe {
 
 	async execution(id: string): Promise<ExecutionState> {
 		const row = await this.sql(
-			`select status, finished from execution_entity where id = ${Number(id)}`,
+			`select e.status, e.finished, exists (select 1 from execution_data d where d."executionId" = e.id and strpos(d.data, ${quote(STALLED_ERROR)}) > 0) from execution_entity e where e.id = ${Number(id)}`,
 		);
-		const [status = '', finished] = row.split('|');
-		return {
-			status,
-			finished: finished === 't',
-			stalledError: await this.executionDataContains(id, 'failed to be processed too many times'),
-		};
+		const [status = '', finished, stalledError] = row.split('|');
+		return { status, finished: finished === 't', stalledError: stalledError === 't' };
 	}
 
 	async executionDataContains(id: string, text: string): Promise<boolean> {
@@ -57,35 +54,35 @@ export class PostgresProbe {
 
 	/** Execution ids of a workflow, oldest first. */
 	async executionsOf(workflowId: string): Promise<string[]> {
-		return lines(
-			await this.sql(
-				`select id from execution_entity where "workflowId" = ${quote(workflowId)} order by id`,
-			),
+		const ids = await this.sql(
+			`select id from execution_entity where "workflowId" = ${quote(workflowId)} order by id`,
 		);
+		return lines(ids);
 	}
 
 	/** Status of every execution of a workflow, by id. */
 	async statusesOf(workflowId: string): Promise<Record<string, string>> {
-		const rows = lines(
-			await this.sql(
-				`select id, status from execution_entity where "workflowId" = ${quote(workflowId)} order by id`,
-			),
+		const rows = await this.sql(
+			`select id, status from execution_entity where "workflowId" = ${quote(workflowId)} order by id`,
 		);
-		return Object.fromEntries(rows.map((row) => row.split('|') as [string, string]));
+		return Object.fromEntries(lines(rows).map((row) => row.split('|') as [string, string]));
 	}
 
 	/** Waits until the execution leaves new, running and waiting, or the timeout passes. */
-	async waitForExecution(id: string, timeoutMs: number) {
+	async waitForExecution(id: string, timeoutMs: number): Promise<ExecutionState> {
 		return await this.waitForStatus(id, (s) => !PENDING_STATUSES.includes(s), timeoutMs);
 	}
 
-	async waitForStatus(id: string, done: (status: string) => boolean, timeoutMs: number) {
-		const deadline = Date.now() + timeoutMs;
-		for (;;) {
-			const execution = await this.execution(id);
-			if (done(execution.status) || Date.now() > deadline) return execution;
-			await sleep(250);
-		}
+	async waitForStatus(
+		id: string,
+		done: (status: string) => boolean,
+		timeoutMs: number,
+	): Promise<ExecutionState> {
+		return await poll(
+			async () => await this.execution(id),
+			(execution) => done(execution.status),
+			timeoutMs,
+		);
 	}
 }
 
@@ -115,12 +112,11 @@ export class RedisProbe {
 
 	/** Bull state of the default queue, and of one job when given. */
 	async bull(jobId?: string): Promise<BullState> {
-		const list = async (...args: string[]) => lines(await this.redis(...args));
-		const state: BullState = {
-			wait: await list('LRANGE', 'bull:jobs:wait', '0', '-1'),
-			active: await list('LRANGE', 'bull:jobs:active', '0', '-1'),
-			failed: await list('ZRANGE', 'bull:jobs:failed', '0', '-1'),
-		};
+		// Reads in the order a job moves forward: wait, active, failed.
+		const wait = await this.redis('LRANGE', 'bull:jobs:wait', '0', '-1');
+		const active = await this.redis('LRANGE', 'bull:jobs:active', '0', '-1');
+		const failed = await this.redis('ZRANGE', 'bull:jobs:failed', '0', '-1');
+		const state: BullState = { wait: lines(wait), active: lines(active), failed: lines(failed) };
 		if (jobId) state.job = await this.bullJob(jobId);
 		return state;
 	}
@@ -128,11 +124,10 @@ export class RedisProbe {
 	/** Bull job hash plus whether the job key and its lock exist. */
 	async bullJob(jobId: string): Promise<Record<string, string | boolean>> {
 		const key = `bull:jobs:${jobId}`;
-		return {
-			...parseHash(await this.redis('HGETALL', key)),
-			exists: (await this.redis('EXISTS', key)) === '1',
-			lock: (await this.redis('EXISTS', `${key}:lock`)) === '1',
-		};
+		const hash = await this.redis('HGETALL', key);
+		const exists = await this.redis('EXISTS', key);
+		const lock = await this.redis('EXISTS', `${key}:lock`);
+		return { ...parseHash(hash), exists: exists === '1', lock: lock === '1' };
 	}
 
 	/** Host id of the current multi-main leader, or undefined when the key is vacant. */

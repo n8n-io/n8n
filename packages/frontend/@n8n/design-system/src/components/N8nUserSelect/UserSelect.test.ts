@@ -8,8 +8,8 @@ import type { IUser } from '../../types/user';
 
 const renderComponent = createComponentRenderer(N8nUserSelect);
 
-const getRenderedOptions = async () => {
-	const dropdown = await waitFor(() => screen.getByRole('listbox'));
+const getUserOptions = () => {
+	const dropdown = screen.getByRole('listbox');
 	expect(dropdown).toBeInTheDocument();
 	return dropdown.querySelectorAll('.el-select-dropdown__item');
 };
@@ -112,9 +112,7 @@ describe('UserSelect', () => {
 		await userEvent.click(selectInput);
 
 		// ASSERT
-		// Wait for the dropdown to appear in the DOM
-		const options = await getRenderedOptions();
-		expect(options).toHaveLength(sampleUsers.length);
+		await waitFor(() => expect(getUserOptions()).toHaveLength(sampleUsers.length));
 	});
 
 	it('filters users by full name (case-insensitive)', async () => {
@@ -125,8 +123,8 @@ describe('UserSelect', () => {
 		});
 
 		await filterInput('alice');
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(1);
 			expect(options[0]).toHaveAttribute('id', 'user-select-option-id-u1');
 		});
@@ -134,8 +132,8 @@ describe('UserSelect', () => {
 		await userEvent.click(document.body);
 
 		await filterInput('SMITH');
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(2); // Alice Smith, Dave Smith
 			expect(Array.from(options).map((o) => o.getAttribute('id'))).toEqual([
 				'user-select-option-id-u1',
@@ -163,8 +161,8 @@ describe('UserSelect', () => {
 				return;
 			}
 
-			await waitFor(async () => {
-				const options = await getRenderedOptions();
+			await waitFor(() => {
+				const options = getUserOptions();
 				expect(options).toHaveLength(expectedIds.length);
 				expect(Array.from(options, (option) => option.id)).toEqual(
 					expect.arrayContaining(expectedIds.map((id) => `user-select-option-id-${id}`)),
@@ -200,8 +198,8 @@ describe('UserSelect', () => {
 			},
 		});
 		await filterInput('alice'); // Should match "Alice TestName" by fullName and "Bob Something" by email
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(2);
 			expect(Array.from(options).map((o) => o.getAttribute('id'))).toEqual([
 				'user-select-option-id-s2',
@@ -233,8 +231,8 @@ describe('UserSelect', () => {
 
 		await userEvent.click(selectInput);
 
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(1);
 			expect(options[0]).toHaveAttribute('id', 'user-select-option-id-u1');
 		});
@@ -258,16 +256,16 @@ describe('UserSelect', () => {
 
 		await userEvent.click(selectInput);
 
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(5);
 		});
 
 		await userEvent.click(document.body);
 
 		await filterInput('smith'); // Would normally match Alice Smith (u1) and Dave Smith (u4)
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(1);
 			expect(options[0]).toHaveAttribute('id', 'user-select-option-id-u4'); // Only Dave Smith
 		});
@@ -379,8 +377,7 @@ describe('UserSelect', () => {
 		await userEvent.click(selectInput);
 
 		// All users should be visible initially
-		const initialOptions = await getRenderedOptions();
-		expect(initialOptions.length).toBe(sampleUsers.length);
+		await waitFor(() => expect(getUserOptions()).toHaveLength(sampleUsers.length));
 
 		// Re-render with filtered users (simulating what the parent would do after remote search)
 		await rerender({
@@ -389,8 +386,8 @@ describe('UserSelect', () => {
 		});
 
 		// Should now only show the filtered user provided by parent
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(1);
 			expect(options[0]).toHaveAttribute('id', 'user-select-option-id-u1');
 		});
@@ -411,8 +408,8 @@ describe('UserSelect', () => {
 		await userEvent.click(selectInput);
 
 		// Should exclude ignored user even in remote mode
-		await waitFor(async () => {
-			const options = await getRenderedOptions();
+		await waitFor(() => {
+			const options = getUserOptions();
 			expect(options.length).toBe(2); // Bob and Charlie only
 			const optionIds = Array.from(options).map((o) => o.getAttribute('id'));
 			expect(optionIds).not.toContain('user-select-option-id-u1');

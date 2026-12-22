@@ -1,12 +1,17 @@
-import { sleep } from '@n8n/utils/sleep';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { N8NStack } from 'n8n-containers/stack';
 import { createN8NStack } from 'n8n-containers/stack';
 
-import { HOOK_DIR, parseHookLine, preloadNodeOptions } from './hooks/control';
-import type { HarnessHookSpec } from './hooks/spec';
-import { parseHookSpecs } from './hooks/spec';
+import { hook, HOOK_DIR, preloadNodeOptions } from './hooks/control';
+import type { HarnessHookSpec, Role } from './hooks/spec';
+import { parseHookSpecs, rolesOf } from './hooks/spec';
+import { uninstalledHooks } from './install-check';
 import { N8nClient } from './n8n-client';
 import type { Container } from './process';
+import { poll } from './poll';
 import { logs } from './process';
 import { EngineProbe, PostgresProbe, RedisProbe } from './probes';
 import { licenceEnv, scaledTimeouts } from './timeouts';
@@ -29,14 +34,14 @@ export interface StackOptions {
 export const CONTROL_POSTGRES = /(?<!-engine)-postgres$/;
 export const ENGINE_POSTGRES = /-engine-postgres$/;
 
-const byName = (containers: Container[]) =>
+const byName = (containers: Container[]): Container[] =>
 	[...containers].sort((a, b) => a.getName().localeCompare(b.getName(), 'en', { numeric: true }));
 
 const running = new Set<HarnessStack>();
 const starting = new Set<Promise<unknown>>();
 
 /** Stops every stack this process started and has not stopped, for cleanup after a timeout or an interrupt. */
-export async function stopAllStacks() {
+export async function stopAllStacks(): Promise<void> {
 	await Promise.allSettled([...starting]);
 	const results = await Promise.allSettled(
 		[...running].map(async (harness) => await harness.stop()),
@@ -60,6 +65,8 @@ export class HarnessStack {
 
 	private stopping?: Promise<void>;
 
+	private readonly returnedHits = new Set<string>();
+
 	private constructor(
 		readonly stack: N8NStack,
 		readonly hooks: HarnessHookSpec[],
@@ -82,6 +89,11 @@ export class HarnessStack {
 	}
 
 	static async start(options: StackOptions): Promise<HarnessStack> {
+		if (options.runners === 'external' && options.workers > 1) {
+			throw new Error(
+				'external runners serve only worker 1; use internal runners for more workers',
+			);
+		}
 		const hooks = parseHookSpecs(options.hooks ?? []);
 		const mains = options.mains ?? 1;
 		const creating = createN8NStack({
@@ -112,8 +124,20 @@ export class HarnessStack {
 		const harness = await creating.finally(() => starting.delete(creating));
 		try {
 			await harness.assertHooksInstalled();
-		} catch (error) {
-			await harness.stop();
+		} catch (cause) {
+			const where = await harness.saveLogs().then(
+				(dir) => `in ${dir}`,
+				(failure: unknown) => `not saved: ${String(failure)}`,
+			);
+			const reason = cause instanceof Error ? cause.message : String(cause);
+			const error = new Error(`${reason}; container logs ${where}`, { cause });
+			const [stopped] = await Promise.allSettled([harness.stop()]);
+			if (stopped.status === 'rejected') {
+				throw new AggregateError(
+					[error, stopped.reason],
+					`${error.message}; the stack also failed to stop`,
+				);
+			}
 			throw error;
 		}
 		return harness;
@@ -160,17 +184,56 @@ export class HarnessStack {
 		return found;
 	}
 
-	/** Every n8n process container with a short name: main, main-2, worker-1, ..., engine */
-	n8nContainers(): Array<{ name: string; container: Container }> {
-		const mains = this.mains();
+	/** Every n8n process container with its role and a short name: main, main-2, worker-1, ..., engine */
+	n8nContainers(): Array<{ name: string; role: Role; container: Container }> {
 		return [
-			...mains.map((container, index) => ({
+			...this.mains().map((container, index) => ({
 				name: index === 0 ? 'main' : `main-${index + 1}`,
+				role: 'main' as const,
 				container,
 			})),
-			...this.workers().map((container, index) => ({ name: `worker-${index + 1}`, container })),
-			...this.engines().map((container) => ({ name: 'engine', container })),
+			...this.workers().map((container, index) => ({
+				name: `worker-${index + 1}`,
+				role: 'worker' as const,
+				container,
+			})),
+			...this.engines().map((container) => ({
+				name: 'engine',
+				role: 'engine' as const,
+				container,
+			})),
 		];
+	}
+
+	/** Control for a declared hook, in every container of its roles or only in `containers`. */
+	hook(point: string, containers?: Container[]): ReturnType<typeof hook> {
+		const controllable = this.hooks.filter((spec) => spec.kind !== 'set');
+		const declared = controllable.find((spec) => spec.point === point);
+		if (!declared) {
+			const points = controllable.map((spec) => spec.point).join(', ');
+			throw new Error(`hook ${point} is not declared; use ${points}`);
+		}
+		const roles = rolesOf(declared);
+		const inRoles = this.n8nContainers()
+			.filter(({ role }) => roles.includes(role))
+			.map(({ container }) => container);
+		const targets = containers ?? inRoles;
+		if (targets.length === 0) {
+			throw new Error(`hook ${point} has no container; its roles are ${roles.join(', ')}`);
+		}
+		return hook(targets, point, this.returnedHits);
+	}
+
+	/** Writes the log of every n8n container to a new temp folder and returns its path. */
+	private async saveLogs(): Promise<string> {
+		const dir = await mkdtemp(join(tmpdir(), 'fault-harness-logs-'));
+		await Promise.all(
+			this.n8nContainers().map(async ({ name, container }) => {
+				const text = await logs(container).catch(String);
+				await writeFile(join(dir, `${name}.log`), text);
+			}),
+		);
+		return dir;
 	}
 
 	private async execIn(pattern: RegExp, command: string[]): Promise<string> {
@@ -182,54 +245,26 @@ export class HarnessStack {
 	}
 
 	/** Fails when a declared hook did not install in the containers of its roles. */
-	async assertHooksInstalled() {
-		const expected = this.hooks.filter((hook) => !hook.lazy);
-		if (expected.length === 0) return;
-		const deadline = Date.now() + 20_000;
-		for (;;) {
-			const missing: string[] = [];
-			for (const hook of expected) {
-				const containers = (hook.roles ?? ['worker']).flatMap((role) =>
-					role === 'main' ? this.mains() : role === 'engine' ? this.engines() : this.workers(),
-				);
-				if (containers.length === 0 && !hook.optional) {
-					throw new Error(
-						`hook ${hook.point} has no container for roles ${(hook.roles ?? ['worker']).join(', ')}`,
-					);
-				}
-				for (const container of containers) {
-					const events = (await logs(container))
-						.split('\n')
-						.map(parseHookLine)
-						.filter((line) => line?.point === hook.point);
-					const failed = events.find(
-						(line) => line?.event === 'missing' || line?.event === 'invalid',
-					);
-					if (failed) {
-						throw new Error(
-							`hook ${hook.point} ${failed.event} in ${container.getName()}: ${JSON.stringify(failed.detail)}`,
-						);
-					}
-					if (!hook.optional && !events.some((line) => line?.event === 'installed'))
-						missing.push(`${hook.point}@${container.getName()}`);
-				}
-			}
-			if (missing.length === 0) return;
-			if (Date.now() > deadline) throw new Error(`hooks not installed: ${missing.join(', ')}`);
-			await sleep(500);
+	async assertHooksInstalled(): Promise<void> {
+		const readMissing = async (): Promise<string[]> => {
+			const containers = await Promise.all(
+				this.n8nContainers().map(async ({ container, role }) => {
+					const text = await logs(container);
+					return { name: container.getName(), role, logs: text };
+				}),
+			);
+			return uninstalledHooks(this.hooks, containers);
+		};
+		if (this.hooks.some((spec) => !spec.lazy)) {
+			const missing = await poll(readMissing, (names) => names.length === 0, 20_000, 500);
+			if (missing.length > 0) throw new Error(`hooks not installed: ${missing.join(', ')}`);
 		}
 	}
 
-	async stop() {
-		this.stopping ??= this.stack.stop().then(
-			() => {
-				running.delete(this);
-			},
-			(error: unknown) => {
-				this.stopping = undefined;
-				throw error;
-			},
-		);
+	async stop(): Promise<void> {
+		this.stopping ??= this.stack.stop().finally(() => {
+			running.delete(this);
+		});
 		await this.stopping;
 	}
 }

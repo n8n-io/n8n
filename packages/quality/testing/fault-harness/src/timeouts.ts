@@ -8,12 +8,12 @@ const assertScale = (scale: number) => {
 /** Bull and shutdown timeouts at n8n defaults, divided by `scale`. */
 export function scaledTimeouts(scale: number): Record<string, string> {
 	assertScale(scale);
-	const ms = (value: number) => String(Math.max(1, Math.round(value / scale)));
+	const scaled = (value: number): string => String(Math.max(1, Math.round(value / scale)));
 	return {
-		QUEUE_WORKER_LOCK_DURATION: ms(60_000),
-		QUEUE_WORKER_LOCK_RENEW_TIME: ms(10_000),
-		QUEUE_WORKER_STALLED_INTERVAL: ms(30_000),
-		N8N_GRACEFUL_SHUTDOWN_TIMEOUT: String(Math.max(1, Math.round(30 / scale))),
+		QUEUE_WORKER_LOCK_DURATION: scaled(60_000),
+		QUEUE_WORKER_LOCK_RENEW_TIME: scaled(10_000),
+		QUEUE_WORKER_STALLED_INTERVAL: scaled(30_000),
+		N8N_GRACEFUL_SHUTDOWN_TIMEOUT: scaled(30),
 	};
 }
 
@@ -56,11 +56,7 @@ export function scaledEngineTimers(scale: number, roles: Role[]): SetHookSpec[] 
 
 const LICENCE_KEYS = ['N8N_LICENSE_ACTIVATION_KEY', 'N8N_LICENSE_CERT'] as const;
 
-/**
- * Licence env for a stack. The containers package forwards a licence from the
- * shell into every stack; single-main stacks get it blanked so results do not
- * depend on licensed features. Multi-main stacks need one.
- */
+/** Blanks the licence that the containers package forwards from the shell, except for a multi-main stack, which must have one. */
 export function licenceEnv(
 	mains: number,
 	shell: NodeJS.ProcessEnv = process.env,

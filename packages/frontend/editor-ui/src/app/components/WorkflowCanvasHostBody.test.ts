@@ -17,6 +17,7 @@ const documentStoreRef = vi.hoisted(() => ({
 	value: undefined as { value: unknown } | undefined,
 }));
 const documentStoreOnChildUnmount = vi.hoisted(() => ({ value: undefined as unknown }));
+const loadCompleted = vi.hoisted(() => ({ value: true }));
 
 vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) => {
 	const { useWorkflowInitialization } =
@@ -32,6 +33,7 @@ vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) =>
 			initializeWorkflow: vi.fn(async () => {
 				const failure = loadFailure.value;
 				if (failure) options.onLoadError?.(failure.error, failure.workflowId);
+				return loadCompleted.value;
 			}),
 			cleanup: vi.fn(() => {
 				if (documentStoreRef.value) documentStoreRef.value.value = null;
@@ -39,7 +41,19 @@ vi.mock('@/app/composables/useWorkflowInitialization', async (importOriginal) =>
 		}),
 	};
 });
-vi.mock('@/app/components/MainHeader/MainHeader.vue', () => ({ default: { render: () => null } }));
+const pushConnection = vi.hoisted(() => ({ initialize: vi.fn(), terminate: vi.fn() }));
+
+vi.mock('@/app/composables/usePushConnection', () => ({
+	usePushConnection: () => pushConnection,
+}));
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({}),
+}));
+vi.mock('@/app/components/MainHeader/MainHeader.vue', async () => {
+	const { h } = await import('vue');
+	return { default: { render: () => h('div', { 'data-test-id': 'main-header' }) } };
+});
 vi.mock('@/app/views/NodeView.vue', async () => {
 	const { defineComponent, h, inject, onBeforeUnmount } = await import('vue');
 	const { WorkflowDocumentStoreKey } = await import('@/app/constants/injectionKeys');
@@ -55,9 +69,10 @@ vi.mock('@/app/views/NodeView.vue', async () => {
 		}),
 	};
 });
-vi.mock('@/features/execution/logs/components/LogsPanel.vue', () => ({
-	default: { render: () => null },
-}));
+vi.mock('@/features/execution/logs/components/LogsPanel.vue', async () => {
+	const { h } = await import('vue');
+	return { default: { render: () => h('div', { 'data-test-id': 'logs-panel' }) } };
+});
 
 const renderComponent = createComponentRenderer(WorkflowCanvasHostBody, {
 	props: { workflowId: 'wf-1', refreshKey: 0 },
@@ -123,6 +138,55 @@ describe('WorkflowCanvasHostBody', () => {
 
 		expect(queryByTestId('workflow-canvas-host-error')).not.toBeInTheDocument();
 		expect(emitted('workflow-loaded')).toEqual([['wf-1']]);
+	});
+
+	it('does not emit workflow-loaded when a newer load replaces the run', async () => {
+		loadCompleted.value = false;
+
+		const { emitted } = await renderHost();
+
+		expect(emitted('workflow-loaded')).toBeUndefined();
+		loadCompleted.value = true;
+	});
+
+	describe('minimal chrome', () => {
+		const renderMinimalChrome = createComponentRenderer(WorkflowCanvasHostBody, {
+			props: { workflowId: 'wf-1', refreshKey: 0, minimalChrome: true },
+			slots: { header: '<div data-test-id="minimal-chrome" />' },
+		});
+
+		it('renders the header slot without the editor header or logs panel', async () => {
+			loadFailure.value = undefined;
+			const { getByTestId, queryByTestId } = renderMinimalChrome({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(getByTestId('minimal-chrome')).toBeInTheDocument();
+			expect(queryByTestId('main-header')).not.toBeInTheDocument();
+			expect(queryByTestId('logs-panel')).not.toBeInTheDocument();
+		});
+
+		it('initializes the push connection once and terminates it on unmount', async () => {
+			pushConnection.initialize.mockClear();
+			pushConnection.terminate.mockClear();
+			loadFailure.value = undefined;
+			const { unmount } = renderMinimalChrome({ pinia: createTestingPinia() });
+			await flushPromises();
+
+			expect(pushConnection.initialize).toHaveBeenCalledTimes(1);
+
+			unmount();
+
+			expect(pushConnection.terminate).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves push initialization to the editor header without minimal chrome', async () => {
+			pushConnection.initialize.mockClear();
+			const { getByTestId } = await renderHost();
+
+			expect(getByTestId('main-header')).toBeInTheDocument();
+			expect(getByTestId('logs-panel')).toBeInTheDocument();
+			expect(pushConnection.initialize).not.toHaveBeenCalled();
+		});
 	});
 
 	it('keeps the workflow document injected until child teardown completes', async () => {

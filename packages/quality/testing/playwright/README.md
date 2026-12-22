@@ -199,7 +199,7 @@ pnpm test:all --grep "workflow"           # Pattern match, can run across all te
 pnpm test:local --ui            # To enable UI debugging and test running mode
 
 # Isolated local run: random port, throwaway DB, includes container-tagged tests
-pnpm test:local:isolated tests/e2e/credentials/crud.spec.ts
+pnpm test:local:isolated tests/e2e/credentials/credentials.spec.ts
 ```
 
 ### `test:local:isolated` — local run with full isolation

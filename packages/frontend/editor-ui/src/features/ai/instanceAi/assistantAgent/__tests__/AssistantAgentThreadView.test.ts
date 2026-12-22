@@ -775,6 +775,7 @@ describe('AssistantAgentThreadView', () => {
 			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',
+				userInControl: false,
 			});
 			backgroundJobs.value = [
 				{
@@ -1023,6 +1024,7 @@ describe('AssistantAgentThreadView', () => {
 			expect.objectContaining({ key: 'assistant_answered_questions' }),
 			expect.objectContaining({ key: 'assistant_auto_approval' }),
 			expect.objectContaining({ key: 'assistant_preference_card' }),
+			expect.objectContaining({ key: 'assistant_web_sources' }),
 			expect.objectContaining({ key: 'assistant_instance_context' }),
 			expect.objectContaining({ key: 'assistant_status' }),
 			expect.objectContaining({ key: 'assistant_tool_result_table' }),

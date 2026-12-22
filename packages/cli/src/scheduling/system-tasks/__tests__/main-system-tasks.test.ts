@@ -7,6 +7,7 @@ import { IdempotencyKeyCleanupTask } from '@/public-api/idempotency-key-cleanup.
 import { ActivityPruningTask } from '@/services/pruning/activity-pruning.task';
 import { ExecutionPruningHardDeleteTask } from '@/services/pruning/execution-pruning-hard-delete.task';
 import { ExecutionPruningSoftDeleteTask } from '@/services/pruning/execution-pruning-soft-delete.task';
+import { WorkflowHistoryCompactionDisposableTask } from '@/services/pruning/workflow-history-compaction-disposable.task';
 import { WorkflowHistoryCompactionOptimizeTask } from '@/services/pruning/workflow-history-compaction-optimize.task';
 import { WorkflowHistoryCompactionTrimTask } from '@/services/pruning/workflow-history-compaction-trim.task';
 import { WorkflowHistoryPruningTask } from '@/services/pruning/workflow-history-pruning.task';
@@ -49,6 +50,7 @@ it('should return every main task when all features are on', async () => {
 	expect(tasks).toEqual([
 		ActivityPruningTask,
 		WorkflowHistoryCompactionOptimizeTask,
+		WorkflowHistoryCompactionDisposableTask,
 		WorkflowHistoryPruningTask,
 		PendingAuthorizationCleanupTask,
 		IdempotencyKeyCleanupTask,
@@ -81,6 +83,7 @@ it('should leave out the history trim when the prune horizon is shorter than the
 
 	expect(tasks).not.toContain(WorkflowHistoryCompactionTrimTask);
 	expect(tasks).toContain(WorkflowHistoryCompactionOptimizeTask);
+	expect(tasks).toContain(WorkflowHistoryCompactionDisposableTask);
 });
 
 it('should leave out outbox cleanup when the publication service is off', async () => {

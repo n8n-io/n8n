@@ -1,15 +1,5 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
-	"compilerOptions": {
-		// Relative paths resolve from this file, not from the shared config.
-		"rootDirs": [".", "../../../frontend/@n8n/design-system/src"],
-		"types": ["vite/client", "vitest/globals", "unplugin-icons/types/vue", "vite-svg-loader"]
-	},
-	// The source packages need ambient declarations that imports do not load.
-	"include": [
-		"src/**/*.ts",
-		"src/**/*.vue",
-		"../../../frontend/@n8n/design-system/src/shims-modules.d.ts",
-		"../../../frontend/@n8n/stores/src/shims.d.ts"
-	]
+	// The base has this `include` too. `vize check` does not expand `${configDir}`, so it needs it here.
+	"include": ["src/**/*.ts", "src/**/*.vue"]
 }

@@ -2363,7 +2363,7 @@ describe('WorkflowTriggerActivator', () => {
 			expect(nodeTypes.getByNameAndVersion).not.toHaveBeenCalled();
 		});
 
-		test('tears down unresolvable handled nodes only through the registrar', async () => {
+		test('tears down unresolvable handled nodes through both registrars', async () => {
 			const nonWebhookTriggerRegistrar = createInMemoryRegistrar();
 			const registrar = createAsyncTriggerRegistrar(['n8n-nodes-gone.trigger']);
 			const activator = buildActivator({
@@ -2380,7 +2380,13 @@ describe('WorkflowTriggerActivator', () => {
 			);
 
 			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['x']);
-			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledExactlyOnceWith(
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledTimes(2);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledWith(
+				'wf-1',
+				'x',
+				abort.onDetached,
+			);
+			expect(nonWebhookTriggerRegistrar.deregister).toHaveBeenCalledWith(
 				'wf-1',
 				'y',
 				abort.onDetached,
