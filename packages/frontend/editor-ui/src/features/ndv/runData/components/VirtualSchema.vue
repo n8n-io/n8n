@@ -609,7 +609,7 @@ const onDragEnd = (el: HTMLElement) => {
 									<template #link>
 										<NodeExecuteButton
 											v-if="ndvStore.activeNodeName"
-											class="mb-4xs"
+											class="execute-schema-button"
 											:node-name="ndvStore.activeNodeName"
 											:label="i18n.baseText('ndv.input.noOutputData.executePrevious')"
 											telemetry-source="inputs"
@@ -685,6 +685,10 @@ const onDragEnd = (el: HTMLElement) => {
 	padding-bottom: var(--spacing--xs);
 	/* stylelint-disable-next-line @n8n/css-var-naming */
 	margin-left: calc(var(--spacing--lg) * var(--schema-level));
+}
+
+.execute-schema-button {
+	margin-bottom: var(--spacing--4xs);
 }
 
 .callout-dismiss {
