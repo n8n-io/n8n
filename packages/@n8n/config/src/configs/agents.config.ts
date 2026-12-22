@@ -133,8 +133,8 @@ export class AgentsConfig {
 	/**
 	 * Which simulator answers the tools of a new agent test chat. One of `llm-mock` or `gym`.
 	 * `llm-mock` invents each reply. `gym` serves it from the AI Gym in the n8n process, so a later
-	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses
-	 * `llm-mock` by default. A test chat keeps the simulator it started with.
+	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses `gym`,
+	 * or `llm-mock` in multi-main mode. A test chat keeps the simulator it started with.
 	 */
 	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
 	simulationBackend?: 'llm-mock' | 'gym';
