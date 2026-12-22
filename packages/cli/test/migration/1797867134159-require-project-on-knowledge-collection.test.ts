@@ -130,13 +130,15 @@ describe('RequireProjectOnKnowledgeCollection migration', () => {
 
 		expect(await collectionIds()).toEqual([sharedId]);
 		expect(await shareRowCount()).toBe(0);
-		const privateId = await insertCollection({ kind: 'agent', agentId });
-		expect(await collectionIds()).toEqual([sharedId, privateId].sort());
 
+		// Before the valid private collection: its unique `agentId` would also refuse these rows.
 		await expect(insertCollection({ projectId: null })).rejects.toThrow();
 		await expect(insertCollection({ kind: 'agent', agentId: null, projectId })).rejects.toThrow();
 		await expect(insertCollection({ kind: 'shared', agentId })).rejects.toThrow();
 		await expect(insertCollection({ kind: 'agent', agentId, isGlobal: true })).rejects.toThrow();
+
+		const privateId = await insertCollection({ kind: 'agent', agentId });
+		expect(await collectionIds()).toEqual([sharedId, privateId].sort());
 
 		await insert('shared_knowledge_collection', {
 			knowledgeCollectionId: privateId,
