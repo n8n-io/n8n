@@ -6,8 +6,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
-import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
+import {
+	CodeSandboxesFullError,
+	ScopeClient,
+	type CodeTask,
+	type SandboxOptions,
+} from '../scope-client';
 import type { ScopeKey } from '../scope-key';
+import { TaskMetrics } from '../task-metrics';
 import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn() }));
@@ -26,7 +32,7 @@ describe('ScopeClient', () => {
 		maxConcurrency: 2,
 		memoryMb: 512,
 	};
-	const task = { taskId: 't1', taskInput: Buffer.from('{}') };
+	let task: CodeTask;
 	const done: CodeTaskDone = {
 		type: 'done',
 		result: {
@@ -43,6 +49,7 @@ describe('ScopeClient', () => {
 	let logger: ReturnType<typeof mockLogger>;
 
 	beforeEach(() => {
+		task = { taskId: 't1', taskInput: Buffer.from('{}'), metrics: new TaskMetrics() };
 		client = mock<CodeSandboxClient>();
 		client.getOrCreateSandbox.mockImplementation(async ({ name }) => ({
 			id: `sbx-${name}`,

@@ -147,7 +147,12 @@ const credentialUnresolvedIssueSchema = z
 		type: z.literal('credential-unresolved'),
 		kind: z.enum(['not_found', 'unknown_type', 'source_not_found', 'type_mismatch']),
 		reason: z
-			.enum(['not-on-instance', 'access-required', 'incompatible-usage-scope'])
+			.enum([
+				'not-on-instance',
+				'access-required',
+				'incompatible-usage-scope',
+				'used-in-several-projects',
+			])
 			.optional()
 			.meta(credentialUnresolvedFieldDocs.reason),
 		sourceId: z.string(),

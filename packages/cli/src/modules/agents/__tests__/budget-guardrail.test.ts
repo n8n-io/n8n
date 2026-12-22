@@ -216,6 +216,97 @@ describe('withBudgetGuardrail', () => {
 		expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledOnce();
 	});
 
+	it('routes a review on the crossing when an alert review is configured', async () => {
+		const freshLedger = spendLedger();
+		const onNotice = vi.fn();
+		const approvalContext = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			published: true,
+			integrations: [],
+			configurations: [],
+		};
+		const attached = withBudgetGuardrail(base, {
+			ledger: freshLedger,
+			budget: {
+				enabled: true,
+				monthlyBudgetUsd: 20,
+				alertThresholdPercent: 80,
+				alertConfigurationId: 'rev-1',
+			},
+			sessionId: 'thread-1',
+			agentId: 'agent-1',
+			alertConfigurationId: 'rev-1',
+			approvalContext,
+			onNotice,
+		});
+		const hook = attached.guardrails?.hooks[0];
+		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
+		const ctx = (callId: string) => ({
+			callId,
+			model: 'openai/gpt-4o-mini',
+			source: 'turn' as const,
+			input: '',
+		});
+		const usage = (cost: number) => ({
+			promptTokens: 1,
+			completionTokens: 1,
+			totalTokens: 2,
+			cost,
+		});
+
+		// 18 crosses the 80% line of 16.
+		await hook.after(ctx('call-1'), usage(18));
+		expect(onNotice).toHaveBeenCalledOnce();
+
+		await vi.waitFor(() => {
+			expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledOnce();
+		});
+		expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			alertThresholdPercent: 80,
+			alertConfigurationId: 'rev-1',
+			approvalContext,
+			monthlyBudgetUsd: 20,
+			monthSpendUsd: 18,
+		});
+
+		// A later request does not deliver again.
+		await hook.after(ctx('call-2'), usage(1));
+		expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledOnce();
+	});
+
+	it('does not route a review when alertConfigurationId is absent', async () => {
+		const freshLedger = spendLedger();
+		const onNotice = vi.fn();
+		const attached = withBudgetGuardrail(base, {
+			ledger: freshLedger,
+			budget: { enabled: true, monthlyBudgetUsd: 20, alertThresholdPercent: 80 },
+			sessionId: 'thread-1',
+			agentId: 'agent-1',
+			onNotice,
+		});
+		const hook = attached.guardrails?.hooks[0];
+		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
+		const ctx = {
+			callId: 'call-1',
+			model: 'openai/gpt-4o-mini',
+			source: 'turn' as const,
+			input: '',
+		};
+		const usage = { promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 18 };
+
+		await hook.after(ctx, usage);
+		expect(onNotice).toHaveBeenCalledOnce();
+		await vi.waitFor(() => {
+			expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledOnce();
+		});
+		expect(budgetAlert.notifyMonthlyThreshold).toHaveBeenCalledWith({
+			agentId: 'agent-1',
+			alertThresholdPercent: 80,
+		});
+	});
+
 	it('installs the notice sink without a hook when no budget bucket is on', () => {
 		const onNotice = vi.fn();
 		const attached = withBudgetGuardrail(base, {

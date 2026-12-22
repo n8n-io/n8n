@@ -147,6 +147,36 @@ export class ScheduledTaskManager {
 		return true;
 	}
 
+	/** Registers a one-off CronJob for a future Date using the same cancellation groups as recurring jobs. */
+	registerOnce(
+		group: ScheduledTaskGroup,
+		targetId: string,
+		date: Date,
+		onTick: (scheduledTime: Date) => void,
+	): boolean {
+		if (!this.instanceSettings.isLeader || !(date.getTime() > Date.now())) return false;
+		const summary = date.toISOString();
+		const ctx: ScheduledTaskContext = {
+			group,
+			targetId,
+			expression: summary,
+			timezone: 'UTC',
+		};
+		const key = this.toCronKey(ctx);
+		if (this.getGroupCrons(group)?.has(key)) return false;
+
+		const job = new CronJob(date, () => {
+			const jobs = this.getGroupCrons(group);
+			if (jobs?.get(key)?.job !== job) return;
+			jobs.delete(key);
+			if (jobs.size === 0) this.deleteGroupCrons(group);
+			if (this.instanceSettings.isLeader) onTick(date);
+		});
+		this.setCron(group, key, { job, summary, ctx });
+		job.start();
+		return true;
+	}
+
 	/** Returns whether any crons were registered for the group and got stopped. */
 	deregisterGroup(group: ScheduledTaskGroup): boolean {
 		const groupCrons = this.getGroupCrons(group);

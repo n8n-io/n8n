@@ -280,12 +280,12 @@ const handleSubMenuOpenChange = (index: number, open: boolean) => {
 		openSubMenuIndex.value = index;
 	} else if (openSubMenuIndex.value === index) {
 		openSubMenuIndex.value = -1;
-		void nextTick(() => {
-			const contentEl = contentRef.value?.$el as HTMLElement | undefined;
-			const menuItems = contentEl?.querySelectorAll('[role="menuitem"]');
-			const targetItem = menuItems?.[index] as HTMLElement | undefined;
-			targetItem?.focus();
-		});
+		// Find the trigger by its open state, not by `index`: headers and checkbox items are not `menuitem` elements.
+		const contentEl = contentRef.value?.$el as HTMLElement | undefined;
+		const trigger = contentEl?.querySelector<HTMLElement>(
+			'[role="menuitem"][aria-expanded="true"]',
+		);
+		void nextTick(() => trigger?.focus());
 	}
 };
 

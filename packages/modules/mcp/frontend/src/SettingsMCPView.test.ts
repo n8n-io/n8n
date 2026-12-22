@@ -202,12 +202,11 @@ describe('SettingsMCPView', () => {
 			const { getByTestId, queryByTestId } = createComponent({ pinia });
 
 			await waitFor(() => {
-				expect(queryByTestId('mcp-clients-empty')).not.toBeInTheDocument();
-				expect(queryByTestId('mcp-clients-preview')).not.toBeInTheDocument();
-				const row = getByTestId('mcp-clients-view-all-row');
-				expect(row).toBeVisible();
-				expect(row).toHaveTextContent('0');
+				expect(getByTestId('mcp-clients-view-all-row')).toHaveTextContent('0');
 			});
+			expect(getByTestId('mcp-clients-view-all-row')).toBeVisible();
+			expect(queryByTestId('mcp-clients-empty')).not.toBeInTheDocument();
+			expect(queryByTestId('mcp-clients-preview')).not.toBeInTheDocument();
 		});
 
 		it("should navigate to the user's own clients from the view-all row", async () => {

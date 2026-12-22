@@ -162,9 +162,6 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 		api.deleteProviderIfUnused.mockResolvedValue(undefined);
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'whenConfigured',
 			projectEnvironments: false,
@@ -416,9 +413,6 @@ describe('PromotionEnvironmentView', () => {
 
 	it("shows the GitLab review setting on and locked while approval is always required, and saves the environment's own setting", async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -440,7 +434,7 @@ describe('PromotionEnvironmentView', () => {
 		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Open a merge request in GitLab/ });
+		const review = await screen.findByRole('checkbox', { name: /Require review before promoting/ });
 		await waitFor(() => expect(review).toBeChecked());
 		expect(review).toBeDisabled();
 		expect(
@@ -465,9 +459,6 @@ describe('PromotionEnvironmentView', () => {
 
 	it('leaves the Generic Git review setting unlocked while approval is always required', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: true,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -480,7 +471,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
+		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).not.toBeChecked();
 		expect(review).toBeEnabled();
@@ -488,9 +479,6 @@ describe('PromotionEnvironmentView', () => {
 
 	it('hides the review setting while promotion reviews are off', async () => {
 		getPromotionSettings.mockResolvedValue({
-			whoCanPromote: 'instanceAdmins',
-			whoCanApprove: 'instanceAdmins',
-			whoCanApply: 'instanceAdmins',
 			reviewsEnabled: false,
 			requireApproval: 'alwaysRequired',
 			projectEnvironments: false,
@@ -519,7 +507,7 @@ describe('PromotionEnvironmentView', () => {
 		);
 		await renderAt('/edit/environment-apply');
 
-		const review = await screen.findByRole('checkbox', { name: /Push to a new branch/ });
+		const review = await screen.findByRole('checkbox', { name: /Send to a branch first/ });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
 		expect(review).toBeEnabled();
 		expect(screen.queryByText(/Require approval is set to Always required/)).toBeNull();
@@ -636,7 +624,7 @@ describe('PromotionEnvironmentView', () => {
 
 			await userEvent.click(await screen.findByTestId('promotion-provider-type-git'));
 			await fillInput('promotion-environment-name-input', 'Billing');
-			await userEvent.click(screen.getByRole('checkbox', { name: /Push to a new branch/ }));
+			await userEvent.click(screen.getByRole('checkbox', { name: /Send to a branch first/ }));
 			await userEvent.click(screen.getByTestId('promotion-environment-save'));
 
 			await waitFor(() =>

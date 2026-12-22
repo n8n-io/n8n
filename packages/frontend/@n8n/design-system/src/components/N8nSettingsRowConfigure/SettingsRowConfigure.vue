@@ -42,6 +42,6 @@ withDefaults(defineProps<SettingsRowConfigureProps>(), {
 
 .chevron {
 	flex: 0 0 auto;
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 }
 </style>

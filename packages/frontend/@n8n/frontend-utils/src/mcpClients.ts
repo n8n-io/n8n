@@ -4,7 +4,7 @@
  * brand icons stay with each caller, because this package builds without a Vue SVG loader.
  */
 
-export type McpSetupCategory = 'cli' | 'web' | 'ide';
+export type McpSetupCategory = 'n8n' | 'cli' | 'web' | 'ide';
 
 export type McpClientId =
 	| 'claude-code'
@@ -13,6 +13,8 @@ export type McpClientId =
 	| 'claude-ai'
 	| 'chatgpt'
 	| 'mistral-vibe'
+	| 'n8n-werk'
+	| 'nod'
 	| 'antigravity'
 	| 'cursor'
 	| 'devin'
@@ -87,9 +89,17 @@ url = "${serverUrl}"`;
 	const vscodeSnippet = json({ servers: { [name]: { type: 'http', url: serverUrl } } });
 	const serverUrlSnippet = json({ mcpServers: { [name]: { serverUrl } } });
 	const devinSnippet = json({ mcpServers: { [name]: { url: serverUrl, transport: 'http' } } });
+	const werkSnippet = json({ mcpServers: { [name]: { url: serverUrl } } });
 
-	// One-click deep links, exactly as each editor expects: Cursor takes base64 of
-	// `{"url": …}` in a `config` query param, VS Code a URL-encoded JSON object.
+	// One-click deep links, exactly as each app expects: n8n Werk and Nod take
+	// `name` and `url` query params, Cursor takes base64 of `{"url": …}` in a
+	// `config` query param, VS Code a URL-encoded JSON object.
+	const werkDeepLink = `werk://mcp/install?name=${encodeURIComponent(
+		name,
+	)}&url=${encodeURIComponent(serverUrl)}`;
+	const nodDeepLink = `nod://mcp/install?name=${encodeURIComponent(
+		name,
+	)}&url=${encodeURIComponent(serverUrl)}`;
 	const cursorDeepLink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(
 		name,
 	)}&config=${encodeURIComponent(btoa(JSON.stringify({ url: serverUrl })))}`;
@@ -98,6 +108,24 @@ url = "${serverUrl}"`;
 	)}`;
 
 	return [
+		{
+			id: 'n8n',
+			clients: [
+				{
+					id: 'n8n-werk',
+					name: 'Werk',
+					category: 'n8n',
+					deepLink: werkDeepLink,
+					configSnippet: werkSnippet,
+				},
+				{
+					id: 'nod',
+					name: 'Nod',
+					category: 'n8n',
+					deepLink: nodDeepLink,
+				},
+			],
+		},
 		{
 			id: 'cli',
 			clients: [
