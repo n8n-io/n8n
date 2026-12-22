@@ -11,6 +11,7 @@ type AgentChange = Extract<
 		command:
 			| 'agent-config-changed'
 			| 'agent-tasks-changed'
+			| 'agent-wakeup-changed'
 			| 'agent-chat-integration-changed'
 			| 'agent-chat-subscription-changed';
 	}

@@ -407,7 +407,7 @@ describe('SourceControlExportService', () => {
 				new Map(credentialIds.map((id) => [id, teamProject])),
 			);
 			sharedCredentialsRepository.findByCredentialIds
-				.mockResolvedValueOnce(credentialIds.slice(0, 20).map(toSharing))
+				.mockResolvedValueOnce(credentialIds.slice(0, 20).reverse().map(toSharing))
 				.mockResolvedValueOnce(credentialIds.slice(20, 40).map(toSharing))
 				.mockResolvedValueOnce(credentialIds.slice(40).map(toSharing));
 
@@ -444,9 +444,14 @@ describe('SourceControlExportService', () => {
 			expect(writeOrder[39]).toBeLessThan(findOrder[2]);
 
 			expect(result.missingIds).toEqual([]);
-			expect(fsWriteFile.mock.calls.map(([file]) => file)).toEqual(
-				credentialIds.map((id) => `/mock/n8n/git/credential_stubs/${id}.json`),
-			);
+			// Each batch writes in parallel after the credentials load.
+			const paths = fsWriteFile.mock.calls.map(([file]) => file);
+			for (const start of [0, 20, 40]) {
+				const expected = credentialIds
+					.slice(start, start + 20)
+					.map((id) => `/mock/n8n/git/credential_stubs/${id}.json`);
+				expect(paths.slice(start, start + 20).sort()).toEqual(expected.sort());
+			}
 		});
 
 		it('should report credentials missing from any batch', async () => {

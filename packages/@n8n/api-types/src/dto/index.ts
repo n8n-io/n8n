@@ -8,7 +8,7 @@ export { RestoreAppVersionDto } from './app/restore-app-version.dto';
 export { SetAppBindingsDto } from './app/set-app-bindings.dto';
 
 export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
-export { UpdateMcpServerDto } from './mcp-server/update-mcp-server.dto';
+export { UpdateMcpServerDto, UpdateMcpServerSettingsDto } from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
 export { McpServerDraftVersionQueryDto } from './mcp-server/mcp-server-draft-version-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';
@@ -246,6 +246,21 @@ export {
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
+
+export {
+	MODEL_USAGE_CALL_SORT_KEYS,
+	MODEL_USAGE_TOP_GROUPS,
+	ModelUsageCallsQueryDto,
+	ModelUsageRangeQueryDto,
+	type ModelUsageCallItem,
+	type ModelUsageCallSortKey,
+	type ModelUsageCallsResponse,
+	type ModelUsageDay,
+	type ModelUsageGroup,
+	type ModelUsageSummaryResponse,
+	type ModelUsageTopGroup,
+	type ModelUsageTotals,
+} from './model-usage/model-usage.dto';
 
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
@@ -1042,6 +1057,7 @@ export {
 	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
+	EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
@@ -1071,3 +1087,15 @@ export {
 	CreateServiceAccountCredentialDto,
 	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
 } from './service-accounts/create-service-account-credential.dto';
+export {
+	CUSTOM_FIELD_KEY_MAX_LENGTH,
+	CUSTOM_FIELD_KEY_REGEX,
+	CUSTOM_FIELD_LABEL_MAX_LENGTH,
+	CUSTOM_FIELD_RESOURCE_TYPES,
+	CUSTOM_FIELD_SELECT_TYPES,
+	CUSTOM_FIELD_TYPES,
+	MAX_CUSTOM_FIELD_DEFINITIONS,
+} from './custom-fields/custom-field-definition.schema';
+export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
+export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';
+export { customFieldValuesInputSchema } from './custom-fields/custom-field-values.schema';

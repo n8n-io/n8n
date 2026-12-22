@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-self-healing",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
@@ -46,6 +46,7 @@
     "oxlint-tsgolint": "catalog:",
     "jsdom": "catalog:",
     "stylelint": "catalog:",
+    "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",

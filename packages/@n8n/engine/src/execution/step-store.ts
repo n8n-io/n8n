@@ -166,6 +166,13 @@ export interface StaleSettledStep {
 	staleAfter: Date;
 }
 
+/** A step that waits on a round whose spawned steps the orchestrator has not created yet. */
+export interface StaleRoundStep {
+	id: string;
+	executionId: string;
+	staleAfter: Date;
+}
+
 /**
  * Persistence interface for step records.
  *
@@ -175,6 +182,9 @@ export interface StaleSettledStep {
  * Every transition into `completed`, `failed` or `skipped` records when the
  * engine treats the `step:settled` message of the step as lost. That time
  * stays on the row until `acknowledgeSettledStep` clears it.
+ *
+ * `recordRound` records when the engine treats the `round:recorded` message as
+ * lost. That time stays on the row until `acknowledgeStartedRound` clears it.
  *
  * Every other transition clears the time.
  *
@@ -261,6 +271,26 @@ export interface StepStore {
 	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
 
 	hasRounds(id: string): Promise<boolean>;
+
+	/**
+	 * The steps that are `waiting` and whose `stale_after` time is `at` or
+	 * earlier, oldest first, at most `limit`. Only `recordRound` gives a waiting
+	 * step that time. A plain read: it locks no row.
+	 */
+	findStaleRoundSteps(at: Date, limit: number): Promise<StaleRoundStep[]>;
+
+	/**
+	 * Gives a waiting step a new `stale_after` time. A compare-and-set on the
+	 * `staleAfter` value that the caller read, as `renewQueuedStep`.
+	 */
+	renewRoundStep(id: string, staleAfter: Date): Promise<boolean>;
+
+	/**
+	 * Clears the `stale_after` time of a step that waits on `round`. The
+	 * orchestration worker calls this after it created the spawned steps of the
+	 * round. A step that waits on another round is not changed.
+	 */
+	acknowledgeStartedRound(id: string, round: number): Promise<void>;
 
 	/** Load a round of a step, or `null` when the step has no such round. */
 	loadRound(stepId: string, round: number): Promise<RoundRecord | null>;
@@ -419,7 +449,8 @@ export interface StepStore {
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
 	 * `failStep`, but a compare-and-set on `waiting`: the step suspended before
-	 * the start was attempted, so no worker owns it.
+	 * the start was attempted, so no worker owns it. In an ended execution it
+	 * cancels the step instead and returns `false`.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
 

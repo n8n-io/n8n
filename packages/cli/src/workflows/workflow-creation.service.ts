@@ -1,6 +1,7 @@
 import {
 	isGeneratedWorkflowId,
 	isValidSourceWorkflowId,
+	type CustomFieldValuesInput,
 	type RedactionFloor,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
@@ -34,6 +35,7 @@ import { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { FolderService } from '@/services/folder.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { TagService } from '@/services/tag.service';
@@ -91,6 +93,7 @@ export class WorkflowCreationService {
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
 		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -225,6 +228,7 @@ export class WorkflowCreationService {
 			/** For a caller that fills the workflow in a following update, which writes the first real version. */
 			skipHistoryVersion?: boolean;
 			batchContext?: WorkflowCreateBatchContext;
+			customFields?: CustomFieldValuesInput;
 		} = {},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity> {
@@ -241,6 +245,7 @@ export class WorkflowCreationService {
 			versionDescription,
 			skipHistoryVersion = false,
 			batchContext,
+			customFields,
 		} = options;
 
 		if (newWorkflow.id) this.assertPresetIdAllowed(newWorkflow.id, source);
@@ -452,6 +457,12 @@ export class WorkflowCreationService {
 				});
 
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
+
+				if (customFields) {
+					await this.customFieldValues.write('workflow', workflow.id, customFields, trxCtx, {
+						isNew: true,
+					});
+				}
 
 				if (!skipHistoryVersion) {
 					await this.workflowHistoryService.saveVersion(

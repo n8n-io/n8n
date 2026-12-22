@@ -114,7 +114,7 @@ type StepRun =
  *
  * A step that cannot run — no executor, an input shape we don't support yet —
  * makes the handler throw, leaving the step `running` for reconciliation
- * (CAT-2938) or internal consistency checks (CAT-3930) to resolve.
+ * (CAT-2938) or internal consistency checks (CET-316) to resolve.
  */
 export class StepReadyHandler {
 	constructor(
@@ -175,7 +175,7 @@ export class StepReadyHandler {
 		// then fails the step after the running threshold. For an idempotent
 		// node it first queues the step again, also when the error is permanent,
 		// so the same error repeats until the attempt limit.
-		// In the future, internal consistency checks (CAT-3930) detect a
+		// In the future, internal consistency checks (CET-316) detect a
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
@@ -395,6 +395,7 @@ export class StepReadyHandler {
 				mode: execution.mode,
 				callerContext: execution.callerContext,
 				parent: { executionId: execution.id, stepId: step.id, awaited: subExecution.awaited },
+				deadline: subExecution.deadline ?? undefined,
 				resolveErrorWorkflowOnFailure: subExecution.resolveErrorWorkflowOnFailure,
 			});
 			return { kind: 'started' };

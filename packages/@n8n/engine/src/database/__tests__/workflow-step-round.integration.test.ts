@@ -133,6 +133,7 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 		expect(step.status).toBe('waiting');
 		expect(step.waitDeclaration).toEqual({ round: 0 });
 		expect(step.waitTill).toBeNull();
+		expect(step.staleAfter).toBeInstanceOf(Date);
 		expect(await store.hasRounds(stepId)).toBe(true);
 	});
 
@@ -533,6 +534,48 @@ describe('TypeOrmStepStore rounds (integration)', () => {
 					error: { name: 'Error', message: 'boom' },
 				},
 			]);
+		});
+	});
+
+	describe('a round that has not started', () => {
+		const farFuture = new Date('2999-01-01T00:00:00.000Z');
+
+		it('finds a step waiting on a round until the round is acknowledged as started', async () => {
+			const { executionId, stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const { staleAfter } = await loadStep(stepId);
+
+			expect(await store.findStaleRoundSteps(farFuture, 500)).toContainEqual({
+				id: stepId,
+				executionId,
+				staleAfter,
+			});
+
+			await store.acknowledgeStartedRound(stepId, 0);
+
+			expect((await loadStep(stepId)).staleAfter).toBeNull();
+			const stale = await store.findStaleRoundSteps(farFuture, 500);
+			expect(stale.map(({ id }) => id)).not.toContain(stepId);
+		});
+
+		it('keeps the time of a step when the acknowledgement names another round', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+
+			await store.acknowledgeStartedRound(stepId, 1);
+
+			expect((await loadStep(stepId)).staleAfter).toBeInstanceOf(Date);
+		});
+
+		it('renews the time only when the caller read the current time', async () => {
+			const { stepId } = await seedRunningStep();
+			await store.recordRound(stepId, 1, round);
+			const { staleAfter } = await loadStep(stepId);
+			if (!staleAfter) throw new Error('expected a stale-after time');
+
+			expect(await store.renewRoundStep(stepId, new Date(0))).toBe(false);
+			expect(await store.renewRoundStep(stepId, staleAfter)).toBe(true);
+			expect(await store.renewRoundStep(stepId, staleAfter)).toBe(false);
 		});
 	});
 

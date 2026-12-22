@@ -13,6 +13,7 @@ import type { AgentExecutionMetrics } from '../agent-execution-metrics';
 import {
 	AgentExecutionService,
 	INTERRUPTED_EXECUTION_ERROR,
+	toSessionStatus,
 	type RecordMessageParams,
 } from '../agent-execution.service';
 import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
@@ -24,6 +25,8 @@ import {
 	AGENT_EXECUTION_LIVENESS_GRACE_MS,
 	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
 } from '../agent-execution-liveness';
+import type { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
+import type { AgentWakeupTimerRepository } from '../repositories/agent-wakeup-timer.repository';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broadcaster';
 import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
@@ -43,7 +46,7 @@ import type { AgentExecutionThreadRepository } from '../repositories/agent-execu
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../repositories/agent-message.repository';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
@@ -3592,6 +3595,136 @@ describe('AgentExecutionService', () => {
 			} finally {
 				vi.useRealTimers();
 			}
+		});
+	});
+
+	describe('toSessionStatus with pending wakeups', () => {
+		it.each([
+			['running', true, 'running'],
+			['error', true, 'error'],
+			['awaiting', true, 'awaiting'],
+			['success', true, 'awaiting'],
+			['cancelled', true, 'awaiting'],
+			[undefined, true, 'awaiting'],
+			['success', false, 'succeeded'],
+			['cancelled', false, 'cancelled'],
+			[undefined, false, null],
+		] as const)(
+			'derives status for latest=%s hasPendingWakeup=%s -> %s',
+			(latestStatus, hasPendingWakeup, expected) => {
+				expect(toSessionStatus(latestStatus, hasPendingWakeup)).toBe(expected);
+			},
+		);
+	});
+
+	describe('getThreadDetail wakeup timers', () => {
+		it('maps pending and fired wakeup timers into thread detail with targetThreadId for new_session', async () => {
+			const wakeupTimerRepository = mock<AgentWakeupTimerRepository>();
+			const createdAt = new Date('2026-12-15T10:00:00.000Z');
+			const wakeAt = new Date('2026-12-15T11:00:00.000Z');
+			const firedAt = new Date('2026-12-15T11:00:02.000Z');
+
+			wakeupTimerRepository.findPendingByThread.mockResolvedValue([
+				{
+					id: 'timer-pending',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
+					wakeAt,
+					reason: 'Check build',
+					mode: 'same_session',
+					status: 'pending',
+					metadata: { source_app: 'calendar' },
+					firedAt: null,
+					cancelledAt: null,
+					createdAt,
+					updatedAt: createdAt,
+				} as unknown as AgentWakeupTimer,
+			]);
+			wakeupTimerRepository.findFiredByThread.mockResolvedValue([
+				{
+					id: 'timer-fired',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					resourceId: 'draft-chat:user-1',
+					principalHash: null,
+					executionId: null,
+					wakeAt,
+					reason: 'Run fresh follow-up',
+					mode: 'new_session',
+					status: 'fired',
+					metadata: null,
+					firedAt,
+					cancelledAt: null,
+					createdAt,
+					updatedAt: firedAt,
+				} as unknown as AgentWakeupTimer,
+			]);
+
+			const serviceWithTimers = new AgentExecutionService(
+				mockLogger(),
+				agentExecutionRepository,
+				agentExecutionThreadRepository,
+				n8nMemory,
+				telemetry,
+				agentChatAttachmentService,
+				agentExecutionLogStore,
+				storageConfig,
+				errorReporter,
+				executionUpdateBroadcaster,
+				checkpointStorage,
+				txRunner,
+				queueRepository,
+				messageRepository,
+				systemAgentRegistry,
+				projectDeletion,
+				attentionFlags,
+				integrationMessageContext,
+				executionMetrics,
+				goalBasedTelemetry,
+				traceCollection,
+				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				wakeupTimerRepository,
+			);
+
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+			agentExecutionRepository.findByThreadIdOrdered.mockResolvedValue([]);
+
+			const detail = await serviceWithTimers.getThreadDetail(
+				'thread-1',
+				'project-1',
+				'agent-1',
+				'user-1',
+			);
+
+			expect(detail?.pendingWakeups).toEqual([
+				expect.objectContaining({
+					id: 'timer-pending',
+					agentId: 'agent-1',
+					projectId: 'project-1',
+					threadId: 'thread-1',
+					status: 'pending',
+					mode: 'same_session',
+					reason: 'Check build',
+					metadata: { source_app: 'calendar' },
+					wakeAt: wakeAt.toISOString(),
+					createdAt: createdAt.toISOString(),
+				}),
+			]);
+			expect(detail?.firedWakeups).toEqual([
+				expect.objectContaining({
+					id: 'timer-fired',
+					status: 'fired',
+					mode: 'new_session',
+					targetThreadId: 'wakeup-timer-fired',
+					firedAt: firedAt.toISOString(),
+				}),
+			]);
 		});
 	});
 });

@@ -18,6 +18,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
+import { AgentSessionScheduledJobOwner } from '@/scheduling/agent-session-scheduled-job-owner';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
 import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { PollTriggerTaskHandler } from '@/scheduling/poll-trigger-node/poll-trigger-task-handler';
@@ -25,6 +26,7 @@ import { ScheduleTriggerTaskHandler } from '@/scheduling/schedule-trigger-node/s
 import { SystemTaskJobRegistrar } from '@/scheduling/system-tasks/system-task-job-registrar';
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { SystemTaskScheduledJobOwner } from '@/scheduling/system-tasks/system-task-scheduled-job-owner';
+import { AgentQualityCheckScheduledJobOwner } from '@/scheduling/agent-quality-check-scheduled-job-owner';
 import { WorkflowScheduledJobOwner } from '@/scheduling/workflow-scheduled-job-owner';
 
 import { retryUntil } from '../shared/retry-until';
@@ -114,6 +116,7 @@ describe('system task runner across mains over one database', () => {
 		const workflowOwner = Container.get(WorkflowScheduledJobOwner);
 		const agentOwner = Container.get(AgentScheduledJobOwner);
 		const owner = new SystemTaskScheduledJobOwner(jobRepo);
+		const agentSessionOwner = Container.get(AgentSessionScheduledJobOwner);
 
 		const scheduler = new DurableScheduler(
 			logger,
@@ -128,7 +131,9 @@ describe('system task runner across mains over one database', () => {
 			workflowOwner,
 			agentOwner,
 			owner,
+			agentSessionOwner,
 			eventService,
+			Container.get(AgentQualityCheckScheduledJobOwner),
 		);
 		const provisioner = new DurableJobProvisioner(
 			logger,
@@ -139,6 +144,8 @@ describe('system task runner across mains over one database', () => {
 			workflowOwner,
 			agentOwner,
 			owner,
+			Container.get(AgentQualityCheckScheduledJobOwner),
+			agentSessionOwner,
 		);
 		const registrar = new SystemTaskJobRegistrar(
 			logger,

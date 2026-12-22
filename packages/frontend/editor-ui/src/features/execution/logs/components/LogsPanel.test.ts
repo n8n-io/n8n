@@ -548,12 +548,8 @@ describe('LogsPanel', () => {
 
 		vi.advanceTimersByTime(2000);
 
-		const lastTreeItem = await waitFor(() => {
-			const items = rendered.getAllByRole('treeitem');
-
-			expect(items).toHaveLength(2);
-			return within(items[1]);
-		});
+		await waitFor(() => expect(rendered.getAllByRole('treeitem')).toHaveLength(2));
+		const lastTreeItem = within(rendered.getAllByRole('treeitem')[1]);
 
 		expect(lastTreeItem.getByText('AI Agent')).toBeInTheDocument();
 		expect(lastTreeItem.getByText(/Running/)).toBeInTheDocument();

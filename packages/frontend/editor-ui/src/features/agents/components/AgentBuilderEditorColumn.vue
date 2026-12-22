@@ -2,11 +2,13 @@
 import { computed, ref, watch } from 'vue';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
-import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nItemGroup, N8nTabs, N8nText } from '@n8n/design-system';
+import { formatStorageSize } from '@n8n/utils/number/bytes';
 import { useI18n } from '@n8n/i18n';
 import type {
 	AgentConfigValidationIssue,
 	AgentFileDto,
+	AgentKnowledgeCollectionDto,
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 
@@ -43,6 +45,8 @@ import AgentIdentityHeader from './AgentIdentityHeader.vue';
 import AgentInfoPanel from './AgentInfoPanel.vue';
 import AgentFilesPanel from './AgentFilesPanel.vue';
 import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue';
+import AgentKnowledgeStorageNotice from './AgentKnowledgeStorageNotice.vue';
+import type { KnowledgeStorageSummary } from '@/features/shared/knowledge/knowledgeStorage';
 import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
@@ -53,6 +57,8 @@ import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
+import AgentQualitySection from './AgentQualitySection.vue';
+import AgentQualitySettingsPanel from '@/features/agents/components/quality/AgentQualitySettingsPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -67,6 +73,10 @@ const props = defineProps<{
 	agentFiles: AgentFileDto[];
 	agentFilesLoading: boolean;
 	agentFilesUploading: boolean;
+	agentCollections: AgentKnowledgeCollectionDto[];
+	agentCollectionsLoading: boolean;
+	/** The storage of the agent across its files and collections. */
+	knowledgeStorage: KnowledgeStorageSummary;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
 	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
@@ -87,6 +97,8 @@ const props = defineProps<{
 	agentUnsaved?: boolean;
 	ensureAgentPersisted?: () => Promise<void>;
 	configValidationIssues?: AgentConfigValidationIssue[];
+	/** Open and scroll to the budget ("Monthly usage") disclosure; a nonce, so repeats re-focus. */
+	focusBudget?: number;
 	/** Whether the header's Publish button can run now; the Chat chip's "Publish agent" follows it. */
 	publishReady?: boolean;
 	previewDisabledReason?: string;
@@ -112,6 +124,12 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
+// Near the limit the agent still adds what fits, so only a used-up limit blocks adding.
+const storageAddDisabledReason = computed(() =>
+	props.knowledgeStorage.usedBytes < props.knowledgeStorage.limitBytes
+		? undefined
+		: i18n.baseText('agents.builder.storage.addDisabled'),
+);
 // The full memory list replaces the Knowledge cards.
 const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
@@ -157,6 +175,8 @@ const emit = defineEmits<{
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
 	'delete-file': [file: AgentFileDto];
+	'set-collection-membership': [collectionId: string, added: boolean];
+	'reload-collections': [];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -275,7 +295,8 @@ const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
 function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
-	if (tab !== 'evals') {
+	// The Evals and Quality tabs have no tab name in the telemetry event.
+	if (tab !== 'evals' && tab !== 'quality') {
 		agentTelemetry.trackClickedAgentsTab({
 			agentId: props.agentId,
 			name: tab === 'agent' ? 'build' : tab,
@@ -528,6 +549,7 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
 							:validation-issues="configValidationIssues ?? []"
+							:focus-budget="focusBudget"
 							:tool-guardrails-enabled="approvalDestinationsEnabled"
 							:approval-context="approvalDestinationsEnabled ? guardrailApprovalContext : undefined"
 							@update:config="emit('update:config', $event)"
@@ -563,11 +585,21 @@ defineExpose({ onSetupTaskAction });
 					v-else-if="activeMainTab === 'knowledge'"
 					data-testid="agent-knowledge-tab-content"
 				>
+					<AgentKnowledgeStorageNotice
+						v-if="(knowledgeBaseEnabled || showCollectionsPanel) && !isMemoryViewAll"
+						v-bind="knowledgeStorage"
+						:files-only="!isCollectionsEnabled"
+					/>
 					<AgentPanel
 						v-if="knowledgeBaseEnabled && !isMemoryViewAll"
 						:header="i18n.baseText('agents.builder.files.title')"
 						:description="i18n.baseText('agents.builder.files.titleTooltip')"
 					>
+						<template #header-actions>
+							<N8nText color="text-light" data-testid="agent-files-used">
+								{{ formatStorageSize(knowledgeStorage.ownBytes) }}
+							</N8nText>
+						</template>
 						<AgentFilesPanel
 							:agent-id="agentId"
 							:files="agentFiles"
@@ -575,6 +607,7 @@ defineExpose({ onSetupTaskAction });
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
 							:uploading="agentFilesUploading"
+							:upload-disabled-reason="storageAddDisabledReason"
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
@@ -586,9 +619,17 @@ defineExpose({ onSetupTaskAction });
 						:project-id="projectId"
 						:agent-id="agentId"
 						:agent-name="localConfig?.name"
-						:agent-unsaved="agentUnsaved"
-						:ensure-agent-persisted="ensureAgentPersisted"
+						:collections="agentCollections"
+						:loading="agentCollectionsLoading"
 						:disabled="childrenDisabled"
+						:add-disabled-reason="storageAddDisabledReason"
+						:available-bytes="knowledgeStorage.availableBytes"
+						:limit-bytes="knowledgeStorage.limitBytes"
+						:used-bytes="knowledgeStorage.collectionsBytes"
+						@set-membership="
+							(collectionId, added) => emit('set-collection-membership', collectionId, added)
+						"
+						@reload="emit('reload-collections')"
 					/>
 					<AgentMemoryEntriesPanel
 						v-if="!agentUnsaved"
@@ -664,31 +705,33 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							@update:config="emit('update:config', $event)"
 						/>
-						<N8nCard
-							v-if="isMcpAvailable"
-							:class="$style.settingsCard"
+						<N8nItemGroup
+							v-if="isMcpAvailable || isTraceCollectionAvailable"
 							data-testid="agent-settings-card"
 						>
 							<AgentMcpPanel
+								v-if="isMcpAvailable"
 								:available-in-mcp="agentAvailableInMcp ?? false"
 								:disabled="childrenDisabled"
 								data-testid="agent-mcp-panel"
 								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
 							/>
-						</N8nCard>
-						<N8nCard
-							v-if="isTraceCollectionAvailable"
-							:class="$style.settingsCard"
-							data-testid="agent-trace-collection-card"
-						>
 							<AgentTraceCollectionPanel
+								v-if="isTraceCollectionAvailable"
 								:project-id="projectId"
 								:agent-id="agentId"
 								:collect-traces="agent?.collectTraces ?? false"
 								:disabled="childrenDisabled"
+								data-testid="agent-trace-collection-card"
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
-						</N8nCard>
+						</N8nItemGroup>
+						<AgentQualitySettingsPanel
+							:project-id="projectId"
+							:agent-id="agentId"
+							:is-published="Boolean(agent?.activeVersionId)"
+							:disabled="childrenDisabled"
+						/>
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
@@ -710,6 +753,19 @@ defineExpose({ onSetupTaskAction });
 						:can-run="canExecuteAgent"
 						:generating="generatingEvalCases"
 						@generate="emit('generate-eval-cases')"
+					/>
+				</AgentBuilderTabPanel>
+
+				<AgentBuilderTabPanel
+					v-else-if="activeMainTab === 'quality'"
+					data-testid="agent-quality-tab-content"
+				>
+					<AgentQualitySection
+						:project-id="projectId"
+						:agent-id="agentId"
+						:agent-name="localConfig?.name ?? agent?.name"
+						:config="localConfig"
+						@update:config="emit('update:config', $event)"
 					/>
 				</AgentBuilderTabPanel>
 			</div>
@@ -811,13 +867,6 @@ defineExpose({ onSetupTaskAction });
 	flex-direction: column;
 	gap: var(--spacing--lg);
 	width: 100%;
-}
-
-.settingsCard.settingsCard {
-	--card--padding: var(--spacing--sm);
-
-	align-items: stretch;
-	background-color: var(--background--surface);
 }
 
 .identityHeaderRow {

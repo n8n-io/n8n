@@ -628,6 +628,36 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log the reason and the project when a move unpublished the workflow', () => {
+			const event: RelayEventMap['workflow-deactivated'] = {
+				user: {
+					id: '456',
+					email: 'jane@n8n.io',
+					firstName: 'Jane',
+					lastName: 'Smith',
+					role: { slug: 'user' },
+				},
+				workflowId: 'wf789',
+				workflow: mock<IWorkflowDb>({ id: 'wf789', name: 'Moved Workflow', activeVersionId: null }),
+				publicApi: false,
+				deactivatedVersionId: 'version-xyz-789',
+				reason: 'review-required',
+				projectId: 'project-1',
+			};
+
+			eventService.emit('workflow-deactivated', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.workflow.deactivated',
+				payload: expect.objectContaining({
+					workflowId: 'wf789',
+					deactivatedVersionId: 'version-xyz-789',
+					reason: 'review-required',
+					projectId: 'project-1',
+				}),
+			});
+		});
+
 		it('should log on `workflow-deactivated-by-system` event without a user', () => {
 			const event: RelayEventMap['workflow-deactivated-by-system'] = {
 				workflowId: 'wf789',
@@ -1561,6 +1591,31 @@ describe('LogStreamingEventRelay', () => {
 					serviceAccountName: 'Deploy bot',
 					role: 'global:member',
 					clientId: 'client-1',
+				},
+			});
+		});
+
+		it('should log on `trusted-source-service-account-provisioned` event with the trusted source and no person', () => {
+			eventService.emit('trusted-source-service-account-provisioned', {
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				role: 'global:member',
+				sourceId: 'source-1',
+				issuer: 'https://idp.example.com',
+				subject: 'client-a@clients',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.provisioned',
+				// No person created the account, so the event names the system as the actor.
+				payload: {
+					userId: null,
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					role: 'global:member',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					subject: 'client-a@clients',
 				},
 			});
 		});
@@ -4782,8 +4837,8 @@ describe('LogStreamingEventRelay', () => {
 					lastName: 'Admin',
 					role: { slug: 'global:admin' },
 				},
-				before: { whoCanApply: 'instanceAdmins' },
-				after: { whoCanApply: 'projectAdmins' },
+				before: { requireApproval: 'whenConfigured' },
+				after: { requireApproval: 'alwaysRequired' },
 			};
 
 			eventService.emit('promotion-settings-updated', event);
@@ -4796,8 +4851,8 @@ describe('LogStreamingEventRelay', () => {
 					_firstName: 'Eighth',
 					_lastName: 'Admin',
 					globalRole: 'global:admin',
-					before: { whoCanApply: 'instanceAdmins' },
-					after: { whoCanApply: 'projectAdmins' },
+					before: { requireApproval: 'whenConfigured' },
+					after: { requireApproval: 'alwaysRequired' },
 				},
 			});
 		});

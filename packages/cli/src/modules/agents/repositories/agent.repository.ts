@@ -3,9 +3,11 @@ import {
 	DEFAULT_AGENTS_LIST_LIMIT,
 	N8N_CHAT_INTEGRATION_TYPE,
 	isCredentialAgentIntegration,
+	resolveAgentPersonalisation,
 } from '@n8n/api-types';
 import type {
 	AgentIntegrationConfig,
+	AgentPersonalisation,
 	AgentListFilter,
 	AgentsListSortBy,
 	AgentVectorStoreProvider,
@@ -88,6 +90,14 @@ export type AgentIntegrationState = Pick<Agent, 'integrations' | 'versionId' | '
 
 export type AgentImportIdentity = Pick<Agent, 'id' | 'name' | 'projectId'>;
 
+/** What the execution pages show of the agent that started a run. */
+export type AgentNameAndProject = {
+	id: string;
+	name: string;
+	projectId: string | null;
+	personalisation: AgentPersonalisation;
+};
+
 export type AgentSummaryFilters = {
 	parentFolderId?: string | null;
 	query?: string;
@@ -105,6 +115,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
 		super(Agent, dataSource.manager, transactions);
+	}
+
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
 	}
 
 	async removeAfterApprovalCleanup(
@@ -700,17 +720,33 @@ export class AgentRepository extends BaseRepository<Agent> {
 	}
 
 	/**
-	 * Reads the name and project of an agent, by its ID or by its service account.
-	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
+	 * Reads the name, project and personalisation of an agent, by its ID or by its
+	 * service account. Reads project and instance agents: an instance agent has no
+	 * project. Loads no relations.
 	 */
 	async findNameAndProject(
 		by: { id: string } | { identityId: string },
-	): Promise<{ id: string; name: string; projectId: string | null } | null> {
+	): Promise<AgentNameAndProject | null> {
 		const agent = await this.findOne({
-			select: { id: true, name: true, projectId: true },
+			select: ['id', 'name', 'projectId', 'schema'],
 			where: by,
 		});
-		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
+		return agent ? toNameAndProject(agent) : null;
+	}
+
+	/**
+	 * Reads the agent of each service account in `identityIds`, project or instance
+	 * agent. An instance agent has no project. Loads no relations.
+	 */
+	async findNamesAndProjectsByIdentityIds(
+		identityIds: string[],
+	): Promise<Array<AgentNameAndProject & { identityId: string }>> {
+		if (identityIds.length === 0) return [];
+		const agents = await this.find({
+			select: ['identityId', 'id', 'name', 'projectId', 'schema'],
+			where: { identityId: In(identityIds) },
+		});
+		return agents.map((agent) => ({ ...toNameAndProject(agent), identityId: agent.identityId }));
 	}
 
 	async moveToFolder(
@@ -1460,6 +1496,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return agents.filter(isProjectAgent);
 	}
 
+	/** The name of each agent among `ids`, in all scopes, archived agents included. */
+	async findNamesByIds(
+		ids: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<Agent, 'id' | 'name'>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name'>> = [];
+		// In batches: a page of model calls can name more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name'],
+				})),
+			);
+		}
+		return agents;
+	}
+
 	/** The project of each agent, to send an update push to the right project. */
 	async findProjectIdsByIds(
 		ids: string[],
@@ -1561,6 +1615,21 @@ export class AgentRepository extends BaseRepository<Agent> {
 			};
 		});
 	}
+}
+
+/**
+ * Keeps only the icon and gradient of the stored config. A stored value that is
+ * not valid gets the default, so the response does not carry it.
+ */
+function toNameAndProject(
+	agent: Pick<Agent, 'id' | 'name' | 'projectId' | 'schema'>,
+): AgentNameAndProject {
+	return {
+		id: agent.id,
+		name: agent.name,
+		projectId: agent.projectId,
+		personalisation: resolveAgentPersonalisation(agent.schema?.personalisation),
+	};
 }
 
 function projectAgentOrNull(agent: Agent | null): ProjectAgent | null {

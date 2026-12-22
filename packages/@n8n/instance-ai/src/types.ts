@@ -29,7 +29,9 @@ import type {
 	AppBuildResponse,
 	AppResponse,
 	McpServerAgentToolCandidate,
+	McpServerChangeset,
 	McpServerDetailResponse,
+	PublishMcpServerDto,
 	McpServerNodeTool,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -1513,8 +1515,14 @@ export interface CustomMcpServerCandidatePage {
 export interface InstanceAiCustomMcpServerService {
 	/** The servers of one project, or of every project that the user can list. */
 	list(projectId?: string): Promise<McpServerResponse[]>;
-	/** One server with its tools. It checks every tool, so a card reads `getServer` or `getTool`. */
-	get(ref: CustomMcpServerRef): Promise<McpServerDetailResponse>;
+	/** The server draft, its tools, and the changes since the last publish. */
+	get(ref: CustomMcpServerRef): Promise<
+		McpServerDetailResponse & {
+			serverUrl: string;
+			previewUrl: string;
+			changeset: McpServerChangeset;
+		}
+	>;
 	/** One server, without its tools. */
 	getServer(ref: CustomMcpServerRef): Promise<McpServerResponse>;
 	/** One tool with its server. It checks only this tool. */
@@ -1537,8 +1545,11 @@ export interface InstanceAiCustomMcpServerService {
 	 */
 	assertCanWrite(
 		projectId: string | undefined,
-		change: 'create' | 'update' | 'delete',
+		change: 'create' | 'update' | 'delete' | 'publish',
 	): Promise<void>;
+	publish(ref: CustomMcpServerRef, version: PublishMcpServerDto): Promise<McpServerResponse>;
+	unpublish(ref: CustomMcpServerRef): Promise<McpServerResponse>;
+	revert(ref: CustomMcpServerRef, draftVersionId: string): Promise<McpServerResponse>;
 	create(input: {
 		projectId?: string;
 		name: string;
@@ -2204,6 +2215,8 @@ export interface InstanceAiContext {
 		executionId?: string;
 	}) => Promise<{ title: string; sessionNumber: number; transcript: string } | null>;
 	webResearchService?: InstanceAiWebResearchService;
+	/** The administrator selected native search for this turn's model. */
+	nativeWebSearch?: boolean;
 	workspaceService?: InstanceAiWorkspaceService;
 	workflowTemplateService: InstanceAiWorkflowTemplateService;
 	/**

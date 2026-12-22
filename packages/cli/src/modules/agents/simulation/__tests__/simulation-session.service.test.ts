@@ -15,13 +15,18 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import { SimulationSessionService } from '../simulation-session.service';
+import { LOST_WORLD_DETAILS, SimulationSessionService } from '../simulation-session.service';
 import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulationBackend,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+
+/** The detail a session without a world gives each blocked call. */
+const detailOf = (session: unknown) =>
+	(session as { unavailableDetail?: string }).unavailableDetail;
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,
@@ -207,6 +212,110 @@ describe('SimulationSessionService', () => {
 		);
 	});
 
+	describe('a new world for a test chat with earlier turns', () => {
+		/** A test chat that saved the simulator of `backend`, so its next turns use that backend. */
+		function setupSavedChat(backend: SimulationBackend) {
+			const ctx = setup({ testChat: true, backend });
+			ctx.threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: backend.id === 'shared-simulation-layer' ? 'gym' : 'llm-mock' },
+			});
+			return ctx;
+		}
+
+		function statefulBackend(keepsState: boolean): SimulationBackend {
+			return {
+				...llmBackend(),
+				id: 'shared-simulation-layer',
+				saveWorld: vi.fn(async () => undefined),
+				worldsKeepState: vi.fn(async () => keepsState),
+			};
+		}
+
+		it('reports a lost world when the backend keeps state', async () => {
+			const backend = statefulBackend(true);
+			const { service } = setupSavedChat(backend);
+
+			await service.openForDraftRun(openInput);
+
+			expect(backend.openWorld).toHaveBeenCalledWith(
+				expect.objectContaining({ lostWorld: 'world_missing' }),
+			);
+		});
+
+		it('shows no lost-world message when the new world does not open either', async () => {
+			const backend = statefulBackend(true);
+			vi.mocked(backend.openWorld).mockRejectedValue(new Error('gym not loaded'));
+			const { service } = setupSavedChat(backend);
+
+			const session = await service.openForDraftRun(openInput);
+
+			expect(session?.worldId).toBeUndefined();
+			expect(detailOf(session)).toBe('The simulator could not start.');
+			expect((session as unknown as { lostWorldDetail?: string }).lostWorldDetail).toBeUndefined();
+		});
+
+		it('tells the user about the lost world when a later turn opens the world after a failed open', async () => {
+			const backend = statefulBackend(true);
+			vi.mocked(backend.openWorld).mockRejectedValueOnce(new Error('gym not loaded'));
+			const { service } = setupSavedChat(backend);
+
+			const failed = await service.openForDraftRun(openInput);
+			const opened = await service.openForDraftRun({ ...openInput, message: 'Try again' });
+
+			expect(failed?.worldId).toBeUndefined();
+			expect(opened?.worldId).toBe('world-1');
+			expect(vi.mocked(backend.openWorld).mock.calls[1][0]).toEqual(
+				expect.objectContaining({ lostWorld: 'world_missing' }),
+			);
+			expect((opened as unknown as { lostWorldDetail?: string }).lostWorldDetail).toBe(
+				LOST_WORLD_DETAILS.world_missing,
+			);
+		});
+
+		it('reports no lost world on the turn after a reset that came during an earlier turn', async () => {
+			const backend = statefulBackend(true);
+			const { service, threadRepository } = setupSavedChat(backend);
+			let readThread!: () => void;
+			const threadRead = new Promise<void>((resolve) => (readThread = resolve));
+			const saved = await threadRepository.findTestChatState(openInput.testChatId);
+			threadRepository.findTestChatState.mockImplementationOnce(async () => {
+				await threadRead;
+				return saved;
+			});
+
+			// The earlier turn started before the reset and is still opening its world.
+			const earlier = service.openForDraftRun(openInput);
+			await vi.waitFor(() => expect(threadRepository.findTestChatState).toHaveBeenCalledTimes(2));
+			service.resetForTestChat({
+				userId: openInput.user.id,
+				projectId: openInput.projectId,
+				agentId: openInput.agentId,
+				testChatId: openInput.testChatId,
+			});
+			readThread();
+			await earlier;
+			// The reset dropped the world of the earlier turn, so the next turn opens a new one.
+			await service.openForDraftRun({ ...openInput, message: 'Start again' });
+
+			expect(backend.openWorld).toHaveBeenCalledTimes(2);
+			for (const [input] of vi.mocked(backend.openWorld).mock.calls) {
+				expect(input).not.toHaveProperty('lostWorld');
+			}
+		});
+
+		it.each([
+			['a backend whose worlds keep no state now', statefulBackend(false)],
+			['a backend that cannot save its worlds', llmBackend()],
+		])('reports no lost world for %s', async (_name, backend) => {
+			const { service } = setupSavedChat(backend);
+
+			await service.openForDraftRun(openInput);
+
+			expect(vi.mocked(backend.openWorld).mock.calls[0][0]).not.toHaveProperty('lostWorld');
+		});
+	});
+
 	it('opens one world for each test chat and reuses it on the next turn', async () => {
 		const backend = llmBackend();
 		const { service } = setup({ backend });
@@ -250,6 +359,20 @@ describe('SimulationSessionService', () => {
 
 		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The simulator could not start.');
+	});
+
+	it('shows why the simulator is unavailable when the backend says so', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(
+			new SimulatorUnavailableError('The test world did not load on this instance.'),
+		);
+		const { service } = setup({ backend });
+
+		const session = await service.openForDraftRun(openInput);
+
+		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The test world did not load on this instance.');
 	});
 
 	it('opens the world again on the next turn after it failed to open', async () => {

@@ -1,16 +1,17 @@
 {
   "name": "n8n-monorepo",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "private": true,
   "engines": {
     "node": ">=26.0.0",
-    "pnpm": ">=12.4.2"
+    "pnpm": ">=12.29.0"
   },
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "prepare": "node scripts/prepare.mjs",
     "preinstall": "node scripts/block-npm-install.js",
     "build": "turbo run build build:lint-config build:test-tooling",
+    "build:checked": "turbo run build build:lint-config build:test-tooling typecheck --concurrency=6",
     "build:unchecked": "turbo run build:unchecked build:lint-config build:test-tooling",
     "build:n8n": "node scripts/build-n8n.mjs",
     "build:deploy": "node scripts/build-n8n.mjs",
@@ -21,6 +22,7 @@
     "build:docker:clean": "TURBO_FORCE=true node scripts/build-n8n.mjs && DOCKER_BUILD_NO_CACHE=true DOCKER_BUILD_BASE_IMAGE=true node scripts/dockerize-n8n.mjs",
     "build:docker:test": "node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs && turbo run test:container:standard --filter=n8n-playwright",
     "typecheck": "turbo typecheck --concurrency=4",
+    "typecheck:frontend": "turbo run typecheck --filter=\"./packages/frontend/**\" --filter=\"./packages/modules/*/frontend\" --concurrency=6",
     "dev": "node scripts/dev-command-removed-notice.mjs",
     "dev:up": "node scripts/dev-up.mjs",
     "dev:be": "turbo run dev --env-mode=loose --log-prefix=none --filter=n8n",

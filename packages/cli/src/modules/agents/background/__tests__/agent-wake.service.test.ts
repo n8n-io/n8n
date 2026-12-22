@@ -187,7 +187,7 @@ describe('AgentWakeService', () => {
 
 			expect(planService.findActivePlan).toHaveBeenCalledWith('thread-1', {});
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['done', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -202,7 +202,9 @@ describe('AgentWakeService', () => {
 
 		await service.attemptWake('thread-1');
 
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it('delivers the results without the final marker when the plan lookup fails', async () => {
@@ -212,7 +214,9 @@ describe('AgentWakeService', () => {
 		await service.attemptWake('thread-1');
 
 		expect(orchestrator.executeForWake).toHaveBeenCalledTimes(1);
-		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(true);
+		expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
+			true,
+		);
 	});
 
 	it.each(['running', 'suspended', 'paused', 'completed', 'failed', 'cancelled'] as const)(
@@ -228,7 +232,7 @@ describe('AgentWakeService', () => {
 			await service.attemptWake('thread-1');
 
 			expect(
-				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal === true,
+				orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal === true,
 			).toBe(['completed', 'failed', 'cancelled'].includes(status));
 		},
 	);
@@ -244,7 +248,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal.isFinal).not.toBe(
+			expect(orchestrator.executeForWake.mock.calls[0][0].backgroundJobSignal?.isFinal).not.toBe(
 				true,
 			);
 
@@ -256,7 +260,7 @@ describe('AgentWakeService', () => {
 
 			await service.attemptWake('thread-1');
 
-			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal.isFinal).toBe(true);
+			expect(orchestrator.executeForWake.mock.calls[1][0].backgroundJobSignal?.isFinal).toBe(true);
 		},
 	);
 
@@ -1397,6 +1401,58 @@ describe('AgentWakeService', () => {
 
 			expect(systemAgentExecution.sendMessage).not.toHaveBeenCalled();
 			expect(jobRepository.markMailConsumed).toHaveBeenCalledWith('thread-1', ['job-1'], false, {});
+		});
+
+		it('tells the provider which results are consumed after it queues the message', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service, systemAgentExecution, jobRepository } = setupSystemAgent({
+				onBackgroundJobsConsumed,
+			});
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).toHaveBeenCalledWith({ jobs: [job] });
+			expect(systemAgentExecution.sendMessage.mock.invocationCallOrder[0]).toBeLessThan(
+				onBackgroundJobsConsumed.mock.invocationCallOrder[0],
+			);
+			expect(jobRepository.markMailConsumed.mock.invocationCallOrder[0]).toBeLessThan(
+				onBackgroundJobsConsumed.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('tells the provider which results are consumed when it drops them', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service } = setupSystemAgent({ onBackgroundJobsConsumed });
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).toHaveBeenCalledWith({ jobs: [job] });
+		});
+
+		it('does not tell the provider about results that stay pending', async () => {
+			const onBackgroundJobsConsumed = vi.fn();
+			const { service, systemAgentExecution } = setupSystemAgent({ onBackgroundJobsConsumed });
+			systemAgentExecution.sendMessage.mockRejectedValue(new Error('failed'));
+
+			await service.attemptWake('thread-1');
+
+			expect(onBackgroundJobsConsumed).not.toHaveBeenCalled();
+		});
+
+		it('does not count a delivery as failed when the consumed hook fails', async () => {
+			const onBackgroundJobsConsumed = vi.fn(() => {
+				throw new Error('failed');
+			});
+			const { service, jobRepository, logger } = setupSystemAgent({ onBackgroundJobsConsumed });
+
+			await service.attemptWake('thread-1');
+
+			expect(jobRepository.markMailConsumed).toHaveBeenCalledTimes(1);
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				'Failed to deliver background job results to the parent agent',
+				expect.anything(),
+			);
 		});
 
 		it('drops the results when the thread no longer exists', async () => {

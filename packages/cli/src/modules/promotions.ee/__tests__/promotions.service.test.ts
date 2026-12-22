@@ -68,7 +68,7 @@ import type { PromotePreviewService } from '../promote-preview.service';
 import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { GitCommitPackageReader } from '../git-commit-package-reader';
 import { NO_APPLY_PACKAGE_MESSAGE } from '../constants';
-import type { DerivedPackage, DerivedPackageReader, SliceOutside } from '../derived-package';
+import type { DerivedPackage, DerivedPackageReader } from '../derived-package';
 import { PromotionGitError } from '../promotions-git.error';
 import { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput, ResolvedPromotionConfig } from '../promotions.types';
@@ -329,11 +329,7 @@ describe('PromotionsService', () => {
 				mock<InstanceSettings>({ isMultiMain: true }),
 			),
 			environmentLock,
-			new WorkingCopyUpdater(
-				mock<InstanceSettings>({ n8nFolder, instanceId: 'inst-test' }),
-				logger,
-				packageImportConfig,
-			),
+			new WorkingCopyUpdater(logger, packageImportConfig),
 			gitService,
 			projectRepository,
 			sharedWorkflowRepository,
@@ -928,6 +924,7 @@ describe('PromotionsService', () => {
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 					versionPolicy: ExportVersionPolicy.Latest,
 					credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+					allowCredentialValueTransfer: true,
 					omitCredentialsOutsideExportedProjects: true,
 				},
 				{ targetDir: stagingFolder },
@@ -2240,10 +2237,6 @@ describe('PromotionsService', () => {
 
 				expectPushed(result);
 				expect(result.missingDependencies).toEqual([missingCredential]);
-				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
-					credentials: [requirementsWithMissing.credentials[0]],
-					workflows: [requirementsWithMissing.workflows[0]],
-				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: `m\n\n${missingDependenciesSection}` }),
 				);
@@ -2291,19 +2284,14 @@ describe('PromotionsService', () => {
 
 				expectPushed(result);
 				expect(result.missingDependencies).toEqual([]);
-				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
-					credentials: requirementsWithMissing.credentials,
-					workflows: [requirementsWithMissing.workflows[0]],
-				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: 'm' }),
 				);
 			});
 		});
 
-		it('writes an import inventory that still lists unselected workflows', async () => {
+		it('keeps the unselected workflow on the branch and adds the selected one', async () => {
 			await writeExportTree(packageFolder, {
-				'manifest.json': buildManifest({ projects: [alpha], workflows: [wf('w1')] }),
 				'projects/alpha/project.json': JSON.stringify({ id: alpha.id, name: alpha.name }),
 				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
 			});
@@ -2319,10 +2307,13 @@ describe('PromotionsService', () => {
 				commitMessage: 'add w2',
 			});
 
-			const snapshot = JSON.parse(await readExported('manifest.json')) as {
-				workflows: Array<{ id: string }>;
-			};
-			expect(snapshot.workflows.map((w) => w.id).sort()).toEqual(['w1', 'w2']);
+			// The push keeps the unselected workflow and adds the selected one.
+			expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+				workflowFile('w1'),
+			);
+			expect(await readExported('projects/alpha/workflows/w2/workflow.json')).toBe(
+				workflowFile('w2'),
+			);
 		});
 
 		it('derives the slice that it writes before the commit, and pushes nothing that fails', async () => {
@@ -2354,10 +2345,9 @@ describe('PromotionsService', () => {
 				}),
 			).rejects.toBe(refusal);
 
-			const [sliceSource, options] = derivedPackageReader.read.mock.calls[0];
+			const [sliceSource] = derivedPackageReader.read.mock.calls[0];
 			// The check sees the workflow that the push stages, not the one of the branch.
 			expect((await sliceSource.readFile(workflowPath)).toString()).toBe(stagedWorkflow);
-			expect(options).toEqual({ outside: { credentialIds: new Set(['c2']) } });
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 			// The package on disk is back to the branch.
 			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
@@ -2858,7 +2848,6 @@ describe('PromotionsService', () => {
 						'n8n/data-tables/',
 						'n8n/variables/',
 						'n8n/tags/',
-						'n8n/manifest.json',
 					],
 				}),
 			);
@@ -2866,12 +2855,25 @@ describe('PromotionsService', () => {
 				environmentId: ENVIRONMENT_ID,
 				branchName: 'dev',
 				commitSha,
-				hasManifest: true,
 			});
 			expect(branch.files.map(({ entityId, type }) => ({ entityId, type }))).toEqual([
 				{ entityId: 'p1', type: 'project' },
 				{ entityId: 'w1', type: 'workflow' },
 			]);
+		});
+
+		it('reads the package of the project at the commit, and caches it apart from the whole package', async () => {
+			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
+
+			await (await service.readBranchPackage('p1', 'promote')).readPackage();
+
+			expect(derivedPackageReader.readAtCommit).toHaveBeenCalledWith(
+				{ commitSha, projectId: 'p1' },
+				expect.any(Function),
+			);
+			expect(gitService.readTreeAtCommit).toHaveBeenCalledWith(
+				expect.objectContaining({ commitSha, projectId: 'p1' }),
+			);
 		});
 
 		it('reads the project files of the index with the size limit of a package entry', async () => {
@@ -2904,34 +2906,6 @@ describe('PromotionsService', () => {
 			]);
 		});
 
-		it('reads the slice with the credentials that the branch holds in other projects', async () => {
-			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
-			gitService.listPathsAtCommit.mockResolvedValue([
-				'n8n/projects/orders-p1/credentials/own-c1/credential.json',
-				'n8n/projects/other-p2/credentials/key-c2/credential.json',
-				'n8n/credentials/shared-c3/credential.json',
-			]);
-			let outside: SliceOutside | undefined;
-			derivedPackageReader.readAtCommit.mockImplementation(
-				async (_commit, _readFiles, readOutside) => {
-					outside = await readOutside?.();
-					return null;
-				},
-			);
-
-			await (await service.readBranchPackage('p1', 'promote')).readPackage();
-
-			expect(derivedPackageReader.readAtCommit).toHaveBeenCalledWith(
-				{ commitSha, projectId: 'p1' },
-				expect.any(Function),
-				expect.any(Function),
-			);
-			expect(gitService.listPathsAtCommit).toHaveBeenCalledWith(
-				expect.objectContaining({ commitSha, directory: 'n8n' }),
-			);
-			expect(outside).toEqual({ credentialIds: new Set(['c2']) });
-		});
-
 		it('lists a branch without commits as empty and reads nothing from it', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: null, lsTreeOutput: '' });
 
@@ -2942,7 +2916,6 @@ describe('PromotionsService', () => {
 				branchName: 'dev',
 				commitSha: null,
 				files: [],
-				hasManifest: false,
 			});
 			await expect(branch.readPackage()).resolves.toBeNull();
 			await expect(branch.readIndex()).resolves.toEqual({
@@ -3349,6 +3322,7 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					allowCredentialValueTransfer: true,
 					excludedProjectIds: new Set(),
 					projectWriteScope: 'project:update',
 					ctx: {},
@@ -4008,6 +3982,7 @@ describe('PromotionsService', () => {
 						publishingPolicy: 'preserve-target-state',
 						layoutConflictPolicy: 'follow-package',
 						credentialPersonalRoute: 'exclude',
+						allowCredentialValueTransfer: true,
 						projectWriteScope: 'promotions:apply',
 						ctx: {},
 					},

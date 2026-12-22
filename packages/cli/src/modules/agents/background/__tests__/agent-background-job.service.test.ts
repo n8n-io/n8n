@@ -26,6 +26,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { AgentMessageEntity } from '../../entities/agent-message.entity';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import {
@@ -1534,6 +1535,70 @@ describe('result consumption updates', () => {
 		expect(updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledTimes(2);
 		expect(jobRepository.markMailConsumed.mock.invocationCallOrder[0]).toBeLessThan(
 			updateBroadcaster.notifyBackgroundJobsUpdated.mock.invocationCallOrder[1],
+		);
+	});
+});
+
+describe('the end of a job, for the system agent that started it', () => {
+	afterEach(() => Container.reset());
+
+	const systemAgentJob = (overrides: Partial<AgentBackgroundJob> = {}) =>
+		makeJob({ parentResourceId: 'system-chat:user-1', ...overrides });
+
+	const setupWithSystemAgent = () => {
+		const context = setup();
+		const onBackgroundJobEnded = vi.fn();
+		context.systemAgents.get.calledWith('agent-1').mockReturnValue({
+			onBackgroundJobEnded,
+		} as unknown as SystemAgentProvider);
+		Container.set(AgentWakeService, mock<AgentWakeService>());
+		return { ...context, onBackgroundJobEnded };
+	};
+
+	it('tells the system agent once, with the settled job', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		const settledJob = systemAgentJob({ status: 'completed' });
+		jobRepository.findById.mockResolvedValue(settledJob);
+
+		await service.settle('job-1', { status: 'completed', result: 'done' });
+
+		expect(onBackgroundJobEnded.mock.calls).toEqual([
+			[{ userId: 'user-1', threadId: 'thread-1' }, settledJob],
+		]);
+	});
+
+	it('does not tell the system agent when another writer settled the job first', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		jobRepository.settleIfActive.mockResolvedValue(false);
+		jobRepository.findById.mockResolvedValue(systemAgentJob({ status: 'completed' }));
+
+		await service.settle('job-1', { status: 'completed', result: 'done' });
+
+		expect(onBackgroundJobEnded).not.toHaveBeenCalled();
+	});
+
+	it('tells the system agent that a job it cancelled ended', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		jobRepository.findByParentThread.mockResolvedValue([systemAgentJob()]);
+
+		await service.cancelForUser('agent-1', 'thread-1', 'job-1');
+
+		expect(onBackgroundJobEnded).toHaveBeenCalledTimes(1);
+		expect(onBackgroundJobEnded).toHaveBeenCalledWith(
+			{ userId: 'user-1', threadId: 'thread-1' },
+			expect.objectContaining({ id: 'job-1', status: 'cancelled', settledAt: expect.any(Date) }),
+		);
+	});
+
+	it('settles the job when the system agent hook fails', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		onBackgroundJobEnded.mockImplementation(() => {
+			throw new Error('telemetry down');
+		});
+		jobRepository.findById.mockResolvedValue(systemAgentJob({ status: 'completed' }));
+
+		await expect(service.settle('job-1', { status: 'completed', result: 'done' })).resolves.toBe(
+			true,
 		);
 	});
 });

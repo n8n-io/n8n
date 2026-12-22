@@ -67,6 +67,7 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'agent-tasks-changed',
 	'reload-agents-settings',
 	'agent-queue-available',
+	'agent-wakeup-changed',
 	// Correlated request/response pairs: the subscriber debounces by command name,
 	// so debouncing would collapse concurrent requests (or their acks) into one.
 	'agent-chat-leader-channel-request',
