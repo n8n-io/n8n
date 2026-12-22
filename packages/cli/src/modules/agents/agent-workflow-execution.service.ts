@@ -276,9 +276,7 @@ export class AgentWorkflowExecutionService {
 			);
 		}
 		if (this.cluster.isWorker) return await turn();
-		const admission = await this.gate.waitForRoom(
-			runsInParentPlace() ? 'nested' : 'background',
-		);
+		const admission = await this.gate.waitForRoom(runsInParentPlace() ? 'nested' : 'background');
 		if (!admission.admitted) {
 			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
 				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
