@@ -402,15 +402,24 @@ export class SubAgentRunner {
 			operation.type === 'run' ? (operation.request.childThreadId ?? uuid()) : operation.threadId;
 		const resourceId =
 			operation.type === 'run' ? (operation.request.parentResourceId ?? threadId) : threadId;
-		const sandboxPrincipalHash = await this.resolveSandboxPrincipalHash(
+		const resumeHostMetadata =
+			operation.type === 'run'
+				? undefined
+				: (
+						await this.checkpointStorage.load(
+							operation.request.childRunId,
+							runtimeSource.source.sourceId,
+						)
+					)?.persistence?.hostMetadata;
+		const sandboxPrincipalHash = this.resolveSandboxPrincipalHash(
 			operation,
-			runtimeSource.source.sourceId,
 			context.projectId,
+			resumeHostMetadata,
 		);
-		const approvalArgumentsRedacted = await this.resolveApprovalRedaction(
+		const approvalArgumentsRedacted = this.resolveApprovalRedaction(
 			operation,
 			context,
-			runtimeSource.source.sourceId,
+			resumeHostMetadata,
 		);
 		const reconstructionService = await getReconstructionService();
 		const childConfig =
@@ -910,24 +919,20 @@ export class SubAgentRunner {
 	 * the first run stored it — this also covers background children, whose
 	 * resume context has no delegation seam.
 	 */
-	private async resolveApprovalRedaction(
+	private resolveApprovalRedaction(
 		operation: ForegroundOperation,
 		context: SubAgentRunContext,
-		childAgentId: string,
-	): Promise<boolean> {
+		resumeHostMetadata: JSONObject | undefined,
+	): boolean {
 		if (operation.type === 'run') return context.approvalArgumentsRedacted === true;
-		const checkpoint = await this.checkpointStorage.load(
-			operation.request.childRunId,
-			childAgentId,
-		);
-		return checkpoint?.persistence?.hostMetadata?.approvalArgumentsRedacted === true;
+		return resumeHostMetadata?.approvalArgumentsRedacted === true;
 	}
 
-	private async resolveSandboxPrincipalHash(
+	private resolveSandboxPrincipalHash(
 		operation: ForegroundOperation,
-		childAgentId: string,
 		projectId: string,
-	): Promise<AgentSandboxPrincipalHash | undefined> {
+		resumeHostMetadata: JSONObject | undefined,
+	): AgentSandboxPrincipalHash | undefined {
 		if (operation.type === 'run') {
 			const value = operation.request.parentSandboxPrincipalHash;
 			if (value === undefined) return undefined;
@@ -937,11 +942,7 @@ export class SubAgentRunner {
 			return value;
 		}
 
-		const checkpoint = await this.checkpointStorage.load(
-			operation.request.childRunId,
-			childAgentId,
-		);
-		const scope = decodeAgentSandboxHostMetadata(checkpoint?.persistence?.hostMetadata);
+		const scope = decodeAgentSandboxHostMetadata(resumeHostMetadata);
 		if (!scope) return undefined;
 		if (scope.projectId !== projectId) {
 			throw new UserError('Configured sub-agent workspace scope is invalid');
