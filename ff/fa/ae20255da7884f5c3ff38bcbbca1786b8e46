@@ -1,0 +1,16 @@
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 450-479
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 400,406,423,560-564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fffaae20255da7884f5c3ff38bcbbca1786b8e46",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

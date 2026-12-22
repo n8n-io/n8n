@@ -1,0 +1,19 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_b422c4505d6214::t_5d921474ab8e7e 1280-1282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b6803f8c02c1ae198fc48f08feb8ee99d64c46f5",
+  "prompts": {},
+  "sessions": {
+    "s_b422c4505d6214": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "609d6e84-5947-4602-b649-ebed033adade",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
