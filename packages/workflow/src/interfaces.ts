@@ -302,6 +302,7 @@ export abstract class ICredentialsHelper {
 		requestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		context?: ICredentialAuthenticateContext,
 	): Promise<IHttpRequestOptions>;
 
 	abstract preAuthentication(
@@ -373,13 +374,22 @@ export interface IAuthenticateGeneric extends IAuthenticateBase {
 }
 
 /**
- * Passed to a function `authenticate` of the override credential type
- * (`N8N_CREDENTIAL_TYPE_OVERRIDE`) when a node sends a request. Other types get `undefined`.
+ * Passed to a function `authenticate` when a node sends a request through a request
+ * helper. Runtime credentials are reachable here and in node code, never from expressions.
  */
 export interface ICredentialAuthenticateContext {
 	workflowId: string | undefined;
 	nodeId: string;
 	nodeType: string;
+	executionId: string | undefined;
+	parentExecutionId: string | undefined;
+	/** Returns `undefined` when the alias is not set or the request is not part of an execution. */
+	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	/**
+	 * Set only for the type in `N8N_CREDENTIAL_TYPE_OVERRIDE`. A value changes the
+	 * credential that later requests of the execution use.
+	 */
+	setRuntimeCredential?: (alias: string, value: IDataObject[string]) => Promise<void>;
 }
 
 export type IAuthenticate =
@@ -4255,6 +4265,11 @@ export interface IWorkflowExecuteAdditionalData {
 		runExecutionData: IRunExecutionData,
 		alias: string,
 	): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(
+		runExecutionData: IRunExecutionData,
+		alias: string,
+		value: IDataObject[string],
+	): Promise<void>;
 	/**
 	 * Backing implementations for the trigger identity pipeline exposed to nodes on
 	 * `IWebhookFunctions` (see the docs there). Optional here because they are only

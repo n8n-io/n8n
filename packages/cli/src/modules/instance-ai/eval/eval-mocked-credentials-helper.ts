@@ -5,6 +5,7 @@ import type {
 import type { Logger } from '@n8n/backend-common';
 import { buildEvalMockCredentials } from 'n8n-core';
 import type {
+	ICredentialAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentials,
 	ICredentialsExpressionResolveValues,
@@ -64,11 +65,19 @@ export class EvalMockedCredentialsHelper extends ICredentialsHelper {
 		requestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow: Workflow,
 		node: INode,
+		context?: ICredentialAuthenticateContext,
 	): Promise<IHttpRequestOptions> {
 		if (credentials[MOCK_MARKER] === true) {
 			return requestOptions as IHttpRequestOptions;
 		}
-		return await this.inner.authenticate(credentials, typeName, requestOptions, workflow, node);
+		return await this.inner.authenticate(
+			credentials,
+			typeName,
+			requestOptions,
+			workflow,
+			node,
+			context,
+		);
 	}
 
 	async preAuthentication(

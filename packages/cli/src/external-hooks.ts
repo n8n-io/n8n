@@ -15,6 +15,7 @@ import { Service } from '@n8n/di';
 import type { RegisterHooks } from '@n8n/hooks-api';
 import { ErrorReporter } from 'n8n-core';
 import type {
+	IDataObject,
 	IRun,
 	IWorkflowBase,
 	Workflow,
@@ -73,6 +74,20 @@ export function toWorkflowLifecycleHookActor(user?: User): WorkflowLifecycleHook
 		role: user.role?.slug,
 	};
 }
+
+/**
+ * The argument of `workflow.atExecutionStart`. The hook runs once for each workflow and
+ * sub-workflow execution, before the first node. A throw fails the execution.
+ */
+export type AtExecutionStartHookContext = {
+	workflowId: string;
+	executionId: string;
+	parentExecutionId: string | undefined;
+	mode: WorkflowExecuteMode;
+	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	/** Cannot overwrite an alias that a trigger rule stores. */
+	setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
+};
 
 type ExternalHooksMap = {
 	'n8n.ready': [server: AbstractServer, config: Config];
@@ -198,6 +213,7 @@ type ExternalHooksMap = {
 		 */
 		source?: WorkflowExecutionSource,
 	];
+	'workflow.atExecutionStart': [context: AtExecutionStartHookContext];
 	'workflow.postExecute': [
 		fullRunData: IRun | undefined,
 		workflowData: IWorkflowBase,
@@ -328,7 +344,9 @@ export class ExternalHooks {
 				// `user.profile.beforeUpdate` hooks throw 400-404 response errors for both expected
 				// profile update rejections and upstream dashboard failures, so report them at
 				// warning instead of fatal. Report all other hook failures as fatal.
-				const isExpectedPreExecuteGate = hookName === 'workflow.preExecute' && isPlainError(cause);
+				const isExpectedPreExecuteGate =
+					(hookName === 'workflow.preExecute' || hookName === 'workflow.atExecutionStart') &&
+					isPlainError(cause);
 				if (!isExpectedPreExecuteGate) {
 					const error = new UnexpectedError(`External hook "${hookName}" failed`, { cause });
 					const isProfileUpdateClientError =

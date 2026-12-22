@@ -46,6 +46,11 @@ export class RuntimeCredentialsService {
 		this.sensitiveFieldRules = parsedRules.data;
 	}
 
+	/** Whether a trigger rule stores values under this alias. */
+	hasRule(alias: string): boolean {
+		return Object.hasOwn(this.sensitiveFieldRules, alias);
+	}
+
 	private extractFromItem(
 		rule: ValueLookupPath,
 		item: INodeExecutionData,
@@ -78,7 +83,7 @@ export class RuntimeCredentialsService {
 }
 
 // Round-trip scrubs Date/non-serialisable leaves so the value conforms to JsonValueSchema.
-function toJsonValue(value: unknown): ArtifactItem | undefined {
+export function toJsonValue(value: unknown): ArtifactItem | undefined {
 	if (value === undefined) return undefined;
 	try {
 		const serialised = JSON.stringify(value);
