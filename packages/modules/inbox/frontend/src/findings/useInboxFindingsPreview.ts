@@ -13,6 +13,7 @@ import {
 	PROJECT_FILTER_QUERY,
 	SHOW_INBOX_FINDINGS_PREVIEW,
 	SOURCE_FILTER_QUERY,
+	SOURCE_MODEL_QUERY,
 	SOURCE_NAME_QUERY,
 	inboxFindings,
 	isFinding,
@@ -68,7 +69,12 @@ export function useInboxFindingsPreview() {
 		const source = sourceFilter.value;
 		const name = queryValue(route.query[SOURCE_NAME_QUERY]);
 		if (!source?.startsWith('agent:') || !name) return undefined;
-		return { id: source.slice('agent:'.length), name, projectId: projectFilter.value };
+		return {
+			id: source.slice('agent:'.length),
+			name,
+			projectId: projectFilter.value,
+			model: queryValue(route.query[SOURCE_MODEL_QUERY]),
+		};
 	});
 
 	const findings = computed<InboxFinding[]>(() => {
@@ -118,13 +124,21 @@ export function useInboxFindingsPreview() {
 		value?: string,
 	) {
 		const query = { ...route.query, [key]: value || undefined };
-		if (key === SOURCE_FILTER_QUERY) delete query[SOURCE_NAME_QUERY];
+		if (key === SOURCE_FILTER_QUERY) {
+			delete query[SOURCE_NAME_QUERY];
+			delete query[SOURCE_MODEL_QUERY];
+		}
 		void router.replace({ query });
 	}
 
 	function clearFilters() {
 		const query = { ...route.query };
-		for (const key of [PROJECT_FILTER_QUERY, SOURCE_FILTER_QUERY, SOURCE_NAME_QUERY]) {
+		for (const key of [
+			PROJECT_FILTER_QUERY,
+			SOURCE_FILTER_QUERY,
+			SOURCE_NAME_QUERY,
+			SOURCE_MODEL_QUERY,
+		]) {
 			delete query[key];
 		}
 		void router.replace({ query });

@@ -34,6 +34,8 @@ export const PROJECT_FILTER_QUERY = 'project';
 export const SOURCE_FILTER_QUERY = 'source';
 /** The name of the agent in a `source=agent:<id>` link, for an agent that the mock does not know. */
 export const SOURCE_NAME_QUERY = 'sourceName';
+/** The model of now of the agent in a `source=agent:<id>` link, so the mock result names it. */
+export const SOURCE_MODEL_QUERY = 'sourceModel';
 
 /**
  * Named for what the user does with the item. `failure`: something broke and there is no fix yet
@@ -97,8 +99,17 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 const support = { id: 'mock-project-support', name: 'Customer support' };
 const finance = { id: 'mock-project-finance', name: 'Finance ops' };
 
+/** "anthropic/claude-sonnet-5-5" to "Claude Sonnet 5.5", like the better model next to it. */
+function modelLabel(model: string) {
+	const words = (model.split('/').pop() ?? model).split('-');
+	const version = [];
+	while (words.length > 1 && /^\d+$/.test(words[words.length - 1])) version.unshift(words.pop());
+	const name = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+	return version.length ? `${name} ${version.join('.')}` : name;
+}
+
 function betterModelFinding(
-	agent: { id: string; name: string },
+	agent: { id: string; name: string; model?: string },
 	project: { id: string; name: string },
 	id: string,
 	minutes: number,
@@ -113,11 +124,16 @@ function betterModelFinding(
 		reason: 'reviewer',
 		projectId: project.id,
 		projectName: project.name,
-		source: { type: 'agent', ...agent },
+		source: { type: 'agent', id: agent.id, name: agent.name },
 		updatedAt: minutesAgo(minutes),
 		compareModel: 'anthropic/claude-haiku-4-5',
 		models: {
-			now: { model: 'GPT-5', reached: '4 of 5', cost: '$0.021', time: '14s' },
+			now: {
+				model: agent.model ? modelLabel(agent.model) : 'GPT-5',
+				reached: '4 of 5',
+				cost: '$0.021',
+				time: '14s',
+			},
 			better: { model: 'Claude Haiku 4.5', reached: '5 of 5', cost: '$0.008', time: '9s' },
 		},
 	};
@@ -143,7 +159,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 		kind: 'spend',
 		id: 'mock-spend-75',
 		state: 'open',
-		title: 'Self-healing used 75% of this month’s budget',
+		title: 'Used 75% of budget',
 		body: 'Customer support used $75 of its $100 budget for December. At 100%, self-healing pauses until 1 January. Workflows keep running.',
 		reason: 'financeAdmin',
 		projectId: support.id,
@@ -209,7 +225,12 @@ const MOCK_FINDINGS: InboxFinding[] = [
  * The preview items. An agent that a link names (the Improve tab) gets a better-model result, so the
  * filtered Inbox and the count on the Improve tab agree for any real agent.
  */
-export function inboxFindings(agent?: { id: string; name: string; projectId?: string }) {
+export function inboxFindings(agent?: {
+	id: string;
+	name: string;
+	projectId?: string;
+	model?: string;
+}) {
 	if (!agent || MOCK_FINDINGS.some(({ source }) => source?.id === agent.id)) return MOCK_FINDINGS;
 	const project = { id: agent.projectId ?? support.id, name: agent.projectId ? '' : support.name };
 	return [betterModelFinding(agent, project, `mock-better-${agent.id}`, 5), ...MOCK_FINDINGS];

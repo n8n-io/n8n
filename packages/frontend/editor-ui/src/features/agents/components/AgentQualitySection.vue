@@ -13,6 +13,7 @@ import {
 	PROJECT_FILTER_QUERY,
 	SHOW_INBOX_FINDINGS_PREVIEW,
 	SOURCE_FILTER_QUERY,
+	SOURCE_MODEL_QUERY,
 	SOURCE_NAME_QUERY,
 	comparePreview,
 	openFindingsForAgent,
@@ -88,6 +89,7 @@ const inboxLocation = computed(() => ({
 		[PROJECT_FILTER_QUERY]: props.projectId,
 		[SOURCE_FILTER_QUERY]: `agent:${props.agentId}`,
 		[SOURCE_NAME_QUERY]: props.agentName ?? '',
+		[SOURCE_MODEL_QUERY]: props.config?.model,
 	},
 }));
 
@@ -231,13 +233,19 @@ const openFound = computed(() => {
 
 /** Now, the model of the agent. Without examples, one line says how to get the first one. */
 const nowRow = computed<ModelTableRow>(() => {
-	const noExamples = slotState.value === 'few';
+	// DESIGN PREVIEW: the mock result of "Compare" ran on examples, so Now shows its numbers too.
+	const previewNow =
+		SHOW_INBOX_FINDINGS_PREVIEW && !nowNumbers.value && compareModel.value
+			? comparePreview(compareModel.value)?.now
+			: undefined;
+	const numbers = nowNumbers.value ?? previewNow;
+	const noExamples = slotState.value === 'few' && !previewNow;
 	return {
 		id: NOW_ID,
 		kind: 'now',
 		label: i18n.baseText('agentQuality.landing.now'),
 		model: props.config?.model,
-		cells: nowNumbers.value ? modelCells(nowNumbers.value) : [],
+		cells: numbers ? modelCells(numbers) : [],
 		note: noExamples
 			? {
 					text: i18n.baseText('agentQuality.models.noExamples'),

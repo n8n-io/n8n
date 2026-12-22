@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * DESIGN PREVIEW ONLY. A row for a mock Inbox item. It matches the rows of real items. A grey icon
- * gives the kind. One muted line under the title gives the kind, the workflow or agent, the project,
- * the time, and whether you review or follow it.
+ * gives the kind. One muted line under the title gives the kind, the workflow or agent, whether you
+ * review or follow it, and the time. The project filter covers the project. The time is last, so a
+ * narrow list cuts the time and not the role.
  */
 import { N8nCard, N8nIcon, N8nText, N8nTimeAgo, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -18,25 +19,13 @@ const rootStore = useRootStore();
 
 const kindLabel = computed(() => i18n.baseText(`inbox.findings.kind.${props.finding.kind}`));
 
-/** "Fix for Sync Zendesk tickets in Finance ops", without the time and the role. */
+/** "Fix for Sync Zendesk tickets", without the role and the time. */
 const lead = computed(() => {
-	const { source, projectName } = props.finding;
-	if (source && projectName) {
-		return i18n.baseText('inbox.findings.meta.sourceAndProject', {
-			interpolate: { kind: kindLabel.value, source: source.name, project: projectName },
-		});
-	}
-	if (source) {
-		return i18n.baseText('inbox.findings.meta.source', {
-			interpolate: { kind: kindLabel.value, source: source.name },
-		});
-	}
-	if (projectName) {
-		return i18n.baseText('inbox.findings.meta.project', {
-			interpolate: { kind: kindLabel.value, project: projectName },
-		});
-	}
-	return kindLabel.value;
+	const { source } = props.finding;
+	if (!source) return kindLabel.value;
+	return i18n.baseText('inbox.findings.meta.source', {
+		interpolate: { kind: kindLabel.value, source: source.name },
+	});
 });
 
 /** Only reviewers and followers get a role in the row. "Why you got this" is in the detail. */
@@ -92,12 +81,11 @@ const needsAttention = computed(
 				</N8nTooltip>
 			</div>
 			<N8nText size="small" color="text-light" :class="$style.meta" data-test-id="inbox-row-meta"
-				>{{ lead }},
-				<N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale" /><template
-					v-if="role"
-					>, {{ role }}</template
-				></N8nText
-			>
+				><span :class="$style.lead">{{ lead }}</span
+				><span v-if="role" :class="$style.role">, {{ role }}</span
+				><span :class="$style.time"
+					>,&nbsp;<N8nTimeAgo :date="finding.updatedAt" :locale="rootStore.defaultLocale" /></span
+			></N8nText>
 		</div>
 	</N8nCard>
 </template>
@@ -148,13 +136,28 @@ const needsAttention = computed(
 	font-size: var(--font-size--sm);
 }
 /* Under the title, in line with it. */
+/* The role never truncates. The time gives way first, then the workflow or agent name. */
 .meta {
-	display: block;
+	display: flex;
 	width: 100%;
+	min-width: 0;
 	padding-left: calc(var(--font-size--md) + var(--spacing--2xs));
+	white-space: pre;
+}
+.lead,
+.time {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+.lead {
+	flex-shrink: 1;
+}
+.time {
+	flex-shrink: 100;
+}
+.role {
+	flex-shrink: 0;
 }
 .statusDot {
 	display: block;
