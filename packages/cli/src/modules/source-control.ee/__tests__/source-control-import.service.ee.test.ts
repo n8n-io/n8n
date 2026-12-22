@@ -1,6 +1,6 @@
 import type { SourceControlledFile } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import { ConflictError } from '@n8n/errors';
+import { ConflictError, InternalServerError } from '@n8n/errors';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import {
 	type Variables,
@@ -31,7 +31,7 @@ import {
 import { In, QueryFailedError } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import * as fastGlob from 'fast-glob';
-import { type InstanceSettings } from 'n8n-core';
+import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import type { IWorkflowSettings } from 'n8n-workflow';
 import fsp from 'node:fs/promises';
 import { mockServiceAccount } from '@test/mock-objects';
@@ -96,6 +96,7 @@ describe('SourceControlImportService', () => {
 	});
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
 	const mockLogger = mock<Logger>();
+	const errorReporter = mock<ErrorReporter>();
 	const sourceControlContextFactory = mock<SourceControlContextFactory>();
 	const sourceControlScopedService = mock<SourceControlScopedService>();
 	const variableService = mock<VariablesService>();
@@ -136,7 +137,7 @@ describe('SourceControlImportService', () => {
 
 	const service = new SourceControlImportService(
 		mockLogger,
-		mock(),
+		errorReporter,
 		variableService,
 		credentialsRepository,
 		projectRepository,
@@ -4001,14 +4002,19 @@ describe('SourceControlImportService', () => {
 				await vi.advanceTimersByTimeAsync(120_000);
 				await assertion;
 
+				expect(errorReporter.error).not.toHaveBeenCalled();
 				expect(workflowService.delete).not.toHaveBeenCalled();
 			});
 
-			it('should wrap deletion failures with resource context', async () => {
-				workflowService.delete.mockRejectedValueOnce(new Error('statement timeout'));
+			it('reports a server error once and keeps workflow details in the thrown message', async () => {
+				workflowService.delete.mockRejectedValueOnce(new InternalServerError('Cannot delete wf-1'));
 
 				await expect(service.deleteWorkflowsNotInWorkfolder(user, [candidate])).rejects.toThrow(
-					'Failed to delete workflow(s) "My workflow" (wf-1) while pulling from source control: statement timeout',
+					'Failed to delete workflow(s) "My workflow" (wf-1) while pulling from source control: Cannot delete wf-1',
+				);
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
+					'Failed to delete resources while pulling from source control',
+					{ extra: { resourceType: 'workflow', resourceCount: 1 } },
 				);
 			});
 		});
@@ -4043,7 +4049,7 @@ describe('SourceControlImportService', () => {
 		describe('deletionError resource listing', () => {
 			const user = Object.assign(new User(), { id: 'user-1' });
 
-			it('should cap the number of resources listed in the error message', async () => {
+			it('lists at most ten projects in the message but reports the full count', async () => {
 				const candidates = Array.from({ length: 12 }, (_, i) =>
 					mock<SourceControlledFile>({ id: `project-${i}`, name: `Project ${i}` }),
 				);
@@ -4053,6 +4059,10 @@ describe('SourceControlImportService', () => {
 					service.deleteTeamProjectsNotInWorkfolder(user, candidates, []),
 				).rejects.toThrow(
 					'"Project 9" (project-9) and 2 more while pulling from source control: boom',
+				);
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
+					'Failed to delete resources while pulling from source control',
+					{ extra: { resourceType: 'project', resourceCount: 12 } },
 				);
 			});
 		});
@@ -4205,7 +4215,7 @@ describe('SourceControlImportService', () => {
 			});
 
 			it('should fail the folder deletion when the caller allowlist purge fails', async () => {
-				const candidates = [mock<SourceControlledFile>({ id: 'folder1' })];
+				const candidates = [mock<SourceControlledFile>({ id: 'folder1', name: 'My folder' })];
 				const straggler = Object.assign(new WorkflowEntity(), {
 					id: 'wf-1',
 					activeVersionId: null,
@@ -4218,7 +4228,11 @@ describe('SourceControlImportService', () => {
 				);
 
 				await expect(service.deleteFoldersNotInWorkfolder(candidates)).rejects.toThrow(
-					'statement timeout',
+					'Failed to delete folder(s) "My folder" (folder1) while pulling from source control: statement timeout',
+				);
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(
+					'Failed to delete resources while pulling from source control',
+					{ extra: { resourceType: 'folder', resourceCount: 1 } },
 				);
 
 				expect(workflowMutationHooks.afterWorkflowsDeleted).not.toHaveBeenCalled();

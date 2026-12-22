@@ -39,7 +39,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import isEqual from 'lodash/isEqual';
-import { Credentials, ErrorReporter, InstanceSettings } from 'n8n-core';
+import { Credentials, ErrorReporter, InstanceSettings, shouldReportError } from 'n8n-core';
 import pLimit from 'p-limit';
 import type { AutoPublishMode, INode } from 'n8n-workflow';
 import {
@@ -2376,9 +2376,14 @@ export class SourceControlImportService {
 		const overflow =
 			candidates.length > maxListed ? ` and ${candidates.length - maxListed} more` : '';
 		const message = `Failed to delete ${type}(s) ${resources}${overflow} while pulling from source control: ${ensureError(error).message}`;
-		// report centrally: the controller rewraps this as a 4xx, which would
-		// otherwise hide an unexpected server-side failure from monitoring
-		this.errorReporter.error(ensureError(error), { extra: { message } });
+
+		// Check the original error before the controller converts the failure to a 4xx.
+		if (shouldReportError(error)) {
+			this.errorReporter.error('Failed to delete resources while pulling from source control', {
+				extra: { resourceType: type, resourceCount: candidates.length },
+			});
+		}
+
 		return new UnexpectedError(message, { cause: error });
 	}
 
