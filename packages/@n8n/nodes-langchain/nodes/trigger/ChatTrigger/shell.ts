@@ -165,6 +165,27 @@ export function clearChatOAuthToken(res: Response, req: Request, resourceUrl: st
 	res.clearCookie(CHAT_OAUTH_COOKIE_NAME, chatOAuthCookieOptions(req, resourceUrl));
 }
 
+// Marks that the sign-in restarted after a failed attempt. When the next attempt also fails,
+// the page stops: the provider issues the same kind of token again, so a second restart only
+// sends the visitor between n8n and the provider without end. The mark lives long enough for
+// one sign-in at the provider.
+const CHAT_OAUTH_RETRY_COOKIE_NAME = 'n8n-chat-oauth-retry';
+
+export function markChatOAuthRetry(res: Response, req: Request, resourceUrl: string): void {
+	res.cookie(CHAT_OAUTH_RETRY_COOKIE_NAME, '1', {
+		...chatOAuthCookieOptions(req, resourceUrl),
+		maxAge: 5 * 60_000,
+	});
+}
+
+export function hasChatOAuthRetry(req: Request): boolean {
+	return readRawCookie(req, CHAT_OAUTH_RETRY_COOKIE_NAME) !== null;
+}
+
+export function clearChatOAuthRetry(res: Response, req: Request, resourceUrl: string): void {
+	res.clearCookie(CHAT_OAUTH_RETRY_COOKIE_NAME, chatOAuthCookieOptions(req, resourceUrl));
+}
+
 export function setChatRefreshToken(
 	res: Response,
 	req: Request,
