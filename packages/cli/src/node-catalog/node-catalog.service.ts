@@ -54,6 +54,25 @@ const versionLabel = (description: INodeTypeDescription): string | undefined => 
 	return version > 0 ? String(version) : undefined;
 };
 
+const resolveSynthesizedVersion = (
+	description: INodeTypeDescription,
+	requestedVersion?: string,
+): number | undefined => {
+	const versions = nodeVersionNumbers(description);
+	if (requestedVersion !== undefined) {
+		const wanted = parseRequestedVersion(requestedVersion);
+		if (versions.includes(wanted)) return wanted;
+	}
+	if (
+		typeof description.defaultVersion === 'number' &&
+		(versions.length === 0 || versions.includes(description.defaultVersion))
+	) {
+		return description.defaultVersion;
+	}
+	const max = maxNodeVersion(description);
+	return max > 0 ? max : undefined;
+};
+
 /**
  * Opt-in access to the second catalog tier: verified community nodes published
  * to the n8n registry but *not installed* on this instance.
@@ -646,13 +665,15 @@ export class NodeCatalogService {
 		if (!description) return installedResult;
 
 		try {
-			const version = versionLabel(description);
+			const targetVersion = resolveSynthesizedVersion(description, request.version);
+			const version =
+				targetVersion !== undefined ? String(targetVersion) : versionLabel(description);
 			const packageName = this.uninstalledPackagesById.get(request.nodeId) ?? request.nodeId;
 			return {
 				content: [
 					`// NOT INSTALLED: this node ships in the community package '${packageName}',`,
 					'// which is not installed on this instance. Install it before the workflow can run.',
-					synthesizeNodeTypeDef(description),
+					synthesizeNodeTypeDef(description, targetVersion),
 				].join('\n'),
 				...(version ? { version } : {}),
 			};
@@ -843,9 +864,11 @@ export class NodeCatalogService {
 		}
 
 		try {
-			const version = versionLabel(description);
+			const targetVersion = resolveSynthesizedVersion(description, request.version);
+			const version =
+				targetVersion !== undefined ? String(targetVersion) : versionLabel(description);
 			return {
-				content: synthesizeNodeTypeDef(description),
+				content: synthesizeNodeTypeDef(description, targetVersion),
 				...(version ? { version } : {}),
 				...(description.builderHint?.searchHint
 					? { builderHint: description.builderHint.searchHint }

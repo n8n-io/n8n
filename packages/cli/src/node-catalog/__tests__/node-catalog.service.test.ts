@@ -22,6 +22,7 @@ const mockGetNodeTypeDefinition = vi.fn().mockReturnValue({
 });
 const mockGetSuggestedNodes = vi.fn().mockReturnValue('suggest-result');
 const mockGenerateNodeTypeFile = vi.fn().mockReturnValue('synth-result');
+const mockGenerateSingleVersionTypeFile = vi.fn().mockReturnValue('synth-single-version-result');
 const mockFormatNodeResult = vi.fn((_parser: unknown, nodeId: string) => `block:${nodeId}`);
 
 vi.mock('@n8n/ai-utilities/node-catalog', async (importOriginal) => ({
@@ -39,6 +40,7 @@ vi.mock('@n8n/ai-utilities/node-catalog', async (importOriginal) => ({
 vi.mock('@n8n/workflow-sdk', () => ({
 	setSchemaBaseDirs: (...args: unknown[]) => mockSetSchemaBaseDirs(...(args as [string[]])),
 	generateNodeTypeFile: (...args: unknown[]) => mockGenerateNodeTypeFile(...args),
+	generateSingleVersionTypeFile: (...args: unknown[]) => mockGenerateSingleVersionTypeFile(...args),
 }));
 
 vi.mock('fs', () => ({
@@ -68,6 +70,7 @@ describe('NodeCatalogService', () => {
 		});
 		mockGetSuggestedNodes.mockReturnValue('suggest-result');
 		mockGenerateNodeTypeFile.mockReturnValue('synth-result');
+		mockGenerateSingleVersionTypeFile.mockReturnValue('synth-single-version-result');
 		mockFormatNodeResult.mockImplementation((_parser, nodeId) => `block:${nodeId}`);
 		postProcessorCallback = undefined;
 
@@ -1323,6 +1326,44 @@ describe('NodeCatalogService', () => {
 			expect(mockGenerateNodeTypeFile).toHaveBeenCalledWith(
 				expect.objectContaining({ version: 1 }),
 			);
+		});
+
+		test('synthesizes requested and default versions separately for array-versioned community nodes', async () => {
+			loadNodesAndCredentials.collectTypes.mockResolvedValue({
+				nodes: [
+					{
+						name: 'CUSTOM.demoNode',
+						version: [1, 1.1],
+						defaultVersion: 1.1,
+						group: ['transform'],
+						properties: [],
+						inputs: ['main'],
+						outputs: ['main'],
+					},
+				],
+			} as never);
+			await service.initialize();
+
+			const v1Result = await service.getNodeTypeDefinition({
+				nodeId: 'CUSTOM.demoNode',
+				version: '1',
+			});
+			expect(v1Result.version).toBe('1');
+			expect(v1Result.content).toBe('synth-single-version-result');
+			expect(mockGenerateSingleVersionTypeFile).toHaveBeenLastCalledWith(
+				expect.objectContaining({ name: 'CUSTOM.demoNode' }),
+				1,
+			);
+
+			const defaultResult = await service.getNodeTypeDefinition({
+				nodeId: 'CUSTOM.demoNode',
+			});
+			expect(defaultResult.version).toBe('1.1');
+			expect(mockGenerateSingleVersionTypeFile).toHaveBeenLastCalledWith(
+				expect.objectContaining({ name: 'CUSTOM.demoNode' }),
+				1.1,
+			);
+			expect(mockGenerateNodeTypeFile).not.toHaveBeenCalled();
 		});
 
 		test('synthesizes type definitions for a node with expression connections', async () => {
