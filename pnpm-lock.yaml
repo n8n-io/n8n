@@ -3440,9 +3440,12 @@ importers:
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
+      '@typescript/native':
+        specifier: catalog:typescript-tooling
+        version: typescript@7.1.2
       '@vue/tsconfig':
         specifier: catalog:frontend
-        version: 0.7.0(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2))
+        version: 0.7.0(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -3457,22 +3460,22 @@ importers:
         version: 6.0.1
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
       tsx:
         specifier: 'catalog:'
         version: 4.23.16
       typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+        specifier: catalog:typescript-tooling
+        version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
       vue:
         specifier: catalog:frontend
-        version: 3.5.47(typescript@7.1.2)
+        version: 3.5.47(@typescript/typescript6@6.0.2)
       vue-router:
         specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@7.1.2))
+        version: 4.5.0(vue@3.5.47(@typescript/typescript6@6.0.2))
       zod-to-json-schema:
         specifier: 'catalog:'
         version: 3.25.2(zod@4.6.7)
@@ -6350,7 +6353,7 @@ importers:
         version: link:../i18n
       '@vueuse/core':
         specifier: catalog:frontend
-        version: 14.3.0(vue@3.5.47(typescript@7.1.2))
+        version: 14.3.0(vue@3.5.47(@typescript/typescript6@6.0.2))
       lodash:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
@@ -6359,10 +6362,10 @@ importers:
         version: link:../../../workflow
       vue:
         specifier: catalog:frontend
-        version: 3.5.47(typescript@7.1.2)
+        version: 3.5.47(@typescript/typescript6@6.0.2)
       vue-router:
         specifier: catalog:frontend
-        version: 4.5.0(vue@3.5.47(typescript@7.1.2))
+        version: 4.5.0(vue@3.5.47(@typescript/typescript6@6.0.2))
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
@@ -6381,7 +6384,7 @@ importers:
         version: link:../../../@n8n/vitest-config
       '@pinia/testing':
         specifier: catalog:frontend
-        version: 0.1.6(pinia@2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2)))(vue@3.5.47(typescript@7.1.2))
+        version: 0.1.6(pinia@2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2)))(vue@3.5.47(@typescript/typescript6@6.0.2))
       '@testing-library/jest-dom':
         specifier: catalog:frontend
         version: 6.9.1
@@ -6390,13 +6393,16 @@ importers:
         version: 14.6.15(@testing-library/dom@10.4.1)
       '@testing-library/vue':
         specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@7.1.2))
+        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       '@types/lodash':
         specifier: 'catalog:'
         version: 4.17.17
+      '@typescript/native':
+        specifier: catalog:typescript-tooling
+        version: typescript@7.1.2
       element-plus:
         specifier: catalog:frontend
-        version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(typescript@7.1.2))
+        version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -6405,13 +6411,13 @@ importers:
         version: 7.0.2007
       pinia:
         specifier: catalog:frontend
-        version: 2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2))
+        version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
       typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+        specifier: catalog:typescript-tooling
+        version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -6889,7 +6895,7 @@ importers:
     dependencies:
       vue:
         specifier: catalog:frontend
-        version: 3.5.47(typescript@7.1.2)
+        version: 3.5.47(@typescript/typescript6@6.0.2)
       xss:
         specifier: 'catalog:'
         version: 1.0.15
@@ -6908,7 +6914,10 @@ importers:
         version: 6.9.1
       '@testing-library/vue':
         specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@7.1.2))
+        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
+      '@typescript/native':
+        specifier: catalog:typescript-tooling
+        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -6917,10 +6926,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
       typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+        specifier: catalog:typescript-tooling
+        version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -7094,7 +7103,7 @@ importers:
         version: link:../../../@n8n/telemetry
       '@vueuse/core':
         specifier: catalog:frontend
-        version: 14.3.0(vue@3.5.47(typescript@7.1.2))
+        version: 14.3.0(vue@3.5.47(@typescript/typescript6@6.0.2))
       bowser:
         specifier: 2.11.0
         version: 2.11.0
@@ -7103,10 +7112,10 @@ importers:
         version: link:../../../workflow
       pinia:
         specifier: catalog:frontend
-        version: 2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2))
+        version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
       vue:
         specifier: catalog:frontend
-        version: 3.5.47(typescript@7.1.2)
+        version: 3.5.47(@typescript/typescript6@6.0.2)
     devDependencies:
       '@n8n/oxlint-config':
         specifier: workspace:*
@@ -7125,7 +7134,10 @@ importers:
         version: 6.9.1
       '@testing-library/vue':
         specifier: catalog:frontend
-        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@7.1.2))
+        version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
+      '@typescript/native':
+        specifier: catalog:typescript-tooling
+        version: typescript@7.1.2
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2007)
@@ -7134,10 +7146,10 @@ importers:
         version: 7.0.2007
       tsdown:
         specifier: 'catalog:'
-        version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsx@4.23.16)(typescript@7.1.2)
+        version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
       typescript:
-        specifier: catalog:typescript
-        version: 7.1.2
+        specifier: catalog:typescript-tooling
+        version: '@typescript/typescript6@6.0.2'
       vite:
         specifier: 'catalog:'
         version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
@@ -7146,7 +7158,7 @@ importers:
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
       vitest-mock-extended:
         specifier: 'catalog:'
-        version: 3.1.0(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(typescript@7.1.2)(vitest@5.0.5)
+        version: 3.1.0(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
 
   packages/frontend/@n8n/storybook:
     dependencies:
@@ -29568,10 +29580,6 @@ snapshots:
     dependencies:
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  '@element-plus/icons-vue@2.3.1(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      vue: 3.5.47(typescript@7.1.2)
-
   '@emnapi/core@1.11.0':
     dependencies:
       '@emnapi/wasi-threads': 1.2.2
@@ -32113,14 +32121,6 @@ snapshots:
       - '@vue/composition-api'
       - vue
 
-  '@pinia/testing@0.1.6(pinia@2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2)))(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      pinia: 2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2))
-      vue-demi: 0.14.10(vue@3.5.47(typescript@7.1.2))
-    transitivePeerDependencies:
-      - '@vue/composition-api'
-      - vue
-
   '@pinojs/redact@0.4.0': {}
 
   '@playwright/cli@0.1.0':
@@ -33105,15 +33105,6 @@ snapshots:
       '@testing-library/dom': 9.3.4
       '@vue/test-utils': 2.4.6
       vue: 3.5.47(@typescript/typescript6@6.0.2)
-    optionalDependencies:
-      '@vue/compiler-sfc': 3.5.47
-
-  '@testing-library/vue@8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      '@babel/runtime': 7.29.7
-      '@testing-library/dom': 9.3.4
-      '@vue/test-utils': 2.4.6
-      vue: 3.5.47(typescript@7.1.2)
     optionalDependencies:
       '@vue/compiler-sfc': 3.5.47
 
@@ -34726,10 +34717,10 @@ snapshots:
       js-beautify: 1.15.4
       vue-component-type-helpers: 2.2.12
 
-  '@vue/tsconfig@0.7.0(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2))':
+  '@vue/tsconfig@0.7.0(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))':
     optionalDependencies:
-      typescript: 7.1.2
-      vue: 3.5.47(typescript@7.1.2)
+      typescript: '@typescript/typescript6@6.0.2'
+      vue: 3.5.47(@typescript/typescript6@6.0.2)
 
   '@vueuse/components@10.11.0(vue@3.5.47(@typescript/typescript6@6.0.2))':
     dependencies:
@@ -34766,29 +34757,12 @@ snapshots:
       '@vueuse/shared': 14.3.0(vue@3.5.47(@typescript/typescript6@6.0.2))
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  '@vueuse/core@14.3.0(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      '@types/web-bluetooth': 0.0.21
-      '@vueuse/metadata': 14.3.0
-      '@vueuse/shared': 14.3.0(vue@3.5.47(typescript@7.1.2))
-      vue: 3.5.47(typescript@7.1.2)
-
   '@vueuse/core@9.13.0(vue@3.5.47(@typescript/typescript6@6.0.2))':
     dependencies:
       '@types/web-bluetooth': 0.0.16
       '@vueuse/metadata': 9.13.0
       '@vueuse/shared': 9.13.0(vue@3.5.47(@typescript/typescript6@6.0.2))
       vue-demi: 0.14.10(vue@3.5.47(@typescript/typescript6@6.0.2))
-    transitivePeerDependencies:
-      - '@vue/composition-api'
-      - vue
-
-  '@vueuse/core@9.13.0(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      '@types/web-bluetooth': 0.0.16
-      '@vueuse/metadata': 9.13.0
-      '@vueuse/shared': 9.13.0(vue@3.5.47(typescript@7.1.2))
-      vue-demi: 0.14.10(vue@3.5.47(typescript@7.1.2))
     transitivePeerDependencies:
       - '@vue/composition-api'
       - vue
@@ -34818,20 +34792,9 @@ snapshots:
     dependencies:
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  '@vueuse/shared@14.3.0(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      vue: 3.5.47(typescript@7.1.2)
-
   '@vueuse/shared@9.13.0(vue@3.5.47(@typescript/typescript6@6.0.2))':
     dependencies:
       vue-demi: 0.14.10(vue@3.5.47(@typescript/typescript6@6.0.2))
-    transitivePeerDependencies:
-      - '@vue/composition-api'
-      - vue
-
-  '@vueuse/shared@9.13.0(vue@3.5.47(typescript@7.1.2))':
-    dependencies:
-      vue-demi: 0.14.10(vue@3.5.47(typescript@7.1.2))
     transitivePeerDependencies:
       - '@vue/composition-api'
       - vue
@@ -37057,27 +37020,6 @@ snapshots:
       memoize-one: 6.0.0
       normalize-wheel-es: 1.2.0
       vue: 3.5.47(@typescript/typescript6@6.0.2)
-    transitivePeerDependencies:
-      - '@vue/composition-api'
-
-  element-plus@2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(typescript@7.1.2)):
-    dependencies:
-      '@ctrl/tinycolor': 3.6.0
-      '@element-plus/icons-vue': 2.3.1(vue@3.5.47(typescript@7.1.2))
-      '@floating-ui/dom': 1.7.0
-      '@popperjs/core': '@sxzz/popperjs-es@2.11.8'
-      '@types/lodash': 4.17.17
-      '@types/lodash-es': 4.17.12
-      '@vueuse/core': 9.13.0(vue@3.5.47(typescript@7.1.2))
-      async-validator: 4.2.5
-      dayjs: 1.11.23
-      escape-html: 1.0.3
-      lodash: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      lodash-es: 4.18.1
-      lodash-unified: 1.0.3(@types/lodash-es@4.17.12)(lodash-es@4.18.1)(lodash@4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322))
-      memoize-one: 6.0.0
-      normalize-wheel-es: 1.2.0
-      vue: 3.5.47(typescript@7.1.2)
     transitivePeerDependencies:
       - '@vue/composition-api'
 
@@ -42148,14 +42090,6 @@ snapshots:
     optionalDependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
-  pinia@2.2.4(typescript@7.1.2)(vue@3.5.47(typescript@7.1.2)):
-    dependencies:
-      '@vue/devtools-api': 6.6.4
-      vue: 3.5.47(typescript@7.1.2)
-      vue-demi: 0.14.10(vue@3.5.47(typescript@7.1.2))
-    optionalDependencies:
-      typescript: 7.1.2
-
   pino-abstract-transport@3.0.0:
     dependencies:
       split2: 4.2.0
@@ -45359,6 +45293,19 @@ snapshots:
     optionalDependencies:
       vite: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
 
+  vitest-mock-extended@3.1.0(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5):
+    dependencies:
+      ts-essentials: 10.0.2(@typescript/typescript6@6.0.2)
+      typescript: '@typescript/typescript6@6.0.2'
+      vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+    transitivePeerDependencies:
+      - '@vitest/browser'
+      - '@vitest/browser-playwright'
+      - '@vitest/coverage-istanbul'
+      - '@vitest/coverage-v8'
+      - '@vitest/ui'
+      - jsdom
+
   vitest-mock-extended@3.1.0(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5):
     dependencies:
       ts-essentials: 10.0.2(@typescript/typescript6@6.0.2)
@@ -45518,10 +45465,6 @@ snapshots:
     dependencies:
       vue: 3.5.47(@typescript/typescript6@6.0.2)
 
-  vue-demi@0.14.10(vue@3.5.47(typescript@7.1.2)):
-    dependencies:
-      vue: 3.5.47(typescript@7.1.2)
-
   vue-docgen-api@4.76.0(vue@3.5.47(@typescript/typescript6@6.0.2)):
     dependencies:
       '@babel/parser': 7.29.20
@@ -45584,11 +45527,6 @@ snapshots:
     dependencies:
       '@vue/devtools-api': 6.6.4
       vue: 3.5.47(@typescript/typescript6@6.0.2)
-
-  vue-router@4.5.0(vue@3.5.47(typescript@7.1.2)):
-    dependencies:
-      '@vue/devtools-api': 6.6.4
-      vue: 3.5.47(typescript@7.1.2)
 
   vue-virtual-scroller@2.0.0-beta.8(vue@3.5.47(@typescript/typescript6@6.0.2)):
     dependencies:
