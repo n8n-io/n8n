@@ -1296,20 +1296,35 @@ describe('InstanceAiEmptyView', () => {
 				]);
 			});
 
-			it('hands the build to the Assistant agent once without a click', async () => {
+			async function startBuildWithPendingNavigation() {
+				vi.useFakeTimers();
 				const navigation = createDeferredPromise<void>();
-				router.beforeEach(() => navigation.promise);
+				router.beforeEach((to) =>
+					to.name === INSTANCE_AI_THREAD_VIEW ? navigation.promise : undefined,
+				);
 				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
 				const view = renderDraft();
 				await flushPromises();
-				expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
-				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
+				expect(pushMock).toHaveBeenCalledOnce();
+				return { view, navigation };
+			}
 
+			it('hands the build to the Assistant agent once when navigation takes eight seconds', async () => {
+				const { view, navigation } = await startBuildWithPendingNavigation();
+				expect(view.getByRole('status')).toHaveTextContent('Loading n8n Assistant…');
+				expect(view.queryByRole('button', { name: 'Edit prompt instead' })).toBeNull();
+
+				await vi.advanceTimersByTimeAsync(8000);
+				expect(view.getByTestId('chat-input-composer')).not.toBeVisible();
 				navigation.resolve();
 				await flushPromises();
 				expect(router.currentRoute.value.name).toBe(INSTANCE_AI_THREAD_VIEW);
+				buildRoute.name = INSTANCE_AI_THREAD_VIEW;
+				await vi.advanceTimersByTimeAsync(8000);
+				expect(view.queryByText(prompt)).toBeNull();
 				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toMatchObject({
 					text: prompt,
+					onboardingPrompt: { mode: 'auto' },
 					authorship: { kind: 'prefill', prefillType: 'cloud_onboarding_build' },
 				});
 				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
@@ -1320,28 +1335,48 @@ describe('InstanceAiEmptyView', () => {
 				expect(router.currentRoute.value.fullPath).toBe('/home/workflows');
 			});
 
-			it('restores an unconsumed build as a draft when agent navigation times out', async () => {
-				vi.useFakeTimers();
-				const navigation = createDeferredPromise<void>();
-				router.beforeEach((to) =>
-					to.name === INSTANCE_AI_THREAD_VIEW ? navigation.promise : undefined,
-				);
-				vi.mocked(claimOnboardingBuild).mockResolvedValueOnce(buildClaim);
-				const view = renderDraft();
-				await flushPromises();
-				expect(pushMock).toHaveBeenCalledOnce();
+			it.each(['owner', 'project'])(
+				'discards the pending build when the %s changes during a slow navigation',
+				async (changed) => {
+					const { view, navigation } = await startBuildWithPendingNavigation();
+					await vi.advanceTimersByTimeAsync(5000);
+					if (changed === 'owner') mockedStore(useUsersStore).currentUserId = 'another-owner';
+					else routeQuery.projectId = 'team-project';
+					await flushPromises();
+					expect(view.queryByRole('button', { name: 'Edit prompt instead' })).toBeNull();
 
-				await vi.advanceTimersByTimeAsync(5000);
-				expect(view.getByText(prompt)).toBeVisible();
-				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+					navigation.resolve();
+					await flushPromises();
+					expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+					expect(view.queryByText(prompt)).toBeNull();
+				},
+			);
 
-				navigation.resolve();
-				await flushPromises();
-				expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
-				expect(view.getByText(prompt)).toBeVisible();
-				expect(pushMock).toHaveBeenCalledOnce();
-				expect(thread.sendMessage).not.toHaveBeenCalled();
-			});
+			it.each(['edit', 'timeout'])(
+				'restores the draft and cancels the pending navigation on %s',
+				async (action) => {
+					const { view, navigation } = await startBuildWithPendingNavigation();
+					await vi.advanceTimersByTimeAsync(5000);
+					const edit = view.getByRole('button', { name: 'Edit prompt instead' });
+					if (action === 'edit') {
+						const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+						await user.click(edit);
+					} else {
+						await vi.advanceTimersByTimeAsync(9999);
+						expect(edit).toBeVisible();
+						await vi.advanceTimersByTimeAsync(1);
+					}
+					expect(view.getByText(prompt)).toBeVisible();
+					expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+
+					navigation.resolve();
+					await flushPromises();
+					expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
+					expect(view.getByText(prompt)).toBeVisible();
+					expect(pushMock).toHaveBeenCalledOnce();
+					expect(thread.sendMessage).not.toHaveBeenCalled();
+				},
+			);
 
 			it('keeps the owner’s first message when a build arrives during navigation', async () => {
 				const claim = createDeferredPromise<CloudClaim>();
