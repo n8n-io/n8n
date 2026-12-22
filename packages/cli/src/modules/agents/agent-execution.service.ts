@@ -759,7 +759,10 @@ export class AgentExecutionService {
 
 	private async interruptExecutions(executionIds: string[]): Promise<number> {
 		const ownerKey = this.cluster.instanceKey ?? undefined;
+		const shutdownReason = 'Agent execution stopped because n8n shut down';
+		const aborted = new Set<string>();
 		let interrupted = 0;
+
 		try {
 			const running = await this.agentExecutionRepository.findRunningByIds(executionIds);
 			for (const execution of running) {
@@ -771,6 +774,11 @@ export class AgentExecutionService {
 						executionId: execution.id,
 						error: error instanceof Error ? error.message : String(error),
 					});
+				} finally {
+					// Stop this turn right after its write commits, before another process can
+					// claim the next queued message on the same thread.
+					this.abortLostExecution(execution.id, shutdownReason);
+					aborted.add(execution.id);
 				}
 			}
 		} catch (error) {
@@ -779,8 +787,9 @@ export class AgentExecutionService {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
+
 		for (const executionId of executionIds) {
-			this.abortLostExecution(executionId, 'Agent execution stopped because n8n shut down');
+			if (!aborted.has(executionId)) this.abortLostExecution(executionId, shutdownReason);
 		}
 		await Promise.allSettled([...this.interruptNotices]);
 		return interrupted;

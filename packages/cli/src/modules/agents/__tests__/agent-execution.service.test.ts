@@ -1080,6 +1080,74 @@ describe('AgentExecutionService', () => {
 			expect(signal.aborted).toBe(true);
 			expect(service.localExecutionIds()).toEqual([]);
 		});
+
+		it('aborts each interrupted turn before writing the next turn on shutdown', async () => {
+			await startSnapshotExecution();
+			agentExecutionRepository.saveInContext.mockResolvedValueOnce(
+				mock<AgentExecution>({ id: 'execution-2' }),
+			);
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValueOnce({
+				thread: makeThread({ id: 'thread-2' }),
+				created: false,
+			});
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-2',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run 2',
+				},
+				new Date(),
+			);
+
+			const firstSignal = service.getAbortSignal('execution-1');
+			const secondSignal = service.getAbortSignal('execution-2');
+			const secondWrite = createDeferredPromise<boolean>();
+			const now = new Date();
+
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+				{
+					id: 'execution-2',
+					threadId: 'thread-2',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning
+				.mockResolvedValueOnce(true)
+				.mockImplementationOnce(async () => await secondWrite.promise);
+
+			const interruptPromise = service.interruptLocalExecutions();
+
+			await vi.waitFor(() =>
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledTimes(2),
+			);
+
+			expect(firstSignal.aborted).toBe(true);
+			expect(firstSignal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(secondSignal.aborted).toBe(false);
+
+			secondWrite.resolve(true);
+
+			expect(await interruptPromise).toBe(2);
+			expect(secondSignal.aborted).toBe(true);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
 	});
 
 	it.each([false, true])(
