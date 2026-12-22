@@ -38,7 +38,7 @@ import {
 } from '@/modules/n8n-packages/n8n-packages.types';
 
 import { ApplyDependencyCheckService } from './apply-dependency-check.service';
-import { plannedChanges, toPreviewCheck } from './apply-preview';
+import { branchOwnedCredentialIds, plannedChanges, toPreviewCheck } from './apply-preview';
 import { PACKAGE_SUBFOLDER } from './constants';
 import {
 	crossProjectMoves,
@@ -571,10 +571,7 @@ function classifyProjectWorkflows(
 		deletedWorkflowIds: ownedWorkflowIds.filter(
 			(id) => !selected.has(id) && !movedWorkflowIds.has(id),
 		),
-		selectedCredentialIds: inventory.credentials
-			.filter(({ projectId: owner }) => owner === projectId)
-			.map(({ credential }) => credential.id)
-			.filter((id) => !unreadableCredentialIds.has(id)),
+		selectedCredentialIds: branchOwnedCredentialIds(inventory, projectId, unreadableCredentialIds),
 	};
 }
 

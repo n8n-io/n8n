@@ -8,6 +8,11 @@ properties:
     type: array
     items:
       type: string
+  hiddenKeys:
+    type: array
+    items:
+      type: string
 required:
   - details
   - missingKeys
+  - hiddenKeys

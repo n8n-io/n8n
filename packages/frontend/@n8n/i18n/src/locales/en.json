@@ -14075,6 +14075,7 @@
 	"promotions.preview.card.loadFailed": "Couldn't load the changes to this resource.",
 	"promotions.preview.card.stale": "This resource changed after the preview loaded. Refresh the preview to review the current changes.",
 	"promotions.preview.card.missing": "This resource no longer exists. Refresh the preview.",
+	"promotions.preview.card.hidden": "You don't have access to this credential, so its details can't be shown.",
 	"promotions.preview.card.unreadable": "The file in the Git branch has an unexpected format. Ask an admin to check it, then refresh the preview.",
 	"promotions.preview.card.usedBy": "Used by {names}",
 	"promotions.preview.card.calledBy": "Called by {names}",

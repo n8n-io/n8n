@@ -33,7 +33,7 @@ describe('usePromotionResourceDetails', () => {
 	});
 
 	it('should load cards in batches the endpoint accepts and skip sub-workflows without a file', async () => {
-		fetchDetails.mockResolvedValue({ details: [], missingKeys: [] });
+		fetchDetails.mockResolvedValue({ details: [], missingKeys: [], hiddenKeys: [] });
 		const workflows = Array.from({ length: 60 }, (_, index) =>
 			resource({
 				key: `workflow:many${index}`,
@@ -54,6 +54,7 @@ describe('usePromotionResourceDetails', () => {
 		fetchDetails.mockResolvedValue({
 			details: [tagDetail()],
 			missingKeys: [billingResources.reminders.key],
+			hiddenKeys: [],
 		});
 		const { request, entries } = setup(billingPreview());
 
@@ -61,6 +62,19 @@ describe('usePromotionResourceDetails', () => {
 
 		expect(entries.value.get('tag:g1')).toEqual({ status: 'loaded', detail: tagDetail() });
 		expect(entries.value.get(billingResources.reminders.key)).toEqual({ status: 'missing' });
+	});
+
+	it('should mark cards of credentials that the user cannot read as hidden, not missing', async () => {
+		fetchDetails.mockResolvedValue({
+			details: [],
+			missingKeys: [],
+			hiddenKeys: [billingResources.stripe.key],
+		});
+		const { request, entries } = setup(billingPreview());
+
+		await request([billingResources.stripe.key]);
+
+		expect(entries.value.get(billingResources.stripe.key)).toEqual({ status: 'hidden' });
 	});
 
 	it('should load the changed resources and the open workflow of a new preview and drop late answers', async () => {
@@ -71,14 +85,14 @@ describe('usePromotionResourceDetails', () => {
 					answer = resolve;
 				}),
 			)
-			.mockResolvedValue({ details: [], missingKeys: [] });
+			.mockResolvedValue({ details: [], missingKeys: [], hiddenKeys: [] });
 		const { request, entries, preview } = setup(billingPreview(), 'workflow:w1');
 
 		const pending = request(['tag:g1']);
 		await waitAllPromises();
 		preview.value = billingPreview({ commitSha: 'd'.repeat(40) });
 		await waitAllPromises();
-		answer({ details: [tagDetail()], missingKeys: [] });
+		answer({ details: [tagDetail()], missingKeys: [], hiddenKeys: [] });
 		await pending;
 
 		// The new preview loaded its own changed resources and the open diff, but not the other

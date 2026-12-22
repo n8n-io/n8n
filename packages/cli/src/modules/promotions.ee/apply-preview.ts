@@ -292,6 +292,21 @@ export function stopsApply(check: PromotionApplyCheck, confirmations: ApplyConfi
 	);
 }
 
+/**
+ * The credentials that the branch holds in the folder of the project and that the user can read.
+ * Project Apply writes them, whether or not a workflow uses them.
+ */
+export function branchOwnedCredentialIds(
+	inventory: Pick<PackageDirectoryInventory, 'credentials'>,
+	projectId: string,
+	unreadableCredentialIds: ReadonlySet<string>,
+): string[] {
+	return inventory.credentials
+		.filter(({ projectId: owner }) => owner === projectId)
+		.map(({ credential }) => credential.id)
+		.filter((id) => !unreadableCredentialIds.has(id));
+}
+
 /** The credentials that an Apply leaves unresolved: the missing dependencies that do not stop it. */
 export function credentialsLeftUnresolved(check: PromotionApplyCheck): string[] {
 	const ids = check.missingDependencies.flatMap(({ kind, blocking, id }) =>
