@@ -90,6 +90,7 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
 - `update:modelValue(value: ComboboxValue | ComboboxValue[])` — For single selection, clearing emits `undefined`. For multiple selection, clearing emits `[]`.
 - `update:open(value: boolean)`
 - `update:searchTerm(value: string)` — Text in the input. Fires as the user types and when a selection resets that text. Replace `items` from this event for a remote search.
+- `escape()` — Escape was pressed in the combobox input
 - `highlight(payload: { ref: HTMLElement; value: ComboboxValue } | undefined)` — reka-ui root
 
 **Exposed**

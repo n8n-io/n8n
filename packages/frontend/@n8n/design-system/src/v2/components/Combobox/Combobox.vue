@@ -150,6 +150,10 @@ function onSearchTermUpdate(value: string) {
 	emit('update:searchTerm', value);
 }
 
+function onInputKeydown(event: KeyboardEvent) {
+	if (event.key === 'Escape') emit('escape');
+}
+
 function onOpenUpdate(open: boolean) {
 	if (!isOpenControlled) {
 		internalOpen.value = open;
@@ -535,6 +539,7 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							@keydown="onInputKeydown"
 							@keydown.enter.prevent
 						/>
 					</ComboboxInput>
@@ -564,6 +569,7 @@ function onInputBlur() {
 				@focus="onInputFocus"
 				@mouseup="onInputMouseUp"
 				@blur="onInputBlur"
+				@keydown="onInputKeydown"
 				@update:model-value="onSearchTermUpdate"
 			/>
 
