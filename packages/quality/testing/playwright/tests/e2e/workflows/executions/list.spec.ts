@@ -225,7 +225,8 @@ test.describe('Workflow Executions', () => {
 		test('should redirect back to editor after seeing a couple of execution using browser back button', async ({
 			n8n,
 		}) => {
-			await n8n.executionsComposer.createExecutions(15);
+			const workflowId = n8n.canvas.getWorkflowIdFromUrl();
+			await n8n.executionsComposer.createExecutions(3);
 
 			await n8n.canvas.toggleNodeEnabled('Error');
 			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
@@ -233,40 +234,35 @@ test.describe('Workflow Executions', () => {
 
 			await n8n.canvas.toggleNodeEnabled('Error');
 			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-			await n8n.executionsComposer.createExecutions(15);
+			await n8n.executionsComposer.createExecutions(2);
 
-			const executionsResponsePromise = n8n.page.waitForResponse((response) =>
-				response.url().includes('/rest/executions?filter='),
-			);
+			const executions = await n8n.api.workflows.getExecutions(workflowId);
+			expect(executions).toHaveLength(7);
+			const items = n8n.executions.getExecutionItems();
+			const expectSelected = async (index: number) => {
+				const { id } = executions[index];
+				await expect(n8n.page).toHaveURL(
+					(url) => url.pathname === `/workflow/${workflowId}/executions/${id}`,
+				);
+				await expect(items.nth(index)).toHaveClass(/_active_/);
+				await expect(n8n.executions.getPreviewId()).toContainText(new RegExp(`ID#${id}\\b`));
+				await expect(n8n.executions.getPreview()).toBeAttached();
+			};
 
 			await n8n.canvas.clickExecutionsTab();
-			await executionsResponsePromise;
-
-			const preview = n8n.executions.getPreview();
-			await expect(preview).toBeAttached();
-
-			await n8n.executions.getExecutionItems().nth(2).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.executions.getExecutionItems().nth(4).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.executions.getExecutionItems().nth(6).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
+			await expectSelected(0);
+			for (const index of [2, 4, 6]) {
+				await items.nth(index).click();
+				await expectSelected(index);
+			}
+			for (const index of [4, 2, 0]) {
+				await n8n.page.goBack();
+				await expectSelected(index);
+			}
 
 			await n8n.page.goBack();
 
-			await expect(n8n.page).not.toHaveURL(/\/executions/);
-			await expect(n8n.page).toHaveURL(/\/workflow\//);
+			await expect(n8n.page).toHaveURL((url) => url.pathname === `/workflow/${workflowId}`);
 			await expect(n8n.canvas.canvasPane()).toBeVisible();
 		});
 	});

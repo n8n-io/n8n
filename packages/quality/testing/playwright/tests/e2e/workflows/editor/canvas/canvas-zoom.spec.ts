@@ -23,10 +23,6 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-		});
-
 		const expectZoomLevel = async (n8n: n8nPage, expectedFactor: number) => {
 			const actual = await n8n.canvas.getCanvasZoomLevel();
 			expect(actual).toBeGreaterThanOrEqual(expectedFactor - ZOOM_TOLERANCE);
@@ -34,6 +30,7 @@ test.describe(
 		};
 
 		test('should zoom in', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await expect(n8n.canvas.getZoomInButton()).toBeVisible();
 
 			const initialZoom = await n8n.canvas.getCanvasZoomLevel();
@@ -46,6 +43,7 @@ test.describe(
 		});
 
 		test('should zoom out', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.clickZoomOutButton();
 			await expectZoomLevel(n8n, ZOOM_OUT_X1_FACTOR);
 
@@ -56,6 +54,7 @@ test.describe(
 		});
 
 		test('should reset zoom on keyboard shortcut', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.clickZoomInButton();
 			await n8n.page.keyboard.press('0');
 
@@ -63,6 +62,7 @@ test.describe(
 		});
 
 		test('should zoom to fit', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
@@ -84,6 +84,7 @@ test.describe(
 		});
 
 		test('should disable node (context menu or shortcut)', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
@@ -96,6 +97,7 @@ test.describe(
 		});
 
 		test('should disable multiple nodes (context menu or shortcut)', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript' });
@@ -134,9 +136,8 @@ test.describe(
 		});
 
 		test('should rename node (context menu or shortcut)', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvasComposer.renameNodeViaShortcut(CODE_NODE_DISPLAY_NAME, 'Something else');
+			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
+			await n8n.canvasComposer.renameNodeViaShortcut('Code', 'Something else');
 			await expect(n8n.canvas.nodeByName('Something else')).toBeAttached();
 
 			await n8n.canvas.rightClickNode('Something else');
@@ -148,9 +149,8 @@ test.describe(
 		});
 
 		test('should allow typing space while holding Shift in rename dialog', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.getCanvasNodes().last().click();
+			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
+			await n8n.canvas.nodeByName('Code').click();
 			await n8n.page.keyboard.press('F2');
 			await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
 
@@ -166,9 +166,8 @@ test.describe(
 		});
 
 		test('should not allow empty strings for node names', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.getCanvasNodes().last().click();
+			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
+			await n8n.canvas.nodeByName('Code').click();
 			await n8n.page.keyboard.press('F2');
 			await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
 			await n8n.page.keyboard.press('Backspace');
@@ -177,6 +176,7 @@ test.describe(
 		});
 
 		test('should duplicate nodes (context menu or shortcut)', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
@@ -190,6 +190,7 @@ test.describe(
 		});
 
 		test('should preserve connections after rename & node-view switch', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
 			await n8n.canvas.clickExecuteWorkflowButton();
@@ -223,6 +224,7 @@ test.describe(
 		});
 
 		test('should remove unknown credentials on pasting workflow', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			const workflowJson = fs.readFileSync(
 				resolveFromRoot('workflows', 'workflow-with-unknown-credentials.json'),
 				'utf-8',

@@ -45,6 +45,10 @@ export class ExecutionsPage extends BasePage {
 		return this.page.getByTestId('execution-preview-host');
 	}
 
+	getPreviewId(): Locator {
+		return this.page.getByTestId('execution-preview-id');
+	}
+
 	getPreviewCanvasNodes(): Locator {
 		return this.getPreview().getByTestId('canvas-node');
 	}
