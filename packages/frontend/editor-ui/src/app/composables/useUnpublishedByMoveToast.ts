@@ -12,12 +12,33 @@ export function useUnpublishedByMoveToast() {
 	const toast = useToast();
 	const { labelOf } = usePolicyViolationLabels();
 
+	function showMovedForReview(workflowName: string, projectName: string) {
+		toast.showMessage({
+			type: 'success',
+			duration: 8000,
+			title: i18n.baseText('workflowReviews.transfer.moved.workflow.title', {
+				interpolate: { project: projectName },
+			}),
+			message: h(
+				'p',
+				i18n.baseText('workflowReviews.transfer.moved.workflow.message', {
+					interpolate: { name: workflowName },
+				}),
+			),
+		});
+	}
+
 	function showForWorkflow(
 		result: WorkflowTransferResult | undefined,
 		workflowName: string,
 		projectName: string,
-	) {
-		if (!result) return;
+	): boolean {
+		if (!result) return false;
+
+		if ('reviewRequired' in result) {
+			showMovedForReview(workflowName, projectName);
+			return true;
+		}
 
 		const message =
 			'unpublishReasons' in result
@@ -43,38 +64,57 @@ export function useUnpublishedByMoveToast() {
 			title: i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.workflow.title'),
 			message,
 		});
+		return false;
 	}
 
-	function showForFolder(result: FolderTransferResult | undefined, projectName: string) {
-		if (!result?.unpublishedWorkflows.length) return;
-
-		const refused = result.unpublishedWorkflows.filter((w) => 'unpublishReasons' in w);
-		const failed = result.unpublishedWorkflows.flatMap((w) =>
+	function showForFolder(result: FolderTransferResult | undefined, projectName: string): boolean {
+		const unpublished = result?.unpublishedWorkflows ?? [];
+		const quote = (workflows: Array<{ name: string }>) =>
+			workflows.map(({ name }) => `'${name}'`).join(', ');
+		const refused = unpublished.filter((w) => 'unpublishReasons' in w);
+		const reviewRequiredCount = unpublished.filter((w) => 'reviewRequired' in w).length;
+		const failed = unpublished.flatMap((w) =>
 			'error' in w ? [{ id: w.id, name: w.name, reason: w.error.message }] : [],
 		);
-		const quotedNames = refused.map(({ name }) => `'${name}'`).join(', ');
 		// The list drops repeats, so a type blocked in several workflows shows once.
-		const violations = result.unpublishedWorkflows.flatMap((w) =>
+		const violations = unpublished.flatMap((w) =>
 			'unpublishReasons' in w ? w.unpublishReasons : [],
 		);
 
-		toast.showMessage({
-			type: 'warning',
-			duration: 0,
-			title: i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.folder.title'),
-			// VNodes, not a string: the toast renders strings as HTML, and names are user input.
-			message: h('div', [
-				refused.length > 0 &&
-					h(
-						'p',
-						i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.folder.message', {
-							interpolate: { project: projectName, names: quotedNames },
-						}),
-					),
-				refused.length > 0 && h(PolicyViolationList, { violations, labelOf }),
-				failed.length > 0 && h(RepublishFailureList, { failures: failed }),
-			]),
-		});
+		if (reviewRequiredCount > 0) {
+			toast.showMessage({
+				type: 'success',
+				duration: 8000,
+				title: i18n.baseText('workflowReviews.transfer.moved.folder.title', {
+					interpolate: { project: projectName },
+				}),
+				message: i18n.baseText('workflowReviews.transfer.moved.folder.message', {
+					adjustToNumber: reviewRequiredCount,
+					interpolate: { count: reviewRequiredCount },
+				}),
+			});
+		}
+
+		if (refused.length > 0 || failed.length > 0) {
+			toast.showMessage({
+				type: 'warning',
+				duration: 0,
+				title: i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.folder.title'),
+				// VNodes, not a string: the toast renders strings as HTML, and names are user input.
+				message: h('div', [
+					refused.length > 0 &&
+						h(
+							'p',
+							i18n.baseText('typeAvailabilityPolicies.transfer.unpublished.folder.message', {
+								interpolate: { project: projectName, names: quote(refused) },
+							}),
+						),
+					refused.length > 0 && h(PolicyViolationList, { violations, labelOf }),
+					failed.length > 0 && h(RepublishFailureList, { failures: failed }),
+				]),
+			});
+		}
+		return reviewRequiredCount > 0;
 	}
 
 	return { showForWorkflow, showForFolder };

@@ -69,8 +69,14 @@ function formatKnowledgeToolError(error: unknown): KnowledgeToolErrorOutput {
 
 async function runKnowledgeTool<T>(
 	operation: () => Promise<T>,
+	getKnowledgeUnavailableReason?: () => Promise<string | undefined>,
 ): Promise<T | KnowledgeToolErrorOutput> {
 	try {
+		// The message is an error result for the model, so no retriever or sandbox work happens.
+		const unavailableMessage = await getKnowledgeUnavailableReason?.();
+		if (unavailableMessage !== undefined) {
+			return { error: unavailableMessage, errorType: 'KnowledgeUnavailable' };
+		}
 		return await operation();
 	} catch (error) {
 		return formatKnowledgeToolError(error);
@@ -394,6 +400,7 @@ export function createKnowledgeRetrievalTools({
 	retriever,
 	startToolCall,
 	collectionsEnabled = false,
+	getKnowledgeUnavailableReason,
 }: {
 	scope: KnowledgeConsumerScope;
 	retriever: KnowledgeRetriever;
@@ -401,6 +408,8 @@ export function createKnowledgeRetrievalTools({
 	startToolCall: (runId: string | undefined, call: KnowledgeToolCall) => FinishKnowledgeToolCall;
 	/** Adds the collection hints to the descriptions. */
 	collectionsEnabled?: boolean;
+	/** Runs at each call, never cached. Returns the error text for the model, or undefined when the tools may run. */
+	getKnowledgeUnavailableReason?: () => Promise<string | undefined>;
 }) {
 	// The file name rule is on this tool only: eager tools put it into every model call already.
 	// Chat renderers turn file names and relative paths into links that open nothing.
@@ -415,7 +424,10 @@ export function createKnowledgeRetrievalTools({
 		.input(findKnowledgeFilesInputSchema)
 		.handler(async (input, ctx) => {
 			const finishToolCall = startToolCall(ctx.runId, 'file_find');
-			const output = await runKnowledgeTool(async () => await retriever.findFiles(scope, input));
+			const output = await runKnowledgeTool(
+				async () => await retriever.findFiles(scope, input),
+				getKnowledgeUnavailableReason,
+			);
 			const result = toKnowledgeToolCallResult(output, toFindKnowledgeFilesModelOutput, {
 				showsCollectionFile: findShowedCollectionFile,
 				targetsOnlyCollections: input.pattern.includes('/'),
@@ -440,6 +452,7 @@ export function createKnowledgeRetrievalTools({
 			const startedAt = Date.now();
 			const output = await runKnowledgeTool(
 				async () => await retriever.searchText(scope, input, preparation.observer),
+				getKnowledgeUnavailableReason,
 			);
 			const durationMs = Date.now() - startedAt;
 			const result = toKnowledgeToolCallResult(output, toSearchKnowledgeTextModelOutput, {
@@ -466,6 +479,7 @@ export function createKnowledgeRetrievalTools({
 			const preparation = observePreparationWait();
 			const output = await runKnowledgeTool(
 				async () => await retriever.readFile(scope, input, preparation.observer),
+				getKnowledgeUnavailableReason,
 			);
 			const result = toKnowledgeToolCallResult(output, toReadKnowledgeFileModelOutput, {
 				showsCollectionFile: (modelOutput) =>

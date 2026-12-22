@@ -249,12 +249,13 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(getAgentTestRunTools).toHaveBeenCalledWith(expect.anything(), 'project-1', 'agent-1');
 		});
 
-		await waitFor(() => {
-			const notice = container.querySelector('[data-testid="agent-test-run-tools"]');
-			expect(notice).toBeInTheDocument();
-			expect(notice).toHaveTextContent('run_custom_code');
-			expect(notice).not.toHaveTextContent('gmail_send');
+		const notice = await waitFor(() => {
+			const tools = container.querySelector('[data-testid="agent-test-run-tools"]');
+			expect(tools).toHaveTextContent('run_custom_code');
+			return tools;
 		});
+		expect(notice).toBeInTheDocument();
+		expect(notice).not.toHaveTextContent('gmail_send');
 		// The changes note is gone from the default empty state too.
 		expect(
 			container.querySelector('[data-testid="agent-test-run-changes-note"]'),

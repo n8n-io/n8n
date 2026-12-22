@@ -125,7 +125,7 @@ it.each<{
 		const context = await service.createContext({ ...params, source });
 		await context.onDecision(key, decision);
 		expect(context.approvedKeys.has(key)).toBe(allowed);
-		if (allowed) expect(grants.grant).toHaveBeenCalledWith('child-thread', key);
+		if (allowed) expect(grants.grant).toHaveBeenCalledWith('child-thread', key, {});
 		else expect(grants.grant).not.toHaveBeenCalled();
 		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.AGENTS.USER_RESPONDED_TO_AGENT_TOOL_APPROVAL,
