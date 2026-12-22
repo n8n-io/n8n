@@ -521,6 +521,11 @@ Do not use external mode, the global `proxy` service, Keycloak or Redis TLS with
 The `mockServer` service provides a direct endpoint for a single credential. It does
 not set a global proxy. Use it when a test must inspect a model request body.
 
+The Playwright `gym` fixture creates one tenant per test and deletes it after the test.
+Use `gym.slack` and `gym.anthropic` together to share that tenant. Each provider has its
+own credential. To add a provider, define its hostname and helper in `services/gym/`
+and register it in `services/gym/tenant.ts`.
+
 For Slack workflows, import `test` and `expect` from the Playwright `fixtures/slack`
 module. Request the `slack` fixture and pass `transform: slack.withCredential` when
 you import the workflow. The fixture creates channel `C12345678`. Use

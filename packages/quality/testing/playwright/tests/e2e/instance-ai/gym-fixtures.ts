@@ -1,24 +1,23 @@
-import type { AnthropicTenant } from 'n8n-containers/services/gym';
+import type { AnthropicHelper } from 'n8n-containers/services/gym';
 
-import { test as base, expect } from '../../../fixtures/base';
+import { test as base, expect } from '../../../fixtures/gym';
 import { instanceAiTestConfig, resetInstanceAi } from './fixtures';
 
-export const test = base.extend<{ anthropic: AnthropicTenant }>({
+export const test = base.extend<{ anthropic: AnthropicHelper }>({
 	anthropic: [
-		async ({ services, api, backendUrl }, use, testInfo) => {
+		async ({ gym, api, backendUrl }, use, testInfo) => {
 			await resetInstanceAi(backendUrl, testInfo.title);
-			await services.gym.withAnthropicTenant(async (tenant) => {
-				await api.updateInstanceAiSettings({
-					searchDisabled: true,
-					modelName: 'claude-sonnet-4-6',
-					modelConnection: { type: 'anthropicApi', data: { apiKey: tenant.token } },
-				});
-				try {
-					await use(tenant);
-				} finally {
-					await api.updateInstanceAiSettings({ modelConnection: null, modelName: null });
-				}
+
+			await api.updateInstanceAiSettings({
+				searchDisabled: true,
+				modelName: 'claude-sonnet-4-6',
+				modelConnection: { type: 'anthropicApi', data: { apiKey: gym.anthropic.token } },
 			});
+			try {
+				await use(gym.anthropic);
+			} finally {
+				await api.updateInstanceAiSettings({ modelConnection: null, modelName: null });
+			}
 		},
 		{ auto: true },
 	],
