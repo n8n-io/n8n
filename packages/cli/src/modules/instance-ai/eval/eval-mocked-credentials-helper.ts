@@ -50,6 +50,8 @@ export class EvalMockedCredentialsHelper extends ICredentialsHelper {
 		private readonly serverUrl: string | undefined,
 		private readonly logger: Logger,
 		private readonly subNodeToRoot?: ReadonlyMap<string, string>,
+		/** Credentials a simulated-services tenant issued, by type: they replace the stored one. */
+		private readonly issued?: ReadonlyMap<string, Record<string, unknown>>,
 	) {
 		super();
 	}
@@ -114,6 +116,9 @@ export class EvalMockedCredentialsHelper extends ICredentialsHelper {
 		expressionResolveValues?: ICredentialsExpressionResolveValues,
 		options?: IGetDecryptedCredentialsOptions,
 	): Promise<ICredentialDataDecryptedObject> {
+		const issued = this.issued?.get(type);
+		if (issued) return { ...issued } as ICredentialDataDecryptedObject;
+
 		// Id-less refs make the inner helper throw UnexpectedError (not CredentialNotFoundError),
 		// which the catch below won't handle — synthesize a mock here instead of delegating.
 		if (!nodeCredentials.id) {

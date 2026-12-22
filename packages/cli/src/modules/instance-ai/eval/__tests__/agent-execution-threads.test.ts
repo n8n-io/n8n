@@ -11,6 +11,7 @@ import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evalua
 import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 
 import { EvalAgentExecutionService } from '../agent-execution.service';
+import type { EvalSimGym } from '../sim-gym';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
@@ -69,6 +70,7 @@ function buildService() {
 		executionsConfig,
 		moduleRegistry,
 		mock<OutboundHttp>(),
+		mock<EvalSimGym>(),
 	);
 }
 

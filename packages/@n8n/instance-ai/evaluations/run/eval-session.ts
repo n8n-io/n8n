@@ -292,6 +292,15 @@ export function createEvalSession(config: EvalSessionConfig): EvalSession {
 						execArgs.seedContext,
 						execArgs.projectId,
 						execArgs.agentRun,
+						simOptions
+							? {
+									options: simOptions,
+									caseInfo: simCaseInfoOf(
+										testCaseByFileSlug.get(execArgs.testCaseName ?? ''),
+										testCaseByFileSlug.get(execArgs.testCaseName ?? '')?.executionScenarios,
+									),
+								}
+							: undefined,
 					),
 			),
 		};

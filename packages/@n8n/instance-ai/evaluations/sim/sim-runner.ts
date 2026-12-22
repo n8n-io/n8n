@@ -180,13 +180,13 @@ const SETUP_FIELD_PICKED = 'SETUP FIELD PICKED:';
 export const TRIGGER_FOUND_NOTHING = 'TRIGGER FOUND NOTHING:';
 
 /** The world of the generic HTTP service with the routes of `a`, then those of `b`. */
-const withRoutes = (a: unknown, b: unknown): unknown => ({
+export const withRoutes = (a: unknown, b: unknown): unknown => ({
 	...(isRecord(a) ? a : {}),
 	world_version: 1,
 	native: { [GENERIC_HTTP]: { routes: [...httpRoutes(a), ...httpRoutes(b)] } },
 });
 
-const emptyAccountNote = (slugs: string[]) =>
+export const emptyAccountNote = (slugs: string[]) =>
 	`The case names no data for ${slugs.join(', ')}. The user has an account there with no records, and the service checks each request. A request that needs a record there fails because the case has none, not because of the workflow.`;
 
 /**
@@ -215,33 +215,21 @@ export function httpRequestLine(node: WorkflowNodeResponse): string | undefined 
 	return `${method} ${scrubSecretsInText(url).slice(0, 300)}`;
 }
 
-/** Runs one scenario against the simulated services, on the build instance. */
-export async function runScenarioInSim(input: {
-	options: SimOptions;
-	buildClient: N8nClient;
-	workflow: WorkflowResponse;
+/**
+ * Which service answers each node, and the scenario's data for those services. The nodes are
+ * a workflow's nodes, or the tools of an Agent.
+ */
+export async function coverScenario(input: {
+	context: SimContext;
+	nodeTypes: NodeTypeIndex;
+	nodes: WorkflowNodeResponse[];
 	scenario: ExecutionScenario;
 	caseInfo: SimCaseInfo;
-	/** World ref -> id, per service, in the tenant the workflow was built against, when the build had one. */
-	buildRefs?: RefsByService;
-	/** Data tables the harness reseeded with this scenario's rows; the server fills the others. */
-	seededDataTableIds?: string[];
-	timeoutMs: number;
 	logger: EvalLogger;
-}): Promise<SimScenarioOutcome> {
-	const { scenario, caseInfo, logger, workflow } = input;
-	const context = await contextFor(input.options, input.buildClient);
-	const nodeTypes = await context.nodeTypes;
-	const enabled = workflow.nodes.filter((n) => !n.disabled);
-	const isTrigger = (n: WorkflowNodeResponse) =>
-		nodeTypes.get(n.type)?.isTrigger ?? /Trigger$/.test(n.type);
-	const triggers = enabled.filter(isTrigger).map((n) => n.name);
-	const actions = enabled.filter((n) => !isTrigger(n));
-
-	const reasons: string[] = [];
-	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
-	if (reasons.length > 0) return { kind: 'not-covered', reasons };
-
+	/** The coverage of a node that the LLM mock answers whatever it calls, else undefined. */
+	mockInstead?: (node: WorkflowNodeResponse, coverage: NodeCoverage) => NodeCoverage | undefined;
+}) {
+	const { context, nodeTypes, nodes: enabled, scenario, caseInfo, logger } = input;
 	const dataContext = {
 		admin: context.admin,
 		services: context.services,
@@ -256,7 +244,7 @@ export async function runScenarioInSim(input: {
 	const unseededCoverage = [...classify([])];
 	if (!unseededCoverage.some(([, c]) => c.kind === 'service')) {
 		return {
-			kind: 'not-covered',
+			kind: 'not-covered' as const,
 			reasons: [
 				'no node calls a simulated service',
 				...unseededCoverage.flatMap(([name, c]) =>
@@ -268,15 +256,10 @@ export async function runScenarioInSim(input: {
 	// Written from the case text alone and stored: the data never follows the workflow.
 	const stored = await scenarioDataFor(dataContext, caseInfo, scenario, logger);
 	const coverage = classify(stored.services);
-	// No person is there to answer a send-and-wait node, so the eval instance gives its answer.
-	// Only that node: the other nodes of the workflow still run on the services.
-	for (const node of actions) {
-		if (node.parameters?.operation === 'sendAndWait') {
-			coverage.set(node.name, {
-				kind: 'mocked',
-				reason: 'a send-and-wait node waits for a person to answer',
-			});
-		}
+	for (const node of enabled) {
+		const now = coverage.get(node.name);
+		const instead = now && input.mockInstead?.(node, now);
+		if (instead) coverage.set(node.name, instead);
 	}
 	// The workflow can call a service that the case text does not name: the build picked a
 	// provider for a part the user left open. Such a service gets the scenario's data now. The
@@ -348,6 +331,51 @@ export async function runScenarioInSim(input: {
 					{ kind: 'mocked', reason: `no simulated service for ${c.host}` },
 		);
 	}
+	return { kind: 'covered' as const, coverage, data };
+}
+
+/** Runs one scenario against the simulated services, on the build instance. */
+export async function runScenarioInSim(input: {
+	options: SimOptions;
+	buildClient: N8nClient;
+	workflow: WorkflowResponse;
+	scenario: ExecutionScenario;
+	caseInfo: SimCaseInfo;
+	/** World ref -> id, per service, in the tenant the workflow was built against, when the build had one. */
+	buildRefs?: RefsByService;
+	/** Data tables the harness reseeded with this scenario's rows; the server fills the others. */
+	seededDataTableIds?: string[];
+	timeoutMs: number;
+	logger: EvalLogger;
+}): Promise<SimScenarioOutcome> {
+	const { scenario, caseInfo, logger, workflow } = input;
+	const context = await contextFor(input.options, input.buildClient);
+	const nodeTypes = await context.nodeTypes;
+	const enabled = workflow.nodes.filter((n) => !n.disabled);
+	const isTrigger = (n: WorkflowNodeResponse) =>
+		nodeTypes.get(n.type)?.isTrigger ?? /Trigger$/.test(n.type);
+	const triggers = enabled.filter(isTrigger).map((n) => n.name);
+
+	const reasons: string[] = [];
+	if (triggers.length === 0) reasons.push('the workflow has no trigger node to start from');
+	if (reasons.length > 0) return { kind: 'not-covered', reasons };
+
+	const covered = await coverScenario({
+		context,
+		nodeTypes,
+		nodes: enabled,
+		scenario,
+		caseInfo,
+		logger,
+		// No person is there to answer a send-and-wait node, so the eval instance gives its answer.
+		// Only that node: the other nodes of the workflow still run on the services.
+		mockInstead: (node) =>
+			node.parameters?.operation === 'sendAndWait' && !isTrigger(node)
+				? { kind: 'mocked', reason: 'a send-and-wait node waits for a person to answer' }
+				: undefined,
+	});
+	if (covered.kind === 'not-covered') return covered;
+	const { coverage, data } = covered;
 
 	// A polling trigger the simulation serves polls it, as when the workflow is published: a
 	// first poll sets where it starts reading, then the scenario's records arrive.

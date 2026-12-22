@@ -1574,7 +1574,7 @@ export class N8nClient {
 		/** Memory and config variants, whether to wait for memory, and the approval policy. */
 		options: Pick<
 			InstanceAiEvalAgentExecutionRequest,
-			'agentRun' | 'awaitMemory' | 'approvals'
+			'agentRun' | 'awaitMemory' | 'approvals' | 'sim'
 		> = {},
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const body: Pick<
@@ -1586,6 +1586,7 @@ export class N8nClient {
 			| 'agentRun'
 			| 'awaitMemory'
 			| 'approvals'
+			| 'sim'
 		> = { projectId };
 		throwIfHintsTooLong(scenarioHints);
 		if (scenarioHints) body.scenarioHints = scenarioHints;
@@ -1593,6 +1594,7 @@ export class N8nClient {
 		if (options.agentRun) body.agentRun = options.agentRun;
 		if (options.awaitMemory) body.awaitMemory = true;
 		if (options.approvals) body.approvals = options.approvals;
+		if (options.sim) body.sim = options.sim;
 		const serverBudgetMs = serverBudgetFor(timeoutMs);
 		body.timeoutMs = serverBudgetMs;
 
