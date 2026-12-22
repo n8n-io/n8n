@@ -50,6 +50,8 @@ export const loadNodes = async (
 				`--allow-fs-read=${LOADER_PATH}`,
 			],
 			stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+			// The loaded code must not read tokens or other secrets from the scanner's environment
+			env: {},
 			timeout: timeoutMs,
 			// The loaded code can handle SIGTERM and keep the process running
 			killSignal: 'SIGKILL',

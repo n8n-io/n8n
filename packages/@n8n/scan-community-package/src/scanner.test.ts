@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { AxiosError, type AxiosResponse } from 'axios';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { canLoadNodes } from './node-descriptions.js';
 import {
 	analyzeLocalPackage,
 	lintDirectory,
@@ -21,6 +22,11 @@ import {
 	ScanInputError,
 	SOURCE_FILE_PATTERNS,
 } from './scanner.js';
+
+vi.mock('./node-descriptions.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./node-descriptions.js')>();
+	return { ...actual, canLoadNodes: vi.fn(actual.canLoadNodes) };
+});
 
 /**
  * Build a temporary package directory on disk so we can hand it to
@@ -792,6 +798,21 @@ exports.Foo = class Foo { constructor() { this.description = { ...base, usableAs
 
 			expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
 			expect(result.skippedChecks).toEqual(['provenance', 'source']);
+		});
+
+		it('skips the check when Node.js cannot block the network for the loaded code', async () => {
+			vi.mocked(canLoadNodes).mockReturnValue(false);
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js':
+					"exports.Foo = class Foo { constructor() { this.description = { name: 'foo', inputs: ['main'], outputs: ['main'] }; } };\n",
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+			vi.mocked(canLoadNodes).mockRestore();
+
+			expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+			expect(result.skippedChecks).toEqual(['provenance', 'source', 'description']);
 		});
 
 		it('warns when a node cannot be loaded, and still passes the package', async () => {

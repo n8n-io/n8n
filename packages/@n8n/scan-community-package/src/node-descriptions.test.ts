@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { checkUsableAsTool, loadNodes } from './node-descriptions.js';
 
@@ -68,6 +68,21 @@ describe('loadNodes', () => {
 			error: expect.stringContaining('Access to this API has been restricted'),
 		});
 		expect(fs.existsSync(target)).toBe(false);
+	});
+
+	it("does not give the node the scanner's environment", async () => {
+		vi.stubEnv('SCAN_TEST_SECRET', 'secret');
+		packageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-load-'));
+		fs.writeFileSync(path.join(packageDir, 'package.json'), '{}');
+		fs.writeFileSync(
+			path.join(packageDir, 'Foo.node.js'),
+			'exports.Foo = class Foo { constructor() { this.description = { name: String(process.env.SCAN_TEST_SECRET) }; } };\n',
+		);
+
+		const [loaded] = await loadNodes(packageDir, ['Foo.node.js']);
+
+		expect(loaded).toMatchObject({ description: { name: 'undefined' } });
+		vi.unstubAllEnvs();
 	});
 
 	it('stops a node that ignores SIGTERM when the time is up', async () => {
