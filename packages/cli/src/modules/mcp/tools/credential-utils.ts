@@ -1,6 +1,6 @@
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
+import { CREDENTIAL_EMPTY_VALUE, type ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 
@@ -45,6 +45,48 @@ export function createAccountReader(
 		);
 		const account = credential?.data.accountIdentifier;
 		return typeof account === 'string' && account ? account : undefined;
+	};
+}
+
+/**
+ * Tells whether a credential can authenticate now. A user can save an OAuth credential and then
+ * cancel the sign-in, so an ID is not proof of a connection.
+ *
+ * The rules are the same as on the connect page (`useWorkflowSetupItems`). A credential that the
+ * user cannot edit counts as connected, because its state is not known.
+ */
+export function createConnectionReader(
+	user: User,
+	credentialsService: CredentialsService,
+	credentialsFinderService: CredentialsFinderService,
+) {
+	return async (id: string): Promise<boolean> => {
+		const credential = await credentialsFinderService.findCredentialForUser(id, user, [
+			'credential:read',
+		]);
+		if (!credential || !credentialsService.isOAuthCredentialType(credential.type)) return true;
+
+		if (credential.isResolvable) {
+			const connection: { id: string; isResolvable: boolean; connectedByMe?: boolean } = {
+				id,
+				isResolvable: true,
+			};
+			await credentialsService.populateConnectedByMe([connection], user);
+			return connection.connectedByMe !== false;
+		}
+
+		const editable = await readCredentialDataForEditor(
+			user,
+			id,
+			credentialsService,
+			credentialsFinderService,
+		);
+		if (!editable) return true;
+
+		const { grantType, oauthTokenData } = editable.data;
+		// Other grants get a token without a user sign-in.
+		if (grantType && !['authorizationCode', 'pkce'].includes(String(grantType))) return true;
+		return Boolean(oauthTokenData) && oauthTokenData !== CREDENTIAL_EMPTY_VALUE;
 	};
 }
 

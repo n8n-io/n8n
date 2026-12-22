@@ -340,6 +340,20 @@ describe('create-workflow-from-code MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 		});
 
+		test('gives the connect page link with the missing credentials', async () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { group: ['transform'], properties: [], credentials: [{ name: 'slackApi' }] },
+			} as never);
+			const credentialSetup = { getDisplayName: () => 'Slack API', isOneClick: () => true };
+
+			const response = parseResult(
+				await callHandler({ code: 'const wf = ...' }, createTool(undefined, { credentialSetup })),
+			);
+
+			expect(response.missingCredentials).toMatchObject([{ credentialType: 'slackApi' }]);
+			expect(response.connectUrl).toBe('https://n8n.example.com/connect/wf-saved-1?user=user-1');
+		});
+
 		test('surfaces validation warnings in the response', async () => {
 			const warning = {
 				code: 'INVALID_OUTPUT_INDEX',

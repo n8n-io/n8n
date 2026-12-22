@@ -34,6 +34,7 @@ import { getErrorCode } from './error-code.utils';
 import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
 	findMissingCredentials,
+	getConnectUrl,
 	missingCredentialSchema,
 	preferOneClickAuthentication,
 	type CredentialSetupInfo,
@@ -169,6 +170,7 @@ const outputSchema = {
 		.array(missingCredentialSchema)
 		.optional()
 		.describe('Credentials that the workflow still needs before it can run.'),
+	connectUrl: z.string().optional().describe('The n8n page where the user connects the accounts.'),
 	nextStep: z.string().optional().describe('What to do now to make the workflow ready to run.'),
 	targetProject: z
 		.object({
@@ -570,7 +572,9 @@ export const createCreateWorkflowFromCodeTool = (
 				...(missingCredentials.length > 0
 					? {
 							missingCredentials,
-							nextStep: `Call ${MCP_SETUP_CREDENTIALS_TOOL_NAME} now with this workflowId, so that the user can connect the accounts on one page. Do not list manual credential steps.`,
+							connectUrl: getConnectUrl(baseUrl, savedWorkflow.id, user.id),
+							// The server gets no call when the request expires, so the client must know this first.
+							nextStep: `Call ${MCP_SETUP_CREDENTIALS_TOOL_NAME} now with this workflowId, so that the user can connect the accounts on one page. Do not list manual credential steps. If the request gets no answer, the user can still be on the page: give them connectUrl, ask them to say when they are done, then call ${MCP_SETUP_CREDENTIALS_TOOL_NAME} again.`,
 						}
 					: {}),
 				targetProject: {

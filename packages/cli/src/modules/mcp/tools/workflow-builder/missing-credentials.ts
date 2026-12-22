@@ -20,6 +20,15 @@ export const missingCredentialSchema = z.object({
 
 export type MissingCredential = z.infer<typeof missingCredentialSchema>;
 
+/**
+ * The n8n page where the user connects the accounts of a workflow. The page compares the user ID
+ * with the signed-in user, so that a second n8n account in the browser does not connect its own
+ * accounts by mistake.
+ */
+export function getConnectUrl(baseUrl: string, workflowId: string, userId: string): string {
+	return `${baseUrl}/connect/${encodeURIComponent(workflowId)}?user=${encodeURIComponent(userId)}`;
+}
+
 function getDescription(node: INode, nodeTypes: INodeTypes): INodeTypeDescription | null {
 	try {
 		return nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description;
@@ -30,11 +39,15 @@ function getDescription(node: INode, nodeTypes: INodeTypes): INodeTypeDescriptio
 	}
 }
 
-/** Lists the credentials that enabled nodes need and do not have, one entry for each type. */
+/**
+ * Lists the credentials that enabled nodes need and do not have, one entry for each type. A
+ * credential in `unfinishedIds` is assigned, but its sign-in is not complete.
+ */
 export function findMissingCredentials(
 	nodes: INode[],
 	nodeTypes: INodeTypes,
 	info: CredentialSetupInfo,
+	unfinishedIds: ReadonlySet<string> = new Set(),
 ): MissingCredential[] {
 	const nodeNamesByType = new Map<string, string[]>();
 
@@ -48,7 +61,8 @@ export function findMissingCredentials(
 		for (const credentialType of activeTypes ?? []) {
 			if (optionalTypes.has(credentialType)) continue;
 			const assigned = node.credentials?.[credentialType];
-			if (assigned?.id || assigned?.__aiGatewayManaged) continue;
+			if (assigned?.__aiGatewayManaged) continue;
+			if (assigned?.id && !unfinishedIds.has(assigned.id)) continue;
 			nodeNamesByType.set(credentialType, [
 				...(nodeNamesByType.get(credentialType) ?? []),
 				node.name,

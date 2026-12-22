@@ -194,14 +194,15 @@ export function useWorkflowSetupItems(
 	// Refetch this workflow's scope, not the store's last one: the slice is
 	// last-writer-wins and another view may have re-anchored it elsewhere.
 	function refreshUsableSlice() {
+		void refreshCredentials().catch(() => {});
+	}
+
+	/** Rejects when the list cannot load, for a host that shows the error. */
+	async function refreshCredentials() {
 		const id = toValue(workflowId);
-		if (id)
-			void credentialsStore
-				.fetchUsableCredentials(usableCredentialsScope(id))
-				.then(() => {
-					if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
-				})
-				.catch(() => {});
+		if (!id) return;
+		await credentialsStore.fetchUsableCredentials(usableCredentialsScope(id));
+		if (toValue(workflowId) === id) credentialsLoadedForWorkflow.value = id;
 	}
 	listenForCredentialChanges({
 		store: credentialsStore,
@@ -514,5 +515,6 @@ export function useWorkflowSetupItems(
 		isRefreshingWorkflow,
 		getNodeByName,
 		refreshWorkflow,
+		refreshCredentials,
 	};
 }

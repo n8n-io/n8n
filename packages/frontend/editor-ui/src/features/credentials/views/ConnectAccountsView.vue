@@ -1,17 +1,33 @@
 <script setup lang="ts">
-import type { InstanceAiSetupItem } from '@n8n/api-types';
+import type { CredentialTypeAvailability, InstanceAiSetupItem } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nCallout, N8nIcon, N8nLogo, N8nSpinner, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIcon,
+	N8nLogo,
+	N8nSpinner,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
+import {
+	ContactAdminModal,
+	SCOPE_LABEL_KEY,
+	useTypeAvailability,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { getAppNameFromCredType, getAppNameFromNodeName } from '@/app/utils/nodeTypesUtils';
 import CredentialIcon from '@/features/credentials/components/CredentialIcon.vue';
+import CredentialTypeRestrictedMarker from '@/features/credentials/components/CredentialTypeRestrictedMarker.vue';
+import { useContactAdminDialog } from '@/features/credentials/composables/useContactAdminDialog';
 import { useCredentialOAuth } from '@/features/credentials/composables/useCredentialOAuth';
 import { useWorkflowCredentialBinding } from '@/features/credentials/composables/useWorkflowCredentialBinding';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -31,14 +47,24 @@ const documentTitle = useDocumentTitle();
 const usersStore = useUsersStore();
 const uiStore = useUIStore();
 const credentialsStore = useCredentialsStore();
+const nodeTypesStore = useNodeTypesStore();
 const workflowsListStore = useWorkflowsListStore();
 const oauth = useCredentialOAuth();
 const { bindCredential } = useWorkflowCredentialBinding();
 
 const workflowId = computed(() => String(route.params.workflowId));
 const setup = useWorkflowSetupItems(workflowId);
+const { credentialTypeRestriction } = useTypeAvailability(setup.workflowProjectId, workflowId);
+const {
+	isOpen: isContactAdminOpen,
+	state: contactAdmin,
+	request: requestContactAdmin,
+} = useContactAdminDialog(() => {});
 
-const workflowName = ref('');
+const busyMessageId = useId();
+const workflowName = computed(
+	() => workflowsListStore.getWorkflowById(workflowId.value)?.name ?? '',
+);
 const isLoading = ref(true);
 const hasLoadError = ref(false);
 const busyItemId = ref<string>();
@@ -53,21 +79,36 @@ const isWrongUser = computed(() => {
 const items = computed(() =>
 	setup.derivedCredentialItems.value
 		.filter((item): item is AccountItem => item.kind === 'credential')
-		.map((item) => ({
-			item,
-			name: getAppNameFromNodeName(
-				getAppNameFromCredType(item.appDisplayName ?? item.credentialType),
-			),
-			nodes: (item.nodeBindings ?? []).map(({ nodeName }) => nodeName),
-			isDone: setup.isItemDone(item),
-			isOneClick: oauth.canOAuthCredentialQuickConnect(item.credentialType),
-		})),
+		.map((item) => {
+			const restriction = credentialTypeRestriction(item.credentialType);
+			return {
+				item,
+				name: getAppNameFromNodeName(
+					getAppNameFromCredType(item.appDisplayName ?? item.credentialType),
+				),
+				nodes: (item.nodeBindings ?? []).map(({ nodeName }) => nodeName),
+				restriction,
+				// The workflow cannot use a restricted account, also when it is connected.
+				isDone: !restriction && setup.isItemDone(item),
+				isOneClick: oauth.canOAuthCredentialQuickConnect(item.credentialType),
+			};
+		})
+		.sort((a, b) => Number(a.restriction !== null) - Number(b.restriction !== null)),
 );
-const isReady = computed(
-	() => !isLoading.value && setup.isWorkflowAvailable.value && setup.credentialsAvailable.value,
-);
+const busyMessage = computed(() => {
+	const busy = items.value.find(({ item }) => item.id === busyItemId.value);
+	return busy
+		? i18n.baseText('connectAccounts.busy', { interpolate: { account: busy.name } })
+		: undefined;
+});
 const doneCount = computed(() => items.value.filter(({ isDone }) => isDone).length);
-const isComplete = computed(() => isReady.value && doneCount.value === items.value.length);
+const isComplete = computed(() => doneCount.value === items.value.length);
+
+function scopeLabel({ scope }: CredentialTypeAvailability) {
+	return i18n.baseText(
+		scope ? SCOPE_LABEL_KEY[scope] : 'typeAvailabilityPolicies.restrictedNodes.scope.generic',
+	);
+}
 
 async function attach(item: AccountItem, credentialId: string) {
 	try {
@@ -119,22 +160,28 @@ async function connect(item: AccountItem) {
 	}
 }
 
-onMounted(async () => {
-	documentTitle.set(i18n.baseText('connectAccounts.title'));
-	if (isWrongUser.value) return;
+async function load() {
+	isLoading.value = true;
+	hasLoadError.value = false;
 	try {
-		const [workflow] = await Promise.all([
-			workflowsListStore.fetchWorkflow(workflowId.value),
+		await Promise.all([
 			credentialsStore.fetchCredentialTypes(false),
-			// The setup items read this list too, but do not report when it cannot load.
-			credentialsStore.fetchUsableCredentials({ workflowId: workflowId.value, forAssistant: true }),
+			nodeTypesStore.loadNodeTypesIfNotLoaded(),
+			setup.refreshWorkflow({ force: true }),
+			setup.refreshCredentials(),
 		]);
-		workflowName.value = workflow.name;
+		// `refreshWorkflow` does not reject, so the page checks the result.
+		hasLoadError.value = !setup.isWorkflowAvailable.value || !setup.credentialsAvailable.value;
 	} catch {
 		hasLoadError.value = true;
 	} finally {
 		isLoading.value = false;
 	}
+}
+
+onMounted(async () => {
+	documentTitle.set(i18n.baseText('connectAccounts.title'));
+	if (!isWrongUser.value) await load();
 });
 onBeforeUnmount(() => oauth.cancelAuthorize());
 </script>
@@ -152,11 +199,16 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 				}}
 			</N8nCallout>
 
-			<N8nCallout v-else-if="hasLoadError" theme="danger">
-				{{ i18n.baseText('connectAccounts.error.load') }}
-			</N8nCallout>
+			<N8nSpinner v-else-if="isLoading" />
 
-			<N8nSpinner v-else-if="!isReady" />
+			<N8nCallout v-else-if="hasLoadError" theme="danger" role="alert">
+				{{ i18n.baseText('connectAccounts.error.load') }}
+				<template #actions>
+					<N8nButton variant="outline" size="small" @click="load">
+						{{ i18n.baseText('generic.retry') }}
+					</N8nButton>
+				</template>
+			</N8nCallout>
 
 			<template v-else>
 				<header :class="$style.header" aria-live="polite">
@@ -180,7 +232,7 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 
 				<ul :class="$style.list">
 					<li
-						v-for="{ item, name, nodes, isDone, isOneClick } in items"
+						v-for="{ item, name, nodes, restriction, isDone, isOneClick } in items"
 						:key="item.id"
 						:class="$style.row"
 						data-test-id="connect-accounts-item"
@@ -196,7 +248,19 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 								}}
 							</N8nText>
 						</div>
-						<span v-if="isDone" :class="$style.connected">
+						<span v-if="restriction" :class="$style.restricted">
+							<N8nText size="small" color="text-light">
+								{{ scopeLabel(restriction) }}
+							</N8nText>
+							<CredentialTypeRestrictedMarker
+								telemetry-source="connect_accounts"
+								placement="field"
+								:name="name"
+								:restriction="restriction"
+								@contact-admin="(audience) => requestContactAdmin(name, audience)"
+							/>
+						</span>
+						<span v-else-if="isDone" :class="$style.connected">
 							<N8nIcon icon="circle-check" size="small" />
 							{{ i18n.baseText('connectAccounts.connected') }}
 						</span>
@@ -205,29 +269,47 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 							:credential-type-name="item.credentialType"
 							:service-name="name"
 							:label="i18n.baseText('connectAccounts.connect')"
-							:disabled="busyItemId !== undefined"
+							:disabled="busyMessage !== undefined"
+							:disabled-tooltip="busyMessage"
+							:aria-describedby="busyMessage && busyMessageId"
 							@click="connect(item)"
 						/>
-						<N8nButton
-							v-else
-							variant="outline"
-							:disabled="busyItemId !== undefined"
-							@click="connect(item)"
-						>
-							{{ i18n.baseText('connectAccounts.enterDetails') }}
-						</N8nButton>
+						<N8nTooltip v-else as-child :disabled="!busyMessage" :content="busyMessage">
+							<N8nButton
+								variant="outline"
+								:disabled="busyMessage !== undefined"
+								focusable-when-disabled
+								:aria-describedby="busyMessage && busyMessageId"
+								@click="connect(item)"
+							>
+								{{ i18n.baseText('connectAccounts.enterDetails') }}
+							</N8nButton>
+						</N8nTooltip>
 					</li>
 				</ul>
+
+				<N8nText v-if="busyMessage" :id="busyMessageId" size="small" role="status">
+					{{ busyMessage }}
+				</N8nText>
 
 				<N8nText v-if="!isComplete" size="small" color="text-light">
 					{{ i18n.baseText('connectAccounts.privacy') }}
 				</N8nText>
 			</template>
 		</main>
+		<ContactAdminModal
+			v-model:open="isContactAdminOpen"
+			telemetry-source="connect_accounts"
+			kind="credential"
+			:type-name="contactAdmin.subject"
+			:audience="contactAdmin.audience"
+		/>
 	</div>
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins';
+
 .overlay {
 	position: fixed;
 	inset: 0;
@@ -236,7 +318,9 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 	align-items: flex-start;
 	padding: var(--spacing--4xl) var(--spacing--sm);
 	overflow-y: auto;
+	scrollbar-gutter: stable;
 	background: var(--background--subtle);
+	@include mixins.scroll-bar;
 }
 
 .card {
@@ -247,6 +331,7 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 	max-width: 36rem;
 	padding: var(--spacing--xl);
 	background: var(--background--surface);
+	background-clip: padding-box;
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	box-shadow: var(--shadow--sm);
@@ -277,6 +362,11 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 	min-height: var(--spacing--3xl);
 	padding: var(--spacing--sm) 0;
 	border-top: var(--border);
+}
+
+.restricted {
+	display: inline-flex;
+	align-items: center;
 }
 
 .connected {

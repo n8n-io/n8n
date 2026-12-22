@@ -128,7 +128,11 @@ import {
 	type TrackFormToolCall,
 	type WorkflowForm,
 } from './tools/workflow-form.tool';
-import { createAccountReader, createHttpPolicyReader } from './tools/credential-utils';
+import {
+	createAccountReader,
+	createConnectionReader,
+	createHttpPolicyReader,
+} from './tools/credential-utils';
 import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
@@ -1220,6 +1224,11 @@ export class McpService {
 						readAccount: createAccountReader(
 							user,
 							allowedToolNames,
+							this.credentialsService,
+							this.credentialsFinderService,
+						),
+						isConnected: createConnectionReader(
+							user,
 							this.credentialsService,
 							this.credentialsFinderService,
 						),

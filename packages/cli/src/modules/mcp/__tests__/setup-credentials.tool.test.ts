@@ -1,12 +1,20 @@
 import { mockInstance } from '@n8n/backend-test-utils';
-import { TelemetryProxy, UrlService } from '@n8n/backend-services';
-import { User } from '@n8n/db';
+import { CredentialsFinderService, TelemetryProxy, UrlService } from '@n8n/backend-services';
+import { CredentialsEntity, User } from '@n8n/db';
 import { CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
-import type { INode, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
+import {
+	CREDENTIAL_BLANKING_VALUE,
+	CREDENTIAL_EMPTY_VALUE,
+	type INode,
+	type INodeTypeDescription,
+	type INodeTypes,
+} from 'n8n-workflow';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { ToolHandlerResult } from '../mcp.types';
+import { createConnectionReader } from '../tools/credential-utils';
 import { createSetupCredentialsTool } from '../tools/setup-credentials.tool';
 import {
 	findMissingCredentials,
@@ -74,6 +82,7 @@ const workflowWith = (node: INode) => ({
 });
 
 const readAccount = vi.fn();
+const isConnected = vi.fn();
 
 const setup = (...reads: INode[]) => {
 	const findWorkflowForUser = vi.fn();
@@ -89,7 +98,7 @@ const setup = (...reads: INode[]) => {
 		}),
 		mockInstance(TelemetryProxy, { track: vi.fn() }),
 		info,
-		{ readAccount, waitTimeoutMs: 40, waitIntervalMs: 5 },
+		{ readAccount, isConnected, waitTimeoutMs: 40, waitIntervalMs: 5 },
 	);
 };
 
@@ -106,6 +115,8 @@ const structured = (result: ToolHandlerResult) => {
 };
 
 describe('setup_credentials MCP tool', () => {
+	beforeEach(() => isConnected.mockReset().mockResolvedValue(true));
+
 	it('sends a link request to a client that can open links', async () => {
 		const result = await setup(slackNode()).handler({ workflowId: 'wf-1' }, ctx({ url: {} }));
 
@@ -183,10 +194,62 @@ describe('setup_credentials MCP tool', () => {
 		expect(structured(result)).toMatchObject({ status });
 	});
 
+	it('stays pending while an assigned credential has no completed sign-in', async () => {
+		isConnected.mockResolvedValue(false);
+		const result = await setup(connected).handler({ workflowId: 'wf-1' }, ctx());
+
+		expect(structured(result)).toMatchObject({
+			status: 'pending',
+			missingCredentials: [{ credentialType: 'slackOAuth2Api', nodeNames: ['Send Agenda'] }],
+		});
+	});
+
 	it('does not send a link when nothing is missing', async () => {
 		const result = await setup(connected).handler({ workflowId: 'wf-1' }, ctx({ url: {} }));
 
 		expect(structured(result)).toMatchObject({ status: 'connected' });
+	});
+});
+
+describe('createConnectionReader', () => {
+	const read = async (
+		credential: Partial<CredentialsEntity> | null,
+		{ data = {}, connectedByMe }: { data?: Record<string, string>; connectedByMe?: boolean } = {},
+	) => {
+		const entity = credential && Object.assign(new CredentialsEntity(), { id: 'c1' }, credential);
+		const isConnectedNow = createConnectionReader(
+			user,
+			mockInstance(CredentialsService, {
+				isOAuthCredentialType: (type: string) => type === 'slackOAuth2Api',
+				decrypt: vi.fn().mockResolvedValue(data),
+				populateConnectedByMe: vi.fn(async (credentials: object[]) => {
+					for (const item of credentials) Object.assign(item, { connectedByMe });
+				}),
+			}),
+			mockInstance(CredentialsFinderService, {
+				findCredentialForUser: vi.fn().mockResolvedValue(entity),
+			}),
+		);
+		return await isConnectedNow('c1');
+	};
+	const slack = { type: 'slackOAuth2Api', isResolvable: false };
+
+	it.each([
+		['a completed sign-in', { oauthTokenData: CREDENTIAL_BLANKING_VALUE }, true],
+		['a cancelled sign-in', {}, false],
+		['an empty token', { oauthTokenData: CREDENTIAL_EMPTY_VALUE }, false],
+		['a grant without a user sign-in', { grantType: 'clientCredentials' }, true],
+	])('reads the state of an OAuth credential with %s', async (_label, data, expected) => {
+		expect(await read(slack, { data })).toBe(expected);
+	});
+
+	it.each([true, false])('uses the own connection of the user: %s', async (connectedByMe) => {
+		expect(await read({ ...slack, isResolvable: true }, { connectedByMe })).toBe(connectedByMe);
+	});
+
+	it('accepts a credential that needs no sign-in or that the user cannot read', async () => {
+		expect(await read({ type: 'slackApi', isResolvable: false })).toBe(true);
+		expect(await read(null)).toBe(true);
 	});
 });
 

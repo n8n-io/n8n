@@ -17,6 +17,7 @@ import type {
 import { trackAndReturnToolError } from './tool-error.utils';
 import {
 	findMissingCredentials,
+	getConnectUrl,
 	missingCredentialSchema,
 	type CredentialSetupInfo,
 	type MissingCredential,
@@ -27,10 +28,10 @@ import { getMcpWorkflow } from './workflow-validation.utils';
 const CONNECT_KEY = 'connect';
 
 /**
- * How long the retry waits for the user to finish on the connect page. It must stay below the
- * tool call timeout of the client.
+ * How long the retry waits for the user to finish on the connect page. Claude can limit the whole
+ * tool call to about 90 seconds, and that includes the time that the user needed to answer.
  */
-const WAIT_TIMEOUT_MS = 45_000;
+const WAIT_TIMEOUT_MS = 10_000;
 const WAIT_INTERVAL_MS = 1_500;
 
 const inputSchema = {
@@ -79,6 +80,8 @@ type HandlerContext = {
 export type SetupCredentialsToolOptions = {
 	/** Reads which account a credential signs in as. Absent when the grant cannot read credentials. */
 	readAccount?: (credentialId: string) => Promise<string | undefined>;
+	/** Tells whether the sign-in of a credential is complete. Without it, an ID is enough. */
+	isConnected?: (credentialId: string) => Promise<boolean>;
 	waitTimeoutMs?: number;
 	waitIntervalMs?: number;
 };
@@ -124,6 +127,7 @@ export const createSetupCredentialsTool = (
 	credentialSetup: CredentialSetupInfo,
 	{
 		readAccount,
+		isConnected = async () => true,
 		waitTimeoutMs = WAIT_TIMEOUT_MS,
 		waitIntervalMs = WAIT_INTERVAL_MS,
 	}: SetupCredentialsToolOptions = {},
@@ -131,7 +135,7 @@ export const createSetupCredentialsTool = (
 	name: MCP_SETUP_CREDENTIALS_TOOL_NAME,
 	config: {
 		description:
-			'Lets the user connect every account that a workflow still needs, on one n8n page. Call this directly after a create or update result lists missingCredentials, before you give the user manual setup steps. Never ask the user for passwords, API keys or tokens in the chat. If the result is pending, share connectUrl, wait until the user says that they are done, then call this tool again.',
+			'Lets the user connect every account that a workflow still needs, on one n8n page. Call this directly after a create or update result lists missingCredentials, before you give the user manual setup steps. Never ask the user for passwords, API keys or tokens in the chat. The request can expire while the user is still on the page, and the page continues to work. If the result is pending or the request gets no answer, share connectUrl, ask the user to say when they are done, then call this tool again. Until then, do not give manual setup steps or ask for account IDs.',
 		inputSchema,
 		outputSchema,
 		annotations: {
@@ -167,10 +171,16 @@ export const createSetupCredentialsTool = (
 				['workflow:update'],
 				workflowFinderService,
 			);
+			const unfinishedIds = new Set<string>();
+			await Promise.all(
+				listAssignedCredentials(workflow.nodes).map(async ({ credentialId }) => {
+					if (!(await isConnected(credentialId))) unfinishedIds.add(credentialId);
+				}),
+			);
 			return {
 				name: workflow.name,
 				nodes: workflow.nodes,
-				missing: findMissingCredentials(workflow.nodes, nodeTypes, credentialSetup),
+				missing: findMissingCredentials(workflow.nodes, nodeTypes, credentialSetup, unfinishedIds),
 			};
 		};
 
@@ -220,9 +230,7 @@ export const createSetupCredentialsTool = (
 				});
 			}
 
-			// The page compares this ID with the signed-in user, so that a second n8n account in the
-			// browser does not connect its own accounts by mistake.
-			const connectUrl = `${urlService.getInstanceBaseUrl()}/connect/${encodeURIComponent(workflowId)}?user=${encodeURIComponent(user.id)}`;
+			const connectUrl = getConnectUrl(urlService.getInstanceBaseUrl(), workflowId, user.id);
 
 			// A client also sends `cancel` when the request times out, and the user can still be on the
 			// page then. Only `decline` is a refusal.
