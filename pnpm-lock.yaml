@@ -221,7 +221,7 @@ overrides:
   google-gax: ^4.3.7
   date-fns: 2.30.0
   date-fns-tz: 2.0.0
-  flatted: 3.4.2
+  flatted: 3.6.1
   ioredis: 6.0.0
   nodemailer: 10.1.4
   validator: 13.15.26
@@ -776,8 +776,8 @@ importers:
         specifier: 0.14.0
         version: 0.14.0
       flatted:
-        specifier: 3.4.2
-        version: 3.4.2
+        specifier: 3.6.1
+        version: 3.6.1
       lodash:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=ddd14a4b54ef04cca8c14d5b86b667b43c59d3f4116be7262950978dfff234ba)
@@ -1752,8 +1752,8 @@ importers:
         specifier: 5.0.2
         version: 5.0.2
       flatted:
-        specifier: 3.4.2
-        version: 3.4.2
+        specifier: 3.6.1
+        version: 3.6.1
       formidable:
         specifier: 3.5.4
         version: 3.5.4
@@ -2526,8 +2526,8 @@ importers:
         specifier: 1.20.0
         version: 1.20.0(debug@4.4.1)
       flatted:
-        specifier: 3.4.2
-        version: 3.4.2
+        specifier: 3.6.1
+        version: 3.6.1
       js-base64:
         specifier: 'catalog:'
         version: 3.7.2(patch_hash=bb02fdf69495c7b0768791b60ab6e1a002053b8decd19a174f5755691e5c9500)
@@ -2822,8 +2822,8 @@ importers:
         specifier: ^2.0.2
         version: 2.0.5
       flatted:
-        specifier: 3.4.2
-        version: 3.4.2
+        specifier: 3.6.1
+        version: 3.6.1
       highlight.js:
         specifier: catalog:frontend
         version: 11.12.0
@@ -3395,8 +3395,8 @@ importers:
         specifier: 2.2.2
         version: 2.2.2(eslint@9.29.0(jiti@2.6.1))
       flatted:
-        specifier: 3.4.2
-        version: 3.4.2
+        specifier: 3.6.1
+        version: 3.6.1
       generate-schema:
         specifier: 2.6.0
         version: 2.6.0
@@ -11820,8 +11820,8 @@ packages:
     resolution: {integrity: sha512-b6suED+5/3rTpUBdG1gupIl8MPFCAMA0QXwmljLhvCUKcUvdE4gWky9zpuGCcXHOsz4J9wPGNWq6OKpmIzz3hQ==}
     hasBin: true
 
-  flatted@3.4.2:
-    resolution: {integrity: sha512-PjDse7RzhcPkIJwy5t7KPWQSZ9cAbzQXcafsetQoD7sOJRQlGikNbx7yZp2OotDnJyrDcbyRq3Ttb18iYOqkxA==}
+  flatted@3.6.1:
+    resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
 
   fn.name@1.1.0:
     resolution: {integrity: sha512-GRnmB5gPyJpAhTQdSZTSp9uaPSvl09KoYcMQtsB9rQoOmzs9dH6ffeccH+Z+cv6P68Hu5bC6JjRh4Ah/mHSNRw==}
@@ -29118,18 +29118,18 @@ snapshots:
 
   flat-cache@4.0.1:
     dependencies:
-      flatted: 3.4.2
+      flatted: 3.6.1
       keyv: 4.5.4
 
   flat-cache@6.1.12:
     dependencies:
       cacheable: 1.10.3
-      flatted: 3.4.2
+      flatted: 3.6.1
       hookified: 1.11.0
 
   flat@5.0.2: {}
 
-  flatted@3.4.2: {}
+  flatted@3.6.1: {}
 
   fn.name@1.1.0: {}
 
