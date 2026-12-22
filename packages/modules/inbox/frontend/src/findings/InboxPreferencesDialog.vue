@@ -6,6 +6,7 @@
 import {
 	N8nButton,
 	N8nDialog,
+	N8nIconButton,
 	N8nDialogBody,
 	N8nSegmentControl,
 	N8nSettingsRow,
@@ -14,15 +15,28 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { ref, watch } from 'vue';
 
-import { loadPreferences, savePreferences, type NotificationPreferences } from './inboxFindings';
+import type { SlackRule } from './inboxFindings';
+import { useNotificationPreferences } from './useNotificationPreferences';
 
 const open = defineModel<boolean>('open', { required: true });
 const i18n = useI18n();
-const preferences = ref<NotificationPreferences>(loadPreferences());
+const { preferences, removeRule } = useNotificationPreferences();
 
-watch(preferences, savePreferences, { deep: true });
+/** "All fixes in Finance ops", "Sync Zendesk tickets only", "All improvements". */
+function ruleLabel(rule: SlackRule) {
+	if (rule.scope === 'source') {
+		return i18n.baseText(`inbox.findings.slack.rule.source.${rule.kind}`, {
+			interpolate: { name: rule.name ?? '' },
+		});
+	}
+	if (rule.scope === 'project') {
+		return i18n.baseText(`inbox.findings.slack.scope.project.${rule.kind}`, {
+			interpolate: { project: rule.name ?? '' },
+		});
+	}
+	return i18n.baseText(`inbox.findings.slack.scope.all.${rule.kind}`);
+}
 
 const followedOptions = [
 	{ value: 'every', label: i18n.baseText('inbox.findings.preferences.followed.every') },
@@ -98,6 +112,30 @@ function onFollowedChange(value: string | boolean) {
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
+			<template v-if="preferences.slackRules.length">
+				<N8nText tag="h3" size="small" bold :class="$style.heading">{{
+					i18n.baseText('inbox.findings.preferences.alsoInSlack')
+				}}</N8nText>
+				<N8nSettingsRowGroup data-test-id="inbox-preferences-slack-rules">
+					<N8nSettingsRow
+						v-for="rule in preferences.slackRules"
+						:key="rule.id"
+						:title="ruleLabel(rule)"
+					>
+						<template #action>
+							<N8nIconButton
+								icon="trash-2"
+								variant="ghost"
+								size="small"
+								:title="i18n.baseText('inbox.findings.preferences.alsoInSlack.remove')"
+								:aria-label="i18n.baseText('inbox.findings.preferences.alsoInSlack.remove')"
+								data-test-id="inbox-preferences-slack-rule-remove"
+								@click="removeRule(rule.id)"
+							/>
+						</template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</template>
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
@@ -105,5 +143,8 @@ function onFollowedChange(value: string | boolean) {
 <style module lang="scss">
 .intro {
 	margin: 0 0 var(--spacing--sm);
+}
+.heading {
+	margin: var(--spacing--lg) 0 var(--spacing--2xs);
 }
 </style>

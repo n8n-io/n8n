@@ -2,6 +2,7 @@
  * DESIGN PREVIEW ONLY. The state of the Inbox preview: the mock items, the filters by project and by
  * workflow or agent (kept in the route query), and the items that the preview closed.
  */
+import { i18n } from '@n8n/i18n';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, reactive, ref } from 'vue';
@@ -39,13 +40,19 @@ export function useInboxFindingsPreview() {
 
 	if (enabled && !projectNamesRequested) {
 		projectNamesRequested = true;
-		makeRestApiRequest<Array<{ id: string; name: string | null }>>(
+		makeRestApiRequest<Array<{ id: string; name: string | null; type?: string }>>(
 			rootStore.restApiContext,
 			'GET',
 			'/projects/my-projects',
 		)
 			.then((projects) => {
-				projectNames.value = Object.fromEntries(projects.map(({ id, name }) => [id, name ?? '']));
+				// A personal project is named after its owner, with the email. "Personal" reads better.
+				projectNames.value = Object.fromEntries(
+					projects.map(({ id, name, type }) => [
+						id,
+						type === 'personal' ? i18n.baseText('projects.menu.personal') : (name ?? ''),
+					]),
+				);
 			})
 			.catch(() => {
 				projectNamesRequested = false;

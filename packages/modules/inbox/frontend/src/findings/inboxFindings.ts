@@ -35,7 +35,24 @@ export const SOURCE_FILTER_QUERY = 'source';
 /** The name of the agent in a `source=agent:<id>` link, for an agent that the mock does not know. */
 export const SOURCE_NAME_QUERY = 'sourceName';
 
-export type InboxFindingKind = 'workflow_fix' | 'better_model' | 'spend_alert' | 'access_request';
+/**
+ * Named for what the user does with the item. `failure`: something broke and there is no fix yet
+ * (no mock item yet). `fix`: a fix to review. `improvement`: a better model or prompt for an agent.
+ * `spend`: a budget alert. `access`: an access request.
+ */
+export type InboxFindingKind = 'failure' | 'fix' | 'improvement' | 'spend' | 'access';
+
+/** One grey icon for each kind, in the list. */
+export const FINDING_KIND_ICON = {
+	failure: 'triangle-alert',
+	fix: 'life-buoy',
+	improvement: 'trending-up',
+	spend: 'circle-dollar-sign',
+	access: 'key-round',
+} as const satisfies Record<InboxFindingKind, string>;
+
+/** The query of the Improve tab that names the model row to highlight, from "Compare" in the Inbox. */
+export const COMPARE_MODEL_QUERY = 'compareModel';
 export type InboxFindingReason = 'reviewer' | 'follower' | 'financeAdmin' | 'projectAdmin';
 
 export type InboxFindingSource =
@@ -62,6 +79,8 @@ export interface InboxFinding {
 		now: { model: string; reached: string; cost: string; time: string };
 		better: { model: string; reached: string; cost: string; time: string };
 	};
+	/** Improvements: the model that "Compare" highlights on the Improve tab of the agent. */
+	compareModel?: string;
 	/** Access requests: who asks. */
 	requester?: string;
 }
@@ -86,7 +105,7 @@ function betterModelFinding(
 ): InboxFinding {
 	return {
 		type: 'finding',
-		kind: 'better_model',
+		kind: 'improvement',
 		id,
 		state: 'open',
 		title: 'Claude Haiku 4.5 did better than now',
@@ -96,6 +115,7 @@ function betterModelFinding(
 		projectName: project.name,
 		source: { type: 'agent', ...agent },
 		updatedAt: minutesAgo(minutes),
+		compareModel: 'anthropic/claude-haiku-4-5',
 		models: {
 			now: { model: 'GPT-5', reached: '4 of 5', cost: '$0.021', time: '14s' },
 			better: { model: 'Claude Haiku 4.5', reached: '5 of 5', cost: '$0.008', time: '9s' },
@@ -106,7 +126,7 @@ function betterModelFinding(
 const MOCK_FINDINGS: InboxFinding[] = [
 	{
 		type: 'finding',
-		kind: 'workflow_fix',
+		kind: 'fix',
 		id: 'mock-fix-1',
 		state: 'open',
 		title: 'Retry the Zendesk call when it times out',
@@ -120,7 +140,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 	betterModelFinding({ id: 'mock-agent-1', name: 'Support triage' }, support, 'mock-better-1', 45),
 	{
 		type: 'finding',
-		kind: 'spend_alert',
+		kind: 'spend',
 		id: 'mock-spend-75',
 		state: 'open',
 		title: 'Self-healing used 75% of this month’s budget',
@@ -133,7 +153,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 	},
 	{
 		type: 'finding',
-		kind: 'workflow_fix',
+		kind: 'fix',
 		id: 'mock-fix-2',
 		state: 'open',
 		title: 'Map the new invoice date field',
@@ -146,7 +166,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 	},
 	{
 		type: 'finding',
-		kind: 'access_request',
+		kind: 'access',
 		id: 'mock-access-1',
 		state: 'open',
 		title: 'Dana Kim asks for access to Finance ops',
@@ -159,7 +179,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 	},
 	{
 		type: 'finding',
-		kind: 'spend_alert',
+		kind: 'spend',
 		id: 'mock-spend-100',
 		state: 'open',
 		title: 'Self-healing paused: budget used',
@@ -172,7 +192,7 @@ const MOCK_FINDINGS: InboxFinding[] = [
 	},
 	{
 		type: 'finding',
-		kind: 'better_model',
+		kind: 'improvement',
 		id: 'mock-better-closed',
 		state: 'closed',
 		title: 'Gemini 2.5 Flash did better than now',
@@ -193,6 +213,20 @@ export function inboxFindings(agent?: { id: string; name: string; projectId?: st
 	if (!agent || MOCK_FINDINGS.some(({ source }) => source?.id === agent.id)) return MOCK_FINDINGS;
 	const project = { id: agent.projectId ?? support.id, name: agent.projectId ? '' : support.name };
 	return [betterModelFinding(agent, project, `mock-better-${agent.id}`, 5), ...MOCK_FINDINGS];
+}
+
+/**
+ * The numbers of the model that "Compare" highlights, for an agent whose Improve tab has not tested
+ * that model. The Improve tab then shows it as a preview row.
+ */
+export function comparePreview(model: string) {
+	if (model !== 'anthropic/claude-haiku-4-5') return undefined;
+	return {
+		label: 'Claude Haiku 4.5',
+		model,
+		numbers: { reached: 5, total: 5, costUsd: 0.008, durationMs: 9000 },
+		now: { reached: 4, total: 5, costUsd: 0.021, durationMs: 14000 },
+	};
 }
 
 /** The open preview items of one agent, for the link on its Improve tab. */
@@ -242,11 +276,29 @@ export function reasonOf(
 	return 'reviewer';
 }
 
+/** The kinds that can also go to Slack. */
+export type SlackRuleKind = 'fix' | 'improvement' | 'spend';
+export type SlackRuleScope = 'source' | 'project' | 'all';
+
+/** "Get fixes like this in Slack": one kind, for one workflow or agent, one project, or all. */
+export interface SlackRule {
+	id: string;
+	kind: SlackRuleKind;
+	scope: SlackRuleScope;
+	/** The workflow or agent name (scope `source`), or the project name (scope `project`). */
+	name?: string;
+	/** The workflow or agent (`source`) or project (`project`) id, to find the rule again. */
+	targetId?: string;
+	/** `source` rules only: a workflow or an agent, for the wording. */
+	sourceType?: 'workflow' | 'agent';
+}
+
 export type NotificationPreferences = {
 	email: boolean;
 	slackConnected: boolean;
 	/** `digest` is the daily digest. */
 	followed: 'every' | 'digest' | 'weekly';
+	slackRules: SlackRule[];
 };
 
 const PREFERENCES_STORAGE_KEY = 'N8N_DEV_INBOX_FINDINGS_PREFERENCES';
@@ -256,6 +308,7 @@ export function loadPreferences(): NotificationPreferences {
 		email: true,
 		slackConnected: false,
 		followed: 'every',
+		slackRules: [],
 	};
 	try {
 		const saved = globalThis.localStorage?.getItem(PREFERENCES_STORAGE_KEY);

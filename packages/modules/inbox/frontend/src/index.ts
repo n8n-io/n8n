@@ -10,5 +10,7 @@ export {
 	PROJECT_FILTER_QUERY,
 	SOURCE_FILTER_QUERY,
 	SOURCE_NAME_QUERY,
+	COMPARE_MODEL_QUERY,
+	comparePreview,
 	openFindingsForAgent,
 } from './findings/inboxFindings';

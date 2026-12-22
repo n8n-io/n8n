@@ -11,7 +11,9 @@ import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 
-import type { InboxFinding } from './inboxFindings';
+import InboxFindingSlackRow from './InboxFindingSlackRow.vue';
+import { COMPARE_MODEL_QUERY, type InboxFinding } from './inboxFindings';
+import { isSlackRuleKind } from './useNotificationPreferences';
 
 const props = defineProps<{ finding: InboxFinding }>();
 const emit = defineEmits<{ close: [id: string] }>();
@@ -30,13 +32,18 @@ function closeItem() {
 	emit('close', props.finding.id);
 }
 
-function openImprove() {
+/** Opens the Improve tab of the agent, with the row of the better model highlighted. */
+function compare() {
 	const source = props.finding.source;
 	if (source?.type !== 'agent' || source.id.startsWith('mock-')) return previewOnly();
 	void router.push({
 		name: AGENT_BUILDER_VIEW,
 		params: { projectId: props.finding.projectId, agentId: source.id },
-		query: { section: 'quality', from: 'inbox' },
+		query: {
+			section: 'quality',
+			from: 'inbox',
+			[COMPARE_MODEL_QUERY]: props.finding.compareModel,
+		},
 	});
 }
 
@@ -60,7 +67,7 @@ function openSelfHealing() {
 				i18n.baseText(`inbox.findings.reason.${finding.reason}`)
 			}}</N8nText>
 			<div v-if="isOpen" :class="$style.actions">
-				<template v-if="finding.kind === 'workflow_fix'">
+				<template v-if="finding.kind === 'fix'">
 					<N8nButton
 						variant="outline"
 						size="small"
@@ -73,20 +80,22 @@ function openSelfHealing() {
 						@click="previewOnly"
 					/>
 				</template>
-				<template v-else-if="finding.kind === 'better_model'">
+				<template v-else-if="finding.kind === 'improvement'">
 					<N8nButton
 						variant="outline"
 						size="small"
-						:label="i18n.baseText('inbox.findings.action.close')"
-						@click="closeItem"
+						:label="i18n.baseText('inbox.findings.action.compare')"
+						data-test-id="inbox-finding-compare"
+						@click="compare"
 					/>
 					<N8nButton
 						size="small"
-						:label="i18n.baseText('inbox.findings.action.openImprove')"
-						@click="openImprove"
+						:label="i18n.baseText('inbox.findings.action.applyToDraft')"
+						data-test-id="inbox-finding-apply"
+						@click="previewOnly"
 					/>
 				</template>
-				<template v-else-if="finding.kind === 'spend_alert'">
+				<template v-else-if="finding.kind === 'spend'">
 					<N8nButton
 						variant="outline"
 						size="small"
@@ -146,6 +155,13 @@ function openSelfHealing() {
 				</tbody>
 			</table>
 		</div>
+		<InboxFindingSlackRow
+			v-if="isOpen && isSlackRuleKind(finding.kind)"
+			:key="finding.id"
+			:finding="finding"
+			:kind="finding.kind"
+			:class="$style.slack"
+		/>
 	</section>
 </template>
 
@@ -191,6 +207,11 @@ function openSelfHealing() {
 }
 .text {
 	margin: 0;
+}
+/* The quiet last row of the item. */
+.slack {
+	margin-top: var(--spacing--lg);
+	max-width: var(--review-activity--max-width);
 }
 .models {
 	border-collapse: collapse;

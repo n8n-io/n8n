@@ -8,11 +8,13 @@
  */
 import { N8nLink } from '@n8n/design-system';
 import {
+	COMPARE_MODEL_QUERY,
 	INBOX_VIEW,
 	PROJECT_FILTER_QUERY,
 	SHOW_INBOX_FINDINGS_PREVIEW,
 	SOURCE_FILTER_QUERY,
 	SOURCE_NAME_QUERY,
+	comparePreview,
 	openFindingsForAgent,
 } from '@n8n/frontend-module-inbox';
 import { useI18n } from '@n8n/i18n';
@@ -306,11 +308,40 @@ const triedRows = computed<ModelTableRow[]>(() =>
  * Now on top, then the models that beat now, then the other tested models. The tested models keep
  * their own order in each group. A worse model stays until the builder removes it.
  */
-const rows = computed<ModelTableRow[]>(() => [
-	nowRow.value,
-	...triedRows.value.filter((row) => row.better),
-	...triedRows.value.filter((row) => !row.better),
-]);
+const rows = computed<ModelTableRow[]>(() => {
+	const all = [
+		nowRow.value,
+		...triedRows.value.filter((row) => row.better),
+		...triedRows.value.filter((row) => !row.better),
+	];
+	return SHOW_INBOX_FINDINGS_PREVIEW ? withCompareHighlight(all) : all;
+});
+
+// DESIGN PREVIEW: "Compare" in the Inbox names a model in the query. Its row gets a brief
+// highlight. When this agent has not tested that model, the mock numbers show as a better row.
+const compareModel = computed(() => queryString(COMPARE_MODEL_QUERY));
+
+function withCompareHighlight(all: ModelTableRow[]): ModelTableRow[] {
+	const model = compareModel.value;
+	if (!model) return all;
+	if (all.some(({ id }) => id.split('@')[0] === model)) {
+		return all.map((row) => (row.id.split('@')[0] === model ? { ...row, highlighted: true } : row));
+	}
+	const preview = comparePreview(model);
+	if (!preview) return all;
+	const cells = modelCells(preview.numbers, nowNumbers.value ?? preview.now);
+	const previewRow: ModelTableRow = {
+		id: preview.model,
+		kind: 'model',
+		label: preview.label,
+		model: preview.model,
+		cells,
+		better: isBetterThanNow(cells),
+		summary: summaryOf(cells),
+		highlighted: true,
+	};
+	return [all[0], previewRow, ...all.slice(1)];
+}
 
 // ---------------------------------------------------------------------------
 // The selected row

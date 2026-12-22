@@ -62,6 +62,8 @@ export interface ModelTableRow {
 	failed?: string;
 	/** The model is applied to the draft: the second line says so, with Undo. */
 	applied?: boolean;
+	/** DESIGN PREVIEW: "Compare" in the Inbox opened this row. It gets a brief highlight. */
+	highlighted?: boolean;
 	/** The run tile under the row, while the model replays its examples. */
 	run?: {
 		open: boolean;
@@ -209,12 +211,14 @@ function formatDelta(delta: LandingDelta | null): string {
 								{
 									[$style.selectable]: selectable(row),
 									[$style.selected]: isSelected(row),
+									[$style.highlighted]: row.highlighted,
 								},
 							]"
 							data-test-id="agent-quality-model-row"
 							:data-kind="row.kind"
 							:data-selected="isSelected(row) ? 'true' : undefined"
 							:data-failed="row.failed ? 'true' : undefined"
+							:data-highlighted="row.highlighted ? 'true' : undefined"
 							@click="select(row)"
 						>
 							<span role="rowheader" :class="[$style.cell, $style.labelCell]">
@@ -584,6 +588,28 @@ $row-line: var(--border-width) solid var(--border-color--subtle);
 
 .modelRow {
 	min-height: var(--height--3xl);
+}
+
+/* DESIGN PREVIEW: the row that "Compare" in the Inbox opened. A tint that fades out once. */
+.highlighted {
+	animation: compare-highlight 2.4s ease-out both;
+
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+		box-shadow: inset 2px 0 0 var(--color--warning);
+	}
+}
+
+@keyframes compare-highlight {
+	0%,
+	40% {
+		background-color: var(--color--warning--tint-2);
+		box-shadow: inset 2px 0 0 var(--color--warning);
+	}
+	100% {
+		background-color: transparent;
+		box-shadow: inset 2px 0 0 transparent;
+	}
 }
 
 .selectable {
