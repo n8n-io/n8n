@@ -206,6 +206,16 @@
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
 		},
+		"@n8n/fault-harness#test": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
+			]
+		},
 		"@n8n/oxlint-config#test": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
@@ -246,6 +256,16 @@
 			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
 			"outputs": ["coverage/**", "*.xml"],
 			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"]
+		},
+		"@n8n/fault-harness#test:unit": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "VITEST_SHARD"],
+			"passThroughEnv": ["CHANGED_FILES"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/packages/quality/testing/playwright/tests/infrastructure/fault-harness/**"
+			]
 		},
 		"@n8n/oxlint-config#test:unit": {
 			"dependsOn": ["^build:lint-config", "build:lint-config", "//#test-inputs"],
