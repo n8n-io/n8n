@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import {
 	N8nActionDropdown,
 	N8nButton,
+	N8nButtonGroup,
 	N8nIconButton,
 	type ActionDropdownItem,
 } from '@n8n/design-system';
@@ -42,12 +43,11 @@ const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
 </script>
 
 <template>
-	<div :class="$style.group">
+	<N8nButtonGroup>
 		<N8nButton
 			variant="outline"
 			:label="label"
 			:disabled="disabled"
-			:class="$style.main"
 			v-bind="$attrs"
 			@click="emit('click')"
 		/>
@@ -63,36 +63,9 @@ const dropdownItems = computed<Array<ActionDropdownItem<string>>>(() =>
 					icon="chevron-down"
 					:aria-label="toggleLabel"
 					:disabled="disabled"
-					:class="$style.toggle"
 					data-test-id="split-button-toggle"
 				/>
 			</template>
 		</N8nActionDropdown>
-	</div>
+	</N8nButtonGroup>
 </template>
-
-<style lang="scss" module>
-.group {
-	display: inline-flex;
-	border: 1px solid var(--border-color);
-	border-radius: var(--radius--full);
-
-	.main,
-	.toggle {
-		--button--border--shadow: 0 0 0 0 transparent;
-		--button--border--shadow--hover: 0 0 0 0 transparent;
-		--button--border--shadow--active: 0 0 0 0 transparent;
-	}
-
-	.main {
-		border-top-right-radius: 0;
-		border-bottom-right-radius: 0;
-	}
-
-	.toggle {
-		border-top-left-radius: 0;
-		border-bottom-left-radius: 0;
-		border-left: 1px solid var(--border-color);
-	}
-}
-</style>

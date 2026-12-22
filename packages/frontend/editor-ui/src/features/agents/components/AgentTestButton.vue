@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
-import { N8nActionDropdown, N8nButton, N8nIconButton } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nButtonGroup, N8nIconButton } from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 
@@ -102,7 +102,7 @@ function onMenuSelect(id: string) {
 </script>
 
 <template>
-	<div :class="[$style.root, { [$style.group]: hasSchedules }]">
+	<component :is="hasSchedules ? N8nButtonGroup : 'div'" :class="{ [$style.root]: !hasSchedules }">
 		<AgentValidationTooltip
 			:disabled="!isDisabled && !props.iconOnly"
 			:fallback="isDisabled ? disabledTooltip : label"
@@ -118,10 +118,7 @@ function onMenuSelect(id: string) {
 				:icon-only="props.iconOnly"
 				:aria-pressed="props.iconOnly ? props.isPreviewOpen : undefined"
 				:data-state="props.iconOnly ? (props.isPreviewOpen ? 'on' : 'off') : undefined"
-				:class="{
-					[$style.pressed]: props.iconOnly && props.isPreviewOpen,
-					[$style.groupButtonStart]: hasSchedules,
-				}"
+				:class="{ [$style.pressed]: props.iconOnly && props.isPreviewOpen }"
 				:disabled="isDisabled"
 				focusable-when-disabled
 				:data-testid="props.testId"
@@ -137,7 +134,6 @@ function onMenuSelect(id: string) {
 		>
 			<template #activator>
 				<N8nIconButton
-					:class="$style.groupButtonEnd"
 					:variant="props.iconOnly ? 'outline' : props.variant"
 					icon="chevron-down"
 					:aria-label="i18n.baseText('agents.builder.tasks.test.menuAriaLabel' as BaseTextKey)"
@@ -145,7 +141,7 @@ function onMenuSelect(id: string) {
 				/>
 			</template>
 		</N8nActionDropdown>
-	</div>
+	</component>
 </template>
 
 <style lang="scss" module>
@@ -154,27 +150,10 @@ function onMenuSelect(id: string) {
 	display: contents;
 }
 
-.group {
-	display: inline-flex;
-}
-
 .pressed[aria-pressed='true'] {
 	background-color: var(--button--color--background-active);
 	box-shadow:
 		inset var(--button--border--shadow--active),
 		var(--button--shadow--active);
-}
-
-.groupButtonStart,
-.groupButtonStart:disabled,
-.groupButtonStart:hover:disabled {
-	border-start-end-radius: 0;
-	border-end-end-radius: 0;
-}
-
-.groupButtonEnd {
-	border-start-start-radius: 0;
-	border-end-start-radius: 0;
-	margin-inline-start: -1px;
 }
 </style>

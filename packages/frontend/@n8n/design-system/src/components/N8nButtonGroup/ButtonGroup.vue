@@ -57,7 +57,7 @@ defineSlots<{ default?: () => unknown }>();
 			inset-inline-start: 0;
 			z-index: 1;
 			width: 1px;
-			background-color: var(--border-color);
+			background-color: var(--button-group--divider-color, var(--border-color));
 			pointer-events: none;
 		}
 	}
