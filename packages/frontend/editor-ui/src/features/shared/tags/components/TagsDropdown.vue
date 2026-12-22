@@ -20,7 +20,6 @@ interface TagsDropdownProps {
 	createEnabled?: boolean;
 	manageEnabled?: boolean;
 	createTag?: (name: string) => Promise<ITag>;
-	multipleLimit?: number;
 	createTagI18nKey?: BaseTextKey;
 	/**
 	 * i18n key for a note explaining why creating a tag isn't available, shown under
@@ -42,7 +41,6 @@ const props = withDefaults(defineProps<TagsDropdownProps>(), {
 	createEnabled: true,
 	manageEnabled: true,
 	createTag: undefined,
-	multipleLimit: 0,
 	createTagI18nKey: 'tagsDropdown.createTag',
 	createBlockedI18nKey: undefined,
 });
@@ -59,7 +57,6 @@ const CREATE_KEY = '__create';
 const MESSAGE_KEY = '__message';
 
 const selectRef = useTemplateRef<{ focusOnInput: () => void }>('selectRef');
-const lookupGeneration = ref(0);
 
 const filter = ref('');
 const focused = ref(false);
@@ -84,16 +81,7 @@ const containerClasses = computed(() => {
 	return { 'tags-container': true, focused: focused.value };
 });
 
-const dropdownClasses = computed(() =>
-	[
-		'tags-dropdown',
-		`tags-dropdown-${dropdownId}`,
-		props.createEnabled ? 'tags-dropdown-create-enabled' : '',
-		props.manageEnabled ? 'tags-dropdown-manage-enabled' : '',
-	]
-		.filter(Boolean)
-		.join(' '),
-);
+const dropdownClasses = computed(() => ['tags-dropdown', `tags-dropdown-${dropdownId}`].join(' '));
 
 const emptyMessage = computed(() => {
 	if (props.createEnabled) return i18n.baseText('tagsDropdown.typeToCreateATag');
@@ -188,26 +176,12 @@ function onInputKeydown(event: KeyboardEvent) {
 		emit('esc');
 		return;
 	}
-	if (event.key !== 'Enter') return;
+	if (event.key !== 'Enter' || filter.value.length > 0) return;
 
-	if (filter.value.length === 0) {
-		event.stopPropagation();
-		preventUpdate.value = true;
-		emit('blur');
-		if (event.target instanceof HTMLInputElement) event.target.blur();
-		return;
-	}
-
-	if (props.createEnabled && !props.isLoading && options.value.length === 0) {
-		const highlighted = document.querySelector('[role="option"][data-highlighted]');
-		const createHighlighted = highlighted?.querySelector('[data-icon="circle-plus"]');
-		// Enter selects the highlighted option. Create only when that option is the create action.
-		if (highlighted && !createHighlighted) return;
-
-		event.preventDefault();
-		event.stopPropagation();
-		void onCreate();
-	}
+	event.stopPropagation();
+	preventUpdate.value = true;
+	emit('blur');
+	if (event.target instanceof HTMLInputElement) event.target.blur();
 }
 
 function bindInput() {
@@ -262,10 +236,6 @@ async function onCreate() {
 	}
 }
 
-function isStringArray(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
-}
-
 function openManageTags() {
 	filter.value = '';
 	dropdownOpen.value = false;
@@ -273,32 +243,10 @@ function openManageTags() {
 	emit('blur');
 }
 
-function onTagsUpdated(value: unknown) {
-	if (!isStringArray(value)) return;
+function onTagsUpdated(value: string[] | undefined) {
+	if (!Array.isArray(value)) return;
 
-	if (value.includes(MANAGE_KEY)) {
-		openManageTags();
-		return;
-	}
-	if (value.includes(CREATE_KEY)) {
-		void onCreate();
-		return;
-	}
-
-	const selected = value.filter((id) => id !== MESSAGE_KEY && Boolean(props.tagsById[id]));
-	if (selected.length !== value.filter((id) => id !== MESSAGE_KEY).length) {
-		// A comma in the search text can add free text. Keep only known tag ids.
-		if (selected.join('\0') !== appliedTags.value.join('\0')) {
-			emit('update:modelValue', selected);
-		}
-		void nextTick(() => {
-			lookupGeneration.value += 1;
-			void nextTick(() => focusOnInput());
-		});
-		return;
-	}
-	if (props.multipleLimit > 0 && selected.length > props.multipleLimit) return;
-
+	const selected = value.filter((id) => Boolean(props.tagsById[id]));
 	const removedTag = selected.length < appliedTags.value.length;
 	setTimeout(() => {
 		if (!preventUpdate.value) {
@@ -340,7 +288,6 @@ onClickOutside(
 <template>
 	<div ref="container" :class="containerClasses" @keydown.stop>
 		<N8nCombobox
-			:key="lookupGeneration"
 			ref="selectRef"
 			:open="dropdownOpen"
 			:model-value="appliedTags"
