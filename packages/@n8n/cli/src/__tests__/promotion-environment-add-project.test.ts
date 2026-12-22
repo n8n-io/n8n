@@ -66,7 +66,7 @@ describe('promotion-environment add-project command', () => {
 	});
 
 	it('prints nothing with --quiet', async () => {
-		const { command, stdout, stderr } = stubCommand({ quiet: true });
+		const { command, stdout, stderr } = stubCommand({ quiet: true, format: 'table' });
 
 		await command.run();
 

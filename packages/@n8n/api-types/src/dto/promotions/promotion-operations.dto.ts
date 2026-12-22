@@ -53,7 +53,7 @@ export const promotePackageCountsSchema = z.object({
 	tags: count(),
 });
 
-/** A step that failed after the main change succeeded. `linkUrl` is an http(s) URL that n8n wrote. */
+/** A side step that failed while the main change succeeded. `linkUrl` is an http(s) URL that n8n wrote. */
 export const promotionPromoteWarningSchema = z.object({
 	message: z.string(),
 	linkUrl: z.string().optional(),
