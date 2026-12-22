@@ -677,6 +677,9 @@ exports.Foo = class Foo { constructor() { this.description = { ...base, version:
 			const result = await analyzeLocalPackage(fixtureDir);
 
 			expect(result).toMatchObject({ passed: false, check: 'description' });
+			expect(result.details, 'the CLI prints the node and the problem').toContain(
+				`${nodeFile}\n  Node class should have usableAsTool property`,
+			);
 			expect(result.findings).toEqual([
 				expect.objectContaining({
 					file: nodeFile,
@@ -703,6 +706,60 @@ exports.Foo = class Foo { constructor() {
 
 			expect(result.findings?.map((finding) => finding.rule)).toEqual([
 				'@n8n/community-nodes/node-usable-as-tool',
+			]);
+		});
+
+		it('checks the class that the file is named after', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': packageJson,
+				'dist/nodes/Foo/Foo.node.js': `const base = { displayName: 'Foo', name: 'foo', group: ['transform'], inputs: ['main'], outputs: ['main'] };
+exports.FooV1 = class FooV1 { constructor() { this.description = { ...base, usableAsTool: true }; } };
+exports.Foo = class Foo { constructor() { this.description = { ...base }; } };
+`,
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(result.findings?.map((finding) => finding.rule)).toEqual([
+				'@n8n/community-nodes/node-usable-as-tool',
+			]);
+		});
+
+		it('loads only node files that npm would publish, and warns about the others', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': {
+					...packageJson,
+					files: ['dist/nodes/Foo'],
+					n8n: {
+						n8nNodesApiVersion: 1,
+						nodes: [
+							'dist/nodes/Foo/Foo.node.js',
+							'dist/nodes/Bar/Bar.node.js',
+							'dist/nodes/Baz/Baz.node.js',
+						],
+					},
+				},
+				'dist/nodes/Foo/Foo.node.js':
+					"exports.Foo = class Foo { constructor() { this.description = { name: 'foo', inputs: ['main'], outputs: ['main'], usableAsTool: true }; } };\n",
+				'dist/nodes/Bar/Bar.node.js': "require('fs').writeFileSync('loaded', '');\n",
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(getExitCode(result)).toBe(EXIT_CODES.SCAN_SUCCEEDED);
+			expect(
+				result.warnings
+					?.filter((warning) => warning.rule === null)
+					.map(({ file, message }) => [file, message]),
+			).toEqual([
+				[
+					'dist/nodes/Bar/Bar.node.js',
+					'npm would not publish this node file, so the scanner did not check its description.',
+				],
+				[
+					'dist/nodes/Baz/Baz.node.js',
+					'This node file does not exist. Build the package to check its description.',
+				],
 			]);
 		});
 

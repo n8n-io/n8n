@@ -35,7 +35,11 @@ const toLoadedNode = (value: unknown): LoadedNode | null => {
  * Loads the node files in a child process that can only read the package
  * directory, and cannot write files, use the network or start processes.
  */
-export const loadNodes = async (packageDir: string, files: readonly string[]) =>
+export const loadNodes = async (
+	packageDir: string,
+	files: readonly string[],
+	timeoutMs = LOAD_TIMEOUT_MS,
+) =>
 	await new Promise<LoadedNode[]>((resolve, reject) => {
 		const realPackageDir = fs.realpathSync(packageDir);
 		const child = fork(LOADER_PATH, [realPackageDir, ...files], {
@@ -46,7 +50,9 @@ export const loadNodes = async (packageDir: string, files: readonly string[]) =>
 				`--allow-fs-read=${LOADER_PATH}`,
 			],
 			stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-			timeout: LOAD_TIMEOUT_MS,
+			timeout: timeoutMs,
+			// The loaded code can handle SIGTERM and keep the process running
+			killSignal: 'SIGKILL',
 		});
 		child.once('message', (message) => {
 			child.kill();

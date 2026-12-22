@@ -69,4 +69,15 @@ describe('loadNodes', () => {
 		});
 		expect(fs.existsSync(target)).toBe(false);
 	});
+
+	it('stops a node that ignores SIGTERM when the time is up', async () => {
+		packageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-load-'));
+		fs.writeFileSync(path.join(packageDir, 'package.json'), '{}');
+		fs.writeFileSync(
+			path.join(packageDir, 'Foo.node.js'),
+			"process.on('SIGTERM', () => {});\nsetInterval(() => {}, 1000);\nwhile (true) {}\n",
+		);
+
+		await expect(loadNodes(packageDir, ['Foo.node.js'], 500)).rejects.toThrow('SIGKILL');
+	});
 });

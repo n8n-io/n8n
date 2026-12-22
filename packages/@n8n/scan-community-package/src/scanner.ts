@@ -666,16 +666,38 @@ const wholeFileFinding = (file: string, rule: string | null, message: string): F
 	origin: 'package',
 });
 
-/** Returns the built files of the nodes in `n8n.nodes` that are in the package directory */
-const findBuiltNodeFiles = (packageDir: string, packageJson: unknown): string[] => {
+/**
+ * Returns the node files in `n8n.nodes` that npm would publish, because the lint
+ * step checked only these. Each other node file gets a warning.
+ */
+const findPublishedNodeFiles = (
+	packageDir: string,
+	packageJson: unknown,
+	publishedJsFiles: readonly string[],
+): { files: string[]; warnings: Finding[] } => {
 	const nodes = field(field(packageJson, 'n8n'), 'nodes');
-	return (Array.isArray(nodes) ? nodes : []).filter(
-		(file): file is string =>
-			typeof file === 'string' &&
-			isContainedWithin(packageDir, path.join(packageDir, file)) &&
-			fs.existsSync(path.join(packageDir, file)),
+	const declaredFiles = (Array.isArray(nodes) ? nodes : []).filter(
+		(file) => typeof file === 'string',
 	);
+	const published = new Set(publishedJsFiles);
+
+	const files = declaredFiles.filter((file) => published.has(file));
+	const warnings = declaredFiles
+		.filter((file) => !published.has(file))
+		.map((file) =>
+			wholeFileFinding(
+				file,
+				null,
+				fs.existsSync(path.join(packageDir, file))
+					? 'npm would not publish this node file, so the scanner did not check its description.'
+					: 'This node file does not exist. Build the package to check its description.',
+			),
+		);
+	return { files, warnings };
 };
+
+const formatDescriptionFindings = (findings: readonly Finding[]): string =>
+	findings.map((finding) => `${finding.file}\n  ${finding.message}  (${finding.rule})`).join('\n');
 
 /**
  * Loads the built nodes and checks their descriptions, for rules that need the
@@ -685,29 +707,40 @@ const findBuiltNodeFiles = (packageDir: string, packageJson: unknown): string[] 
 export const checkNodeDescriptions = async (
 	packageDir: string,
 	packageJson: unknown,
+	publishedJsFiles: readonly string[],
 ): Promise<AnalysisResult> => {
-	const files = findBuiltNodeFiles(packageDir, packageJson);
-	if (files.length === 0) return { passed: true };
+	const { files, warnings: fileWarnings } = findPublishedNodeFiles(
+		packageDir,
+		packageJson,
+		publishedJsFiles,
+	);
+	if (files.length === 0) return { passed: true, warnings: fileWarnings };
 
 	let nodes: Awaited<ReturnType<typeof loadNodes>>;
 	try {
 		nodes = await loadNodes(packageDir, files);
 	} catch (error: unknown) {
 		const message = `Could not load the nodes to check their descriptions: ${errorMessage(error)}`;
-		return { passed: true, warnings: [wholeFileFinding('package.json', null, message)] };
+		return {
+			passed: true,
+			warnings: [...fileWarnings, wholeFileFinding('package.json', null, message)],
+		};
 	}
 
-	const warnings = nodes.flatMap((node) =>
-		'error' in node
-			? [
-					wholeFileFinding(
-						node.file,
-						null,
-						`Could not load the node to check its description: ${node.error}`,
-					),
-				]
-			: [],
-	);
+	const warnings = [
+		...fileWarnings,
+		...nodes.flatMap((node) =>
+			'error' in node
+				? [
+						wholeFileFinding(
+							node.file,
+							null,
+							`Could not load the node to check its description: ${node.error}`,
+						),
+					]
+				: [],
+		),
+	];
 	const problems = await Promise.all(nodes.map(checkUsableAsTool));
 	const findings = problems
 		.filter((problem) => problem !== null)
@@ -718,6 +751,7 @@ export const checkNodeDescriptions = async (
 		passed: false,
 		check: CHECKS.DESCRIPTION,
 		message: `Node description violations found: ${findings.length} in the package`,
+		details: formatDescriptionFindings(findings),
 		findings,
 		warnings,
 	};
@@ -764,7 +798,10 @@ export const analyzeLocalPackage = async (packageDir: string): Promise<PackageSc
 	// Loading a node runs its code, so only a package that passed the lint rules is loaded
 	const result =
 		lintResult.passed && canLoadNodes()
-			? withDescriptionResult(lintResult, await checkNodeDescriptions(packageDir, packageJson))
+			? withDescriptionResult(
+					lintResult,
+					await checkNodeDescriptions(packageDir, packageJson, publishedJsFiles),
+				)
 			: lintResult;
 	writeAnalyzed(label, result);
 

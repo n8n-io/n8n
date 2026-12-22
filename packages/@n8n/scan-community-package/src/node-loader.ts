@@ -21,27 +21,20 @@ const readDescription = (instance: unknown): unknown => {
 };
 
 const loadNode = (packageRequire: NodeJS.Require, file: string): LoadedNode => {
+	// n8n loads the export that the file is named after, for example `Foo` from `Foo.node.js`
+	const [className = ''] = path.basename(file).split('.');
 	try {
 		const exports: unknown = packageRequire(`./${file}`);
-		for (const value of Object.values(isObject(exports) ? exports : {})) {
-			if (typeof value !== 'function') continue;
-			let instance: unknown;
-			try {
-				instance = Reflect.construct(value, []);
-			} catch {
-				continue;
-			}
-			const description = readDescription(instance);
-			if (isObject(description)) {
-				// Fails here, not in `process.send`, for a description that JSON cannot hold
-				return {
-					file,
-					className: value.name,
-					description: JSON.parse(JSON.stringify(description)),
-				};
-			}
+		const nodeClass = isObject(exports) ? exports[className] : undefined;
+		if (typeof nodeClass !== 'function') {
+			return { file, error: `The file does not export a class named "${className}"` };
 		}
-		return { file, error: 'No exported node class with a description found' };
+		const description = readDescription(Reflect.construct(nodeClass, []));
+		if (!isObject(description)) {
+			return { file, error: `The class "${className}" has no description` };
+		}
+		// Fails here, not in `process.send`, for a description that JSON cannot hold
+		return { file, className, description: JSON.parse(JSON.stringify(description)) };
 	} catch (error: unknown) {
 		return { file, error: error instanceof Error ? error.message : String(error) };
 	}
