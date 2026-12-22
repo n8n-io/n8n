@@ -11451,6 +11451,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.16
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
