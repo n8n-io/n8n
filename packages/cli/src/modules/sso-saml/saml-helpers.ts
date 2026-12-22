@@ -1,4 +1,4 @@
-import type { SamlAcsDto, SamlPreferences } from '@n8n/api-types';
+import type { SamlAcsDto } from '@n8n/api-types';
 import { PasswordUtility } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type { Person } from '@n8n/db';
@@ -37,17 +37,6 @@ export async function setSamlLoginEnabled(enabled: boolean): Promise<void> {
 export function setSamlLoginLabel(label: string): void {
 	Container.get(GlobalConfig).sso.saml.loginLabel = label;
 }
-
-export const isSamlPreferences = (candidate: unknown): candidate is SamlPreferences => {
-	const o = candidate as SamlPreferences;
-	return (
-		typeof o === 'object' &&
-		typeof o.metadata === 'string' &&
-		typeof o.mapping === 'object' &&
-		o.mapping !== null &&
-		o.loginEnabled !== undefined
-	);
-};
 
 export async function createUserFromSamlAttributes(
 	attributes: SamlUserAttributes,

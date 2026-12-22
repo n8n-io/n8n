@@ -40,10 +40,7 @@ import type { Response } from 'express';
 
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 

@@ -149,7 +149,22 @@ condition.
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |
 | `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
 | `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/node-icons/*` | The built-in node icons as plain SVG files. See [Node icons](#node-icons).                   |
 | `@n8n/design-system/package.json` | The manifest.                                                                                |
+
+### Node icons
+
+Each built-in node icon `node:<name>` is available as the plain SVG file
+`node-icons/<name>.svg`. Use it in tools that run outside the editor. You do not need Vue
+or a build tool:
+
+```js
+const file = require.resolve('@n8n/design-system/node-icons/http-request.svg');
+const svg = fs.readFileSync(file, 'utf8');
+```
+
+The SVGs use `currentColor`. The matching colours are the
+`--node--icon--color--<iconColor>` tokens in `theme.css`.
 
 ## Develop the package
 
@@ -159,7 +174,7 @@ Run these commands from this directory.
 | ---------------- | ---------------------------------------------------------------------- |
 | `pnpm dev`       | It starts Storybook on http://localhost:6006.                          |
 | `pnpm build`     | It builds `dist`. Build the workspace dependencies first — see step 2. |
-| `pnpm typecheck` | It runs `vue-tsc --noEmit` on `src`.                                   |
+| `pnpm typecheck` | It runs `vize check` on `src`.                                         |
 | `pnpm test`      | It runs the unit tests one time.                                       |
 | `pnpm lint`      | It lints `src`. `pnpm lint:fix` applies the fixes.                     |
 | `pnpm clean`     | It removes `dist` and `.turbo`.                                        |
@@ -214,8 +229,48 @@ the baseline of one component. Put the file filter before `-u`, because `-u` rea
 word as its value. To keep the baseline in another directory, set `N8N_VISUAL_REFERENCE_DIR`
 to an absolute path.
 
-No CI job runs the visual tests yet. A later change adds a job that renders the base branch
-and your branch, and compares them.
+#### Visual tests in CI
+
+The `Visual tests` check runs on a PR that changes the design system, the storybook package,
+the shared frontend sources they use, or the lockfile. It compares the screenshots of your branch
+with the base branch. It is not a required check yet.
+
+The first line of the job summary tells where the base screenshots come from:
+
+- "Baseline: `master` run <link>": the job downloaded the screenshots that a `master` run of
+  `Test: Visual baseline` stored for the same visual inputs as your base. This saves the time of
+  a second render.
+- "Baseline: rendered in this run": the job found no usable stored baseline, so it rendered the
+  base branch itself, before your branch. This happens when no baseline matches, when the stored
+  baseline is incomplete or unreadable, or when the lookup or the download fails. A warning in the
+  job log gives the reason for the last three. The result is the same. Only the job takes longer.
+
+To read the result:
+
+1. Open the `Visual tests / Render screenshots` job and read its summary. It counts the changed
+   and new screenshots and the errors, and lists each one by its story file and name.
+2. Download the `visual-test-diffs` artifact from the summary page of the run. Each changed
+   screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
+   `diff.png` (the changed pixels). A new screenshot has only `head.png`.
+3. An error, for example a story that does not render or does not become stable, fails the
+   check. Fix it in your PR. The label does not approve errors.
+
+If the summary says "Base render failed", run the job again before you approve. If it warns
+that the PR changes the visual test tooling, review those files with care.
+
+To approve the changed and new screenshots, a person with write access adds the
+`visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then
+runs again in a few seconds and passes, and its summary names the approver. If the CI run is
+still going, the re-run starts when the run ends. If a person without write access adds the
+label, it is removed, and a PR comment gives the reason. The label approves only the current
+commit: a new push removes it. A later push that changes screenshots fails the check again until
+someone adds the label again. After a green run, a push that changes no visual input skips the
+check: the screenshots are the ones already approved.
+
+On a PR from a fork, nothing changes the label for you. A label from a person without write
+access stays, and the check rejects it. A push does not remove the label: remove it and add it
+again after each push. After each label change, a maintainer must run the
+`Visual tests / Visual tests` job again from the Checks tab.
 
 When you update `playwright` in the catalog, set `PLAYWRIGHT_IMAGE` in
 `@n8n/storybook/scripts/run-visual-tests.ts` to the same version and digest. Then make a new

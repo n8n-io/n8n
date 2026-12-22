@@ -14,14 +14,10 @@ export interface AiActivityThinkingItem {
 	segments: AiThinkingSegment[];
 	active: boolean;
 	awaitingInput?: boolean;
-	/** Persisted duration. The label uses the longer of this and the observed time. */
-	durationSec?: number;
 	/** Replaces the rotating thinking words while active. */
 	activityLabel?: string;
 	/** Replaces the generic "Thinking" while active. */
 	idleLabel?: string;
-	/** Replaces "Thought for Ns" when done. */
-	settledLabel?: string;
 	testId?: string;
 }
 
@@ -76,10 +72,20 @@ export interface AiActivityStepItem {
 	testId?: string;
 }
 
+/** Text that the agent writes between its steps. It shows as a message, not in a panel. */
+export interface AiActivityTextItem {
+	kind: 'text';
+	id: string;
+	/** Markdown. */
+	content: string;
+	streaming?: boolean;
+}
+
 export type AiActivityItem<TTool = unknown> =
 	| AiActivityThinkingItem
 	| AiActivityToolItem<TTool>
-	| AiActivityStepItem;
+	| AiActivityStepItem
+	| AiActivityTextItem;
 
 /** Adjacent tool calls, made by `groupActivityItems`. */
 export interface AiActivityToolGroupItem<TTool = unknown> {

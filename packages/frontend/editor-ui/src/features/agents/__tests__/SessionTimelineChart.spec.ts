@@ -444,3 +444,33 @@ it('shows the signal label and task status in the chart popover', async () => {
 		vi.useRealTimers();
 	}
 });
+
+it('labels fired wakeup items as Wakeup instead of Scheduling', async () => {
+	vi.useFakeTimers();
+	const w = mountChart({
+		items: [
+			item({
+				kind: 'wakeup',
+				timestamp: 1000,
+				endTimestamp: 1000,
+				content: 'Check deployment',
+			}),
+		],
+	});
+
+	try {
+		const block = w.get('[data-test-id="timeline-block"]');
+		expect(block.attributes('aria-label')).toContain('Wakeup');
+		expect(block.attributes('aria-label')).not.toContain('Scheduling');
+
+		await block.trigger('focus');
+		await vi.runAllTimersAsync();
+
+		const details = w.get('[data-test-id="timeline-hover-card"]');
+		expect(details.find('[aria-label="Wakeup"]').exists()).toBe(true);
+		expect(details.find('[aria-label="Scheduling"]').exists()).toBe(false);
+	} finally {
+		w.unmount();
+		vi.useRealTimers();
+	}
+});

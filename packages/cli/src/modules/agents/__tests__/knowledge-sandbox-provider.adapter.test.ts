@@ -115,7 +115,7 @@ describe('AgentKnowledgeSandboxProvider', () => {
 			const provider = new AgentKnowledgeSandboxProvider(
 				new AgentSandboxRuntimeService(
 					{
-						sandboxImage: 'daytonaio/sandbox:0.5.0',
+						sandboxImage: 'daytonaio/sandbox:0.11.0',
 						sandboxSnapshot: '',
 						sandboxTimeout: 300_000,
 						sandboxEphemeral: false,

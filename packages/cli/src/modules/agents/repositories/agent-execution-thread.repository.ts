@@ -28,11 +28,13 @@ import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import { AgentCheckpoint } from '../entities/agent-checkpoint.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
 } from '../entities/agent-execution-thread.entity';
 import type { AgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 import {
 	getDelegatedChildCheckpoints,
 	type DelegatedChildCheckpoint,
@@ -483,6 +485,16 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
+	}
+
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
 	}
 
 	private applyStatusFilter(
@@ -490,11 +502,30 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		status: NonNullable<AgentSessionQueryFilters['status']>,
 	) {
 		const latestStatus = this.latestExecutionStatusSubquery(query);
-		if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success'`);
-		} else {
+		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
+		if (status === 'awaiting') {
+			query.andWhere(
+				`((${latestStatus}) = 'awaiting' OR (EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'error')))`,
+			);
+		} else if (status === 'running' || status === 'error') {
 			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
+		} else if (status === 'succeeded') {
+			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
+		} else {
+			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
+				sessionStatus: status,
+			});
 		}
+	}
+
+	private pendingWakeupExistsSubquery(query: SelectQueryBuilder<AgentExecutionThread>): string {
+		return query
+			.subQuery()
+			.select('1')
+			.from(AgentWakeupTimer, 'pendingWakeup')
+			.where('pendingWakeup.threadId = thread.id')
+			.andWhere("pendingWakeup.status = 'pending'")
+			.getQuery();
 	}
 
 	private applyPreviewFilter(query: SelectQueryBuilder<AgentExecutionThread>) {
@@ -764,14 +795,47 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/** `undefined` when the thread does not exist yet: its first turn creates it. */
-	async findTestChatState(threadId: string): Promise<{ testChat: boolean } | undefined> {
-		const thread = await this.findOne({ select: ['testChat'], where: { id: threadId } });
-		return thread ? { testChat: thread.testChat } : undefined;
+	async findTestChatState(
+		threadId: string,
+	): Promise<{ testChat: boolean; simulator: TestChatSimulatorChoice | null } | undefined> {
+		const thread = await this.findOne({
+			select: ['testChat', 'testChatSimulator'],
+			where: { id: threadId },
+		});
+		return thread
+			? { testChat: thread.testChat, simulator: thread.testChatSimulator ?? null }
+			: undefined;
 	}
 
-	/** Returns false when the thread does not exist. */
-	async markTestChat(threadId: string): Promise<boolean> {
-		const result = await this.update({ id: threadId }, { testChat: true });
+	/**
+	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
+	 * none. Returns the simulator that the thread holds after the update, which is the earlier
+	 * one when another turn saved first. `undefined` when the thread does not exist.
+	 */
+	async markTestChat(
+		threadId: string,
+		simulator: TestChatSimulatorChoice,
+	): Promise<TestChatSimulatorChoice | undefined> {
+		const isPostgres = this.manager.connection.options.type === 'postgres';
+		const result = await this.createQueryBuilder()
+			.update()
+			.set({
+				testChat: true,
+				testChatSimulator: () =>
+					isPostgres
+						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
+						: 'COALESCE("testChatSimulator", :simulator)',
+			})
+			.where('id = :threadId', { threadId })
+			.setParameter('simulator', JSON.stringify(simulator))
+			.execute();
+		if ((result.affected ?? 0) === 0) return undefined;
+		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
 		return (result.affected ?? 0) > 0;
 	}
 

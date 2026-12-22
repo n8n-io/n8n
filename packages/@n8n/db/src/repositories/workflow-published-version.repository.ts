@@ -122,9 +122,11 @@ export class WorkflowPublishedVersionRepository extends BaseRepository<WorkflowP
 	 */
 	async getPublishedVersionWithRelations(
 		workflowId: string,
+		ctx: OperationContext = {},
 	): Promise<WorkflowPublishedVersion | null> {
 		// `workflowId` is the primary key and both joins have one row, so no LIMIT is needed.
-		const qb = this.createQueryBuilder('record')
+		const qb = this.managerFor(ctx)
+			.createQueryBuilder(WorkflowPublishedVersion, 'record')
 			.innerJoinAndSelect('record.workflow', 'workflow')
 			.leftJoinAndSelect('record.publishedVersion', 'publishedVersion')
 			.where('record.workflowId = :workflowId', { workflowId });
