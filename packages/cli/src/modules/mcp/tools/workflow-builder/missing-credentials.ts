@@ -1,6 +1,10 @@
 import { UserError } from '@n8n/errors';
 import type { INode, INodeTypeDescription, INodeTypes } from 'n8n-workflow';
-import { NodeHelpers, resolveSupportedCredentialActivation } from 'n8n-workflow';
+import {
+	getCredentialActivationParameters,
+	NodeHelpers,
+	resolveSupportedCredentialActivation,
+} from 'n8n-workflow';
 import z from 'zod';
 
 import { HTTP_NODE_TYPES } from '@/services/ai-gateway-eligibility';
@@ -110,6 +114,9 @@ export async function readMissingCredentials(
  *
  * A method other than the default is a choice, so it does not change. The default is not a
  * choice, because AI clients often write default values into the workflow code.
+ *
+ * Only `authentication` changes. Other parameters also select a credential, but they control what
+ * the node does. For example, the `protocol` of the FTP node also selects the server.
  */
 export function preferReadyAuthentication(
 	nodes: INode[],
@@ -133,11 +140,17 @@ export function preferReadyAuthentication(
 					node,
 					description,
 				) ?? node.parameters;
+			const changesOnlyAuthentication = (type: string) =>
+				Object.entries(
+					getCredentialActivationParameters(
+						description.credentials?.find(({ name }) => name === type)?.displayOptions,
+					),
+				).every(([name, value]) => name === 'authentication' || parameters[name] === value);
 			const activate = (isSupported: (type: string) => boolean) =>
 				resolveSupportedCredentialActivation(
 					description,
 					{ typeVersion: node.typeVersion, parameters },
-					isSupported,
+					(type) => isSupported(type) && changesOnlyAuthentication(type),
 				);
 			const activation =
 				activate((type) => savedTypes.has(type)) ??

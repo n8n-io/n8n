@@ -345,6 +345,36 @@ describe('missing credentials', () => {
 		expect(node.parameters).toEqual({ authentication: 'app' });
 	});
 
+	it('does not change a parameter that controls what the node does', () => {
+		const ftp = {
+			getByNameAndVersion: () => ({
+				description: {
+					...slackDescription,
+					properties: [
+						{
+							displayName: 'Protocol',
+							name: 'protocol',
+							type: 'options',
+							options: [
+								{ name: 'FTP', value: 'ftp' },
+								{ name: 'SFTP', value: 'sftp' },
+							],
+							default: 'ftp',
+						},
+					],
+					credentials: [
+						{ name: 'ftp', displayOptions: { show: { protocol: ['ftp'] } } },
+						{ name: 'sftp', displayOptions: { show: { protocol: ['sftp'] } } },
+					],
+				},
+			}),
+		} as unknown as INodeTypes;
+		const node = slackNode({ parameters: { protocol: 'ftp' } });
+
+		expect(preferReadyAuthentication([node], ftp, info, new Set(['sftp']))).toEqual([]);
+		expect(node.parameters).toEqual({ protocol: 'ftp' });
+	});
+
 	it('keeps a method other than the default', () => {
 		const node = slackNode({ parameters: { authentication: 'app' } });
 		preferReadyAuthentication([node], nodeTypes, info, new Set(['slackOAuth2Api']));
