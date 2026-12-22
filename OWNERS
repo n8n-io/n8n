@@ -198,6 +198,10 @@ packages/cli/src/modules/mcp/                           @n8n-io/ai-surfaces
 packages/cli/test/integration/mcp/                      @n8n-io/ai-surfaces
 packages/cli/src/modules/skills/                        @n8n-io/context
 packages/modules/mcp-servers/                          @n8n-io/ai-surfaces
+packages/cli/src/modules/mcp-servers/                   @n8n-io/ai-surfaces
+packages/cli/test/integration/mcp-servers/              @n8n-io/ai-surfaces
+packages/@n8n/api-types/src/dto/mcp-server/             @n8n-io/ai-surfaces
+packages/frontend/editor-ui/src/experiments/customMcpServers/ @n8n-io/ai-surfaces
 packages/cli/src/modules/chat-hub/                      @n8n-io/ai-assistant
 packages/cli/src/modules/instance-ai/                   @n8n-io/ai-assistant
 packages/cli/test/integration/instance-ai/              @n8n-io/ai-assistant
