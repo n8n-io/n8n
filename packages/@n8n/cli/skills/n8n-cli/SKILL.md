@@ -372,8 +372,11 @@ Key points:
 - `add-project` with a Promote environment commits the removal of the project
   to the base branch of the default Promote environment, when that repository
   holds the project. The provider credentials need push access to that base
-  branch. When the Git host rejects the push, for example on a protected branch,
-  the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  branch. When the Git host refuses the push, for example on a protected branch,
+  n8n still links the project and prints a warning on stderr: the default
+  repository still holds the project, and the next Promote of the default
+  environment includes its removal. Other Git errors are those of a `promote`,
+  and nothing is saved.
   Open reviews of the default Promote environment that hold the project stop
   the link. Another operation on the project environment also stops it.
 - `remove-project` changes nothing in Git. The repository of the project

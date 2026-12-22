@@ -383,11 +383,11 @@ export class PromotionEnvironmentsService {
 		}
 		await this.assertNoOtherProject(environmentId, projectId);
 
-		const { result: saved, removal } = await this.saveLinkUnderTargetLock(
-			environment,
-			project,
-			user,
-		);
+		const {
+			result: saved,
+			removal,
+			warnings,
+		} = await this.saveLinkUnderTargetLock(environment, project, user);
 
 		if (saved.created) {
 			this.eventService.emit('promotion-environment-project-linked', {
@@ -403,7 +403,11 @@ export class PromotionEnvironmentsService {
 				...loginOf(ctx),
 			});
 		}
-		return { projectId: saved.link.projectId, environmentId: saved.link.environmentId };
+		return {
+			projectId: saved.link.projectId,
+			environmentId: saved.link.environmentId,
+			...(warnings && { warnings }),
+		};
 	}
 
 	private async saveLinkUnderTargetLock(

@@ -20,6 +20,7 @@ import {
 	type PromotionPreviewCheck,
 	type PromotionPreview,
 	type PromotionPromoteCheck,
+	type PromotionPromoteWarning,
 	type PromotionRunContents,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -145,8 +146,15 @@ type ProjectReconciliationResult = { deletedProjectIds: string[] };
 
 type ProjectRemoval = { instanceEnvironmentId: string; commitSha: string };
 
-const PROJECT_LINK_PUSH_REJECTED_MESSAGE =
-	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
+type ProjectRemovalOutcome = {
+	removal: ProjectRemoval | null;
+	warnings?: PromotionPromoteWarning[];
+};
+
+const PROJECT_LINK_PUSH_REJECTED_WARNING: PromotionPromoteWarning = {
+	message:
+		'The Git host rejected the push to the base branch of the default Promote environment, for example because the branch is protected. n8n linked the project, but the repository of the default environment still holds the project. The next Promote of the default environment includes its removal.',
+};
 
 const PROJECT_LINK_LOCKED_MESSAGE =
 	"Another promotion operation is running for the instance Promote environment. n8n didn't link the project. Try again when the operation finishes.";
@@ -444,7 +452,7 @@ export class PromotionsService {
 			checkBeforeMove: (current: PromotionOperationInput) => Promise<void>;
 			saveLink: (instanceSignal?: AbortSignal) => Promise<T>;
 		},
-	): Promise<{ result: T; removal: ProjectRemoval | null }> {
+	): Promise<ProjectRemovalOutcome & { result: T }> {
 		const input = await this.resolver.resolveInstanceEnvironment('promote');
 		if (!input) return { result: await steps.saveLink(), removal: null };
 
@@ -469,12 +477,13 @@ export class PromotionsService {
 		actor: User,
 		signal: AbortSignal,
 		saveLink: (instanceSignal: AbortSignal) => Promise<T>,
-	): Promise<{ result: T; removal: ProjectRemoval | null }> {
-		const removal = await this.commitProjectRemoval(current, project, actor, signal);
+	): Promise<ProjectRemovalOutcome & { result: T }> {
+		const outcome = await this.commitProjectRemoval(current, project, actor, signal);
+		const { removal } = outcome;
 		try {
 			// After a lost lease an instance Promote can write the folder back, so do not link.
 			throwIfLockLost(signal);
-			return { result: await saveLink(signal), removal };
+			return { ...outcome, result: await saveLink(signal) };
 		} catch (error) {
 			if (!removal) throw error;
 			this.logger.error('Failed to save the project link after the project removal was pushed', {
@@ -516,13 +525,13 @@ export class PromotionsService {
 		}
 	}
 
-	/** Null when the base branch does not exist yet or does not hold the project. */
+	/** `removal` is null when the base branch does not exist yet, does not hold the project, or the Git host rejected the push. */
 	private async commitProjectRemoval(
 		input: PromotionOperationInput,
 		project: NamedRef,
 		actor: User,
 		signal: AbortSignal,
-	): Promise<ProjectRemoval | null> {
+	): Promise<ProjectRemovalOutcome> {
 		const checkout = {
 			remoteUrl: repositoryUrl(input),
 			credentials: await this.credentialsFor(input),
@@ -534,7 +543,7 @@ export class PromotionsService {
 			await this.ensureCheckout(input, signal);
 			await this.gitService.prepareCheckoutForPromotion(checkout);
 		} catch (error) {
-			if (error instanceof PromotionRemoteBranchMissingError) return null;
+			if (error instanceof PromotionRemoteBranchMissingError) return { removal: null };
 			throw error;
 		}
 
@@ -542,7 +551,7 @@ export class PromotionsService {
 		const removed = await this.workingCopy.removeProjectFolder(packageFolder, project.id, () =>
 			throwIfLockLost(signal),
 		);
-		if (!removed) return null;
+		if (!removed) return { removal: null };
 
 		try {
 			const { commitSha } = await this.gitService.commitAndPush({
@@ -554,17 +563,17 @@ export class PromotionsService {
 				onCheckoutRestored: async () => {},
 				beforePush: () => throwIfLockLost(signal),
 			});
-			return { instanceEnvironmentId: input.environmentId, commitSha };
+			return { removal: { instanceEnvironmentId: input.environmentId, commitSha } };
 		} catch (error) {
-			if (error instanceof PromotionPushRejectedError) {
-				throw new PromotionPushRejectedError(
-					PROJECT_LINK_PUSH_REJECTED_MESSAGE,
-					undefined,
-					undefined,
-					error,
-				);
-			}
-			throw error;
+			if (!(error instanceof PromotionPushRejectedError)) throw error;
+			this.logger.warn(
+				'The Git host rejected the push of the project removal. n8n links the project.',
+				{
+					instanceEnvironmentId: input.environmentId,
+					projectId: project.id,
+				},
+			);
+			return { removal: null, warnings: [PROJECT_LINK_PUSH_REJECTED_WARNING] };
 		}
 	}
 
