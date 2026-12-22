@@ -19,6 +19,7 @@ function setup({
 	memoryHigh = false,
 	localTurns = 0,
 	waitingInQueue = 0,
+	queueReady = true,
 }: {
 	cluster?: TestClusterOptions;
 	/** `N8N_AGENTS_RUN_ON_WORKERS` of this process. */
@@ -31,6 +32,7 @@ function setup({
 	localTurns?: number;
 	/** Jobs that wait in the shared agent queue. */
 	waitingInQueue?: number;
+	queueReady?: boolean;
 } = {}) {
 	const registry = new InstanceRegistryProxyService();
 	const getAllInstances = vi.fn(async () => {
@@ -43,7 +45,10 @@ function setup({
 	agentCluster.metrics.registerGauges({ localTurns: () => localTurns });
 	const events: AgentQueueMetricEvent[] = [];
 	agentCluster.metrics.onEvent((event) => events.push(event));
-	const turnQueue = { waitingCount: async () => waitingInQueue } as AgentTurnQueue;
+	const turnQueue = {
+		isReady: queueReady,
+		waitingCount: async () => waitingInQueue,
+	} as AgentTurnQueue;
 	const memory = { isHigh: () => memoryHigh } as AgentMainMemory;
 	const gate = new AgentTurnGate(config, agentCluster.metrics, memory);
 	return {
@@ -144,6 +149,18 @@ describe('AgentTurnPlacement', () => {
 		vi.advanceTimersByTime(AgentTurnPlacement.WORKER_CHECK_TTL_MS);
 		await placement.workersAvailable();
 		expect(getAllInstances).toHaveBeenCalledTimes(2);
+	});
+
+	it('falls back to running turns on the main when the agent queue is not ready', async () => {
+		const { placement, getAllInstances } = setup({
+			instances: [agentWorker],
+			queueReady: false,
+		});
+		expect(placement.dispatchEnabled).toBe(true);
+		expect(await placement.workersAvailable()).toBe(false);
+		expect(await placement.goesToWorker('preview')).toBe(false);
+		expect(await mayClaim(placement, 'preview', recent())).toBe(true);
+		expect(getAllInstances).not.toHaveBeenCalled();
 	});
 
 	it('treats a failed registry read as no workers, so mains run the turn', async () => {

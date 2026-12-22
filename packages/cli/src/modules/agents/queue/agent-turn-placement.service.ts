@@ -101,11 +101,12 @@ export class AgentTurnPlacement {
 	}
 
 	/**
-	 * Whether a worker with the `agent-turns` capability is registered. Reads
-	 * the registry at most once each `WORKER_CHECK_TTL_MS`.
+	 * Whether a worker with the `agent-turns` capability is registered and this
+	 * process has opened the agent queue to send jobs to it. Reads the registry
+	 * at most once each `WORKER_CHECK_TTL_MS`.
 	 */
 	async workersAvailable(): Promise<boolean> {
-		if (!this.sendsJobs) return false;
+		if (!this.sendsJobs || !this.turnQueue.isReady) return false;
 		const now = Date.now();
 		if (this.workerCheck && now - this.workerCheck.at < AgentTurnPlacement.WORKER_CHECK_TTL_MS) {
 			return this.workerCheck.available;
