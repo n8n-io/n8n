@@ -1467,7 +1467,11 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		description:
 			'The user started adding an available tool manually by connecting it or creating a workflow.',
 		properties: z.object({
-			tool_type: z.enum(['custom', 'workflow', 'node']),
+			tool_type: z
+				.enum(['custom', 'workflow', 'node', 'gateway_action'])
+				.describe(
+					'Kind of tool. `gateway_action` is a Gateway credits action, such as Read web page. Other MCP servers send no event',
+				),
 			source: z.literal('manual'),
 			agent_id: optionalAgentId,
 		}),
