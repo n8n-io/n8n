@@ -89,18 +89,25 @@ runs:
         ARCHIVE: ${{ inputs.target == 'n8n' && inputs.build-variant == 'pc' && 'n8n-pc' || inputs.target }}
       run: |
         archive="/tmp/n8n-images/$TARGET/$ARCHIVE.tar"
-        # A warm Blacksmith daemon can have another commit's :local tag.
-        # Classic Docker uses the config digest as the image ID. Fall back to
-        # loading the archive for an absent tag or an unknown archive format.
-        if [[ "$TARGET" == runners ]] && id=$(docker image inspect --format '{{.Id}}' n8nio/runners:local 2>/dev/null); then
-          if tar -xOf "$archive" manifest.json | jq -e --arg id "$id" '
-            length == 1 and (.[0].Config == ("blobs/sha256/" + ($id | ltrimstr("sha256:"))))
-          ' >/dev/null; then
-            echo "Reusing n8nio/runners:local ($id)"
-            exit 0
-          fi
+        # Blacksmith shares the image store across jobs. Other builds can move
+        # :local, so retain the runners image under its archive config digest.
+        if [[ "$TARGET" == runners ]] && digest=$(tar -xOf "$archive" manifest.json | jq -er '
+          select(length == 1) | .[0].Config | capture("^blobs/sha256/(?<id>[0-9a-f]{64})$").id
+        '); then
+          tag="n8nio/runners:ci-$digest"
+          for ref in "$tag" n8nio/runners:local; do
+            if [[ $(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null) == "sha256:$digest" ]]; then
+              echo "Reusing $ref (sha256:$digest)"
+              docker tag "sha256:$digest" n8nio/runners:local
+              docker tag "sha256:$digest" "$tag"
+              exit 0
+            fi
+          done
+          docker load -i "$archive"
+          docker tag n8nio/runners:local "$tag"
+        else
+          docker load -i "$archive"
         fi
-        docker load -i "$archive"
 
     - name: Prepare stack database templates with the PC image
       if: inputs.target == 'n8n' && steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'

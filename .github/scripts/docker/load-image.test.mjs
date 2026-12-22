@@ -24,22 +24,38 @@ test('skip the runners import only when Docker has the exact archived image', (t
 		join(cwd, 'docker'),
 		`#!/bin/bash
 if [[ $1 == load ]]; then echo imported; exit 0; fi
-[[ $1 == image && $2 == inspect && $* == *n8nio/runners:local* && -n $ID ]] || exit 1
-echo "$ID"
+if [[ $1 == tag ]]; then echo "$2 -> $3"; exit 0; fi
+[[ $1 == image && $2 == inspect ]] || exit 1
+if [[ $* == *n8nio/runners:local* && -n $ID ]]; then echo "$ID"; exit 0; fi
+[[ $* == *n8nio/runners:ci-$DIGEST* && -n $CACHED ]] || exit 1
+echo "$CACHED"
 `,
 		{ mode: 0o755 },
 	);
-	const run = (id) =>
+	const run = (id, cached = '') =>
 		execFileSync(
 			'bash',
 			['-euo', 'pipefail', '-c', load.replaceAll('/tmp/n8n-images/$TARGET/', './')],
 			{
 				cwd,
-				env: { PATH: cwd + ':' + process.env.PATH, TARGET: 'runners', ARCHIVE: 'runners', ID: id },
+				env: {
+					PATH: cwd + ':' + process.env.PATH,
+					TARGET: 'runners',
+					ARCHIVE: 'runners',
+					ID: id,
+					DIGEST: digest,
+					CACHED: cached,
+				},
 				encoding: 'utf8',
 			},
 		);
 	assert.doesNotMatch(run('sha256:' + digest), /imported/);
 	assert.match(run('sha256:' + 'b'.repeat(64)), /imported/);
 	assert.match(run(''), /imported/);
+	const expected = 'sha256:' + digest;
+	const stale = 'sha256:' + 'b'.repeat(64);
+	assert.match(run(stale, expected), / -> n8nio\/runners:local/);
+	assert.doesNotMatch(run(stale, expected), /imported/);
+	assert.match(run(stale, stale), /imported/);
+	assert.match(run(''), / -> n8nio\/runners:ci-a{64}/);
 });
