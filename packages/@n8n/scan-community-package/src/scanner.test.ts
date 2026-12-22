@@ -763,6 +763,23 @@ exports.Foo = class Foo { constructor() { this.description = { ...base }; } };
 			]);
 		});
 
+		it('checks a published node declared with a path that is not normalized', async () => {
+			fixtureDir = makeFixturePackage({
+				'package.json': {
+					...packageJson,
+					n8n: { n8nNodesApiVersion: 1, nodes: ['dist//nodes/Foo/./Foo.node.js'] },
+				},
+				'dist/nodes/Foo/Foo.node.js':
+					"exports.Foo = class Foo { constructor() { this.description = { name: 'foo', inputs: ['main'], outputs: ['main'] }; } };\n",
+			});
+
+			const result = await analyzeLocalPackage(fixtureDir);
+
+			expect(result.findings?.map(({ file, rule }) => [file, rule])).toEqual([
+				[nodeFile, '@n8n/community-nodes/node-usable-as-tool'],
+			]);
+		});
+
 		it('passes a node with usableAsTool', async () => {
 			fixtureDir = makeFixturePackage({
 				'package.json': packageJson,

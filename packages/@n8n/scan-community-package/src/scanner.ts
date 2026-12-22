@@ -676,9 +676,10 @@ const findPublishedNodeFiles = (
 	publishedJsFiles: readonly string[],
 ): { files: string[]; warnings: Finding[] } => {
 	const nodes = field(field(packageJson, 'n8n'), 'nodes');
-	const declaredFiles = (Array.isArray(nodes) ? nodes : []).filter(
-		(file) => typeof file === 'string',
-	);
+	// npm lists normalized paths, and the lint step accepts any path that starts with `dist/`
+	const declaredFiles = (Array.isArray(nodes) ? nodes : [])
+		.filter((file) => typeof file === 'string')
+		.map((file) => path.posix.normalize(file));
 	const published = new Set(publishedJsFiles);
 
 	const files = declaredFiles.filter((file) => published.has(file));
