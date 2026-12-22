@@ -1,0 +1,28 @@
+packages/cli/src/services/pruning/workflow-history-compaction.service.ts
+  s_82602b635e12d4::t_1a7747342f256c 6,17,19-20,23-25,180-181
+  s_82602b635e12d4::t_bd760101c1aeb4 18,22
+  s_82602b635e12d4::t_e2c426e610d1f0 21
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction.service.test.ts
+  s_82602b635e12d4::t_6b13971d6354b3 10-14
+  s_82602b635e12d4::t_1a7747342f256c 338,352-353
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_82602b635e12d4::t_1a7747342f256c 4,291-292,299-300,322-323,391-392,396
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_82602b635e12d4::t_1a7747342f256c 21,939-940
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ff1d7a6cd01f78481af7aa134b5df67336f46b3",
+  "prompts": {},
+  "sessions": {
+    "s_82602b635e12d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983b6f7c-05a1-45fe-b860-e5d2bf944b19",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

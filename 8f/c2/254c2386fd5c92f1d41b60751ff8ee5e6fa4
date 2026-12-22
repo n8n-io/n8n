@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/Microsoft/Outlook/v2/helpers/utils.ts
+  s_0a68b66ad44944::t_9522fb74f36c08 297-299,302,304-310,314
+  s_0a68b66ad44944::t_942718359fd0b5 303
+packages/nodes-base/nodes/Microsoft/Outlook/v2/actions/event/create.operation.ts
+  s_0a68b66ad44944::t_f16c5285580d80 17-24,33-37,47-49,54
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/node/event/allDay.test.ts
+  s_0a68b66ad44944::t_c7d5168cb5da12 80-94,134,209-223,296-303,305-306,308-309,312-329
+  s_0a68b66ad44944::t_942718359fd0b5 2-8,304
+packages/nodes-base/nodes/Microsoft/Outlook/test/v2/utils/utils.test.ts
+  s_0a68b66ad44944::t_942718359fd0b5 450-471
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8fc2254c2386fd5c92f1d41b60751ff8ee5e6fa4",
+  "prompts": {},
+  "sessions": {
+    "s_0a68b66ad44944": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "71d3089f-5f99-4260-bd68-c15fd1f63008",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

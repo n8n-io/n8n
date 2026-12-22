@@ -1,0 +1,18 @@
+packages/@n8n/ai-gym-ts/.gitattributes
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/RESULTS.md
+  h_8a472ace01776f 3-7,10-12,30-43,82-83,91-92
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  h_8a472ace01776f 4,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c73d38f5d2de01c39a706500db0361fd763abe6e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

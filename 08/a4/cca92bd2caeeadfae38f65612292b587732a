@@ -1,0 +1,32 @@
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 10,240,242-272,274-337
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/cells.ts
+  h_8a472ace01776f 98-121
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance-allowed.ts
+  h_8a472ace01776f 1-11
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance.ts
+  h_8a472ace01776f 1-173
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/drive.ts
+  h_8a472ace01776f 1-128
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/index.ts
+  h_8a472ace01776f 6
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/replies.ts
+  h_8a472ace01776f 66,70-78
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/service.ts
+  h_8a472ace01776f 7,21-39,42-44,49,135-137,139-142,145,180-200,283,287-291,296-297
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/sheet-updates.ts
+  h_8a472ace01776f 1-136
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/values.ts
+  h_8a472ace01776f 1,4,227-321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08a4cca92bd2caeeadfae38f65612292b587732a",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

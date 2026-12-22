@@ -1,0 +1,68 @@
+packages/@n8n/telemetry/src/events/agents.ts
+  h_23d60aac2fe72e 1491
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 2163-2171,11371-11375,11500
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_23d60aac2fe72e 118-120,153,156,158,487-489,1467-1508
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionListItem.spec.ts
+  h_23d60aac2fe72e 1-95
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelinePanel.spec.ts
+  h_23d60aac2fe72e 861-997
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelineView.spec.ts
+  h_23d60aac2fe72e 648-667
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionWakeupItem.spec.ts
+  h_23d60aac2fe72e 1-78
+packages/frontend/editor-ui/src/features/agents/__tests__/toolDisplayName.test.ts
+  h_23d60aac2fe72e 134-167
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentBackgroundJobs.test.ts
+  h_23d60aac2fe72e 13,20,461-500
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_23d60aac2fe72e 651-654,857,876-922,2304-2377
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionListItem.vue
+  h_23d60aac2fe72e 20-24,67-68,88,99-102,112-113,316-327
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 13,16-19,56,68,80-81,89,116-118,120-121,167-177,179-182,293-294,427-428,462-463,546-560,602-645,687-688,717-745
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionsFilter.vue
+  h_23d60aac2fe72e 33
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineChart.vue
+  h_23d60aac2fe72e 124-125,159-160
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelinePill.vue
+  h_23d60aac2fe72e 35-39
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineRow.vue
+  h_23d60aac2fe72e 14,47,104-111
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineTable.vue
+  h_23d60aac2fe72e 99-100
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionWakeupItem.vue
+  h_23d60aac2fe72e 1-193
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  h_23d60aac2fe72e 1068-1081
+packages/frontend/editor-ui/src/features/agents/composables/useAgentBackgroundJobs.ts
+  h_23d60aac2fe72e 15,39-42,63,197-224,244,246,259,261,284-293
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatTaskControls.ts
+  h_23d60aac2fe72e 74,77,79,90-104,448-451
+packages/frontend/editor-ui/src/features/agents/composables/useAgentThreadsApi.ts
+  h_23d60aac2fe72e 13,43,56,140-141
+packages/frontend/editor-ui/src/features/agents/session-timeline.styles.ts
+  h_23d60aac2fe72e 37
+packages/frontend/editor-ui/src/features/agents/session-timeline.types.ts
+  h_23d60aac2fe72e 1-5,21-22,67-68
+packages/frontend/editor-ui/src/features/agents/utils/relative-time.ts
+  h_23d60aac2fe72e 1-2,7,130-173
+packages/frontend/editor-ui/src/features/agents/utils/toolDisplayName.ts
+  h_23d60aac2fe72e 8,16,28,83-97,112,141-147
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  h_23d60aac2fe72e 33,137,307-308,392,494-495,497
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionsListView.vue
+  h_23d60aac2fe72e 440-443,446,507
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1bb92751c79885ead23936eea423e536612cef6",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

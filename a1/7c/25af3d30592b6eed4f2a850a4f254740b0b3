@@ -1,0 +1,16 @@
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql-document.test.ts
+  h_8a472ace01776f 118-134
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql-document.ts
+  h_8a472ace01776f 191-195,197,199-211,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a17c25af3d30592b6eed4f2a850a4f254740b0b3",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

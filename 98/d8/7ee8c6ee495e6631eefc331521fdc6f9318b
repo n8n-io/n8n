@@ -1,0 +1,24 @@
+packages/cli/scripts/ai-gym-scale-push.data/fix-burst.json
+  h_8a472ace01776f 1-422
+packages/cli/scripts/ai-gym-scale-push.data/fix-throughput-1.json
+  h_8a472ace01776f 1-2123
+packages/cli/scripts/ai-gym-scale-push.data/fix-throughput-2.json
+  h_8a472ace01776f 1-2123
+packages/cli/scripts/ai-gym-scale-push.mjs
+  h_8a472ace01776f 23,1320
+packages/cli/scripts/ai-gym-scale-push.report.mjs
+  h_8a472ace01776f 477-534,558
+packages/cli/scripts/ai-gym-scale-push.results.md
+  h_8a472ace01776f 11-15,18-20,24-31,33-39,43-86,166-171,190-192,504-585
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98d87ee8c6ee495e6631eefc331521fdc6f9318b",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

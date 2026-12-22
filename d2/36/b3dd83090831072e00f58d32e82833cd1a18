@@ -1,0 +1,16 @@
+packages/frontend/@n8n/design-system/src/components/N8nDialog/Dialog.stories.ts
+  h_f8b427917eda26 20,890-933,1511
+packages/frontend/@n8n/design-system/src/components/N8nDialog/DialogTitle.vue
+  h_f8b427917eda26 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d236b3dd83090831072e00f58d32e82833cd1a18",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

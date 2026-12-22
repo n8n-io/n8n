@@ -1,0 +1,18 @@
+packages/@n8n/ai-gym-ts/src/__tests__/tenant-export.test.ts
+  h_8a472ace01776f 1,253-277
+packages/@n8n/ai-gym-ts/src/core/store.ts
+  h_8a472ace01776f 3-5,311-316,318-321,325-328,376,378-391,393-395
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 6-12,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be93f6806d220c163a36f69cd2887b86d8766595",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

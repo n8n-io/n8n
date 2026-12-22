@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.test.ts
+  h_f8b427917eda26 118-136
+packages/frontend/editor-ui/src/features/agents/composables/useAgentWorkflowCallers.ts
+  h_f8b427917eda26 40-44,48,67,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cee56eb28fcab1200600f87cf9dbf759c73e1bc3",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

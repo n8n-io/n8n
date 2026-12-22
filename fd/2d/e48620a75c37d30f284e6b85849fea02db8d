@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 14-18,966-969,1114-1174
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 47-53,224,233-236,244-254,256-257,259-268,273-274,648-653,655-657,659-698,848-852
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 2,14-17,125,349-449,450-479
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 147,272-273
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 400,406,423,560-564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd2de48620a75c37d30f284e6b85849fea02db8d",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

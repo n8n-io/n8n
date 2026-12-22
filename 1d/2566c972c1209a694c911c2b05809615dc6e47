@@ -1,0 +1,21 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_31a86019c1f08b::t_bc9d7ce5aade28 13524
+packages/modules/self-healing/frontend/src/components/ProjectSelfHealingSection.test.ts
+  s_31a86019c1f08b::t_37cdf015645363 128,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d2566c972c1209a694c911c2b05809615dc6e47",
+  "prompts": {},
+  "sessions": {
+    "s_31a86019c1f08b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bb41ae0b-07ef-4349-aeac-eb559fea6b94",
+        "model": "unknown"
+      },
+      "human_author": "r00gm <raul00gm@gmail.com>"
+    }
+  }
+}

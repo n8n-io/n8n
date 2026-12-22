@@ -1,0 +1,18 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  h_23d60aac2fe72e 329-333,1465-1488
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  h_23d60aac2fe72e 10,59-60,76,154-162,385-389,408-410,725,770-780,798,811,813,822,924,936,940
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskForm.vue
+  h_23d60aac2fe72e 52-53,55-61,429-444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5824aed98ae7cf5d48a8d9c38a7ac8ae0b949159",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

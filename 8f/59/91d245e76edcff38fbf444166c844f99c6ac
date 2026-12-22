@@ -1,0 +1,45 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/CanvasHandleRenderer.test.ts
+  s_d9e592db67e1bf::t_67541d575eac63 159-161
+  s_d9e592db67e1bf::t_35d9e3aa899a85 7,145-158,162-164
+  s_d9e592db67e1bf::t_02e6b8acaae7df 165
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainInput.vue
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 7,28
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainInput.vue
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 8,20
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/CanvasHandlePlus.vue
+  s_d9e592db67e1bf::t_5b79c34a9c5191 139
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 141
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.vue
+  s_d9e592db67e1bf::t_b0eb047e651373 20,449,461
+  s_d9e592db67e1bf::t_4a9133765cd215 225,236
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainOutput.vue
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 12,28
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 181
+  s_d9e592db67e1bf::t_ca8fe423204347 178-180
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/workflowDiff.module.scss
+  s_d9e592db67e1bf::t_67541d575eac63 30,32
+  s_d9e592db67e1bf::t_b48de1a7dcbfa1 26,31,36,41,45-46
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainOutput.vue
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 7,14
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/CanvasHandleDot.vue
+  s_d9e592db67e1bf::t_8eed0a2e9aca7b 3,14
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/__snapshots__/CanvasHandlePlus.test.ts.snap
+  s_d9e592db67e1bf::t_50e4b2d0d1188e 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f5991d245e76edcff38fbf444166c844f99c6ac",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

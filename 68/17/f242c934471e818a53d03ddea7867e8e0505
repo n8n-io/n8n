@@ -1,0 +1,16 @@
+pnpm-lock.yaml
+  h_8a472ace01776f 365-366,5245,14506-14507,14512-14513,14518-14519,14524-14525,14530-14531,14536-14537,14542-14543,14548-14549,14554-14555,33421,33424,33427,33430,33433,33436,33439,33442,33445,33447-33454
+pnpm-workspace.yaml
+  h_8a472ace01776f 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6817f242c934471e818a53d03ddea7867e8e0505",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,70 @@
+docs/generated/postgres-schema/README.md
+  h_8a472ace01776f 810
+docs/generated/postgres-schema/public.agent_attention_flags.md
+  h_8a472ace01776f 63
+docs/generated/postgres-schema/public.agent_execution.md
+  h_8a472ace01776f 171
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  h_8a472ace01776f 22,96
+docs/generated/postgres-schema/public.agent_history.md
+  h_8a472ace01776f 123
+docs/generated/postgres-schema/public.agent_message_queue.md
+  h_8a472ace01776f 129
+docs/generated/postgres-schema/public.agent_plan.md
+  h_8a472ace01776f 113
+docs/generated/postgres-schema/public.agent_thread_grants.md
+  h_8a472ace01776f 58
+docs/generated/postgres-schema/public.agents.md
+  h_8a472ace01776f 273
+docs/generated/postgres-schema/public.project.md
+  h_8a472ace01776f 152
+docs/generated/postgres-schema/public.user.md
+  h_8a472ace01776f 211
+docs/generated/sqlite-schema/README.md
+  h_8a472ace01776f 791
+docs/generated/sqlite-schema/agent_attention_flags.md
+  h_8a472ace01776f 70
+docs/generated/sqlite-schema/agent_execution.md
+  h_8a472ace01776f 175
+docs/generated/sqlite-schema/agent_execution_threads.md
+  h_8a472ace01776f 9,33,95
+docs/generated/sqlite-schema/agent_history.md
+  h_8a472ace01776f 130
+docs/generated/sqlite-schema/agent_message_queue.md
+  h_8a472ace01776f 132
+docs/generated/sqlite-schema/agent_plan.md
+  h_8a472ace01776f 118
+docs/generated/sqlite-schema/agent_thread_grants.md
+  h_8a472ace01776f 67
+docs/generated/sqlite-schema/agents.md
+  h_8a472ace01776f 271
+docs/generated/sqlite-schema/project.md
+  h_8a472ace01776f 158
+docs/generated/sqlite-schema/user.md
+  h_8a472ace01776f 214
+packages/@n8n/api-types/src/index.ts
+  h_8a472ace01776f 1271-1273
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_8a472ace01776f 6-19
+packages/@n8n/db/src/migrations/common/1797013000000-AddTestChatSimulatorToAgentExecutionThreads.ts
+  h_8a472ace01776f 1-31
+packages/cli/src/modules/agents/entities/agent-execution-thread.entity.ts
+  h_8a472ace01776f 8,37-43
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  h_8a472ace01776f 36,768-777,780-784,786-791
+packages/cli/src/modules/agents/types/test-chat-simulator.ts
+  h_8a472ace01776f 1-8
+packages/cli/test/integration/database/repositories/agent-execution-thread-test-chat.repository.test.ts
+  h_8a472ace01776f 10-12,55-58,65-76,79-85,92,94-97,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "126865a6141c9fda157bff55d161458c340f5853",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+packages/nodes-base/nodes/NextCloud/GenericFunctions.ts
+  s_c3e8f7d90a435b::t_24c005043b5f6f 368,373
+  s_c3e8f7d90a435b::t_f01d42dba1c0cc 369-372
+packages/nodes-base/nodes/NextCloud/NextCloudTrigger.node.ts
+  s_c3e8f7d90a435b::t_24c005043b5f6f 75-76,98
+packages/nodes-base/nodes/NextCloud/test/NextCloudTrigger.node.test.ts
+  s_c3e8f7d90a435b::t_0005f1edb47afa 3
+  s_c3e8f7d90a435b::t_f01d42dba1c0cc 169-172,590,592-604
+  s_c3e8f7d90a435b::t_0dd88dee1ddcd4 4,163-168,173-204,589,591,605-612
+  s_c3e8f7d90a435b::t_c618939f8f2ed5 613
+packages/nodes-base/nodes/NextCloud/test/update.operation.test.ts
+  s_c3e8f7d90a435b::t_f01d42dba1c0cc 303-306,414-417
+packages/nodes-base/nodes/NextCloud/test/createFromText.operation.test.ts
+  s_c3e8f7d90a435b::t_0dd88dee1ddcd4 463-474,483-491
+  s_c3e8f7d90a435b::t_f01d42dba1c0cc 475-482
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "835ed485960897a88e01ad4d8e3f615b279d817a",
+  "prompts": {},
+  "sessions": {
+    "s_c3e8f7d90a435b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "121f131b-6b51-4350-8fd5-562795fba87f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ilfat Mindubaev <ilfat.mindubaev@n8n.io>"
+    }
+  }
+}

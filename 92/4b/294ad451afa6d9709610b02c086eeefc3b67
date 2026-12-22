@@ -1,0 +1,22 @@
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  h_23d60aac2fe72e 1717
+packages/cli/src/modules/agents/approval/__tests__/approval-description.test.ts
+  h_23d60aac2fe72e 20,42-45,185-191
+packages/cli/src/modules/agents/approval/approval-description.ts
+  h_23d60aac2fe72e 17,25-36,39-42,55,70-72
+packages/cli/test/integration/agents/cassettes/n8n-chat-production/allows-only-the-session-owner-to-cancel-a-suspended-run.json
+  h_23d60aac2fe72e 6
+packages/cli/test/integration/agents/cassettes/n8n-chat-production/suspends-a-tool-call-and-resumes-it-only-for-the-session-owner.json
+  h_23d60aac2fe72e 6,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "924b294ad451afa6d9709610b02c086eeefc3b67",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

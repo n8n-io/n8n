@@ -1,0 +1,34 @@
+packages/@n8n/api-types/src/agents/background-job.ts
+  h_23d60aac2fe72e 6-10,54-55
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  h_23d60aac2fe72e 73-76,103,106-111,711-731,924-929,931-950
+packages/cli/src/modules/agents/background/background-jobs-response.ts
+  h_23d60aac2fe72e 1,10,13
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  h_23d60aac2fe72e 48-51,82,85-90,390-412
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 11370-11374
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_23d60aac2fe72e 118-120,153,156,158,487-489,1467-1508
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentBackgroundJobs.test.ts
+  h_23d60aac2fe72e 13,20,461-500
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_23d60aac2fe72e 651-654,857,876-922,2304-2377
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  h_23d60aac2fe72e 1068-1081
+packages/frontend/editor-ui/src/features/agents/composables/useAgentBackgroundJobs.ts
+  h_23d60aac2fe72e 15,39-42,196-218,274-283
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatTaskControls.ts
+  h_23d60aac2fe72e 74,77,79,90-98,442-445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1cd1fe4fe3c5e298ec29322ab7356d9b1d4ea9d6",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

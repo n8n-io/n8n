@@ -1,0 +1,84 @@
+packages/@n8n/db/src/entities/workflow-history.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 38-41
+packages/cli/test/migration/1797424539977-backfill-is-mcp-version-in-workflow-history.test.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 1-115
+packages/cli/test/integration/database/repositories/workflow-history.repository.test.ts
+  s_82602b635e12d4::t_26d79b3ffc5b07 15,21-22,750-751,756-770,790-819
+  s_82602b635e12d4::t_abee342e2b347e 1227-1228
+  s_82602b635e12d4::t_810bcd0384e2ec 5,11,17,51,53,752-755,771-789,820-1226
+packages/@n8n/db/src/migrations/common/1797424539679-AddIsMcpVersionToWorkflowHistory.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 1-29
+packages/cli/src/workflows/workflow.service.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 1657-1661
+packages/@n8n/db/src/migrations/common/1797424539977-BackfillIsMcpVersionInWorkflowHistory.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 1-52,54-56,61-67,69-72
+packages/cli/src/workflows/workflow-history/__tests__/workflow-history.service.test.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 162,188,213,238,313-328,587,591-614
+  s_82602b635e12d4::t_72529930c082ab 615
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 586-610
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_82602b635e12d4::t_ba03457a055463 41,144
+  s_82602b635e12d4::t_810bcd0384e2ec 4,25-27,205-208,210-228,231-232,236,238-239,243,248-249,251-257,259-268,271,274-453,496,510,525-528,532-534
+packages/cli/src/workflows/workflow-history/workflow-history.service.ts
+  s_82602b635e12d4::t_85d7a77a35cbbc 284,316-321,323
+docs/generated/postgres-schema/README.md
+  s_82602b635e12d4::t_2f0b604f468677 2653
+docs/generated/postgres-schema/public.workflow_entity.md
+  s_82602b635e12d4::t_7ec11b4b102d49 129
+docs/generated/postgres-schema/public.workflow_history.md
+  s_82602b635e12d4::t_115ddec87f3a8c 12,31,65
+docs/generated/postgres-schema/public.workflow_publication_trigger_status.md
+  s_82602b635e12d4::t_609ff51170e506 63
+docs/generated/postgres-schema/public.workflow_publish_history.md
+  s_82602b635e12d4::t_dff4fa184076e3 77
+docs/generated/postgres-schema/public.workflow_published_version.md
+  s_82602b635e12d4::t_31bf6bbffc1953 50
+docs/generated/postgres-schema/public.workflow_review_request_workflow.md
+  s_82602b635e12d4::t_2b646f00665baf 57
+docs/generated/sqlite-schema/README.md
+  s_82602b635e12d4::t_86385f1a6be284 2636
+docs/generated/sqlite-schema/workflow_entity.md
+  s_82602b635e12d4::t_3567fbe0fc7ad4 128
+docs/generated/sqlite-schema/workflow_history.md
+  s_82602b635e12d4::t_11ec050e7bb28f 9,23,68
+docs/generated/sqlite-schema/workflow_publication_trigger_status.md
+  s_82602b635e12d4::t_8c6c8f6c5d062b 69
+docs/generated/sqlite-schema/workflow_publish_history.md
+  s_82602b635e12d4::t_2f104649e6e3c5 85
+docs/generated/sqlite-schema/workflow_published_version.md
+  s_82602b635e12d4::t_356de5a726e003 62
+docs/generated/sqlite-schema/workflow_review_request_workflow.md
+  s_82602b635e12d4::t_a8c351c17bb778 66
+packages/cli/src/services/pruning/workflow-history-compaction.service.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 16-30,65,150-188,227-230,237-240,242-281,283,297,303-308
+packages/cli/src/scheduling/system-tasks/__tests__/main-system-tasks.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 10,53,86
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction.service.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1,268-398
+  s_82602b635e12d4::t_b82d8d53790de1 399
+packages/workflow/src/workflow-diff.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 327
+packages/cli/src/services/pruning/__tests__/workflow-history-compaction-mcp.task.test.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1-26
+packages/cli/src/scheduling/system-tasks/main-system-tasks.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 17-19,30
+packages/cli/src/services/pruning/workflow-history-compaction-mcp.task.ts
+  s_82602b635e12d4::t_810bcd0384e2ec 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5045e533a095ed886b15f564a0497c13a24b4808",
+  "prompts": {},
+  "sessions": {
+    "s_82602b635e12d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "983b6f7c-05a1-45fe-b860-e5d2bf944b19",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

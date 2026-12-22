@@ -1,0 +1,13 @@
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts
+  ai_agent 9,81,97-102
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/legacy-engine.spec.ts
+  ai_agent 1-51
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine-helpers.ts
+  ai_agent 172-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "7b1c165a8f01585888656dffe2b6ab6da3776baf",
+  "prompts": {}
+}

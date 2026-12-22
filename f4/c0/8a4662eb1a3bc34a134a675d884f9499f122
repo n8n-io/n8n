@@ -1,0 +1,94 @@
+knip.ts
+  h_8a472ace01776f 101-102
+packages/@n8n/ai-gym-ts/src/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 53,184,198
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 73,240
+packages/@n8n/ai-gym-ts/src/__tests__/hostile-input.test.ts
+  h_8a472ace01776f 58,100,153
+packages/@n8n/ai-gym-ts/src/__tests__/linear-graphql.test.ts
+  h_8a472ace01776f 79,166,177
+packages/@n8n/ai-gym-ts/src/__tests__/linear-mcp.test.ts
+  h_8a472ace01776f 113,167,187,255,443
+packages/@n8n/ai-gym-ts/src/__tests__/slack.test.ts
+  h_8a472ace01776f 185
+packages/@n8n/ai-gym-ts/src/conformance/__tests__/conformance-suite.ts
+  h_8a472ace01776f 42
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  h_8a472ace01776f 2-3,8,14,59,203
+packages/@n8n/ai-gym-ts/src/core/http.ts
+  h_8a472ace01776f 42,144
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 18,58,83,94
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 135,248
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 18,41,87,89-90
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/conformance-allowed.ts
+  h_8a472ace01776f 3,9
+packages/@n8n/ai-gym-ts/src/providers/linear/conformance-allowed.ts
+  h_8a472ace01776f 3-4,81-82,114,118,120,126,130,133
+packages/@n8n/ai-gym-ts/src/providers/slack/conformance-allowed.ts
+  h_8a472ace01776f 3
+packages/@n8n/ai-gym-ts/src/services/google-sheets.ts
+  h_8a472ace01776f 11-12,14,30,248,410,457,619,867,958,987,1090,1134-1135,1197,1205
+packages/@n8n/ai-gym-ts/src/services/linear-graphql.ts
+  h_8a472ace01776f 20,28-29,83,164,181,366,616,639,919
+packages/@n8n/ai-gym-ts/src/services/linear-mcp.ts
+  h_8a472ace01776f 13-14,35,44,71-72,127,129,131-132,173,297,309,312,397,402,555,569,662,683,760,870-871
+packages/@n8n/ai-gym-ts/src/services/linear-world.ts
+  h_8a472ace01776f 9,42,115,166,237
+packages/@n8n/ai-gym-ts/src/services/slack.ts
+  h_8a472ace01776f 19,108,319,385,561,640,680
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 45,125-127,130
+packages/@n8n/instance-ai/evaluations/sim/README.md
+  h_8a472ace01776f 60-62
+packages/cli/scripts/ai-gym-demo/README.md
+  h_8a472ace01776f 4-5,28,31,39-44,51,57,60,62,101,116-118,122-123
+packages/cli/scripts/ai-gym-demo/gym-wrapper.cjs
+  h_8a472ace01776f 2,4-8
+packages/cli/scripts/ai-gym-demo/preload.cjs
+  h_8a472ace01776f 101-102,106-108
+packages/cli/scripts/ai-gym-demo/run-cross-main.mjs
+  h_8a472ace01776f 220,228
+packages/cli/scripts/ai-gym-demo/run-demo.mjs
+  h_8a472ace01776f 3,41-43,52,318
+packages/cli/scripts/ai-gym-demo/serve.mjs
+  h_8a472ace01776f 4,25
+packages/cli/src/modules/agents/simulation/__tests__/ai-gym-test-chat.test.ts
+  h_8a472ace01776f 42,275-276,278,320,492,584
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 55
+packages/cli/src/modules/agents/simulation/__tests__/register-gym-simulation-backend.test.ts
+  h_8a472ace01776f 9,16,52,58
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 4-5,13
+packages/cli/src/modules/agents/simulation/gym/ai-gym.ts
+  h_8a472ace01776f 1,29,34-36,39,54,71,78,83-84,87,98,104-107,113,123,128,130,152,166,194,218
+packages/cli/src/modules/agents/simulation/gym/register-gym-simulation-backend.ts
+  h_8a472ace01776f 7,11-14,20,23
+packages/cli/src/modules/instance-ai/eval/README.md
+  h_8a472ace01776f 121-122
+packages/cli/src/modules/instance-ai/eval/ai-gym.d.ts
+  h_8a472ace01776f 1-8,11-14
+packages/cli/src/modules/instance-ai/eval/sim-gym.ts
+  h_8a472ace01776f 27
+packages/cli/test/integration/agents/test-chat-world-across-mains.test.ts
+  h_8a472ace01776f 50,182,283,400,406-407,482-498,500
+scripts/build-n8n.mjs
+  h_8a472ace01776f 259,261,263,267,270,273,275,287,293
+turbo.json
+  h_8a472ace01776f 10-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4c08a4662eb1a3bc34a134a675d884f9499f122",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

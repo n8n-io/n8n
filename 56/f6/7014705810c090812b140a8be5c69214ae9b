@@ -1,0 +1,75 @@
+packages/cli/src/modules/inbound-auth-core/authentication-pipeline.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 50
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v1.ts
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+packages/@n8n/inbound-auth/src/pipeline.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 66-67
+packages/@n8n/permissions/src/principal.ee.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 70-73
+packages/cli/src/modules/inbound-auth-core/__tests__/resource-admission.test.ts
+  s_4f8332eb120f3a::t_cc301cfbb275d0 270-285
+packages/cli/src/modules/inbound-auth-core/__tests__/authentication-pipeline.test.ts
+  s_4f8332eb120f3a::t_cc301cfbb275d0 98-111
+packages/cli/src/modules/oauth-server/__tests__/oauth-client-credentials-grant.integration.test.ts
+  s_4f8332eb120f3a::t_49f1ee96965f20 643-680
+packages/cli/src/modules/inbound-auth-core/resource-admission.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 77
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v2.ts
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 118-121,123,133-134,152-153
+packages/cli/src/public-api/public-api-controller.registry.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 2,434-435,439
+packages/@n8n/inbound-auth/src/__tests__/fixtures/trusted-source-config.v3.ts
+  s_4f8332eb120f3a::t_f9751e053979db 2,35
+  s_4f8332eb120f3a::t_abdb18ee115dc3 4-7
+packages/cli/test/integration/inbound-auth-core/trusted-source-identity.service.integration.test.ts
+  s_4f8332eb120f3a::t_42bc21c304c00a 419-434
+  s_4f8332eb120f3a::t_5fdc7ad10d9573 2,352-374,390-418,435-479
+  s_4f8332eb120f3a::t_aac58b61488c6e 375-389
+  s_4f8332eb120f3a::t_e723007063ad9a 480-481
+packages/cli/src/public-api/__tests__/public-api-controller.registry.test.ts
+  s_4f8332eb120f3a::t_49f1ee96965f20 23,606-620
+  s_4f8332eb120f3a::t_aac58b61488c6e 621,623-635
+  s_4f8332eb120f3a::t_c54044661cbdb4 622
+packages/cli/src/events/maps/relay.event-map.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 543-544
+packages/cli/src/modules/inbound-auth-core/constants.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 26
+packages/@n8n/inbound-auth/src/__tests__/trusted-source-config.test.ts
+  s_4f8332eb120f3a::t_f9751e053979db 11,44,49,81-88,325-340,456-458,474-479
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_4f8332eb120f3a::t_aac58b61488c6e 2816-2859
+packages/cli/src/modules/inbound-auth-core/__tests__/external-identity.test.ts
+  s_4f8332eb120f3a::t_aac58b61488c6e 199-200,216-220
+  s_4f8332eb120f3a::t_69cb2e472db4ad 177-198,201-215,221-224,226-233
+  s_4f8332eb120f3a::t_a81e6efd328d71 225
+packages/cli/src/modules/inbound-auth-core/identity/trusted-source-identity.service.ts
+  s_4f8332eb120f3a::t_5f3c5819593908 76-78,420-433
+  s_4f8332eb120f3a::t_9faf8fb45f4084 434
+packages/cli/test/integration/inbound-auth-core/trusted-source.store.integration.test.ts
+  s_4f8332eb120f3a::t_b04c541a98ec5a 217-239
+packages/cli/src/modules/inbound-auth-core/identity/external-identity.ts
+  s_4f8332eb120f3a::t_8ca42a3dffa3cc 38
+  s_4f8332eb120f3a::t_5f3c5819593908 37,39-49,96-101,121
+packages/@n8n/inbound-auth/src/__tests__/fixtures/stored-document.ts
+  s_4f8332eb120f3a::t_f9751e053979db 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56f67014705810c090812b140a8be5c69214ae9b",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

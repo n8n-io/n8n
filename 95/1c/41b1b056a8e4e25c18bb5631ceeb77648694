@@ -1,0 +1,28 @@
+scripts/i18n/extract-node-translations/extract-node-translations.mjs
+  s_7a3145f219cab7::t_e9c6eba34c039c 14,29-35,39-42,47,54
+scripts/i18n/extract-node-translations/README.md
+  s_7a3145f219cab7::t_8c6cf36051b7ac 3-6,13,21,27-28,43-45,49-50,56-57,72-75,77-79,84
+scripts/i18n/extract-node-translations/extract-node-translations.test.mjs
+  s_7a3145f219cab7::t_3071ecf74fa08d 401-418,420-422,791-804,810-825,846,869,899,916
+  s_7a3145f219cab7::t_b7c1f40a23c336 419
+  s_7a3145f219cab7::t_7cc98153e74aa6 53-57,63-68,74,826,891-898
+scripts/i18n/extract-node-translations/extract-node-translations.lib.mjs
+  s_7a3145f219cab7::t_e9c6eba34c039c 2,294-296,298-303
+  s_7a3145f219cab7::t_4a2409e56a816b 318-319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "951c41b1b056a8e4e25c18bb5631ceeb77648694",
+  "prompts": {},
+  "sessions": {
+    "s_7a3145f219cab7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0460607-f54b-4bb5-9909-ae40619fd996",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cli/src/executions/__tests__/execution.service.test.ts
+  h_f8b427917eda26 24,34,351,458-461,470
+packages/cli/src/executions/execution.service.ts
+  h_f8b427917eda26 393-394,437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c048461d0e3ec1ee914f04cb2ec30ed8ad87baa7",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/cli/src/modules/n8n-packages/io/directory/package-directory-inventory-reader.ts
+  s_d017d02b8dac1d::t_51c5d85d8c233c 430-434
+packages/cli/src/modules/n8n-packages/io/__tests__/package-directory-inventory-reader.test.ts
+  s_d017d02b8dac1d::t_084f118ea34585 287-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e71ea63d7618df3fec3901cfec2253149732b393",
+  "prompts": {},
+  "sessions": {
+    "s_d017d02b8dac1d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6e3fc59-6e53-490b-b9cf-0cd43e22bfff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}

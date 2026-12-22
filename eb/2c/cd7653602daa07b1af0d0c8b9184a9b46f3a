@@ -1,0 +1,24 @@
+packages/@n8n/decorators/package.json
+  h_8fb27e0cdf6d1e 57-58
+packages/@n8n/decorators/src/module/prometheus-metrics.ts
+  h_8fb27e0cdf6d1e 3,8-9
+packages/cli/src/metrics/__tests__/fixtures/module-collectors.ts
+  h_8fb27e0cdf6d1e 2,9-14,22-27
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  h_8fb27e0cdf6d1e 203-236,253-254
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  h_8fb27e0cdf6d1e 149
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 2985-2987
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb2ccd7653602daa07b1af0d0c8b9184a9b46f3a",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  h_9b272a633435fb 65-68
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  h_9b272a633435fb 29
+packages/@n8n/cli/docs/commands/promotions.md
+  h_9b272a633435fb 265,1303-1306
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  h_9b272a633435fb 362-364
+packages/@n8n/cli/src/__tests__/promotion-environment-review-warning.test.ts
+  h_9b272a633435fb 1-89
+packages/@n8n/cli/src/commands/promotion-environment/create.ts
+  h_9b272a633435fb 3,26-28
+packages/@n8n/cli/src/commands/promotion-environment/review-warning.ts
+  h_9b272a633435fb 1-17
+packages/@n8n/cli/src/commands/promotion-environment/update.ts
+  h_9b272a633435fb 3,28-30
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment.resolver.integration.test.ts
+  h_9b272a633435fb 178-185
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  h_9b272a633435fb 144-147,154-156
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  h_9b272a633435fb 644,875
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  h_9b272a633435fb 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  h_9b272a633435fb 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionEnvironment.generated.yml
+  h_9b272a633435fb 77
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  h_9b272a633435fb 48
+packages/cli/src/public-api/v1/shared/spec/schemas/createPromotionPromoteEnvironment.generated.yml
+  h_9b272a633435fb 47
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionPromoteEnvironment.generated.yml
+  h_9b272a633435fb 101
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionPromoteEnvironmentSummary.generated.yml
+  h_9b272a633435fb 101
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  h_9b272a633435fb 32
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_9b272a633435fb 6417
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  h_9b272a633435fb 154,157
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  h_9b272a633435fb 107-109,111,128-130
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  h_9b272a633435fb 182,185
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  h_9b272a633435fb 73-75
+packages/modules/promotions/frontend/src/components/PromotionReviewsSection.test.ts
+  h_9b272a633435fb 26-27
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  h_9b272a633435fb 466,478,481,484,486-497,528-533,537-538,651,658,667
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  h_9b272a633435fb 128-130,132,563,570,572-576
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  h_9b272a633435fb 1009,1012
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "545c03ba78f6b99cda541ebe142b99a5300560f9",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

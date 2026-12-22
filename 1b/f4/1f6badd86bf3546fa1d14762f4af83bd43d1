@@ -1,0 +1,40 @@
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 134-137,140
+packages/cli/src/modules/agents/agent-test-run.controller.ts
+  h_8a472ace01776f 39
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 182-193
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  h_8a472ace01776f 17,114-117,155-157
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 18,67,77-78,87-91,103,132,134-141,228,283,314,341,368,382,403,421,433,443,458,475,490-551
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-simulator-flag.test.ts
+  h_8a472ace01776f 1-70
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 12-16,21-22,24
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 16,67-70,81-83,89,99,105,114-115,163,196-200
+packages/cli/src/modules/agents/simulation/simulation-backend-registry.ts
+  h_8a472ace01776f 3,5-8,11,13,15,18-19
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 32-39,93,96-99,137-139,146-149,157-160,162,194,201,265-266,300-303,308,318,324,329,346,369,380,387-394,543-546,548,553-556,615-616
+packages/cli/src/modules/agents/simulation/test-chat-simulator-flag.ts
+  h_8a472ace01776f 1-55
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 14,38-44
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.module-init.test.ts
+  h_8a472ace01776f 494,500,507-508
+packages/cli/src/modules/instance-ai/instance-ai.module.ts
+  h_8a472ace01776f 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1bf41f6badd86bf3546fa1d14762f4af83bd43d1",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,88 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 1-98
+packages/@n8n/ai-gym-ts/package.json
+  h_8a472ace01776f 5
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 1-2,364-382
+packages/@n8n/ai-gym-ts/src/__tests__/tenant-export.test.ts
+  h_8a472ace01776f 8,193,196-203,205-246,252-255
+packages/@n8n/ai-gym-ts/src/conformance/conformance.ts
+  h_8a472ace01776f 193-194,239
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 3-9,15-18,22-25,33-36,39-48,61-88,95,97-103,106-123,126-154,159,162-165,176-184,208,218,241-244
+packages/@n8n/ai-gym-ts/src/core/provider.ts
+  h_8a472ace01776f 1-98
+packages/@n8n/ai-gym-ts/src/core/tenant.ts
+  h_8a472ace01776f 4,11-26,29-31,43,85,87,89-92,95-98,124-130,163,171-180,189,194,208,219-273,281,285-288,290-304,336-340,343,346,348-349,399-404
+packages/@n8n/ai-gym-ts/src/core/types.ts
+  h_8a472ace01776f 1-2,39
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 2,14-19,26-32,48-56,58-62,66-67
+packages/@n8n/ai-gym-ts/src/providers/__tests__/registry.test.ts
+  h_8a472ace01776f 1-101
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/__tests__/google-sheets.test.ts
+  h_8a472ace01776f 7
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/index.ts
+  h_8a472ace01776f 1-58
+packages/@n8n/ai-gym-ts/src/providers/google-sheets/service.ts
+  h_8a472ace01776f 3-7
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  h_8a472ace01776f 1-2
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/mcp.test.ts
+  h_8a472ace01776f 1-2
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  h_8a472ace01776f 1-3,16
+packages/@n8n/ai-gym-ts/src/providers/linear/index.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp.ts
+  h_8a472ace01776f 3,10-12,15,30
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  h_8a472ace01776f 3-5
+packages/@n8n/ai-gym-ts/src/providers/registry.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/slack/__tests__/slack.test.ts
+  h_8a472ace01776f 1-7
+packages/@n8n/ai-gym-ts/src/providers/slack/index.ts
+  h_8a472ace01776f 1-31
+packages/@n8n/ai-gym-ts/src/providers/slack/service.ts
+  h_8a472ace01776f 8,14-29,105
+packages/@n8n/ai-gym-ts/src/providers/slack/world.ts
+  h_8a472ace01776f 1-76
+packages/@n8n/ai-gym-ts/src/worker/protocol.ts
+  h_8a472ace01776f 6-7
+packages/@n8n/ai-gym-ts/src/worker/worker-entry.ts
+  h_8a472ace01776f 7,18
+packages/@n8n/ai-gym-ts/src/worker/worker-gym.ts
+  h_8a472ace01776f 5,16,28-29,149-153,155-156,171,173,212-218,235,277,301-303,305,340-342,344,347
+packages/@n8n/config/src/configs/agents.config.ts
+  h_8a472ace01776f 132-141
+packages/@n8n/config/test/config.test.ts
+  h_8a472ace01776f 807
+packages/cli/src/modules/agents/simulation/__tests__/ai-gym-test-chat.test.ts
+  h_8a472ace01776f 5,321
+packages/cli/src/modules/agents/simulation/__tests__/ai-gym.test.ts
+  h_8a472ace01776f 1-66
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 59-66,146-164
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 125-126
+packages/cli/src/modules/agents/simulation/gym/agent-simulation-gym.ts
+  h_8a472ace01776f 27-38,104-108
+packages/cli/src/modules/agents/simulation/gym/ai-gym.ts
+  h_8a472ace01776f 1,3,13,18-23,26-31,36,42,48-51,60,64-65,67,70,74-85,108,116-122,199-205,208-268,277
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 96-100,139,148,152,154-155,221-227,313-316
+packages/cli/test/integration/agents/test-chat-world-across-mains.test.ts
+  h_8a472ace01776f 12,406-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b5b2fe6ce9fadc3362228c990fd7b12d11c607d4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

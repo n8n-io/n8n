@@ -1,0 +1,173 @@
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-60
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/servicePrincipal/move.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-61
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-32
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-62
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-32
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/send.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-92
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/messageAttachment/download.json
+  s_0a68b66ad44944::t_03863a9999b966 1-24
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/send.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-32
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-62
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/reply.json
+  s_0a68b66ad44944::t_03863a9999b966 1-161
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folderMessage/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-202
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folderMessage/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-202
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-235
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-60
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-183
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/move.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-183
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-89
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-33
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-30
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-92
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/move.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/sendAndWait.json
+  s_0a68b66ad44944::t_03863a9999b966 1-20
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-33
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-202
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-183
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/send.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-132
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-59
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-30
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-101
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/add.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/contact/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/send.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/download.json
+  s_0a68b66ad44944::t_03863a9999b966 1-24
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-50
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-32
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-30
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-183
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-177
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/messageAttachment/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-24
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-62
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/draft/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-167
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/event/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-235
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/folder/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-33
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-101
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-30
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/delete.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/servicePrincipal/move.json
+  s_0a68b66ad44944::t_03863a9999b966 1-8
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/draft/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-167
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-59
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/event/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-202
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/message/sendAndWait.json
+  s_0a68b66ad44944::t_03863a9999b966 1-20
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/calendar/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-62
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/message/reply.json
+  s_0a68b66ad44944::t_03863a9999b966 1-161
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/calendar/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-61
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.1.0/folder/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-33
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/create.json
+  s_0a68b66ad44944::t_03863a9999b966 1-89
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/contact/update.json
+  s_0a68b66ad44944::t_03863a9999b966 1-132
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/messageAttachment/add.json
+  s_0a68b66ad44944::t_03863a9999b966 1-9
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/messageAttachment/get.json
+  s_0a68b66ad44944::t_03863a9999b966 1-50
+packages/nodes-base/nodes/Microsoft/Outlook/__schema__/v2.2.0/messageAttachment/getAll.json
+  s_0a68b66ad44944::t_03863a9999b966 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da71eab371590547a59035564184a80a6356fb77",
+  "prompts": {},
+  "sessions": {
+    "s_0a68b66ad44944": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "71d3089f-5f99-4260-bd68-c15fd1f63008",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

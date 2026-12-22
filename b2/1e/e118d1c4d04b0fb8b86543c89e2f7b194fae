@@ -1,0 +1,16 @@
+.agents/review-rules/db-migrations/data-safety.md
+  h_8fb27e0cdf6d1e 16-19
+.agents/skills/db-migrations/SKILL.md
+  h_8fb27e0cdf6d1e 718-720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b21ee118d1c4d04b0fb8b86543c89e2f7b194fae",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

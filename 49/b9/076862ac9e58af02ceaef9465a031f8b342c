@@ -1,0 +1,25 @@
+docs/properties-design.md
+  s_2bc84ceb63f844::t_86785f3a3dbe1e 5,9,13,15-16,18,20-21,27,61-63,72,99-100,107,117-121,127,129,132,135,139,144,148-152,154,160-161,170,172,177-180
+  s_2bc84ceb63f844::t_fcf8978e2e1028 66,85,111-115,123,143,174
+  s_2bc84ceb63f844::t_008c35a786b947 3,23,64,81,122,134
+  s_2bc84ceb63f844::t_62a061d79c006a 48,57,162,175
+  s_2bc84ceb63f844::t_13506db5c79509 83,89,163
+  s_2bc84ceb63f844::t_5be13206e02b38 91,97-98,101,103,109-110,133,146-147
+  s_2bc84ceb63f844::t_44dcbfbe0e7539 77,130-131,158,173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "49b9076862ac9e58af02ceaef9465a031f8b342c",
+  "prompts": {},
+  "sessions": {
+    "s_2bc84ceb63f844": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92d5603c-9aee-47e3-b0d7-9e98cf747326",
+        "model": "google/gemini-4-neon"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

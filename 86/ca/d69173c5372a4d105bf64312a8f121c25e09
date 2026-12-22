@@ -1,0 +1,22 @@
+packages/frontend/@n8n/design-system/src/components/N8nTooltip/Tooltip.test.ts
+  s_3f60e7cbb97193::t_c8368582884f98 126
+  s_3f60e7cbb97193::t_76151c17a23733 27-32,36,38-39
+  s_3f60e7cbb97193::t_4d6300b765a735 447
+  s_3f60e7cbb97193::t_1737e3f807cc0b 731,755
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "86cad69173c5372a4d105bf64312a8f121c25e09",
+  "prompts": {},
+  "sessions": {
+    "s_3f60e7cbb97193": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d49f8746-caa7-4d8d-b98e-62c405f53bf3",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

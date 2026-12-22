@@ -1,0 +1,14 @@
+packages/@n8n/db/src/migrations/common/1797343200000-CreateAgentWakeupTimerTable.ts
+  h_23d60aac2fe72e 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cabe6ea72a63af1d92c1c4b0a913387137a6623b",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

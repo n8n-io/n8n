@@ -1,0 +1,47 @@
+docs/properties-design/read-write-paths.svg
+  s_8c69da466b39be::t_71a7dd767246a4 44,46,52,57
+docs/properties-design.md
+  s_8c69da466b39be::t_c172bf395e14fd 29-30,50-52,54-57,85-86,140,142,170-171
+  s_8c69da466b39be::t_35cab574d09078 3,13,24,46,53,58,63,67,131,154,184
+  s_8c69da466b39be::t_6bd8eacc1b1ec8 68,72-73
+  s_8c69da466b39be::t_31c8167b32d85c 69-70,162
+  s_8c69da466b39be::t_65181f2293488c 64
+  s_8c69da466b39be::t_caa90fdac9cd98 9,15,18,62,65,81,90,112,127-128,130,136-138,143-145,153,177,179-180,183,186,188,190
+  s_8c69da466b39be::t_1c4d00fd46bb96 5,16,20,71,79,116,126,129,132,141,158,164
+docs/properties-design/promotion-identity.svg
+  s_8c69da466b39be::t_3d1b69f368d5bf 23
+  ai_agent 27
+docs/properties-design/where-it-sits.svg
+  ai_agent 28-29,39,46
+docs/properties-design/promotion-identity.excalidraw
+  s_8c69da466b39be::t_23684015d6ab42 274-275
+  s_8c69da466b39be::t_bba6369c58d79f 578-579
+docs/properties-design/read-write-paths.excalidraw
+  s_8c69da466b39be::t_8c2aebd06e2fe0 645-646
+  s_8c69da466b39be::t_cdf3a078d239db 1487-1488
+  s_8c69da466b39be::t_22068de8ed067f 1105-1106
+  s_8c69da466b39be::t_4ca6c7009382cd 471,473,493-494
+docs/properties-design/notion-page.md
+  s_8c69da466b39be::t_87aa422886570d 1,7,11,17,19-20,22,24,28,33-34,50,54-62,66-69,71,73-77,85-87,91-92,96,98,100,104,106,112-116,118,122,124-130,132-138,142,144,146-151,155,161-162,164-170,172,176,178-181,185,187-188,190-192,194-198
+docs/properties-design/where-it-sits.excalidraw
+  s_8c69da466b39be::t_a3ff657e230a16 1163,1165,1185-1186
+  s_8c69da466b39be::t_06b6c12f3801aa 513-514
+  s_8c69da466b39be::t_539e2cd8d816f9 423-424
+  s_8c69da466b39be::t_5ff745f8070446 1556-1557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e51b00cd4b2849ff1331627b3a6de2ab6a692df0",
+  "prompts": {},
+  "sessions": {
+    "s_8c69da466b39be": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb6dc774-9c0a-4cab-ab19-d5090e2bcbed",
+        "model": "unknown"
+      },
+      "human_author": "James Gee <1285296+geemanjs@users.noreply.github.com>"
+    }
+  }
+}

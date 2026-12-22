@@ -1,0 +1,20 @@
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_49b08ab387b87a::t_63a90ce65ae736 209,225-229,257-259,302
+  s_49b08ab387b87a::t_3d9de9d8b34a84 233-241,273-279,300-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6f53fdb65858dc485de2d9427a66a05dd0ad59eb",
+  "prompts": {},
+  "sessions": {
+    "s_49b08ab387b87a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b9c-536c-7932-8993-3224953becbe",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Arvin Ansari <arvin.ansari@n8n.io>"
+    }
+  }
+}

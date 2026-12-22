@@ -1,0 +1,1661 @@
+packages/cli/src/modules/agents/integrations/configured-agent-chat-integration.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-123
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,23,62,64-66,104-105,358-360,374-375
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/PreferenceEditModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,17-18,132-136,139-149,330-332,336,338-347,349
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMoveResourceModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 59
+packages/frontend/editor-ui/src/features/settings/context/__tests__/skillSourceOverlap.fixtures.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-52
+packages/@n8n/api-types/src/dto/mcp-server/add-mcp-server-tools.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 19
+packages/nodes-base/nodes/Webhook/test/hidden-auth-headers.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 267,271,273
+packages/cli/src/modules/instance-ai/self-healing/__tests__/self-healing-status.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 197-202,252-256,259,262,267-268,273,278-279,319-320,356,358-367,386,392,428,430-431,434,459-464,486,495-500,516-521,536
+packages/modules/execution-limits/frontend/src/execution-limits.flag.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-11
+packages/cli/src/load-nodes-and-credentials.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 56-85,674,679-692
+packages/cli/src/modules/__tests__/modules.manifest.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-39
+packages/@n8n/node-engine-compatibility/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 45
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-integration-tools.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 22
+packages/cli/src/modules/n8n-packages/__tests__/skill-snapshot-plan.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-191
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-background-job-results.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-140
+packages/@n8n/api-types/src/agents/__tests__/agent-json-config.schema.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 203,525,555,699,714,1059,1101,1147,1163,1191,1249,1277-1508
+packages/@n8n/node-engine-compatibility/src/guards.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,4,28-47
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-snapshot-plan.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-529
+packages/frontend/@n8n/rest-api-client/vize-check.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/cli/src/modules/agents/approval/agent-channel-hitl.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 175-181,199
+packages/cli/src/modules/agents/utils/extract-agent-workflow-refs.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-5,21-23,28-37
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-availability.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 48-71,74-77,87,93,99,104-107,114,122,130
+packages/@n8n/api-types/src/agents/dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 38,144,153,387-388,454,474,504-512,574,579-582,588-589,707-708,717,746,778,844,996,1011-1015,1029-1040,1050-1052,1334-1337
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiQuestions.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 644,681,700
+packages/modules/execution-limits/frontend/stylelint.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-9
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 22,28,30,423-424,429-430,634-641,643
+packages/nodes-base/nodes/Wait/test/Wait.node.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 235
+turbo.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 97,99-103,249-253
+packages/@n8n/api-types/src/dto/evaluations/evaluation-config.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 40,47
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/component-combobox.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,14,26,97-100,151,163,172,182,186,190,192,197,207,209,213,215,224,246,257,290,304,315,329,340,356,367,380,399,413
+packages/@n8n/agents/src/runtime/loop/runtime-context.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 532-533
+packages/modules/apps/frontend/src/components/AppHeader.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 219-220,227,253-254,263,267-268
+packages/core/src/execution-engine/node-execution-context/utils/__tests__/execution-metadata.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 138-148,161-167,189-217
+packages/modules/durable-leases/backend/test/chaos/scenarios.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-70
+packages/quality/environments/containers/stack.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,54,60-66,526,564,576-577,580,591-599,601,604-605,625,632,635,643,684,694,856
+.claude/plugins/n8n/skills/contract-probe
+  ai_agent 1
+packages/@n8n/agents/src/sdk/message.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-39
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,86-87,334,336-337,357-370,405-421,437-440
+packages/frontend/editor-ui/src/app/components/FocusPanel.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 25,37,48,127
+packages/@n8n/config/test/config.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 319,598,1348
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/__tests__/McpServer.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18,261,264-267,283,293-298,300-301,303-306,382-458
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,31-33,40,69,83,110-134,150-154
+packages/modules/execution-limits/frontend/src/execution-limits.module.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-44
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,13,32,72,87,110,417,452,460,463-464,466-470,472-473,477-485,489-590,593-628,647,1265-1567
+packages/cli/src/modules/agents/system-agents/system-agent-registration.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7-10,33,46-51,76
+packages/cli/src/modules/agents/integrations/bot-message-settler.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-127
+packages/@n8n/node-engine-compatibility/src/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 44-45
+packages/cli/src/modules/knowledge/knowledge-events.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3,6-14
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectFilter.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8-9,38,40-97,105-113,119-120,125-129,161
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.store.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 19,32,218-275
+packages/modules/durable-leases/backend/src/durable-lease.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18,38,52
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 575-593,659-667,680-702
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-execution.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 19-20,40,56,137,166,193-195,216,219-220,227-228,252,612-703,708,716-721,750,757,761-763,767,773,1007-1028,2962-2963
+packages/@n8n/api-types/src/dto/executions/execution-progress-response.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-22
+packages/@n8n/node-engine-compatibility/src/__tests__/agent-acceptance.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-142
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceMoveDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 30-32,91-137,353,355-356
+docker/images/runners/Dockerfile.distroless
+  s_ec5f13d5360aea::t_7a62bbd43d0936 38-39
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantAgentThreads.store.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15-20,36-49,77-81,89-92,211-220,268
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceConnectDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 20,44-50,183-184,225,637-663,669,840-848,861,969,990,1006
+packages/cli/src/modules/agents/register-knowledge-adapters.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,23-24
+packages/@n8n/node-engine-compatibility/src/__tests__/eligibility-comparison.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 46-47
+packages/frontend/editor-ui/src/features/settings/security/SecuritySettings.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 36,49-50,56-59,453-482
+packages/modules/engine-v2/frontend/src/engineV2Findings.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,21-24,84-87
+packages/@n8n/api-types/src/schemas/folder.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,24,32,40
+packages/@n8n/instance-ai/evaluations/__tests__/mcp-builder.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 269,511-512,521
+packages/@n8n/telemetry/src/events/context.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 867-882
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/displayGroups.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 61-80
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/node-version-changes.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-1251
+packages/modules/durable-leases/backend/src/__tests__/lease-session-manager.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,23,63-69,81,957-1108
+packages/modules/durable-leases/backend/src/lease-metrics-sink.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-21
+packages/modules/execution-limits/frontend/src/composables/useExecutionLimitsAccess.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-67
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 200,218
+packages/@n8n/api-types/src/dto/packages/import-package-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 92,99,228,234,245
+packages/cli/src/modules/engine-v2/__tests__/engine-data-plane-client.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 262-299
+packages/cli/test/migration/1796979185510-delete-execution-limit-settings-row.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-108
+packages/modules/durable-leases/backend/src/lease-session-manager.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,31,75-76,169,280,290-308,342-343
+docs/generated/sqlite-schema/project.md
+  ai_agent 158
+packages/@n8n/agents/src/runtime/loop/__tests__/runtime-context.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 115-119
+packages/frontend/editor-ui/src/app/composables/useFocusedNode.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-170
+scripts/i18n/extract-canvas-only-keys/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 32,40-42,69-86
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersSection.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 39,101-102,558,645
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsContextView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 218
+packages/quality/testing/playwright/tests/e2e/settings/environments/promotion-missing-dependencies.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 151,167,210-214
+packages/frontend/editor-ui/src/features/agents/components/AgentValidationTooltip.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,21,23,285
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-5,13,15-16,685-1051
+packages/cli/src/modules/mcp/tools/workflow-builder/mcp-instructions.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 135,188,223
+packages/cli/src/modules/mcp/__tests__/search-workflows.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,525-633
+packages/cli/src/modules/mcp/tools/workflow-builder/create-workflow-from-code.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 96,346,639
+packages/cli/src/modules/knowledge/repositories/knowledge-collection.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,27-28,90-91,93-107,117-123,126,294-326
+packages/cli/src/events/maps/relay.event-map.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1626
+packages/cli/src/modules/agents/approval/agent-hitl-channels.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,36-53
+packages/cli/src/modules/agents/background/background-jobs-response.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-52
+packages/cli/src/modules/agents/repositories/agent-background-job.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 815-824
+packages/cli/src/modules/mcp/tools/test-workflow.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,8-9,11,14-16,18,27,38,69-78,83-84,87-95,102-113,125,130,171,231,321-324,344-350,352,358-413
+packages/frontend/editor-ui/src/app/components/FocusSidebar.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,12,14,83
+packages/modules/code-sandbox/backend/src/task-outcome.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,5-13,25
+packages/modules/code-sandbox/backend/src/task-output-download.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-61
+packages/nodes-base/nodes/MongoDb/GenericFunctions.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 52-71,89
+packages/modules/promotions/frontend/src/composables/usePromotionReviewPolicy.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14-15,19-21,34-37
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 427-437,1247-1289
+packages/cli/src/executions/executions.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-5,16,33,92-114
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 35,50,72,76-77,84,97,100,115,147-149,166,169,3004-3005,3007,4127-4169,4190-4450,4706-4889
+packages/frontend/@n8n/i18n/vize-check.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/@n8n/api-types/src/dto/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 86,94,96-97,759,875
+packages/frontend/editor-ui/src/features/agents/composables/useAgentChatStream.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-11,83,86,218-227,252-253,330,344,363-364,368-375,782,1040-1094,1697,1699-1706,1798-1807,2058,2076,2081-2090,2111,2286-2287,2294,2340,2481
+packages/modules/execution-limits/frontend/tsconfig.vite.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/AssistantUsage.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8-12,29,32,47,51-55,107-113,115,173-201,233,240-273,367-379
+packages/cli/src/modules/knowledge/collections/knowledge-collection-files.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,11,21-25,39-42,83-91,94,96,130-162
+AGENTS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 317-363
+packages/cli/src/modules/knowledge/telemetry/upload-telemetry.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-34
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 275-283
+packages/modules/type-availability-policies/frontend/src/project-policies-overview/TypeAccessPicker.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,138,157
+pnpm-workspace.yaml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 258,325,553-554
+packages/cli/test/integration/knowledge/knowledge-collections.api.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,25,704-708,731-734,752-941
+packages/quality/testing/test-impact/src/changes.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23
+packages/frontend/editor-ui/src/features/agents/components/AgentChipRow.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 57,81
+packages/cli/src/modules/agents/__tests__/knowledge-change.listener.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 37-42,51,53,68,102,111,129,142,154-160,166,174,182-183
+packages/frontend/editor-ui/src/app/components/WorkflowCard.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26,61-62,77,132-133,269-275,397-426,520-522,526-559,839-866,938,991-1017
+packages/cli/src/modules/knowledge/collections/knowledge-collection-file.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23,36-41,54,83,91,94-97,104,231-240,252-253
+packages/modules/promotions/frontend/src/promotionPreview.selection.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3,20-29,251-318
+docs/generated/postgres-schema/public.agents.md
+  ai_agent 273
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/workflow-node-diff.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,44-53
+packages/@n8n/api-types/src/agents/agent-skill.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 307,316
+packages/@n8n/api-types/src/dto/promotions/promotion-common.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10-12,18-22
+packages/@n8n/api-types/src/schemas/assistant-usage.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68-86
+scripts/production-closure.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-104
+docs/generated/postgres-schema/public.agent_thread_grants.md
+  ai_agent 58
+packages/modules/type-availability-policies/frontend/src/policy-access/TypeAccessTable.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1179,1186
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 42,73,92,244-246,273-275,289,361-364,454-461,470,472-480,483-487,509-516,541-542,560,574,578,580-584,590,595-624,645-687,690,692-719,1359-1376
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-adapters.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-4,7-15,17,361-576
+packages/frontend/@n8n/frontend-constants/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21,39
+packages/frontend/@n8n/rest-api-client/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29,60
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,15,581,1263-1270,1723
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,35-38,76-77,371,376-440
+packages/workflow/src/node-helpers.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68,1929-1946
+packages/@n8n/workflow-engine-check/src/converter-rules.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 90,100-105
+packages/quality/environments/containers/prepare-stack-templates.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-94
+packages/@n8n/api-types/src/dto/telemetry/track-page-hide-event-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 442
+docker/images/n8n/Dockerfile.debian
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,24-25,30-31,36,51,88-92,108,110,115-116,134
+packages/@n8n/api-types/src/dto/ai/ai-gateway-config-response.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,30-33
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-error-format.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 158-159
+packages/@n8n/agents/src/runtime/guardrails/__tests__/budget-guardrail.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18
+packages/@n8n/api-types/src/agents/__tests__/update-agent.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 133-156
+.github/workflows/release-upload-volume-reusable.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12-15,27-28,30
+packages/cli/src/modules/type-availability-policies/__tests__/policy-access-changes.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 61-66,120,132,144,163-167,177,192,202-206,211-254,256-259,263-267,285,293-318,320-324,336,358,382
+packages/frontend/editor-ui/src/features/agents/utils/guardrail-stop.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9-10,17-27,40-47,49,52-53,58,63-74,77-79
+packages/frontend/editor-ui/src/features/settings/context/components/MoveCollectionDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-317
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/__tests__/WorkflowSettings.selfHealing.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 112
+.agents/skills/contract-probe/SKILL.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-182
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantArtifactCards.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-5,21,34-38,82-107,117-118,122-123,125
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-100
+packages/modules/type-availability-policies/frontend/src/project-policy/typeAccessSetBy.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,8,28-31,33-34
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 208-209,473,573-596,616-633,718-795,843,858,867,932,944,956,966,973-1015,1043-1069,1077,1121
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 118-127
+packages/@n8n/api-types/src/dto/instance-ai/instance-ai-confirm-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 38,76,78
+packages/@n8n/workflow-engine-check/src/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 30
+packages/cli/test/integration/engine-v2-lifecycle-events.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 145
+packages/frontend/editor-ui/src/features/agents/components/AgentScheduleTestNotice.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-84
+packages/@n8n/agents/src/runtime/loop/agent-runtime.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 54,66-70,205-206,1328-1342,1344-1350,1355-1370,1372-1375,1397,1405-1434
+packages/frontend/editor-ui/src/app/components/WorkflowCard.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,31-55,57-58,62,71,1700-2067
+packages/modules/durable-leases/backend/src/claim-backoff.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-4,17-19
+packages/frontend/editor-ui/data/node-popularity.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,8,12,16,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,100,104,108,112,116,120,124,136,140,144,152,156,168,172,176,180,188,192,196,200,204,208,212,216,220,224,228,236,240,244,248,252,256,264,268,272,276,284,292,296,300,304,312,316,320,324,328,332,340,344,348,352,356,360,364,368,372,376,380,384,388,392,396,400,404,408,416,420,424,428,432,436,440,444,448,452,456,460,464,472,476,480,484,488,492,496,500,504,508,512,516,520,524,528,532,536,540,544,548,552,556,560,564,568,576,580,584,588,596,600,604,608,612,616,620,624,628,632,636,640,644,648,652,656,664,672,676,680,684,688,692,696,700,704,708,712,716,720,724,728,732,736,740,744,748,752,756,760,764,768,772,776,780,784,788,792,796,800,804,808,812,816,820,824,828,832,836,840,844,848,856,860,864,868,872,876,880,888,892,896,904,908,912,916,920,924,928,932,936,940,944,948,952,956,960,964,968,972,976,980,984,988,992,996,1000,1004,1008,1012,1016,1020,1024,1028,1032,1036,1040,1044,1048,1052,1056,1064,1068,1072,1076,1080,1084,1088,1092,1096,1100,1104,1108,1112,1116,1120,1124,1128,1132,1136,1140,1144,1148,1152,1156,1160,1164,1168,1172,1176,1184,1188,1192,1196,1204,1208,1212,1216,1220,1224,1228,1232,1236,1244,1248,1252,1256,1260,1264,1268,1272,1276,1280,1284,1288,1292,1296,1300,1304,1308,1312,1316,1320,1324,1328,1332,1336,1340,1344,1348,1352,1356,1360,1364,1368,1372,1376,1380,1384,1388,1392,1396,1400,1404,1408,1412,1416,1420,1424,1428,1432,1436,1440,1444,1448,1452,1456,1460,1464,1468,1476,1480,1484,1488,1492,1496,1500,1504,1508,1512,1516,1520,1524,1528,1532,1536,1540,1548,1552,1556,1560,1564,1568,1576,1580,1584,1588,1592,1596,1600,1604,1608,1612,1616,1620,1624,1628,1632,1636,1640,1644,1648,1652,1656,1660,1664,1668,1672,1676,1680,1684,1688,1692,1696,1704,1708,1712,1716,1720,1724,1728,1732,1736,1740,1744,1748,1752,1756,1760,1764,1768,1772,1776,1780,1784,1788,1792,1796,1800,1804,1808,1812,1816,1820,1824,1828,1832,1836,1840,1844,1848,1852,1856,1860,1864,1868,1872,1876,1884,1888,1892,1896,1900,1904,1908,1912,1916,1920,1924,1928,1932,1936,1940,1944,1948,1952,1956,1960,1964,1968,1972,1976,1980,1984,1988,1992,1996,2000,2004,2008,2012,2016,2020,2024,2028,2032,2036,2040,2044,2048,2056,2060,2064,2068,2072,2076,2080,2084,2088,2092,2096,2100,2104,2108,2112,2116,2120,2124,2128,2132,2136,2140,2144,2148,2152,2156,2160,2164,2168,2172,2176,2180,2184,2188,2196,2200,2204,2208,2212,2216,2220,2224,2228,2232,2236,2240,2244,2248,2252,2256,2260,2264,2268,2272,2276,2280,2284,2288,2292,2296,2300,2304,2308,2316,2320,2324,2328,2332,2336,2340,2344,2348,2352,2356,2360,2364,2368,2372,2376,2380,2384,2388,2392,2396,2400,2404,2408,2412,2416,2420,2424,2428,2432,2436,2440,2444,2448,2452,2456,2460,2464,2468,2472,2476,2480,2488,2492,2496,2500,2504,2508,2512,2516,2520,2524,2528,2536,2544,2548,2552,2560,2564,2568,2572,2576,2584,2588,2592,2596,2600,2604,2616,2620,2624,2628,2632,2636,2640,2644,2648,2652,2656,2660,2664,2668,2672,2676,2680,2688,2692,2696,2700,2704,2708,2712,2720,2724,2728,2732,2736,2740,2744,2748,2756,2760,2764,2772,2776,2780,2788,2792,2796,2800,2804,2808,2812,2816,2824,2828,2832,2836,2844,2848,2856,2860,2864,2868,2872,2876,2880,2884,2888,2892,2900,2908,2916,2920,2924,2928,2932,2936,2940,2944,2948,2952,2960,2964,2976,2980,2984,2988,2992,2996,3000,3004,3012,3016,3020,3028,3032,3040,3044,3048,3052,3056,3080,3084,3088,3092,3096,3100,3104,3108,3112,3116,3120,3124,3128,3132,3140,3144,3152,3160,3164,3168,3172,3176,3180,3184,3188,3192,3196,3200,3204,3208,3212,3216,3220,3224,3236,3240,3244,3252,3256,3260,3264,3268,3272,3276,3288,3292,3296,3308,3312,3316,3324,3328,3336,3340,3344,3348,3352,3356,3360,3376,3380,3384,3396,3400,3408,3412,3420,3424,3428,3436,3444,3448,3452,3456,3464,3468,3476,3480,3484,3496,3504,3512,3516,3520,3532,3540,3544,3548,3580,3584,3588,3592,3596,3608,3620,3624,3628,3636,3640,3644,3648,3656,3660,3664,3672,3676,3680,3684,3688,3696,3700,3708,3720,3724,3732,3740,3748,3756,3764,3772,3776,3784,3788,3792,3804,3808,3812,3820,3832,3840,3848,3864,3868,3876,3892,3908,3928,3944,3960,3980,3996,4000
+packages/modules/execution-limits/frontend/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/modules/execution-limits/frontend/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-61
+docs/generated/sqlite-schema/agent_plan.md
+  ai_agent 118
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5-12,35-47,184,187,192-193
+packages/frontend/editor-ui/src/__tests__/mocks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 300
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestDock.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,149,450-451,455,764,780-785
+packages/cli/src/modules/skills/sources/skill-source-client.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 234-259
+packages/modules/durable-leases/backend/test/chaos/worker.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-138
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTelemetry.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 25-28,484-525,565-568
+packages/quality/environments/containers/services/task-runner.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62-64,71
+packages/@n8n/api-types/src/agents/__tests__/agent-chat-message.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 105-157
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-hitl.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,12,19,49-56,137,146-147,152-167,169-174,178,186-188,190-191
+.github/workflows/test-evals-mcp.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 292-297
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailsSection.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26,34-35,75-76,174-201,476,488,579-684
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceConnectDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24-28,85-86,112,552-788
+packages/modules/code-sandbox/backend/src/task-result.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14-15,19-24,28-29,37-41,44,52-71,74-79,81-88,90-91,95-96,98,101-106
+packages/@n8n/api-types/src/dto/executions/execution-public.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 46
+packages/@n8n/instance-ai/src/tools/workflows/workflow-node-diff.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-35,39,42-43,46-53
+packages/cli/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 195
+packages/@n8n/engine/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 35,37
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/protocol/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,21-34
+packages/frontend/editor-ui/src/features/settings/context/components/MoveCollectionDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-317
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectCardBadge.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,16-22,45,105-108
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionAgentNames.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-106
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-availability.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21-23,25-43,51
+packages/cli/src/modules/agents/__tests__/agent-response.mapper.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 205-224
+packages/cli/test/integration/executions.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,367,373,385,529-621
+packages/core/src/execution-engine/node-execution-context/utils/execution-metadata.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 20,28-35,92-95
+packages/@n8n/api-types/src/agents/agent-interaction.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 117
+packages/@n8n/engine/src/execution/execution-view-store.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 125-151,185-193
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailsSection.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,22,26,28,70-81,91-92,170,175,178,182-190,197-207,219,232-237,239-240,242-245,248-252,254-257,259,293,295,333,341
+packages/frontend/editor-ui/src/features/agents/components/AgentItemContextMenu.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,8-9,13-24,26,30,34-42,75-76,96-111
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-40,68-69,121-124,842-871,1330-1336
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/displayGroups.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 66-69,225-232,302-303,323-326,342,369-371
+packages/cli/src/services/__tests__/engine-data-plane-proxy.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-5,58-69
+packages/modules/execution-limits/frontend/vite.config.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-44
+packages/cli/src/modules/agents/approval/__tests__/agent-hitl-channels.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,35-60
+packages/cli/src/modules/type-availability-policies/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 481-488,494-497,511
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentSlackAccessMenu.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-252
+packages/nodes-base/nodes/Wait/Wait.node.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 277
+packages/@n8n/db/src/repositories/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 78
+packages/cli/src/webhooks/__tests__/webhook-helpers.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,99-103,108-114,2403,2411-2425,2428,2443,2470,2550-2668,2718,3406
+packages/cli/src/modules/agents/agent-knowledge.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15-17,25-28,165-170,172-179,192-197,199-206,210-213,217-218,220-221,223-233,235-240,245,256-257
+packages/modules/type-availability-policies/frontend/src/project-policy/ProjectPolicyView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 818,841,1476,1494
+packages/@n8n/api-types/src/schemas/user-settings.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 25
+packages/cli/src/modules/instance-ai/assistant-usage/assistant-usage.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,5,66-75
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackEditView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-5,7,9-10,15-46,57,85,96-102,105-348
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-32,198,672-686
+packages/frontend/editor-ui/src/features/agents/components/AgentTestButton.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-5,8,20-23,31-32,39,43-45,56-79,88-101,105-148,152-160,167-178
+docs/generated/postgres-schema/public.agent_plan.md
+  ai_agent 113
+docs/generated/postgres-schema/public.user.md
+  ai_agent 211
+packages/cli/src/modules/knowledge/collections/knowledge-collections.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5-7,10,20-21,24-25,36-39,60-65,88-93,106-157
+packages/frontend/editor-ui/src/features/settings/context/components/DeleteCollectionDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,125-131
+packages/cli/test/integration/webhooks.api.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,7-14,30-35,38-40,133,137,154-166,176-185,394-512
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-guide.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-97
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-cloud-browser.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 111,169,191-192,203,210-270,288,300,320,336
+packages/frontend/@n8n/frontend-utils/vize-check.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSchedulesRow.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,132-251,460-462
+.github/test-metrics/e2e-impact-map.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1
+packages/frontend/@n8n/design-system/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 46-47
+packages/quality/testing/playwright/services/data-table-api-helper.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43-59
+scripts/production-closure.test.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-76
+packages/@n8n/node-engine-compatibility/src/__tests__/guards.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13-34,59-92
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26,47,101-103,126,134,138-144,147-148,200-208,241-244,246-249,251-262,264-271,273,275-302
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPreviewTabBar.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,13,22,58,121-149,312-318,384-385
+packages/cli/src/modules/mcp/tools/workflow-builder/sdk-reference-content.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-5,9-11,14-25,27,32,34-38,40-42,44-46,52-53,55-58
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,29,50-72,75-79,132
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,12,14,19-21,25,207,218,283-530,731-886,1088-1102,1419,1429,1906,1916,2147,2157,2523,2533,2677,2687,2796,2806
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-integration.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,13-25,27,29-32,50,57-58,65,89-93,172,174,179-180,214-248,253,271-272,347-349,418-419
+packages/@n8n/nodes-langchain/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 301
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestButton.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,155-249
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/postPublishOffer.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-85
+packages/cli/src/modules/instance-ai/instance-ai.adapter.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,482-483,650-652,694,740,977
+packages/quality/testing/playwright/tests/e2e/api/execute-once.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-66
+packages/modules/promotions/frontend/src/components/PromotionProjectLinkDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,169
+packages/frontend/editor-ui/src/features/shared/selfHealing/useSelfHealingEntry.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 390-420
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,11,30-38,194
+packages/frontend/@n8n/frontend-utils/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21,45
+packages/nodes-base/nodes/Freshdesk/GenericFunctions.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,49
+packages/nodes-base/nodes/Webhook/utils.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,47-54,56-58,63,65
+packages/quality/testing/playwright/pages/DataTableDetails.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,8-9,195-252,254,256-258,273-275,278-281,284,305-309,311-312,316-327,336-346,350-352,356-365,374-388,398,400,508-510,512
+packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,16,26,58-61,105-118,338-346,401-423,446,491-494,672-678,680-704,719-720
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 20-22,44-49,60-63,72-74,96-99,104,108-113,115-128,138,140,154-163
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-chat.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15-17,49-50,66-67,81-82,605-765
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41-45,100-102,105,128-130,133
+packages/frontend/editor-ui/src/features/shared/knowledge/knowledgeUploadChecks.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-8,121-162
+packages/frontend/editor-ui/src/features/shared/selfHealing/useSelfHealingStatus.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31
+packages/cli/src/modules/agents/__tests__/execution-to-message-mapper.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 222-250
+packages/cli/BREAKING-CHANGES.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7-14
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-turn-input.builder.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 816,834-839,861-878
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/McpServer.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,30,61,87,165,202,216,218-225,238,246-253,270,285,364-365,368,373-375,495-498,658,685-691
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1327,1343,1421-1430
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-6,59-60,140-147,216-219,352-353,357-366
+packages/cli/src/workflow-runner.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 79,511,600-603,841
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/sdk-guide.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-164
+packages/cli/src/modules/agents/__tests__/agent-knowledge.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11-14,51-55,105-106,391,424-445,457,487
+packages/cli/test/integration/database/repositories/knowledge-collection-file.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,132-137
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.olderMessages.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24-26,28,34-42,45-47,52
+packages/cli/src/modules/agents/evaluation/agent-evaluation.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,9,15-23,26-28,33-34,36,42,48-73,84-89,97-217,322,333,335
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionExecutionErrorItem.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10-11,23-25,30-46,80-82
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionsTable.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41,211,217,277,284-287,293
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68,123-124,126-130,132-142
+packages/cli/src/modules/mcp/__tests__/workflow-validation.utils.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28-39,46
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 71-79,88
+packages/frontend/@n8n/stores/vize-check.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/frontend/@n8n/frontend-constants/vize-check.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/cli/src/modules/agents/agent-chat.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 40,65,98,270,306-309,318-319,701,725,898,1120-1123
+packages/frontend/editor-ui/src/features/agents/agents-design-language.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14-26,280-283,332-357,397-407
+packages/frontend/editor-ui/src/features/agents/components/AgentPillField.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24,115,117
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-workflow-converter.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 411-426,537-550
+packages/cli/src/modules/mcp/__tests__/get-workflow-sdk-reference.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6-7,11-15,37-46,48-79,82-84,86-90,93-144,146-159,163,166-175,201-238,241,243,249,251-252,267
+packages/frontend/editor-ui/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 60
+packages/frontend/editor-ui/src/features/agents/utils/guardrails.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,9-13,51-59,64-68,71-74,76,86,88,90,92,94,143-148,165-175
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,81,246-281
+packages/modules/durable-leases/backend/src/database-lease-provider.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13-20,44,128,143
+packages/modules/execution-limits/backend/src/execution-limit.check.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26-31,118
+packages/@n8n/workflow-sdk/src/validation/engine-v2-support.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 55,116,122,152,157
+packages/@n8n/engine/src/execution/execution-query.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,63-71
+packages/@n8n/node-engine-compatibility/src/__tests__/fixtures.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,17-18,555-641,643-644
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 636,638-639,650-653,690,693,696,1428-1429,1432,1451,3241,3264,3268,3275
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26,29,910-961,1013,1015-1017,1019-1020,1042,1046-1047,1053-1054,1120,1124-1125,1130-1131,1208,1210-1212,1214-1215,1363,1365-1367,1369-1370,1622
+packages/@n8n/api-types/src/schemas/credential-resolver.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,29
+packages/frontend/editor-ui/src/features/agents/components/AgentTaskForm.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 361-374,376,390,398-404,410,416-424
+packages/frontend/editor-ui/src/app/components/WorkflowVersionForm.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,24-25
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectFilter.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,11,20-29,61,68-72,166-339
+packages/cli/src/modules/agents/integrations/platforms/telegram/telegram-integration.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,320,322
+packages/@n8n/node-engine-compatibility/src/v1-step-executor.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,41,54,137-138,146-147,157-166,231-247,255
+packages/@n8n/node-engine-compatibility/src/v1-workflow-converter.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26-27,29-33,198,204-208,481,491-495,581
+packages/@n8n/api-types/src/dto/workflows/base-workflow-public.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51-55,165,195-199
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialEdit.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 316-321,1786-1787,1914-1916,1921-1924
+scripts/i18n/extract-canvas-only-keys/extract-canvas-only-keys.test.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 588-589,593-596,601-616,625-633,653
+packages/cli/src/executions/__tests__/executions.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,20,28,52-105
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-memory.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 118-128,130
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collections.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-95
+packages/frontend/@n8n/design-system/src/components/N8nSelect/Select.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 422-498
+packages/frontend/editor-ui/src/app/views/WorkflowsView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,32-39,84-85,708,710-728,914-998
+packages/@n8n/api-types/src/dto/data-table/data-table-public.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 280,290,299
+packages/cli/src/modules/agents/integrations/__tests__/chat-integration.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1176-1198
+packages/frontend/editor-ui/src/app/components/HintPopover.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-108
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 962-985,1024,1026,1031,1058,1421,1446,1450-1459
+packages/@n8n/api-types/src/agents/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 672-676,761-765
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 33-68,652-660,668-672,925-956
+packages/@n8n/engine/src/execution/__tests__/execution-query.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,22,128-142
+packages/frontend/editor-ui/src/features/agents/components/AgentGuardrailModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 37,53-54,74,88,97-104,161,281,289,301-302,347-352,391-395,449-453,514,565-594,952-965,967-970,1011-1016,1090-1119,1152-1156
+packages/modules/execution-limits/frontend/src/execution-limits.module.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-33
+packages/@n8n/agents/src/runtime/model/message-list.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,39,422-424,430-435,521-567
+packages/cli/src/modules/agents/__tests__/agent-chat.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,120,138,144,632,780-808,854,902,1396-1490
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-11,32-33,83-84,114-115,171-205,818,825,843,869,871,1033-1040
+packages/modules/promotions/frontend/src/promotionPreview.selection.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,19-23,75,79-86,95,103
+packages/quality/testing/playwright/tests/e2e/execution-limits/execution-limit-enforcement.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 318-324,330,373-392
+scripts/i18n/extract-canvas-only-keys/extract-canvas-only-keys.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,12-14,19,44
+docs/generated/postgres-schema/public.agent_execution.md
+  ai_agent 171
+packages/modules/promotions/frontend/src/composables/usePromotionOutcome.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,21,23-30
+packages/cli/src/modules/knowledge/__tests__/knowledge-collection-usage-proxy.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10-15,19,30
+packages/cli/src/modules/knowledge/files/__tests__/knowledge-file.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 345-358
+packages/modules/engine-v2/frontend/src/engineV2ReasonText.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 93
+packages/cli/src/modules/agents/__tests__/agent-validation.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1521-1595,1737,1743,1751,1789-1791,1848-1884
+packages/cli/src/modules/agents/background/__tests__/agent-background-job.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1206-1207,1341-1397
+packages/modules/execution-limits/frontend/src/views/ExecutionLimitsView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-65
+packages/cli/src/modules/agents/integrations/channel-chat-access.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-18
+packages/cli/src/__tests__/load-nodes-and-credentials.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1596-1667
+packages/frontend/editor-ui/src/features/ai/instanceAi/views/SettingsInstanceAiView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,23,25,306-312,493-496,782-785,787-802,804-805,1009-1010,1012
+packages/modules/type-availability-policies/frontend/src/policy-access/TypeAccessTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 285-286,290
+docs/generated/sqlite-schema/agent_history.md
+  ai_agent 130
+packages/nodes-base/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 999
+packages/core/src/execution-engine/node-execution-context/utils/custom-data.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 45
+packages/frontend/editor-ui/src/app/constants/actions.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14
+packages/@n8n/node-engine-compatibility/src/__tests__/acceptance-fixtures.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29-31,43-45,322-323,325
+packages/@n8n/api-types/src/dto/workflows/__tests__/manual-run.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-step-executor.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29,57,248-296,1380-1622
+packages/@n8n/api-types/src/dto/oauth/oauth-client.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62
+packages/cli/src/modules/mcp/__tests__/validate-workflow-code.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 81-94
+packages/cli/src/modules/agents/__tests__/from-json-config.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1439,1454
+packages/@n8n/config/src/configs/leases.config.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 70-74
+packages/cli/src/modules/agents/background/__tests__/background-jobs-response.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-77
+.github/scripts/workflow-validation.test.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 841-873
+packages/@n8n/api-types/src/dto/trusted-source/create-trusted-source.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 49
+packages/cli/src/modules/agents/BUILT_IN_TOOLS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 134
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-tools.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,5,7,10-11,16-18,22-40,44-45,57-79,90-92,96,100-108,113-120,122-127,130-135,139,164-165,172-204,356-357,466-472,487-533,566,572-742,744-1013
+.github/actions/build-n8n-docker/action.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 42-53
+packages/@n8n/api-types/src/dto/executions/retried-execution-public.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 39-42
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-threads.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 109-112,374-509,554-557
+packages/cli/src/modules/instance-ai/eval/agent-eval-threads.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 52,79,81,84,89-92,97-98,104,110,112-116
+packages/frontend/editor-ui/src/features/shared/editors/plugins/codemirror/typescript/worker/type-declarations/n8n.d.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 64
+packages/@n8n/api-types/src/dto/type-availability-policies/policy-rule.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41
+packages/cli/src/modules/agents/__tests__/agent-message-queue.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 25-28,34,45,538-611
+packages/cli/src/modules/agents/agent-runtime-cache.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 433,447
+.github/ci-filters/pull-requests.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 46,172,203,222
+packages/@n8n/instance-ai/src/skills/__tests__/workflow-builder-cues.engine.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29-30,72,74,81-82
+packages/cli/src/modules/skills/services/skill.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 158,957-984
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 446,501,518
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31,79,117,162,205,212,219
+packages/@n8n/client-oauth2/test/proxy-routing.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 113-201
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-files.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-4,14-17,40-45,79-80,85,94-197
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsOracleDB/EmbeddingsOracleDb.node.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 108,110
+packages/@n8n/api-types/src/dto/variables/__tests__/variable-write-public.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 30
+packages/cli/src/modules/agents/integrations/agent-chat-integration.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,82-85,244-246,252,456-462,751,761-768,837
+packages/cli/src/modules/mcp/tools/workflow-validation.utils.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-32,35,37
+packages/cli/src/modules/mcp/__tests__/test-workflow.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,36,40-43,82,105,127,769-1083,1249,1300,1333,1411,1578,1622
+packages/cli/src/services/__tests__/frontend.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 274,304-312
+packages/@n8n/instance-ai/evaluations/cli/args.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 115-116
+packages/@n8n/api-types/src/dto/data-table/delete-data-table-rows.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,24,33,41
+packages/cli/src/modules/mcp/tools/workflow-builder/get-workflow-sdk-reference.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6-10,14,21,40
+packages/core/src/execution-engine/node-execution-context/webhook-context.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,249-253
+packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,11,18,45-59,97-107,124,174-338
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHitlConfigurationModal.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 248-280
+packages/frontend/editor-ui/src/features/agents/components/AgentChannelModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 38,89,685-692,694-695,697-701,912
+packages/@n8n/api-types/src/dto/packages/credential.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23,27-30
+packages/@n8n/agents/src/runtime/guardrails/budget-guardrail.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 76-79,81
+packages/frontend/editor-ui/src/features/agents/components/AgentChatMessageList.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62,68,268-269,468-471,484-487,588-591,859-862,1085-1087
+packages/frontend/editor-ui/src/features/core/auth/views/SigninView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-4,6,17,49-74,449-626
+packages/modules/code-sandbox/backend/src/__tests__/task-output-download.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-73
+packages/frontend/editor-ui/src/features/settings/context/components/SkillsTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 59-60,78,294-297,374,376,608-609,658-671
+packages/frontend/editor-ui/src/features/shared/selfHealing/useSelfHealingStatus.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24,95-99,118,127,129,139,149
+packages/@n8n/agents/src/runtime/__tests__/provider-quirks.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43,144,152-156,205,241,261,264,268-270
+packages/modules/durable-leases/backend/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4
+packages/modules/durable-leases/backend/test/chaos/runner.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-375
+packages/modules/durable-leases/backend/vitest.config.chaos.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-14
+packages/frontend/editor-ui/src/features/agents/composables/useAgentKnowledge.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,96,100-103
+packages/modules/engine-v2/frontend/src/components/EngineV2CompatibilityDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 265,318
+packages/cli/src/modules/agents/guardrail-checks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21,72-74,156-158,260-262,266-267,270,296,305-306,308
+packages/@n8n/config/src/configs/agents.config.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 96-98
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3249,3268-3272,3274-3280
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43,89,101,229-234,286-289,358-359,402,498,1101-1105,1111,1123-1124,1210-1211,1265-1266,1276-1278,1468,1489,1555,1579,1599-1600,1611,1683,1751,1756,1794,2258,2260-2268,2275-2277,2288,2304,2635-2636
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionsSandboxCallout.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-108
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/usePostPublishOffer.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-169
+packages/cli/src/modules/agents/agents.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 295-296,992-994
+packages/cli/src/modules/agents/cloud-browser/__tests__/ai-gateway-cloud-browser-session-provider.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 66-102
+packages/modules/execution-limits/frontend/vize-lint.config.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-3
+packages/modules/promotions/frontend/src/promotionResult.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,8,22,42,55-58,60-69,71-77,80,83-87,89-90,92-93,96,98,101
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-input.builder.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 321,323
+docs/generated/sqlite-schema/agent_execution.md
+  ai_agent 175
+packages/modules/promotions/frontend/src/components/PromotionCharacterCount.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15
+packages/@n8n/api-types/src/dto/packages/workflow.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21-22,43-46,63
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/build-workflow.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43,629-726
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 823,929,938-940,947,953,959,965,972,975,989,994,996,1000,1012-1016,1024,1043,1060,1801-1804,1840,1862,1893,1930,1943
+packages/cli/src/modules/skills/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 54
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionModal.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12-13,22-26,116,119-238
+packages/modules/execution-limits/frontend/biome.jsonc
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-4
+packages/@n8n/api-types/src/skills/skill-sources.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 130-139
+packages/cli/src/modules/agents/agent-workflow-execution.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,131-132,323,361,400,429,548,608-611,616-618,621,884,902,1040,1130,1193,1304
+packages/cli/src/modules/agents/integrations/__tests__/bot-message-settler.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-194
+packages/workflow/test/node-helpers.carry-over.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12-15,1544-1597
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 58-63,102-104,243-248,250-256,260,279-280,284,291-321
+packages/modules/durable-leases/backend/test/chaos/database-lease-provider.chaos.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-55
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/PreferenceCard.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 135-141,145-146,151-154,561-562,569,588,597,622,1088,1101,1108
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 50-51,53-55,60-63,70,78,102
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-turn-environment.factory.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68,552-566,782-808
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-catalog.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,10,12,14,28-29,32,60-64,81,100-102,104-111,124-126,129-131,157-175,702-705,744-956,1037-1174
+packages/cli/src/modules/mcp/mcp.types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 114
+packages/frontend/editor-ui/src/features/agents/components/AgentHitlConfigurationModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 66-72
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,31,40-41,49,54-58,61-62,129-134,208-209,243-363,1043-1048,1118-1131,1363-1370,1422-1455
+docs/generated/postgres-schema/public.agent_attention_flags.md
+  ai_agent 63
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.store.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,72-110,174-175
+packages/cli/src/modules/instance-ai/self-healing/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 487
+docs/generated/postgres-schema/public.agent_message_queue.md
+  ai_agent 129
+packages/frontend/@n8n/eslint-plugin-design-system/src/rules/wrapped-component-bans.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 48
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,5,7,34,79,86,93,107,138,144,150,156-157,164,188-216,231-278,281-282,299,304-314,316-334,336,352-365,427,458,471-477,479,485,498-505,528,533,537,555-562,568,576-583,610,620-621,625,638-643,645,649,660-661,672-679,683,694-695,791,798-805
+scripts/experimental/rig/src/runtime/session.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41-45,123-127,137-143,219-221,228-272,363-365,369-371,584-585,587-591,630-646,650,669,683,799-802
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentsListView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 242,683,956-958
+docs/generated/sqlite-schema/README.md
+  ai_agent 28,791
+packages/@n8n/instance-ai/evaluations/cli/mcp-builder.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 401-402
+packages/@n8n/oxlint-config/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-26,57
+packages/cli/src/modules/agents/agent-task.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 581-600,609
+packages/@n8n/engine/src/server/__tests__/workflow-executions.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 982-1115
+.dockerignore
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21-27
+packages/@n8n/api-types/src/dto/data-table/list-data-table-query.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 45,54
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.api.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,15,174-201
+.github/actions/load-n8n-docker/action.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 81-84
+packages/@n8n/api-types/src/knowledge/collections/transfer-knowledge-collection.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-16
+packages/cli/src/modules/agents/entities/agent-execution-thread.entity.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 121-134
+packages/cli/src/modules/instance-ai/internal-messages.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 32-34,129
+packages/frontend/editor-ui/src/features/agents/components/AgentCard.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 22-24,33,37-48,67,88-92,317-324
+packages/frontend/editor-ui/src/features/settings/context/skillSourceReview.utils.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,30-124
+packages/cli/src/modules/agents/utils/agent-channel.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24-30
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentGuardrailModal.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 39-44,222,348-349,541,717,720,727,832-922
+packages/modules/self-healing/frontend/src/views/SelfHealingConfigView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,543,562,597,621
+packages/@n8n/engine/src/server/api.types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 83-108
+packages/nodes-base/nodes/Wait/test/hidden-auth-headers.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-220
+packages/frontend/editor-ui/src/features/shared/selfHealing/selfHealing.api.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-28
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 32-33,1543,1571,1620,1640,1651-1652,1654,1677
+packages/frontend/editor-ui/src/features/shared/selfHealing/useSelfHealingEntry.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,212-213
+packages/cli/src/modules/agents/agent-service-account.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17-26
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 49,59,68,73-78,159-160,165-167
+packages/modules/execution-limits/frontend/src/__tests__/setup.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1
+scripts/build-n8n.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,10-13,16,30,34-35,41,89,97-103,105-106,121-122,156-158,181-216,218,237,239,252,278-281,297,299-301,307-310,315,326-327,329,371,373,410-414,416,455-456,458-460,516
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-environment.factory.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 238-246,335,389
+docs/generated/sqlite-schema/agent_thread_grants.md
+  ai_agent 67
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-10,620-629,631,638-639,642,651,654,657-718,723-725,728-732,734-744,747-841,846-849,852,855-863,884,1103-1107,1731-1736,1739-1755
+packages/@n8n/db/src/repositories/lease-session.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 81-91
+packages/@n8n/api-types/src/agents/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 19
+packages/cli/src/modules/mcp/tools/search-workflows.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62-67,93-97,117,130,149,151-160,180,279,299
+packages/cli/src/modules/agents/types/agent-queued-message.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 44-45
+packages/@n8n/api-types/src/agents/agent-integration.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 52-64,96,112,211,218
+packages/cli/src/__tests__/workflow-runner.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 68,2836-2842
+packages/frontend/editor-ui/src/features/settings/context/components/SkillsTable.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 414,695-713
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/McpTrigger.node.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28,357,360,363-378,393-400,402,405
+packages/@n8n/agents/src/runtime/guardrails/__tests__/guardrail-runner.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,10,35,60-82,87-88,94,97,104,144-172,182,186-226
+packages/@n8n/instance-ai/src/runtime/background-task-manager.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 87-89,91,398
+packages/cli/src/modules/agents/integrations/__tests__/slack-integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,9-13,213-254,267-283
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-runtime.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,87
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/__tests__/messageMappers.executionError.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 32-55
+packages/modules/promotions/frontend/src/components/PromotionReviewsSection.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 26
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/settings/__tests__/ConnectionDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,25-32,98,107-108,129,134-135
+packages/@n8n/instance-ai/src/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2115-2120
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsageProjectsTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-72
+scripts/experimental/rig/src/cli.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,56
+.github/workflows/docker-build-smoke.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-32
+packages/@n8n/instance-ai/src/tools/workflows/node-version-changes.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-315
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-provider.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8-14,60-70
+packages/@n8n/api-types/src/dto/assistant/__tests__/assistant-usage-query.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-5,74-95
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 342,360,2771,3031-3033,3567-3569,5031-5034,5106-5110,5263-5264,5315,5320-5331,5873-5875,5877,5916,6020,7499-7501,8114,8138-8141,8389-8391,8907-8908,10318-10325,11196-11200,11251,11639,11645-11653,11818,12145-12149,12161,12533-12540,12946,13065,13109-13112
+packages/frontend/editor-ui/src/app/modules.manifest.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,55
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderEditorColumn.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,40-45,65-68,382-509
+packages/cli/src/modules/agents/agent-knowledge.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12-15,33-36,130-139,145,148-157,173-174,202,204-212,216-219
+packages/cli/test/integration/workflows/workflows.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5354,5593
+packages/frontend/@n8n/stores/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29,67
+packages/@n8n/instance-ai/src/workspace/pack-workspace-sdk.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 88-111,139
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-tools.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2,4-10,12-13,19,22-26,58-60,88-89,115-134,143-144,152-155,161,170-228,238-258,270-282,290,299-319,322,325-328,336-342,349-350,358-380,385-417,445-466,490-520
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 82-92,100-215
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 860-877,879
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectSharing.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43-44,165-166,168-170
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/engine-v2-rules.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28-30,39-40
+scripts/zx-git-bash-paths.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-16
+packages/@n8n/client-oauth2/test/client-oauth2.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-4,7-12,37-41,414-439,491,509-515,518,533-539,542-581,585-595,625-632,634-640,763-808,823-840,1059-1211
+packages/cli/test/integration/mcp/search-workflows.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29-46,65-72,179-235
+packages/@n8n/nodes-langchain/utils/agent-execution/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 168-176,201-202
+packages/cli/src/modules/agents/system-agents/system-agent.types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-26,45-53,139-144,151-161,457-458,548-566,630-639
+packages/cli/src/modules/engine-v2/engine-data-plane-client.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,131-145
+packages/cli/src/modules/knowledge/collections/__tests__/knowledge-collection-file.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,78,85,106,110,194-223,331-362
+packages/@n8n/api-types/src/dto/assistant/assistant-usage-query.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,20-25,63-72
+packages/frontend/editor-ui/src/app/components/WorkflowProductionChecklist.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1136-1325
+packages/cli/src/modules/agents/repositories/agent.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 350-351,1350-1365
+packages/@n8n/agents/src/runtime/guardrails/model-call-content.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-124
+packages/cli/src/modules/agents/integrations/platforms/__tests__/slack/synthetic-integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 179-208
+packages/cli/test/integration/database/repositories/knowledge-collection.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-105
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2
+packages/cli/src/modules/agents/__tests__/agent-knowledge.controller.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,20-23,334-344,471-485,487-489,502-505,508-513,526-529,532-569,577
+packages/modules/execution-limits/frontend/tsconfig.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-15
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 108-119
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7-8,21-25,47,52,84-97,103,154-157,170,173-248,257,487-496
+packages/@n8n/nodes-langchain/nodes/agents/Agent/test/ToolsAgent/ToolsAgentV3.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,46-47,835-1108
+packages/@n8n/agents/src/runtime/guardrails/__tests__/model-call-content.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-108
+packages/@n8n/api-types/src/dto/assistant/assistant-dismiss-context-key-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-8
+packages/frontend/editor-ui/src/experiments/openWorkflowInAssistant/components/DefaultEditorSetting.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-10,26-46,79-85
+scripts/experimental/rig/test/session.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-277
+packages/cli/src/modules/agents/__tests__/agent-message-queue-consumer.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 77
+.github/WORKFLOWS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 340-351
+packages/@n8n/telemetry/src/events/agents.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 321-350,1285,1287-1289,1356,1415-1499
+packages/cli/src/modules/instance-ai/eval/__tests__/mock-handler.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1737-1882
+packages/@n8n/workflow-sdk/src/validation/engine-v2-support.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 32
+packages/cli/src/modules/skills/services/skill-source.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 65,376,433,1011,1307-1310,1316-1320,1322,1325-1326,1329-1336,1558-1566
+packages/cli/src/modules/type-availability-policies/policy-access-changes.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,24-29,31,35-50,55,66,82-104,109,114-115,119,121,146-147,155,175
+packages/frontend/editor-ui/src/features/collaboration/projects/projects.utils.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 109
+packages/@n8n/node-engine-compatibility/src/v1-execution-read.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9-15,104,117-152,169-176,180-181,184,255,267-273,278-288,290-297,304
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolRow.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 377
+packages/frontend/editor-ui/src/features/settings/context/skillSourceReview.utils.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-6,43-63
+packages/nodes-base/nodes/MongoDb/MongoDb.node.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 34,222-224
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiConversation.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 138-139,1125-1129,1134
+packages/cli/src/modules/instance-ai/instance-ai.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2886
+packages/quality/environments/containers/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,13-18
+.github/workflows/release-publish.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 189-239,264,277-303,408-412,437-438
+packages/@n8n/node-engine-compatibility/src/v1-adapters.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 27,57,274-277,288,293-373,380-381,497,500-506,523
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 46-54,137-138,250,1855-2078
+packages/cli/src/modules/instance-ai/self-healing/self-healing-result.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 176,178,192-194,197
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 606,687-689,748,752,782,1018,1188,1222,1334-1371,1430,1446-1447,2229,2260,2316-2317,2334-2335,2346,2360,2414,3400-3405,3919-3920,4143,4162,4180,4189,4198,4206,4233,4246,4266,4272,4284,4290
+packages/@n8n/node-engine-compatibility/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6-11
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTaskModal.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 190-195,395,398-415,549,552-556,591,594-596,598-644,649-662,665,670-685
+packages/@n8n/instance-ai/src/skills/__tests__/context-cue-provider.engine.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41-43
+packages/cli/src/modules/skills/__tests__/skill.service.snapshot-import.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 142-287
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantNodeVersionChanges.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-180
+packages/packaging/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 85-96
+packages/workflow/src/interfaces.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1361-1362,1797,3508,4247
+packages/@n8n/nodes-langchain/nodes/agents/Agent/agents/ToolsAgent/V3/execute.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 73-76,81-89,91,95-96,124-127,153-162
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/assistantAgentTabs.api.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51-60
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-bridge-behavior.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14,96,101
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-eval-threads.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 88-104
+packages/nodes-base/credentials/common/aws/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4
+scripts/scan-n8n-image.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 8,10,15,19
+packages/cli/src/executions/engine-v2-execution-reader.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,252-278
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,343-390
+packages/nodes-base/nodes/Freshdesk/test/GenericFunctions.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 40,43,45-46,49-50,52-55
+packages/modules/type-availability-policies/frontend/src/project-policy/typeAccessSetBy.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,4,78-81,83-85
+packages/modules/execution-limits/frontend/src/__tests__/design-system-icons.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-14
+docs/generated/postgres-schema/README.md
+  ai_agent 29,810
+packages/modules/code-sandbox/backend/src/code-sandbox.module.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,27
+docs/generated/sqlite-schema/user.md
+  ai_agent 214
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 37,88,167
+docs/generated/postgres-schema/public.agent_execution_threads.md
+  ai_agent 22,95
+packages/cli/src/executions/__tests__/engine-v2-execution-reader.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-7,332-414
+packages/@n8n/api-types/src/dto/user/users-list-filter.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 71,79
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 735
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/SettingsInstanceAiView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-4,119-128,265,269,271-274,808,816,818-823,1210-1211,1213-1214,1218-1219,1358-1359,1496,1821-1822,1829-1836,1967-1968
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsCollectionsView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,16-17,29,35,44-45,52,56,61,67,102-109,116-119,154,178,188-193
+packages/@n8n/api-types/src/agents/cloud-browser.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-13
+packages/cli/src/modules/agents/cloud-browser/ai-gateway-cloud-browser-session-provider.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 43-56
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-session-manager.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18,20-26,35,38-40,46,393-677
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentChatStream.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1615-1763,4469-4539
+packages/cli/src/webhooks/webhook-helpers.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 80,86,198,201,204,206-209,213-225,268-273,278-280,1170-1190,1509
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialSharing.ee.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 181,330
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialEdit.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,2211-2239
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-client.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2,4-11,15,28,38,47,64-93,95,97-120,122,127,132-296,301,313-315
+packages/nodes-base/nodes/MongoDb/GenericFunctions.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,9,45-73
+packages/cli/src/modules/agents/AGENTS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41-42
+packages/quality/environments/containers/tests/stack-template.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-26
+packages/modules/code-sandbox/backend/src/__tests__/task-outcome-handler.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,4,9,21
+packages/@n8n/instance-ai/src/agent/__tests__/system-prompt.workflow-engine.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51
+packages/@n8n/api-types/src/agents/inline-agent-config.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 100,110
+packages/@n8n/engine/src/execution/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 57-58
+packages/@n8n/oxlint-config/src/configs/vize-check.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-81
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/engine-v2-rules.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,18,35-39,60-70,101-127
+packages/@n8n/api-types/src/agents/__tests__/agent-integration.schema.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 78-111
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 245-261
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 53-54,260,783-785
+packages/cli/test/integration/database/repositories/lease-session.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 163-184
+packages/frontend/editor-ui/src/features/agents/utils/agent-plan.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 352
+packages/frontend/editor-ui/src/features/workflow-reviews/components/WorkflowUpdateReviewDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 356,359-361
+packages/modules/durable-leases/backend/src/__tests__/database-lease-provider.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12,46,80,91,448-464
+packages/cli/src/modules/agents/tool-guardrails.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6-7,14,18,127-172,275-387,392,410-412,418-419,424,436-443
+packages/quality/testing/playwright/workflows/Execute_once_continue_on_fail.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-97
+packages/cli/test/integration/policy/execution-admission.policy.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7-8,19,37,40-41,44,47-49,51,54,58,63,92-93,663-900
+packages/cli/src/modules/agents/agent-validation.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 31-32,790-803,805-809,811-816,818-822,824-826,1043-1084
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.controller.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,127-147
+packages/cli/test/integration/database/repositories/agent-background-job.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 929-941
+packages/cli/src/modules/agents/knowledge-change.listener.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,13-14,32-33,45-46,51,54-59,65-66,86-87
+packages/@n8n/api-types/src/self-healing-configurations.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 66-71,82-83,88
+packages/modules/execution-limits/frontend/src/composables/useExecutionLimitsAccess.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-24
+packages/frontend/editor-ui/src/features/agents/components/AgentTriggersList.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,63-64,86-87
+packages/modules/durable-leases/backend/src/__tests__/claim-backoff.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,25-37
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14,195-196,338-339,752-754,762-770,1002-1008,1010-1015,1130,1224,1319,1385,1454,1478-1481,1914,2267-2268,2329,2466,2617
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,9-10,27-31,180,416-502,656,662,1000-1030
+packages/@n8n/api-types/src/dto/data-table/list-data-table-content-query.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23,31,47,59,61,70
+docker/images/n8n/Dockerfile
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,72-76,119
+packages/@n8n/agents/src/types/sdk/guardrail.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 21-23,25-28,40-46,62-64,67-79,81-84,98-102
+packages/@n8n/engine/src/server/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,8
+packages/frontend/@n8n/i18n/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29,56
+packages/frontend/editor-ui/src/app/composables/useInstanceAiEditorCapability.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11
+packages/frontend/editor-ui/src/features/settings/context/views/CollectionView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 34,43,46,51,64,92,109-113,189,277-278,309-326,340,344-355,627-631
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-background-job-results.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-101
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 173
+packages/cli/src/modules/agents/agent-response.mapper.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 146,168-177
+.github/actions/setup-nodejs/action.yml
+  s_ec5f13d5360aea::t_7a62bbd43d0936 404
+packages/@n8n/engine/src/server/routes/workflow-executions.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,91
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-manager.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,22-27,36-44,114,124-194,227-237,244-253,282-302,393-394
+packages/cli/src/modules/knowledge/knowledge-collection-usage.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-10,22-27
+packages/cli/src/modules/n8n-packages/entities/skill/skill-snapshot-plan.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-335
+packages/frontend/editor-ui/src/features/settings/migrationReport/MigrationRuleDetail.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1662,1665,1672,1676,1688,1692,1831-1838
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 222-226
+packages/cli/src/modules/agents/system-agents/system-agent-execution.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28,36-41,70,184,187-188,825,929,1086-1087,1091-1121,1147,1149-1168,1170-1171,1175-1181,1202,1208-1227,1339-1344
+packages/cli/src/modules/skills/__tests__/integration/skill-source-move.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 298,300,302-307
+packages/@n8n/api-types/src/dto/folders/list-folder-query.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 57,64,108,115
+packages/@n8n/agents/src/runtime/model/provider-quirks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 56,184-188,193,198-200
+packages/cli/src/modules/agents/__tests__/agent-workflow-execution.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13-17,965,976-992,1026-1052
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsage.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,15,29,149-178,223-231,256,258-269,294
+packages/@n8n/leases/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23,80,115
+packages/@n8n/instance-ai/docs/tools.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 416,418-420
+packages/frontend/editor-ui/src/features/workflows/components/WorkflowSettings/WorkflowSettings.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 869-873
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7,13,15,33,51-63,73-77,249,254-259,287-288,292-293,316-319,329,333-352,355-356,360-361,364,366,370,376-387
+docs/generated/postgres-schema/public.project.md
+  ai_agent 152
+packages/modules/execution-limits/frontend/oxlint.config.mts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-4
+.agents/skills/ui-review/references/settings-pages.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-60
+packages/cli/src/modules/agents/approval/__tests__/channel-hitl-options.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62,65,114-217
+packages/@n8n/api-types/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 476,534,745-747,908-909
+packages/frontend/editor-ui/src/features/settings/migrationReport/components/WorkflowFiltersPopover.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,25,64-87,295-296,299,301,303-304,310,313,315,317-318
+packages/frontend/editor-ui/src/features/settings/security/SecuritySettings.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51-58,118-157
+packages/core/src/execution-engine/node-execution-context/__tests__/webhook-context.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 265-296
+packages/@n8n/agents/src/runtime/guardrails/guardrail-runner.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,35-45,57-60,62-64,67-69,74-78,80-86,88
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCard.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5-6,40-44,58-61,164,167-168,218-277
+packages/modules/durable-leases/backend/test/chaos/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-44
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantAgentThreads.store.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 12-15,27,55,329-372
+packages/cli/src/modules/type-availability-policies/type-availability-policy.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1088
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChannelModal.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 71-84,417-458
+packages/quality/environments/containers/telemetry.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 205-211,222,244-247,249-257,263-271,277,282,286-287
+scripts/experimental/rig/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 103-104,139-140,169,172-173,529-530
+packages/frontend/AGENTS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 20,71-72
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-131
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,13,25
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 739
+packages/cli/src/modules/agents/__tests__/agent-task.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1240-1270
+packages/frontend/editor-ui/src/app/composables/useFocusedNode.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-38
+packages/@n8n/workflow-sdk/src/prompts/sdk-reference/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-27
+packages/@n8n/api-types/src/dto/ai/ai-build-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 115
+packages/cli/src/modules/agents/integrations/chat-integration.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1081-1082
+scripts/dockerize-n8n.mjs
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23,33-34,321-339
+packages/@n8n/node-engine-compatibility/src/__tests__/engine-refusals.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 66-69
+packages/frontend/@n8n/frontend-vite-config/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 54
+packages/frontend/editor-ui/src/features/agents/views/AgentsListView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 648
+packages/quality/environments/containers/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9
+packages/@n8n/workflow-engine-check/src/__tests__/converter-rules.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 118-123,210
+packages/cli/src/modules/agents/__tests__/agent-execution-thread.repository.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 139,144-163,201
+packages/frontend/editor-ui/src/features/agents/components/N8nChatHintPopover.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,25-30,34-37,39-40
+docs/generated/postgres-schema/public.agent_history.md
+  ai_agent 123
+docs/generated/sqlite-schema/agent_attention_flags.md
+  ai_agent 70
+packages/cli/src/modules/instance-ai/assistant-usage/database/assistant-usage.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-4,11,37-42,93-96,325-369
+packages/@n8n/node-engine-compatibility/src/__tests__/test-chat-model.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-35
+docs/generated/sqlite-schema/agents.md
+  ai_agent 271
+packages/frontend/editor-ui/src/features/agents/composables/useAgentTasks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18,42-44,176-185
+packages/frontend/editor-ui/src/app/components/CharacterCount.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14
+packages/@n8n/db/src/migrations/common/1796908993063-AddTestTaskIdToAgentExecutionThreads.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-26
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1024,1027,1039-1043,1063-1072,1102-1143,1283,3941-3959
+packages/cli/src/modules/knowledge/telemetry/__tests__/upload-telemetry.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-55
+packages/frontend/editor-ui/src/app/constants/localStorage.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 62-63
+packages/modules/type-availability-policies/frontend/src/policy-access/usePolicyAccess.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 54-57,63,97
+packages/cli/src/modules/agents/json-config/from-json-config.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 691-692
+packages/frontend/editor-ui/src/features/ai/shared/styles/_question-option-rows.scss
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-8,69-88
+packages/frontend/editor-ui/src/features/settings/context/components/SkillSourceMoveDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 290-338
+packages/modules/insights/frontend/src/components/InsightsDashboard.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 303-304
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsageUsersTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-4,11,13,15-16,49,51-54,58-62,67-76,78,87
+docs/generated/sqlite-schema/agent_execution_threads.md
+  ai_agent 9,33,94
+packages/modules/execution-limits/frontend/src/execution-limits.constants.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-6
+packages/frontend/editor-ui/src/features/core/auth/views/SigninView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 176-180,185,191,222,282
+packages/cli/src/modules/knowledge/AGENTS.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 23-24,34,36-38,112
+packages/frontend/@n8n/design-system/src/css/select.scss
+  s_ec5f13d5360aea::t_7a62bbd43d0936 173-174
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/usage/AssistantUsageTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-176
+packages/cli/src/modules/instance-ai/self-healing/database/self-healing-result.repository.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 5,67-71,237-239,241,244,269-278,281-282,284-289,291-311
+packages/cli/src/modules/instance-ai/__tests__/internal-messages.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 145-159
+packages/modules/execution-limits/frontend/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-52
+packages/cli/src/modules/instance-ai/eval/agent-execution.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2,11,38-41,148,158-161,168-173,336-343,390-408,446-448,462-482,489-492,500-503,527,530-533,554-613,779,787,805,817-818,820,957,960,963,966,974,976,978,982-983,1003-1019,1134
+packages/nodes-base/nodes/Freshdesk/test/workflow/Freshdesk.workflow.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17-18
+packages/quality/environments/containers/services/n8n.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2,80,336,519,616-626,629-636,770-772,823,972-974,976-990,992-993,997-1004
+packages/cli/src/modules/mcp/__tests__/create-workflow-from-code.tool.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 245-265,727-728
+packages/@n8n/agents/src/runtime/__tests__/message-list.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,41-107,1001,1030-1033
+packages/modules/execution-limits/backend/src/__tests__/execution-limit.check.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 119-120,129-130
+packages/cli/src/modules/agents/__tests__/tool-guardrails.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,13,1074-1344
+docker/images/runners/Dockerfile
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14,20-23,118
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantUsage.api.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,24-29,60-65
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 237,325,803,805,822-823,3175-3176,3179-3182,3185-3189,3195-3199,3202,3205,3214-3498,3503-3507,3509-3512
+packages/@n8n/api-types/src/knowledge/collections/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 421,446-450
+packages/quality/environments/containers/stack-template.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-52
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionExecutionErrorItem.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 33-62
+packages/frontend/editor-ui/src/features/agents/types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 74-104
+packages/frontend/editor-ui/src/features/ai/instanceAi/postPublishOffer.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-42
+packages/@n8n/api-types/src/dto/assistant/assistant-setup-credential-metadata-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9
+packages/@n8n/agents/src/runtime/loop/__tests__/stream-sink.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 88-122
+packages/@n8n/leases/src/metrics.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-13
+packages/modules/insights/frontend/src/components/InsightsAssistantView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 35-36
+packages/@n8n/db/src/migrations/common/1796979185510-DeleteExecutionLimitSettingsRow.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-17
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 42,179-180,253-254,479-480,493-495,1003-1005,1142-1148,1588,1599,1611,1616-1623
+packages/@n8n/api-types/src/dto/packages/data-table.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41,48
+packages/cli/src/modules/agents/__tests__/budget-guardrail.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 185,295,318,337
+packages/@n8n/config/src/configs/endpoints.config.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 171-179
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantToolFooter.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-29
+packages/frontend/editor-ui/src/features/settings/context/components/CollectionsTable.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 18,32,42,53-54
+packages/@n8n/nodes-langchain/nodes/mcp/McpTrigger/__tests__/McpTrigger.node.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 25,31,35-37,850,855-858,866,884,907-931,948,960
+packages/@n8n/nodes-langchain/nodes/memory/MemoryMongoDbChat/MemoryMongoDbChat.node.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6-9,109
+packages/cli/src/modules/agents/integrations/channel-hitl.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 114
+packages/@n8n/agents/src/runtime/__tests__/memory-orchestrator-mid-run.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 480
+packages/cli/src/metrics/prometheus/lease-metrics.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-115
+packages/frontend/editor-ui/src/features/agents/channels/slack/slackAccessOptionsCache.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-95
+packages/frontend/editor-ui/tsconfig.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 41-44
+packages/cli/src/services/frontend.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 376,613
+packages/cli/src/metrics/prometheus/__tests__/lease-metrics.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-201
+packages/quality/environments/containers/network-stabilization.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-2,4-6,8-25,27-32,34-38
+pnpm-lock.yaml
+  ai_agent 365-366,1193,1374,4143-4145,4217,4244,4387-4388,4507-4509,5393-5395,5413,6665-6667,6845-6847,6922-6924,6986-6988,7071-7073,7301-7303,8116,8294-8296,8303-8308,8571-8673,10481-10482,14608-14610,14649-14650,18520-18522,20016-20019,24514-24516,24518-24520,24522-24526,27280-27283,28302-28305,28340-28343,32666,32693,32703,32709,32714-32715,32721,32732,32752,32757,32761,32767,32769,32773,32779,32784-32785,32788,32791,32890,32893,33463-33467,33498,37197-37201,38923-38926,44626,44628,44630-44631,44633,44635-44637,45597,45626,48222,48228-48231,49322-49323,49353,49360-49363
+packages/modules/durable-leases/backend/src/__tests__/durable-lease.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13,18,21-23,264-285
+packages/modules/type-availability-policies/frontend/src/project-policy/useProjectTypeAccess.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,38,60,73
+packages/frontend/editor-ui/src/features/shared/knowledge/collections.api.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,76-103
+packages/quality/testing/playwright/tests/e2e/data-tables/details.spec.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 438-468,470-472,475,477-482,484-485,488-496,498,501,503,506-515,517,520,522,526
+packages/cli/src/modules/agents/integrations/platforms/slack/slack-chat-access.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-30
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.adapter.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 77,2223-2240,9515,9531,9691-9696
+docs/generated/sqlite-schema/agent_message_queue.md
+  ai_agent 132
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-browser-agent.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-47
+packages/core/src/execution-engine/__tests__/eval-mock-helpers.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 50-52,100-113,115-117,158-199,227-244
+packages/@n8n/agents/src/types/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 247
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 24-26,28,31,175,220-286,364-365,368,431-432,435,466,468-469
+docker/images/runners/Dockerfile.debian
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28-29
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-request.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 338
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 35-39,2679-2681,2684-2772
+packages/cli/src/modules/mcp/tools/workflow-builder/validate-node.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 86
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeCollectionsPanel.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,43-44,106-109,112,120,255-264,272,590-593,614-624
+packages/modules/execution-limits/frontend/src/views/ExecutionLimitsView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-43
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,28-30,33,35-37,42-65,85,89,100,167,173,179,185,192,206-207,235,240-243
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1485-1527,2184,2194,2197,2221-2223,2246-2248
+packages/cli/src/modules/agents/__tests__/agents.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 10,32,2106-2142,2144-2147,2150-2156,2167-2169
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-6,15,37,39-41,75-76,123,162-164,170-171
+packages/frontend/editor-ui/src/app/router.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,8,52,355,494-500,503-556
+packages/cli/src/modules/knowledge/knowledge-collection-usage-proxy.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,4-7,26-29
+packages/modules/code-sandbox/backend/src/code-sandbox-client.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,9,11,15-31,39-42,61-69,95-154
+packages/modules/type-availability-policies/frontend/src/project-policy/useProjectTypeAccess.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 229,241,270-299,301,323
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 246,1257-1258,1260,1263,1268,1270,1272-1278,1613,1626
+packages/modules/durable-leases/backend/test/chaos/tsconfig.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-13
+packages/frontend/editor-ui/src/features/shared/toolsConnection/ToolsConnectionModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 428-429,515,523,537-541,721-727
+packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsSelfHealingPrompt.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 103,129,135-140
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeCollectionsPanel.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 14,28,51,244-247,317-321,379,398-399
+packages/quality/environments/containers/tests/telemetry.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11-28
+packages/quality/environments/containers/tests/stack.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 108
+packages/@n8n/engine/src/database/typeorm-execution-view-store.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,21-40,188-231,276,297
+packages/@n8n/api-types/src/frontend-settings.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 79
+packages/modules/code-sandbox/backend/src/runtime-volume/publish-refusal-memory.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 29,33,44
+packages/cli/src/modules/knowledge/collections/knowledge-collection-catalog.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,9-17,19-25,27-28,38,45,47,59-72,83-84,95-100,255-259,267-434,515,517-532,544,546-548,550-585,664-668
+packages/quality/environments/containers/services/postgres.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,249-255
+packages/core/src/execution-engine/eval-mock-helpers.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51-55,62-63,69-75,78,103-110
+packages/@n8n/nodes-langchain/nodes/memory/MemoryMongoDbChat/test/MemoryMongoDbChat.node.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 82,86,100
+packages/cli/src/modules/skills/__tests__/skill-source-identity.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2,58-106
+packages/@n8n/api-types/src/dto/instance-ai/instance-ai-rename-thread-request.dto.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 7
+packages/modules/durable-leases/backend/test/chaos/README.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-35
+packages/quality/testing/playwright/workflows/Execute_once.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-115
+packages/@n8n/instance-ai/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 281,621
+packages/cli/src/modules/modules.manifest.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 57-66
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 207-222,224-225,293-294,296-297,309,317,347,349-352,489,500,503-504,584,589-590,665-666,881-882,956-957,972-973,1060,1066-1067,1080-1102,1232,1238-1239,1277,1283-1284,1287-1288
+packages/modules/durable-leases/backend/package.json
+  s_ec5f13d5360aea::t_7a62bbd43d0936 34,52,55-56
+packages/@n8n/instance-ai/src/workspace/__tests__/pack-workspace-sdk.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,9,14-15,150-219
+packages/cli/src/modules/instance-ai/assistant-usage/assistant-usage.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-5,167-178
+packages/cli/src/services/engine-data-plane-proxy.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,88-94,168-172
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 431-451,503
+docker/docker-bake.hcl
+  s_ec5f13d5360aea::t_7a62bbd43d0936 16,37,72
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionModal.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28-31,41,50,64,239,241,246-252
+scripts/experimental/rig/src/commands/running.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 11,74-79,82-84,102,159-164,167-169,172-176,213-244
+packages/cli/src/modules/mcp/tools/workflow-builder/validate-workflow-code.tool.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 67
+packages/frontend/editor-ui/src/features/shared/knowledge/knowledgeUploadChecks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 69-90
+packages/@n8n/agents/src/runtime/loop/stream-sink.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 93-97,129-158,183-184,187,423-436
+packages/@n8n/api-types/src/schemas/mcp-server.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 174,182,516,529
+packages/@n8n/node-engine-compatibility/src/__tests__/v1-execution-read.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,5,59-73,636-770
+packages/cli/src/modules/engine-v2/webhook-response/streaming-response-writer.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4,45,50,56,74
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/assistantUsage.api.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 4-8,58-73
+packages/cli/test/migration/1796908993063-add-test-task-id-to-agent-execution-threads.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-114
+packages/modules/code-sandbox/backend/src/__tests__/task-result.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,35-46,50-57,61-83,85-86,89-92,96-142,144,151-154
+packages/@n8n/agents/src/runtime/__tests__/agent-runtime.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1972-1980,1982-1983,2048-2156,2283-2339,2365-2443
+packages/frontend/editor-ui/src/features/agents/components/AgentSchedulesRow.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 6,8,42-43,64-65,68-80,113-117,120
+packages/cli/src/modules/mcp/__tests__/mcp-instructions.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 51,55-63,313-321
+packages/@n8n/api-types/src/dto/folders/__tests__/folder-public.dto.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 140,151,202
+packages/cli/src/modules/agents/evaluation/agent-evaluation.contracts.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-8,26-38,46
+.agents/skills/contract-probe/reference.md
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-298
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/assistantArtifactCards.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-6,8,10,19-24,26-27,30-35,47-67,148-183,185,187,211-499
+packages/cli/src/modules/instance-ai/self-healing/__tests__/candidate-workflow.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 419,422,429,436,441
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 17,78,414,446,476-477,595,659,696,1332,1706,1906,3424,3451-3459,3534,3568,3589,3609,3641,3660-3823,3846,3952,3977,4017,4258,4719,4786,4876-4882,4989,5058,5179-5218,5711,5726,5767,5791,5814,5852-5860
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestChatPage.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 142,146-151
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentApi.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 19,62-80,328-343
+packages/frontend/editor-ui/src/features/agents/channels/slack/AgentChannelSlackEditView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3-7,11,32-59,64,69-75,77-80,91-93,145,150-155,158-177,213-215
+packages/@n8n/agents/src/index.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 13
+packages/@n8n/agents/src/runtime/model/messages.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,590-598,631-633
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1,49-59,79-84,93-99,179-180,211-246,489-644
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-registration.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 69-70,74,84,131-140
+packages/cli/src/modules/skills/__tests__/integration/skill-source.controller.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1834-1871,1874-1921,1923-1960
+packages/cli/src/modules/agents/__tests__/agent-runtime-cache.service.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 3,178-192
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/fixtures/node-version-types.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-99
+packages/cli/src/modules/agents/utils/execution-to-message-mapper.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 28-39,265-267,274-275,286,339-340
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 15,46-60,142-143,1011-1013,4246-4576
+packages/cli/src/modules/knowledge/files/knowledge-file.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 295-299
+packages/@n8n/api-types/src/chat-hub.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 343,373,394
+packages/frontend/editor-ui/src/features/shared/knowledge/CollectionsSandboxCallout.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 1-159
+packages/cli/src/modules/agents/agent-message-queue.service.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 125-126,136,148-160
+packages/frontend/editor-ui/src/features/workflow-reviews/components/WorkflowSubmitForReviewDialog.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 212,220-221
+packages/@n8n/api-types/src/agents/agent-hitl.schema.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 73,83
+packages/modules/code-sandbox/backend/src/task-outcome-handler.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 2-3,9,13,38
+packages/frontend/editor-ui/src/features/ai/instanceAi/artifactLinks.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 30
+packages/@n8n/client-oauth2/src/client-oauth2.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 144,146-161,163,165-180,182-188
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  s_ec5f13d5360aea::t_7a62bbd43d0936 76,90-91,505,532-533,1483-1485,1487-1489,1493-1499,1537-1541,1543-1547,1549,1551,1554-1599,3804,4037-4039,4053-4054,4219-4221,4234,4241-4242
+packages/cli/test/integration/engine-v2-webhooks.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 83
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 22,1291-1325
+packages/@n8n/engine/src/server/routes/workflow-executions.handlers.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 9,14-19,199-229
+packages/cli/src/modules/instance-ai/assistant-usage/__tests__/assistant-usage.repository.integration.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 490-558
+packages/frontend/editor-ui/src/features/ai/shared/agentsChat/messageMappers.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 458-460
+packages/cli/test/integration/engine-v2-active-triggers.test.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 95
+packages/frontend/@n8n/frontend-test-utils/src/defaults.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 64
+packages/@n8n/agents/src/types/runtime/agent-loop.ts
+  s_ec5f13d5360aea::t_7a62bbd43d0936 149-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d5c69dae774f8e05afb9572f7c99c576be4f69de",
+  "prompts": {},
+  "sessions": {
+    "s_ec5f13d5360aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34b680c3-213d-42c5-92e4-2286f9c92d80",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_23d60aac2fe72e 4952-4972
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_23d60aac2fe72e 315-318,2293
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_23d60aac2fe72e 182-184
+packages/frontend/editor-ui/src/features/agents/components/AgentTestDock.vue
+  h_23d60aac2fe72e 390-392
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiConversation.vue
+  h_23d60aac2fe72e 135-136,1160-1162
+packages/frontend/editor-ui/src/features/ai/instanceAi/embed/InstanceAiChatPanel.vue
+  h_23d60aac2fe72e 117,789-791
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c76dce802063ca041fb552a214313555b7d21d7",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,50 @@
+packages/frontend/editor-ui/src/features/ndv/panel/components/RedactedDataState.test.ts
+  s_e6bf957dae2e40::t_b6a102e787ce62 101,106
+  s_e6bf957dae2e40::t_cb5dd672c757bf 87-100,102-105,107-110
+packages/frontend/editor-ui/src/features/shared/editors/composables/useRedactionHint.test.ts
+  s_e6bf957dae2e40::t_cb5dd672c757bf 32-41
+packages/cli/src/modules/redaction/executions/execution-redaction.service.ts
+  s_e6bf957dae2e40::t_19f17cc2e24a48 187-190,377-379,384-389,409,430,433-435,437-443,445,473-476,480-481
+  s_e6bf957dae2e40::t_4d10c1163a0602 143-145
+  s_e6bf957dae2e40::t_d6278278c98996 22,37-44,133,170,183-186,191-203,247,249-251,256-258,267,324,346
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.service.test.ts
+  s_e6bf957dae2e40::t_5bab07d4098c7e 1705-1881
+  s_e6bf957dae2e40::t_4d10c1163a0602 62-65,667,1435,1454,1484,1492,1500,1527,1543,1579,1604,1628,1631,1641,1654,1660,1687
+  s_e6bf957dae2e40::t_c12a2d37478540 668-670,1436-1438,1455-1457,1485-1487,1501-1503,1528-1530,1544-1546,1642-1644,1661-1663,1688-1690
+packages/frontend/editor-ui/src/features/ndv/panel/components/RedactedDataState.vue
+  s_e6bf957dae2e40::t_0a12ad2542be5d 37-39
+packages/cli/src/executions/pre-execution-checks/credentials-permission-checker.ts
+  s_e6bf957dae2e40::t_d3a0d1323826b7 261-278
+  s_e6bf957dae2e40::t_4cd6b35485781d 260
+packages/cli/src/modules/redaction/executions/strategies/full-item-redaction.strategy.ts
+  s_e6bf957dae2e40::t_19f17cc2e24a48 29-35
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_e6bf957dae2e40::t_0a12ad2542be5d 2464,3093
+packages/cli/src/modules/redaction/executions/strategies/__tests__/full-item-redaction.strategy.test.ts
+  s_e6bf957dae2e40::t_9272507a2abf9f 16,256-275
+  s_e6bf957dae2e40::t_9c6a26dd2322d4 276-277
+packages/cli/src/modules/redaction/executions/__tests__/execution-redaction.deleted-credentials.integration.test.ts
+  s_e6bf957dae2e40::t_c9ce2508d77c60 1-224
+packages/cli/src/modules/redaction/executions/execution-redaction.interfaces.ts
+  s_e6bf957dae2e40::t_19f17cc2e24a48 27-30
+packages/frontend/editor-ui/src/features/shared/editors/composables/useRedactionHint.ts
+  s_e6bf957dae2e40::t_0a12ad2542be5d 29-31
+packages/cli/src/modules/redaction/executions/strategies/__tests__/node-defined-field-redaction.strategy.test.ts
+  s_e6bf957dae2e40::t_9272507a2abf9f 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aeb017f97050a1b9b01985a06c3b171a00e6ac32",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
