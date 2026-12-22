@@ -49,6 +49,7 @@ import {
 	storedSkillRefs,
 	type AgentFixtureOverrides,
 } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const writingSkill = {
 	name: 'Writing',
@@ -230,6 +231,7 @@ describe('AgentRepository', () => {
 				mock(),
 				Container.get(AgentServiceAccountService),
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const person = Object.assign(new Person(), { firstName: 'Test', lastName: 'User' });
 			const id = uuid();
@@ -332,6 +334,7 @@ describe('AgentRepository', () => {
 				mock<ChatIntegrationRegistry>(),
 				definitionService,
 				mock<AgentSkillVersionTelemetryService>(),
+				mock<CustomFieldValuesProxyService>(),
 			);
 			const deleteTasks = taskRepo.deleteForAgent.bind(taskRepo);
 			vi.spyOn(taskRepo, 'deleteForAgent').mockImplementationOnce(async (id, ids, ctx) => {
