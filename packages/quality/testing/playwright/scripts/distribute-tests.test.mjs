@@ -308,19 +308,20 @@ describe('Shard matrix from one Playwright list pass', () => {
 	])(
 		'emits an empty scoped impact selection without running playwright: $specs',
 		async ({ specs }) => {
-		execFileSync.mockReturnValue(JSON.stringify({ mode: 'scoped', specs }));
-		process.argv = [
-			'node',
-			'distribute-tests.mjs',
-			'--select-impact',
-			'--files=packages/cli/src/server.ts',
-		];
-		await import('./distribute-tests.mjs');
+			execFileSync.mockReturnValue(JSON.stringify({ mode: 'scoped', specs }));
+			process.argv = [
+				'node',
+				'distribute-tests.mjs',
+				'--select-impact',
+				'--files=packages/cli/src/server.ts',
+			];
+			await import('./distribute-tests.mjs');
 
-		expect(JSON.parse(log.mock.calls[0][0])).toEqual({ mode: 'scoped', specs: [] });
-		expect(execFileSync).toHaveBeenCalledTimes(1);
-		expect(execFileSync.mock.calls[0][1]).not.toContain('--list');
-	});
+			expect(JSON.parse(log.mock.calls[0][0])).toEqual({ mode: 'scoped', specs: [] });
+			expect(execFileSync).toHaveBeenCalledTimes(1);
+			expect(execFileSync.mock.calls[0][1]).not.toContain('--list');
+		},
+	);
 
 	it('emits a broad impact selection without running playwright', async () => {
 		execFileSync.mockReturnValue(JSON.stringify({ mode: 'broad', failOpen: 'map missing' }));
