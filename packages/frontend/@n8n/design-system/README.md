@@ -174,7 +174,7 @@ Run these commands from this directory.
 | ---------------- | ---------------------------------------------------------------------- |
 | `pnpm dev`       | It starts Storybook on http://localhost:6006.                          |
 | `pnpm build`     | It builds `dist`. Build the workspace dependencies first — see step 2. |
-| `pnpm typecheck` | It runs `vize check` on `src`.                                         |
+| `pnpm typecheck` | It runs `tsc` on `src`. Vize maps the `.vue` files into the program.   |
 | `pnpm test`      | It runs the unit tests one time.                                       |
 | `pnpm lint`      | It lints `src`. `pnpm lint:fix` applies the fixes.                     |
 | `pnpm clean`     | It removes `dist` and `.turbo`.                                        |

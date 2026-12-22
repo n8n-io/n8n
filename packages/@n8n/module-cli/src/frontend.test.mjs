@@ -114,7 +114,6 @@ describe('createFrontend', () => {
 				'vite.config.ts',
 				'oxlint.config.mts',
 				'vize-lint.config.mjs',
-				'vize-check.config.mjs',
 				'stylelint.config.mjs',
 				'biome.jsonc',
 				'README.md',
@@ -168,19 +167,20 @@ describe('createFrontend', () => {
 			expect(existsSync(join(packageDir, 'eslint.config.mjs'))).toBe(false);
 		});
 
-		it('type-checks with Vize and the shared check config, and not with vue-tsc', () => {
+		it('type-checks with tsc and the Vize content mapper, and not with vue-tsc', () => {
 			scaffold(root);
 			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
 			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
 
-			// The second step checks `vite.config.ts`, which the Vize run does not read.
+			// The second step checks `vite.config.ts`, which `tsconfig.json` does not include.
 			expect(manifest.scripts.typecheck).toBe(
-				'vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json',
+				'tsc --runExternalCode --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.vite.json',
 			);
 			expect(Object.keys(manifest.devDependencies)).not.toContain('vue-tsc');
-			expect(readFileSync(join(packageDir, 'vize-check.config.mjs'), 'utf8')).toContain(
-				"import { vizeCheckConfig } from '@n8n/oxlint-config/vize-check';",
-			);
+			expect(existsSync(join(packageDir, 'vize-check.config.mjs'))).toBe(false);
+			expect(JSON.parse(readFileSync(join(packageDir, 'tsconfig.json'), 'utf8'))).toMatchObject({
+				contentMappers: [{ package: 'vize', extensions: ['.vue'] }],
+			});
 		});
 
 		it('registers the plugins a design-system consumer needs, and declares them', () => {
