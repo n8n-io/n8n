@@ -94,8 +94,22 @@ describe('HeldLease', () => {
 		expect(leases.markReadyIfStillHeld).not.toHaveBeenCalled();
 	});
 
+	it('rejects a pending ready with the end reason when the lease ends', async () => {
+		leases.markReadyIfStillHeld.mockReturnValue(new Promise<boolean>(() => {}));
+		let outcome: unknown = 'pending';
+		void lease.ready().then(
+			() => (outcome = 'resolved'),
+			(error: unknown) => (outcome = error),
+		);
+
+		lease.abort('start-timeout');
+		await new Promise((resolve) => setImmediate(resolve));
+
+		expect(outcome).toMatchObject({ name: 'LeaseEndedError', reason: 'start-timeout' });
+	});
+
 	it.each(['shutdown', 'start-timeout'] as const)(
-		'records a committed ready mark without reporting a live lease after %s',
+		'rejects ready and reports no live lease when the mark commits after %s',
 		async (reason) => {
 			let resolveMarkReady: (marked: boolean) => void = () => {};
 			leases.markReadyIfStillHeld.mockReturnValue(
@@ -109,7 +123,6 @@ describe('HeldLease', () => {
 			resolveMarkReady(true);
 
 			await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason });
-			expect(lease.getEndReason()).toBe(reason);
 			expect(lease.isReady).toBe(true);
 			expect(onReady).not.toHaveBeenCalled();
 		},

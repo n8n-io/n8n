@@ -306,10 +306,11 @@ export class LeaseRepository {
 		return result.affected === 1;
 	}
 
-	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed. */
+	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed; on Postgres the database ends a release that waits or idles longer than `timeoutMs`. */
 	async releaseIfStillHeld(
 		fence: LeaseHolderFence,
 		ending: LeaseHoldEnding,
+		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
@@ -320,10 +321,16 @@ export class LeaseRepository {
 			// The backoff goes into the SQL text as a literal, so it is validated first.
 			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 		}
-		return await this.table.runInTransaction(ctx, async (manager) => {
+		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
+			if (this.isPostgres) {
+				await this.limitFencedTransaction(
+					{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+					txCtx,
+				);
+			}
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.id', 'l.removedAt', 'l.revokedAt'])
+				.select(['l.id', 'l.removedAt', 'l.revokedAt', 'l.readyAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.id = :id AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
@@ -342,8 +349,9 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
-			// Sync reset this row for new data, so the old holder's failure does not apply to it.
-			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
+			// The holder's failure does not apply to a row that sync reset, and a row marked ready had no failed start.
+			const overridden = row?.revokedAt || (row?.readyAt && ending.type === 'start-failed');
+			const effective: LeaseHoldEnding = overridden ? { type: 'released' } : ending;
 			const query = manager
 				.createQueryBuilder()
 				.update(Lease)
@@ -380,8 +388,9 @@ export class LeaseRepository {
 				failed.andWhere('l.fencingToken IN (:...failedTokens)', {
 					failedTokens: startFailed.fencingTokens,
 				});
-				// Sync reset a revoked row for new data, so the old holder's failure does not apply to it.
+				// The holder's failure does not apply to a row that sync reset, and a row marked ready had no failed start.
 				failed.andWhere('l.revokedAt IS NULL');
+				failed.andWhere('l.readyAt IS NULL');
 				await manager
 					.createQueryBuilder()
 					.update(Lease)
