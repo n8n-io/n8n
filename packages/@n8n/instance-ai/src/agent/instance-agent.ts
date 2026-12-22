@@ -285,10 +285,12 @@ export async function createInstanceAgent(
 		miningHelpersEnabled({
 			automationMiningEnabled: context.automationMiningEnabled === true,
 			hasReadNode: allOrchestratorTools.has(DOMAIN_TOOL_IDS.READ_NODE),
-			hasWorkspace: orchestrationContext?.workspace !== undefined,
 		})
 	) {
-		agent.tool(createMiningHelperTool(allOrchestratorTools.keys()));
+		// Listing the workspace tools does not start the sandbox.
+		const workspaceToolNames =
+			orchestrationContext?.workspace?.getTools().map((tool) => tool.name) ?? [];
+		agent.tool(createMiningHelperTool(allOrchestratorTools.keys(), workspaceToolNames));
 	}
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache

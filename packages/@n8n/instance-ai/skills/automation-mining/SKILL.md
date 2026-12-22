@@ -306,7 +306,7 @@ report keeps the count. Then split by window so each helper gets about ten to
 fifteen threads and no more than about 150 messages: a quiet channel is one
 helper, a busy one is one helper per week or less, and a week with a long
 thread gets a helper of its own. Hand each slice to an inline helper
-with `delegate_subagent` (subAgentId `inline`), at most five at once. Split by channel or by window, never by pattern: a helper sent
+with `delegate_subagent` (subAgentId `inline`), at most five at once. If `delegate_subagent` is not among your tools, do not read the sources yourself: say in one sentence that helpers are not available in this session, and offer one smaller read you can do in your own context (one channel over one week, or two quiet channels) or stopping here. Read only what the user picks. Split by channel or by window, never by pattern: a helper sent
 to look for one pattern will find it. A helper starts with a fresh context and
 only read tools (`read_node`, `get_node_types`, `list_credentials`); it cannot
 write, build, or ask the user anything, and it never sees this conversation.

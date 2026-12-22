@@ -20,16 +20,15 @@ export const MINING_HELPER_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether this run gets mining helpers. Never with a sandbox workspace: the SDK adds the
- * workspace tools (write files, run commands) after the blocklist is built, so a helper
- * would inherit them.
+ * Whether this run gets mining helpers. A sandbox workspace does not turn them off: on Cloud
+ * every run has one, because the workflow builder needs it. Its tools are blocked for helpers
+ * instead (see createMiningHelperTool).
  */
 export function miningHelpersEnabled(run: {
 	automationMiningEnabled: boolean;
 	hasReadNode: boolean;
-	hasWorkspace: boolean;
 }): boolean {
-	return run.automationMiningEnabled && run.hasReadNode && !run.hasWorkspace;
+	return run.automationMiningEnabled && run.hasReadNode;
 }
 
 /** At most this many helpers run for one hand-off call. */
@@ -50,11 +49,18 @@ const MINING_HELPER_INSTRUCTION = [
 	'The helper returns its ledger as its final answer. Merge the ledgers yourself.',
 ].join(' ');
 
-/** The hand-off tool of a mining run, with every non-read tool blocked for its helpers. */
-export function createMiningHelperTool(toolNames: Iterable<string>) {
+/**
+ * The hand-off tool of a mining run, with every non-read tool blocked for its helpers.
+ * The SDK adds the sandbox workspace tools (write files, run commands) after this tool is
+ * made, so their names come in apart from the Assistant's own tools and are blocked too.
+ */
+export function createMiningHelperTool(
+	toolNames: Iterable<string>,
+	workspaceToolNames: Iterable<string> = [],
+) {
 	return createDelegateSubAgentTool({
 		systemInstruction: MINING_HELPER_INSTRUCTION,
-		inlineSubAgentBlockedTools: miningHelperBlockedTools(toolNames),
+		inlineSubAgentBlockedTools: miningHelperBlockedTools([...toolNames, ...workspaceToolNames]),
 		policy: { maxChildren: MINING_HELPER_MAX_CHILDREN },
 	});
 }
