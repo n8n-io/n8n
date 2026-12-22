@@ -39,7 +39,7 @@ import { OutboundHttp } from '@n8n/backend-network';
 import { ExecutionsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import type { EvalLlmMockHandler } from 'n8n-core';
+import type { EvalLlmMockHandler, NodeRequestGuard } from 'n8n-core';
 
 import type {
 	AgentEvaluationBackgroundJobs,
@@ -65,6 +65,8 @@ import {
 } from './mcp-mock-fetch';
 import { createLlmMockHandler } from './mock-handler';
 import { redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';
+import { EvalSimGym } from './sim-gym';
+import { createSimRequestGuard, isSimRequest } from './sim-request-guard';
 import { createWebSearchMock } from './web-search-mock';
 
 /**
@@ -104,6 +106,14 @@ function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, t
 // The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
 // instrumented runtime can never leak into a normal chat run.
 // ---------------------------------------------------------------------------
+
+/** The simulated services of a run: the Agent's node tools reach them, not the LLM mock. */
+interface AgentSim {
+	hosts: readonly string[];
+	guard: NodeRequestGuard;
+	/** The credentials the tenant issued, by credential type. */
+	credentials: ReadonlyMap<string, Record<string, unknown>>;
+}
 
 const DEFAULT_TIMEOUT_MS = 600_000;
 // Case input is used verbatim as the opening message, but as a prompt *signal*
@@ -376,6 +386,7 @@ export class EvalAgentExecutionService {
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly outboundHttp: OutboundHttp,
+		private readonly simGym: EvalSimGym,
 	) {}
 
 	async executeWithLlmMock(
@@ -790,6 +801,25 @@ export class EvalAgentExecutionService {
 			timeZone,
 		});
 
+		let sim: AgentSim | undefined;
+		if (options.sim) {
+			try {
+				sim = {
+					hosts: options.sim.simHosts,
+					guard: createSimRequestGuard({
+						tenant: await this.simGym.tenant(options.sim.simTenant),
+						simHosts: options.sim.simHosts,
+						refusedHosts: new Set(),
+						faults: options.sim.faults,
+					}),
+					credentials: new Map((options.sim.credentials ?? []).map((c) => [c.type, c.data])),
+				};
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return { error: this.errorResult(`FRAMEWORK ISSUE: ${message}`) };
+			}
+		}
+
 		const evidence = { current: this.newEvidence() };
 		const instrumentation = await this.createRuntimeInstrumentation(
 			config,
@@ -798,6 +828,7 @@ export class EvalAgentExecutionService {
 			mockHandler,
 			evidence,
 			pinnedClock,
+			sim,
 		);
 		return {
 			agentId,
@@ -1022,6 +1053,7 @@ export class EvalAgentExecutionService {
 		mockHandler: EvalLlmMockHandler,
 		evidence: { current: AgentRunEvidence },
 		pinnedClock?: InstanceAiEvalAgentPinnedClock,
+		sim?: AgentSim,
 	): Promise<RuntimeInstrumentation> {
 		const now = pinnedClock ? new Date(pinnedClock.now) : undefined;
 		const timeZone = pinnedClock
@@ -1128,14 +1160,24 @@ export class EvalAgentExecutionService {
 					additionalData.credentialsHelper,
 					undefined,
 					this.logger,
+					undefined,
+					sim?.credentials,
 				);
 				evidence.current.credentialHelpers.push(helper);
 				additionalData.credentialsHelper = helper;
-				additionalData.evalLlmMockHandler = this.createRecordingMockHandler(
+				const answerWithMock = this.createRecordingMockHandler(
 					mockHandler,
 					toolContext.toolName,
 					evidence.current.toolLedger,
 				);
+				// A request to a simulated service passes on: the guard sends it into the tenant.
+				additionalData.evalLlmMockHandler = sim
+					? async (requestOptions, node) =>
+							isSimRequest(requestOptions, sim.hosts)
+								? undefined
+								: await answerWithMock(requestOptions, node)
+					: answerWithMock;
+				if (sim) additionalData.nodeRequestGuard = sim.guard;
 			},
 		};
 	}

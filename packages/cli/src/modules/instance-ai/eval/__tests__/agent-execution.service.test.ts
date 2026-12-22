@@ -27,6 +27,7 @@ import { EvalAgentExecutionService, mcpUrlsMatch } from '../agent-execution.serv
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import type { EvalSimGym } from '../sim-gym';
 import { asStreamingAgent, streamOfResult } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
@@ -133,6 +134,8 @@ const makeGenerateResult = (overrides: Partial<GenerateResult> = {}): GenerateRe
 		...overrides,
 	}) as unknown as GenerateResult;
 
+const simGym = mock<EvalSimGym>();
+
 function buildService(
 	overrides: {
 		queueMode?: boolean;
@@ -155,6 +158,7 @@ function buildService(
 		executionsConfig,
 		moduleRegistry,
 		mock<OutboundHttp>(),
+		simGym,
 	);
 }
 
@@ -265,6 +269,73 @@ describe('EvalAgentExecutionService.executeWithLlmMock', () => {
 		expect(seedArgs?.scenarioHints).toContain('Refund order #123');
 		// ...but the agent still receives the verbatim case input.
 		expect(generate).toHaveBeenCalledWith(caseInput, expect.anything());
+	});
+
+	it('sends a node tool request to the simulated services of a sim run', async () => {
+		const innerCredentialsHelper = { getDecrypted: vi.fn() };
+		const mockAnswer = vi.fn().mockResolvedValue({ statusCode: 200, body: {}, headers: {} });
+		vi.mocked(createLlmMockHandler).mockReturnValue(mockAnswer);
+		const generate = vi.fn().mockImplementation(async () => {
+			const instrumentation = buildRuntime.mock.calls[0][0] as {
+				configureToolAdditionalData: (
+					additionalData: Record<string, unknown>,
+					ctx: { toolName: string; toolKind: string },
+				) => void;
+			};
+			const additionalData: Record<string, unknown> = {
+				credentialsHelper: innerCredentialsHelper,
+			};
+			instrumentation.configureToolAdditionalData(additionalData, {
+				toolName: 'Slack_Tool',
+				toolKind: 'node',
+			});
+			const node = { name: 'Slack_Tool', type: 'n8n-nodes-base.slackTool' } as INode;
+			const handler = additionalData.evalLlmMockHandler as EvalLlmMockHandler;
+
+			expect(additionalData.nodeRequestGuard).toBeTypeOf('function');
+			// The simulated service answers its own host: the LLM mock stays out.
+			expect(
+				await handler({ url: 'https://slack.com/api/chat.postMessage' }, node),
+			).toBeUndefined();
+			expect(mockAnswer).not.toHaveBeenCalled();
+			await handler({ url: 'https://api.example.com/orders' }, node);
+			expect(mockAnswer).toHaveBeenCalledTimes(1);
+
+			const helper = additionalData.credentialsHelper as {
+				getDecrypted: (...args: unknown[]) => Promise<unknown>;
+			};
+			expect(await helper.getDecrypted({}, { id: 'stored', name: 'Slack' }, 'slackApi')).toEqual({
+				accessToken: 'issued-by-tenant',
+			});
+			expect(innerCredentialsHelper.getDecrypted).not.toHaveBeenCalled();
+			return makeGenerateResult();
+		});
+		buildRuntime.mockResolvedValue({ generate, close: vi.fn().mockResolvedValue(undefined) });
+		simGym.tenant.mockResolvedValue({ run: vi.fn() });
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			sim: {
+				simTenant: 'tenant-1',
+				simHosts: ['slack.com'],
+				credentials: [{ type: 'slackApi', data: { accessToken: 'issued-by-tenant' } }],
+			},
+		});
+
+		expect(result.errors).toEqual([]);
+		expect(simGym.tenant).toHaveBeenCalledWith('tenant-1');
+	});
+
+	it('reports a sim run whose tenant does not open as a framework issue', async () => {
+		simGym.tenant.mockRejectedValue(new Error('no such tenant'));
+
+		const result = await buildService().executeWithLlmMock('agent-1', user, {
+			...request,
+			sim: { simTenant: 'gone', simHosts: ['slack.com'] },
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.errors).toEqual(['FRAMEWORK ISSUE: no such tenant']);
 	});
 
 	it('runs the happy path: real-model turn, mocked tool HTTP, mapped result', async () => {

@@ -60,6 +60,14 @@ import {
 } from './transient-error';
 import { verifyBuildExpectations } from '../build-expectations/verifier';
 import { verifyChecklist, type VerifierAttemptDebug } from '../checklist/verifier';
+import {
+	type AgentSim,
+	type AgentSimFields,
+	type AgentSimReport,
+	openAgentSim,
+} from '../sim/agent-sim';
+import type { SimCaseInfo } from '../sim/case-data';
+import type { SimOptions } from '../sim/sim-runner';
 import type { N8nClient } from '../clients/n8n-client';
 import type {
 	AgentArtifact,
@@ -286,6 +294,8 @@ interface AgentTurnTarget {
 	logger: EvalLogger;
 	/** The case's memory and config options, sent on every turn. */
 	agentRun?: InstanceAiEvalAgentRunOptions;
+	/** The simulated services of the scenario, sent on every turn. */
+	sim?: AgentSimFields;
 }
 
 /** One request to the agent eval endpoint, with the in-band transient-abort
@@ -297,7 +307,7 @@ async function executeAgentTurn(
 	awaitMemory = false,
 	approvals: AgentApprovals | undefined = target.scenario.approvals,
 ): Promise<InstanceAiEvalAgentExecutionResult> {
-	const { agentId, projectId, scenario, timeoutMs, logger, agentRun } = target;
+	const { agentId, projectId, scenario, timeoutMs, logger, agentRun, sim } = target;
 	const send = async () =>
 		await client.executeAgentWithLlmMock(
 			agentId,
@@ -309,6 +319,7 @@ async function executeAgentTurn(
 				agentRun,
 				awaitMemory,
 				...(approvals !== undefined ? { approvals } : {}),
+				...(sim ? { sim } : {}),
 			},
 		);
 	let evalResult = await send();
@@ -540,6 +551,8 @@ export async function executeAgentScenario(
 	projectId?: string,
 	/** A direct run's memory and config options. */
 	agentRun?: InstanceAiEvalAgentRunOptions,
+	/** Set in a `--mocking sim` run: the Agent's tools reach simulated services. */
+	sim?: { options: SimOptions; caseInfo: SimCaseInfo },
 ): Promise<ExecutionScenarioResult> {
 	if (seedContext) {
 		await reseedScenarioTables(
@@ -553,8 +566,36 @@ export async function executeAgentScenario(
 
 	const execStart = Date.now();
 	const agentProjectId = projectId ?? (await client.getPersonalProjectId());
-	const target = { agentId, projectId: agentProjectId, scenario, timeoutMs, logger, agentRun };
-	const run = await runAgentScenarioTurns(client, target);
+	let agentSim: AgentSim | undefined;
+	if (sim) {
+		const opened = await openAgentSim({
+			options: sim.options,
+			client,
+			config: await client.getAgentConfig(agentProjectId, agentId),
+			scenario,
+			caseInfo: sim.caseInfo,
+			logger,
+		});
+		if ('notCovered' in opened) {
+			logger.info(
+				`    [${scenario.name}] agent sim: runs with the LLM mock only (${opened.notCovered.join('; ')})`,
+			);
+		} else agentSim = opened;
+	}
+	const target = {
+		agentId,
+		projectId: agentProjectId,
+		scenario,
+		timeoutMs,
+		logger,
+		agentRun,
+		sim: agentSim?.fields,
+	};
+	const run = await runAgentScenarioTurns(client, target).catch(async (error: unknown) => {
+		await agentSim?.finish().catch(() => {});
+		throw error;
+	});
+	const simReport = await agentSim?.finish();
 	const evalResult = run.evalResult;
 	try {
 		// Killed for time, not by the builder — throw so the timeout path classifies it.
@@ -572,7 +613,7 @@ export async function executeAgentScenario(
 	);
 
 	const verifyStart = Date.now();
-	const artifact = buildAgentVerificationArtifact(scenario, agentContext, evalResult);
+	const artifact = buildAgentVerificationArtifact(scenario, agentContext, evalResult, simReport);
 	const units = agentExpectationUnits(scenario);
 	const verdict =
 		units.length > 0
@@ -626,17 +667,49 @@ export function buildAgentVerificationArtifact(
 	scenario: ExecutionScenario,
 	agentContext: string,
 	evalResult: InstanceAiEvalAgentExecutionResult,
+	sim?: AgentSimReport,
 ): VerificationArtifact {
+	const scenarioContext = buildAgentScenarioContextBlock(scenario, evalResult);
 	return {
 		workflowContext: [
 			'## Agent under test',
 			'',
-			'This scenario ran against a first-class n8n Agent, not a workflow. The agent reasoned with its real configured model; every outbound HTTP request its tools made was intercepted and served by the eval mock layer.',
+			`This scenario ran against a first-class n8n Agent, not a workflow. The agent reasoned with its real configured model; every outbound HTTP request its tools made was intercepted and served by ${sim ? 'simulated services or the eval mock layer (see "Simulated services")' : 'the eval mock layer'}.`,
 			'',
 			agentContext,
 		].join('\n'),
-		scenarioContext: buildAgentScenarioContextBlock(scenario, evalResult),
+		scenarioContext: sim ? `${scenarioContext}\n\n${simulatedServicesBlock(sim)}` : scenarioContext,
 	};
+}
+
+/** The services' side of a simulated-services run: what they held, got and hold now. */
+function simulatedServicesBlock(sim: AgentSimReport): string {
+	return [
+		'## Simulated services',
+		'',
+		`Simulated services answered the tools' requests to ${sim.services.join(', ')}, not the LLM mock. They hold state: a tool reads what an earlier tool wrote. A tool call with no mock response below got its answer from them.`,
+		...(sim.llmMocked.length > 0 ? [`The LLM mock answered: ${sim.llmMocked.join('; ')}.`] : []),
+		...(sim.worldNotes ? [sim.worldNotes] : []),
+		'',
+		'### Data at the start',
+		agentJsonBlock(sim.startingWorlds, 8_000),
+		...(sim.arrivals.length > 0
+			? ['### Records that arrived before the first turn', agentJsonBlock(sim.arrivals, 4_000)]
+			: []),
+		'### Requests the services received',
+		...(sim.requests.length > 0
+			? sim.requests.map(
+					({ service, request }) =>
+						`- ${service} ${request?.method ?? ''} ${request?.path ?? ''} → ${String(request?.status)}${request?.error ? ` (${request.error})` : ''}`,
+				)
+			: ['- none']),
+		'',
+		'### Data at the end',
+		agentJsonBlock(sim.finalState, 12_000),
+		...(sim.gaps.length > 0
+			? ['### Calls the simulation does not implement', ...sim.gaps.map((gap) => `- ${gap}`)]
+			: []),
+	].join('\n');
 }
 
 const MAX_TOOL_INPUT_CHARS = 12_000;

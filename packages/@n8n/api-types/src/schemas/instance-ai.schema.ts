@@ -3920,6 +3920,27 @@ export class InstanceAiEvalAgentExecutionRequest extends Z.class({
 	 * The harness sets it on the last turn of every session but the final one.
 	 */
 	awaitMemory: z.boolean().optional(),
+	/**
+	 * Sends the requests of the Agent's node tools to simulated services. Read when the
+	 * simulated user's world opens, so every turn of the user shares the tenant.
+	 */
+	sim: z
+		.object({
+			simTenant: simRunFields.simTenant,
+			simHosts: simRunFields.simHosts,
+			/** The credentials the tenant issued, by credential type. */
+			credentials: z
+				.array(
+					z.object({
+						type: z.string().min(1).max(256),
+						data: z.record(z.string(), z.unknown()),
+					}),
+				)
+				.max(100)
+				.optional(),
+			faults: simRunFields.faults,
+		})
+		.optional(),
 }) {}
 
 /**
