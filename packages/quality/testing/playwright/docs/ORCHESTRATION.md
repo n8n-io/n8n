@@ -194,6 +194,8 @@ capabilities, and services. `distribute-tests.mjs` reads `orchestration` setting
 `distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
 to select the Docker images for each shard.
 
+In PR CI, `Install & Build` selects runnable specs with `--plan-specs`, before it requests a Docker image. If the list is empty, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. For a nonempty list, the matrix job uses `--from-plan` to pack the same specs with live timings while the image builds. It does not repeat discovery.
+
 ## Scripts
 
 | Script | Purpose |

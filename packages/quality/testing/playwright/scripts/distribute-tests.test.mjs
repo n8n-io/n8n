@@ -300,4 +300,40 @@ describe('Shard matrix from one Playwright list pass', () => {
 
 		expect(matrix).toEqual([{ shard: 1, specs: '', images: '', skip: true }]);
 	});
+
+	it.each([{ specs: [] }, { specs: ['tests/e2e/ai/hitl-for-tools.spec.ts'] }])(
+		'emits an empty plan when no selected spec can run: $specs',
+		async ({ specs }) => {
+			const plan = await matrixFor(
+				['--plan-specs', '--impact', '--files=packages/cli/src/server.ts'],
+				DISCOVERED,
+				{ mode: 'scoped', specs },
+			);
+			expect(plan).toEqual([]);
+		},
+	);
+
+	it('uses the saved plan without discovering specs a second time', async () => {
+		const target = DISCOVERED[1];
+		const plan = await matrixFor(
+			['--plan-specs', '--impact', '--files=packages/cli/src/server.ts'],
+			DISCOVERED,
+			{ mode: 'scoped', specs: [target.path] },
+		);
+		expect(plan).toEqual([target]);
+		vi.resetModules();
+		log.mockClear();
+		execFileSync.mockClear();
+		vi.stubEnv('PLAYWRIGHT_SPEC_PLAN', JSON.stringify(plan));
+		const matrix = await matrixFor(['--from-plan'], []);
+		expect(matrix).toEqual([
+			{ shard: 1, specs: target.path, images: 'caddy n8n postgres redis taskRunner vault' },
+		]);
+		expect(execFileSync).not.toHaveBeenCalled();
+	});
+
+	it('fails instead of skipping tests when the plan output is missing', async () => {
+		vi.stubEnv('PLAYWRIGHT_SPEC_PLAN', '');
+		await expect(matrixFor(['--from-plan'], [])).rejects.toThrow();
+	});
 });

@@ -49,8 +49,13 @@ jobs:
       ci: ${{ fromJSON(steps.ci-filter.outputs.results).ci == true }}
       unit: ${{ fromJSON(steps.ci-filter.outputs.results).unit == true }}
       packaging: ${{ fromJSON(steps.ci-filter.outputs.results).packaging == true }}
-      e2e: ${{ fromJSON(steps.ci-filter.outputs.results).e2e == true }}
-      prepare_docker: ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] == true }}
+      e2e: ${{ steps.e2e-plan.outputs.runnable == 'true' }}
+      e2e_spec_plan: ${{ steps.e2e-plan.outputs.specs }}
+      prepare_docker: >-
+        ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] &&
+            (steps.e2e-plan.outputs.runnable == 'true' ||
+             fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] ||
+             fromJSON(steps.ci-filter.outputs.results)['e2e-performance']) }}
       dev_server_smoke: ${{ fromJSON(steps.ci-filter.outputs.results)['dev-server-smoke'] == true }}
       frontend_declarations: ${{ fromJSON(steps.ci-filter.outputs.results)['frontend-declarations'] == true }}
       workflows: ${{ fromJSON(steps.ci-filter.outputs.results).workflows == true }}
@@ -68,8 +73,6 @@ jobs:
       affected_head: ${{ steps.affected-base.outputs.head }}
       typecheck_filters: ${{ steps.typecheck-scope.outputs.filters }}
       lockfile_base: ${{ steps.affected-base.outputs.lockfile-base }}
-      # The merge base, or the last green commit when this run tests only the newer commits.
-      diff_base: ${{ steps.ci-filter.outputs.diff-base }}
       db_test_matrix: ${{ steps.generate-db-test-matrix.outputs.db_test_matrix }}
       affected_packages: ${{ steps.affected-packages.outputs.list }}
       lockfile_impact: ${{ steps.affected-packages.outputs.lockfile-impact }}
@@ -177,6 +180,29 @@ jobs:
           PACKAGES=$(LOCKFILE_IMPACTED_PACKAGES="$LOCKFILE_IMPACT" node "$JANITOR" affected-packages | tr '\n' ' ' | sed 's/ *$//')
           echo "Affected packages: $PACKAGES"
           echo "list=$PACKAGES" >> "$GITHUB_OUTPUT"
+
+      - name: Select runnable E2E specs
+        id: e2e-plan
+        if: fromJSON(steps.ci-filter.outputs.results).e2e
+        env:
+          CHANGED_FILES: ${{ steps.ci-filter.outputs.changed-files }}
+          MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
+          LOCKFILE_BASE: ${{ steps.affected-base.outputs.lockfile-base }}
+          PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
+          PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
+        run: |
+          for sha in "$MERGE_BASE" "$LOCKFILE_BASE"; do
+            if [ -n "$sha" ] && ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$sha"
+            fi
+          done
+          node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
+          files=$(echo "$CHANGED_FILES" | tr '\n' ',' | sed 's/,$//')
+          plan=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --plan-specs --impact "--files=$files" "--base=$MERGE_BASE")
+          runnable=$(jq -er 'if type == "array" then (length > 0 | tostring) else error("Invalid spec plan") end' <<< "$plan")
+          echo "Runnable E2E specs: $(jq length <<< "$plan")" >> "$GITHUB_STEP_SUMMARY"
+          echo "specs=$plan" >> "$GITHUB_OUTPUT"
+          echo "runnable=$runnable" >> "$GITHUB_OUTPUT"
 
   format-check:
     name: Format check
@@ -296,8 +322,7 @@ jobs:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
     secrets: inherit
 
-  # Runs next to prepare-docker, so the matrix is off the path of the jobs that
-  # wait for install-and-build. Only the e2e job reads it.
+  # Pack the selected specs with live timings while the image builds.
   e2e-matrix:
     name: Prepare E2E / Shard matrix
     needs: install-and-build
@@ -312,28 +337,10 @@ jobs:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
           fetch-depth: 1
 
-      # Impact selection reads package.json at the diff base, and pnpm-lock.yaml at
-      # the merge commit's first parent, so lockfile changes that master made after
-      # the merge base do not count as the PR's.
-      - name: Fetch diff base and lockfile base
-        env:
-          MERGE_BASE: ${{ needs.install-and-build.outputs.diff_base }}
-          AFFECTED_BASE: ${{ needs.install-and-build.outputs.lockfile_base }}
-        run: |
-          for sha in "$MERGE_BASE" "$AFFECTED_BASE"; do
-            if [ -n "$sha" ] && ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
-              git fetch --no-tags --depth=1 origin "$sha"
-            fi
-          done
-
       - name: Setup Node.js
         uses: ./.github/actions/setup-nodejs
         with:
           build-command: pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
-
-      # Line-level selection reads the commit the impact map was built from.
-      - name: Fetch impact map commit
-        run: node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
 
       # One paginated read for the whole matrix. Only this step needs the API key.
       - name: Refresh multi-main spec durations
@@ -352,14 +359,9 @@ jobs:
       - name: Generate shard matrix
         id: generate-matrix
         env:
-          CHANGED_FILES: ${{ needs.install-and-build.outputs.changed_files }}
-          MERGE_BASE: ${{ needs.install-and-build.outputs.diff_base }}
-          LOCKFILE_BASE: ${{ needs.install-and-build.outputs.lockfile_base }}
-          PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
-          PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
+          PLAYWRIGHT_SPEC_PLAN: ${{ needs.install-and-build.outputs.e2e_spec_plan }}
         run: |
-          FILES_CSV=$(echo "$CHANGED_FILES" | tr '\n' ',' | sed 's/,$//')
-          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --impact "--project=$PLAYWRIGHT_PROJECT" "--files=$FILES_CSV" "--base=$MERGE_BASE")
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --from-plan)
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
 

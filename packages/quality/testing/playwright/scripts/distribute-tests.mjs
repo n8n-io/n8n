@@ -21,6 +21,8 @@
  * the full suite ships. Never skip a test on uncertainty.
  *
  * Usage:
+ *   node distribute-tests.mjs --plan-specs --impact --files=<files> # Runnable specs before Docker prep
+ *   node distribute-tests.mjs --matrix 20 --orchestrate --from-plan # Pack PLAYWRIGHT_SPEC_PLAN
  *   node distribute-tests.mjs --matrix <shards> --orchestrate  # GitHub Actions matrix with images
  *   node distribute-tests.mjs --matrix <shards> --orchestrate --include-metadata
  *   node distribute-tests.mjs --matrix <shards>                # Simple matrix (no distribution)
@@ -275,6 +277,8 @@ const args = process.argv.slice(2);
 const matrixMode = args.includes('--matrix');
 const orchestrateMode = args.includes('--orchestrate');
 const impactMode = args.includes('--impact');
+const planMode = args.includes('--plan-specs');
+const fromPlan = args.includes('--from-plan');
 const includeMetadata = args.includes('--include-metadata');
 const project =
 	args.find((a) => a.startsWith('--project='))?.slice('--project='.length) ?? 'multi-main:e2e';
@@ -285,7 +289,7 @@ const filesArg = args.find((a) => a.startsWith('--files='))?.slice('--files='.le
 const baseArg = args.find((a) => a.startsWith('--base='))?.slice('--base='.length) || undefined;
 const shards = parseInt(args.find((a) => !a.startsWith('-')) ?? '');
 
-if (!shards || shards < 1) {
+if (!planMode && (!shards || shards < 1)) {
 	console.error('Usage: node distribute-tests.mjs --matrix <shards> [--orchestrate] [--impact]');
 	console.error('       node distribute-tests.mjs <shards> <index>');
 	process.exit(1);
@@ -300,19 +304,28 @@ if (impactMode && filesArg) {
 	console.error('Impact: no --files provided — running full suite');
 }
 
-const skipEmptyOrchestration = matrixMode && orchestrateMode && impactEmpty;
+async function selectRunnableSpecs() {
+	if (impactEmpty) return [];
+	const { orchestration } = (await import('../janitor.config.mjs')).default;
+	return (
+		discoverSpecs(project, grepInvert)
+			.filter(
+				({ path: specPath }) =>
+					specPath.startsWith(orchestration.specFilter ?? '') &&
+					!QUARANTINE.has(specPath) &&
+					(!impactSpecs || impactSpecs.has(specPath)),
+			)
+			// The order of the specs changes the packing.
+			.sort((a, b) => a.path.localeCompare(b.path))
+	);
+}
 
 async function orchestrate() {
 	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
-	const specs = discoverSpecs(project, grepInvert)
-		.filter(
-			({ path: specPath }) =>
-				specPath.startsWith(orchestration.specFilter ?? '') &&
-				!QUARANTINE.has(specPath) &&
-				(!impactSpecs || impactSpecs.has(specPath)),
-		)
-		// The order of the specs changes the packing.
-		.sort((a, b) => a.path.localeCompare(b.path));
+	const specs = fromPlan
+		? JSON.parse(process.env.PLAYWRIGHT_SPEC_PLAN ?? '')
+		: await selectRunnableSpecs();
+	if (!Array.isArray(specs)) throw new Error('Expected an array of runnable specs');
 	const metrics = {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
@@ -320,7 +333,9 @@ async function orchestrate() {
 	return distributeShards(specs, shards, metrics, orchestration);
 }
 
-if (matrixMode) {
+if (planMode) {
+	console.log(JSON.stringify(await selectRunnableSpecs()));
+} else if (matrixMode) {
 	if (!orchestrateMode) {
 		const matrix = Array.from({ length: shards }, (_, i) => ({
 			shard: i + 1,
@@ -328,7 +343,7 @@ if (matrixMode) {
 			images: '',
 		}));
 		console.log(JSON.stringify(matrix));
-	} else if (skipEmptyOrchestration) {
+	} else if (impactEmpty) {
 		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
 		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {
