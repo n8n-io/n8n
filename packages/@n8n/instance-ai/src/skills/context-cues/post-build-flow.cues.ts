@@ -1,7 +1,4 @@
 import { type ContextCueSet, whileSkillLoaded } from '@n8n/agents';
-import { getBlockedEngineV2Limits } from '@n8n/workflow-sdk/prompts/sdk-reference';
-
-import type { InstanceAiEngineSetup } from '../../types';
 
 const ERROR_WORKFLOW_OPT_IN_CUE_ID = 'error-workflow-opt-in';
 
@@ -92,7 +89,7 @@ export const POST_BUILD_FLOW_CUES: ContextCueSet = {
 		// Setup
 		{
 			id: 'setup-required-first-action',
-			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first.',
+			text: 'On `<workflow-setup-required>`, the first action is `setup_workflow` with the payload `workflowId`: no message, no question, no verification first. If your earlier reply already covered the build and the test, reply afterwards only about the setup state, in one or two sentences.',
 			appliesWhen: 'The current message contains a workflow-setup-required block.',
 		},
 		{
@@ -176,23 +173,3 @@ export const POST_BUILD_FLOW_CUES: ContextCueSet = {
 		},
 	],
 };
-
-let engineAwareCues: ContextCueSet | undefined;
-
-/**
- * The post-build flow cues for the engines of the instance. With the `engine-v2` module,
- * the error workflow offer waits for the `v1-build` phase while engine v2 does not
- * support error workflows, so a v2 workflow does not get the offer. Without the module
- * every workflow runs on v1, so the cues stay the same.
- */
-export function getPostBuildFlowCues(engineSetup?: InstanceAiEngineSetup): ContextCueSet {
-	if (engineSetup?.engineV2Available !== true) return POST_BUILD_FLOW_CUES;
-	if (!getBlockedEngineV2Limits().has('error-workflows')) return POST_BUILD_FLOW_CUES;
-	engineAwareCues ??= {
-		...POST_BUILD_FLOW_CUES,
-		cues: POST_BUILD_FLOW_CUES.cues.map((cue) =>
-			cue.id === ERROR_WORKFLOW_OPT_IN_CUE_ID ? { ...cue, phase: 'v1-build' } : cue,
-		),
-	};
-	return engineAwareCues;
-}

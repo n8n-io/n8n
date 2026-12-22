@@ -41,11 +41,11 @@ const setupSnapshotProps = {
 	sandbox_source: z.enum(['ui', 'env', 'none']),
 	sandbox_type: z.enum(['n8n-sandbox', 'daytona']).nullable(),
 	web_search_source: z
-		.enum(['ui', 'env', 'disabled', 'none'])
+		.enum(['ui', 'env', 'disabled', 'none', 'native'])
 		.describe(
-			"'disabled' means the admin explicitly turned web search off, which counts as decided",
+			"'native' uses the model provider. 'disabled' means the admin turned web search off, which counts as decided",
 		),
-	web_search_provider: z.enum(['brave', 'searxng']).nullable(),
+	web_search_provider: z.enum(['brave', 'searxng', 'native']).nullable(),
 };
 
 /** Shared by the events that fire when the user leaves with an active run. */
@@ -85,6 +85,15 @@ const draftWorkflowPreviewProps = {
 	runtime: assistantRuntime.optional(),
 };
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
+const forceFirstWorkflowVariant = z.enum(['control', 'variant']);
+const forceFirstWorkflowStep = z.enum([
+	'summary',
+	'schedule',
+	'email',
+	'connect',
+	'test',
+	'publish',
+]);
 const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
 /** Cap on the query text the empty-search event carries; the emitter cuts to it after redaction. */
@@ -128,10 +137,9 @@ const mentionContextProperties = {
 const openWorkflowInAssistantVariant = z.enum(['control', 'variant']);
 
 const approvalModeProperty = z
-	.enum([...instanceAiApprovalModeSchema.options, 'unavailable'])
-	.describe(
-		'The approval mode of the run: auto or manual. A thread that builds an agent is manual. unavailable while approval modes are off',
-	);
+	.enum(instanceAiApprovalModeSchema.options)
+	.optional()
+	.describe('The approval mode of the run: auto or manual. Absent when the mode is not known');
 
 // Both taxonomies are owned by `@n8n/api-types`, beside the request schemas that
 // enforce them; the fallbacks are read-path only, so no caller can declare them.
@@ -140,6 +148,20 @@ const threadActionSource = z.enum([
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 ]);
 const prefillType = z.enum([...INSTANCE_AI_PREFILL_TYPES, INSTANCE_AI_PREFILL_TYPE_FALLBACK]);
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingPromptVariant = z.literal('variant');
+const onboardingPromptProperties = {
+	variant: onboardingPromptVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/162_onboarding_builds_prompt': onboardingPromptVariant,
+	onboarding_action: z
+		.enum(['build', 'edit'])
+		.describe(
+			'The action the editor received from Cloud. A build can fall back to manual submission.',
+		),
+};
+// EOF Experiment cleanup
 
 const instanceContextTurnSchema = z.object({
 	hub_skill_snapshot_sequence: z
@@ -271,6 +293,15 @@ const instanceContextTurnSchema = z.object({
 		.describe('How this segment ended'),
 });
 
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyVariant = z.enum(['control', 'canvas', 'canvas-composer']);
+const buildManuallyComposerVariant = z.literal('canvas-composer');
+const buildManuallyComposerProps = {
+	variant: buildManuallyComposerVariant,
+	'$feature/158_build_manually_by_default': buildManuallyComposerVariant,
+};
+// EOF Experiment cleanup
+
 export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	SETUP_PANEL_STATE_OBSERVED: {
 		name: 'AI Assistant setup panel state observed',
@@ -401,13 +432,63 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	INSPIRATION_FROM_TAXONOMY_EXPOSED: {
 		name: 'AI Assistant inspiration from taxonomy exposed',
 		description:
-			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, n8n Chat agent picker, or workflow-preview layouts, which replace this suggestion list. Not fired for any other experiment.',
+			'A sales-and-marketing respondent assigned to 142_aia_inspiration_from_taxonomy_v3 reached the n8n Assistant empty state, the view that shows the prompt suggestions, including the control variant. Fires once per visit. Does not fire on a thread, nor for the proactive starter, split empty-state, or workflow-preview layouts, which replace this suggestion list. Does not fire while the n8n Chat agent picker shows agents. Fires when the picker loads no agents and gives the suggestion list back. Not fired for any other experiment.',
 		properties: z.object({
 			variant: taxonomyInspirationVariant.describe(
 				'Variant of the 142_aia_inspiration_from_taxonomy_v3 feature flag the user saw: control or variant',
 			),
 			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 			'$feature/142_aia_inspiration_from_taxonomy_v3': taxonomyInspirationVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (151_force_first_workflow)
+	FORCE_FIRST_WORKFLOW_EXPOSED: {
+		name: 'Force first workflow exposed',
+		description:
+			'An eligible new cloud user was assigned to 151_force_first_workflow, including the control variant. Fires once per user when the post-signup landing decides between the guided first-workflow flow and the existing onboarding.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant.describe('Variant of the feature flag the user saw'),
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_STEP_COMPLETED: {
+		name: 'Force first workflow step completed',
+		description:
+			'The user finished a step of the guided first-workflow flow. The connect step reports whether the mailbox got connected, and the test step whether the test run succeeded.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			step: forceFirstWorkflowStep,
+			succeeded: z
+				.boolean()
+				.optional()
+				.describe(
+					'Only on the connect and test steps: whether the mailbox got connected, or the test run succeeded',
+				),
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_SKIPPED: {
+		name: 'Force first workflow skipped',
+		description:
+			'The user left the guided first-workflow flow with the Skip button before publishing.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			step: forceFirstWorkflowStep.describe('The step the user was on when they skipped'),
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_PUBLISHED: {
+		name: 'Force first workflow published',
+		description: 'The user published the workflow that the guided first-workflow flow built.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			workflow_id: z.string(),
 		}),
 	},
 	// EOF Experiment cleanup
@@ -519,6 +600,16 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			decision: z.enum(['approve', 'ask']).describe('approve ran the action without a card'),
 			decided_by: z.enum(instanceAiAutoApprovalDeciderSchema.options),
 			judge_failed: z.boolean().describe('The judge model failed or timed out, so the card showed'),
+			judge_failure_reason: z
+				.enum(['timeout', 'stopped', 'invalid_output', 'http_error', 'network_error', 'unknown'])
+				.optional()
+				.describe(
+					'Why the judge failed. timeout: the review deadline ended the call. stopped: the run stopped during the review. invalid_output: the model answered without a valid verdict. http_error: the provider answered with an error status (see judge_http_status). network_error: the provider did not answer. Absent when the judge did not fail',
+				),
+			judge_http_status: z
+				.number()
+				.optional()
+				.describe('The HTTP status of the provider answer when judge_failure_reason is http_error'),
 			judge_duration_ms: z.number().optional().describe('The judge model call alone'),
 			review_duration_ms: z
 				.number()
@@ -537,6 +628,171 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			user_id: z.string(),
 			thread_id: z.string(),
 			runtime: assistantRuntime,
+		}),
+	},
+	BROWSER_TASK_STARTED: {
+		name: 'AI Assistant browser task started',
+		description:
+			'The n8n Assistant started a cloud browser task as a background job. Agents runtime only. Fires once for each task.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+		}),
+	},
+	BROWSER_TASK_ENDED: {
+		name: 'AI Assistant browser task ended',
+		description:
+			'A cloud browser task of the n8n Assistant ended: it completed, failed, timed out or was cancelled. Agents runtime only. Fires once for each task, when its background job ends.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			outcome: z
+				.enum(['succeeded', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
+				.describe(
+					"How the task ended. 'unreported' means the browser agent did not name an outcome in its report",
+				),
+			duration_ms: z
+				.number()
+				.nullable()
+				.describe('From the start of the task to its end. Null when the end time is not known'),
+		}),
+	},
+	BROWSER_SESSION_STARTED: {
+		name: 'AI Assistant browser session started',
+		description:
+			'A cloud browser task of the n8n Assistant opened a browser session. Agents runtime only. A task can open more than one session, or none.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			opened_with_saved_login: z.boolean(),
+		}),
+	},
+	BROWSER_SESSION_ENDED: {
+		name: 'AI Assistant browser session ended',
+		description:
+			'A browser session of an n8n Assistant cloud browser task ended. Agents runtime only. Does not fire for a session that is open when n8n stops without a shutdown.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			opened_with_saved_login: z.boolean(),
+			duration_ms: z.number(),
+			end_reason: z
+				.enum([
+					'replaced',
+					'task_ended',
+					'shutdown',
+					'idle_timeout',
+					'user_control_timeout',
+					'connection_lost',
+				])
+				.describe(
+					"'replaced': the task opened a new session. 'task_ended': the run of the task ended",
+				),
+		}),
+	},
+	USER_INITIATED_BROWSER_TAKEOVER: {
+		name: 'User initiated browser takeover',
+		description:
+			'The user took control of the cloud browser of an n8n Assistant task before the Assistant asked them to. Agents runtime only.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+		}),
+	},
+	ASSISTANT_INITIATED_BROWSER_TAKEOVER: {
+		name: 'Assistant initiated browser takeover',
+		description:
+			'The n8n Assistant asked the user to take control of the cloud browser of a task, for example to sign in. Agents runtime only. Does not fire when the user already has control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			is_login_request: z.boolean().describe('The Assistant asked the user to sign in'),
+		}),
+	},
+	USER_RETURNED_BROWSER_CONTROL: {
+		name: 'User returned browser control',
+		description:
+			'The user gave control of the cloud browser of an n8n Assistant task back to the Assistant. Agents runtime only. Does not fire when the session ends while the user has control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The id of the background job that runs the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			initiated_by: z
+				.enum(['user', 'assistant'])
+				.describe('Who asked first for the user to have control'),
+		}),
+	},
+	BROWSER_SAVED_LOGIN_UPDATED: {
+		name: 'AI Assistant browser saved login updated',
+		description:
+			'What happened to a cloud browser login of the n8n Assistant. Fires when the user gives control back with or without saving the login they made, when the session ends, and when the user deletes a saved login in their settings. Agents runtime only, except for deletes in the settings.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string().optional().describe('Absent for a delete in the settings'),
+			task_id: z
+				.string()
+				.optional()
+				.describe(
+					'The id of the background job that runs the task. Absent for a delete in the settings',
+				),
+			session_id: z
+				.string()
+				.optional()
+				.describe(
+					'Identifies the browser session across all its events. Absent for a delete in the settings',
+				),
+			result: z
+				.enum(['saved', 'save_declined', 'save_failed', 'removed', 'deleted'])
+				.describe(
+					"'saved': the user chose to save the login, and it was saved when the session ended. 'save_declined': the user could save the login, and gave control back without saving it. 'save_failed': the user chose to save it, and it was not saved. 'removed': n8n deleted the saved login that the session used, because it could hold the data of other sites. 'deleted': the user deleted it in their settings",
+				),
+			reason: z
+				.enum([
+					'not_allowed_by_setting',
+					'provider_error',
+					'session_disconnected',
+					'other_sites_not_cleared',
+				])
+				.optional()
+				.describe(
+					"Why the save failed, or why the login was removed. 'not_allowed_by_setting': when the session ended, the saved login setting did not allow the site, or saved logins were off. 'provider_error': the provider did not save it. 'session_disconnected': the connection dropped after the session loaded another site, so n8n could not clear it. 'other_sites_not_cleared': n8n could not clear the other sites that the session loaded. Only for 'save_failed' and 'removed'",
+				),
+		}),
+	},
+	CLOUD_BROWSER_CONFIGURATION_CHANGED: {
+		name: 'AI Assistant cloud browser configuration changed',
+		description:
+			'Whether the n8n Assistant can use the cloud browser on this instance, and the rules for saved logins. Fires one time for each instance with the source initial, and then when one of the properties changes. Does not fire while the n8n Assistant is off. The last event of an instance gives its current configuration.',
+		properties: z.object({
+			source: z
+				.enum(['initial', 'admin', 'system'])
+				.describe(
+					"'initial': the first report of the instance. 'admin': an admin saved the Assistant settings. 'system': something else changed it, for example the rollout or an environment variable",
+				),
+			cloud_browser_state: z
+				.enum(['available', 'disabled_by_admin', 'not_rolled_out', 'unsupported'])
+				.describe(
+					"'not_rolled_out': the rollout flag is off for the instance. 'unsupported': the instance has no AI gateway browser use, or more than one process runs agent executions",
+				),
+			saved_logins_mode: z
+				.enum(['off', 'all', 'only', 'except'])
+				.describe(
+					"The sites where users can save a login. 'only': only the listed sites. 'except': all sites but the listed ones",
+				),
+			saved_login_site_count: z
+				.number()
+				.describe("The number of listed sites for 'only' and 'except'"),
 		}),
 	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
@@ -602,6 +858,52 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.meta({ deprecated: true })
 				.describe('Deprecated: PostHog experiment exposure. No longer emitted.'),
+		}),
+	},
+	USER_CLICKED_REVIEW_WITH_ASSISTANT: {
+		name: 'User clicked review with Assistant',
+		description:
+			'The user clicked Review with Assistant. Fires on the click, before the editor saves the workflow and opens n8n Assistant with a review request. "Instance AI opened from editor" reports that the Assistant opened.',
+		properties: z.object({
+			source: z.enum(['workflow_menu']).describe('Surface where the user clicked'),
+			workflow_id: z.string(),
+		}),
+	},
+	USER_CLICKED_FIX_WITH_ASSISTANT: {
+		name: 'User clicked fix with Assistant',
+		description:
+			'The user clicked Fix with Assistant on a failed execution. Fires on the click, before n8n Assistant opens, so it also counts clicks that open no conversation. The error toast sends User clicked fix with Assistant CTA on error toast instead.',
+		properties: z.object({
+			source: z
+				.enum(['executions_list', 'execution_preview'])
+				.describe('The surface where the user clicked'),
+			workflow_id: z.string(),
+			execution_id: z.string(),
+		}),
+	},
+	USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS: {
+		name: 'User viewed Assistant next steps after publish',
+		description:
+			'The "What do you want to do next?" card replaced the composer after n8n Assistant published a workflow. Fires each time the card shows, also after a reload.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+		}),
+	},
+	USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP: {
+		name: 'User selected Assistant next step after publish',
+		description:
+			'The user selected an option on the "What do you want to do next?" card after n8n Assistant published a workflow. Fires on the click, before the option runs.',
+		properties: z.object({
+			thread_id: z.string(),
+			workflow_id: z.string().describe('The published workflow'),
+			runtime: assistantRuntime,
+			option: z
+				.enum(['self_healing', 'error_notifications', 'continue_chatting'])
+				.describe(
+					"'self_healing' opens a new self-healing configuration. 'error_notifications' asks n8n Assistant for an error workflow. 'continue_chatting' gives the composer back",
+				),
 		}),
 	},
 	TOOLS_LIST_OPENED: {
@@ -780,9 +1082,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		description:
 			'An admin saved an n8n Assistant web search connection (PUT /assistant/settings), covering the first connect, later changes, and same-provider key rotations: first connects are rows where previous_provider is absent. Explicitly disabling web search does not emit this; that decision is visible as web_search_source "disabled" on the snapshot events.',
 		properties: z.object({
-			provider: z.enum(['brave', 'searxng']),
+			provider: z.enum(['brave', 'searxng', 'native']),
 			previous_provider: z
-				.enum(['brave', 'searxng'])
+				.enum(['brave', 'searxng', 'native'])
 				.optional()
 				.describe(
 					'Absent when nothing was configured before — an absent value marks a first connect',
@@ -951,6 +1253,29 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			kind: assistantMentionKind,
 		}),
 	},
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	USER_LOADED_ONBOARDING_PROMPT_IN_ASSISTANT: {
+		name: 'User loaded onboarding prompt in Assistant',
+		description: 'The editor filled the Assistant composer with the Cloud onboarding prompt.',
+		properties: z.object(onboardingPromptProperties),
+	},
+	ASSISTANT_ACCEPTED_ONBOARDING_PROMPT: {
+		name: 'Assistant accepted onboarding prompt',
+		description:
+			'The Assistant accepted the first message from a composer that Cloud onboarding filled.',
+		properties: z.object({
+			...onboardingPromptProperties,
+			submission_mode: z
+				.enum(['auto', 'manual'])
+				.describe('How the editor submitted this message.'),
+			prompt_change: z
+				.enum(['unchanged', 'edited', 'replaced'])
+				.describe(
+					'Compares the submitted text with the Cloud prompt. Replaced means the user cleared or replaced the whole prompt and submitted different text.',
+				),
+		}),
+	},
+	// EOF Experiment cleanup
 	USER_SENT_BUILDER_MESSAGE: {
 		name: 'User sent builder message',
 		description:
@@ -1048,7 +1373,8 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			error: z
 				.string()
 				.optional()
-				.describe('The error message, with secrets and personal data removed'),
+				.meta({ deprecated: true })
+				.describe('Deprecated: the error message of the run. No longer emitted.'),
 		}),
 	},
 	USER_STARTED_AI_ASSISTANT_ONBOARDING: {
@@ -1200,4 +1526,48 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.strict(),
 		]),
 	},
+	// Experiment cleanup (158_build_manually_by_default)
+	FIRST_EDITOR_LANDING_REACHED: {
+		name: 'User reached first editor landing',
+		description:
+			'A user on the build-manually track of experiment 158 reached their first landing in the editor, on `/` or on the n8n Cloud onboarding link. Fires in all three arms, one time for each user in each browser. The canvas arms open a new workflow there; control keeps the Assistant. Users whose first page is another link, such as a template or a workflow, do not send it until they open one of these two routes.',
+		properties: z.object({
+			variant: buildManuallyVariant,
+			'$feature/158_build_manually_by_default': buildManuallyVariant,
+			entry_point: z
+				.enum(['root', 'onboarding_link'])
+				.describe('The route of the landing: `/`, or `/assistant?source=onboarding`'),
+			destination: z
+				.enum(['canvas', 'assistant'])
+				.describe('Where the landing went: a new workflow, or the Assistant as today'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_SHOWN: {
+		name: 'Empty canvas composer shown',
+		description:
+			'The Assistant composer appeared on an empty canvas for a user in the canvas-composer variant of experiment 158. Fires each time the canvas becomes empty and the composer shows, including after all nodes are removed.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	EMPTY_CANVAS_COMPOSER_PROMPT_SENT: {
+		name: 'User sent prompt from empty canvas composer',
+		description:
+			'A user in the canvas-composer variant of experiment 158 sent a prompt from the empty canvas composer. n8n then opens the Assistant view and starts a new thread with the prompt.',
+		properties: z.object({
+			...buildManuallyComposerProps,
+			prompt_length: z.number().int().describe('Number of characters in the sent prompt'),
+		}),
+	},
+	EMPTY_CANVAS_COMPOSER_MINIMIZED: {
+		name: 'Empty canvas composer minimized',
+		description:
+			'The empty canvas composer hid and moved into the canvas Assistant button because the canvas got its first node. Fires for users in the canvas-composer variant of experiment 158. The node can come from any source: the user adds it by hand, pastes or imports it, or the Assistant builds it. It also fires when the user opens a workflow with nodes after an empty one.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	CANVAS_ASSISTANT_BUTTON_TIP_SHOWN: {
+		name: 'Canvas Assistant button tip shown',
+		description:
+			'The tip "Ask the Assistant anytime" appeared next to the canvas Assistant button after the empty canvas composer minimized. Fires for users in the canvas-composer variant of experiment 158, once for each minimize.',
+		properties: z.object(buildManuallyComposerProps),
+	},
+	// EOF Experiment cleanup
 });

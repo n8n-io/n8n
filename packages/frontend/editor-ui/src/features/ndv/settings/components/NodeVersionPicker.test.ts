@@ -117,10 +117,10 @@ describe('NodeVersionPicker', () => {
 			within(dialog).getByRole('heading', { name: 'Update HTTP Request to version 4.5?' }),
 		).toBeInTheDocument();
 		expect(dialog).toHaveTextContent(
-			'Your parameters carry over where the new version supports them. Missing values are highlighted after the update.',
+			'Your parameters carry over where the new version supports them. After updating, set any highlighted parameters.',
 		);
 		expect(dialog).toHaveTextContent(
-			'You can undo the update until you publish. Edits made after the update are lost on undo.',
+			'You can undo the update until you publish. Undoing also removes any edits made after updating.',
 		);
 		expect(emitted('update')).toBeUndefined();
 	});

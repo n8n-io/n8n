@@ -1,11 +1,20 @@
-import { SandboxServiceError, type CodeTaskDoneEvent } from '@n8n/sandbox-client';
+import { mockLogger } from '@n8n/backend-test-utils';
+import { CODE_TASK_CONTRACT_VERSION } from '@n8n/code-task-contract';
+import { SandboxServiceError } from '@n8n/sandbox-client';
 import type { InstanceSettings } from 'n8n-core';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { CodeSandboxClient } from '../code-sandbox-client';
-import { CodeSandboxesFullError, ScopeClient, type SandboxOptions } from '../scope-client';
+import {
+	CodeSandboxesFullError,
+	ScopeClient,
+	type CodeTask,
+	type SandboxOptions,
+} from '../scope-client';
 import type { ScopeKey } from '../scope-key';
+import { TaskMetrics } from '../task-metrics';
+import type { CodeTaskDone } from '../task-outcome';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn() }));
 
@@ -23,14 +32,24 @@ describe('ScopeClient', () => {
 		maxConcurrency: 2,
 		memoryMb: 512,
 	};
-	const task = { taskId: 't1', taskInput: Buffer.from('{}') };
-	const done: CodeTaskDoneEvent = { type: 'done', taskId: 't1', result: [], outputs: [] };
+	let task: CodeTask;
+	const done: CodeTaskDone = {
+		type: 'done',
+		result: {
+			version: CODE_TASK_CONTRACT_VERSION,
+			status: 'success',
+			result: [],
+			console: { entries: [] },
+		},
+	};
 	const full = new SandboxServiceError('sandbox is full', 429);
 
 	let client: ReturnType<typeof mock<CodeSandboxClient>>;
 	let scopeClient: ScopeClient;
+	let logger: ReturnType<typeof mockLogger>;
 
 	beforeEach(() => {
+		task = { taskId: 't1', taskInput: Buffer.from('{}'), metrics: new TaskMetrics() };
 		client = mock<CodeSandboxClient>();
 		client.getOrCreateSandbox.mockImplementation(async ({ name }) => ({
 			id: `sbx-${name}`,
@@ -38,7 +57,12 @@ describe('ScopeClient', () => {
 			created: true,
 			state: 'ready',
 		}));
-		scopeClient = new ScopeClient(client, mock<InstanceSettings>({ instanceId: 'instance-1' }));
+		logger = mockLogger();
+		scopeClient = new ScopeClient(
+			client,
+			mock<InstanceSettings>({ instanceId: 'instance-1' }),
+			logger,
+		);
 	});
 
 	afterEach(() => {
@@ -46,23 +70,88 @@ describe('ScopeClient', () => {
 		vi.mocked(sleep).mockReset();
 	});
 
-	it('deletes the sandbox of a single-use scope after the task', async () => {
+	it('deletes the sandboxes of all shards of a single-use scope after the task', async () => {
 		client.runTask.mockResolvedValue(done);
 
 		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
 
-		expect(client.deleteSandbox).toHaveBeenCalledTimes(1);
-		expect(client.deleteSandbox).toHaveBeenCalledWith(expect.stringMatching(/^sbx-/));
+		const deletedNames = client.deleteSandboxesByName.mock.calls.map(([name]) => name);
+		expect(new Set(deletedNames).size).toBe(4);
+		expect(deletedNames).toContain(client.getOrCreateSandbox.mock.calls[0][0].name);
 	});
 
-	it('deletes the sandbox of a single-use scope when the task fails', async () => {
+	it('deletes the sandboxes of a single-use scope when the task fails', async () => {
 		client.runTask.mockRejectedValue(new Error('boom'));
 
 		await expect(
 			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
 		).rejects.toThrow('boom');
 
-		expect(client.deleteSandbox).toHaveBeenCalledTimes(1);
+		expect(client.deleteSandboxesByName).toHaveBeenCalledTimes(4);
+	});
+
+	it('deletes the sandboxes of a single-use scope when the create gets no response', async () => {
+		client.getOrCreateSandbox.mockRejectedValue(new SandboxServiceError('socket hang up', 0));
+
+		await expect(
+			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
+		).rejects.toThrow('socket hang up');
+
+		expect(client.deleteSandboxesByName).toHaveBeenCalledWith(
+			client.getOrCreateSandbox.mock.calls[0][0].name,
+		);
+	});
+
+	it('passes on the task outcome when a delete of a single-use scope fails', async () => {
+		client.runTask.mockResolvedValue(done);
+		client.deleteSandboxesByName.mockRejectedValue(new SandboxServiceError('bad gateway', 502));
+
+		await expect(
+			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
+		).resolves.toBe(done);
+	});
+
+	it('logs one warning when deletes of a single-use scope fail', async () => {
+		const badGateway = new SandboxServiceError('bad gateway', 502);
+		client.runTask.mockResolvedValue(done);
+		client.deleteSandboxesByName.mockRejectedValue(badGateway);
+
+		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(1));
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Failed to delete code sandboxes of a single-use scope',
+			{ scope: 'r:1', failedDeletes: 4, error: badGateway },
+		);
+	});
+
+	it('logs no warning when the deletes of a single-use scope succeed', async () => {
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task);
+
+		await vi.waitFor(() => expect(client.deleteSandboxesByName).toHaveBeenCalledTimes(4));
+		await Promise.resolve();
+		expect(logger.warn).not.toHaveBeenCalled();
+	});
+
+	it('passes on the task outcome while a delete of a single-use scope gets no response', async () => {
+		client.runTask.mockResolvedValue(done);
+		client.deleteSandboxesByName.mockReturnValue(new Promise(() => {}));
+
+		await expect(
+			scopeClient.runTask({ value: 'r:1', singleUse: true }, options, task),
+		).resolves.toBe(done);
+	});
+
+	it('creates the sandbox again after the delete of a single-use scope', async () => {
+		const singleUse: ScopeKey = { value: 'r:1', singleUse: true };
+		client.runTask.mockResolvedValue(done);
+
+		await scopeClient.runTask(singleUse, options, task);
+		await scopeClient.runTask(singleUse, options, task);
+
+		expect(client.getOrCreateSandbox).toHaveBeenCalledTimes(2);
 	});
 
 	it('keeps the sandbox of a reusable scope', async () => {
@@ -70,7 +159,7 @@ describe('ScopeClient', () => {
 
 		await scopeClient.runTask(scopeKey, options, task);
 
-		expect(client.deleteSandbox).not.toHaveBeenCalled();
+		expect(client.deleteSandboxesByName).not.toHaveBeenCalled();
 	});
 
 	it('gives the same sandbox names in all processes of an instance', async () => {
@@ -88,6 +177,7 @@ describe('ScopeClient', () => {
 		await new ScopeClient(
 			otherProcess,
 			mock<InstanceSettings>({ instanceId: 'instance-1' }),
+			logger,
 		).runTask(scopeKey, options, task);
 
 		expect(otherProcess.getOrCreateSandbox.mock.calls[0][0].name).toBe(
@@ -108,7 +198,7 @@ describe('ScopeClient', () => {
 	});
 
 	it('starts a task that arrives during a long run on the shard that took the long run', async () => {
-		const longRun = deferred<CodeTaskDoneEvent>();
+		const longRun = deferred<CodeTaskDone>();
 		client.runTask
 			.mockRejectedValueOnce(full)
 			.mockRejectedValueOnce(full)

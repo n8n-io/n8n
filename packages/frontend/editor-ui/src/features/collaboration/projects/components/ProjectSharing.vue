@@ -11,15 +11,8 @@ import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME, MODAL_CONFIRM } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
-import {
-	N8nBadge,
-	N8nButton,
-	N8nIcon,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 const locale = useI18n();
 
@@ -47,6 +40,8 @@ type Props = {
 	 * name, so sharing with one does not move it.
 	 */
 	sortSelected?: boolean;
+	/** List team projects before personal projects in the dropdown. */
+	teamProjectsFirst?: boolean;
 	/**
 	 * Projects not shared with yet, listed among the shared ones. The
 	 * `unshared-actions` slot renders what can be done with each.
@@ -167,8 +162,12 @@ const selectedProjectOption = computed((): ProjectSharingData | null => {
 
 const sortedProjects = computed((): ProjectSharingData[] => {
 	const option = selectedProjectOption.value;
+	const isPersonal = (project: ProjectSharingData) =>
+		props.teamProjectsFirst && project.type === ProjectTypes.Personal ? 1 : 0;
 	const projects = [...filteredProjects.value, ...(option ? [option] : [])].sort(
-		(projectA, projectB) => (projectA.name ?? '').localeCompare(projectB.name ?? ''),
+		(projectA, projectB) =>
+			isPersonal(projectA) - isPersonal(projectB) ||
+			(projectA.name ?? '').localeCompare(projectB.name ?? ''),
 	);
 	return [
 		...(props.canShareGlobally && !props.isSharedGlobally ? [GLOBAL_GROUP] : []),
@@ -193,8 +192,9 @@ const projectIcon = computed<IconOrEmoji>(() => {
 
 	if (project?.type === ProjectTypes.Personal) {
 		return { type: 'icon', value: 'user' };
-	} else if (project?.type === ProjectTypes.Team) {
-		return isIconOrEmoji(project.icon) ? project.icon : defaultIcon;
+	} else if (project && isIconOrEmoji(project.icon)) {
+		// Team projects, and items such as the instance scope in the skill move dialog.
+		return project.icon;
 	}
 
 	return defaultIcon;
@@ -311,7 +311,6 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 				:clearable
 				:teleported="props.teleported"
 				:popper-options="props.teleported ? undefined : inPlacePopperOptions"
-				:popper-class="$style.popper"
 				@update:model-value="onProjectSelected"
 				@clear="emit('clear')"
 			>
@@ -355,7 +354,13 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 				</N8nOption>
 			</N8nSelect>
 		</N8nTooltip>
-		<ul v-if="listEntries" :class="$style.selectedProjects">
+		<ul
+			v-if="listEntries"
+			:class="[
+				$style.selectedProjects,
+				(!props.static || props.disabledTooltip) && $style.afterLookup,
+			]"
+		>
 			<li v-if="props.homeProject" :class="$style.project" data-test-id="project-sharing-owner">
 				<ProjectSharingInfo :project="props.homeProject">
 					<span v-if="showStaticRole" :class="$style.rectBadge">
@@ -483,26 +488,27 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 }
 
 .selectedProjects {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
 	li {
-		padding: 0;
-		border-bottom: var(--border);
-
-		&:first-child {
-			padding-top: var(--spacing--md);
-		}
-
-		&:last-child {
-			border-bottom: none;
-		}
+		padding-block: 0;
+		padding-inline: var(--spacing--xs);
+		border-radius: var(--radius);
+		background-color: light-dark(var(--background--subtle), var(--background--surface));
 	}
+}
+
+.afterLookup {
+	margin-top: var(--spacing--xs);
 }
 
 .projectRoleSelect {
 	width: auto;
-}
-
-.popper :global(.el-scrollbar__wrap) {
-	scrollbar-width: none; // <-- hides scrollbar but maintains scrolling
 }
 
 .emoji {

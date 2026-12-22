@@ -43,15 +43,18 @@ export type CredentialResolutionFailureKind =
 
 /**
  * Why the user cannot use a credential that a reference names by id, for `not_found`.
- * Set only for a user who can read all credentials.
+ * The matcher sets the first three reasons only for a user who can read all credentials.
  * - `not-on-instance`: no credential has the id.
  * - `access-required`: the credential exists, but it is not shared with the target project.
  * - `incompatible-usage-scope`: the credential exists, but it is not a project credential.
+ * - `used-in-several-projects`: under `id-only`, an earlier project scope of the package already
+ *   creates a credential with this id. Set for each user.
  */
 export type CredentialNotFoundReason =
 	| 'not-on-instance'
 	| 'access-required'
-	| 'incompatible-usage-scope';
+	| 'incompatible-usage-scope'
+	| 'used-in-several-projects';
 
 export type CredentialResolutionFailure = {
 	kind: CredentialResolutionFailureKind;
@@ -65,6 +68,11 @@ export type CredentialResolutionFailure = {
 	expectedType?: string;
 	/** For `type_mismatch`: the actual type of the resolved target credential. */
 	actualType?: string;
+	/**
+	 * For `not_found` under `id-only`: a credential with the source id exists, but the project
+	 * cannot use it. The import cannot create one with that id. Never reported.
+	 */
+	existsOnInstance?: boolean;
 };
 
 export interface CredentialResolution {
@@ -82,8 +90,9 @@ export interface CredentialMatch {
 }
 
 /**
- * A matched destination credential that the conflict policy can update, with the package
- * payload for it. Holds no stored values: the write decrypts and merges again.
+ * A destination credential that the import can update, with the package payload for it. The
+ * conflict policy decides the update of a matched credential. A selected credential is updated
+ * under every policy. Holds no stored values: the write decrypts and merges again.
  */
 export interface CredentialUpdateCandidate extends CredentialMatch {
 	/** Stored type of the destination credential. An update never changes it. */
@@ -98,13 +107,22 @@ export interface CredentialUpdateCandidate extends CredentialMatch {
 	description?: string | null;
 }
 
+/** What the import does with the credentials that a selection names. It never creates one. */
+export interface SelectedCredentialPlan {
+	/** Source ids that the destination lacks. Each one blocks the import. */
+	missing: string[];
+	updates: CredentialUpdateCandidate[];
+	unchanged: string[];
+}
+
 export interface CredentialImportPlan extends CredentialResolution {
+	selected: SelectedCredentialPlan;
 	stubIds: ImportBindingMap;
 	/** Matched credentials the conflict policy can update. Empty under `keep-existing`. */
 	candidates: CredentialUpdateCandidate[];
 	/** The candidates that `overwrite` would change. */
 	updates: CredentialUpdateCandidate[];
-	/** Matches in the update scope that the user cannot update. Empty under `keep-existing`. */
+	/** Matches in the update scope that the user cannot update, including selected credentials. */
 	forbidden: CredentialMatch[];
 }
 
@@ -125,7 +143,7 @@ export interface CredentialConflict {
 /**
  * A destination credential in the update scope that the importing user cannot update.
  * Blocks under `overwrite` and `fail`, also when it would not change: its stored values are
- * never read.
+ * never read. A selected credential blocks under every policy.
  */
 export type CredentialUpdateForbidden = Omit<CredentialConflict, 'kind'>;
 
@@ -160,8 +178,12 @@ export interface CredentialBindingRequest {
 	/** Package credential files by credential id. Read only when the policy is not `keep-existing`. */
 	packageCredentials?: ReadonlyMap<string, SerializedCredential>;
 	updateScope: CredentialUpdateScope;
+	/** Apply can update readable credentials in the selected destination projects. */
+	allowCredentialValueTransfer?: boolean;
 	/** Source ids of the credentials that can stay unresolved. Omitted means none. */
 	allowUnresolvedIds?: ReadonlySet<string>;
+	/** Package files of the credentials that a selection names, for the selected-credential step. */
+	selectedCredentials?: SerializedCredential[];
 }
 
 export function createFailure(

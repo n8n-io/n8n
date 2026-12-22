@@ -22,7 +22,10 @@ import type {
 import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { PollTriggerJobRegistrar } from '@/scheduling/poll-trigger-node/poll-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
-import type { TriggerFailureHandler } from '@/workflows/triggers/trigger-execution-context.factory';
+import type {
+	TriggerFailureHandler,
+	TriggerRunWorkflow,
+} from '@/workflows/triggers/trigger-execution-context.factory';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
 
 export interface NonWebhookTriggerRegistrationContext {
@@ -31,6 +34,7 @@ export interface NonWebhookTriggerRegistrationContext {
 	additionalData: IWorkflowExecuteAdditionalData;
 	resolveWorkflowData: () => Promise<IWorkflowBase>;
 	onTriggerFailure: TriggerFailureHandler;
+	runWorkflow?: TriggerRunWorkflow;
 }
 
 export interface PreparedNonWebhookTriggerRegistration {
@@ -74,6 +78,11 @@ export class NonWebhookTriggerRegistrar {
 		return this.activeWorkflowTriggers.getRegisteredTriggerNodeIds(workflowId);
 	}
 
+	/** Makes `workflow` save static data from the same object as the triggers already registered for it. */
+	shareStaticData(workflow: Workflow, nodeIdsToStart: ReadonlySet<INode['id']>) {
+		this.activeWorkflowTriggers.shareStaticData(workflow, nodeIdsToStart);
+	}
+
 	/**
 	 * Build reusable trigger and poll execution functions for one activation.
 	 */
@@ -85,6 +94,7 @@ export class NonWebhookTriggerRegistrar {
 			additionalData,
 			resolveWorkflowData,
 			onTriggerFailure,
+			runWorkflow,
 		}: NonWebhookTriggerRegistrationContext,
 	) {
 		const scheduleCollectionSession = this.scheduleTriggerJobRegistrar.createSession();
@@ -97,6 +107,7 @@ export class NonWebhookTriggerRegistrar {
 			resolveWorkflowData,
 			onTriggerFailure,
 			scheduleCollectionSession,
+			runWorkflow,
 		);
 
 		const getPollFunctions = this.triggerExecutionContextFactory.getExecutePollFunctions(

@@ -1,3 +1,5 @@
+import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
+import type { EventService } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
 import {
@@ -7,6 +9,7 @@ import {
 	type BuiltAgent,
 	type BuiltTelemetry,
 	type CredentialProvider,
+	type SerializableAgentState,
 	type StreamChunk,
 	type StreamResult,
 	type ToolApprovalContext,
@@ -14,6 +17,7 @@ import {
 	type Workspace,
 } from '@n8n/agents';
 import type {
+	AgentJsonConfig,
 	ResolvedSubAgentSource,
 	RunnableAgentJsonConfig,
 	SubAgentSpawnRequest,
@@ -42,7 +46,10 @@ import type { AgentSandboxRuntime } from '../../agent-sandbox-runtime.service';
 import { AgentSpendLedger } from '../../budget-guardrail';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
+import { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { SystemAgentUsageRelay } from '../../system-agents/system-agent-usage-relay';
+import { readBackgroundSubAgentState } from '../../background/sub-agent-background-state';
 import { SubAgentRunner } from '../sub-agent-runner';
 import type {
 	ResolvedSubAgentRuntimeSource,
@@ -145,6 +152,7 @@ describe('SubAgentRunner', () => {
 	let usageRelay: Mocked<SystemAgentUsageRelay>;
 	let attachmentService: Mocked<AgentChatAttachmentService>;
 	let sandboxFiles: Mocked<AgentSandboxFilesService>;
+	let systemAgents: SystemAgentRegistry;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -171,6 +179,7 @@ describe('SubAgentRunner', () => {
 		attachmentService = mock<AgentChatAttachmentService>();
 		attachmentService.returnToParent.mockResolvedValue([]);
 		sandboxFiles = mock<AgentSandboxFilesService>();
+		systemAgents = new SystemAgentRegistry();
 		executionRepository.findLinksForChildOf.mockResolvedValue(null);
 		executionRepository.findFirstLinksInThread.mockResolvedValue(null);
 		runner = new SubAgentRunner(
@@ -184,6 +193,7 @@ describe('SubAgentRunner', () => {
 				toolApprovalService,
 				knowledgeUsageTracker,
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 			checkpointStorage,
 			logger,
@@ -193,6 +203,7 @@ describe('SubAgentRunner', () => {
 			usageRelay,
 			attachmentService,
 			sandboxFiles,
+			systemAgents,
 		);
 
 		childAgent = mock<BuiltAgent>();
@@ -220,6 +231,76 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('records the model calls of the child for its own agent, thread and execution', async () => {
+		let childScope: unknown;
+		childAgent.stream.mockImplementation(async () => {
+			childScope = getModelCallContext();
+			return makeStreamResult(defaultStreamChunks);
+		});
+		const parentScope = {
+			callerType: 'agent' as const,
+			agentId: parentAgentId,
+			projectId,
+			threadId: parentThreadId,
+			executionId: 'parent-execution-1',
+		};
+
+		await runWithModelCallContext(parentScope, async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'test',
+			});
+			// The scope of the parent turn stays as it was for its next calls.
+			expect(getModelCallContext()).toEqual(parentScope);
+		});
+
+		expect(childScope).toEqual({
+			callerType: 'agent',
+			agentId: 'agent-1',
+			projectId,
+			threadId: expect.any(String),
+			executionId: 'agent-execution-1',
+		});
+		expect(childScope).not.toMatchObject({ threadId: parentThreadId });
+	});
+
+	it('keeps the workflow execution for the model calls of a child inside a workflow', async () => {
+		let childScope: unknown;
+		childAgent.stream.mockImplementation(async () => {
+			childScope = getModelCallContext();
+			return makeStreamResult(defaultStreamChunks);
+		});
+		const workflowScope = {
+			callerType: 'agent' as const,
+			agentId: parentAgentId,
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: '101',
+			nodeName: 'AI Agent',
+		};
+
+		await runWithModelCallContext(workflowScope, async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'test',
+			});
+		});
+
+		expect(childScope).toEqual({
+			callerType: 'agent',
+			agentId: 'agent-1',
+			projectId,
+			workflowId: 'workflow-1',
+			executionId: '101',
+			nodeName: 'AI Agent',
+			threadId: expect.any(String),
+		});
 	});
 
 	it('gives the child the ctx of the parent run for its build and its run', async () => {
@@ -420,6 +501,27 @@ describe('SubAgentRunner', () => {
 		);
 	});
 
+	it('stores the generated title of the child thread while the run is live', async () => {
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+		});
+
+		const options = childAgent.stream.mock.calls[0][1];
+		await options?.onThreadTitle?.({ threadId: result.threadId, title: 'Research' });
+		expect(agentExecutionService.applyGeneratedTitle).toHaveBeenCalledWith(
+			expect.objectContaining({
+				projectId,
+				agentId: runtimeSource.source.sourceId,
+				threadId: result.threadId,
+			}),
+			'Research',
+			null,
+		);
+	});
+
 	it('uses the captured job pause signal without an ancestor lookup', async () => {
 		const shouldPause = vi.fn().mockResolvedValue(true);
 		await runner.run(spawnRequest, {
@@ -431,6 +533,165 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(await childAgent.stream.mock.calls[0][1]?.shouldPause?.()).toBe(true);
+	});
+
+	describe('input boundaries', () => {
+		const boundary = { messages: [], lastCreatedAt: 0, completing: true, canContinue: true };
+		const note = {
+			id: 'note-1',
+			createdAt: new Date(0),
+			role: 'user' as const,
+			content: [{ type: 'text' as const, text: 'Use the work account.' }],
+		};
+
+		it('acknowledges each input boundary so the child run goes on, and keeps added input out of the answer', async () => {
+			const acknowledge = vi.fn();
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([
+					{ type: 'input-boundary', acknowledge },
+					{ type: 'input', message: note },
+					...defaultStreamChunks,
+				]),
+			);
+			const onChunk = vi.fn();
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+				onChunk,
+			});
+
+			expect(acknowledge).toHaveBeenCalledTimes(1);
+			expect(onChunk.mock.calls.map(([chunk]: [StreamChunk]) => chunk.type)).toEqual([
+				'text-delta',
+				'finish',
+			]);
+			const finalizedRecord = agentExecutionService.finalizeExecution.mock.calls[0][1].record;
+			expect(finalizedRecord.assistantResponse).toBe('Child answer');
+			expect(result.result.messages).toEqual([
+				expect.objectContaining({ content: [{ type: 'text', text: 'Child answer' }] }),
+			]);
+		});
+
+		it("adds the runtime's pending input messages for the child thread at each input boundary", async () => {
+			const getPendingInputMessages = vi.fn(async () => [note]);
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				getPendingInputMessages,
+			});
+
+			const result = await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			const onInputBoundary = childAgent.stream.mock.calls[0][1]?.onInputBoundary;
+			expect(await onInputBoundary?.(boundary)).toEqual([note]);
+			expect(getPendingInputMessages).toHaveBeenCalledWith(result.threadId, boundary);
+		});
+
+		it('sets no input boundary hook for a runtime without pending input messages', async () => {
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('onInputBoundary');
+		});
+	});
+
+	describe('run end', () => {
+		const runContext = () => ({
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production' as const,
+		});
+
+		function withRunEnd(onRunEnd: (threadId: string) => Promise<void>) {
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				onRunEnd,
+			});
+		}
+
+		it("waits for the runtime's run end hook for the child thread before it returns", async () => {
+			let endRun = () => {};
+			const onRunEnd = vi.fn(
+				async () =>
+					await new Promise<void>((resolve) => {
+						endRun = resolve;
+					}),
+			);
+			withRunEnd(onRunEnd);
+			let returned = false;
+
+			const running = runner.run(spawnRequest, runContext()).then((result) => {
+				returned = true;
+				return result;
+			});
+			await vi.waitFor(() => expect(onRunEnd).toHaveBeenCalled());
+			expect(returned).toBe(false);
+			endRun();
+			const result = await running;
+
+			expect(onRunEnd).toHaveBeenCalledWith(result.threadId);
+		});
+
+		it('returns the answer when the run end hook fails', async () => {
+			withRunEnd(vi.fn(async () => await Promise.reject(new Error('gateway down'))));
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('completed');
+		});
+
+		it('does not end the run of a child that waits for the user', async () => {
+			const onRunEnd = vi.fn(async () => {});
+			withRunEnd(onRunEnd);
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([
+					{
+						type: 'tool-call-suspended',
+						runId: 'child-run-1',
+						toolCallId: 'tool-call-1',
+						toolName: 'approval_action',
+						input: {},
+						suspendPayload: { type: 'approval' },
+						resumeSchema: { type: 'object' },
+					},
+					{ type: 'finish', finishReason: 'tool-calls' },
+				]),
+			);
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('suspended');
+			expect(onRunEnd).not.toHaveBeenCalled();
+		});
+
+		it('does not end the run of a child that a stop paused', async () => {
+			const onRunEnd = vi.fn(async () => {});
+			withRunEnd(onRunEnd);
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([{ type: 'finish', finishReason: 'paused' }]),
+			);
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('paused');
+			expect(onRunEnd).not.toHaveBeenCalled();
+		});
 	});
 
 	it('rebuilds the child through the shared reconstruction service and runs it with a fresh prompt', async () => {
@@ -471,6 +732,7 @@ describe('SubAgentRunner', () => {
 			runtimeProfile: 'sub-agent',
 			parentAgentIdForDelegation: parentAgentId,
 			user: undefined,
+			parentThreadId: 'parent-thread-1',
 		});
 		expect(childAgent.close).toHaveBeenCalledTimes(1);
 		expect(childAgent.stream).toHaveBeenCalledWith(
@@ -530,6 +792,24 @@ describe('SubAgentRunner', () => {
 		const startedAt = agentExecutionService.startExecutionRecording.mock.calls[0][1];
 		const finalizedRecord = agentExecutionService.finalizeExecution.mock.calls[0][1].record;
 		expect(startedAt.getTime()).toBe(finalizedRecord.startTime);
+	});
+
+	it('forwards attributionUserId and publishedById to sub-agent reconstruction', async () => {
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+			attributionUserId: 'caller-1',
+			publishedById: 'publisher-1',
+		});
+
+		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+			expect.objectContaining({
+				attributionUserId: 'caller-1',
+				publishedById: 'publisher-1',
+			}),
+		);
 	});
 
 	it('appends the MCP registry attribution to the child answer and forwards it to the parent', async () => {
@@ -872,6 +1152,240 @@ describe('SubAgentRunner', () => {
 		);
 	});
 
+	describe('instance sub-agent of a system agent', () => {
+		const systemAgentId = 'system-agent-1';
+		const user = mock<User>({ id: 'user-1' });
+		const model = { id: 'openai/gpt-4o', apiKey: 'host-key' };
+		const instanceSource: ResolvedSubAgentRuntimeSource<AgentJsonConfig> = {
+			source: {
+				sourceId: 'agent-1',
+				config: { name: 'Instance Helper', model: '', instructions: 'Do the task.' },
+			},
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+		};
+		const resolveSubAgentModel = vi.fn();
+		const context = () => ({
+			parentAgentId: systemAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production' as const,
+			user,
+		});
+
+		function registerSystemAgent(hooks: Partial<SystemAgentProvider> = { resolveSubAgentModel }) {
+			systemAgents.register({
+				agentId: systemAgentId,
+				name: 'System Agent',
+				visibility: 'user',
+				authorizeUser: async () => true,
+				authorize: async () => true,
+				prepareTurn: vi.fn(),
+				...hooks,
+			});
+		}
+
+		beforeEach(() => {
+			resolveSubAgentModel.mockResolvedValue({ model, modelId: 'openai/gpt-4o' });
+			sourceResolver.resolveInstanceAgentForRuntime.mockResolvedValue(instanceSource);
+		});
+
+		it('builds the sub-agent with the model of the system agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			expect(sourceResolver.resolveInstanceAgentForRuntime).toHaveBeenCalledWith(
+				'agent-1',
+				undefined,
+			);
+			expect(sourceResolver.resolveForRuntime).not.toHaveBeenCalled();
+			expect(resolveSubAgentModel).toHaveBeenCalledWith({ user, threadId: parentThreadId });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({
+					model,
+					config: { ...instanceSource.source.config, model: 'openai/gpt-4o' },
+				}),
+			);
+		});
+
+		it('keeps the caller of the system agent for the calls of its sub-agent', async () => {
+			registerSystemAgent();
+			let childScope: unknown;
+			childAgent.stream.mockImplementation(async () => {
+				childScope = getModelCallContext();
+				return makeStreamResult(defaultStreamChunks);
+			});
+			const assistantScope = {
+				callerType: 'instance-ai' as const,
+				credential: { managedBy: 'assistant' as const },
+				threadId: parentThreadId,
+			};
+
+			await runWithModelCallContext(assistantScope, async () => {
+				await runner.run(spawnRequest, context());
+			});
+
+			expect(childScope).toEqual({
+				callerType: 'instance-ai',
+				credential: { managedBy: 'assistant' },
+				projectId,
+				threadId: expect.any(String),
+				executionId: 'agent-execution-1',
+				userId: 'user-1',
+			});
+		});
+
+		it('runs the sub-agent for its user when the caller passes no ctx, as a background job does', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
+		it('runs the sub-agent for its user when the ctx of the caller has no user', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), ctx: {} });
+
+			const requester = expect.objectContaining({ id: 'user-1' });
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+				expect.objectContaining({ ctx: { requester } }),
+			);
+			expect(childAgent.stream.mock.calls[0][1]?.hostContext).toEqual({ requester });
+		});
+
+		it('keeps the session approvals of the sub-agent in the thread of the system agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), rootSessionId: parentThreadId });
+
+			expect(toolApprovalService.createContext).toHaveBeenCalledWith(
+				expect.objectContaining({ threadId: parentThreadId, agentId: 'agent-1' }),
+				expect.anything(),
+			);
+		});
+
+		it('sends no usage telemetry of project agents for the run', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, context());
+
+			expect(agentExecutionService.startExecutionRecording.mock.calls[0][0]).not.toHaveProperty(
+				'telemetry',
+			);
+		});
+
+		it('keeps the model out of the saved background configuration', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, { ...context(), backgroundJobId: 'job-1' });
+
+			const hostMetadata = childAgent.stream.mock.calls[0][1]?.persistence?.hostMetadata;
+			const saved = JSON.stringify(hostMetadata);
+			expect(saved).toContain('Instance Helper');
+			expect(saved).not.toContain('host-key');
+			expect(saved).not.toContain('openai/gpt-4o');
+		});
+
+		it('saves the root session cap in the background configuration', async () => {
+			registerSystemAgent();
+			Container.set(AgentSpendLedger, mock<AgentSpendLedger>());
+
+			await runner.run(spawnRequest, {
+				...context(),
+				backgroundJobId: 'job-1',
+				rootSessionCapUsd: 2,
+			});
+
+			const hostMetadata = childAgent.stream.mock.calls[0][1]?.persistence?.hostMetadata;
+			const state = readBackgroundSubAgentState({
+				persistence: { hostMetadata },
+			} as SerializableAgentState);
+			expect(state?.rootSessionCapUsd).toBe(2);
+		});
+
+		it('asks for the model again when the run continues', async () => {
+			registerSystemAgent();
+			const result = await runner.run(spawnRequest, context());
+			checkpointStorage.load.mockResolvedValue({
+				status: 'suspended',
+				persistence: {
+					threadId: result.threadId,
+					resourceId: result.threadId,
+					delegated: true,
+					hostMetadata: { n8nExecutionId: 'agent-execution-1' },
+				},
+				messageList: { messages: [], historyIds: [], inputIds: [], responseIds: [] },
+				pendingToolCalls: {},
+			});
+
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: result.threadId,
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				{ ...context(), runtimeSnapshot: 'saved' },
+			);
+
+			expect(sourceResolver.resolveInstanceAgentForRuntime).toHaveBeenLastCalledWith(
+				'agent-1',
+				'saved',
+			);
+			expect(resolveSubAgentModel).toHaveBeenCalledTimes(2);
+			expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenLastCalledWith(
+				expect.objectContaining({ model }),
+			);
+		});
+
+		it('rejects a system agent that gives no model', async () => {
+			registerSystemAgent({});
+
+			await expect(runner.run(spawnRequest, context())).rejects.toThrow(
+				'System agent "system-agent-1" gives no model for its sub-agents',
+			);
+			expect(reconstructionService.reconstructFromResolvedSource).not.toHaveBeenCalled();
+		});
+
+		it('rejects a run without a user', async () => {
+			registerSystemAgent();
+
+			await expect(runner.run(spawnRequest, { ...context(), user: undefined })).rejects.toThrow(
+				'A delegated run of a system agent needs a user and a parent thread',
+			);
+		});
+
+		it('keeps the config model of a sub-agent of a project agent', async () => {
+			registerSystemAgent();
+
+			await runner.run(spawnRequest, {
+				...context(),
+				parentAgentId,
+				rootSessionId: parentThreadId,
+			});
+
+			// Tool grant keys name no agent, so a project sub-agent keeps its grants in its own thread.
+			expect(toolApprovalService.createContext.mock.calls[0][0].threadId).not.toBe(parentThreadId);
+			expect(sourceResolver.resolveInstanceAgentForRuntime).not.toHaveBeenCalled();
+			expect(resolveSubAgentModel).not.toHaveBeenCalled();
+			expect(childAgent.stream.mock.calls[0][1]).not.toHaveProperty('hostContext');
+			expect(
+				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0],
+			).not.toHaveProperty('model');
+		});
+	});
+
 	describe('execution links', () => {
 		// Build the context in each test: `credentialProvider` is assigned in `beforeEach`.
 		const runContext = () => ({
@@ -1066,6 +1580,93 @@ describe('SubAgentRunner', () => {
 					threadId: expect.any(String),
 					parentExecutionId: 'turn-1',
 				});
+			});
+
+			it('reports the background job of a background child with its usage', async () => {
+				executionRepository.findLinksForChildOf.mockResolvedValue({ parentExecutionId: 'turn-1' });
+				streamFinishing({ type: 'finish', finishReason: 'stop', usage: finishUsage });
+				const sideCall = {
+					task: 'title' as const,
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200 },
+					reportId: 'report-1',
+				};
+
+				await runner.run(
+					{ ...spawnRequest, parentExecutionId: 'turn-1' },
+					{ ...runContext(), backgroundJobId: 'job-1' },
+				);
+				const options = childAgent.stream.mock.calls[0][1];
+				await options?.onSideCallUsage?.(sideCall);
+
+				expect(usageRelay.reportDelegatedRun).toHaveBeenCalledWith(
+					expect.objectContaining({ backgroundJobId: 'job-1' }),
+				);
+				expect(usageRelay.reportDelegatedSideCall).toHaveBeenCalledWith(
+					expect.objectContaining({ backgroundJobId: 'job-1' }),
+				);
+			});
+
+			it('reports the run usage of the child to the instrumentation', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({
+					type: 'finish',
+					finishReason: 'stop',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+
+				expect(onSubAgentUsage).toHaveBeenCalledTimes(1);
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: finishUsage,
+				});
+			});
+
+			it('reports the run usage of a background child as background', async () => {
+				const onSubAgentUsage = vi.fn();
+				streamFinishing({ type: 'finish', finishReason: 'stop', usage: finishUsage });
+
+				await runner.run(spawnRequest, {
+					...runContext(),
+					backgroundJobId: 'job-1',
+					instrumentation: { onSubAgentUsage },
+				});
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith(
+					expect.objectContaining({ mode: 'background', usage: finishUsage }),
+				);
+			});
+
+			it('reports the side calls of the child to the instrumentation, with their cost', async () => {
+				const onSubAgentUsage = vi.fn();
+				const sideCall = {
+					task: 'title' as const,
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { promptTokens: 2000, completionTokens: 200, totalTokens: 2200 },
+					cost: 0.003,
+					reportId: 'report-1',
+				};
+
+				await runner.run(spawnRequest, { ...runContext(), instrumentation: { onSubAgentUsage } });
+				const options = childAgent.stream.mock.calls[0][1];
+				await options?.onSideCallUsage?.(sideCall);
+
+				expect(onSubAgentUsage).toHaveBeenCalledWith({
+					subAgentId: 'agent-1',
+					subAgentName: 'Helper Agent',
+					mode: 'delegated',
+					task: 'title',
+					model: 'anthropic/claude-haiku-5-5',
+					usage: { ...sideCall.usage, cost: 0.003 },
+					reportId: 'report-1',
+				});
+				expect(usageRelay.reportDelegatedSideCall).not.toHaveBeenCalled();
 			});
 
 			it('sets no side-call callback on a child without a parent link', async () => {

@@ -7,6 +7,7 @@ import type {
 	BreakingChangeLightReportResult,
 	BreakingChangeVersion,
 	EnvironmentsVersion,
+	InstanceAiApprovalMode,
 	ProjectRelation,
 	PromotionDirection,
 	PromotionEnvironmentScope,
@@ -18,7 +19,7 @@ import type {
 	RedactionFloor,
 	ScimDeprovisioningPolicy,
 } from '@n8n/api-types';
-import type { AuthProviderType, User, IWorkflowDb } from '@n8n/db';
+import type { AuthProviderType, User, IWorkflowDb, UserKind } from '@n8n/db';
 import type {
 	CancellationReason,
 	HitlResponseTelemetryPayload,
@@ -48,7 +49,19 @@ import type {
 	PackageFailureReason,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import type { ScimOperation, ScimRejectReason } from '@/modules/scim/scim-request.types';
+import type { SsoLoginSourceChange } from '@/modules/inbound-auth-core/trusted-source.store';
+import type {
+	OidcLoginFallbackReason,
+	OidcLoginFallbackStage,
+} from '@/modules/sso-oidc/oidc-login-path';
+import type { OidcTrustedSourceSyncFailureReason } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
+import type { SamlStartupSyncFailure } from '@/modules/sso-saml/saml-trusted-source-sync.service';
 import type { TokenExchangeFailureReason } from '@/modules/token-exchange/token-exchange.types';
+import type { TimeSavedSummary } from '@/workflows/time-saved-summary';
+import type {
+	AssistantApprovalDecider,
+	AssistantApprovalScope,
+} from '@/modules/instance-ai/assistant-audit';
 import type { AdminCredentialSelection as InstanceAiCredentialSelection } from '@/modules/instance-ai/instance-ai-settings.service';
 import type {
 	AuditedActor,
@@ -93,7 +106,44 @@ export type LoginFailureReason =
 	| 'access_denied'
 	| 'authentication_failed'
 	| 'provider_error'
+	| 'invalid_signature'
+	| 'invalid_audience_or_issuer'
+	| 'expired'
+	| 'sso_login_disabled'
 	| 'other';
+
+/**
+ * What decided an SSO sign-in. `trusted-source`: the trusted source that holds the SSO login.
+ * `settings`: the SSO settings, because the trusted source does not decide SSO sign-ins on this
+ * instance. `settings-fallback`: the SSO settings, because the start could not bring the trusted
+ * source in line with them.
+ */
+export type SsoLoginPath = 'trusted-source' | 'settings' | 'settings-fallback';
+
+/**
+ * What the startup step did to the trusted source of an SSO login. `skipped`: the trusted source
+ * module is not active. `superseded`: a save changed the settings during the start, and that save
+ * writes the source.
+ */
+export type SsoTrustedSourceStartupOutcome =
+	| 'created'
+	| 'updated'
+	| 'unchanged'
+	| 'removed'
+	| 'skipped'
+	| 'superseded'
+	| 'failed';
+
+/** Why the startup step could not bring the trusted source in line with the SSO settings. */
+export type SsoTrustedSourceStartupFailure =
+	| OidcTrustedSourceSyncFailureReason
+	| SamlStartupSyncFailure;
+
+/**
+ * Why discovery could not check a trusted source. `request_failed`: a request to the identity
+ * provider failed. `invalid_metadata`: a document is missing, or does not name what the source needs.
+ */
+export type TrustedSourceUnhealthyReason = 'request_failed' | 'invalid_metadata';
 
 /**
  * Why a gate refused a request that carried a session cookie or an API key. `licence` is a
@@ -107,6 +157,19 @@ export type AuthRequestRejectionReason =
 	| 'session_invalid'
 	| 'api_key_invalid'
 	| 'mfa';
+
+/**
+ * Why the token endpoint refused the login of a service account. The audit event holds the
+ * reason. The response does not.
+ */
+export type ServiceAccountLoginFailureReason =
+	| 'grant-not-allowed'
+	| 'wrong-secret'
+	| 'credential-revoked'
+	| 'credential-expired'
+	| 'account-disabled'
+	| 'invalid-target'
+	| 'invalid-scope';
 
 /**
  * Which write path produced a policy document event. A composed save emits a document event
@@ -135,6 +198,19 @@ export type ProjectSummary = {
 };
 
 type ModuleEventMap = DataTableEventMap & AppEventMap & ExecutionLimitsEventMap & McpServerEventMap;
+
+/** What each lifecycle event of a service account carries. */
+type ServiceAccountLifecycleEvent = {
+	/** The owner or admin who acted. */
+	user: UserLike;
+	serviceAccountId: string;
+	/** The current name, so that audit names the account after a rename or a deletion. */
+	serviceAccountName: string;
+	/** Login of the service account that acted. Absent for people and outside a request. */
+	loginId?: string;
+	/** Trusted source that issued the login. Absent when `loginId` is absent. */
+	loginSourceId?: string;
+};
 
 export type RelayEventMap = ModuleEventMap & {
 	// #region Lifecycle
@@ -193,6 +269,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'n8n-package-imported': {
@@ -208,6 +286,8 @@ export type RelayEventMap = ModuleEventMap & {
 		counts: ImportPackageEventCounts;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'n8n-package-exported': {
@@ -221,6 +301,8 @@ export type RelayEventMap = ModuleEventMap & {
 		includeArchived: boolean;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'n8n-package-export-failed': {
@@ -232,6 +314,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectIds?: string[];
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'n8n-package-import-failed': {
@@ -241,6 +325,8 @@ export type RelayEventMap = ModuleEventMap & {
 		folderId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-deleted': {
@@ -257,22 +343,30 @@ export type RelayEventMap = ModuleEventMap & {
 		publicApi: PublicApiCaller;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-archived': {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-unarchived': {
 		user: UserLike;
 		workflowId: string;
 		publicApi: PublicApiCaller;
+		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-saved': {
@@ -285,6 +379,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-activated': {
@@ -297,6 +393,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-deactivated': {
@@ -308,6 +406,10 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: WorkflowActionSource;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		reason?: 'review-required';
+		projectId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-deactivated-by-system': {
@@ -363,9 +465,12 @@ export type RelayEventMap = ModuleEventMap & {
 			| 'cli'
 			| 'integrated'
 			| 'evaluation'
-			| 'chat';
+			| 'chat'
+			| 'assistant';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'workflow-version-updated': {
@@ -375,11 +480,14 @@ export type RelayEventMap = ModuleEventMap & {
 		versionId: string;
 		versionName?: string | null;
 		versionDescription?: string | null;
+		source?: WorkflowActionSource;
 	};
 
 	/** A source-control pull wrote a workflow, which happens outside the save path. */
 	'workflow-imported': {
 		workflowId: string;
+		userId: string;
+		timeSaved: TimeSavedSummary;
 	};
 
 	// #endregion
@@ -422,9 +530,16 @@ export type RelayEventMap = ModuleEventMap & {
 		targetUserOldStatus: 'active' | 'invited';
 		migrationStrategy?: 'transfer_data' | 'delete_data';
 		targetUserId?: string;
+		/**
+		 * The kind of the deleted account. Modules clean up after either kind. The
+		 * audit and telemetry of a person skip a service account: it has its own event.
+		 */
+		targetUserKind: UserKind;
 		migrationUserId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'user-invited': {
@@ -435,6 +550,8 @@ export type RelayEventMap = ModuleEventMap & {
 		inviteeRole: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'user-reinvited': {
@@ -471,6 +588,8 @@ export type RelayEventMap = ModuleEventMap & {
 		authenticationMethod: AuthenticationMethod;
 		/** True when n8n verified an MFA code or a recovery code. Absent for SSO, where the identity provider owns MFA. */
 		usedMfa?: boolean;
+		/** What decided an SSO sign-in. Absent for other methods, and for SSO methods that do not report it yet. */
+		ssoLoginPath?: SsoLoginPath;
 	};
 
 	'user-logged-out': {
@@ -499,6 +618,10 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user the credential resolved to. Absent when the credential never named a trusted user. */
 		user?: UserLike;
 		apiKeyId?: string;
+		/** Login of the service account that sent the request. Absent for people and when no credential was verified. */
+		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 		method: string;
 		endpoint: string;
 		reason: AuthRequestRejectionReason;
@@ -606,6 +729,8 @@ export type RelayEventMap = ModuleEventMap & {
 
 	'public-api-invoked': {
 		userId: string;
+		/** Whether the caller is a person or a service account. */
+		userKind: UserKind;
 		route: string;
 		result: PublicApiResult;
 		apiVersion: string;
@@ -640,6 +765,8 @@ export type RelayEventMap = ModuleEventMap & {
 		publicApi: PublicApiCaller;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion
@@ -665,6 +792,8 @@ export type RelayEventMap = ModuleEventMap & {
 		managedAppVersion?: number;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'credentials-shared': {
@@ -692,6 +821,8 @@ export type RelayEventMap = ModuleEventMap & {
 		managedAppVersion?: number;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'credentials-deleted': {
@@ -703,6 +834,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string | undefined;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/** A user retrieved the decrypted data of a credential through `includeData=true`. */
@@ -822,6 +955,8 @@ export type RelayEventMap = ModuleEventMap & {
 		source?: 'ui' | 'publicApi' | 'mcp';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'community-package-updated': {
@@ -834,6 +969,8 @@ export type RelayEventMap = ModuleEventMap & {
 		packageAuthorEmail?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'community-package-deleted': {
@@ -845,6 +982,8 @@ export type RelayEventMap = ModuleEventMap & {
 		packageAuthorEmail?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion
@@ -910,6 +1049,8 @@ export type RelayEventMap = ModuleEventMap & {
 		redactionPolicy: WorkflowSettings.RedactionPolicy;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'execution-data-reveal-failure': {
@@ -922,6 +1063,8 @@ export type RelayEventMap = ModuleEventMap & {
 		rejectionReason: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion
@@ -1029,6 +1172,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'variable-updated': {
@@ -1038,6 +1183,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'variable-deleted': {
@@ -1047,6 +1194,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion
@@ -1260,6 +1409,8 @@ export type RelayEventMap = ModuleEventMap & {
 		role: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'role-mapping-rule-updated': {
@@ -1269,6 +1420,8 @@ export type RelayEventMap = ModuleEventMap & {
 		patchedFields: string[];
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'role-mapping-rule-deleted': {
@@ -1277,6 +1430,8 @@ export type RelayEventMap = ModuleEventMap & {
 		ruleType: 'instance' | 'project';
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'role-mapping-rules-bulk-deleted': {
@@ -1288,6 +1443,16 @@ export type RelayEventMap = ModuleEventMap & {
 	// #endregion
 
 	// #region Trusted sources
+
+	/** A trusted source created a service account at the first token of a machine identity. Sent after the commit. */
+	'trusted-source-service-account-provisioned': {
+		serviceAccountId: string;
+		serviceAccountName: string;
+		role: string;
+		sourceId: string;
+		issuer: string;
+		subject: string;
+	};
 
 	'trusted-source-identity-linked': {
 		userId: string;
@@ -1329,7 +1494,58 @@ export type RelayEventMap = ModuleEventMap & {
 		sourceId: string;
 	};
 
+	/** Discovery could not check a trusted source that was healthy or not checked before. */
+	'trusted-source-unhealthy': {
+		sourceId: string;
+		reason: TrustedSourceUnhealthyReason;
+	};
+
+	/**
+	 * The SSO settings changed a trusted source: a save created it, merged the login into it, or
+	 * removed the login from it. One event for each source. Never a token or a secret.
+	 */
+	'sso-trusted-source-changed': {
+		protocol: 'saml' | 'oidc';
+		/**
+		 * `sso-settings`: a save of the SSO settings, from the settings page or the public API.
+		 * `startup`: the startup step, which stores settings that an older version or environment
+		 * variables wrote, and removes the login of settings that the start deletes.
+		 */
+		origin: 'sso-settings' | 'startup';
+		sourceId: string;
+		issuer: string;
+		change: SsoLoginSourceChange['change'];
+	};
+
+	/** The startup step checked the trusted source of an SSO login against the SSO settings. */
+	'sso-trusted-source-startup-checked': {
+		protocol: 'saml' | 'oidc';
+		outcome: SsoTrustedSourceStartupOutcome;
+		/** Set only when the outcome is `failed`. */
+		reason?: SsoTrustedSourceStartupFailure;
+		/** Whether the SSO login is on in the settings. `null` when they cannot be read. */
+		loginEnabled: boolean | null;
+	};
+
 	'trusted-source-first-authenticated': { sourceId: string; surface: SurfaceId };
+
+	/** The startup check could not bring the OIDC trusted source in line with the OIDC settings. */
+	'oidc-trusted-source-sync-failed': {
+		reason: OidcTrustedSourceSyncFailureReason;
+		/** A trusted source held the OIDC login before the check. `null` when it failed before the lookup. */
+		hadSource: boolean | null;
+		/** OIDC login is on in the saved settings. `null` when they cannot be read. */
+		loginEnabled: boolean | null;
+	};
+
+	/**
+	 * With the SSO trusted source flag on, one step of the OIDC login could not use the trusted
+	 * source, or failed with its settings, and used the settings row.
+	 */
+	'oidc-login-fallback-used': {
+		reason: OidcLoginFallbackReason;
+		stage: OidcLoginFallbackStage;
+	};
 
 	// #endregion
 
@@ -1402,6 +1618,42 @@ export type RelayEventMap = ModuleEventMap & {
 		newRole: string;
 		kid: string;
 		issuer: string;
+	};
+
+	// #endregion
+
+	// #region Service account login
+
+	/** A service account logged in with the client-credentials grant. Sent after the transaction commits. */
+	'service-account-login-succeeded': {
+		serviceAccountId: string;
+		clientId: string;
+		/** The credential that the client presented. */
+		credentialId: string;
+		/** The `jti` claim of the access token. */
+		loginId: string;
+		/** The id of the trusted source of this OAuth server, which issued the login. */
+		loginSourceId: string;
+		/** The canonical URL of the resource that the token is for. */
+		resource: string;
+		/** The surface of the resource that the token is for. */
+		surface: SurfaceId;
+		scopes: string[];
+		clientIp: string;
+	};
+
+	/** The token endpoint refused the login of a known client of a service account. */
+	'service-account-login-failed': {
+		serviceAccountId: string;
+		clientId: string;
+		reason: ServiceAccountLoginFailureReason;
+		clientIp: string;
+	};
+
+	/** A surface admitted a request of a service account: the token was accepted and the resource authorized the account. */
+	'service-account-request-accepted': {
+		serviceAccountId: string;
+		surface: SurfaceId;
 	};
 
 	// #endregion
@@ -1546,12 +1798,19 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 	};
 
+	/** The run of a thread ended and cannot continue. */
+	'agent-run-ended': {
+		threadId: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;
 		projectId: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'agent-unarchived': {
@@ -1560,6 +1819,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/** n8n created the service account of an agent. Sent after the transaction commits. */
@@ -1567,7 +1828,7 @@ export type RelayEventMap = ModuleEventMap & {
 		/** The user who created the agent. `null` when n8n created the account. */
 		user: UserLike | null;
 		/** Why n8n created the account without a user. */
-		source?: PolicySystemReason | 'startup';
+		source?: PolicySystemReason | 'startup' | 'first-use';
 		/** The run that created the agent, when `source` is `execution`. */
 		executionId?: string;
 		serviceAccountId: string;
@@ -1576,6 +1837,8 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string | null;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/** n8n deleted the service account of an agent. Sent after the transaction commits. */
@@ -1596,6 +1859,77 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string | null;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
+	};
+
+	/** A published agent started a run as its service account. Resumes of the run send no new event. */
+	'agent-run-started': {
+		/** The agent's service account. The run acts as this account. */
+		serviceAccountId: string;
+		agentId: string;
+		projectId: string;
+		/** The ID that the agent runtime gives the run. Workflow events of the run carry it as `agentRunId`. */
+		runId: string;
+		/** The agent execution of the run. Absent when n8n did not record one yet. */
+		executionId?: string;
+		/** Where the run came from, for example `chat`, `slack` or `task`. */
+		source?: string;
+		/** The scheduled task that started the run. */
+		taskId?: string;
+		/** The n8n user who asked. Absent for chat app users without a linked account, and for tasks. */
+		requesterId?: string;
+	};
+
+	/** An admin created a service account through the management API. Sent after the transaction commits. */
+	'service-account-created': {
+		/** The owner or admin who created the account. */
+		user: UserLike;
+		serviceAccountId: string;
+		/** The name at creation, so that audit names the account after a rename or a deletion. */
+		serviceAccountName: string;
+		/** Slug of the global role of the account. */
+		role: string;
+		/** ID of the client of the account at the OAuth server of n8n. */
+		clientId: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
+	};
+
+	/** An admin changed the name, the description or the role of a service account. */
+	'service-account-updated': ServiceAccountLifecycleEvent & {
+		/** The fields that changed. */
+		changedFields: Array<'name' | 'description' | 'role'>;
+		/** The name before the change. Present only when the name changed. */
+		previousName?: string;
+		/** Slugs of the old and the new global role. Present only when the role changed. */
+		previousRole?: string;
+		role?: string;
+	};
+
+	/** An admin disabled a service account. */
+	'service-account-disabled': ServiceAccountLifecycleEvent;
+
+	/** An admin enabled a service account again. */
+	'service-account-enabled': ServiceAccountLifecycleEvent;
+
+	/** An admin deleted a service account. Sent after the account is gone. */
+	'service-account-deleted': ServiceAccountLifecycleEvent;
+
+	/** An admin gave a service account a credential. The event never holds the secret. */
+	'service-account-credential-created': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
+		/** True when the admin gave the credential an expiry date. */
+		hasExpiry: boolean;
+	};
+
+	/** An admin revoked a credential of a service account. */
+	'service-account-credential-revoked': ServiceAccountLifecycleEvent & {
+		credentialId: string;
+		credentialName: string;
 	};
 
 	// #region Instance Policies
@@ -1604,6 +1938,8 @@ export type RelayEventMap = ModuleEventMap & {
 		user: UserLike;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	} & (
 		| {
 				settingName:
@@ -1621,9 +1957,7 @@ export type RelayEventMap = ModuleEventMap & {
 		  }
 		| {
 				settingName:
-					| 'promotions_who_can_promote'
-					| 'promotions_who_can_approve'
-					| 'promotions_who_can_apply'
+					| 'promotions_reviews_enabled'
 					| 'promotions_require_approval'
 					| 'promotions_project_environments';
 				value: PromotionSettings[keyof PromotionSettings];
@@ -1636,6 +1970,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: RedactionFloor;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/** `before` and `after` hold only the limits and windows that changed. */
@@ -1652,6 +1988,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: Partial<PromotionSettings>;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion
@@ -1753,6 +2091,8 @@ export type RelayEventMap = ModuleEventMap & {
 		durationMs: number;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-environment-created': {
@@ -1770,6 +2110,8 @@ export type RelayEventMap = ModuleEventMap & {
 		createBranchOnPromotion?: boolean;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-provider-updated': {
@@ -1788,6 +2130,8 @@ export type RelayEventMap = ModuleEventMap & {
 		durationMs: number;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-provider-deleted': {
@@ -1800,6 +2144,8 @@ export type RelayEventMap = ModuleEventMap & {
 		hostBaseUrl?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/** Name, provider, and repository are the values after the update. */
@@ -1817,6 +2163,8 @@ export type RelayEventMap = ModuleEventMap & {
 		changedFields: Array<'name' | 'remote' | 'provider' | 'settings'>;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-environment-deleted': {
@@ -1831,6 +2179,36 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentScope: PromotionEnvironmentScope;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
+	};
+
+	/** A new project link. A repeated link sends nothing. */
+	'promotion-environment-project-linked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		/** The instance Promote environment that the project was removed from. Set with `commitSha`. */
+		instanceEnvironmentId?: string;
+		/** The pushed commit that removed the project. Absent when there was nothing to remove. */
+		commitSha?: string;
+		/** Login of the service account that acted. Absent for people and outside a request. */
+		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
+	};
+
+	'promotion-environment-project-unlinked': {
+		user: UserLike;
+		environmentId: string;
+		environmentName: string;
+		direction: PromotionDirection;
+		projectId: string;
+		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'promotion-environment-connected': {
@@ -1847,7 +2225,12 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentId: string;
 		scope: 'instance' | 'project';
 		projectId?: string;
-		outcome: 'success' | 'success_with_warnings' | 'failed' | 'preview_changed';
+		outcome:
+			| 'success'
+			| 'success_with_warnings'
+			| 'failed'
+			| 'preview_changed'
+			| 'missing_dependencies';
 		failureKind?: PromotionFailureKind;
 		durationMs: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
@@ -1865,6 +2248,8 @@ export type RelayEventMap = ModuleEventMap & {
 		selectedFolderCount?: number;
 		/** Set when the outcome is 'success' or 'success_with_warnings'. */
 		openedReview?: boolean;
+		/** Set when the outcome is 'success' or 'success_with_warnings'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-applied': {
@@ -1883,6 +2268,8 @@ export type RelayEventMap = ModuleEventMap & {
 		foldersChanged?: number;
 		/** Set when the outcome is 'applied'. */
 		projectsChanged?: number;
+		/** Set when the outcome is 'applied'. */
+		confirmedMissingDependencyCount?: number;
 	};
 
 	'promotion-merge-request-opened': {
@@ -1948,7 +2335,7 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Instance AI
 
-	'instance-ai-settings-updated': {
+	'assistant-settings-updated': {
 		mcpSettingsChanged: boolean;
 		/** Instance credential assignments before and after the save; absent when the update carried none (e.g. multi-main reload). Ids and model names only, never credential data. */
 		credentialSelections?: {
@@ -1963,14 +2350,82 @@ export type RelayEventMap = ModuleEventMap & {
 		};
 	};
 
-	'instance-ai-mcp-registry-connection-created': {
-		userId: string;
-		serverSlug: string;
+	/** An admin saved Assistant admin settings and a value changed. Emitted after the save commits. */
+	'assistant-admin-settings-saved': {
+		user: UserLike;
+		/** The settings that changed. Credential ids only, never credential data. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
+		/** Connections whose credential data the save replaced. A key rotation keeps the credential id, so `settingsChanged` cannot show it. */
+		connectionsUpdated: ('model' | 'sandbox' | 'search')[];
 	};
 
-	'instance-ai-mcp-registry-connection-deleted': {
-		userId: string;
+	/** A user changed their own approval mode for the Assistant. */
+	'assistant-approval-mode-updated': {
+		user: UserLike;
+		from: InstanceAiApprovalMode;
+		to: InstanceAiApprovalMode;
+	};
+
+	/** A user answered an approval card, or Auto mode approved an action without a card. */
+	'assistant-approval-decided': {
+		/** The user who answered the card, or whose run Auto mode approved the action for. */
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId?: string | null;
+		/** Absent when the card does not name its tool, as for some sub-agent cards. */
+		toolName?: string;
+		approved: boolean;
+		scope: AssistantApprovalScope;
+		/** The answer of a domain-access or resource-access card, e.g. `allow_domain`. */
+		decision?: string;
+		decidedBy: AssistantApprovalDecider;
+	};
+
+	'assistant-thread-created': {
+		user: UserLike;
+		threadId: string;
+		projectId: string;
+	};
+
+	/** A user deleted a thread. Account cleanup does not emit it. */
+	'assistant-thread-deleted': {
+		user: UserLike;
+		threadId: string;
+		projectId?: string | null;
+	};
+
+	/** A user sent a message to the Assistant. The event never carries the message text. */
+	'assistant-message-sent': {
+		user: UserLike;
+		threadId: string;
+		runId?: string;
+		projectId: string | null;
+	};
+
+	'assistant-mcp-connection-created': {
+		user: UserLike;
+		connectionId: string;
 		serverSlug: string;
+		credentialId: string;
+	};
+
+	'assistant-mcp-connection-deleted': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		credentialId: string;
+	};
+
+	/** A user changed the credential or the tool permissions of an MCP connection. Not emitted when nothing changed. */
+	'assistant-mcp-connection-updated': {
+		user: UserLike;
+		connectionId: string;
+		serverSlug: string;
+		/** The credential of the connection after the update. */
+		credentialId: string;
+		/** `credentialId` and `toolPermissions`, when they changed. */
+		settingsChanged: Record<string, { from: JsonValue; to: JsonValue }>;
 	};
 
 	/** A self-healing result closed because one of its workflows changed. Emitted after commit. */
@@ -1986,6 +2441,9 @@ export type RelayEventMap = ModuleEventMap & {
 		activeState: 'false' | 'fromJson';
 		workflowCount: number;
 		separate: boolean;
+		/** The user the import acts as. */
+		userId: string;
+		workflows: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
 	};
 
 	'server-cli-export': {
@@ -2032,6 +2490,8 @@ export type RelayEventMap = ModuleEventMap & {
 		clientName?: string;
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	} & (McpCallerAuth | { authType?: undefined; clientId?: undefined });
 
 	'mcp-access-updated': {
@@ -2056,6 +2516,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: { defaultAction: PolicyAction; version: number };
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'node-type-policy-document-created': {
@@ -2066,6 +2528,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: { rules: readonly PolicyRule[]; version: number };
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'node-type-policy-document-updated': {
@@ -2077,6 +2541,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: { rules: readonly PolicyRule[]; version: number };
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'node-type-policy-scope-deleted': {
@@ -2091,6 +2557,8 @@ export type RelayEventMap = ModuleEventMap & {
 		};
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	'node-type-policy-document-deleted': {
@@ -2100,6 +2568,8 @@ export type RelayEventMap = ModuleEventMap & {
 		before: { rules: readonly PolicyRule[]; version: number };
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	/**
@@ -2118,6 +2588,7 @@ export type RelayEventMap = ModuleEventMap & {
 		rulesAfter: readonly PolicyRule[];
 		shadowWarningCount: number;
 		notLoadedWarningCount: number;
+		blockedByInstanceWarningCount: number;
 		/** `add-project-policy` is the one-call create of an empty project policy. Absent means a composed save. */
 		origin?: 'add-project-policy';
 	};
@@ -2131,6 +2602,8 @@ export type RelayEventMap = ModuleEventMap & {
 		after: { attachments: readonly PolicyAttachment[]; version: number };
 		/** Login of the service account that acted. Absent for people and outside a request. */
 		loginId?: string;
+		/** Trusted source that issued the login. Absent when `loginId` is absent. */
+		loginSourceId?: string;
 	};
 
 	// #endregion

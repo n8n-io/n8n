@@ -1,7 +1,9 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
 import ParameterInputList from './ParameterInputList.vue';
+import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
+import { captureException } from '@sentry/vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import * as workflowHelpers from '@/app/composables/useWorkflowHelpers';
@@ -12,6 +14,8 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
+
+vi.mock('@sentry/vue', () => ({ captureException: vi.fn() }));
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -64,7 +68,7 @@ import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 import type { INode, INodeProperties } from 'n8n-workflow';
 import type { INodeUi } from '@/Interface';
 import type { MockInstance } from 'vitest';
-import { WAIT_NODE_TYPE, AGENT_NODE_TYPE } from '@/app/constants';
+import { WAIT_NODE_TYPE, AGENT_NODE_TYPE, NodeVersionNewParameterKey } from '@/app/constants';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -180,6 +184,38 @@ describe('ParameterInputList', () => {
 			}),
 		).not.toThrow();
 		await flushPromises();
+	});
+
+	it('tags the label of a collection that the node version added', async () => {
+		ndvStore.activeNode = TEST_NODE_NO_ISSUES;
+		const collection = (name: string, displayName: string): INodeProperties => ({
+			displayName,
+			name,
+			type: 'collection',
+			placeholder: 'Add Field',
+			default: {},
+			options: [{ displayName: 'Field Name', name: 'fieldName', type: 'string', default: '' }],
+		});
+		const { findAllByTestId } = renderComponent({
+			props: {
+				path: 'parameters',
+				parameters: [
+					collection('oldOptions', 'Old Options'),
+					collection('newOptions', 'New Options'),
+				],
+				nodeValues: { parameters: { oldOptions: {}, newOptions: {} } },
+			},
+			global: {
+				provide: {
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.newOptions',
+				},
+			},
+		});
+
+		const tags = await findAllByTestId('parameter-new-tag');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.multi-parameter')).toHaveTextContent('New Options');
 	});
 
 	it('remounts parameter inputs when navigating between nodes that share a parameter name', async () => {
@@ -1711,35 +1747,66 @@ describe('ParameterInputList', () => {
 	 * Ensures the component degrades gracefully when async loading fails.
 	 */
 	describe('Async Loading Errors', () => {
-		it('should handle async loading errors gracefully', async () => {
-			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
-			const { container, findByText, findByTestId } = renderComponent({
-				props: {
-					parameters: TEST_PARAMETERS,
-					nodeValues: TEST_NODE_VALUES,
+		const collectionParameters: INodeProperties[] = [
+			{
+				displayName: 'Test Collection',
+				name: 'testCollection',
+				type: 'collection',
+				default: {},
+				options: [],
+			},
+		];
+
+		afterEach(() => {
+			vi.doUnmock('./FixedCollection/FixedCollectionParameter.vue');
+			vi.doUnmock('./Collection/CollectionParameter.vue');
+			vi.restoreAllMocks();
+		});
+
+		// Throw when Vue reads the component. Vitest wraps errors thrown by the mock factory.
+		function failedImport(error: Error) {
+			return () => ({
+				__esModule: true,
+				get default() {
+					throw error;
 				},
 			});
-			await flushPromises();
+		}
 
-			// Component should render even if async components fail
-			expect(container.querySelector('.parameter-input-list-wrapper')).toBeInTheDocument();
-			// Suspense stub should wrap async components
-			expect(await findByTestId('suspense-stub')).toBeInTheDocument();
-			// Parameter labels should still be visible
-			expect(await findByText('Test Fixed Collection')).toBeInTheDocument();
+		async function renderWithLoadingError(parameters: INodeProperties[]) {
+			vi.mocked(captureException).mockClear();
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const errorHandler = vi.fn();
+			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
+			const { findByText } = renderComponent({
+				props: { parameters, nodeValues: TEST_NODE_VALUES },
+				global: { stubs: { Suspense: false }, config: { errorHandler } },
+			});
+
+			expect(await findByText('parameterInputList.loadingError')).toBeInTheDocument();
+			expect(errorHandler).not.toHaveBeenCalled();
+		}
+
+		it('shows the loading error without reporting a stale import to Sentry', async () => {
+			const error = new TypeError('Failed to fetch dynamically imported module');
+			vi.doMock('./FixedCollection/FixedCollectionParameter.vue', failedImport(error));
+
+			await renderWithLoadingError(FIXED_COLLECTION_PARAMETERS);
+
+			expect(captureException).not.toHaveBeenCalled();
+		});
+
+		it('reports a server error to Sentry once with the loading error tag', async () => {
+			const error = new ResponseError('Internal Server Error', { httpStatusCode: 500 });
+			vi.doMock('./Collection/CollectionParameter.vue', failedImport(error));
+
+			await renderWithLoadingError(collectionParameters);
+
+			expect(captureException).toHaveBeenCalledTimes(1);
+			expect(captureException).toHaveBeenCalledWith(error, { tags: { asyncLoadingError: true } });
 		});
 
 		it('should render lazy collection components', async () => {
-			const collectionParameters: INodeProperties[] = [
-				{
-					displayName: 'Test Collection',
-					name: 'testCollection',
-					type: 'collection',
-					default: {},
-					options: [],
-				},
-			];
-
 			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
 			const { findByTestId } = renderComponent({
 				props: {

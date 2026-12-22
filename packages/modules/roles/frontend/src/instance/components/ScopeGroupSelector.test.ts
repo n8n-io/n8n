@@ -29,6 +29,7 @@ describe('ScopeGroupSelector', () => {
 	beforeEach(() => {
 		createTestingPinia({ stubActions: false });
 		useSettingsStore().settings.activeModules = ['apps', 'mcp-servers'];
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: true };
 		customMcpServersEnabled.mockReturnValue(true);
 	});
 
@@ -44,11 +45,48 @@ describe('ScopeGroupSelector', () => {
 		expect(queryByTestId('scope-option-mcpServer-manage')).not.toBeInTheDocument();
 	});
 
+	it('treats "Manage all settings" as checked without mcpServer:manage, omits it on check, and drops it on uncheck when MCP servers are hidden', async () => {
+		useSettingsStore().settings.activeModules = ['apps'];
+		customMcpServersEnabled.mockReturnValue(false);
+		const visibleSettingsScopes = INSTANCE_SCOPE_GROUPS.settings.Manage.filter(
+			(scope) => scope !== 'mcpServer:manage',
+		);
+
+		const { getByTestId, emitted, rerender } = renderComponent(ScopeGroupSelector, {
+			props: { modelValue: visibleSettingsScopes },
+		});
+
+		expect(getByTestId('scope-option-settings-manage').getAttribute('aria-checked')).toBe('true');
+
+		await rerender({ modelValue: [] });
+		await userEvent.click(getByTestId('scope-option-settings-manage'));
+
+		await waitFor(() => expect(emitted()['update:modelValue']).toHaveLength(1));
+		const [afterCheck] = emitted()['update:modelValue'][0] as [string[]];
+		expect(afterCheck).not.toContain('mcpServer:manage');
+		expect(afterCheck).toEqual(expect.arrayContaining(visibleSettingsScopes));
+
+		await rerender({ modelValue: [...INSTANCE_SCOPE_GROUPS.settings.Manage, 'user:list'] });
+		await userEvent.click(getByTestId('scope-option-settings-manage'));
+
+		await waitFor(() => expect(emitted()['update:modelValue']).toHaveLength(2));
+		const [afterUncheck] = emitted()['update:modelValue'][1] as [string[]];
+		expect(afterUncheck).not.toContain('mcpServer:manage');
+		expect(afterUncheck).toEqual(['user:list']);
+	});
+
 	it('shows MCP server options when the module is active and the flag is on', () => {
 		const { getByTestId } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
 
 		expect(getByTestId('scope-option-mcpServer-view')).toBeInTheDocument();
 		expect(getByTestId('scope-option-mcpServer-manage')).toBeInTheDocument();
+	});
+
+	it('hides custom field options when the flag is off', () => {
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: false };
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+
+		expect(container.querySelector('[data-test-id^="scope-option-customField-"]')).toBeNull();
 	});
 
 	it('hides App options when the module is inactive', () => {
@@ -583,6 +621,26 @@ describe('ScopeGroupSelector', () => {
 			expect(manageProjectRoles.getAttribute('aria-checked')).toBe('true');
 			expect(manageProjectRoles.hasAttribute('disabled')).toBe(true);
 		});
+	});
+
+	it('renders settings options with "Limits manage" before "Manage"', () => {
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+		const settingsOptionIds = Array.from(
+			container.querySelectorAll('[data-test-id^="scope-option-settings-"]'),
+		).map((el) => el.getAttribute('data-test-id'));
+
+		expect(settingsOptionIds).toEqual([
+			'scope-option-settings-mcp-use',
+			'scope-option-settings-mcp-manage',
+			'scope-option-settings-aiassistant-use',
+			'scope-option-settings-aiassistant-manage',
+			'scope-option-settings-limits-manage',
+			'scope-option-settings-manage',
+		]);
+		expect(settingsOptionIds.indexOf('scope-option-settings-limits-manage')).toBeLessThan(
+			settingsOptionIds.indexOf('scope-option-settings-manage'),
+		);
+		expect(settingsOptionIds.at(-1)).toBe('scope-option-settings-manage');
 	});
 
 	describe('system roles', () => {

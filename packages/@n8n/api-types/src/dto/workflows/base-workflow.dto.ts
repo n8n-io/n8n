@@ -2,6 +2,9 @@ import { GROUP_DESCRIPTION_MAX_LENGTH } from 'n8n-workflow';
 import type { IPinData, IConnections, INode, IWorkflowSettings } from 'n8n-workflow';
 import { z } from 'zod';
 
+import { invalidTypeError } from '../../utils/invalid-type-error';
+import { customFieldValuesInputSchema } from '../custom-fields/custom-field-values.schema';
+
 export const WORKFLOW_NAME_MAX_LENGTH = 128;
 
 /** Maximum allowed size for pinned data in bytes (12 MB) */
@@ -34,21 +37,24 @@ export const workflowConnectionsSchema = z.custom<IConnections>(
 	},
 );
 
-const customTelemetryTagSchema = z
-	.object(
-		{
-			key: z
-				.string({ invalid_type_error: 'Key must be a string' })
-				.refine((key) => key.trim().length > 0, { message: 'Key must not be empty' }),
-			value: z.string({ invalid_type_error: 'Value must be a string' }),
-		},
-		{ invalid_type_error: 'Custom span attribute must be an object' },
-	)
-	.strict({ message: 'Custom span attribute must only include key and value' });
+const customTelemetryTagSchema = z.strictObject(
+	{
+		key: z
+			.string({ error: invalidTypeError('Key must be a string') })
+			.refine((key) => key.trim().length > 0, { message: 'Key must not be empty' }),
+		value: z.string({ error: invalidTypeError('Value must be a string') }),
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? 'Custom span attribute must only include key and value'
+				: invalidTypeError('Custom span attribute must be an object')(issue),
+	},
+);
 
 const customTelemetryTagsSchema = z
 	.array(customTelemetryTagSchema, {
-		invalid_type_error: 'Custom span attributes must be an array',
+		error: invalidTypeError('Custom span attributes must be an array'),
 	})
 	.refine(
 		(tags) => {
@@ -62,7 +68,7 @@ export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
 	.object({
 		customTelemetryTags: customTelemetryTagsSchema.optional(),
 	})
-	.passthrough()
+	.loose()
 	.nullable();
 
 // Pin data is a record of node names to their pinned execution data
@@ -129,6 +135,8 @@ export const baseWorkflowShape = {
 			return val as string[];
 		})
 		.optional(),
+
+	customFields: customFieldValuesInputSchema.optional(),
 
 	// UI context and builder metadata
 	uiContext: z.string().optional(),

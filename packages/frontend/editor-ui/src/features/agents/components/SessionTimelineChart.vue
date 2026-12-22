@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useNow } from '@vueuse/core';
 import { truncate } from '@n8n/utils/string/truncate';
 import { useI18n } from '@n8n/i18n';
 import { N8nBadge, N8nHoverCard, N8nIconButton } from '@n8n/design-system';
@@ -29,9 +30,27 @@ const props = defineProps<{
 	sessionEnd: number;
 	visibleKinds: Set<string>;
 	selectedIndex: number | null;
+	pendingWakeupIds?: ReadonlySet<string>;
 }>();
 
 const SCROLL_PADDING = 48;
+const hasWakeupTool = computed(() => props.items.some((item) => item.toolName === 'wakeup_timers'));
+const {
+	now,
+	pause: pauseNow,
+	resume: resumeNow,
+} = useNow({
+	interval: 15_000,
+	controls: true,
+});
+watch(
+	hasWakeupTool,
+	(active) => {
+		if (active) resumeNow();
+		else pauseNow();
+	},
+	{ immediate: true },
+);
 
 const emit = defineEmits<{ select: [index: number] }>();
 
@@ -121,6 +140,8 @@ function popoverLabel(item: TimelineItem): string {
 			return i18n.baseText(hitlRequestLabelKey(item.hitlRequestType));
 		case 'hitl-response':
 			return i18n.baseText('agentSessions.timeline.hitlResponse');
+		case 'wakeup':
+			return i18n.baseText('agentSessions.timeline.wakeup');
 		default:
 			return '';
 	}
@@ -139,11 +160,26 @@ function popoverName(item: TimelineItem): string {
 		case 'agent':
 			return truncate(item.content ?? '', 80);
 		case 'skill':
-			return item.skillName ?? resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
+			return (
+				item.skillName ??
+				resolveToolNameForDisplay(
+					item.toolName,
+					i18n,
+					item.toolOutput,
+					now.value,
+					props.pendingWakeupIds,
+				)
+			);
 		case 'memory':
 			return memoryTimelineName(item, i18n);
 		case 'tool': {
-			return resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput);
+			return resolveToolNameForDisplay(
+				item.toolName,
+				i18n,
+				item.toolOutput,
+				now.value,
+				props.pendingWakeupIds,
+			);
 		}
 		case 'workflow':
 			return item.workflowName ?? formatToolNameForDisplay(item.toolName);
@@ -154,6 +190,8 @@ function popoverName(item: TimelineItem): string {
 		case 'suspension':
 		case 'hitl-response':
 			return hitlTimelineName(item, i18n);
+		case 'wakeup':
+			return truncate(item.wakeupTimer?.reason ?? item.content ?? '', 80);
 		default:
 			return '';
 	}

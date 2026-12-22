@@ -18,7 +18,13 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', async () => {
+vi.mock('@n8n/design-system', () => ({
+	N8nIcon: { template: '<i />' },
+	N8nText: { template: '<span><slot /></span>' },
+	N8nTooltip: { template: '<span><slot /></span>' },
+}));
+
+vi.mock('@n8n/design-system/legacy', async () => {
 	const { defineComponent, inject, provide } = await import('vue');
 
 	const N8nSelect = defineComponent({
@@ -59,9 +65,6 @@ vi.mock('@n8n/design-system', async () => {
 	});
 
 	return {
-		N8nIcon: { template: '<i />' },
-		N8nText: { template: '<span><slot /></span>' },
-		N8nTooltip: { template: '<span><slot /></span>' },
 		N8nSelect,
 		N8nOption: defineComponent({
 			props: {

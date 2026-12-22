@@ -64,7 +64,18 @@ function save(runtime: ContainerRuntime): void {
 
 /** Prefers a runtime that runs now, then Docker. */
 function pick(installed: ContainerRuntime[]): ContainerRuntime {
+	if (installed.length === 1) return installed[0];
 	return installed.find((runtime) => serverVersion(runtime) !== undefined) ?? installed[0];
+}
+
+/** Returns the configured runtime when it runs, or the first installed runtime that runs. */
+export function runningContainerRuntime(): ContainerRuntime | undefined {
+	const configured = configuredRuntime();
+	if (configured) return serverVersion(configured) !== undefined ? configured : undefined;
+	for (const runtime of CONTAINER_RUNTIMES) {
+		if (isInstalled(runtime) && serverVersion(runtime) !== undefined) return runtime;
+	}
+	return undefined;
 }
 
 function noRuntimeError(): RigError {

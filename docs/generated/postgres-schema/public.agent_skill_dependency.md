@@ -47,6 +47,7 @@ erDiagram
   varchar_36_ activeVersionId FK
   varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -84,10 +85,12 @@ erDiagram
   uuid id
   text instructions
   varchar_128_ name
+  uuid originVersionId
   varchar_36_ skillId FK
   varchar_255_ sourceRevision
   timestamp_3__with_time_zone updatedAt
   integer version
+  json versionNote
 }
 ```
 

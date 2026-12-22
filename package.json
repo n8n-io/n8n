@@ -1,17 +1,18 @@
 {
   "name": "n8n-monorepo",
-  "version": "3.5.0",
+  "version": "3.8.0",
   "private": true,
   "engines": {
     "node": ">=26.0.0",
-    "pnpm": ">=12.4.2"
+    "pnpm": ">=12.29.0"
   },
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "prepare": "node scripts/prepare.mjs",
     "preinstall": "node scripts/block-npm-install.js",
-    "build": "turbo run build",
-    "build:unchecked": "turbo run build:unchecked",
+    "build": "turbo run build build:lint-config build:test-tooling",
+    "build:checked": "turbo run build build:lint-config build:test-tooling typecheck --concurrency=6",
+    "build:unchecked": "turbo run build:unchecked build:lint-config build:test-tooling",
     "build:n8n": "node scripts/build-n8n.mjs",
     "build:deploy": "node scripts/build-n8n.mjs",
     "build:docker": "node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs",
@@ -21,6 +22,7 @@
     "build:docker:clean": "TURBO_FORCE=true node scripts/build-n8n.mjs && DOCKER_BUILD_NO_CACHE=true DOCKER_BUILD_BASE_IMAGE=true node scripts/dockerize-n8n.mjs",
     "build:docker:test": "node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs && turbo run test:container:standard --filter=n8n-playwright",
     "typecheck": "turbo typecheck --concurrency=4",
+    "typecheck:frontend": "turbo run typecheck --filter=\"./packages/frontend/**\" --filter=\"./packages/modules/*/frontend\" --concurrency=6",
     "dev": "node scripts/dev-command-removed-notice.mjs",
     "dev:up": "node scripts/dev-up.mjs",
     "dev:be": "turbo run dev --env-mode=loose --log-prefix=none --filter=n8n",
@@ -77,7 +79,6 @@
     "check:skill-links": "node scripts/sync-agent-skill-links.mjs --check",
     "check:workspace-private-deps": "node scripts/check-workspace-private-deps.mjs",
     "check:dependencies": "node .github/scripts/check-inflight.mjs",
-    "check:cubic-config": "pnpm install-workflow-scripts && node .github/scripts/quality/check-cubic-config.mjs",
     "optimize-svg": "find ./packages -name '*.svg' ! -name 'pipedrive.svg' -print0 | xargs -0 -P16 -L20 npx svgo",
     "n8n-module-sdk": "node packages/@n8n/module-cli/bin/n8n-module-sdk.mjs",
     "setup-backend-module": "node scripts/ensure-zx.mjs && zx scripts/backend-module/setup.mjs",
@@ -86,7 +87,7 @@
     "mutate:diff": "node scripts/mutation-health/mutate.mjs --diff",
     "test": "turbo run test",
     "test:ci": "turbo run test --continue --concurrency=1",
-    "test:ci:frontend": "turbo run test --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
+    "test:ci:frontend": "turbo run test --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
     "test:ci:frontend:changed": "turbo run test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend'",
     "test:ci:backend": "turbo run test --continue --concurrency=1 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend'",
     "test:ci:backend:unit": "turbo run test:unit --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend'",
@@ -108,8 +109,6 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@dotenvx/dotenvx": "^1.40.0",
-    "@n8n/eslint-config": "workspace:*",
-    "@n8n/module-cli": "workspace:*",
     "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
     "@types/node": "*",

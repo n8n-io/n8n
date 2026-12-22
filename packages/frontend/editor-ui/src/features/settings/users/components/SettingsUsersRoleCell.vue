@@ -5,7 +5,7 @@ import { computed, ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	countGrantedInstancePermissions,
 	countInstancePermissions,
@@ -50,7 +50,7 @@ const assignableRoles = computed(() => rolesStore.processedInstanceRoles);
 const systemRoles = computed(() => assignableRoles.value.filter((role) => role.systemRole));
 const customRoles = computed(() => rolesStore.customInstanceRoles);
 
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('instance');
 const totalPermissions = computed(() => countInstancePermissions(hiddenResources.value));
 const permissionCountFor = (role: Role) =>
 	countGrantedInstancePermissions(role.scopes ?? [], hiddenResources.value);

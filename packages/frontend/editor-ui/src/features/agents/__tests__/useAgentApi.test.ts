@@ -12,10 +12,12 @@ import {
 	generateAgentTestScenarios,
 	getAgentBackgroundJobs,
 	getAgentBudgetSpend,
+	getChatModelNodes,
 	getAgentChatQueue,
 	getAgentTaskCancellation,
 	getAgentHitlChannels,
 	getAgentHitlChannelOptions,
+	getAgentSlackAccessOptions,
 	getIntegrationAccount,
 	getN8nChatAgent,
 	getN8nChatThread,
@@ -40,6 +42,7 @@ import {
 	updateAgentSkill,
 	getAgentTestRunTools,
 	resetAgentTestRun,
+	setAgentTraceCollection,
 } from '../composables/useAgentApi';
 import type { SkillListItem } from '@n8n/api-types';
 import type { AgentResource, AgentJsonConfig } from '../types';
@@ -55,6 +58,43 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('loads the installed chat model nodes of a project from the catalog', async () => {
+		const nodes = [
+			{
+				nodeType: 'CUSTOM.gatewayChatModel',
+				displayName: 'Gateway Chat Model',
+				credentialTypes: ['gatewayApi'],
+			},
+		];
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(nodes);
+
+		await expect(getChatModelNodes(restApiContext, 'project/1')).resolves.toEqual(nodes);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/catalog/chat-model-nodes',
+		);
+	});
+
+	it('looks up Slack access options with the selected credential, search, and cursor', async () => {
+		const page = { options: [{ id: 'U1', kind: 'user', name: 'Alex' }], nextCursor: 'page-3' };
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(page);
+
+		await expect(
+			getAgentSlackAccessOptions(restApiContext, 'project/1', 'agent/1', {
+				credentialId: 'cred-1',
+				query: 'alex',
+				cursor: 'page-2',
+			}),
+		).resolves.toEqual(page);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/agent%2F1/integrations/slack/access-options',
+			{ credentialId: 'cred-1', query: 'alex', cursor: 'page-2' },
+		);
 	});
 
 	describe('test run', () => {
@@ -87,6 +127,21 @@ describe('useAgentApi', () => {
 				'POST',
 				'/projects/project%2F1/agents/v2/agent%2F1/test-run/reset',
 				{ sessionId: 'session-1' },
+			);
+		});
+	});
+
+	describe('setAgentTraceCollection', () => {
+		it('saves the trace collection choice of the agent with PATCH', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ collectTraces: true });
+
+			await setAgentTraceCollection(restApiContext, 'project/1', 'agent/1', true);
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				restApiContext,
+				'PATCH',
+				'/projects/project%2F1/agents/v2/agent%2F1/trace-collection',
+				{ collectTraces: true },
 			);
 		});
 	});
@@ -154,13 +209,26 @@ describe('useAgentApi', () => {
 		});
 
 		it('sends how the user made the skill with the create request', async () => {
-			await createAgentSkill(restApiContext, 'project-1', 'agent-1', skill, undefined, 'upload');
+			const telemetry = {
+				navigation_source: 'agent_picker' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'agent_picker' as const,
+			};
+			await createAgentSkill(
+				restApiContext,
+				'project-1',
+				'agent-1',
+				skill,
+				undefined,
+				'upload',
+				telemetry,
+			);
 
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',
 				'/projects/project-1/agents/v2/agent-1/skills',
-				{ ...skill, method: 'upload' },
+				{ ...skill, method: 'upload', telemetry },
 			);
 		});
 
@@ -273,6 +341,25 @@ describe('useAgentApi', () => {
 				['GET', '/agents/system/assistant/chat/thread-1/messages'],
 				['GET', '/agents/system/assistant/chat/thread-1/queue'],
 				['DELETE', '/agents/system/assistant/chat/runs/run-1'],
+			]);
+		});
+
+		it('stops only the turn of a system agent, not its background tasks', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValue({ cancelRequested: true });
+
+			await cancelAgentChatRun(restApiContext, 'project-1', 'assistant', 'run-1', 'system');
+			await cancelAgentChatExecution(
+				restApiContext,
+				'project-1',
+				'assistant',
+				'thread-1',
+				'execution-1',
+				'system',
+			);
+
+			expect(vi.mocked(makeRestApiRequest).mock.calls.map((call) => call.slice(2))).toEqual([
+				['/agents/system/assistant/chat/runs/run-1', { scope: 'foreground' }],
+				['/agents/system/assistant/chat/thread-1/executions/execution-1', { scope: 'foreground' }],
 			]);
 		});
 
@@ -485,13 +572,14 @@ describe('useAgentApi', () => {
 
 	describe('generateAgentTestScenarios', () => {
 		it('posts to the test-scenarios endpoint with encoded identifiers and optional previousScenarios', async () => {
-			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ scenarios: ['Scenario 1'] });
+			const response = { scenarios: [{ prompt: 'Scenario 1', source: { type: 'chat' } }] };
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(response);
 
 			const result = await generateAgentTestScenarios(restApiContext, 'project/1', 'agent/1', {
 				previousScenarios: ['Old scenario'],
 			});
 
-			expect(result).toEqual({ scenarios: ['Scenario 1'] });
+			expect(result).toEqual(response);
 			expect(makeRestApiRequest).toHaveBeenCalledWith(
 				restApiContext,
 				'POST',

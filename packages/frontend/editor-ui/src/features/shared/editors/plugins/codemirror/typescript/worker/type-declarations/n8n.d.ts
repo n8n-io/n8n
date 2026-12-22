@@ -61,7 +61,7 @@ declare global {
 
 	interface N8nCustomData {
 		set(key: string, value: string): void;
-		get(key: string): string;
+		get(key: string): string | undefined;
 		getAll(): Record<string, string>;
 		setAll(values: Record<string, string>): void;
 	}

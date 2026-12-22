@@ -13,9 +13,16 @@ import {
 } from 'vue';
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import IconOrEmojiGlyph from '@n8n/design-system/components/N8nIcon/IconOrEmojiGlyph.vue';
 import N8nSpinner from '@n8n/design-system/components/N8nSpinner/Spinner.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
 import { useScrollEdges } from '@n8n/design-system/composables/useScrollEdges';
+
+import {
+	fieldControlIconSize,
+	fieldIconStrokeWidth,
+	fieldLeadingIconSize,
+} from '../../utils/fieldIconSize';
 
 import { N8nTagsInput2, TagsInputInput, type TagsInputValue } from '../TagsInput';
 import type {
@@ -56,6 +63,8 @@ const props = withDefaults(defineProps<ComboboxProps>(), {
 	sideOffset: 4,
 	align: 'start',
 	clearable: false,
+	itemOverflow: 'truncate',
+	menuWidth: 'trigger',
 	loading: false,
 	teleported: true,
 	resetSearchTermOnBlur: true,
@@ -163,7 +172,7 @@ function warnInvalidItem(message: string, item: ComboboxItem) {
 	}
 
 	// eslint-disable-next-line no-console
-	console.warn(`[N8nCombobox2] ${message}`, item);
+	console.warn(`[N8nCombobox] ${message}`, item);
 }
 
 function normaliseOption(item: ComboboxOptionBase): ComboboxOptionBase | undefined {
@@ -271,6 +280,9 @@ const sizes: Record<ComboboxSizes, string> = {
 };
 
 const sizeClass = computed(() => sizes[props.size]);
+const controlIconSize = computed(() => fieldControlIconSize[props.size]);
+const leadingIconSize = computed(() => fieldLeadingIconSize[props.size]);
+const iconStrokeWidth = computed(() => fieldIconStrokeWidth(props.size));
 
 function getDisplayValue(value: unknown): string {
 	if (value === undefined || value === null) {
@@ -364,8 +376,33 @@ function onClear() {
 	});
 }
 
+/** The embedded tags field must not create tags from typed text. Values come from the list. */
+const multipleTagsProps = {
+	delimiter: '',
+	addOnPaste: false,
+	addOnBlur: false,
+	addOnTab: false,
+};
+
+function allowedTagValues(): Set<string> {
+	const allowed = new Set(optionItems.value.map((item) => item.value));
+	const current = rootModelValue.value;
+	if (Array.isArray(current)) {
+		for (const value of current) {
+			allowed.add(value);
+		}
+	}
+	return allowed;
+}
+
 function onTagsUpdate(value: TagsInputValue[]) {
-	setSelectedValue(value.filter((tag): tag is string => typeof tag === 'string'));
+	const allowed = allowedTagValues();
+	const next = value.filter((tag): tag is string => typeof tag === 'string' && allowed.has(tag));
+	const current = Array.isArray(rootModelValue.value) ? rootModelValue.value : [];
+	if (next.length === current.length && next.every((entry, index) => entry === current[index])) {
+		return;
+	}
+	setSelectedValue(next);
 }
 
 // Single selection writes the chosen label into the input. Select that label on
@@ -439,12 +476,30 @@ function onInputBlur() {
 				:key="selectedItem?.value ?? 'none'"
 			>
 				<span v-if="!props.multiple && selectedItem?.icon" :class="$style.leadingIcon">
-					<slot name="item-leading" :item="selectedItem" :ui="{ class: $style.leadingIconGlyph }">
-						<Icon :icon="selectedItem.icon" :class="$style.leadingIconGlyph" size="large" />
+					<slot
+						name="item-leading"
+						:item="selectedItem"
+						:ui="{
+							class: $style.leadingIconGlyph,
+							size: leadingIconSize,
+							strokeWidth: iconStrokeWidth,
+						}"
+					>
+						<IconOrEmojiGlyph
+							:icon="selectedItem.icon"
+							:class="$style.leadingIconGlyph"
+							:size="leadingIconSize"
+							:stroke-width="iconStrokeWidth"
+						/>
 					</slot>
 				</span>
 				<span v-else-if="!props.multiple && props.icon" :class="$style.leadingIcon">
-					<Icon :icon="props.icon" :class="$style.leadingIconGlyph" size="large" />
+					<IconOrEmojiGlyph
+						:icon="props.icon"
+						:class="$style.leadingIconGlyph"
+						:size="leadingIconSize"
+						:stroke-width="iconStrokeWidth"
+					/>
 				</span>
 			</template>
 
@@ -458,6 +513,7 @@ function onInputBlur() {
 				:display-value="getDisplayValue"
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
+				v-bind="multipleTagsProps"
 				@update:model-value="onTagsUpdate"
 			>
 				<template #input="inputProps">
@@ -523,7 +579,7 @@ function onInputBlur() {
 					@mousedown.prevent
 					@click.stop="onClear"
 				>
-					<Icon icon="x" size="small" />
+					<Icon icon="x" :size="controlIconSize" />
 				</button>
 				<ComboboxTrigger as-child>
 					<button
@@ -533,7 +589,7 @@ function onInputBlur() {
 						:aria-label="t('combobox.showPopup')"
 						@mousedown.prevent
 					>
-						<Icon icon="chevron-down" :class="$style.trailingIcon" />
+						<Icon icon="chevron-down" :class="$style.trailingIcon" :size="controlIconSize" />
 					</button>
 				</ComboboxTrigger>
 			</template>
@@ -545,7 +601,12 @@ function onInputBlur() {
 		>
 			<ComboboxContent
 				position="popper"
-				:class="[$style.comboboxContent, props.contentClass]"
+				:class="[
+					$style.comboboxContent,
+					props.menuWidth === 'content' && $style.menuWidthContent,
+					props.contentClass,
+				]"
+				:data-menu-width="props.menuWidth"
 				:align="props.align"
 				:side="props.side"
 				:side-offset="props.sideOffset"
@@ -575,7 +636,12 @@ function onInputBlur() {
 							:key="`section-${sectionIndex}-item-${String(item.value)}`"
 						>
 							<slot name="item" :item="item">
-								<N8nComboboxItem v-bind="item">
+								<N8nComboboxItem
+									v-bind="item"
+									:icon-size="leadingIconSize"
+									:item-overflow="itemOverflow"
+									:stroke-width="iconStrokeWidth"
+								>
 									<template v-if="$slots['item-leading']" #item-leading="{ ui }">
 										<slot name="item-leading" :item="item" :ui="ui" />
 									</template>
@@ -627,6 +693,10 @@ function onInputBlur() {
 	color: var(--input--color--text);
 
 	@include focus.focus-within-ring;
+
+	&:has(input[aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:not([data-disabled]):hover:not(:focus-within):not(:has(.clearButton:hover)) {
 		cursor: text;
@@ -825,17 +895,37 @@ function onInputBlur() {
 
 	display: flex;
 	flex-direction: column;
-	min-width: var(--reka-combobox-trigger-width);
+	width: var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, max-content));
+	// A smaller width or max-width token must win over the input width.
+	// min-width beats width and max-width, so the fallback uses those tokens first.
+	min-width: var(
+		--n8n-combobox--content-min-width,
+		min(
+			var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width)),
+			var(--n8n-combobox--content-max-width, var(--reka-combobox-trigger-width))
+		)
+	);
+	max-width: var(
+		--n8n-combobox--content-max-width,
+		var(--n8n-combobox--content-width, var(--reka-combobox-trigger-width, none))
+	);
 	max-height: min(
 		var(--combobox-content--max-height),
 		var(--reka-combobox-content-available-height, 75dvh)
 	);
 }
 
+.menuWidthContent {
+	width: var(--n8n-combobox--content-width, max-content);
+	min-width: var(--n8n-combobox--content-min-width, var(--spacing--4xl));
+	max-width: var(--n8n-combobox--content-max-width, none);
+}
+
 .comboboxViewport {
 	--combobox-viewport--padding: var(--spacing--4xs);
 
 	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
 	padding: var(--combobox-viewport--padding);

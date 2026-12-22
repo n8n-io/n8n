@@ -464,25 +464,19 @@ describe('executeWorkflow → instrumented runs stay on main', () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it('refuses an instrumented manual workflow in queue mode before it starts', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
+	it.each(['manual', 'integrated'] as const)(
+		'runs an instrumented %s workflow in queue mode with its hooks',
+		async (executionMode) => {
+			setQueue('queue');
+			const run = vi.fn().mockResolvedValue('exec-1');
 
-		await expect(runInstrumented(workflow, run)).rejects.toThrow(
-			'This workflow would run on a queue worker',
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			await runInstrumented(workflow, run, executionMode);
 
-	it('refuses an integrated workflow in queue mode, which always goes to workers', async () => {
-		setQueue('queue');
-		const run = vi.fn().mockResolvedValue('exec-1');
-
-		await expect(runInstrumented(workflow, run, 'integrated')).rejects.toThrow(
-			InstrumentedRunUnsupportedError,
-		);
-		expect(run).not.toHaveBeenCalled();
-	});
+			const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			// The runner keeps a run with this hook on main, see `runsOnQueueWorker`.
+			expect(runData.configureAdditionalData).toBeDefined();
+		},
+	);
 
 	it('stops a run that paused and refuses its result', async () => {
 		setQueue('regular');
@@ -1159,6 +1153,27 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
 		expect(runData.executionData?.parentAgentRun?.agentServiceAccountId).toBe('sa-1');
 		expect(runData.userId).toBeUndefined();
+	});
+
+	it('checks workflow credentials as the acting user', async () => {
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Lookup workflow' }, {
+			...buildContext(run, {
+				workflowLoader,
+				agentId: 'agent-1',
+				userId: 'asker-1',
+				actingUserId: 'publisher-1',
+			}),
+			projectId: 'project-1',
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+		await tool.handler?.({}, agentCtx as never);
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.userId).toBe('publisher-1');
+		expect(runData.executionData?.parentAgentRun?.userId).toBe('asker-1');
 	});
 
 	it('omits the integration type for a run with no chat platform', async () => {

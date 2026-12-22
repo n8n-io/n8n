@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "mcp_server_connection" ("serverId" varchar NOT NULL, "userId" varchar NOT NULL, "oauthClientId" varchar NOT NULL, "clientName" varchar(255) NOT NULL, "firstUsedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "lastUsedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "FK_44cbc3141b2934c93bf2e5192b7" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE, CONSTRAINT "FK_d0ffd17b8b5e4ad17f21d8414b0" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE, CONSTRAINT "FK_285ef9ea4a8408da7a473bd8add" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE, PRIMARY KEY ("serverId", "userId", "oauthClientId"))
+CREATE TABLE "mcp_server_connection" ("serverId" varchar NOT NULL, "userId" varchar NOT NULL, "oauthClientId" varchar NOT NULL, "clientName" varchar(255) NOT NULL, "firstUsedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "lastUsedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "target" varchar(16) NOT NULL DEFAULT ('published'), CONSTRAINT "CHK_mcp_server_connection_target" CHECK ("target" IN ('published', 'preview')), CONSTRAINT "FK_285ef9ea4a8408da7a473bd8add" FOREIGN KEY ("oauthClientId") REFERENCES "oauth_clients" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_d0ffd17b8b5e4ad17f21d8414b0" FOREIGN KEY ("userId") REFERENCES "user" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, CONSTRAINT "FK_44cbc3141b2934c93bf2e5192b7" FOREIGN KEY ("serverId") REFERENCES "mcp_server" ("id") ON DELETE CASCADE ON UPDATE NO ACTION, PRIMARY KEY ("serverId", "userId", "oauthClientId", "target"))
 ```
 
 </details>
@@ -20,18 +20,21 @@ CREATE TABLE "mcp_server_connection" ("serverId" varchar NOT NULL, "userId" varc
 | lastUsedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 | oauthClientId | varchar |  | false |  | [oauth_clients](oauth_clients.md) |  |
 | serverId | varchar |  | false |  | [mcp_server](mcp_server.md) |  |
+| target | varchar(16) | 'published' | false |  |  |  |
 | userId | varchar |  | false |  | [user](user.md) |  |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - | CHECK | CHECK ("target" IN ('published', 'preview')) |
+| - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
-| - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (serverId) REFERENCES mcp_server (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
+| - (Foreign key ID: 2) | FOREIGN KEY | FOREIGN KEY (oauthClientId) REFERENCES oauth_clients (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | oauthClientId | PRIMARY KEY | PRIMARY KEY (oauthClientId) |
 | serverId | PRIMARY KEY | PRIMARY KEY (serverId) |
-| sqlite_autoindex_mcp_server_connection_1 | PRIMARY KEY | PRIMARY KEY (serverId, userId, oauthClientId) |
+| sqlite_autoindex_mcp_server_connection_1 | PRIMARY KEY | PRIMARY KEY (serverId, userId, oauthClientId, target) |
+| target | PRIMARY KEY | PRIMARY KEY (target) |
 | userId | PRIMARY KEY | PRIMARY KEY (userId) |
 
 ## Indexes
@@ -40,7 +43,7 @@ CREATE TABLE "mcp_server_connection" ("serverId" varchar NOT NULL, "userId" varc
 | ---- | ---------- |
 | IDX_285ef9ea4a8408da7a473bd8ad | CREATE INDEX "IDX_285ef9ea4a8408da7a473bd8ad" ON "mcp_server_connection" ("oauthClientId")  |
 | IDX_d0ffd17b8b5e4ad17f21d8414b | CREATE INDEX "IDX_d0ffd17b8b5e4ad17f21d8414b" ON "mcp_server_connection" ("userId")  |
-| sqlite_autoindex_mcp_server_connection_1 | PRIMARY KEY (serverId, userId, oauthClientId) |
+| sqlite_autoindex_mcp_server_connection_1 | PRIMARY KEY (serverId, userId, oauthClientId, target) |
 
 ## Relations
 
@@ -57,6 +60,7 @@ erDiagram
   datetime_3_ lastUsedAt
   varchar oauthClientId PK
   varchar serverId PK
+  varchar_16_ target PK
   varchar userId PK
 }
 "oauth_clients" {
@@ -68,6 +72,7 @@ erDiagram
   boolean isFirstParty
   varchar_255_ name
   TEXT redirectUris
+  VARCHAR serviceAccountId FK
   varchar_255_ tokenEndpointAuthMethod
   datetime_3_ updatedAt
 }
@@ -76,13 +81,17 @@ erDiagram
   varchar createdById FK
   datetime_3_ deletedAt
   TEXT description
+  varchar draftVersionId
   varchar id PK
   varchar_128_ name
+  varchar_16_ previewAccess
   varchar_36_ projectId FK
+  varchar publishedVersionId
   varchar_128_ slug
   datetime_3_ updatedAt
 }
 "user" {
+  VARCHAR_36_ analyticsUserId
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email
@@ -97,6 +106,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }

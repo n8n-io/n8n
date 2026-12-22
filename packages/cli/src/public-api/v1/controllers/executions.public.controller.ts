@@ -20,6 +20,8 @@ import {
 	WorkflowSharingService,
 	isRedactableExecution,
 	ExecutionRedactionServiceProxy,
+	decodeCursor,
+	encodeNextCursor,
 } from '@n8n/backend-services';
 import { ExecutionsConfig } from '@n8n/config';
 import type { AuthenticatedRequest, IExecutionBase, IExecutionResponse } from '@n8n/db';
@@ -38,6 +40,7 @@ import {
 	PublicApiController,
 	Put,
 	Query,
+	StreamJsonResponse,
 } from '@n8n/decorators';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Response } from 'express';
@@ -50,7 +53,6 @@ import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import { ExecutionService } from '@/executions/execution.service';
 import type { RetriedExecution, StopResult } from '@/executions/execution.types';
-import { decodeCursor, encodeNextCursor } from '@/public-api/v1/shared/services/pagination.service';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 type PublicExecution = IExecutionBase & Partial<IExecutionResponse>;
@@ -107,6 +109,7 @@ export class ExecutionsPublicController {
 	@ApiTags(['Executions'])
 	@ApiResponse(200, ExecutionListPublicDto)
 	@ApiErrorResponse(404)
+	@StreamJsonResponse()
 	async getExecutions(
 		req: PublicApiRequest,
 		_res: Response,
@@ -174,6 +177,7 @@ export class ExecutionsPublicController {
 	@ApiTags(['Executions'])
 	@ApiResponse(200, ExecutionPublicDto)
 	@ApiErrorResponse(404)
+	@StreamJsonResponse()
 	async getExecution(
 		req: PublicApiRequest,
 		_res: Response,
@@ -507,27 +511,25 @@ function toExecutionListPublicDto(
 	executions: PublicExecution[],
 	nextCursor: string | null,
 ): ExecutionListPublicDto {
-	return replaceCircularReferences({
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
+	return {
 		data: executions.map(toExecutionListItem),
 		nextCursor,
-	}) as unknown as ExecutionListPublicDto;
+	} as unknown as ExecutionListPublicDto;
 }
 
 function toExecutionPublicDto(execution: PublicExecution): ExecutionPublicDto {
-	/**
-	 * Run data is stored with `flatted`, whose `parse` rebuilds circular references, so `data` and
-	 * `workflowData` can carry cycles that `res.json` would throw on.
-	 */
-	return replaceCircularReferences({
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
+	return {
 		id: execution.id,
 		...toBaseFields(execution),
-		// Absent unless `includeData` is set. An undefined value is dropped by `res.json`, so the
+		// Absent unless `includeData` is set. An undefined value is dropped from the JSON body, so the
 		// key stays out of the response.
 		data: execution.data,
 		customData: execution.customData,
 		workflowData: execution.workflowData,
 		dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
-	}) as unknown as ExecutionPublicDto;
+	} as unknown as ExecutionPublicDto;
 }
 
 function toDeletedExecutionPublicDto(
@@ -560,6 +562,7 @@ function toStoppedExecutionPublicDto(stopResult: StopResult): StoppedExecutionPu
 }
 
 function toRetriedExecutionPublicDto(retried: RetriedExecution): RetriedExecutionPublicDto {
+	// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 	return replaceCircularReferences({
 		id: retried.id,
 		mode: retried.mode,

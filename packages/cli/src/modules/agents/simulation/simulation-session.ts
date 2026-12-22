@@ -10,7 +10,9 @@ import {
 import {
 	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
 	toolCallEvidenceSchema,
+	toolCallFallbackReasonSchema,
 	type ToolCallEvidence,
+	type ToolCallFallbackReason,
 	type ToolCallReason,
 	type ToolCallSimulation,
 	type ToolTestCapability,
@@ -29,13 +31,16 @@ import { nodeSimulationGap } from './non-http-node-types';
 import { redactOutboundRequest } from './outbound-redaction';
 import { TestRunCredentialsHelper } from './test-run-credentials-helper';
 import { classifyBuiltToolAction, classifyHttpMethod } from './tool-action-classifier';
-import type {
-	OutboundRequest,
-	SimulatedReply,
-	SimulationBackendId,
-	SimulationWorld,
-	WebSearchArgs,
+import type { ToolActionMode } from './tool-action-classifier';
+import {
+	type OutboundRequest,
+	type SimulatedReply,
+	type SimulationBackendId,
+	type SimulationWorld,
+	validReply,
+	type WebSearchArgs,
 } from './tool-simulation.contracts';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
 // Built-ins that only touch n8n or the sandbox: they run and get no route. `call_tool` is
 // missing on purpose: the interceptor sees the dispatched tool, so a bare `call_tool` stays blocked.
@@ -72,8 +77,6 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
-
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
@@ -130,8 +133,13 @@ interface ActiveToolCall {
 	sources: ReplySource[];
 	/** Only known values, so nothing large a backend sends is kept until the call ends. */
 	evidence: Set<ToolCallEvidence>;
+	/** The reason of the first request that the LLM mock answered in place of the AI Gym. */
+	fallbackReason?: ToolCallFallbackReason;
+	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
+	/** Aborts when the run stops. */
+	signal?: AbortSignal;
 }
 
 type ToolClassification =
@@ -156,6 +164,12 @@ export interface SimulationSessionInit {
 	markTestChat?: () => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
+	/** The held actions of a world that another main saved. */
+	heldActions?: HeldActionDescriptor[];
+	/** Saves the world and the held actions for the other mains. Never throws. */
+	saveWorld?: () => Promise<void>;
+	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
+	lostWorldDetail?: string;
 }
 
 /** Guards every tool call of one test chat and records each call's route. Fails closed. */
@@ -176,6 +190,10 @@ export class SimulationSession {
 
 	private readonly markTestChatFn: SimulationSessionInit['markTestChat'];
 
+	private readonly saveWorldFn: SimulationSessionInit['saveWorld'];
+
+	private lostWorldDetail: string | undefined;
+
 	// A cached runtime keeps this session's hooks, so a replacement session needs its own runtime.
 	private readonly instanceId = randomUUID();
 
@@ -183,9 +201,14 @@ export class SimulationSession {
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
 
+	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
+	private readonly localCalls = new Set<string>();
+
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
+
+	private admittedTurnCount = 0;
 
 	constructor(init: SimulationSessionInit) {
 		this.testChatId = init.testChatId;
@@ -196,11 +219,28 @@ export class SimulationSession {
 		this.allowReadThrough = init.allowReadThrough === true;
 		this.capabilities = new Map(init.capabilities.map((tool) => [tool.toolName, tool]));
 		this.markTestChatFn = init.markTestChat;
+		this.saveWorldFn = init.saveWorld;
+		this.lostWorldDetail = init.lostWorldDetail;
+		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
 	async markTestChat(): Promise<void> {
 		await this.markTestChatFn?.();
+		this.admittedTurnCount++;
+	}
+
+	/** The number of turns that stored the marker. A turn that fails before that never ran. */
+	admittedTurns(): number {
+		return this.admittedTurnCount;
+	}
+
+	/**
+	 * After a turn or a commit: saves the world and the held actions, so that the main that runs
+	 * the next turn can restore them. Does nothing when the mains share no store.
+	 */
+	async saveWorld(): Promise<void> {
+		await this.saveWorldFn?.();
 	}
 
 	get runtimeCacheKey(): string {
@@ -214,11 +254,19 @@ export class SimulationSession {
 
 	private recordDecision(toolCallId: string, decision: ToolCallSimulation): void {
 		this.decisions.delete(toolCallId);
-		this.decisions.set(toolCallId, decision);
+		this.decisions.set(toolCallId, this.withLostWorldDetail(decision));
 		if (this.decisions.size > MAX_PENDING_DECISIONS) {
 			const oldest = this.decisions.keys().next().value;
 			if (oldest !== undefined) this.decisions.delete(oldest);
 		}
+	}
+
+	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
+	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
+		const lost = this.lostWorldDetail;
+		if (!lost) return decision;
+		this.lostWorldDetail = undefined;
+		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
@@ -229,6 +277,19 @@ export class SimulationSession {
 		const decision = this.decisions.get(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	private recordLocalCall(toolCallId: string): void {
+		this.localCalls.add(toolCallId);
+		if (this.localCalls.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.localCalls.values().next().value;
+			if (oldest !== undefined) this.localCalls.delete(oldest);
+		}
+	}
+
+	/** True once for a call of a built-in local tool that this session let run. */
+	takeLocalCall(toolCallId: string): boolean {
+		return this.localCalls.delete(toolCallId);
 	}
 
 	private recordHeldAction(action: HeldActionDescriptor): void {
@@ -297,9 +358,15 @@ export class SimulationSession {
 		this.committingActions.delete(actionId);
 	}
 
-	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
+	readonly interceptor: ToolCallInterceptor = async (
+		{ tool, toolCallId, input, abortSignal },
+		run,
+	) => {
 		const classification = classifyTool(tool);
-		if (classification.type === 'local') return await run();
+		if (classification.type === 'local') {
+			this.recordLocalCall(toolCallId);
+			return await run();
+		}
 
 		const preflight = this.preflight(classification);
 		if (preflight) {
@@ -313,7 +380,9 @@ export class SimulationSession {
 			toolName: tool.name,
 			sources: [],
 			evidence: new Set(),
+			actionMode,
 			readThrough: this.allowReadThrough && actionMode === 'read_through',
+			...(abortSignal ? { signal: abortSignal } : {}),
 		};
 		let output: unknown;
 		try {
@@ -327,7 +396,9 @@ export class SimulationSession {
 				this.recordDecision(toolCallId, active.blocked);
 				throw new SimulationBlockedError(active.blocked);
 			}
-			const decision = foldSources(active.sources, active.evidence);
+			// A failed call has no held action to run later, so it must not show as held.
+			active.evidence.delete('world_write');
+			const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 			if (decision) this.recordDecision(toolCallId, decision);
 			throw error;
 		}
@@ -336,9 +407,12 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
-		const decision = foldSources(active.sources, active.evidence);
+		// An MCP tool returns its error as a result, so the agent reads it. It is still a failed call.
+		const failed = classification.kind === 'mcp' && isMcpToolError(output);
+		if (failed) active.evidence.delete('world_write');
+		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
-		if (actionMode === 'write_hold') {
+		if (actionMode === 'write_hold' && !failed) {
 			this.recordHeldAction({
 				actionId: toolCallId,
 				toolName: tool.name,
@@ -358,8 +432,15 @@ export class SimulationSession {
 			webSearch: this.webSearch,
 			disableProviderTools: true,
 			configureToolAdditionalData: (additionalData, context) => {
+				const { world } = this;
 				additionalData.credentialsHelper = new TestRunCredentialsHelper(
 					additionalData.credentialsHelper,
+					world?.credentialValues
+						? async (credentialType) => {
+								const signal = this.activeCalls.getStore()?.signal;
+								return await world.credentialValues?.(credentialType, signal ? { signal } : {});
+							}
+						: undefined,
 				);
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;
@@ -404,6 +485,7 @@ export class SimulationSession {
 					await this.world.handleRequest(request, {
 						toolCallId: active?.toolCallId,
 						toolName: active?.toolName ?? 'unknown',
+						...(active ? { actionMode: active.actionMode } : {}),
 						...(nodeType ? { nodeType } : {}),
 						...(signal ? { signal } : {}),
 					}),
@@ -417,6 +499,15 @@ export class SimulationSession {
 		}
 		if (reply.outcome === 'served') {
 			active?.sources.push(reply.source);
+			// Only a made-up reply can be a fallback. A known value only, so no backend text is kept.
+			if (
+				active &&
+				active.fallbackReason === undefined &&
+				reply.source === 'made_up' &&
+				isToolCallFallbackReason(reply.fallbackReason)
+			) {
+				active.fallbackReason = reply.fallbackReason;
+			}
 			if (Array.isArray(reply.evidence)) {
 				// A valid list holds each value at most once, so a longer one is cut before parsing.
 				const items = reply.evidence.slice(0, toolCallEvidenceSchema.options.length);
@@ -509,7 +600,7 @@ export class SimulationSession {
 			const payload = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
 			return new Response(NULL_BODY_STATUSES.has(reply.status) ? null : payload, {
 				status: reply.status,
-				headers: { 'content-type': 'application/json', ...(reply.headers ?? {}) },
+				headers: responseHeaders(reply.headers),
 			});
 		};
 	}
@@ -544,41 +635,39 @@ function classifyTool(tool: BuiltTool): ToolClassification {
 	return { type: 'simulated', key: `unknown:${tool.name}`, kind: 'other' };
 }
 
+/** A result of an MCP `tools/call` that reports an error of the tool. */
+function isMcpToolError(output: unknown): boolean {
+	return isRecord(output) && output.isError === true;
+}
+
 function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
 	return toolCallEvidenceSchema.safeParse(value).success;
 }
 
+function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReason {
+	return toolCallFallbackReasonSchema.safeParse(value).success;
+}
+
+/** Shown on a call that the LLM mock answered in place of the AI Gym. */
+export const FALLBACK_DETAIL =
+	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
 export function foldSources(
 	sources: ReplySource[],
 	reported: ReadonlySet<unknown> = new Set(),
+	fallbackReason?: ToolCallFallbackReason,
 ): ToolCallSimulation | undefined {
 	if (sources.length === 0) return undefined;
 	// Only known values pass, in the order of the enum, so the list is stable for one tool call.
 	const evidence = toolCallEvidenceSchema.options.filter((item) => reported.has(item));
+	const madeUp = sources.includes('made_up');
 	return {
-		...(sources.includes('made_up')
+		...(madeUp
 			? { route: 'simulated_made_up', reason: 'invented_by_llm' }
 			: { route: 'simulated', reason: 'served_from_world' }),
+		...(madeUp && fallbackReason ? { detail: FALLBACK_DETAIL, fallbackReason } : {}),
 		...(evidence.length > 0 ? { evidence } : {}),
 	};
-}
-
-/**
- * A served reply must be one a real service could send. Anything else is a broken backend, so the
- * call is blocked as unavailable, not recorded as served.
- */
-function validReply(reply: SimulatedReply): SimulatedReply {
-	if (reply.outcome !== 'served') return reply;
-	if (!Number.isInteger(reply.status) || reply.status < 200 || reply.status > 599) {
-		return {
-			outcome: 'unavailable',
-			detail: `The simulator sent an invalid status (${String(reply.status)}).`,
-		};
-	}
-	if (reply.source !== 'world_state' && reply.source !== 'made_up') {
-		return { outcome: 'unavailable', detail: 'The simulator sent a reply with no source.' };
-	}
-	return reply;
 }
 
 function blocked(reason: ToolCallReason, detail?: string): ToolCallSimulation {
@@ -614,6 +703,16 @@ function stringHeaders(headers: IHttpRequestOptions['headers']): Record<string, 
 		else if (typeof value === 'number' || typeof value === 'boolean') result[name] = `${value}`;
 		else if (Array.isArray(value))
 			result[name] = value.filter((part) => typeof part === 'string').join(', ');
+	}
+	return result;
+}
+
+/** Appends each value of a list, so `set-cookie` stays one header for each cookie. */
+function responseHeaders(headers: Record<string, string | string[]> = {}): Headers {
+	const result = new Headers({ 'content-type': 'application/json' });
+	for (const [name, value] of Object.entries(headers)) {
+		result.delete(name);
+		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
 }

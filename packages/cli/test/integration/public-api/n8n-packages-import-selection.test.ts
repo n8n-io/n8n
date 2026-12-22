@@ -693,6 +693,7 @@ describe('POST /n8n-packages/import-selection project and folder scopes', () => 
 	});
 
 	it('still refuses a user who may not update the existing project', async () => {
+		// The editor may apply into the project. That must not let a package import update it.
 		const project = await createTeamProject('Target', owner);
 		const editor = await createMemberWithApiKey({ scopes: ['workflow:import'] });
 		await linkUserToProject(editor, project, 'project:editor');

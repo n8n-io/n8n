@@ -1,3 +1,4 @@
+import { serializedProjectSchema } from '../../packages/project.schema';
 import {
 	promotionApplyCheckSchema,
 	promotionBindingConflictSchema,
@@ -59,10 +60,20 @@ describe('promotionMissingDependencySchema', () => {
 		},
 	);
 
-	it('requires a workflow that uses the dependency', () => {
+	it.each([
+		['variable', { kind: 'variable', id: undefined, credentialType: undefined }],
+		['workflow', { kind: 'workflow', credentialType: undefined }],
+	])('requires a workflow that uses a %s dependency', (_kind, overrides) => {
 		expect(
-			promotionMissingDependencySchema.safeParse({ ...credential, consumers: [] }).success,
+			promotionMissingDependencySchema.safeParse({ ...credential, ...overrides, consumers: [] })
+				.success,
 		).toBe(false);
+	});
+
+	it('accepts a credential that no workflow uses', () => {
+		const selected = { ...credential, consumers: [] };
+
+		expect(promotionMissingDependencySchema.parse(selected)).toEqual(selected);
 	});
 
 	it('accepts an entry that names the project of the dependency', () => {
@@ -144,7 +155,6 @@ describe('promotionDependencyWarningSchema', () => {
 		code: 'missing-on-source',
 		id: 'workflow2',
 		name: 'Notify',
-		blocking: false,
 		consumers,
 	};
 
@@ -188,6 +198,19 @@ describe('promotionApplyCheckSchema', () => {
 		blocking: true,
 		consumers,
 	};
+
+	it('keeps the icon color from the package when reporting a missing project', () => {
+		const project = {
+			id: 'project1',
+			name: 'Orders',
+			icon: { type: 'icon', value: 'folder', color: 'primary' },
+		};
+		const missingProjects = [serializedProjectSchema.parse(project)];
+
+		const result = promotionApplyCheckSchema.parse({ ...check, missingProjects });
+
+		expect(result.missingProjects).toEqual([project]);
+	});
 
 	it('accepts a check whose only entry is a missing dependency', () => {
 		const withDependency = { ...check, missingDependencies: [outsideAccess] };

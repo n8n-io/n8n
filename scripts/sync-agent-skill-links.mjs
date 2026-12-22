@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { lstat, mkdir, readdir, readlink, stat, symlink, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -207,11 +207,93 @@ const removeUnexpectedSymlinks = async ({ harness, sharedSkillNames, actions }) 
 	}
 };
 
+const targetExists = async (filePath) => {
+	try {
+		await stat(filePath);
+		return true;
+	} catch (error) {
+		if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+		throw error;
+	}
+};
+
+const extractYamlDescription = (frontmatter) => {
+	const lines = frontmatter.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		const match = /^description:\s*(.*)$/.exec(lines[i]);
+		if (!match) continue;
+		const rest = match[1].trim();
+		if (/^[>|][+-]?$/.test(rest)) {
+			const blockLines = [];
+			for (let j = i + 1; j < lines.length; j++) {
+				if (/^\s+\S/.test(lines[j])) blockLines.push(lines[j].trim());
+				else if (/^\s*$/.test(lines[j])) continue;
+				else break;
+			}
+			return blockLines.join(' ').trim();
+		}
+		return rest.replace(/^['"]|['"]$/g, '').trim();
+	}
+	return '';
+};
+
+const validateSkillMetadata = async ({ skillNames, errors }) => {
+	for (const skillName of skillNames) {
+		const skillDir = path.join(sharedSkillsDir, skillName);
+		const skillFile = path.join(skillDir, 'SKILL.md');
+		const content = await readFile(skillFile, 'utf-8');
+
+		const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+		if (!fmMatch) {
+			errors.push(`${formatPath(skillFile)}: missing YAML frontmatter block`);
+			continue;
+		}
+
+		const fm = fmMatch[1];
+		const nameMatch = /^name:\s*(.+)$/m.exec(fm);
+		const expectedName = `n8n:${skillName}`;
+
+		if (!nameMatch) {
+			errors.push(`${formatPath(skillFile)}: frontmatter missing \`name\``);
+		} else {
+			const actualName = nameMatch[1].trim().replace(/^['"]|['"]$/g, '');
+			if (actualName !== expectedName) {
+				errors.push(
+					`${formatPath(skillFile)}: frontmatter name \`${actualName}\` must be \`${expectedName}\``,
+				);
+			}
+		}
+
+		if (!extractYamlDescription(fm)) {
+			errors.push(`${formatPath(skillFile)}: frontmatter missing non-empty \`description\``);
+		}
+
+		const withoutCodeBlocks = content.replace(/```[\s\S]*?```/g, '');
+		const linkRegex = /\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]*)?\)/g;
+		for (const match of withoutCodeBlocks.matchAll(linkRegex)) {
+			const rawTarget = match[1];
+			if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+			if (rawTarget.startsWith('../blob/') || rawTarget.includes('<')) continue;
+			const targetPath = rawTarget.split('?')[0];
+			if (!targetPath.startsWith('./') && !targetPath.startsWith('../') && !targetPath.endsWith('.md'))
+				continue;
+			const resolved = path.resolve(skillDir, targetPath);
+			if (!(await targetExists(resolved))) {
+				errors.push(`${formatPath(skillFile)}: broken relative link \`${rawTarget}\``);
+			}
+		}
+	}
+};
+
 const syncLinks = async ({ check }) => {
 	const skillNames = await listSharedSkillNames();
 	const sharedSkillNames = new Set(skillNames);
 	const errors = [];
 	const actions = [];
+
+	if (check) {
+		await validateSkillMetadata({ skillNames, errors });
+	}
 
 	for (const harness of harnessSkillDirs) {
 		const harnessDirReady = await ensureHarnessSkillDir({ harness, check, errors, actions });

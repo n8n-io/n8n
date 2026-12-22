@@ -6,7 +6,7 @@ import {
 	NodeOperationError,
 	jsonParse,
 } from 'n8n-workflow';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 function makeAllPropertiesRequired(schema: JSONSchema7): JSONSchema7 {
 	function isPropertySchema(property: unknown): property is JSONSchema7 {

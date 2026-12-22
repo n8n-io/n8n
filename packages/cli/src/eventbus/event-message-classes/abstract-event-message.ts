@@ -45,17 +45,6 @@ function modifyUnderscoredKeys(
 	return result;
 }
 
-export const isEventMessage = (candidate: unknown): candidate is AbstractEventMessage => {
-	const o = candidate as AbstractEventMessage;
-	if (!o) return false;
-	return (
-		o.eventName !== undefined &&
-		o.id !== undefined &&
-		o.ts !== undefined &&
-		o.getEventName !== undefined
-	);
-};
-
 export const isEventMessageOptions = (
 	candidate: unknown,
 ): candidate is AbstractEventMessageOptions => {

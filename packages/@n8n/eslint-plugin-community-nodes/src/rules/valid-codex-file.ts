@@ -17,17 +17,20 @@ import type { CodexOwner, NodeIdentity } from '../utils/index.js';
 
 const CODEX_VERSION = '1.0';
 
+/** The documented fields, plus "subcategories" and "alias", which n8n reads too */
 const ALLOWED_CODEX_FIELDS = new Set([
 	'node',
 	'nodeVersion',
 	'codexVersion',
 	'categories',
+	'subcategories',
 	'resources',
 	'alias',
 ]);
 
 type AllowedFieldsMessageId = 'unsupportedCodexField';
-type CodexVersionMessageId = 'wrongCodexVersion';
+type CodexVersionMessageId = 'missingCodexVersion' | 'wrongCodexVersion';
+type ResourcesMessageId = 'missingResources';
 type NodeNameMessageId = 'missingNode' | 'wrongNode';
 type NodeVersionMessageId = 'missingNodeVersion' | 'wrongNodeVersion';
 
@@ -41,7 +44,11 @@ export const ValidCodexFileRule = createRule({
 		},
 		messages: {
 			unsupportedCodexField:
-				'"{{ field }}" is not a supported field in a codex file. Remove it. Only "node", "nodeVersion", "codexVersion", "categories", "resources" and "alias" are supported.',
+				'"{{ field }}" is not a supported field in a codex file. Remove it. Only "node", "nodeVersion", "codexVersion", "categories", "subcategories", "resources" and "alias" are supported.',
+			missingResources:
+				'Add a "resources" object with the documentation links of the node. Without it, n8n ignores the whole codex file, including "categories".',
+			missingCodexVersion:
+				'Add a "codexVersion" field set to "{{ expected }}", the current version of the codex format.',
 			wrongCodexVersion:
 				'"codexVersion" is "{{ actual }}" but the current codex version is "{{ expected }}".',
 			missingNode:
@@ -82,12 +89,17 @@ export const ValidCodexFileRule = createRule({
 
 				const problems = [
 					...checkAllowedFields(root),
+					// n8n only reads the codex of a node registered in "n8n.nodes", so the
+					// name of any other node is not known
+					checkNodeName(
+						root,
+						owner.status === 'unregistered' ? null : packageName,
+						codexNode.name,
+						sourceCode,
+					),
+					checkNodeVersion(root, codexNode.version, sourceCode),
 					checkCodexVersion(root, sourceCode),
-					// n8n only reads the codex of a node registered in "n8n.nodes"
-					owner.status !== 'unregistered' && packageName
-						? checkNodeName(root, packageName, codexNode.name, sourceCode)
-						: null,
-					codexNode.version !== null ? checkNodeVersion(root, codexNode.version, sourceCode) : null,
+					checkResources(root),
 				];
 				for (const problem of problems) {
 					if (problem) {
@@ -119,7 +131,15 @@ function checkCodexVersion(
 	sourceCode: TSESLint.SourceCode,
 ): Problem<CodexVersionMessageId> | null {
 	const value = findJsonProperty(root, 'codexVersion')?.value;
-	if (!value || getStringLiteralValue(value) === CODEX_VERSION) {
+	if (!value) {
+		return {
+			node: root,
+			messageId: 'missingCodexVersion',
+			data: { expected: CODEX_VERSION },
+			fix: (fixer) => insertFirstField(fixer, root, sourceCode, 'codexVersion', CODEX_VERSION),
+		};
+	}
+	if (getStringLiteralValue(value) === CODEX_VERSION) {
 		return null;
 	}
 
@@ -131,16 +151,36 @@ function checkCodexVersion(
 	};
 }
 
+function checkResources(root: TSESTree.ObjectExpression): Problem<ResourcesMessageId> | null {
+	const value = findJsonProperty(root, 'resources')?.value;
+	if (value?.type === AST_NODE_TYPES.ObjectExpression) {
+		return null;
+	}
+
+	return { node: value ?? root, messageId: 'missingResources' };
+}
+
+/** `nodeVersion` is null when the node's file is missing or its version cannot be read */
 function checkNodeVersion(
 	root: TSESTree.ObjectExpression,
-	nodeVersion: number,
+	nodeVersion: number | null,
 	sourceCode: TSESLint.SourceCode,
 ): Problem<NodeVersionMessageId> | null {
-	// The codex docs write the version as a string with a decimal, like "1.0"
-	const expected = Number.isInteger(nodeVersion) ? `${nodeVersion}.0` : String(nodeVersion);
+	const expected = nodeVersion === null ? '<node-version>' : formatNodeVersion(nodeVersion);
 	const value = findJsonProperty(root, 'nodeVersion')?.value;
 	if (!value) {
-		return { node: root, messageId: 'missingNodeVersion', data: { expected } };
+		return {
+			node: root,
+			messageId: 'missingNodeVersion',
+			data: { expected },
+			fix:
+				nodeVersion === null
+					? null
+					: (fixer) => insertFirstField(fixer, root, sourceCode, 'nodeVersion', expected),
+		};
+	}
+	if (nodeVersion === null) {
+		return null;
 	}
 
 	const actual = value.type === AST_NODE_TYPES.Literal ? value.value : null;
@@ -156,31 +196,40 @@ function checkNodeVersion(
 	};
 }
 
-/** `nodeName` is null when the node's file is missing or has no readable name */
+/** The codex docs write the version as a string with a decimal, like "1.0" */
+function formatNodeVersion(nodeVersion: number): string {
+	return Number.isInteger(nodeVersion) ? `${nodeVersion}.0` : String(nodeVersion);
+}
+
+/**
+ * `packageName` is null when the package or its registration of the node is
+ * not known, and `nodeName` when the node's file is missing or has no readable
+ * name. A missing "node" field is reported either way, the value only when
+ * the package is known
+ */
 function checkNodeName(
 	root: TSESTree.ObjectExpression,
-	packageName: string,
+	packageName: string | null,
 	nodeName: string | null,
 	sourceCode: TSESLint.SourceCode,
 ): Problem<NodeNameMessageId> | null {
-	const prefix = `${packageName}.`;
+	const prefix = `${packageName ?? '<package-name>'}.`;
 	const expected = `${prefix}${nodeName ?? '<node-name>'}`;
 	const value = findJsonProperty(root, 'node')?.value;
 
 	if (!value) {
-		const [firstProperty] = root.properties;
-		const afterBrace = root.range[0] + 1;
-		// Repeat the whitespace after "{", so the new field lines up with the others
-		const indent = firstProperty ? sourceCode.text.slice(afterBrace, firstProperty.range[0]) : '';
-		const field = `${indent}"node": ${JSON.stringify(expected)}${firstProperty ? ',' : ''}`;
 		return {
 			node: root,
 			messageId: 'missingNode',
 			data: { expected },
-			fix: nodeName
-				? (fixer) => fixer.insertTextAfterRange([root.range[0], afterBrace], field)
-				: null,
+			fix:
+				packageName && nodeName
+					? (fixer) => insertFirstField(fixer, root, sourceCode, 'node', expected)
+					: null,
 		};
+	}
+	if (!packageName) {
+		return null;
 	}
 
 	const actual = getStringLiteralValue(value) ?? '';
@@ -197,6 +246,21 @@ function checkNodeName(
 		data: { actual: displayValue(value, sourceCode), expected },
 		fix: nodeName ? (fixer) => fixer.replaceText(value, JSON.stringify(expected)) : null,
 	};
+}
+
+function insertFirstField(
+	fixer: TSESLint.RuleFixer,
+	root: TSESTree.ObjectExpression,
+	sourceCode: TSESLint.SourceCode,
+	key: string,
+	value: string,
+): TSESLint.RuleFix {
+	const [firstProperty] = root.properties;
+	const afterBrace = root.range[0] + 1;
+	// Repeat the whitespace after "{", so the new field lines up with the others
+	const indent = firstProperty ? sourceCode.text.slice(afterBrace, firstProperty.range[0]) : '';
+	const field = `${indent}"${key}": ${JSON.stringify(value)}${firstProperty ? ',' : ''}`;
+	return fixer.insertTextAfterRange([root.range[0], afterBrace], field);
 }
 
 /** A string without its quotes, any other value as written */

@@ -5,8 +5,8 @@
 declare module 'vue-agile';
 
 declare module 'markdown-it-footnote' {
-	import type MarkdownIt from 'markdown-it';
-	const footnotePlugin: MarkdownIt.PluginSimple;
+	import type { PluginSimple } from 'markdown-it';
+	const footnotePlugin: PluginSimple;
 	export default footnotePlugin;
 }
 
@@ -163,6 +163,8 @@ declare module 'wa-sqlite/src/examples/AccessHandlePoolVFS.js' {
 	export class AccessHandlePoolVFS implements SQLiteVFS {
 		name: string;
 		mxPathName?: number;
+
+		constructor(name: string, module: unknown);
 
 		/** Create a new AccessHandlePoolVFS instance */
 		static create(name: string, module: unknown): Promise<AccessHandlePoolVFS>;

@@ -8,6 +8,7 @@ export const actionTypes = [
 	'timeSaved',
 	'workflow-mcp-access',
 	'instance-mcp-access',
+	'gatewayCredits',
 ] as const;
 
 export type ActionType = (typeof actionTypes)[number];

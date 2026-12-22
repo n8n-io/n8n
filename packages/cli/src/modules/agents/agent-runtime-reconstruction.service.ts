@@ -3,13 +3,11 @@ import {
 	createWriteTodosTool,
 	raceWithAbort,
 	throwIfAborted,
-	CORE_WORKSPACE_TOOL_NAMES,
-	DELEGATE_SUB_AGENT_TOOL_NAME,
-	FLAG_MEMORY_TOOL_NAME,
-	RECALL_MEMORY_TOOL_NAME,
-	WRITE_TODOS_TOOL_NAME,
 	type Agent as RuntimeAgent,
+	type AgentDbMessage,
+	type AgentInputBoundary,
 	type CreateDelegateSubAgentToolOptions,
+	type MemoryClock,
 	BuiltTool,
 	createModel,
 	getCatalogModelId,
@@ -24,9 +22,7 @@ import {
 } from '../mcp-guard/mcp-guard-fetch';
 import type { HydrationModel } from '../mcp-guard/hydration-llm';
 import { wrapToolForApproval } from '@n8n/agents/tool';
-import { isRecord } from '@n8n/utils/is-record';
 import { actionNeedsApproval } from './integrations/integration-tool-definitions';
-import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import type { LanguageModel } from 'ai';
 import {
 	AI_GATEWAY_MANAGED_TAG,
@@ -41,6 +37,7 @@ import {
 	type AgentApprovalRoute,
 	type AgentIntegrationConfig,
 	type AgentToolGuardrailConfig,
+	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailKind,
 	type BudgetGuardrailConfig,
 	type AgentJsonConfig,
@@ -54,7 +51,7 @@ import {
 } from '@n8n/api-types';
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import type { OperationContext, User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -75,6 +72,7 @@ import { ProxyTokenManager } from '@/services/proxy-token-manager';
 import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { withSkillWorkflowMentionHint, WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { EmbeddingProviderOptions } from '@/modules/knowledge/vector-stores/embedding-credential';
@@ -97,7 +95,10 @@ import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentWorkspaceService } from './agent-workspace.service';
 import type { AgentRuntimeInstrumentation } from './evaluation/agent-evaluation.contracts';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
-import { buildFileUploadGuidance } from './integrations/integration-tool-descriptions';
+import {
+	buildChannelToolGroupDescription,
+	buildFileUploadGuidance,
+} from './integrations/integration-tool-descriptions';
 import { createConversationTools } from './integrations/conversation-tools';
 import {
 	createIntegrationActionTool,
@@ -119,20 +120,17 @@ import { buildMcpClientForServer } from './json-config/mcp-client-factory';
 import { resolveCredentialAwareModelConfig } from './json-config/model-config';
 import { AgentRepository } from './repositories/agent.repository';
 import { AgentSecureRuntime } from './runtime/agent-secure-runtime';
+import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
 import { createN8nDelegateSubAgentTool } from './sub-agents/delegate-sub-agent-tool';
 import { SubAgentRunner } from './sub-agents/sub-agent-runner';
 import { buildToolRegistry, type ReferencedToolKind, type ToolRegistry } from './tool-registry';
-import { AGENT_PLAN_TOOL_NAMES } from './plans/agent-plan.schema';
-import { BACKGROUND_JOBS_TOOL_NAME } from './background/background-job-messages';
-import { createGetEnvironmentTool, GET_ENVIRONMENT_TOOL_NAME } from './tools/environment-tool';
-import {
-	createMarkSessionFailedTool,
-	MARK_SESSION_FAILED_TOOL_NAME,
-} from './tools/mark-session-failed.tool';
-import {
-	createReadBinaryDataTool,
-	READ_BINARY_DATA_TOOL_NAME,
-} from './tools/read-binary-data.tool';
+import { createGetEnvironmentTool } from './tools/environment-tool';
+import { createMarkSessionFailedTool } from './tools/mark-session-failed.tool';
+import { CLOUD_BROWSER_START_SESSION_TOOL_NAME } from './cloud-browser/cloud-browser.constants';
+import { SystemAgentRegistry } from './system-agents/system-agent-registry';
+import { createSendFeedbackTool } from './tools/send-feedback.tool';
+import { AgentTraceCollectionService } from './agent-trace-collection.service';
+import { createReadBinaryDataTool } from './tools/read-binary-data.tool';
 import type { WorkflowToolContext, WorkflowToolExecutionMode } from './tools/workflow-tool-factory';
 import {
 	findWorkflowToolWorkflow,
@@ -150,7 +148,7 @@ import {
 	AgentSandboxFilesService,
 	SANDBOX_FILES_INSTRUCTIONS,
 } from './agent-sandbox-files.service';
-import { createImportFilesTool, IMPORT_FILES_TOOL_NAME } from './tools/import-files.tool';
+import { createImportFilesTool } from './tools/import-files.tool';
 /**
  * `inline` runs an agent defined in a workflow node's parameters: no entity
  * row exists, so anything keyed on a real agent id (checkpoints, knowledge
@@ -173,6 +171,8 @@ export interface ReconstructedAgentRuntime {
 	modelCredentialGatewayManaged?: boolean;
 	/** Saved tool guardrail config. Absent when the agent has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrail config. Absent when the agent has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/**
 	 * A model instance for the jailbreak/nsfw/topicalAlignment
 	 * guardrail kinds, resolved from the agent's own model and credential the
@@ -191,7 +191,20 @@ export interface ReconstructedAgentRuntime {
 	 * guardrail uses the approval response.
 	 */
 	guardrailApproval?: ToolGuardrailApprovalContext;
+	/** Messages to add before the agent's next step in a thread. Absent when nothing adds input. */
+	getPendingInputMessages?: (
+		threadId: string,
+		boundary: AgentInputBoundary,
+	) => Promise<AgentDbMessage[]>;
+	/**
+	 * Ends what the tools hold for a thread, when its run ended. The run counts as done only after
+	 * it. Absent when no tool holds anything.
+	 */
+	onRunEnd?: (threadId: string) => Promise<void>;
 }
+
+/** Hooks that the tools of a runtime give to the run, for example to add input between steps. */
+type RuntimeHooks = Pick<ReconstructedAgentRuntime, 'getPendingInputMessages' | 'onRunEnd'>;
 
 export interface SubAgentDelegationConfig {
 	sourcesById: Record<string, SubAgentSource>;
@@ -206,6 +219,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	memoryOwnerAgentId: string;
 	projectId: string;
 	credentialProvider: AgentCredentialProvider;
+	/**
+	 * The model of the agent, for the run and for model-based guardrails. It
+	 * replaces the model that the config and its credential give.
+	 */
+	model?: ModelConfig;
 	/**
 	 * The `ctx` of the run that builds this runtime. A cached runtime outlives the
 	 * run, so tool handlers read the `ctx` of their own run from the run options.
@@ -240,6 +258,16 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	 */
 	user?: User;
 	attributionUserId?: string;
+	/** The thread of the turn that delegated this run. Only delegated runs have one. */
+	parentThreadId?: string;
+	/** The background job of this run. Only background runs have one. */
+	backgroundJobId?: string;
+	/**
+	 * Publisher of a production run. Used as the personal-route fallback for
+	 * production runs, including n8n Chat and Public API calls with an
+	 * attribution user. Project credentials do not need this id.
+	 */
+	publishedById?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -262,6 +290,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	rootSessionId?: string;
 	rootSessionCapUsd?: number;
 	budgetForwarded?: boolean;
+	/**
+	 * The safe testing flag of `user`, when the caller already read it. It turns the MCP guard on
+	 * in the preview chat. When it is absent, the reconstruction reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
 }
 
 interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
@@ -298,6 +331,10 @@ interface RuntimeDependencies
 	parentAgentIdForDelegation: string;
 	backgroundTasksEnabled: boolean;
 	planToolsEnabled: boolean;
+	/** The agent shares its traces with the n8n team, so the run gets `send_feedback`. */
+	feedbackToolEnabled?: boolean;
+	/** The cloud browser is on for the agent of the run, so the run gets the browser tools. */
+	cloudBrowserEnabled?: boolean;
 }
 
 interface ToolRunIdentity {
@@ -307,6 +344,12 @@ interface ToolRunIdentity {
 	agentId?: string;
 	integrationType?: string;
 	userId?: string;
+	/**
+	 * User the credential check uses. The interactive or attribution user, or
+	 * the publisher when a published run has neither. Absent closes the
+	 * personal route.
+	 */
+	actingUserId?: string;
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	agentServiceAccountId?: string;
@@ -319,32 +362,10 @@ interface ToolRunIdentity {
 	guardModel?: HydrationModel;
 }
 
-/** The workspace of a run, with the tools that are eager only because the workspace attached them. */
+/** The workspace of a run, when attached. */
 interface AttachedWorkspace {
-	/** Unset for a delegated run, which uses the sandbox of the parent, and when the workspace failed to attach. */
+	/** Unset for a delegated run, which uses the parent's sandbox only, and when the workspace failed to attach. */
 	handle?: AgentSandboxRuntime;
-	eagerToolNames: string[];
-}
-
-/**
- * Harness tools stay eager, so the model sees their schemas without a tool search.
- * The user's own tools (workflow, node, integration, MCP) stay deferred.
- */
-function harnessEagerToolNames(params: RuntimeDependencies): string[] {
-	return [
-		...CORE_WORKSPACE_TOOL_NAMES,
-		'load_skill',
-		MARK_SESSION_FAILED_TOOL_NAME,
-		DELEGATE_SUB_AGENT_TOOL_NAME,
-		WRITE_TODOS_TOOL_NAME,
-		READ_BINARY_DATA_TOOL_NAME,
-		GET_ENVIRONMENT_TOOL_NAME,
-		RECALL_MEMORY_TOOL_NAME,
-		FLAG_MEMORY_TOOL_NAME,
-		...Object.values(AGENT_PLAN_TOOL_NAMES),
-		// Only top-level runs with background tasks get these tools.
-		...(params.backgroundTasksEnabled ? [BACKGROUND_JOBS_TOOL_NAME] : []),
-	];
 }
 
 async function getChatIntegrationToolServices() {
@@ -431,7 +452,7 @@ function workflowToolAttribution({
 	ToolRunIdentity,
 	'agentServiceAccountId' | 'delegatingAgentId'
 > {
-	if (!agentServiceAccountId || !Container.get(AgentsConfig).serviceAccountsEnabled) return {};
+	if (!agentServiceAccountId) return {};
 	return {
 		agentServiceAccountId,
 		// Only a sub-agent runtime has a delegating agent; delegation is one level deep.
@@ -439,6 +460,15 @@ function workflowToolAttribution({
 			? { delegatingAgentId: parentAgentIdForDelegation }
 			: {}),
 	};
+}
+
+type SafeTestingScope = Pick<RuntimeReconstructionOptions, 'runType' | 'previewChat' | 'user'>;
+
+/** Only a preview chat test run of an interactive user can use the MCP guard. */
+function canUseSafeTesting(
+	options: SafeTestingScope,
+): options is SafeTestingScope & { user: User } {
+	return options.runType === 'test' && options.previewChat === true && options.user !== undefined;
 }
 
 /** The guardrail kinds whose check runs on an LLM rather than a local pattern. */
@@ -455,7 +485,8 @@ function isModelBasedKind(guardrail: AgentToolGuardrailConfig): boolean {
 /** A `workflow`-kind guardrail needs the callable-workflow machinery on the runtime. */
 function hasWorkflowGuardrail(config: AgentJsonConfig): boolean {
 	return (
-		config.config?.guardrails?.tools?.some((guardrail) => guardrail.kind === 'workflow') === true
+		config.config?.guardrails?.tools?.some((guardrail) => guardrail.kind === 'workflow') === true ||
+		config.config?.guardrails?.main?.some((guardrail) => guardrail.kind === 'workflow') === true
 	);
 }
 
@@ -468,7 +499,14 @@ function buildToolGuardrailApprovalContext(
 	options: RuntimeReconstructionOptions,
 ): ToolGuardrailApprovalContext | undefined {
 	const tools = options.config.config?.guardrails?.tools ?? [];
-	if (!tools.some((guardrail) => guardrail.response === 'approval')) return undefined;
+	const main = options.config.config?.guardrails?.main ?? [];
+	const budgetAlert = options.config.config?.guardrails?.budget?.alertConfigurationId;
+	if (
+		!tools.some((g) => g.response === 'approval') &&
+		!main.some((g) => g.response === 'approval') &&
+		budgetAlert === undefined
+	)
+		return undefined;
 	return {
 		agentId: options.memoryOwnerAgentId,
 		projectId: options.projectId,
@@ -504,6 +542,7 @@ export class AgentRuntimeReconstructionService {
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
 		private readonly sandboxFiles: AgentSandboxFilesService,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
 	) {}
 
 	async reconstructFromAgentEntity(
@@ -524,6 +563,7 @@ export class AgentRuntimeReconstructionService {
 			attributionUserId,
 			abortSignal,
 			ctx,
+			safeTestingEnabled,
 		}: {
 			/** Pass false when the caller cannot resume a suspended run (workflow executions). */
 			supportsHitl?: boolean;
@@ -537,6 +577,8 @@ export class AgentRuntimeReconstructionService {
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
 			ctx?: OperationContext;
+			/** Pre-resolved safe testing flag from the runtime cache so the key and the guard match. */
+			safeTestingEnabled?: boolean;
 		} = {},
 	): Promise<ReconstructedAgentRuntime & { userToolAccessSnapshot?: UserToolAccessSnapshot }> {
 		if (!agentEntity.schema) {
@@ -606,6 +648,9 @@ export class AgentRuntimeReconstructionService {
 			subAgentDelegation,
 			user,
 			attributionUserId,
+			...(runType === 'production' && agentEntity.activeVersion?.publishedById
+				? { publishedById: agentEntity.activeVersion.publishedById }
+				: {}),
 			...(agentEntity.identityId ? { agentServiceAccountId: agentEntity.identityId } : {}),
 			instrumentation,
 			abortSignal,
@@ -614,6 +659,7 @@ export class AgentRuntimeReconstructionService {
 			allowBackgroundTasks,
 			allowPlanTools,
 			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
+			...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
 			previewChat,
 		});
 		return {
@@ -705,7 +751,6 @@ export class AgentRuntimeReconstructionService {
 	private async loadAgentUsableCredentialIds(projectId: string, user: User): Promise<Set<string>> {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		return new Set(usable.map((credential) => credential.id));
@@ -743,7 +788,7 @@ export class AgentRuntimeReconstructionService {
 			}
 			const usableIds = credentialIds.length > 0 ? await loadUsableIds() : undefined;
 			if (usableIds && !credentialIds.every((id) => usableIds.has(id))) {
-				return denied('The tool uses a credential that agents cannot use yet');
+				return denied('The tool uses a credential that this agent cannot use');
 			}
 			return { credentialIds, workflowIds: [] };
 		}
@@ -886,8 +931,19 @@ export class AgentRuntimeReconstructionService {
 	}
 
 	private async reconstructRuntime(
-		options: RuntimeReconstructionOptions,
+		input: RuntimeReconstructionOptions,
 	): Promise<ReconstructedAgentRuntime> {
+		const options: RuntimeReconstructionOptions = {
+			...input,
+			safeTestingEnabled:
+				input.safeTestingEnabled ??
+				(canUseSafeTesting(input)
+					? await raceWithAbort(
+							async () => await this.isSafeTestingEnabled(input),
+							input.abortSignal,
+						)
+					: false),
+		};
 		const unavailable = [...(options.unavailableTools ?? [])];
 		const needsGoalBasedFlags =
 			options.runtimeProfile === 'top-level' &&
@@ -907,6 +963,14 @@ export class AgentRuntimeReconstructionService {
 			options.runtimeProfile === 'top-level' &&
 			options.allowPlanTools !== false &&
 			goalBasedFlags.planToolsEnabled;
+		const feedbackToolEnabled = await raceWithAbort(
+			async () => await this.isFeedbackToolEnabled(options),
+			options.abortSignal,
+		);
+		const cloudBrowserEnabled = await raceWithAbort(
+			async () => await this.isCloudBrowserEnabled(options),
+			options.abortSignal,
+		);
 		const runtime = await this.buildCancellableRuntime(
 			options,
 			backgroundTasksEnabled,
@@ -919,8 +983,9 @@ export class AgentRuntimeReconstructionService {
 				tools: unavailable,
 			});
 		}
+		let runtimeHooks: RuntimeHooks;
 		try {
-			await raceWithAbort(
+			runtimeHooks = await raceWithAbort(
 				async () =>
 					await this.injectRuntimeDependencies({
 						...options,
@@ -931,6 +996,8 @@ export class AgentRuntimeReconstructionService {
 							options.parentAgentIdForDelegation ?? options.memoryOwnerAgentId,
 						backgroundTasksEnabled,
 						planToolsEnabled,
+						feedbackToolEnabled,
+						cloudBrowserEnabled,
 					}),
 				options.abortSignal,
 			);
@@ -939,14 +1006,20 @@ export class AgentRuntimeReconstructionService {
 			if (options.abortSignal?.aborted) void this.closeCancelledRuntime(runtime.agent);
 			throw error;
 		}
-		const guardrailWorkflowContext = hasWorkflowGuardrail(options.config)
-			? await this.buildWorkflowToolContext(
-					this.toolRunIdentity(options, backgroundTasksEnabled),
-					options.instrumentation?.configureToolAdditionalData,
-					options.user,
-				)
+		// Tool guardrails ride the approvals module: without it, saved guardrail
+		// configs stay inert at run time and a stale entry must not run checks.
+		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
+		const guardrailWorkflowContext =
+			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
+				? await this.buildWorkflowToolContext(
+						this.toolRunIdentity(options, backgroundTasksEnabled),
+						options.instrumentation?.configureToolAdditionalData,
+						options.user,
+					)
+				: undefined;
+		const guardrailApproval = toolGuardrailsEnabled
+			? buildToolGuardrailApprovalContext(options)
 			: undefined;
-		const guardrailApproval = buildToolGuardrailApprovalContext(options);
 		return {
 			agent: runtime.agent,
 			toolRegistry: buildToolRegistry(runtime.resolvedTools),
@@ -957,15 +1030,21 @@ export class AgentRuntimeReconstructionService {
 			...(options.config.credential === AI_GATEWAY_MANAGED_TAG
 				? { modelCredentialGatewayManaged: true }
 				: {}),
-			...(options.config.config?.guardrails?.tools?.length
+			...(toolGuardrailsEnabled && options.config.config?.guardrails?.tools?.length
 				? { toolGuardrails: options.config.config.guardrails.tools }
 				: {}),
-			...(runtime.guardrailModel !== undefined ? { guardrailModel: runtime.guardrailModel } : {}),
-			...(runtime.guardrailModelId !== undefined
+			...(toolGuardrailsEnabled && options.config.config?.guardrails?.main?.length
+				? { modelGuardrails: options.config.config.guardrails.main }
+				: {}),
+			...(toolGuardrailsEnabled && runtime.guardrailModel !== undefined
+				? { guardrailModel: runtime.guardrailModel }
+				: {}),
+			...(toolGuardrailsEnabled && runtime.guardrailModelId !== undefined
 				? { guardrailModelId: runtime.guardrailModelId }
 				: {}),
 			...(guardrailWorkflowContext !== undefined ? { guardrailWorkflowContext } : {}),
 			...(guardrailApproval !== undefined ? { guardrailApproval } : {}),
+			...runtimeHooks,
 		};
 	}
 
@@ -1044,18 +1123,25 @@ export class AgentRuntimeReconstructionService {
 			wrapApproval,
 		);
 		const modelFetch = instrumentation?.modelFetch ?? aiProxyFetch;
-		const guardrail = await this.resolveGuardrailModel(config, credentialProvider, modelFetch);
+		const guardrail = await this.resolveGuardrailModel(
+			config,
+			credentialProvider,
+			modelFetch,
+			options.model,
+		);
 		const reconstructed = await buildFromJson(config, toolDescriptors, {
 			wrapApproval: (tool, ref) => wrapApproval(tool, ref.approvalRoute),
 			toolExecutor,
 			credentialProvider,
+			model: options.model,
 			resolveTool: async (ref) => {
 				const resolved = await toolResolver(ref);
 				if (resolved) resolvedTools.push(resolved);
 				return resolved;
 			},
 			skills,
-			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId),
+			memoryFactory: this.getMemoryFactory(memoryOwnerAgentId, instrumentation?.memoryClock),
+			memoryClock: instrumentation?.memoryClock,
 			buildMcpClient,
 			resolveManagedEmbeddingProviderOptions: async () =>
 				await this.resolveManagedEmbeddingProviderOptions(projectId),
@@ -1086,18 +1172,27 @@ export class AgentRuntimeReconstructionService {
 		config: AgentJsonConfig,
 		credentialProvider: AgentCredentialProvider,
 		modelFetch: ReturnType<typeof createAiProxyFetch>,
+		model?: ModelConfig,
 	): Promise<{ model: LanguageModel; modelId: string } | undefined> {
-		const guardrails = config.config?.guardrails?.tools;
-		if (!guardrails?.some(isModelBasedKind) || config.model.trim() === '') return undefined;
+		const toolGuardrails = config.config?.guardrails?.tools;
+		const modelGuardrails = config.config?.guardrails?.main;
+		if (
+			!(toolGuardrails?.some(isModelBasedKind) || modelGuardrails?.some(isModelBasedKind)) ||
+			config.model.trim() === ''
+		)
+			return undefined;
 
 		try {
-			const modelConfig = config.credential
-				? await resolveCredentialAwareModelConfig(
-						config.model,
-						config.credential,
-						credentialProvider,
-					)
-				: config.model;
+			const modelConfig =
+				model ??
+				(config.credential
+					? await resolveCredentialAwareModelConfig(
+							config.model,
+							config.credential,
+							credentialProvider,
+							{ responsesApiEnabled: config.config?.responsesApiEnabled },
+						)
+					: config.model);
 			return {
 				model: createModel(
 					modelConfig,
@@ -1138,22 +1233,26 @@ export class AgentRuntimeReconstructionService {
 			integrationType,
 			user,
 			attributionUserId,
+			publishedById,
 			previewChat,
 			supportsHitl,
 			runtimeProfile,
 			skillIdsByWorkflowId,
 			instrumentation,
 			credentialProvider,
+			safeTestingEnabled,
 		} = options;
-		// Test chat only, when enabled: the network calls of node tools go through the guard.
+		// Test chat only, when safe testing is on: the network calls of node tools go through the guard.
 		// An evaluation run sets its own handler for node tools (and MCP), so the guard stays off for it.
 		const guardActive = isMcpGuardActive(
 			runType,
 			instrumentation?.mcpFetch !== undefined ||
 				instrumentation?.configureToolAdditionalData !== undefined,
 			previewChat,
+			safeTestingEnabled,
 		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
+		const interactiveUserId = attributionUserId ?? user?.id;
 		return {
 			projectId,
 			workflowToolExecutionMode,
@@ -1161,7 +1260,8 @@ export class AgentRuntimeReconstructionService {
 			usePublishedWorkflowVersion: runType === 'production',
 			agentId: memoryOwnerAgentId,
 			integrationType,
-			userId: attributionUserId ?? user?.id,
+			userId: interactiveUserId,
+			actingUserId: runType === 'production' ? publishedById : user?.id,
 			previewChat,
 			publishedN8nChat:
 				runType === 'production' &&
@@ -1256,6 +1356,7 @@ export class AgentRuntimeReconstructionService {
 			options.runType,
 			instrumentation?.mcpFetch !== undefined,
 			options.previewChat,
+			options.safeTestingEnabled,
 		);
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
@@ -1268,7 +1369,7 @@ export class AgentRuntimeReconstructionService {
 				projectId,
 				// A guarded call can wait for a hydration. Give every call of the chat more time than the MCP SDK default.
 				...(guardActive && { callTimeoutMs: GUARDED_CALL_TIMEOUT_MS }),
-				// Test chat only, when enabled: Linear and Notion MCP go through the read-only guard.
+				// Test chat only, when safe testing is on: Linear and Notion MCP go through the read-only guard.
 				proxyFetch: guardActive
 					? withMcpGuard(aiMcpFetch, memoryOwnerAgentId, {
 							// The hydration agent uses the model of the agent under test.
@@ -1337,8 +1438,8 @@ export class AgentRuntimeReconstructionService {
 		return { sourcesById, availableSubAgents };
 	}
 
-	private getMemoryFactory(agentId: string): MemoryFactory {
-		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId);
+	private getMemoryFactory(agentId: string, clock?: MemoryClock): MemoryFactory {
+		return (_params: AgentJsonMemoryConfig) => this.n8nMemory.getImplementation(agentId, clock);
 	}
 
 	/**
@@ -1402,6 +1503,7 @@ export class AgentRuntimeReconstructionService {
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
 					guardModel: runIdentity.guardModel,
+					actingUserId: runIdentity.actingUserId,
 				});
 			}
 			return null;
@@ -1480,6 +1582,7 @@ export class AgentRuntimeReconstructionService {
 			agentId,
 			integrationType,
 			userId,
+			actingUserId: runIdentity.actingUserId,
 			previewChat,
 			publishedN8nChat,
 			agentServiceAccountId,
@@ -1505,14 +1608,160 @@ export class AgentRuntimeReconstructionService {
 		};
 	}
 
-	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<void> {
+	/** The env flag is checked first, so the agent row is read only on instances that collect traces. */
+	private async isFeedbackToolEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
+		if (options.runtimeProfile !== 'top-level') return false;
+		if (!Container.get(AgentsConfig).allowReportingTraces) return false;
+		return await Container.get(AgentTraceCollectionService).canSendFeedback(
+			options.memoryOwnerAgentId,
+		);
+	}
+
+	/**
+	 * The safe testing flag of the user turns the MCP guard on. It is the same PostHog flag that
+	 * shows safe testing in the editor, so the two cannot disagree.
+	 */
+	private async isSafeTestingEnabled(options: SafeTestingScope): Promise<boolean> {
+		if (!canUseSafeTesting(options)) return false;
+		return await Container.get(SafeTestingFlagGate).isEnabled(options.user);
+	}
+
+	/** Whether the run gets the cloud browser tools. */
+	private async isCloudBrowserEnabled(options: RuntimeReconstructionOptions): Promise<boolean> {
+		// An inline agent has no thread that could own a browser session.
+		if (options.runtimeProfile === 'inline') return false;
+		const agentId = options.memoryOwnerAgentId;
+		const rootAgentId = options.parentAgentIdForDelegation ?? agentId;
+		// Only a system agent can turn the browser on, so the run of a project agent stops here.
+		if (!Container.get(SystemAgentRegistry).has(rootAgentId)) return false;
+		const { CloudBrowserAvailabilityService } = await import(
+			'./cloud-browser/cloud-browser-availability.service.js'
+		);
+		return await Container.get(CloudBrowserAvailabilityService).isAvailableForAgent({
+			rootAgentId,
+			agentId,
+		});
+	}
+
+	private async attachCloudBrowserTools({
+		agent,
+		agentId,
+		projectId,
+		parentAgentIdForDelegation,
+		parentThreadId,
+		backgroundJobId,
+		user,
+	}: RuntimeDependencies): Promise<RuntimeHooks> {
+		const [
+			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
+			{ CloudBrowserSessionManager, safeErrorDetails },
+			{ CloudBrowserAvailabilityService },
+			{ CloudBrowserCredentialService },
+		] = await Promise.all([
+			import('./cloud-browser/cloud-browser-tools.js'),
+			import('./cloud-browser/cloud-browser-session-manager.js'),
+			import('./cloud-browser/cloud-browser-availability.service.js'),
+			import('./cloud-browser/cloud-browser-credential.service.js'),
+		]);
+		const availability = Container.get(CloudBrowserAvailabilityService);
+		const sessions = Container.get(CloudBrowserSessionManager);
+		const systemAgent = Container.get(SystemAgentRegistry).get(parentAgentIdForDelegation);
+		const browserTools = await createCloudBrowserTools({
+			sessions,
+			isAvailable: async () =>
+				await availability.isAvailableForAgent({
+					rootAgentId: parentAgentIdForDelegation,
+					agentId,
+				}),
+			siteApprovalPolicy: async () =>
+				(await systemAgent?.cloudBrowserSiteApprovalPolicy?.(agentId)) ?? 'require_approval',
+			// Only a system agent with a credential policy can create credentials, and only those
+			// that the job of the run lists.
+			...(systemAgent?.cloudBrowserCredentialPolicy && {
+				credentials: {
+					policy: async () =>
+						(await systemAgent.cloudBrowserCredentialPolicy?.(agentId)) ?? 'require_approval',
+					allowed: (threadId: string) => sessions.getAllowedCredentialsOf(threadId),
+					// Resolved only when a credential is saved, which few runs do.
+					create: async (
+						userId: string,
+						credentialProjectId: string,
+						payload: { name: string; type: string; data: Record<string, unknown> },
+					) =>
+						await Container.get(CloudBrowserCredentialService).create(
+							userId,
+							credentialProjectId,
+							payload,
+						),
+				},
+			}),
+			sessionAttribution: (threadId) =>
+				systemAgent?.cloudBrowserSessionAttribution?.({
+					agentId,
+					threadId,
+					parentThreadId,
+					backgroundJobId,
+				}),
+			isSavedLoginAllowed: async (domain) => {
+				try {
+					return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;
+				} catch (error) {
+					this.logger.warn('Failed to read the saved login policy of the cloud browser', {
+						agentId,
+						...safeErrorDetails(error),
+					});
+					return false;
+				}
+			},
+			reportLoginResults: async (threadId, results) =>
+				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
+			onSessionEvent: (event) => {
+				if (!backgroundJobId || !user || !parentThreadId) return;
+				const job = { agentId, userId: user.id, threadId: parentThreadId, jobId: backgroundJobId };
+				systemAgent?.onCloudBrowserSessionEvent?.(job, event);
+			},
+			agentId,
+			projectId,
+			logger: this.logger,
+		});
+		// The model must see browser_start_session eagerly to know that it has a browser.
+		// The remaining browser tools stay deferred in the tool catalog.
+		const eagerBrowserTools: BuiltTool[] = [];
+		const deferredBrowserTools: BuiltTool[] = [];
+		for (const tool of browserTools) {
+			if (tool.name === CLOUD_BROWSER_START_SESSION_TOOL_NAME) {
+				eagerBrowserTools.push(tool);
+			} else {
+				deferredBrowserTools.push(tool);
+			}
+		}
+		if (eagerBrowserTools.length > 0) agent.tool(eagerBrowserTools);
+		if (deferredBrowserTools.length > 0) {
+			agent.deferredTool(deferredBrowserTools, {
+				group: 'browser',
+				groupDescription: 'Cloud browser tools',
+			});
+		}
+		return {
+			getPendingInputMessages: async (threadId, boundary) =>
+				getCloudBrowserPendingInputMessages(sessions, threadId, boundary),
+			// The session saves or deletes its login before the job of the run is reported.
+			onRunEnd: async (threadId) => await sessions.release(threadId),
+		};
+	}
+
+	private async injectRuntimeDependencies(params: RuntimeDependencies): Promise<RuntimeHooks> {
 		const { agent, agentId, projectId, runtimeProfile, config, abortSignal } = params;
 
 		throwIfAborted(abortSignal);
-		agent.nativeToolDeferral({ eagerToolNames: harnessEagerToolNames(params) });
+		agent.toolDeferral({ mode: 'tool-catalog' });
 
-		agent.tool(createGetEnvironmentTool());
+		agent.tool(createGetEnvironmentTool(params.instrumentation?.pinnedClock));
 		const parentWorkspaceHandle = await this.attachWorkspaceAndKnowledge(params);
+		throwIfAborted(abortSignal);
+		const runtimeHooks = params.cloudBrowserEnabled
+			? await this.attachCloudBrowserTools(params)
+			: {};
 		throwIfAborted(abortSignal);
 		if (runtimeProfile === 'top-level') {
 			await this.attachIntegrationTools(params);
@@ -1521,7 +1770,7 @@ export class AgentRuntimeReconstructionService {
 		}
 		throwIfAborted(abortSignal);
 		// Inline agents have no entity for checkpoint or attachment rows.
-		if (runtimeProfile === 'inline') return;
+		if (runtimeProfile === 'inline') return runtimeHooks;
 		if (!agent.hasCheckpointStorage()) {
 			agent.checkpoint(
 				this.n8nCheckpointStorage.getStorage(
@@ -1534,15 +1783,17 @@ export class AgentRuntimeReconstructionService {
 				),
 			);
 		}
-		const provider = getProviderPrefix(config.model);
-		agent.fileStore(this.agentChatAttachmentService.getFileStore({ agentId, projectId }, provider));
+		agent.fileStore(
+			this.agentChatAttachmentService.getFileStore({ agentId, projectId }, config.model),
+		);
 		agent.tool(
 			createReadBinaryDataTool({
 				projectId,
-				provider,
+				provider: config.model,
 				attachmentService: this.agentChatAttachmentService,
 			}),
 		);
+		return runtimeHooks;
 	}
 
 	private async attachWorkspaceAndKnowledge(params: RuntimeDependencies) {
@@ -1557,13 +1808,11 @@ export class AgentRuntimeReconstructionService {
 			this.knowledgeAvailabilityService.isModuleActive() &&
 			(await this.knowledgeRetriever.hasFiles(scope));
 		throwIfAborted(params.abortSignal);
-		const attachedEagerToolNames = [...workspace.eagerToolNames];
 		if (hasFiles) {
-			const [{ createKnowledgeRetrievalTools, KNOWLEDGE_TOOL_NAMES }, collectionsEnabled] =
-				await Promise.all([
-					import('./tools/knowledge/search-knowledge.tool.js'),
-					this.knowledgeAvailabilityService.isCollectionsEnabled(),
-				]);
+			const [{ createKnowledgeRetrievalTools }, collectionsEnabled] = await Promise.all([
+				import('./tools/knowledge/search-knowledge.tool.js'),
+				this.knowledgeAvailabilityService.isCollectionsEnabled(),
+			]);
 			throwIfAborted(params.abortSignal);
 			agent.tool(
 				createKnowledgeRetrievalTools({
@@ -1571,49 +1820,45 @@ export class AgentRuntimeReconstructionService {
 					retriever: this.knowledgeRetriever,
 					startToolCall: (runId, call) => this.knowledgeUsageTracker.startToolCall(runId, call),
 					collectionsEnabled,
+					// Over the limit, every draft run (test chat, evals, Run now, workflow runs of the draft)
+					// has knowledge off; a published agent keeps it. Asked at each tool call: a cached
+					// runtime lives on while the user makes room.
+					getKnowledgeUnavailableReason:
+						params.runType === 'test'
+							? async () => await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+							: undefined,
 				}),
 			);
-			// Nothing else tells the model that the agent has knowledge: the tools must stay visible.
-			attachedEagerToolNames.push(...KNOWLEDGE_TOOL_NAMES);
-		}
-		// Eager only when attached, so a user tool with the same name stays deferred.
-		// The builder replaces the eager list on each call, so one call carries every attached tool.
-		if (attachedEagerToolNames.length > 0) {
-			agent.nativeToolDeferral({
-				eagerToolNames: [...harnessEagerToolNames(params), ...attachedEagerToolNames],
-			});
 		}
 		return workspace.handle;
 	}
 
-	/** Returns the names of the tools that are eager only because the workspace attached them. */
 	private async attachWorkspaceTools(
 		params: RuntimeDependencies,
 		workspace: Workspace,
-	): Promise<string[]> {
+	): Promise<void> {
 		const { agent, projectId } = params;
 		agent.workspace(workspace);
-		if (!(await this.sandboxFiles.isEnabled())) return [];
+		if (!(await this.sandboxFiles.isEnabled())) return;
 		const getInstructions = workspace.getInstructions.bind(workspace);
 		workspace.getInstructions = () =>
 			[getInstructions(), SANDBOX_FILES_INSTRUCTIONS].filter(Boolean).join('\n\n');
 		agent.tool(createImportFilesTool({ projectId, workspace, sandboxFiles: this.sandboxFiles }));
-		return [IMPORT_FILES_TOOL_NAME];
 	}
 
 	private async attachWorkspace(params: RuntimeDependencies): Promise<AttachedWorkspace> {
 		const { agentId, projectId, runtimeProfile, parentWorkspace, sandboxPrincipalHash } = params;
 		if (runtimeProfile === 'sub-agent') {
 			// Delegated runs use the parent's sandbox only.
-			if (!parentWorkspace) return { eagerToolNames: [] };
-			const eagerToolNames = await this.attachWorkspaceTools(
+			if (!parentWorkspace) return {};
+			await this.attachWorkspaceTools(
 				params,
 				this.agentWorkspaceService.getDelegatedAgentWorkspace(
 					parentWorkspace.handle,
 					parentWorkspace.delegationThreadId,
 				),
 			);
-			return { eagerToolNames };
+			return {};
 		}
 		if (!sandboxPrincipalHash) {
 			throw new UserError(
@@ -1636,8 +1881,8 @@ export class AgentRuntimeReconstructionService {
 							sandboxPrincipalHash,
 						);
 			throwIfAborted(params.abortSignal);
-			const eagerToolNames = await this.attachWorkspaceTools(params, workspace);
-			return { handle, eagerToolNames };
+			await this.attachWorkspaceTools(params, workspace);
+			return { handle };
 		} catch (error) {
 			throwIfAborted(params.abortSignal);
 			this.logger.warn('Failed to attach agent workspace', {
@@ -1646,7 +1891,7 @@ export class AgentRuntimeReconstructionService {
 				error: sanitizeSandboxErrorDetail(error instanceof Error ? error.message : String(error)),
 			});
 		}
-		return { eagerToolNames: [] };
+		return {};
 	}
 
 	private async attachIntegrationTools(params: RuntimeDependencies): Promise<void> {
@@ -1673,7 +1918,14 @@ export class AgentRuntimeReconstructionService {
 			metadata: { kind: 'integration' },
 		});
 		for (const descriptor of descriptors) {
-			agent.tool(integrationTool(createIntegrationContextTool({ descriptor, queryExecutor })));
+			const groupOptions = {
+				group: descriptor.integration.type,
+				groupDescription: buildChannelToolGroupDescription(descriptor),
+			};
+			agent.deferredTool(
+				integrationTool(createIntegrationContextTool({ descriptor, queryExecutor })),
+				groupOptions,
+			);
 			const actionTool = integrationTool(
 				createIntegrationActionTool({
 					descriptor,
@@ -1682,16 +1934,14 @@ export class AgentRuntimeReconstructionService {
 					actionExecutor,
 				}),
 			);
-			agent.tool(
-				descriptor.approval
-					? withApprovalDescription(actionTool, (input) => {
-							if (!isRecord(input)) return false;
-							const action = descriptor.actionToolDefinitions.find(
-								(entry) => entry.name === input.action,
-							)?.name;
-							return action !== undefined && actionNeedsApproval(descriptor.approval, action);
-						})
+			const approvalActions = descriptor.actionToolDefinitions
+				.map(({ name }) => name)
+				.filter((action) => actionNeedsApproval(descriptor.approval, action));
+			agent.deferredTool(
+				approvalActions.length > 0
+					? withApprovalDescription(actionTool, approvalActions)
 					: actionTool,
+				groupOptions,
 			);
 		}
 		for (const tool of createConversationTools({
@@ -1779,6 +2029,8 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			subAgentDelegation,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			backgroundTasksEnabled,
 		} = params;
@@ -1791,6 +2043,8 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			delegation: subAgentDelegation,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			abortSignal: params.abortSignal,
 		};
@@ -1808,6 +2062,18 @@ export class AgentRuntimeReconstructionService {
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
+			const { AgentWakeupTimerService } = await import(
+				'./scheduling/agent-wakeup-timer.service.js'
+			);
+			const { createWakeupTimersTool } = await import('./scheduling/wakeup-timer-tools.js');
+			throwIfAborted(params.abortSignal);
+			agent.tool(
+				createWakeupTimersTool({
+					agentId,
+					projectId,
+					wakeupTimerService: Container.get(AgentWakeupTimerService),
+				}),
+			);
 		}
 
 		throwIfAborted(params.abortSignal);
@@ -1830,6 +2096,18 @@ export class AgentRuntimeReconstructionService {
 			this.attachWriteTodosTool(agent, agentId);
 		}
 		agent.tool(createMarkSessionFailedTool());
+		if (params.feedbackToolEnabled) {
+			agent.tool(
+				createSendFeedbackTool({
+					report: async (feedback) =>
+						await Container.get(AgentTraceCollectionService).reportFeedback({
+							...feedback,
+							agentId,
+							projectId,
+						}),
+				}),
+			);
+		}
 		if (!backgroundTasksEnabled) return;
 		// Append updates as context cues instead of volatile system instructions so the
 		// conversation prompt cache stays valid when background jobs settle mid-turn.
@@ -1855,6 +2133,8 @@ export class AgentRuntimeReconstructionService {
 		delegation: SubAgentDelegationConfig;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		user?: User;
+		attributionUserId?: string;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		rootSessionId?: string;
 		rootSessionCapUsd?: number;
@@ -1873,6 +2153,8 @@ export class AgentRuntimeReconstructionService {
 			delegation,
 			parentWorkspaceHandle,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			rootSessionId,
 			rootSessionCapUsd,
@@ -1897,6 +2179,8 @@ export class AgentRuntimeReconstructionService {
 				workflowToolExecutionMode,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				user,
+				attributionUserId,
+				publishedById,
 				instrumentation,
 				parentBudget: config.config?.guardrails?.budget,
 				runBackgroundSubAgent,
@@ -1959,6 +2243,8 @@ export class AgentRuntimeReconstructionService {
 		workflowToolExecutionMode: WorkflowToolExecutionMode;
 		delegation: SubAgentDelegationConfig;
 		user?: User;
+		attributionUserId?: string;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		rootSessionCapUsd?: number;

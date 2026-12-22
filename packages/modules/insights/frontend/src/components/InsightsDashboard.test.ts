@@ -85,6 +85,13 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 					]);
 			},
 		},
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => {
+	const original = await importOriginal<object>();
+	return {
+		...original,
 		// A plain options object, not `defineComponent`. This factory is hoisted above the
 		// imports and runs while `@n8n/frontend-test-utils` is still initialising — it reaches
 		// design-system through its renderer — so calling anything imported from `vue` here

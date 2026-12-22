@@ -16,14 +16,6 @@ function resolveInPackage(packageDir: string, relativePath: string): string | nu
 	return isContainedWithin(packageDir, resolved) ? resolved : null;
 }
 
-function readRegisteredNodes(packageJsonPath: string): string[] {
-	const nodes: unknown = readPackageJsonN8n(packageJsonPath).nodes;
-	if (!Array.isArray(nodes)) {
-		return [];
-	}
-	return nodes.filter((entry): entry is string => typeof entry === 'string');
-}
-
 /**
  * Finds the node in "n8n.nodes" that a codex file belongs to. n8n reads the
  * codex next to the registered file, with a `.json` extension
@@ -36,7 +28,7 @@ export function findCodexOwner(packageJsonPath: string, codexPath: string): Code
 	const packageDir = path.dirname(packageJsonPath);
 	const codex = path.resolve(codexPath);
 
-	for (const registeredPath of readRegisteredNodes(packageJsonPath)) {
+	for (const registeredPath of readPackageJsonN8n(packageJsonPath).nodes) {
 		const sourcePath = registeredPath.replace(/^dist\//, '').replace(/js$/, 'ts');
 		const nodeFiles = [registeredPath, sourcePath];
 		const nextToCodex = nodeFiles.find(

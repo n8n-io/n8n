@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import {
 	N8nButton,
+	N8nCheckbox,
 	N8nPopover,
 	N8nSelect2 as N8nSelect,
 	N8nTagsInput2 as N8nTagsInput,
@@ -18,10 +20,16 @@ import {
 
 const DATE_TIME_MASK = 'YYYY-MM-DD HH:mm';
 
-const props = defineProps<{ modelValue: AgentSessionFilters }>();
+const props = defineProps<{
+	modelValue: AgentSessionFilters;
+	showReplays?: boolean;
+	/** Offer the replay switch. Only model comparisons make replays. */
+	offerReplays?: boolean;
+}>();
 
 const emit = defineEmits<{
 	filterChanged: [value: AgentSessionFilters];
+	'update:showReplays': [value: boolean];
 }>();
 
 const i18n = useI18n();
@@ -36,7 +44,7 @@ const statuses: Array<{ id: AgentSessionFilters['status']; name: string }> = [
 	{ id: 'awaiting', name: i18n.baseText('agentSessions.status.awaiting') },
 ];
 
-const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
+const origins = computed<Array<{ id: AgentSessionFilters['origin']; name: string }>>(() => [
 	{ id: 'all', name: i18n.baseText('agentSessions.filters.anyOrigin') },
 	{ id: 'preview', name: i18n.baseText('agentSessions.origin.preview') },
 	{ id: 'instance-ai', name: i18n.baseText('agentSessions.origin.instanceAi') },
@@ -44,7 +52,7 @@ const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
 	{ id: 'sub-agent', name: i18n.baseText('agentSessions.origin.subAgent') },
 	{ id: 'schedule', name: i18n.baseText('agentSessions.origin.schedule') },
 	{ id: 'workflow', name: i18n.baseText('agentSessions.origin.workflow') },
-	{ id: 'n8n_chat_production', name: i18n.baseText('agentSessions.origin.n8nChat') },
+	{ id: 'n8n_chat_production', name: i18n.baseText(n8nChatOriginLabelKey()) },
 	{ id: 'slack', name: i18n.baseText('agentSessions.origin.slack') },
 	{ id: 'telegram', name: i18n.baseText('agentSessions.origin.telegram') },
 	{ id: 'linear', name: i18n.baseText('agentSessions.origin.linear') },
@@ -53,10 +61,13 @@ const origins: Array<{ id: AgentSessionFilters['origin']; name: string }> = [
 	{ id: 'teams', name: i18n.baseText('agentSessions.origin.teams') },
 	{ id: 'webhook', name: i18n.baseText('agentSessions.origin.webhook') },
 	{ id: 'public_api', name: i18n.baseText('agentSessions.origin.publicApi') },
-];
+	{ id: 'mcp_server', name: i18n.baseText('agentSessions.origin.mcpServer') },
+]);
 
 const statusItems: SelectItem[] = statuses.map(({ id, name }) => ({ value: id, label: name }));
-const originItems: SelectItem[] = origins.map(({ id, name }) => ({ value: id, label: name }));
+const originItems = computed<SelectItem[]>(() =>
+	origins.value.map(({ id, name }) => ({ value: id, label: name })),
+);
 
 function onStatusChange(value: SelectValue | undefined) {
 	const status = statuses.find((item) => item.id === value)?.id;
@@ -64,7 +75,7 @@ function onStatusChange(value: SelectValue | undefined) {
 }
 
 function onOriginChange(value: SelectValue | undefined) {
-	const origin = origins.find((item) => item.id === value)?.id;
+	const origin = origins.value.find((item) => item.id === value)?.id;
 	if (origin) updateFilter({ origin });
 }
 
@@ -205,6 +216,15 @@ function reset() {
 						/>
 					</div>
 				</div>
+
+				<!-- Comparisons replay chats. They are not chats of users, so they are hidden by default. -->
+				<N8nCheckbox
+					v-if="props.offerReplays"
+					:model-value="props.showReplays"
+					:label="i18n.baseText('agentSessions.filters.showReplays')"
+					data-test-id="agent-sessions-filter-show-replays"
+					@update:model-value="emit('update:showReplays', Boolean($event))"
+				/>
 			</div>
 			<div v-if="activeFilterCount > 0" :class="$style.resetContainer">
 				<N8nButton

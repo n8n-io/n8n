@@ -21,7 +21,7 @@ CREATE TABLE "trusted_source" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" var
 | discoveryClaimToken | varchar(36) |  | true |  |  |  |
 | discoveryClaimedAt | datetime(3) |  | true |  |  |  |
 | firstAuthenticatedAt | datetime(3) |  | true |  |  |  |
-| id | varchar(36) |  | false | [trusted_source_identity](trusted_source_identity.md) |  |  |
+| id | varchar(36) |  | false | [service_account_client_credential](service_account_client_credential.md) [trusted_source_identity](trusted_source_identity.md) |  |  |
 | issuer | varchar |  | false |  |  |  |
 | lastCheckedAt | datetime(3) |  | true |  |  |  |
 | lastError | TEXT |  | true |  |  |  |
@@ -52,6 +52,7 @@ CREATE TABLE "trusted_source" ("id" varchar(36) PRIMARY KEY NOT NULL, "name" var
 ```mermaid
 erDiagram
 
+"service_account_client_credential" |o--|| "trusted_source" : "FOREIGN KEY (trustedSourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "trusted_source_identity" |o--|| "trusted_source" : "FOREIGN KEY (sourceId) REFERENCES trusted_source (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "trusted_source" {
@@ -69,6 +70,15 @@ erDiagram
   TEXT metadata
   varchar_128_ name
   varchar_16_ status
+  varchar_32_ type
+  datetime_3_ updatedAt
+}
+"service_account_client_credential" {
+  varchar clientId
+  datetime_3_ createdAt
+  TEXT secret
+  varchar serviceAccountId PK
+  varchar_36_ trustedSourceId PK
   varchar_32_ type
   datetime_3_ updatedAt
 }

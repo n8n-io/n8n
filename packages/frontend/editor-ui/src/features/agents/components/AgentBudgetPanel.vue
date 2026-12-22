@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch, type ComponentPublicInstance } from 'vue';
+import type { AgentHitlConfiguration } from '@n8n/api-types';
 import { I18nT } from 'vue-i18n';
-import { N8nCallout, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
+import {
+	N8nCallout,
+	N8nIcon,
+	N8nIconButton,
+	N8nItem,
+	N8nItemGroup,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
@@ -24,8 +32,17 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
+		/** Open the usage disclosure and scroll to it; a nonce, so repeats re-focus. */
+		focus?: number;
+		/** The agent's human-review configurations. Workflow entries fill the monthly alert picker. */
+		approvalConfigurations?: AgentHitlConfiguration[];
 	}>(),
-	{ disabled: false, embedded: false },
+	{
+		disabled: false,
+		embedded: false,
+		focus: 0,
+		approvalConfigurations: () => [],
+	},
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -36,6 +53,21 @@ const { dismissed: coverageCaptionDismissed, dismiss: dismissCoverageCaption } =
 	useBudgetCoverageCalloutDismissal();
 const monthlyOpen = ref(false);
 const sessionOpen = ref(false);
+const rootEl = ref<ComponentPublicInstance | null>(null);
+function scrollIntoView() {
+	const el = rootEl.value?.$el as HTMLElement | undefined;
+	el?.scrollIntoView({ block: 'start' });
+}
+onMounted(() => {
+	if (props.focus) scrollIntoView();
+});
+// Later requests (the notice link clicked while the builder is open) re-scroll.
+watch(
+	() => props.focus,
+	(value, previous) => {
+		if (value && value !== previous) scrollIntoView();
+	},
+);
 const spentUsd = ref<number | undefined>();
 const spendState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
 let spendRequest = 0;
@@ -125,12 +157,13 @@ const sessionValue = computed(() => {
 <template>
 	<component
 		:is="embedded ? AgentPanelDisclosure : AgentPanel"
+		ref="rootEl"
 		v-bind="
 			embedded
 				? {
 						title: i18n.baseText('agents.builder.budget.usage.label'),
 						description: usageDescription,
-						defaultOpen: monthlyBudget !== undefined || sessionCap !== undefined,
+						defaultOpen: focus > 0 || monthlyBudget !== undefined || sessionCap !== undefined,
 					}
 				: {
 						header: i18n.baseText('agents.builder.budget.title'),
@@ -199,63 +232,71 @@ const sessionValue = computed(() => {
 				</template>
 			</div>
 
-			<button
-				type="button"
-				:class="$style.row"
-				:disabled="disabled"
-				data-testid="agent-budget-monthly-row"
-				@click="monthlyOpen = true"
-			>
-				<span :class="$style.rowLabel">
-					<N8nText step="sm" bold :class="shared.dataEntryLabel">
-						{{ i18n.baseText('agents.builder.budget.monthly.label') }}
-					</N8nText>
-					<N8nText size="small" :class="shared.dataEntrySubLabel">
-						{{ i18n.baseText('agents.builder.budget.monthly.hint') }}
-					</N8nText>
-				</span>
-				<span :class="$style.rowValue">
-					<div :class="$style.rowValueStack">
-						<N8nText size="small">{{ monthlyValue }}</N8nText>
-						<N8nText
-							v-if="monthlyBudget !== undefined && budget?.alertThresholdPercent !== undefined"
-							size="small"
-							:class="shared.dataEntrySubLabel"
-							data-testid="agent-budget-alert-value"
+			<N8nItemGroup variant="plain" :class="$style.rows">
+				<N8nItem
+					:class="shared.agentItem"
+					:description="i18n.baseText('agents.builder.budget.monthly.hint')"
+				>
+					<template #title>
+						<button
+							type="button"
+							:disabled="disabled"
+							data-testid="agent-budget-monthly-row"
+							@click="monthlyOpen = true"
 						>
-							{{
-								i18n.baseText('agents.builder.budget.monthly.alert', {
-									interpolate: { percent: budget.alertThresholdPercent },
-								})
-							}}
-						</N8nText>
-					</div>
-					<N8nIcon icon="chevron-right" />
-				</span>
-			</button>
+							<N8nText step="sm" bold>
+								{{ i18n.baseText('agents.builder.budget.monthly.label') }}
+							</N8nText>
+						</button>
+					</template>
+					<template #actions>
+						<span :class="$style.rowValue">
+							<div :class="$style.rowValueStack">
+								<N8nText size="small">{{ monthlyValue }}</N8nText>
+								<N8nText
+									v-if="monthlyBudget !== undefined && budget?.alertThresholdPercent !== undefined"
+									size="small"
+									:class="shared.dataEntrySubLabel"
+									data-testid="agent-budget-alert-value"
+								>
+									{{
+										i18n.baseText('agents.builder.budget.monthly.alert', {
+											interpolate: { percent: budget.alertThresholdPercent },
+										})
+									}}
+								</N8nText>
+							</div>
+							<N8nIcon icon="chevron-right" />
+						</span>
+					</template>
+				</N8nItem>
 
-			<button
-				type="button"
-				:class="$style.row"
-				:disabled="disabled"
-				data-testid="agent-budget-session-row"
-				@click="sessionOpen = true"
-			>
-				<span :class="$style.rowLabel">
-					<N8nText step="sm" bold :class="shared.dataEntryLabel">
-						{{ i18n.baseText('agents.builder.budget.session.label') }}
-					</N8nText>
-					<N8nText size="small" :class="shared.dataEntrySubLabel">
-						{{ i18n.baseText('agents.builder.budget.session.hint') }}
-					</N8nText>
-				</span>
-				<span :class="$style.rowValue">
-					<div :class="$style.rowValueStack">
-						<N8nText size="small">{{ sessionValue }}</N8nText>
-					</div>
-					<N8nIcon icon="chevron-right" />
-				</span>
-			</button>
+				<N8nItem
+					:class="shared.agentItem"
+					:description="i18n.baseText('agents.builder.budget.session.hint')"
+				>
+					<template #title>
+						<button
+							type="button"
+							:disabled="disabled"
+							data-testid="agent-budget-session-row"
+							@click="sessionOpen = true"
+						>
+							<N8nText step="sm" bold>
+								{{ i18n.baseText('agents.builder.budget.session.label') }}
+							</N8nText>
+						</button>
+					</template>
+					<template #actions>
+						<span :class="$style.rowValue">
+							<div :class="$style.rowValueStack">
+								<N8nText size="small">{{ sessionValue }}</N8nText>
+							</div>
+							<N8nIcon icon="chevron-right" />
+						</span>
+					</template>
+				</N8nItem>
+			</N8nItemGroup>
 
 			<N8nCallout
 				v-if="!coverageCaptionDismissed"
@@ -280,7 +321,9 @@ const sessionValue = computed(() => {
 		<AgentBudgetMonthlyModal
 			:open="monthlyOpen"
 			:config="config"
+			:project-id="projectId"
 			:disabled="disabled"
+			:approval-configurations="approvalConfigurations"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>
@@ -294,16 +337,9 @@ const sessionValue = computed(() => {
 	</component>
 </template>
 <style lang="scss" module>
-.embedded .row {
-	align-items: center;
-}
-
-.embedded .row:not(:last-child) {
+.rows {
 	width: auto;
 	margin-inline: calc(-1 * var(--agent-panel-padding-inline, var(--spacing--sm)));
-	padding-inline: var(--agent-panel-padding-inline, var(--spacing--sm));
-	border-block-end: var(--border-width) var(--border-style) var(--border-color--subtle);
-	padding-block-end: var(--spacing--sm);
 }
 
 .body {
@@ -322,7 +358,7 @@ const sessionValue = computed(() => {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--4xs);
 }
 
 .usageHeader > :last-child {
@@ -374,31 +410,5 @@ const sessionValue = computed(() => {
 .fill {
 	height: 100%;
 	background: var(--background--brand);
-}
-
-.row {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	width: 100%;
-	padding: var(--spacing--2xs) 0;
-	border: 0;
-	background: transparent;
-	text-align: left;
-	cursor: pointer;
-}
-
-.row:disabled {
-	cursor: default;
-}
-
-.rowLabel {
-	opacity: var(--agent-row-label-opacity, 1);
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	min-width: 0;
 }
 </style>

@@ -29,7 +29,7 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: {
 					// @ts-expect-error Partial data for test
@@ -92,7 +92,7 @@ describe('ExecutionPersistence', () => {
 			const executionDataRepository = Container.get(DataSource).getRepository(ExecutionData);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: { ...workflow, versionId: 'v-original' },
@@ -121,7 +121,7 @@ describe('ExecutionPersistence', () => {
 			const executionDataRepository = Container.get(DataSource).getRepository(ExecutionData);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -158,7 +158,7 @@ describe('ExecutionPersistence', () => {
 					const executionRepo = Container.get(ExecutionRepository);
 					const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						workflowId: workflow.id,
 						data: createEmptyRunExecutionData(),
 						workflowData: workflow,
@@ -193,7 +193,7 @@ describe('ExecutionPersistence', () => {
 		const createRunningExecution = async () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -289,7 +289,7 @@ describe('ExecutionPersistence', () => {
 
 		const createRunningExecution = async () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
-			const executionId = await Container.get(ExecutionPersistence).create({
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -383,7 +383,7 @@ describe('ExecutionPersistence', () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 			const executionRepository = Container.get(ExecutionRepository);
 			const executionPersistence = Container.get(ExecutionPersistence);
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -413,7 +413,7 @@ describe('ExecutionPersistence', () => {
 		it('should only soft-delete a canceled run', async () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 			const executionRepository = Container.get(ExecutionRepository);
-			const executionId = await Container.get(ExecutionPersistence).create({
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -443,7 +443,7 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: {
@@ -498,7 +498,7 @@ describe('ExecutionPersistence', () => {
 				],
 			} as unknown as typeof data.resultData.runData;
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data,
 				workflowData: workflow,
@@ -534,7 +534,7 @@ describe('ExecutionPersistence', () => {
 					},
 				],
 			};
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data,
 				workflowData: workflow,

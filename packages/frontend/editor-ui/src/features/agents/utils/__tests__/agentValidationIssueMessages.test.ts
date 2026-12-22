@@ -40,6 +40,7 @@ describe('resolveAgentValidationIssueMessageKey', () => {
 		[{ kind: 'tool', toolType: 'custom' }, 'missing_reference', 'tool.custom.missingReference'],
 		[{ kind: 'tool', toolType: 'node' }, 'missing_reference', 'tool.node.missingReference'],
 		[{ kind: 'mcpServer' }, 'incompatible_credential', 'mcpServer.incompatibleCredential'],
+		[{ kind: 'guardrail' }, 'missing_reference', 'guardrail.missingReference'],
 	] satisfies Array<
 		[AgentConfigValidationIssue['capability'], AgentConfigValidationIssue['code'], string]
 	>)('uses the capability-specific message for %j with %s', (capability, code, key) => {
@@ -65,4 +66,30 @@ describe('resolveAgentValidationIssueMessageKey', () => {
 			).toBe(`agents.builder.validation.issue.${key}`);
 		},
 	);
+
+	it.each([
+		['review_not_published', 'guardrail.review.notPublished'],
+		['review_no_decision_trigger', 'guardrail.review.noDecisionTrigger'],
+		['review_channel_unsupported', 'guardrail.review.channelUnsupported'],
+	])('names the review destination, not a workflow tool, for %s', (reason, key) => {
+		expect(
+			resolveAgentValidationIssueMessageKey({
+				code: 'incompatible_reference',
+				path: 'config.guardrails.tools.0.approvalConfigurationId',
+				capability: { kind: 'guardrail', id: 'guard_1' },
+				reason,
+			}),
+		).toBe(`agents.builder.validation.issue.${key}`);
+	});
+
+	it('says that the node of a community model is not installed, not that the credential type is wrong', () => {
+		expect(
+			resolveAgentValidationIssueMessageKey({
+				code: 'incompatible_credential',
+				path: 'credential',
+				capability: { kind: 'agent' },
+				reason: 'chat_model_node_not_installed',
+			}),
+		).toBe('agents.builder.validation.issue.chatModelNodeNotInstalled');
+	});
 });

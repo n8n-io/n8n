@@ -1,12 +1,11 @@
-import { NodeConnectionTypes } from '../interfaces';
 import type { IConnections, NodeConnectionType } from '../interfaces';
 
 export interface StronglyConnectedComponentsOptions {
 	/**
-	 * Connection type to follow, or `'ALL'` / `'ALL_NON_MAIN'`.
+	 * Connection type to follow, or `'ALL'`.
 	 * @default 'ALL'
 	 */
-	connectionType?: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN';
+	connectionType?: NodeConnectionType | 'ALL';
 
 	/**
 	 * When `true`, return only components that contain a cycle (more than one
@@ -19,7 +18,7 @@ export interface StronglyConnectedComponentsOptions {
 function getOutgoingTargets(
 	connectionsBySourceNode: IConnections,
 	nodeName: string,
-	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN',
+	connectionType: NodeConnectionType | 'ALL',
 ): string[] {
 	// Check `in` before `Object.hasOwn` so reactive proxies (such as Vue's) track
 	// missing keys. `Object.hasOwn` still ignores inherited prototype keys.
@@ -48,12 +47,6 @@ function getOutgoingTargets(
 	if (connectionType === 'ALL') {
 		for (const type of Object.keys(nodeConnections)) {
 			collectType(type);
-		}
-	} else if (connectionType === 'ALL_NON_MAIN') {
-		for (const type of Object.keys(nodeConnections)) {
-			if (type !== NodeConnectionTypes.Main) {
-				collectType(type);
-			}
 		}
 	} else {
 		collectType(connectionType);

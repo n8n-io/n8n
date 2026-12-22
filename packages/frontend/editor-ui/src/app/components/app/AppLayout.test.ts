@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createRouter, createWebHistory, type RouteMeta } from 'vue-router';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import AppLayout from './AppLayout.vue';
 
@@ -26,6 +26,15 @@ vi.mock('@/app/layouts/SettingsLayout.vue', mockLayout('settings-layout'));
 vi.mock('@/app/layouts/WorkflowLayout.vue', mockLayout('workflow-layout'));
 vi.mock('@/app/layouts/AuthLayout.vue', mockLayout('auth-layout'));
 vi.mock('@/app/layouts/DemoLayout.vue', mockLayout('demo-layout'));
+vi.mock('@/app/layouts/AgentChatLayout.vue', mockLayout('agent-chat-layout'));
+
+const isStandaloneAgentChat = ref(false);
+vi.mock('@/features/agents/composables/useStandaloneAgentChat', () => ({
+	useStandaloneAgentChat: () => ({
+		isStandaloneAgentChat,
+		isStandaloneAgentChatRoute: () => isStandaloneAgentChat.value,
+	}),
+}));
 
 const component = { template: '<div>Page Content</div>' };
 
@@ -84,6 +93,18 @@ const renderComponent = (router = createTestRouter()) => {
 describe('AppLayout', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		isStandaloneAgentChat.value = false;
+	});
+
+	it('renders the standalone agent chat layout instead of the app shell (n8n Chat variant C)', async () => {
+		isStandaloneAgentChat.value = true;
+		const router = createTestRouter();
+		const { getByTestId, queryByTestId } = renderComponent(router)();
+		await router.push('/');
+		await flushPromises();
+
+		expect(getByTestId('agent-chat-layout')).toBeInTheDocument();
+		expect(queryByTestId('default-layout')).not.toBeInTheDocument();
 	});
 
 	it('should render the component without throwing', () => {

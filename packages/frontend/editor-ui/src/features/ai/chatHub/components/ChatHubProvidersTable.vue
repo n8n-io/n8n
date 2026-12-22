@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { type TableHeader } from '@n8n/design-system';
+import { type TableHeader } from '@n8n/design-system/legacy';
 import {
 	N8nEmptyState,
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
-	N8nDataTableServer,
-	N8nHeading,
-	N8nLoading,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nDataTableServer, N8nLoading } from '@n8n/design-system/legacy';
 import {
 	type ChatHubLLMProvider,
 	type ChatProviderSettingsDto,
@@ -81,7 +79,7 @@ const tableHeaders = ref<Array<TableHeader<ChatProviderSettingsDto>>>([
 const tableActions = computed(() => [
 	{
 		label: i18n.baseText('settings.chatHub.providers.table.action.editProvider'),
-		value: 'editProvider',
+		id: 'editProvider',
 		disabled: props.disabled,
 	},
 ]);
@@ -132,9 +130,9 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 		</div>
 		<div v-else>
 			<div :class="$style.header">
-				<N8nHeading size="medium" :bold="true">
+				<N8nText step="md" :bold="true">
 					{{ i18n.baseText('settings.chatHub.providers.table.title') }}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style.actions">
 					<N8nTooltip :content="i18n.baseText('settings.chatHub.providers.table.refresh.tooltip')">
 						<N8nButton
@@ -198,11 +196,10 @@ const onTableAction = (action: string, settings: ChatProviderSettingsDto) => {
 					</span>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
+					<N8nActionDropdown
 						placement="bottom"
-						:actions="tableActions"
-						theme="dark"
-						@action="onTableAction($event, item)"
+						:items="tableActions"
+						@select="onTableAction($event, item)"
 					/>
 				</template>
 			</N8nDataTableServer>

@@ -7,12 +7,16 @@ import {
 import type { ApprovalSuspendPayload } from '@n8n/agents/tool';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
+	unwrapToolCatalogCall,
 	type AgentChatMode,
 	type ToolCallSimulation,
 } from '@n8n/api-types';
+import { Logger } from '@n8n/backend-common';
+import { TelemetryProxy } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, UnexpectedError, UserError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { z } from 'zod';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -25,6 +29,14 @@ import {
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentValidationService } from './agent-validation.service';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
+import {
+	countBy,
+	noEvidence,
+	noReasons,
+	noRoutes,
+	safeTrack,
+	telemetryBackend,
+} from './simulation/safe-testing-telemetry';
 import type { SimulationSession } from './simulation/simulation-session';
 import { SimulationSessionService } from './simulation/simulation-session.service';
 import { findPendingStandardApproval, parseStandardApprovalSuspension } from './standard-approval';
@@ -49,13 +61,24 @@ export type PrepareDraftRunResult =
 
 interface DraftRunState {
 	response: string;
+	toolCallInputs: Map<string, { toolName: string; input: unknown }>;
 	simulatedToolCalls: SimulatedToolCall[];
+	localToolCalls: LocalToolCall[];
 	suspensions: AgentTestRunSuspension[];
 	maxIterations: boolean;
 	errorChunk?: Extract<StreamChunk, { type: 'error' }>;
+	/**
+	 * The turn streamed an error, or the user stopped it. In forward mode or on a stop, the
+	 * run still returns a result. An error wins over a stop.
+	 */
+	endedAs?: 'failed' | 'cancelled';
 	observerFailed: boolean;
 	observerError?: unknown;
 }
+
+type DraftRunIds = { agentId: string; projectId: string; user: User };
+
+type TurnStatus = PreparedDraftRunResult['status'] | 'failed' | 'cancelled';
 
 interface DraftRunConsumptionOptions {
 	errorMode?: 'throw' | 'forward';
@@ -65,6 +88,12 @@ interface DraftRunConsumptionOptions {
 export interface SimulatedToolCall extends ToolCallSimulation {
 	toolCallId: string;
 	toolName: string;
+	input?: unknown;
+}
+
+export interface LocalToolCall {
+	toolCallId: string;
+	toolName: string;
 }
 
 /** Absent for a live run. */
@@ -72,6 +101,7 @@ export interface DraftRunSimulation {
 	/** Absent when the simulator was unavailable. */
 	worldId?: string;
 	toolCalls: SimulatedToolCall[];
+	localToolCalls?: LocalToolCall[];
 }
 
 export interface ExecutePreparedDraftRunInput
@@ -89,10 +119,16 @@ export interface ResumePreparedDraftRunInput
 	/** A draft resume runs in the preview chat or on no chat surface, never in n8n Chat. */
 	chatSurface?: 'preview';
 	initialResponse?: string;
+	/** `test` requires a test run so a resumed turn never runs live. */
+	chatMode?: AgentChatMode;
 }
 
 type ExecuteDraftRunInput = PrepareDraftRunInput &
-	Pick<ExecuteForChatConfig, 'message' | 'user' | 'source' | 'abortSignal'>;
+	Pick<
+		ExecuteForChatConfig,
+		'message' | 'user' | 'source' | 'abortSignal' | 'modelOverride' | 'safeTestingEnabled'
+	> &
+	Pick<ExecutePreparedDraftRunInput, 'chatMode'>;
 
 interface ResumeDraftRunInput
 	extends Omit<
@@ -108,6 +144,8 @@ interface ResumeDraftRunInput
 	/** A draft resume runs in the preview chat or on no chat surface, never in n8n Chat. */
 	chatSurface?: 'preview';
 	response: string;
+	/** `test` requires a test run so a resumed turn never runs live. */
+	chatMode?: AgentChatMode;
 }
 
 export const agentTestRunContinuationSchema = z
@@ -197,6 +235,8 @@ export class AgentTestRunService {
 		private readonly agentExecutionOrchestratorService: AgentExecutionOrchestratorService,
 		private readonly n8nCheckpointStorage: N8NCheckpointStorage,
 		private readonly simulationSessions: SimulationSessionService,
+		private readonly telemetry: TelemetryProxy,
+		private readonly logger: Logger,
 	) {}
 
 	async prepareDraftRun({
@@ -277,6 +317,8 @@ export class AgentTestRunService {
 			errorMode,
 			onChunk,
 			simulation: simulation.session,
+			turnAdmitted: simulation.turnAdmitted,
+			run: execution,
 		});
 	}
 
@@ -285,11 +327,12 @@ export class AgentTestRunService {
 		errorMode,
 		onChunk,
 		onExecutionRecorded,
+		chatMode,
 		...execution
 	}: ResumePreparedDraftRunInput): Promise<PreparedDraftRunResult> {
 		await this.assertCanRunDraft(execution.user, execution.projectId);
 		let executionId: string | undefined;
-		const simulation = this.simulationResolver(execution, '');
+		const simulation = this.simulationResolver(execution, '', chatMode === 'test');
 		const stream = this.agentExecutionOrchestratorService.resumeForChat({
 			...execution,
 			usePublishedVersion: false,
@@ -305,6 +348,8 @@ export class AgentTestRunService {
 			errorMode,
 			onChunk,
 			simulation: simulation.session,
+			turnAdmitted: simulation.turnAdmitted,
+			run: execution,
 		});
 	}
 
@@ -410,6 +455,7 @@ export class AgentTestRunService {
 		approved: boolean;
 		user: User;
 		source?: string;
+		chatMode?: AgentChatMode;
 		abortSignal?: AbortSignal;
 	}): Promise<AgentTestRunResult> {
 		const continuation = agentTestRunContinuationSchema.safeParse(input.continuation);
@@ -426,6 +472,7 @@ export class AgentTestRunService {
 			resumeData: { approved: input.approved },
 			user: input.user,
 			source: input.source,
+			...(input.chatMode ? { chatMode: input.chatMode } : {}),
 			response: continuation.data.response,
 			...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
 		});
@@ -470,6 +517,7 @@ export class AgentTestRunService {
 		testRunRequested = false,
 	) {
 		let resolved: SimulationSession | undefined;
+		let admittedBefore = 0;
 		const { user } = execution;
 		return {
 			resolve: async (threadId: string) => {
@@ -481,9 +529,12 @@ export class AgentTestRunService {
 					message,
 					testRunRequested,
 				});
+				// A chat keeps its session, so earlier turns are already in the count.
+				admittedBefore = resolved?.admittedTurns() ?? 0;
 				return resolved;
 			},
 			session: () => resolved,
+			turnAdmitted: () => resolved !== undefined && resolved.admittedTurns() > admittedBefore,
 		};
 	}
 
@@ -495,15 +546,81 @@ export class AgentTestRunService {
 			errorMode = 'throw',
 			onChunk,
 			simulation,
-		}: DraftRunConsumptionOptions & { simulation?: () => SimulationSession | undefined },
+			turnAdmitted,
+			run,
+		}: DraftRunConsumptionOptions & {
+			simulation?: () => SimulationSession | undefined;
+			turnAdmitted?: () => boolean;
+			/** Absent for runs outside the test chat, e.g. the public API. */
+			run?: DraftRunIds;
+		},
 	): Promise<PreparedDraftRunResult> {
 		const state: DraftRunState = {
 			response: initialResponse,
+			toolCallInputs: new Map(),
 			simulatedToolCalls: [],
+			localToolCalls: [],
 			suspensions: [],
 			maxIterations: false,
 			observerFailed: false,
 		};
+		let status: TurnStatus = 'failed';
+		try {
+			const result = await this.consumeDraftRun(stream, getExecutionId, state, {
+				errorMode,
+				onChunk,
+				simulation,
+			});
+			status = state.endedAs ?? result.status;
+			return result;
+		} finally {
+			const session = simulation?.();
+			// A turn that fails before admission never ran, so it has no event.
+			if (session && turnAdmitted?.() && run) this.trackTestRunTurn(session, run, state, status);
+		}
+	}
+
+	/** One event per test chat turn. Counts only: no tool names, inputs or details. */
+	private trackTestRunTurn(
+		session: SimulationSession,
+		run: DraftRunIds,
+		state: DraftRunState,
+		status: TurnStatus,
+	): void {
+		const calls = state.simulatedToolCalls;
+		safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED, {
+			agent_id: run.agentId,
+			project_id: run.projectId,
+			user_id: run.user.id,
+			backend: telemetryBackend(session.backend),
+			status,
+			tool_call_count: calls.length,
+			tool_calls_by_route: countBy(
+				noRoutes(),
+				calls.map((call) => call.route),
+			),
+			tool_calls_by_reason: countBy(
+				noReasons(),
+				calls.map((call) => call.reason),
+			),
+			tool_calls_by_evidence: countBy(
+				noEvidence(),
+				calls.flatMap((call) => call.evidence ?? []),
+			),
+			held_action_count: calls.filter((call) => session.getHeldAction(call.toolCallId)).length,
+		});
+	}
+
+	private async consumeDraftRun(
+		stream: AsyncIterable<AgentExecutionStreamChunk>,
+		getExecutionId: () => string | undefined,
+		state: DraftRunState,
+		{
+			errorMode = 'throw',
+			onChunk,
+			simulation,
+		}: DraftRunConsumptionOptions & { simulation?: () => SimulationSession | undefined },
+	): Promise<PreparedDraftRunResult> {
 		try {
 			for await (const rawChunk of stream) {
 				const chunk = this.withSimulation(rawChunk, simulation?.(), state);
@@ -513,6 +630,9 @@ export class AgentTestRunService {
 		} catch (error) {
 			if (state.observerFailed) throw state.observerError;
 			throw error;
+		} finally {
+			// Another main can run the next turn of the chat.
+			await simulation?.()?.saveWorld();
 		}
 		if (state.observerFailed) throw state.observerError;
 		// Drain first so terminal usage and finalization errors are preserved.
@@ -529,6 +649,7 @@ export class AgentTestRunService {
 						simulation: {
 							...(session.worldId ? { worldId: session.worldId } : {}),
 							toolCalls: state.simulatedToolCalls,
+							...(state.localToolCalls.length > 0 ? { localToolCalls: state.localToolCalls } : {}),
 						},
 					}
 				: {}),
@@ -570,11 +691,20 @@ export class AgentTestRunService {
 	): AgentExecutionStreamChunk {
 		if (!session || chunk.type !== 'tool-result') return chunk;
 		const simulation = session.takeDecision(chunk.toolCallId);
-		if (!simulation) return chunk;
+		// Only the session knows which calls were local: a call with no decision may have sent nothing.
+		const local = session.takeLocalCall(chunk.toolCallId);
+		const recorded = state.toolCallInputs.get(chunk.toolCallId);
+		const toolName = recorded?.toolName ?? chunk.toolName;
+		if (!simulation) {
+			if (local) state.localToolCalls.push({ toolCallId: chunk.toolCallId, toolName });
+			return chunk;
+		}
+		const input = recorded?.input;
 		state.simulatedToolCalls.push({
 			toolCallId: chunk.toolCallId,
-			toolName: chunk.toolName,
+			toolName,
 			...simulation,
+			...(input !== undefined ? { input } : {}),
 		});
 		return { ...chunk, simulation };
 	}
@@ -598,12 +728,18 @@ export class AgentTestRunService {
 		errorMode: DraftRunConsumptionOptions['errorMode'],
 		state: DraftRunState,
 	): void {
+		if (chunk.type === 'error') state.endedAs = 'failed';
+		if (chunk.type === 'finish' && chunk.finishReason === 'cancelled')
+			state.endedAs ??= 'cancelled';
 		if (chunk.type === 'error' && errorMode === 'throw' && !state.observerFailed) {
 			state.errorChunk ??= chunk;
 			return;
 		}
 		if (state.errorChunk) return;
-		if (chunk.type === 'text-delta') {
+		if (chunk.type === 'tool-call') {
+			const { toolName, args } = unwrapToolCatalogCall(chunk.toolName, chunk.input);
+			state.toolCallInputs.set(chunk.toolCallId, { toolName, input: args });
+		} else if (chunk.type === 'text-delta') {
 			state.response += chunk.delta;
 		} else if (chunk.type === 'finish' && chunk.finishReason === 'max-iterations') {
 			state.maxIterations = true;

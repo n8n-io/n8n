@@ -1,6 +1,6 @@
 {
   "name": "@n8n/cli",
-  "version": "1.5.0",
+  "version": "1.8.0",
   "description": "Client CLI for n8n — manage workflows, executions, and credentials from the terminal",
   "license": "LicenseRef-n8n-sustainable-use",
   "bin": {
@@ -70,7 +70,7 @@
         "description": "Create and manage promotion environments, and promote or apply packages"
       },
       "promotion-settings": {
-        "description": "Get and update who can promote, approve, and apply in their own projects"
+        "description": "Get the promotion settings and update whether every promote needs a review"
       },
       "promotion-review": {
         "description": "List and read promotion reviews"
@@ -92,6 +92,7 @@
   },
   "devDependencies": {
     "@n8n/api-types": "workspace:*",
+    "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

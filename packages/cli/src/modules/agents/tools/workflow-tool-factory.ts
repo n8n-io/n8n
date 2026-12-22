@@ -40,7 +40,7 @@ import {
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';
@@ -203,6 +203,11 @@ export interface WorkflowToolContext {
 	publishedN8nChat?: boolean;
 	userId?: string;
 	/**
+	 * User the workflow credential check uses. The marker `userId` stays the
+	 * interactive or attribution user. This one may be the publisher.
+	 */
+	actingUserId?: string;
+	/**
 	 * Set only for an interactive user. A guardrail check calls it before the
 	 * workflow runs. Published and integration runs leave it unset and keep the
 	 * project-scoped trust boundary.
@@ -343,6 +348,7 @@ export async function executeWorkflow(
 		| 'instrumentToolAdditionalData'
 		| 'executionMetadata'
 		| 'timeoutMs'
+		| 'actingUserId'
 	> & { executionProjectId?: string },
 	allOutputs = false,
 	/** Sanitized tool name for eval instrumentation; set only on instrumented runs. */
@@ -375,6 +381,7 @@ export async function executeWorkflow(
 		workflowData,
 		startNodes: [{ name: triggerNode.name, sourceData: null }],
 		pinData: triggerPinData,
+		userId: context.actingUserId,
 		executionData: createRunExecutionData({
 			binaryDataAccess,
 			...(context.agentRun ? { parentAgentRun: context.agentRun } : {}),
@@ -409,8 +416,8 @@ export async function executeWorkflow(
 
 	// Test runs and evals decorate the sub-execution's additionalData (HTTP mock
 	// handler, node guard, credentials helper). The closure only applies in this
-	// main process, so a run that would go to a queue worker or Engine v2 is
-	// refused here, before it starts.
+	// main process. The runner keeps a run with this hook on this main, also in
+	// queue mode. Engine v2 does not apply the hook, so that run is refused here.
 	let instrumentationApplied = false;
 	if (instrument && instrumentedToolName) {
 		assertInstrumentedRunStaysOnMain(workflow);

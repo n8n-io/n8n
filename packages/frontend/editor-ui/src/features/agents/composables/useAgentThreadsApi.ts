@@ -9,6 +9,8 @@ import type {
 	AgentSessionStatus,
 	AgentSessionStopResponse,
 	AgentThreadMemoryDto,
+	AgentSessionLatestActivity,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -38,6 +40,10 @@ export interface AgentExecutionThread extends AgentSessionPreviewAccess {
 	source?: string | null;
 	failureSummary?: ThreadFailureSummary | null;
 	status?: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
+	latestActivity?: AgentSessionLatestActivity | null;
+	/** A session that a model comparison replayed. */
+	isReplay?: boolean;
 }
 
 export type AgentExecutionStatus =
@@ -49,7 +55,7 @@ export type AgentExecutionStatus =
 	| 'awaiting';
 export type AgentExecutionHitlStatus = 'suspended' | 'resumed';
 export type AgentExecutionFailureKind = 'execution' | 'tool' | 'node' | 'workflow';
-export type { AgentSessionOrigin, AgentSessionStatus };
+export type { AgentSessionOrigin, AgentSessionStatus, AgentWakeupTimerDto };
 
 export interface AgentSessionFilters {
 	status: AgentSessionStatus | 'all';
@@ -58,6 +64,8 @@ export interface AgentSessionFilters {
 	endDate: string | Date;
 	/** Limits the list to these sessions. An empty list matches no sessions. */
 	sessionIds?: string[];
+	/** Lists the sessions that model comparisons replayed too. The list leaves them out by default. */
+	showReplays?: boolean;
 }
 
 export function defaultAgentSessionFilters(): AgentSessionFilters {
@@ -133,6 +141,8 @@ export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
 	memory?: AgentThreadMemoryDto;
+	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 export interface ThreadsPage {
@@ -171,6 +181,7 @@ export const listThreads = async (
 	if (filters?.endDate) {
 		params.set('updatedBefore', new Date(filters.endDate).toISOString());
 	}
+	if (!options.previewOnly && !filters?.showReplays) params.set('excludeReplays', 'true');
 	return await makeRestApiRequest<ThreadsPage>(
 		context,
 		'GET',

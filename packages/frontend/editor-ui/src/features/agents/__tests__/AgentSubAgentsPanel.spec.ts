@@ -128,10 +128,10 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			'warnMissingCredentials',
 			'disabled',
 		],
-		emits: ['change', 'selectCredential'],
+		emits: ['change', 'selectCredential', 'close'],
 		template: '<div data-testid="agent-model-selector-stub" :data-disabled="disabled" />',
-		mounted(this: { $attrs: Record<string, unknown>; $emit: (...args: unknown[]) => void }) {
-			const testId = String(this.$attrs['data-testid'] ?? '');
+		mounted(this: { $attrs: { 'data-testid': string }; $emit: (...args: unknown[]) => void }) {
+			const testId = this.$attrs['data-testid'];
 			agentModelSelectorChangeHandlers.set(testId, (selection) => this.$emit('change', selection));
 			agentModelSelectorCredentialHandlers.set(testId, (provider, credentialId) =>
 				this.$emit('selectCredential', provider, credentialId),
@@ -141,6 +141,8 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 }));
 
 vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof DesignSystem>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof DesignSystem>()).N8nItemGroup,
 	N8nIconButton: (await importOriginal<typeof DesignSystem>()).N8nIconButton,
 	N8nInputNumber: {
 		props: ['modelValue', 'disabled', 'min', 'max', 'precision'],
@@ -148,7 +150,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 		template:
 			'<input :value="modelValue" :disabled="disabled" :min="min" :max="max" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
@@ -206,6 +208,8 @@ async function enableCustomModelRouting(wrapper: Awaited<ReturnType<typeof mount
 }
 
 describe('AgentSubAgentsPanel', () => {
+	const difficultyRows = '[data-testid^="agent-sub-agents-difficulty-row-"]';
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		agentModelSelectorChangeHandlers.clear();
@@ -224,7 +228,7 @@ describe('AgentSubAgentsPanel', () => {
 		expect(
 			wrapper.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]').exists(),
 		).toBe(true);
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-low-model"]').exists()).toBe(
 			false,
 		);
@@ -392,7 +396,7 @@ describe('AgentSubAgentsPanel', () => {
 		const wrapper = await mountPanel();
 		await enableCustomModelRouting(wrapper);
 
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(true);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(3);
 		expect(wrapper.text()).not.toContain('Inline sub-agent models');
 		expect(wrapper.text()).not.toContain('Inline models hint');
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-low-model"]').exists()).toBe(
@@ -421,7 +425,7 @@ describe('AgentSubAgentsPanel', () => {
 				.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]')
 				.attributes('data-checked'),
 		).toBe('true');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(true);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(3);
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-high-model"]').exists()).toBe(
 			true,
 		);
@@ -457,7 +461,7 @@ describe('AgentSubAgentsPanel', () => {
 				.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]')
 				.attributes('data-checked'),
 		).toBe('false');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
 	});
 
 	it('initialises max-children input to the default when unset in config', async () => {
@@ -578,7 +582,42 @@ describe('AgentSubAgentsPanel', () => {
 			agents: [{ agentId: 'agent-2', useWhen: 'Use for billing escalations.' }],
 		});
 		expect(last.subAgents).not.toHaveProperty('modelsByDifficulty');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
+	});
+
+	it('saves the Ollama difficulty credential only with a model selection', async () => {
+		const wrapper = await mountPanel({
+			...defaultConfig,
+			subAgents: {
+				modelsByDifficulty: { low: { model: 'ollama/gemma4:latest', credential: 'ollama-1' } },
+			},
+		});
+		const testId = 'agent-sub-agents-difficulty-low-model';
+		const selector = wrapper
+			.findAllComponents({ name: 'AgentModelSelector' })
+			.find((component) => component.attributes('data-testid') === testId)!;
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-2' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		selector.vm.$emit('close');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-1' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		emitDifficultyModelChange(testId, { provider: 'ollama', model: 'qwen3:8b' });
+		expect(wrapper.emitted('update:config')).toEqual([
+			[
+				{
+					subAgents: {
+						modelsByDifficulty: { low: { model: 'ollama/qwen3:8b', credential: 'ollama-2' } },
+					},
+				},
+			],
+		]);
 	});
 
 	it('updates only the matching difficulty credential when a credential is selected', async () => {

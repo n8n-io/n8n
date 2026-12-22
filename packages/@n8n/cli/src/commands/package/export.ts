@@ -63,6 +63,13 @@ export default class PackageExport extends BaseCommand {
 			description: 'Include all Skills in the selected projects',
 			aliases: ['include-skills'],
 		}),
+		// Hidden while the server keeps Skill availability behind a preview flag.
+		includeSkillAvailability: Flags.boolean({
+			description:
+				'Write the n8n Assistant and MCP client availability of each Skill. The import then sets both. Only an n8n version that reads Skill availability can import the package',
+			aliases: ['include-skill-availability'],
+			hidden: true,
+		}),
 		agentId: Flags.string({
 			description: 'Agent ID to include (repeat for multiple)',
 			multiple: true,
@@ -119,9 +126,9 @@ export default class PackageExport extends BaseCommand {
 		})(),
 		// No default: the key is only sent when set, so older servers that reject unknown fields keep working.
 		credentialExportPolicy: Flags.option({
-			options: ['expression-values-only', 'no-values'] as const,
+			options: ['expression-values-only', 'expressions-and-settings', 'no-values'] as const,
 			description:
-				'Whether expression values from credential data are bundled into the package; a literal value travels only when it decides whether a field with a bundled expression shows (default on the instance: expression-values-only)',
+				'Which credential data is bundled into the package: expressions only, expressions and settings such as toggles, dropdowns and numbers, or no values (default on the instance: expression-values-only)',
 			aliases: ['credential-export-policy'],
 		})(),
 		includeArchived: Flags.option({
@@ -176,6 +183,7 @@ export default class PackageExport extends BaseCommand {
 								includePreferences: flags.includePreferences === 'true' || undefined,
 								skillIds,
 								...(flags.includeSkills ? { includeSkills: true } : {}),
+								...(flags.includeSkillAvailability ? { includeSkillAvailability: true } : {}),
 								includeVariableValues,
 								includeTags,
 								dependencyPolicy,
@@ -186,6 +194,7 @@ export default class PackageExport extends BaseCommand {
 						: {
 								...(agentIds.length > 0 ? { agentIds } : {}),
 								skillIds,
+								...(flags.includeSkillAvailability ? { includeSkillAvailability: true } : {}),
 								workflowIds,
 								folderIds,
 								preferenceIds: flags.preferenceId,

@@ -1,8 +1,10 @@
 import {
 	isAttachmentMediaTypeSupported,
+	isMediaTypeSupportedByCapabilities,
 	MAX_AGENT_CHAT_ATTACHMENT_SIZE_BYTES,
 	type AgentSessionFile,
 	type AgentToolOutputFile,
+	type ProviderAttachmentCapabilities,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
@@ -218,6 +220,23 @@ export class AgentChatAttachmentService {
 	): Promise<AgentSessionFile[]> {
 		const files = await this.repository.findInSystemThreadNewestFirst(threadId, scope, {});
 		return toSessionFiles(files);
+	}
+
+	/**
+	 * The file of a system-chat thread that has these stored bytes, in the
+	 * scope of `getForSystemAgent`. The caller checks access to the thread.
+	 */
+	async findSystemAgentThreadFileByBinary(
+		threadId: string,
+		binaryDataId: string,
+		scope: { agentId: string; resourceId: string; sources: readonly string[] },
+	): Promise<AgentChatAttachment | null> {
+		return await this.repository.findInSystemThreadByBinaryDataId(
+			threadId,
+			binaryDataId,
+			scope,
+			{},
+		);
 	}
 
 	/**
@@ -564,10 +583,13 @@ export class AgentChatAttachmentService {
 	 * thread can read the file (see {@link getReadable}) when the runtime
 	 * provides one, so a fileId from another conversation, or one not granted
 	 * to a sub-agent, resolves to nothing; runs without a thread fall back to
-	 * the agent + project scope. `provider` drives capability gating of
-	 * hydration.
+	 * the agent + project scope. `target` accepts resolved attachment
+	 * capabilities, a `provider/model` ID, or a provider prefix for gating.
 	 */
-	getFileStore(scope: { agentId: string; projectId: string }, provider: string): BuiltFileStore {
+	getFileStore(
+		scope: { agentId: string; projectId: string },
+		target: string | ProviderAttachmentCapabilities,
+	): BuiltFileStore {
 		// Hydration loads many files for each model call. Find the root thread
 		// one time for each thread. A thread never changes its parent, so the
 		// value stays correct. Keep one entry, because a cached runtime can
@@ -622,7 +644,10 @@ export class AgentChatAttachmentService {
 					return null;
 				}
 			},
-			isMediaTypeSupported: (mediaType) => isAttachmentMediaTypeSupported(provider, mediaType),
+			isMediaTypeSupported: (mediaType) =>
+				typeof target === 'string'
+					? isAttachmentMediaTypeSupported(target, mediaType)
+					: isMediaTypeSupportedByCapabilities(target, mediaType),
 		};
 	}
 }

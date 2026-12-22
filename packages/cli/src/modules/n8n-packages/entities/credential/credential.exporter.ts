@@ -1,21 +1,16 @@
-import type { SerializedCredentialData } from '@n8n/api-types';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import isEqual from 'lodash/isEqual';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
 
-import {
-	findDisplayControllers,
-	isConfirmedControllerValue,
-	resolveCredentialProperties,
-} from './credential-display-controllers';
+import { shapeCredentialFile } from './credential-file-shape';
 import { selectCredentialDataForExport } from './credential-export-policy';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
@@ -35,6 +30,8 @@ export interface CredentialExportRequest {
 	requirements: CredentialRequirement[];
 	writer: PackageWriter;
 	credentialExportPolicy: CredentialExportPolicy;
+	/** An internal promotion transfers data without returning it to the caller. */
+	allowCredentialValueTransfer?: boolean;
 	/** Target directory of each exported project (`projects/<slug>-<id>`), keyed by project id. */
 	projectTargetsById?: Map<string, string>;
 	/**
@@ -65,10 +62,13 @@ export class CredentialExporter {
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
+		const grouped = this.groupByCredentialId(request.requirements);
+		const idsWithValues = await this.findIdsWithValues(request, [
+			...grouped.keys(),
+			...(request.additionalCredentialIds ?? []),
+		]);
 
-		for (const [credentialId, { fallback, usedBy }] of this.groupByCredentialId(
-			request.requirements,
-		)) {
+		for (const [credentialId, { fallback, usedBy }] of grouped) {
 			const credential = await this.credentialsFinder.findCredentialForUser(
 				credentialId,
 				request.user,
@@ -83,7 +83,7 @@ export class CredentialExporter {
 			};
 
 			if (credential && this.isWritten(credential, request)) {
-				entries.push(await this.writeCredential(credential, request));
+				entries.push(await this.writeCredential(credential, request, idsWithValues));
 			}
 
 			requirements.push({
@@ -107,29 +107,50 @@ export class CredentialExporter {
 			if (!credential) {
 				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
 			}
-			entries.push(await this.writeCredential(credential, request));
+			entries.push(await this.writeCredential(credential, request, idsWithValues));
 		}
 
 		return { entries, requirements };
 	}
 
+	/** Promote can transfer values for each credential that passes the read and ownership checks. */
+	private async findIdsWithValues(
+		request: CredentialExportRequest,
+		credentialIds: string[],
+	): Promise<Set<string>> {
+		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
+			return new Set();
+		}
+		if (request.allowCredentialValueTransfer) return new Set(credentialIds);
+
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
+			[...new Set(credentialIds)],
+			request.user,
+			['credential:read', 'credential:update'],
+		);
+	}
+
 	private async writeCredential(
 		credential: CredentialsEntity,
 		request: CredentialExportRequest,
+		idsWithValues: Set<string>,
 	): Promise<ManifestEntry> {
+		const policy = idsWithValues.has(credential.id) ? request.credentialExportPolicy : 'no-values';
 		let decryptedData: ICredentialDataDecryptedObject | undefined;
-		const expressionData = await selectCredentialDataForExport(
-			request.credentialExportPolicy,
-			async () => {
-				decryptedData = await new Credentials(
-					{ id: credential.id, name: credential.name },
-					credential.type,
-					credential.data,
-				).getData();
-				return decryptedData;
-			},
-		);
-		const data = this.withDisplayControllers(credential.type, expressionData, decryptedData);
+		const expressionData = await selectCredentialDataForExport(policy, async () => {
+			decryptedData = await new Credentials(
+				{ id: credential.id, name: credential.name },
+				credential.type,
+				credential.data,
+			).getData();
+			return decryptedData;
+		});
+		const shape = shapeCredentialFile(policy, {
+			credentialId: credential.id,
+			expressionData,
+			decryptedData,
+			properties: resolveCredentialProperties(this.credentialTypes, credential.type),
+		});
 		return await writeManifestEntry(
 			request.writer,
 			'credentials',
@@ -139,35 +160,8 @@ export class CredentialExporter {
 				request.projectTargetsById,
 			),
 			{ id: credential.id, name: credential.name },
-			this.credentialSerializer.serialize(credential, {
-				data,
-				...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
-			}),
+			this.credentialSerializer.serialize(credential, shape),
 		);
-	}
-
-	/**
-	 * An imported expression in a hidden field is lost when the destination shows another field set.
-	 * Add the plain values that decide which fields show, so the destination shows the same ones.
-	 * A secret never qualifies, and an unknown credential type adds nothing.
-	 */
-	private withDisplayControllers(
-		type: string,
-		expressionData: SerializedCredentialData | undefined,
-		decryptedData: ICredentialDataDecryptedObject | undefined,
-	): SerializedCredentialData | undefined {
-		if (expressionData === undefined || decryptedData === undefined) return expressionData;
-
-		const properties = resolveCredentialProperties(this.credentialTypes, type);
-		if (properties === undefined) return expressionData;
-
-		const exported: SerializedCredentialData = { ...expressionData };
-		for (const name of findDisplayControllers(properties, Object.keys(expressionData))) {
-			const value = decryptedData[name];
-			if (name in exported || !isConfirmedControllerValue(properties, name, value)) continue;
-			exported[name] = value;
-		}
-		return exported;
 	}
 
 	/** A promotion carries a credential only inside the project that owns it. */

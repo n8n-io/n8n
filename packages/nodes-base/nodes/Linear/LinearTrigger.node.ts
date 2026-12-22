@@ -1,4 +1,5 @@
 import {
+	type IDataObject,
 	type IHookFunctions,
 	type IWebhookFunctions,
 	type ILoadOptionsFunctions,
@@ -9,8 +10,13 @@ import {
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 
-import { capitalizeFirstLetter, linearApiRequest } from './GenericFunctions';
+import {
+	capitalizeFirstLetter,
+	linearApiRequest,
+	linearApiRequestAllItems,
+} from './GenericFunctions';
 import { verifySignature } from './LinearTriggerHelpers';
+import { query } from './Queries';
 
 export class LinearTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -96,6 +102,10 @@ export class LinearTrigger implements INodeType {
 				type: 'multiOptions',
 				options: [
 					{
+						name: 'Attachment',
+						value: 'attachment',
+					},
+					{
 						name: 'Comment Reaction',
 						value: 'reaction',
 					},
@@ -103,11 +113,14 @@ export class LinearTrigger implements INodeType {
 						name: 'Cycle',
 						value: 'cycle',
 					},
-					/* It's still on Alpha stage
 					{
-						name: 'Issue Attachment',
-						value: 'attachment',
-					},*/
+						name: 'Document',
+						value: 'document',
+					},
+					{
+						name: 'Initiative',
+						value: 'initiative',
+					},
 					{
 						name: 'Issue',
 						value: 'issue',
@@ -134,30 +147,13 @@ export class LinearTrigger implements INodeType {
 	methods = {
 		loadOptions: {
 			async getTeams(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
-				const returnData: INodePropertyOptions[] = [];
-				const body = {
-					query: `query Teams {
-							 teams {
-								nodes {
-									id
-									name
-								}
-							}
-						}`,
-				};
-				const {
-					data: {
-						teams: { nodes },
-					},
-				} = await linearApiRequest.call(this, body);
+				const body = { query: query.getTeams(), variables: {} };
+				const teams = await linearApiRequestAllItems.call(this, 'data.teams', body);
 
-				for (const node of nodes) {
-					returnData.push({
-						name: node.name,
-						value: node.id,
-					});
-				}
-				return returnData;
+				return teams.map((team: IDataObject) => ({
+					name: team.name as string,
+					value: team.id as string,
+				}));
 			},
 		},
 	};
@@ -168,32 +164,15 @@ export class LinearTrigger implements INodeType {
 				const webhookUrl = this.getNodeWebhookUrl('default');
 				const webhookData = this.getWorkflowStaticData('node');
 				const teamId = this.getNodeParameter('teamId') as string;
-				const body = {
-					query: `query {
-							 webhooks {
-									nodes {
-										id
-										url
-										enabled
-										team {
-											id
-											name
-										}
-									}
-							}
-						}`,
-				};
-				// Check all the webhooks which exist already if it is identical to the
+				const body = { query: query.getTeamWebhooks(), variables: { teamId } };
+				// Check the webhooks of the team if one is identical to the
 				// one that is supposed to get created.
-				const {
-					data: {
-						webhooks: { nodes },
-					},
-				} = await linearApiRequest.call(this, body);
+				const nodes = await linearApiRequestAllItems.call(this, 'data.team.webhooks', body);
 
 				for (const node of nodes) {
-					if (node.url === webhookUrl && node.team.id === teamId && node.enabled === true) {
+					if (node.url === webhookUrl && node.enabled === true) {
 						webhookData.webhookId = node.id as string;
+						webhookData.webhookSecret = node.secret as string;
 						return true;
 					}
 				}
@@ -218,6 +197,7 @@ export class LinearTrigger implements INodeType {
 								webhook {
 									id
 									enabled
+									secret
 								}
 							}
 						}`,
@@ -232,15 +212,19 @@ export class LinearTrigger implements INodeType {
 					data: {
 						webhookCreate: {
 							success,
-							webhook: { id },
+							webhook: { id, secret },
 						},
 					},
-				} = await linearApiRequest.call(this, body);
+				} = (await linearApiRequest.call(this, body)) as {
+					data: { webhookCreate: { success: boolean; webhook: { id: string; secret: string } } };
+				};
 
 				if (!success) {
 					return false;
 				}
-				webhookData.webhookId = id as string;
+				webhookData.webhookId = id;
+				// Linear signs deliveries with this secret, so no manual setup is necessary
+				webhookData.webhookSecret = secret;
 
 				return true;
 			},
@@ -269,6 +253,7 @@ export class LinearTrigger implements INodeType {
 					// Remove from the static workflow data so that it is clear
 					// that no webhooks are registered anymore
 					delete webhookData.webhookId;
+					delete webhookData.webhookSecret;
 				}
 				return true;
 			},
@@ -276,7 +261,8 @@ export class LinearTrigger implements INodeType {
 	};
 
 	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
-		const isSignatureValid = await verifySignature.call(this);
+		const webhookSecret = this.getWorkflowStaticData('node').webhookSecret as string | undefined;
+		const isSignatureValid = await verifySignature.call(this, webhookSecret);
 		if (!isSignatureValid) {
 			const res = this.getResponseObject();
 			res.status(401).send('Unauthorized').end();

@@ -4,13 +4,16 @@ import { computed, provide, type Ref } from 'vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useDraftWorkflowPreviewEnabled } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled';
 
+import type { ArtifactThread } from '../artifactThread';
 import type { ArtifactTurn } from '../artifactTurns';
 import { getDraftWorkflowId, type WorkflowDraftsByFilePath } from '../instanceAi.workflowDrafts';
 import { toStagingNodeTypeInfo } from '../instanceAi.workflowStaging';
 import {
+	ThinkingStreamsProgressKey,
 	ThinkingWordKey,
 	useThinkingWordRotation,
 } from '../../shared/composables/useThinkingWords';
+import { useIsWorkflowLockedByAgent } from './useIsAgentWorking';
 import { useWorkflowStaging } from './useWorkflowStaging';
 
 /** What the run shows on a workflow canvas: the building wave, or a pill that asks for the chat. */
@@ -32,6 +35,8 @@ interface WorkflowCanvasView {
  * `useCanvasPreview`. Both Assistant runtimes use it with their own thread data.
  */
 export function useDraftWorkflowPreview(options: {
+	/** The thread that the view provides. It sets the editing lock of the saved canvas. */
+	thread: ArtifactThread;
 	threadId: () => string;
 	turns: () => readonly ArtifactTurn[];
 	workflowDrafts: () => WorkflowDraftsByFilePath;
@@ -61,6 +66,7 @@ export function useDraftWorkflowPreview(options: {
 		threadId: options.threadId,
 	});
 	provide(ThinkingWordKey, thinkingWord);
+	provide(ThinkingStreamsProgressKey, enabled);
 
 	/** The build works on this saved workflow, or a draft of the thread belongs to it. */
 	function isBuiltWorkflow(workflowId: string): boolean {
@@ -72,11 +78,14 @@ export function useDraftWorkflowPreview(options: {
 
 	/** The run state over any workflow canvas: a saved workflow, a draft or the staging canvas. */
 	function useCanvasRunState(canvas: WorkflowCanvasView) {
+		const isSavedCanvasLocked = useIsWorkflowLockedByAgent(canvas.activeWorkflowId, options.thread);
 		return computed((): CanvasRunState | undefined => {
-			if (!enabled.value || !canvas.isPreviewVisible.value) return undefined;
+			if (!canvas.isPreviewVisible.value) return undefined;
 			if (canvas.activeWorkflowId.value === null && !canvas.activeWorkflowDraft.value) {
 				return undefined;
 			}
+			// The wave shows why the saved canvas is read-only, so it follows the same lock.
+			if (!enabled.value) return isSavedCanvasLocked.value ? 'building' : undefined;
 			// After a reload, the chat can show the question before the run state comes back.
 			if (options.isAwaitingUser()) return options.awaitedInput();
 			return options.isRunning() ? 'building' : undefined;

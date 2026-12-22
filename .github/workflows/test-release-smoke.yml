@@ -49,19 +49,22 @@ permissions:
 concurrency:
   group: >-
     release-smoke-${{
-      github.event_name == 'workflow_run'
-      && contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@')
-      && inputs.channel == ''
-      && (
-        github.repository == 'n8n-io/n8n'
-        && github.event.workflow_run.conclusion == 'success'
-        && github.event.workflow_run.head_branch == 'master'
-        && github.event.workflow_run.name == 'Docker: Build and Push'
-        && github.event.workflow_run.event == 'schedule'
-        && 'master'
-        || format('skip-{0}', github.run_id)
+      !contains(github.workflow_ref, '/.github/workflows/test-release-smoke.yml@')
+      && format('{0}-{1}', inputs.channel || 'master', github.run_id)
+      || (
+        github.event_name == 'workflow_run'
+        && inputs.channel == ''
+        && (
+          github.repository == 'n8n-io/n8n'
+          && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.head_branch == 'master'
+          && github.event.workflow_run.name == 'Docker: Build and Push'
+          && github.event.workflow_run.event == 'schedule'
+          && 'master'
+          || format('skip-{0}', github.run_id)
+        )
+        || (inputs.channel || 'master')
       )
-      || (inputs.channel || 'master')
     }}
   cancel-in-progress: false
 
@@ -276,7 +279,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
     if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -299,7 +302,7 @@ jobs:
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -588,7 +591,7 @@ jobs:
     name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
     needs: resolve
     if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-bmi-n8n' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
       contents: read
@@ -604,13 +607,13 @@ jobs:
       # Keep http://localhost:5678 (not 127.0.0.1) and leave N8N_SECURE_COOKIE at default
       # (true): Chromium and Playwright's APIRequestContext both treat localhost as a
       # secure context. Leave SMOKE_EXTERNAL_URL unset so spec 03 uses the deterministic
-      # local echo webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master and 3.x).
+      # local echo webhook (N8N_SSRF_PROTECTION_ENABLED defaults to false on master).
       N8N_BASE_URL: 'http://localhost:5678'
       CURRENTS_PROJECT_ID: 'tlfUav'
       CURRENTS_CI_BUILD_ID: ${{ github.repository }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           fetch-depth: 1
           persist-credentials: false

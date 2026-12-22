@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { CustomRolesUpgradeModal, RoleSelectDropdown } from '@n8n/frontend-module-roles';
 
 const { disabled = false, testId = 'project-role-assignment-select' } = defineProps<{

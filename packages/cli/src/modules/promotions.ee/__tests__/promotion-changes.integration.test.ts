@@ -17,6 +17,7 @@ import {
 	FolderRepository,
 	type Project,
 	ProjectRepository,
+	SettingsRepository,
 	SharedWorkflowRepository,
 	TagRepository,
 	type User,
@@ -24,13 +25,15 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 } from '@n8n/db';
+import { GLOBAL_MEMBER_SCOPES, GLOBAL_OWNER_SCOPES } from '@n8n/permissions';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { mkdtempSync } from 'node:fs';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { onTestFinished, vi } from 'vitest';
+import { vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -45,21 +48,27 @@ import {
 	buildWorkflowReferencingVariables,
 	executeWorkflowNode,
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
+import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
 import { createTag } from '@test-integration/db/tags';
-import { createMember, createOwner, createOwnerWithApiKey } from '@test-integration/db/users';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import {
+	createMember,
+	createOwner,
+	createOwnerWithApiKey,
+	createUser,
+} from '@test-integration/db/users';
 import { createFolder } from '@test-integration/db/folders';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
-import type { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
@@ -84,7 +93,12 @@ const server = setupTestServer({
 	reuseServer: true,
 	endpointGroups: ['publicApi'],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
-	enabledFeatures: ['feat:promotions', 'feat:projectRole:admin', 'feat:folders'],
+	enabledFeatures: [
+		'feat:promotions',
+		'feat:projectRole:admin',
+		'feat:folders',
+		'feat:customRoles',
+	],
 });
 
 let remoteRoot: string;
@@ -98,8 +112,8 @@ beforeAll(async () => {
 beforeEach(async () => {
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
 	await Container.get(AgentRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate([
 		'WorkflowTagMapping',
 		'TagEntity',
@@ -139,18 +153,21 @@ async function createInstanceEnvironments(directions: PromotionDirection[] = ['p
 }
 
 async function addEnvironment(providerId: string, direction: PromotionDirection) {
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Preview',
-		scope: 'instance',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		...(direction === 'promote'
-			? {
-					direction,
-					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-				}
-			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Preview',
+			scope: 'instance',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			...(direction === 'promote'
+				? {
+						direction,
+						settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+					}
+				: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, { id: 'clone-actor' } as User);
 	return environment;
 }
@@ -192,16 +209,11 @@ function changedResources({ resources }: { resources: PromotionResource[] }) {
 	return resources.filter(({ change }) => change !== 'unchanged');
 }
 
-/** A member who administers the project, while "Who can promote" allows project admins. */
-async function createPromotingProjectAdmin(owner: User, project: Project) {
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, { whoCanPromote: 'instanceAdmins' });
-	});
-	await settings.update(owner, { whoCanPromote: 'projectAdmins' });
-	const projectAdmin = await createMember();
-	await linkUserToProject(projectAdmin, project, 'project:admin');
-	return projectAdmin;
+/** A member with `role` in the project. */
+async function createProjectMember(project: Project, role: 'project:admin' | 'project:editor') {
+	const member = await createMember();
+	await linkUserToProject(member, project, role);
+	return member;
 }
 
 function changedWorkflows(preview: { resources: PromotionResource[] }) {
@@ -253,12 +265,22 @@ it.each(['whole', 'selection'] as const)(
 			});
 		}
 
-		const manifest = packageManifestSchema.parse(
-			JSON.parse(await createFixtureGit(remoteFolder).raw(['show', 'main:n8n/manifest.json'])),
+		// The promote commits no manifest.json; the branch holds the entity files only.
+		const git = createFixtureGit(remoteFolder);
+		await expect(git.raw(['show', 'main:n8n/manifest.json'])).rejects.toThrow();
+		const committed = await git.raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/']);
+		// It promoted the workflow folder only, and no agents or agent folders.
+		const folderIds = await Promise.all(
+			committed
+				.split('\n')
+				.filter((filePath) => filePath.endsWith('/folder.json'))
+				.map(async (filePath) => {
+					const folder = JSON.parse(await git.raw(['show', `main:${filePath}`])) as { id: string };
+					return folder.id;
+				}),
 		);
-
-		expect(manifest.agents ?? []).toEqual([]);
-		expect(manifest.folders?.map(({ id }) => id)).toEqual([workflowFolder.id]);
+		expect(folderIds).toEqual([workflowFolder.id]);
+		expect(committed).not.toMatch(/\bagent\.json\b/);
 		const folders = Container.get(FolderRepository);
 		await folders.update(nested.id, { name: 'Local research' });
 		await agents.update('active-agent', { name: 'Local Agent' });
@@ -303,14 +325,23 @@ it("previews against the project's environment, not the instance one", async () 
 	const linked = await createTeamProject('Linked', owner);
 	const other = await createTeamProject('Other', owner);
 	const instance = await createInstanceEnvironments();
-	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: 'Project',
-		scope: 'projects',
-		providerId: instance.promote.providerId,
-		remote: { schemaVersion: 1, remoteUrl: remoteFolder },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
+	const projectPromote = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: 'Project',
+			scope: 'projects',
+			providerId: instance.promote.providerId,
+			remote: { schemaVersion: 1, remoteUrl: remoteFolder },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'production', createBranchOnPromotion: false },
+		},
+		{},
+	);
+	vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'true');
+	onTestFinished(async () => {
+		vi.unstubAllEnvs();
+		await Container.get(SettingsRepository).delete({ key: 'promotions.projectEnvironments' });
 	});
+	await Container.get(PromotionSettingsService).update(owner, { projectEnvironments: true });
 	await Container.get(PromotionEnvironmentProjectRepository).linkProject(
 		linked.id,
 		projectPromote.id,
@@ -495,7 +526,6 @@ it('marks a workflow that moved into a project that has no files on the branch y
 	);
 	const branch = await Container.get(PromotionsService).readBranchPackage(later.id, 'promote');
 	expect(branch.files).toEqual([]);
-	expect(branch.hasManifest).toBe(true);
 
 	const preview = (
 		await server
@@ -927,16 +957,21 @@ describe('resources in the preview', () => {
 		]);
 	}, 30_000);
 
-	it('stops Apply when this instance changed after the preview, then applies what the preview shows', async () => {
+	it('lets a project editor apply into their project, stops Apply when this instance changed after the preview, then applies what the preview shows with the project details of the branch', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Billing', owner);
+		const projects = Container.get(ProjectRepository);
+		await projects.update(project.id, { description: 'Invoices and payments' });
 		const workflow = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
 		const environments = await createInstanceEnvironments(['apply']);
 		await exportPreviewBaseline(environments.apply, owner);
 		const workflowRepository = Container.get(WorkflowRepository);
 		await workflowRepository.update(workflow.id, { name: 'Invoice (local)' });
+		// Project editors do not hold project:update, which the project details need otherwise.
+		await projects.update(project.id, { name: 'Billing (local)', description: 'Local notes' });
+		const editor = await createProjectMember(project, 'project:editor');
 
-		const agent = server.publicApiAgentWithCookie(owner);
+		const agent = server.publicApiAgentWithCookie(editor);
 		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
 		const loadPreview = async () => (await agent.get(endpoint).expect(200)).body;
 		const applyShown = async (preview: {
@@ -944,13 +979,31 @@ describe('resources in the preview', () => {
 			commitSha: string;
 			revision: string;
 		}) =>
-			await Container.get(PromotionsService).applyProjectSelection(project.id, owner, {
-				workflowIds: [workflow.id],
-				expectedSource: { ...preview.source, commitSha: preview.commitSha },
-				expectedPreviewRevision: preview.revision,
-			});
+			(
+				await agent
+					.post(`/promotions/projects/${project.id}/apply`)
+					.send({
+						workflowIds: [workflow.id],
+						expectedSource: {
+							environmentId: preview.source.environmentId,
+							branchName: preview.source.branchName,
+							commitSha: preview.commitSha,
+						},
+						expectedPreviewRevision: preview.revision,
+					})
+					.expect(200)
+			).body;
 
 		const stale = await loadPreview();
+		const { details } = (
+			await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha: stale.commitSha, keys: [`workflow:${workflow.id}`] })
+				.expect(200)
+		).body;
+		expect(details).toEqual([
+			expect.objectContaining({ after: expect.objectContaining({ name: 'Invoice' }) }),
+		]);
 		await workflowRepository.update(workflow.id, { name: 'Invoice (edited again)' });
 		expect(await applyShown(stale)).toMatchObject({ status: 'preview-changed' });
 		expect(await workflowRepository.findOneByOrFail({ id: workflow.id })).toMatchObject({
@@ -958,10 +1011,73 @@ describe('resources in the preview', () => {
 		});
 
 		expect(await applyShown(await loadPreview())).toMatchObject({ status: 'applied' });
+		expect(await projects.findOneByOrFail({ id: project.id })).toMatchObject({
+			name: 'Billing',
+			description: 'Invoices and payments',
+		});
 		expect(changedResources(await loadPreview())).toEqual([]);
 	}, 60_000);
 
-	it('lets a project admin promote their project, stops Promote when the project or its branch changed after the preview, then pushes what the preview shows', async () => {
+	it('shows the branch value of a missing variable on Apply to a role that cannot list variables, and no value on Promote', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Config', owner);
+		const variables = Container.get(VariablesRepository);
+		const variable = await createVariable('API_URL', 'https://branch.example.com');
+		await Container.get(VariablesService).updateCache();
+		await buildWorkflowReferencingVariables({
+			name: 'Caller',
+			project,
+			variableNames: ['API_URL'],
+		});
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
+		await exportPreviewBaseline(environments.promote, owner);
+		// Only the branch holds the variable, so Apply asks for it with the branch value.
+		await variables.delete(variable.id);
+		await Container.get(VariablesService).updateCache();
+		// The instance role decides, not the key: only a custom role lacks `variable:list`.
+		const instanceRole = await createCustomRoleWithScopeSlugs(
+			GLOBAL_MEMBER_SCOPES.filter((scope) => scope !== 'variable:list'),
+			{ roleType: 'global' },
+		);
+		const member = await createUser({ role: instanceRole });
+		const projectRole = await createCustomRoleWithScopeSlugs(
+			[
+				'promotions:promote',
+				'promotions:apply',
+				'project:read',
+				'project:export',
+				'folder:read',
+				'workflow:read',
+				'workflow:export',
+				'credential:read',
+			],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, projectRole.slug);
+		const agent = server.publicApiAgentWithCookie(member);
+		const detailsOf = async (direction: PromotionDirection) => {
+			const endpoint = `/promotions/projects/${project.id}/changes/${direction}`;
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha, keys: ['variable:global:API_URL'] })
+				.expect(200);
+			return body.details;
+		};
+		const withoutValue = { name: 'API_URL', type: expect.any(String) };
+
+		expect(await detailsOf('apply')).toEqual([
+			expect.objectContaining({
+				before: null,
+				after: { ...withoutValue, value: 'https://branch.example.com' },
+			}),
+		]);
+		expect(await detailsOf('promote')).toEqual([
+			expect.objectContaining({ before: withoutValue, after: null, valueHidden: true }),
+		]);
+	}, 60_000);
+
+	it('lets a project admin and a custom project role promote their project, stops Promote when the project or its branch changed after the preview, then pushes what the preview shows', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Billing', owner);
 		const invoice = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
@@ -974,7 +1090,7 @@ describe('resources in the preview', () => {
 		const workflowRepository = Container.get(WorkflowRepository);
 		await workflowRepository.update(invoice.id, { name: 'Invoice (local)' });
 		await workflowRepository.update(reminder.id, { name: 'Reminder (local)' });
-		const projectAdmin = await createPromotingProjectAdmin(owner, project);
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const loadPreview = async () =>
@@ -1004,12 +1120,40 @@ describe('resources in the preview', () => {
 		expect(await promoteShown(beforeEdit)).toEqual(stopped);
 		expect(await remoteHead()).toBe(head);
 
-		// Another promotion of the project lands on the branch during the review.
+		// A release manager promotes the project during the review. An instance admin created
+		// their role with the scopes that the role editor selects with promote.
 		const beforePromotion = await loadPreview();
-		await Container.get(PromotionsService).promoteProjectSelection(project.id, owner, {
-			workflowIds: [reminder.id],
-		});
+		const { body: releaseRole } = await server
+			.publicApiAgentWithCookie(owner)
+			.post('/roles')
+			.send({
+				displayName: 'Release manager',
+				roleType: 'project',
+				scopes: [
+					'promotions:promote',
+					'promotions:readReviews',
+					'project:export',
+					'workflow:export',
+					'folder:read',
+					'dataTable:read',
+				],
+			})
+			.expect(201);
+		const releaseManager = await createMember();
+		await linkUserToProject(releaseManager, project, releaseRole.slug);
+		const otherProject = await createTeamProject('Payroll', owner);
+		await linkUserToProject(releaseManager, otherProject, 'project:viewer');
+		const releaseAgent = server.publicApiAgentWithCookie(releaseManager);
+		const { revision } = (
+			await releaseAgent.get(`/promotions/projects/${project.id}/changes/promote`).expect(200)
+		).body;
+		await releaseAgent
+			.post(`/promotions/projects/${project.id}/promote`)
+			.send({ workflowIds: [reminder.id], expectedPreviewRevision: revision })
+			.expect(200);
+		await releaseAgent.get(`/promotions/projects/${otherProject.id}/changes/promote`).expect(403);
 		const promotedHead = await remoteHead();
+		expect(promotedHead).not.toBe(head);
 		expect(await promoteShown(beforePromotion)).toEqual(stopped);
 		expect(await remoteHead()).toBe(promotedHead);
 
@@ -1326,12 +1470,16 @@ describe('resources in the preview', () => {
 		expect(body.missingKeys).toEqual([draftKey]);
 	}, 30_000);
 
-	it("leaves out a credential on the branch that the project admin can't read", async () => {
+	it("leaves out a credential on the branch that the project admin can't read, on Promote and Apply", async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Billing', owner);
 		const payments = await createTeamProject('Payments', owner);
 		const credential = await saveCredential(
-			{ name: 'Payments API', type: 'httpHeaderAuth', data: {} },
+			{
+				name: 'Payments API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
 			{ project: payments, role: 'credential:owner' },
 		);
 		// The owner can use every credential, so the branch holds one that Billing can't read.
@@ -1340,31 +1488,162 @@ describe('resources in the preview', () => {
 			project,
 			credential,
 		});
-		const environments = await createInstanceEnvironments();
+		// Both environments read the same branch.
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
 		await exportPreviewBaseline(environments.promote, owner);
-		const projectAdmin = await createPromotingProjectAdmin(owner, project);
+		const projectAdmin = await createProjectMember(project, 'project:admin');
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
-		const endpoint = `/promotions/projects/${project.id}/changes/promote`;
-		const { commitSha } = (await agent.get(endpoint).expect(200)).body;
 		const credentialKey = `credential:${credential.id}`;
 		const workflowKey = `workflow:${charge.id}`;
 
-		const loadDetails = async () =>
-			(
+		const loadDetails = async (direction: PromotionDirection) => {
+			const endpoint = `/promotions/projects/${project.id}/changes/${direction}`;
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			return (
 				await agent
 					.post(`${endpoint}/details`)
 					.send({ commitSha, keys: [credentialKey, workflowKey] })
 					.expect(200)
 			).body;
+		};
 
 		const expected = {
 			missingKeys: [credentialKey],
 			details: [expect.objectContaining({ key: workflowKey })],
 		};
-		expect(await loadDetails()).toEqual(expected);
+		for (const direction of ['promote', 'apply'] as const) {
+			expect(await loadDetails(direction)).toEqual(expected);
+		}
+
 		// The branch still holds the credential after its deletion on this instance.
 		await Container.get(CredentialsRepository).delete(credential.id);
-		expect(await loadDetails()).toEqual(expected);
+		for (const direction of ['promote', 'apply'] as const) {
+			expect(await loadDetails(direction)).toEqual(expected);
+		}
+
+		// Apply now blocks on the missing credential. Its expressions fill the editor of the user who
+		// can create it in Payments. Billing's admin can't reach Payments, so for them it is a
+		// missing dependency outside their access, which carries no expressions.
+		await Container.get(WorkflowRepository).update(charge.id, { name: 'Charge customers (local)' });
+		const loadCheck = async (user: User, operation: 'preview' | 'apply') => {
+			const userAgent = server.publicApiAgentWithCookie(user);
+			const { body } =
+				operation === 'preview'
+					? await userAgent.get(`/promotions/projects/${project.id}/changes/apply`).expect(200)
+					: await userAgent
+							.post(`/promotions/projects/${project.id}/apply`)
+							.send({ workflowIds: [charge.id] })
+							.expect(200);
+			return body.check;
+		};
+		const missingCredential = (check: { missingBindings: Array<{ sourceId?: string }> }) =>
+			check.missingBindings.find((binding) => binding.sourceId === credential.id);
+		expect(missingCredential(await loadCheck(owner, 'preview'))).toMatchObject({
+			expressionData: { value: '={{ $json.token }}' },
+		});
+		for (const operation of ['preview', 'apply'] as const) {
+			const check = await loadCheck(projectAdmin, operation);
+			expect(missingCredential(check)).toBeUndefined();
+			expect(check.missingDependencies).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						kind: 'credential',
+						id: credential.id,
+						group: 'outside-access',
+					}),
+				]),
+			);
+			expect(JSON.stringify(check)).not.toContain('$json.token');
+		}
+
+		const creator = await createCustomRoleWithScopeSlugs(
+			['project:read', 'credential:read', 'credential:create'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(projectAdmin, payments, creator.slug);
+		for (const operation of ['preview', 'apply'] as const) {
+			const binding = missingCredential(await loadCheck(projectAdmin, operation));
+			expect(binding).toMatchObject({ sourceId: credential.id });
+			expect(binding).not.toHaveProperty('expressionData');
+		}
+	}, 60_000);
+
+	it('shows the credential that Apply writes in the Apply details, with the revision of the branch file', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Billing API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		await buildWorkflowReferencingCredential({ name: 'Charge customers', project, credential });
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		// The branch file holds a plain value that the credential type does not declare.
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		const [relativePath] = (await readdir(dir, { recursive: true })).filter((file) =>
+			file.endsWith(`-${credential.id}${path.sep}credential.json`),
+		);
+		const filePath = path.join(dir, relativePath);
+		const file = JSON.parse(await readFile(filePath, 'utf8'));
+		const branchContent = `${JSON.stringify(
+			{ ...file, data: { ...file.data, extra: 'plain-value' } },
+			null,
+			2,
+		)}\n`;
+		await writeFile(filePath, branchContent);
+		await git.add('--all').commit('Add a plain value to the credential');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const agent = server.publicApiAgentWithCookie(owner);
+		const key = `credential:${credential.id}`;
+
+		for (const endpoint of [
+			`/promotions/projects/${project.id}/changes/apply`,
+			`/promotions/environments/${environments.apply.id}/changes`,
+		]) {
+			const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha, keys: [key] })
+				.expect(200);
+
+			expect(body.details).toEqual([
+				expect.objectContaining({
+					key,
+					after: expect.objectContaining({
+						id: credential.id,
+						data: { value: '={{ $json.token }}' },
+					}),
+					revision: expect.objectContaining({ after: gitBlobSha(branchContent) }),
+				}),
+			]);
+		}
+
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['promotions:apply', 'project:export', 'workflow:export', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+		const memberAgent = server.publicApiAgentWithCookie(member);
+		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
+		const { commitSha } = (await memberAgent.get(endpoint).expect(200)).body;
+		const { body } = await memberAgent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [key] })
+			.expect(200);
+		const metadata = {
+			id: credential.id,
+			name: credential.name,
+			type: credential.type,
+			description: null,
+		};
+		expect(body.details).toEqual([
+			expect.objectContaining({ key, before: metadata, after: metadata }),
+		]);
 	}, 30_000);
 
 	it('returns both sides of a project whose id has a colon', async () => {
@@ -1397,6 +1676,48 @@ describe('resources in the preview', () => {
 		]);
 		expect(body.missingKeys).toEqual([]);
 	}, 30_000);
+
+	it("leaves out a credential on the branch that the user can't read, on the whole-instance Apply", async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const payments = await createTeamProject('Payments', owner);
+		const credential = await saveCredential(
+			{
+				name: 'Payments API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project: payments, role: 'credential:owner' },
+		);
+		const charge = await buildWorkflowReferencingCredential({
+			name: 'Charge customers',
+			project,
+			credential,
+		});
+		const environments = await createInstanceEnvironments(['promote', 'apply']);
+		await exportPreviewBaseline(environments.promote, owner);
+		// Only a custom instance role can apply the whole instance without reading every credential.
+		const instanceRole = await createCustomRoleWithScopeSlugs(
+			GLOBAL_OWNER_SCOPES.filter((scope) => scope !== 'credential:read'),
+			{ roleType: 'global' },
+		);
+		const applier = await createUser({ role: instanceRole });
+		const agent = server.publicApiAgentWithCookie(applier);
+		const endpoint = `/promotions/environments/${environments.apply.id}/changes`;
+		const credentialKey = `credential:${credential.id}`;
+		const workflowKey = `workflow:${charge.id}`;
+
+		const { commitSha } = (await agent.get(endpoint).expect(200)).body;
+		const { body } = await agent
+			.post(`${endpoint}/details`)
+			.send({ commitSha, keys: [credentialKey, workflowKey] })
+			.expect(200);
+
+		expect(body).toEqual({
+			missingKeys: [credentialKey],
+			details: [expect.objectContaining({ key: workflowKey })],
+		});
+	});
 
 	it('loads details before the first promotion when the repository holds only a README', async () => {
 		const owner = await createOwner();
@@ -1449,6 +1770,28 @@ describe('resources in the preview', () => {
 				after: expect.objectContaining({ name: 'Invoice' }),
 			}),
 		]);
+	}, 30_000);
+
+	it('fails with 400 and names the file when a file at the commit of the change list cannot be read', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Finance', owner);
+		const workflow = await createWorkflow({ name: 'Invoice', nodes: [], connections: {} }, project);
+		const environments = await createInstanceEnvironments(['apply']);
+		await exportPreviewBaseline(environments.apply, owner);
+		const { dir, git } = await (sourceFixture ??= createSourceFixture());
+		await mkdir(path.join(dir, 'n8n', 'tags', 'broken-t1'), { recursive: true });
+		await writeFile(path.join(dir, 'n8n', 'tags', 'broken-t1', 'tag.json'), 'not json');
+		await git.add('--all').commit('Add a broken tag file');
+		await git.push('origin', 'HEAD:refs/heads/main');
+		const commitSha = await remoteHead();
+
+		const { body } = await server
+			.publicApiAgentWithCookie(owner)
+			.post(`/promotions/projects/${project.id}/changes/apply/details`)
+			.send({ commitSha, keys: [`workflow:${workflow.id}`] })
+			.expect(400);
+
+		expect(body.message).toBe('Package tag file at tags/broken-t1/tag.json is not valid JSON.');
 	}, 30_000);
 
 	it('fails with 400 when the branch does not hold the commit of the change list', async () => {

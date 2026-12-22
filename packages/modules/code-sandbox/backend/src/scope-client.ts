@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 import { SandboxServiceError, type CreateCodeSandboxOptions } from '@n8n/sandbox-client';
@@ -8,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { CodeSandboxClient } from './code-sandbox-client';
 import type { ScopeKey } from './scope-key';
+import type { TaskMetrics } from './task-metrics';
 import type { CodeTaskOutcome } from './task-outcome';
 
 export type SandboxOptions = Omit<CreateCodeSandboxOptions, 'name'>;
@@ -16,6 +18,7 @@ export interface CodeTask {
 	taskId: string;
 	taskInput: Buffer;
 	signal?: AbortSignal;
+	metrics: TaskMetrics;
 }
 
 const MAX_SANDBOXES_PER_SCOPE = 4;
@@ -39,6 +42,7 @@ export class ScopeClient {
 	constructor(
 		private readonly client: CodeSandboxClient,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly logger: Logger,
 	) {}
 
 	async runTask(
@@ -50,7 +54,8 @@ export class ScopeClient {
 			return await this.runInScope(scopeKey, options, task);
 		} finally {
 			if (scopeKey.singleUse) {
-				await this.releaseScope(scopeKey, options);
+				// Not awaited, so a slow delete does not delay the task outcome
+				void this.releaseScope(scopeKey, options);
 			}
 		}
 	}
@@ -78,29 +83,44 @@ export class ScopeClient {
 					task,
 				);
 				if (outcome !== 'full') return outcome;
+				task.metrics.record429();
 			}
 
+			task.metrics.start('wait');
 			await sleep(retryDelayMs, undefined, { signal: task.signal });
+			task.metrics.stop();
 			retryDelayMs = Math.min(retryDelayMs * 2, FULL_RETRY_MAX_DELAY_MS);
 		}
 	}
 
-	/** Deletes the sandboxes of the scope. A failed delete is ignored, because the sandbox service expires idle sandboxes. */
+	/** Deletes the sandboxes of the scope. A failed delete is only logged, because the sandbox service expires idle sandboxes. */
 	private async releaseScope(scopeKey: ScopeKey, options: SandboxOptions) {
+		// All shard names get a delete, also the unused ones. To track the used shards needs
+		// more state, and a missed name leaves a sandbox behind.
 		const names = Array.from({ length: MAX_SANDBOXES_PER_SCOPE }, (_, shard) =>
 			this.sandboxName(scopeKey, options, shard),
 		);
-		await Promise.allSettled(names.map(async (name) => await this.deleteSandbox(name)));
+		const deletes = await Promise.allSettled(
+			names.map(async (name) => await this.deleteSandboxes(name)),
+		);
 		this.lastShards.delete(scopeKey.value);
+		this.warnAboutFailedDeletes(scopeKey, deletes);
 	}
 
-	private async deleteSandbox(name: string) {
-		const sandboxId = this.sandboxIds.get(name);
-
-		if (sandboxId !== undefined) {
-			this.sandboxIds.delete(name);
-			await this.client.deleteSandbox(sandboxId);
+	private warnAboutFailedDeletes(scopeKey: ScopeKey, deletes: Array<PromiseSettledResult<void>>) {
+		const failures = deletes.filter((result) => result.status === 'rejected');
+		if (failures.length > 0) {
+			this.logger.warn('Failed to delete code sandboxes of a single-use scope', {
+				scope: scopeKey.value,
+				failedDeletes: failures.length,
+				error: failures[0].reason as unknown,
+			});
 		}
+	}
+
+	private async deleteSandboxes(name: string) {
+		this.sandboxIds.delete(name);
+		await this.client.deleteSandboxesByName(name);
 	}
 
 	private async runOnShard(
@@ -108,7 +128,8 @@ export class ScopeClient {
 		options: SandboxOptions,
 		task: CodeTask,
 	): Promise<CodeTaskOutcome | 'full'> {
-		const sandboxId = this.sandboxIds.get(name) ?? (await this.createSandbox(name, options));
+		const sandboxId =
+			this.sandboxIds.get(name) ?? (await this.createSandbox(name, options, task.metrics));
 		try {
 			return await this.runOrFull(sandboxId, task);
 		} catch (error) {
@@ -117,10 +138,11 @@ export class ScopeClient {
 			this.sandboxIds.delete(name);
 		}
 
-		return await this.runOrFull(await this.createSandbox(name, options), task);
+		return await this.runOrFull(await this.createSandbox(name, options, task.metrics), task);
 	}
 
-	private async createSandbox(name: string, options: SandboxOptions) {
+	private async createSandbox(name: string, options: SandboxOptions, metrics: TaskMetrics) {
+		metrics.start('create');
 		// TODO(CET-1277): pass the task signal, so a cancel stops a create that gets no response.
 		const { id } = await this.client.getOrCreateSandbox({ ...options, name });
 		this.sandboxIds.set(name, id);
@@ -129,7 +151,14 @@ export class ScopeClient {
 
 	private async runOrFull(sandboxId: string, task: CodeTask): Promise<CodeTaskOutcome | 'full'> {
 		try {
-			return await this.client.runTask(sandboxId, task.taskId, task.taskInput, task.signal);
+			task.metrics.start('send');
+			return await this.client.runTask(
+				sandboxId,
+				task.taskId,
+				task.taskInput,
+				task.metrics,
+				task.signal,
+			);
 		} catch (error) {
 			if (hasStatus(error, 429)) return 'full';
 			throw error;

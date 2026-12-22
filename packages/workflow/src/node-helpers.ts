@@ -14,15 +14,18 @@ import {
 	RETRIEVER_WORKFLOW_LANGCHAIN_NODE_TYPE,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 } from './constants';
-import { UnexpectedError, UserError } from './errors';
+import { BaseError, OperationalError, UnexpectedError, UserError } from './errors';
 import { isExpression } from './expressions/expression-helpers';
 import { isFromAIOnlyExpression } from './from-ai-parse-utils';
 import { NodeConnectionTypes } from './interfaces';
 import { safeRegex } from './safe-regex';
 import type {
 	FieldType,
+	IConnection,
+	IConnections,
 	IContextObject,
 	ICredentialsDisplayOptions,
+	IDisplayOptions,
 	INode,
 	INodeCredentialDescription,
 	INodeIssueObjectProperty,
@@ -41,6 +44,7 @@ import type {
 	NodeParameterValue,
 	NodeParameterValueType,
 	NodeParametersCarryOver,
+	NodeVersionAddition,
 	ResourceMapperValue,
 	INodeTypeDescription,
 	NodePropertyTypes,
@@ -58,9 +62,13 @@ import { validateFilterParameter } from './node-parameters/filter-parameter';
 import type { IRunExecutionData } from './run-execution-data/run-execution-data';
 import {
 	isFilterValue,
+	isINodeProperties,
 	isINodePropertiesList,
+	isINodePropertyOptions,
+	isINodePropertyCollection,
 	isINodePropertyCollectionList,
 	isINodePropertyOptionsList,
+	isNodeConnectionType,
 	isResourceLocatorValue,
 	isResourceMapperValue,
 	isValidResourceLocatorParameterValue,
@@ -1770,23 +1778,45 @@ const formatParameterPath = (path: ParameterPath) =>
 		)
 		.join('');
 
-/** Finds a definition by name only, for a parameter that is not displayed. */
-function findPropertyByName(path: ParameterPath, properties: INodeProperties[]) {
-	let candidates: Array<INodePropertyOptions | INodeProperties | INodePropertyCollection> =
-		properties;
-	let property: (typeof candidates)[number] | undefined;
-	for (const segment of path) {
-		if (typeof segment === 'number') continue;
-		property = candidates.find((candidate) => candidate.name === segment);
-		if (!property) return undefined;
-		candidates =
-			'values' in property
+type ParameterDefinition = INodePropertyOptions | INodeProperties | INodePropertyCollection;
+
+/**
+ * Returns the labels of a path joined with ` > `, for example `Headers > Header 2 > Name`.
+ * A level without a label shows its internal name.
+ * Not `findDisplayedProperty`: each level is checked against the values at its parent path,
+ * item index included, which a lookup by string path cannot do.
+ */
+function formatParameterLabel(
+	path: ParameterPath,
+	properties: INodeProperties[],
+	isDisplayed: (definition: ParameterDefinition, parentPath: ParameterPath) => boolean,
+) {
+	let candidates: ParameterDefinition[] = properties;
+	let hasLabel = false;
+	const levels: string[] = [];
+	path.forEach((segment, index) => {
+		if (typeof segment === 'number') {
+			// An item number follows a label. An internal name keeps its index.
+			levels[levels.length - 1] += hasLabel ? ` ${segment + 1}` : `[${segment}]`;
+			return;
+		}
+		const named = candidates.filter((candidate) => candidate.name === segment);
+		const parentPath = path.slice(0, index);
+		const property = named.find((candidate) => isDisplayed(candidate, parentPath)) ?? named[0];
+		// A dropdown option has no display name, and a community node can leave it out.
+		const label: unknown = property && 'displayName' in property ? property.displayName : '';
+		const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim() : '';
+		hasLabel = text !== '';
+		levels.push(text || segment.replace(/\s+/g, ' '));
+		candidates = !property
+			? []
+			: 'values' in property
 				? property.values
 				: 'options' in property
 					? (property.options ?? [])
 					: [];
-	}
-	return property;
+	});
+	return levels.join(' > ');
 }
 
 /**
@@ -1860,26 +1890,35 @@ export function carryOverNodeParameters(
 	}
 	// The saved form can keep raw values, so remove each set-aside value here.
 	for (const { path } of entries) unset(parameters, path);
-	const setAside = entries.map(({ path, value }) => {
-		const name = formatParameterPath(path);
-		// `findDisplayedProperty` splits its path on `.` and `[`.
-		const property =
-			(path.some((segment) => typeof segment === 'string' && /[.[]/.test(segment))
-				? undefined
-				: findDisplayedProperty(
-						name,
-						currentNodeType.properties,
-						oldFull,
-						node,
-						currentNodeType,
-					)) ?? findPropertyByName(path, currentNodeType.properties);
-		return {
-			name,
-			path,
-			displayName: property && 'displayName' in property ? property.displayName : name,
-			value,
-		};
-	});
+	// A level is checked against the old values at its parent, as in `getNodeParameters`.
+	// The old values leave out a hidden field, so its saved value is used for that field.
+	const isDisplayed = (definition: ParameterDefinition, parentPath: ParameterPath) =>
+		displayParameter(
+			{
+				...(parentPath.length ? get(node.parameters, parentPath) : node.parameters),
+				...(parentPath.length ? get(oldFull, parentPath) : oldFull),
+			} as INodeParameters,
+			definition,
+			node,
+			currentNodeType,
+			oldFull,
+		);
+	const labelled = entries.map(({ path, value }) => ({
+		name: formatParameterPath(path),
+		path,
+		displayName: formatParameterLabel(path, currentNodeType.properties, isDisplayed),
+		value,
+	}));
+	// Two nested values can have the same label, so those rows show the internal name.
+	const labelCounts = new Map<string, number>();
+	for (const { displayName } of labelled) {
+		labelCounts.set(displayName, (labelCounts.get(displayName) ?? 0) + 1);
+	}
+	const setAside = labelled.map((entry) =>
+		entry.path.length > 1 && (labelCounts.get(entry.displayName) ?? 0) > 1
+			? { ...entry, displayName: entry.name }
+			: entry,
+	);
 
 	const changedDefaults = Object.keys(full)
 		.filter(
@@ -1905,7 +1944,106 @@ export function carryOverNodeParameters(
 		targetNodeType,
 	);
 
-	return { parameters, setAside, changedDefaults, issues };
+	// A credential that the current version did not use is not a result of this change.
+	// When the types that the current version uses are not known, the type is reported.
+	const oldActive = getActiveCredentialTypes(node, currentNodeType);
+	const newActive = getActiveCredentialTypes({ ...targetNode, parameters }, targetNodeType);
+	const droppedCredentials = newActive
+		? Object.keys(node.credentials ?? {}).filter(
+				(type) => !newActive.has(type) && oldActive?.has(type) !== false,
+			)
+		: [];
+
+	return { parameters, setAside, changedDefaults, issues, droppedCredentials };
+}
+
+/** Returns the name of every password parameter, at any depth. */
+export function collectPasswordNames(
+	properties: Array<INodeProperties | INodePropertyOptions | INodePropertyCollection>,
+	names = new Set<string>(),
+): Set<string> {
+	for (const property of properties) {
+		if (isINodePropertyCollection(property)) {
+			collectPasswordNames(property.values, names);
+		} else if (
+			// Stryker disable next-line ConditionalExpression: the check is for typing, an option has no password flag and no options
+			isINodeProperties(property)
+		) {
+			if (property.typeOptions?.password) names.add(property.name);
+			if (property.options) collectPasswordNames(property.options, names);
+		}
+	}
+
+	return names;
+}
+
+/**
+ * Returns the connections of a node that do not fit its ports.
+ * A connection does not fit when its port index is out of range, or when the port filter excludes the node on the other end.
+ * With `previousOutputs`, a connection also does not fit when its output changed between a normal output and the error output.
+ * Each entry is a `[source, target]` pair. The pair holds copies, not the objects in `connectionsBySourceNode`.
+ *
+ * @param inputs The resolved inputs of the node, from `getNodeInputs`.
+ * @param outputs The resolved outputs of the node, from `getNodeOutputs`.
+ * @param getNodeType Gives the type name of a node. Without it, port filters are not checked.
+ * @param previousOutputs The resolved outputs of the node before the change.
+ */
+export function getUnfitNodeConnections(
+	nodeName: string,
+	connectionsBySourceNode: IConnections,
+	inputs: Array<NodeConnectionType | INodeInputConfiguration>,
+	outputs: Array<NodeConnectionType | INodeOutputConfiguration>,
+	getNodeType?: (name: string) => string | undefined,
+	previousOutputs?: Array<NodeConnectionType | INodeOutputConfiguration>,
+): Array<[IConnection, IConnection]> {
+	const portsOfType = <
+		T extends NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration,
+	>(
+		ports: T[],
+		type: NodeConnectionType,
+	) => ports.filter((port) => (typeof port === 'string' ? port : port.type) === type);
+	const isExcluded = (
+		port: NodeConnectionType | INodeInputConfiguration | INodeOutputConfiguration | undefined,
+		otherNodeName: string,
+	) => {
+		const filter = typeof port === 'object' ? port.filter : undefined;
+		const otherType = getNodeType?.(otherNodeName);
+		if (!filter || otherType === undefined) return false;
+		return (
+			(!!filter.nodes?.length && !filter.nodes.includes(otherType)) ||
+			(!!filter.excludedNodes?.length && filter.excludedNodes.includes(otherType))
+		);
+	};
+
+	const category = (port: NodeConnectionType | INodeOutputConfiguration) =>
+		typeof port === 'object' ? port.category : undefined;
+
+	const unfit: Array<[IConnection, IConnection]> = [];
+	for (const [source, connectionsByType] of Object.entries(connectionsBySourceNode)) {
+		for (const [type, slots] of Object.entries(connectionsByType)) {
+			if (!isNodeConnectionType(type)) continue;
+			slots.forEach((slot, index) => {
+				for (const target of slot ?? []) {
+					const outputsOfType = portsOfType(outputs, type);
+					const inputsOfType = portsOfType(inputs, target.type);
+					const previousOutput = previousOutputs && portsOfType(previousOutputs, type)[index];
+					if (
+						(source === nodeName &&
+							(index >= outputsOfType.length ||
+								isExcluded(outputsOfType[index], target.node) ||
+								(previousOutput !== undefined &&
+									category(previousOutput) !== category(outputsOfType[index])))) ||
+						(target.node === nodeName &&
+							(target.index >= inputsOfType.length ||
+								isExcluded(inputsOfType[target.index], source)))
+					) {
+						unfit.push([{ node: source, type, index }, { ...target }]);
+					}
+				}
+			});
+		}
+	}
+	return unfit;
 }
 
 /**
@@ -2128,6 +2266,16 @@ function isINodeParameterResourceLocator(value: unknown): value is INodeParamete
 	return typeof value === 'object' && value !== null && 'value' in value && 'mode' in value;
 }
 
+function parameterCheckError(check: string, parameterPath: string, error: unknown) {
+	const reason = error instanceof Error ? error.message : String(error);
+	// Keep the level of the cause, so the reporter skips e.g. a regex timeout but reports a bug in a check
+	const level = error instanceof BaseError && error.level !== 'fatal' ? error.level : 'error';
+	return new OperationalError(
+		`Could not evaluate the ${check} of parameter "${parameterPath}" in the node description: ${reason}`,
+		{ cause: error, level },
+	);
+}
+
 /**
  * Returns all the issues with the given node-values
  *
@@ -2144,13 +2292,13 @@ export function getParameterIssues(
 	nodeTypeDescription: INodeTypeDescription | null,
 ): INodeIssues {
 	const foundIssues: INodeIssues = {};
-	const isDisplayed = displayParameterPath(
-		nodeValues,
-		nodeProperties,
-		path,
-		node,
-		nodeTypeDescription,
-	);
+	const parameterPath = path ? `${path}.${nodeProperties.name}` : nodeProperties.name;
+	let isDisplayed: boolean;
+	try {
+		isDisplayed = displayParameterPath(nodeValues, nodeProperties, path, node, nodeTypeDescription);
+	} catch (error) {
+		throw parameterCheckError('display conditions', parameterPath, error);
+	}
 	if (nodeProperties.required === true) {
 		if (isDisplayed) {
 			const value = getParameterValueByPath(nodeValues, nodeProperties.name, path);
@@ -2183,7 +2331,12 @@ export function getParameterIssues(
 		if (isINodeParameterResourceLocator(value)) {
 			const mode = nodeProperties.modes?.find((option) => option.name === value.mode);
 			if (mode) {
-				const errors = validateResourceLocatorParameter(value, mode);
+				let errors: string[];
+				try {
+					errors = validateResourceLocatorParameter(value, mode);
+				} catch (error) {
+					throw parameterCheckError('validation rules', parameterPath, error);
+				}
 				errors.forEach((error) => {
 					if (foundIssues.parameters === undefined) {
 						foundIssues.parameters = {};
@@ -2841,4 +2994,99 @@ export function resolveSupportedCredentialActivation(
 		}
 	}
 	return undefined;
+}
+
+const pickVersionRules = (rules: IDisplayOptions['show']) =>
+	Object.fromEntries(Object.entries(rules ?? {}).filter(([key]) => key.startsWith('@')));
+
+/** Returns the entries that a version can show. Only the `@` rules count, not the node values. */
+function availableInVersion<T extends INodeProperties | INodePropertyOptions>(
+	entries: T[],
+	version: number,
+	type: INodeTypeDescription,
+): T[] {
+	return entries.filter(
+		(entry) =>
+			!('type' in entry && entry.type === 'hidden') &&
+			displayParameter(
+				{},
+				{
+					...entry,
+					displayOptions: {
+						show: pickVersionRules(entry.displayOptions?.show),
+						hide: pickVersionRules(entry.displayOptions?.hide),
+					},
+				},
+				{ typeVersion: version },
+				type,
+			),
+	);
+}
+
+const collectionOptionsOf = (property: INodeProperties): INodeProperties[] =>
+	property.type === 'collection' ? (property.options ?? []).filter(isINodeProperties) : [];
+
+function dropdownChoices(property: INodeProperties, version: number, type: INodeTypeDescription) {
+	if (property.type !== 'options' && property.type !== 'multiOptions') return [];
+	return availableInVersion((property.options ?? []).filter(isINodePropertyOptions), version, type);
+}
+
+/**
+ * Returns what the new version of a node offers and the old version does not: parameters, direct
+ * options of a top-level collection, and dropdown choices of a parameter that both versions have.
+ * A parameter that is new as a whole gives one entry, without its dropdown choices.
+ *
+ * Same-named parameters are compared together. A parameter or a choice that is new for one
+ * resource and exists for another resource is not returned.
+ */
+export function getNodeVersionAdditions(
+	oldType: INodeTypeDescription,
+	oldVersion: number,
+	newType: INodeTypeDescription,
+	newVersion: number,
+): NodeVersionAddition[] {
+	const oldProperties = availableInVersion(oldType.properties, oldVersion, oldType);
+	const additions = new Map<string, NodeVersionAddition>();
+
+	const compare = (path: string, property: INodeProperties, oldVariants: INodeProperties[]) => {
+		const { displayName } = property;
+		if (oldVariants.length === 0) {
+			additions.set(path, { kind: 'parameter', path, displayName });
+			return;
+		}
+		const oldChoices = oldVariants.flatMap((old) => dropdownChoices(old, oldVersion, oldType));
+		// No static choices to compare with (another type, or choices loaded at run time).
+		if (oldChoices.length === 0) return;
+		const oldValues = new Set(oldChoices.map((c) => c.value));
+		for (const choice of dropdownChoices(property, newVersion, newType)) {
+			if (oldValues.has(choice.value)) continue;
+			additions.set(`${path}=${choice.value}`, {
+				kind: 'value',
+				path,
+				displayName,
+				value: choice.value,
+				valueDisplayName: choice.name,
+			});
+		}
+	};
+
+	for (const property of availableInVersion(newType.properties, newVersion, newType)) {
+		const oldVariants = oldProperties.filter((old) => old.name === property.name);
+		compare(property.name, property, oldVariants);
+		// A new collection is one entry: its options are new with it.
+		if (oldVariants.length === 0) continue;
+
+		const oldOptions = oldVariants.flatMap((old) =>
+			availableInVersion(collectionOptionsOf(old), oldVersion, oldType),
+		);
+		for (const option of availableInVersion(collectionOptionsOf(property), newVersion, newType)) {
+			compare(
+				`${property.name}.${option.name}`,
+				option,
+				oldOptions.filter((old) => old.name === option.name),
+			);
+		}
+	}
+
+	return [...additions.values()];
 }

@@ -5,11 +5,10 @@ import { Container } from '@n8n/di';
 import type { IWorkflowBase, IWorkflowExecutionDataProcess } from 'n8n-workflow';
 import { ExecutionBaseError } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
-import { isPolicyCheckFailure } from '@/modules/policy-infrastructure/policy-check-failed.error';
-import { isPolicyRefusal } from '@/policy/policy-violation.error';
+import { isPolicyError, logPolicyCheckFailure } from '@/policy/policy-error';
 import { OwnershipService } from '@/services/ownership.service';
 import { findCliWorkflowStart, isWorkflowIdValid } from '@/utils';
 import { WorkflowRunner } from '@/workflow-runner';
@@ -24,8 +23,6 @@ const flagsSchema = z.object({
 	// oxlint-disable-next-line typescript/no-deprecated -- Parse the removed flag so the command can explain how to replace it.
 	file: z.string().describe('DEPRECATED: Please use --id instead').optional(),
 });
-
-const isRefusal = (error: unknown) => isPolicyRefusal(error) || isPolicyCheckFailure(error);
 
 @Command({
 	name: 'execute',
@@ -135,7 +132,7 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 		if (data.data.resultData.error) {
 			const { error } = data.data.resultData;
 
-			if (!isRefusal(error)) {
+			if (!isPolicyError(error)) {
 				this.logger.info('Execution was NOT successful. See log message for details.');
 				this.logger.info('Execution error:');
 				this.logger.info('====================================');
@@ -157,12 +154,8 @@ export class Execute extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async catch(error: Error) {
-		if (isPolicyCheckFailure(error)) {
-			this.logger.error(
-				`Correlation IDs of the failed policy checks: ${error.meta.correlationIds.join(', ')}`,
-			);
-		}
-		if (isRefusal(error)) return;
+		logPolicyCheckFailure(error, this.logger);
+		if (isPolicyError(error)) return;
 
 		this.logger.error('Error executing workflow. See log messages for details.');
 		this.logger.error('\nExecution error:');

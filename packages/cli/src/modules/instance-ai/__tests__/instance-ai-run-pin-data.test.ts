@@ -44,6 +44,54 @@ describe('Instance AI run pin-data planning', () => {
 		]);
 	});
 
+	it('gives binary data to the trigger item, also without input data', () => {
+		const triggerNode = makeTriggerNode(WEBHOOK_NODE_TYPE, 'Webhook');
+		const binary = {
+			data: { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' },
+		};
+
+		const withInput = buildInstanceAiRunPinDataPlan({
+			workflowPinData: {},
+			inputData: { body: { size: 'large' } },
+			binary,
+			triggerNode,
+		});
+		const withoutInput = buildInstanceAiRunPinDataPlan({
+			workflowPinData: {},
+			binary,
+			triggerNode,
+		});
+
+		expect(withInput.triggerItems).toEqual([
+			{ json: { headers: {}, query: {}, params: {}, body: { size: 'large' } }, binary },
+		]);
+		expect(withoutInput.startNodeName).toBe('Webhook');
+		expect(withoutInput.mockDataSources).toContain('trigger_input');
+		expect(withoutInput.triggerItems?.[0]).toMatchObject({ binary });
+	});
+
+	it('gives binary data in the JSON of the trigger item in combined binary mode', () => {
+		const triggerNode = makeTriggerNode(FORM_TRIGGER_NODE_TYPE, 'Form');
+		const binary = {
+			data: { id: 'filesystem-v2:a', data: 'filesystem-v2', mimeType: 'image/png' },
+		};
+
+		const plan = buildInstanceAiRunPinDataPlan({
+			workflowPinData: {},
+			inputData: { name: 'Ada', _files: { other: { id: 'x', mimeType: 'text/plain' } } },
+			binary,
+			binaryMode: 'combined',
+			triggerNode,
+		});
+
+		const item = plan.triggerItems?.[0];
+		expect(item?.binary).toBeUndefined();
+		expect(item?.json).toMatchObject({
+			name: 'Ada',
+			_files: { other: { id: 'x', mimeType: 'text/plain' }, ...binary },
+		});
+	});
+
 	it('merges workflow pins, verification pins, and trigger input into one run plan', () => {
 		const triggerNode = makeTriggerNode(WEBHOOK_NODE_TYPE, 'Webhook');
 		const workflowPinData: IPinData = {

@@ -1426,7 +1426,7 @@ describe(`Integration: ExpressionEvaluator (${engineName})`, () => {
 	});
 
 	describe('returned Error fields', () => {
-		it.each(['detail', 'toJSON'])(
+		it.each(['detail', 'toJSON', 'cause'])(
 			'should return the original Error when a hidden %s getter throws',
 			async (key) => {
 				const bridge = createBridge();

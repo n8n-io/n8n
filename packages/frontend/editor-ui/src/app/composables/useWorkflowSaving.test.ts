@@ -1,7 +1,8 @@
 import { computed, defineComponent, h, nextTick, provide } from 'vue';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { useUIStore } from '@/app/stores/ui.store';
-import { AutoSaveState, DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { AutoSaveState, DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	EditorEnabledFeaturesKey,
 	WorkflowIdKey,
@@ -45,6 +46,8 @@ function setDocumentStoreActive(workflowId: string) {
 		},
 	});
 }
+
+vi.mock('@n8n/rest-api-client/api/npsSurvey');
 
 const modalConfirmSpy = vi.fn();
 
@@ -189,7 +192,7 @@ describe('useWorkflowSaving', () => {
 	}
 
 	describe('promptSaveUnsavedWorkflowChanges', () => {
-		it('should prompt the user to save changes and proceed if confirmed', async () => {
+		it('saves confirmed changes and leaves the survey for the next workflow edit', async () => {
 			const workflow = createTestWorkflow({
 				id: 'w0',
 				nodes: [createTestNode({ type: CHAT_TRIGGER_NODE_TYPE, disabled: false })],
@@ -218,7 +221,7 @@ describe('useWorkflowSaving', () => {
 			uiStore.markStateDirty();
 
 			const npsSurveyStore = useNpsSurveyStore();
-			vi.spyOn(npsSurveyStore, 'showNpsSurveyIfPossible').mockResolvedValue();
+			npsSurveyStore.shouldShowNpsSurveyNext = true;
 
 			// Mock message.confirm
 			modalConfirmSpy.mockResolvedValue(MODAL_CONFIRM);
@@ -240,7 +243,7 @@ describe('useWorkflowSaving', () => {
 			await promptSaveUnsavedWorkflowChanges(next, { confirm, cancel });
 
 			expect(modalConfirmSpy).toHaveBeenCalled();
-			expect(npsSurveyStore.showNpsSurveyIfPossible).toHaveBeenCalled();
+			expect(npsSurveyStore.shouldShowNpsSurveyNext).toBe(true);
 			expect(uiStore.stateIsDirty).toEqual(false);
 
 			expect(confirm).toHaveBeenCalled();
@@ -1854,6 +1857,54 @@ describe('useWorkflowSaving', () => {
 				'save',
 				expect.anything(),
 			);
+		});
+
+		it('suppresses repeat conflict modals for autosave but still prompts on manual save', async () => {
+			vi.useFakeTimers();
+
+			try {
+				const { workflow } = prepareHydratedWorkflow('w-conflict-manual-after-autosave');
+				const conflictError = new ResponseError('Workflow was modified in another tab', {
+					httpStatusCode: 409,
+				});
+				const updateSpy = vi
+					.spyOn(workflowsStore, 'updateWorkflow')
+					.mockRejectedValue(conflictError);
+
+				modalConfirmSpy.mockResolvedValue(MODAL_CANCEL);
+
+				const saveStore = useWorkflowSaveStore();
+				const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+				// First autosave conflict shows the confirmation modal and marks it shown
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Second autosave conflict suppresses the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+
+				// Manual save after autosave conflict still shows the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(2);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Confirming overwrite on a manual save forces the save and resets conflictModalShown
+				modalConfirmSpy.mockResolvedValueOnce(MODAL_CONFIRM);
+				updateSpy.mockRejectedValueOnce(conflictError).mockResolvedValueOnce({
+					...workflow,
+					checksum: 'updated-checksum',
+					versionId: 'v2',
+				});
+
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(true);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(3);
+				expect(updateSpy).toHaveBeenLastCalledWith(workflow.id, expect.any(Object), true);
+				expect(saveStore.conflictModalShown).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it('should not schedule autosave when network is offline', () => {

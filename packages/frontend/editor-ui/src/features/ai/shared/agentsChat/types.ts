@@ -2,6 +2,9 @@ import {
 	type AgentMessageAuthor,
 	type APPROVAL_TOOL_NAME,
 	type AgentBackgroundJobSignal,
+	type CloudBrowserApproval,
+	type CloudBrowserSavedLoginResume,
+	type GuardrailRouteFailureReason,
 	type InstanceAiApprovalAskReason,
 	type N8N_CHAT_ACTION_TOOL_NAME,
 	type ToolCallSimulation,
@@ -32,6 +35,8 @@ export interface ToolCall {
 	input?: unknown;
 	output?: unknown;
 	canceled?: boolean;
+	/** The input did not match the tool schema. The model got the error and can retry. */
+	inputRejected?: boolean;
 	state: ToolCallState;
 	/** Run id for a currently suspended call, used to cancel non-card HITL waits. */
 	runId?: string;
@@ -88,12 +93,17 @@ export interface ApprovalInput {
 	args: unknown;
 	/** Why the "Approve for me" mode of the n8n Assistant showed the card. */
 	askReason?: InstanceAiApprovalAskReason;
+	/** Set on a card of a cloud browser tool. The card words its text from it. */
+	cloudBrowser?: CloudBrowserApproval;
 }
 
 export interface ApprovalResume {
 	approved: boolean;
 	scope?: 'once' | 'session';
 }
+
+/** What an approval card sends. The saved-login card sends a decision, not `approved`. */
+export type ApprovalCardResume = ApprovalResume | CloudBrowserSavedLoginResume;
 
 /**
  * Discriminated union describing the interactive card that a suspended tool call
@@ -135,9 +145,15 @@ export type InteractivePayload =
 
 export type AgentsChatInteraction = InteractivePayload;
 
+/**
+ * The parts of a message in the order the agent made them. Reasoning and tool
+ * calls point at `thinkingSegments` and `toolCalls`.
+ */
 export type ChatMessageRenderPart =
 	| { type: 'text'; text: string }
-	| { type: 'interactive'; toolCallId: string };
+	| { type: 'interactive'; toolCallId: string }
+	| { type: 'reasoning'; segmentId: string }
+	| { type: 'tool-call'; toolCallId: string };
 
 export interface ChatMessageAttachment {
 	fileName: string;
@@ -197,14 +213,34 @@ export interface AgentsChatMessage {
 	references?: unknown[];
 	/** Persisted agent execution id for this turn (history parse or live SSE `done`). */
 	executionId?: string;
+	/**
+	 * Live only. Set on a user message that continues the running agent run, a
+	 * steering message or a cancelled approval with text. It does not start a new turn.
+	 */
+	continuesRun?: boolean;
 	/** Epoch ms when this turn was sent. Drives the chat's timestamp dividers. */
 	createdAt?: number;
+	/** Epoch ms when the agent started to work on this turn. */
+	turnStartedAt?: number;
+	/** Epoch ms when the agent stopped working on this turn. Absent while it runs. */
+	turnStoppedAt?: number;
 	/** Live preview only. Budget stop or alert cards for this turn. */
 	budgetNotices?: Array<{
 		id: string;
 		code: 'budget.monthly' | 'budget.session' | 'budget.alert' | 'budget.credits';
 		agentId?: string;
 	}>;
+	/** Live preview only. Review requests of this turn that did not reach a reviewer. */
+	guardrailNotices?: Array<{
+		id: string;
+		code: string;
+		reason: GuardrailRouteFailureReason;
+	}>;
+	/**
+	 * Stop code when a model guardrail ended this turn (`guardrail.<kind>.<id>`).
+	 * The chat shows the guardrail callout. Budget codes stay on `budgetNotices`.
+	 */
+	guardrailStopCode?: string;
 	/** Host events of this turn, in arrival order. Host extensions render them. */
 	hostEvents?: AgentsChatHostEvent[];
 }

@@ -1,53 +1,113 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import type { AgentKnowledgeCollectionDto } from '@n8n/api-types';
-import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { useLatestFetch } from '@n8n/composables/useLatestFetch';
+import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/api-types';
+import { N8nButton, N8nEmptyState, N8nIcon, N8nText } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { useRootStore } from '@n8n/stores/useRootStore';
+import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import CollectionModal from '@/features/shared/knowledge/CollectionModal.vue';
+import CollectionsSandboxCallout from '@/features/shared/knowledge/CollectionsSandboxCallout.vue';
+import { useCollectionPermissions } from '@/features/shared/knowledge/useCollectionPermissions';
+import { useIsKnowledgeSandboxConfigured } from '@/features/shared/knowledge/useIsKnowledgeSandboxConfigured';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import type {
 	CollectionConnectionItem,
 	ToolConnectionItem,
 } from '@/features/shared/toolsConnection/types';
-import {
-	addAgentKnowledgeCollection,
-	listAgentKnowledgeCollections,
-	removeAgentKnowledgeCollection,
-} from '@/features/agents/composables/useAgentApi';
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
-import AgentChipButton from './AgentChipButton.vue';
 import AgentChipRow from './AgentChipRow.vue';
-import AgentItemContextMenu from './AgentItemContextMenu.vue';
 import AgentPanel from './AgentPanel.vue';
+import AgentRemovableChip from './AgentRemovableChip.vue';
 import AgentModal from './modals/AgentModal.vue';
 
 const props = defineProps<{
 	projectId: string;
 	agentId: string;
+	agentName?: string;
+	/** The collections of the agent, from the host. */
+	collections: AgentKnowledgeCollectionDto[];
+	loading?: boolean;
 	disabled?: boolean;
+	/** Disables the add button and shows this reason in its tooltip. */
+	addDisabledReason?: string;
+	/** The storage that the agent has left. Without it, the picker does not check the sizes. */
+	availableBytes?: number;
+	limitBytes?: number;
+	/** The storage that the collections of the agent use, shown in the header. */
+	usedBytes?: number;
+}>();
+
+const emit = defineEmits<{
+	'set-membership': [collectionId: string, added: boolean];
+	reload: [];
 }>();
 
 const i18n = useI18n();
 const router = useRouter();
-const rootStore = useRootStore();
-const { showError } = useToast();
+const { showMessage } = useToast();
+const projectsStore = useProjectsStore();
+const agentTelemetry = useAgentTelemetry();
+const { canCreateIn } = useCollectionPermissions();
+const sandboxConfigured = useIsKnowledgeSandboxConfigured();
 const { projectName } = useAgentProjectBreadcrumb(computed(() => props.projectId));
 
-const collections = ref<AgentKnowledgeCollectionDto[]>([]);
-const loading = ref(false);
 const pickerOpen = ref(false);
 const searchQuery = ref('');
+const createOpen = ref(false);
+
+const canCreateInAgentProject = computed(() => canCreateIn(props.projectId));
+// With no collections, the empty state offers the create button instead.
+const pickerCreateAction = computed(() =>
+	canCreateInAgentProject.value && props.collections.length > 0
+		? {
+				label: i18n.baseText('agents.builder.collections.picker.create'),
+				description: projectName.value
+					? i18n.baseText('agents.builder.collections.picker.create.description', {
+							interpolate: { project: projectName.value },
+						})
+					: undefined,
+				testId: 'agent-collections-picker-create',
+			}
+		: undefined,
+);
+const projectHint = computed(() =>
+	props.agentName
+		? i18n.baseText('agents.builder.collections.create.projectHint', {
+				interpolate: { name: props.agentName },
+			})
+		: undefined,
+);
+
+// Agents search collections in the sandbox, so without one an added collection would do nothing.
+const sandboxDisabledReason = computed(() =>
+	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
+);
 
 const collectionsUsedByAgent = computed(() =>
-	collections.value.filter(({ usedByAgent }) => usedByAgent),
+	props.collections.filter(({ usedByAgent }) => usedByAgent),
 );
+
+// A collection that the agent uses already counts in its total, so only new ones are checked.
+function notEnoughStorageReason({ usedByAgent, totalSizeBytes }: AgentKnowledgeCollectionDto) {
+	const { availableBytes, limitBytes } = props;
+	if (usedByAgent || availableBytes === undefined || limitBytes === undefined) return undefined;
+	if (totalSizeBytes <= availableBytes) return undefined;
+	return i18n.baseText('agents.builder.storage.collectionDoesNotFit', {
+		interpolate: {
+			needed: formatStorageSize(totalSizeBytes, { roundUp: true }),
+			left: formatStorageSize(availableBytes),
+			limit: formatMbOrGb(limitBytes),
+		},
+	});
+}
+
 const pickerItems = computed<CollectionConnectionItem[]>(() =>
-	collections.value.map((collection) => ({
+	props.collections.map((collection) => ({
 		id: `collection:${collection.id}`,
 		kind: 'collection',
 		collectionId: collection.id,
@@ -55,101 +115,17 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 		description: collection.description,
 		status: 'none',
 		attached: collection.usedByAgent,
-		summary: i18n.baseText('settings.context.collections.fileCount', {
+		addDisabledReason: sandboxDisabledReason.value ?? notEnoughStorageReason(collection),
+		summary: `${i18n.baseText('settings.context.collections.fileCount', {
 			interpolate: { count: collection.fileCount },
 			adjustToNumber: collection.fileCount,
-		}),
+		})} · ${formatStorageSize(collection.totalSizeBytes)}`,
 	})),
 );
 
-/**
- * Collections of the current agent with an add or remove request that is still running. An agent
- * switch makes a new set, so a request from an earlier visit cannot change the current one.
- */
-let busyIds = new Set<string>();
-const { next: nextRead } = useLatestFetch();
-
-/**
- * A read that returns while a request runs is dropped, because the server can answer before it
- * applies the request. The last request to finish reads the list again.
- */
-async function load() {
-	const { projectId, agentId } = props;
-	const isLatest = nextRead();
-	loading.value = true;
-	try {
-		const list = await listAgentKnowledgeCollections(rootStore.restApiContext, projectId, agentId);
-		if (isLatest() && busyIds.size === 0) {
-			collections.value = list;
-		}
-	} catch (error) {
-		if (isLatest()) {
-			showError(error, i18n.baseText('settings.context.collections.error.load'));
-		}
-	} finally {
-		if (isLatest()) {
-			loading.value = false;
-		}
-	}
+function setMembership(collectionId: string, added: boolean) {
+	emit('set-membership', collectionId, added);
 }
-
-watch(
-	() => [props.projectId, props.agentId],
-	() => {
-		collections.value = [];
-		busyIds = new Set();
-		void load();
-	},
-	{ immediate: true },
-);
-
-function setUsedByAgent(collectionId: string, usedByAgent: boolean) {
-	collections.value = collections.value.map((collection) =>
-		collection.id === collectionId ? { ...collection, usedByAgent } : collection,
-	);
-}
-
-/**
- * The change shows at once, and a failed request puts the previous state back. A second click
- * on the same collection waits for the first request, as the skill picker does.
- */
-async function setMembership(collectionId: string, added: boolean) {
-	if (busyIds.has(collectionId)) {
-		return;
-	}
-	const { projectId, agentId } = props;
-	const busy = busyIds;
-	const isStale = () => busy !== busyIds;
-	busy.add(collectionId);
-	setUsedByAgent(collectionId, added);
-	try {
-		const request = added ? addAgentKnowledgeCollection : removeAgentKnowledgeCollection;
-		await request(rootStore.restApiContext, projectId, agentId, collectionId);
-	} catch (error) {
-		if (isStale()) {
-			return;
-		}
-		setUsedByAgent(collectionId, !added);
-		showError(
-			error,
-			i18n.baseText(
-				added ? 'agents.builder.collections.addError' : 'agents.builder.collections.removeError',
-			),
-		);
-	} finally {
-		// After an agent switch, the watch already read the new agent's list.
-		if (!isStale()) {
-			busy.delete(collectionId);
-			if (busy.size === 0) {
-				void load();
-			}
-		}
-	}
-}
-
-const categoryLabels = computed(() =>
-	projectName.value ? { project: projectName.value } : undefined,
-);
 
 function connectLabel() {
 	return i18n.baseText('agents.builder.collections.add');
@@ -163,24 +139,49 @@ function connectAriaLabel(item: ToolConnectionItem) {
 
 function onPickerToggle(item: ToolConnectionItem, added: boolean) {
 	if (item.kind === 'collection') {
-		void setMembership(item.collectionId, added);
+		setMembership(item.collectionId, added);
 	}
 }
 
 function openPicker() {
 	searchQuery.value = '';
 	pickerOpen.value = true;
-	// Another tab can change the collections, so the picker reads them again.
-	void load();
+	// Another tab can change the collections or the user's projects, so the picker reads them again.
+	void projectsStore.getMyProjects();
+	emit('reload');
 }
 
 /** A new tab keeps the agent open. */
 function openCollection(collectionId: string) {
 	const { href } = router.resolve({
 		name: VIEWS.KNOWLEDGE_COLLECTION,
-		params: { projectId: props.projectId, collectionId },
+		params: { collectionProjectId: props.projectId, collectionId },
 	});
 	window.open(href, '_blank', 'noopener');
+}
+
+function onPickerCreate() {
+	agentTelemetry.trackStartedCreatingKnowledgeCollection({
+		source: 'agent',
+		agentId: props.agentId,
+	});
+	createOpen.value = true;
+}
+
+function onCollectionCreated(collection: KnowledgeCollectionDto) {
+	createOpen.value = false;
+	openCollection(collection.id);
+	if (sandboxConfigured.value) {
+		setMembership(collection.id, true);
+		return;
+	}
+	// Without the add, nothing reads the list again, so the open picker would miss the new collection.
+	emit('reload');
+	showMessage({
+		type: 'info',
+		title: i18n.baseText('agents.builder.collections.createdNotAdded.title'),
+		message: i18n.baseText('agents.builder.collections.createdNotAdded.message'),
+	});
 }
 
 function openManageCollections() {
@@ -195,12 +196,18 @@ function openManageCollections() {
 		:description="i18n.baseText('agents.builder.collections.description')"
 		data-testid="agent-collections-panel"
 	>
+		<template v-if="props.usedBytes !== undefined" #header-actions>
+			<N8nText color="text-light" data-testid="agent-collections-used">
+				{{ formatStorageSize(props.usedBytes) }}
+			</N8nText>
+		</template>
 		<AgentChipRow
 			:label="i18n.baseText('agents.builder.collections.label')"
 			:item-count="collectionsUsedByAgent.length"
 			:add-label="i18n.baseText('agents.builder.collections.add')"
 			add-button-test-id="agent-collections-add"
 			:disabled="props.disabled"
+			:add-disabled-reason="props.addDisabledReason"
 			@add="openPicker"
 		>
 			<div
@@ -208,20 +215,20 @@ function openManageCollections() {
 				:key="collection.id"
 				:class="$style.chipGroup"
 			>
-				<AgentItemContextMenu
+				<AgentRemovableChip
+					icon="book-open"
+					:name="collection.name"
+					:meta="formatStorageSize(collection.totalSizeBytes)"
+					:action-label="i18n.baseText('agents.builder.collections.remove')"
+					:action-aria-label="
+						i18n.baseText('agents.pillField.remove', { interpolate: { name: collection.name } })
+					"
 					:disabled="props.disabled"
-					:remove-label="i18n.baseText('agents.builder.collections.remove')"
+					:class="$style.chip"
+					test-id="agent-collections-chip"
+					@open="openCollection(collection.id)"
 					@remove="setMembership(collection.id, false)"
-				>
-					<AgentChipButton
-						icon="book-open"
-						:class="$style.chip"
-						data-testid="agent-collections-chip"
-						@click="openCollection(collection.id)"
-					>
-						{{ collection.name }}
-					</AgentChipButton>
-				</AgentItemContextMenu>
+				/>
 			</div>
 		</AgentChipRow>
 
@@ -233,15 +240,19 @@ function openManageCollections() {
 			data-testid="agent-collections-picker"
 			@update:open="pickerOpen = $event"
 		>
+			<template v-if="!sandboxConfigured" #headerNotice>
+				<div :class="$style.sandboxNotice">
+					<CollectionsSandboxCallout />
+				</div>
+			</template>
 			<div :class="$style.picker">
 				<ToolsConnectionModal
 					:open="pickerOpen"
 					:items="pickerItems"
-					:categories="['all', 'project']"
-					:category-labels="categoryLabels"
+					:categories="['all']"
 					:loading="loading && collections.length === 0"
 					:search-placeholder="i18n.baseText('agents.builder.collections.picker.search')"
-					:empty-message="i18n.baseText('agents.builder.collections.picker.empty')"
+					:create-action="pickerCreateAction"
 					:no-results-message="
 						i18n.baseText('agents.builder.collections.picker.noResults', {
 							interpolate: { query: searchQuery.trim() },
@@ -251,13 +262,28 @@ function openManageCollections() {
 					:connect-aria-label="connectAriaLabel"
 					embedded
 					show-connect-actions
-					hide-empty-categories
 					iconless-rows
 					persistent-scrollbar
 					@update:search-query="searchQuery = $event"
+					@create="onPickerCreate"
 					@connect="onPickerToggle($event, true)"
 					@disconnect="onPickerToggle($event, false)"
-				/>
+				>
+					<template #empty>
+						<N8nEmptyState
+							:icon="{ type: 'icon', value: 'library-big' }"
+							:heading="i18n.baseText('agents.builder.collections.picker.empty.heading')"
+							:description="i18n.baseText('agents.builder.collections.picker.empty.description')"
+							:button-text="
+								canCreateInAgentProject
+									? i18n.baseText('agents.builder.collections.picker.create')
+									: undefined
+							"
+							data-testid="agent-collections-picker-empty"
+							@click:button="onPickerCreate"
+						/>
+					</template>
+				</ToolsConnectionModal>
 			</div>
 
 			<template #footerLeft>
@@ -271,6 +297,15 @@ function openManageCollections() {
 				</N8nButton>
 			</template>
 		</AgentModal>
+
+		<CollectionModal
+			v-model:open="createOpen"
+			:project-id="props.projectId"
+			:project-hint="projectHint"
+			:telemetry-source="{ source: 'agent', agentId: props.agentId }"
+			stacked
+			@created="onCollectionCreated"
+		/>
 	</AgentPanel>
 </template>
 
@@ -284,6 +319,10 @@ function openManageCollections() {
 	> .chip {
 		width: 100%;
 	}
+}
+
+.sandboxNotice {
+	contain: inline-size;
 }
 
 .picker {

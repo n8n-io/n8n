@@ -79,6 +79,25 @@ describe('toCapturedRequest', () => {
 		expect(form.body?.toString()).toBe('a=1');
 	});
 
+	it('form-encodes an object body that has the form content type', () => {
+		const req = toCapturedRequest({
+			url: 'https://a.test/x',
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: { chat_id: '1', tags: ['a', 'b'], extra: { n: 1 }, empty: null },
+		});
+
+		expect(req.headers['content-type']).toBe('application/x-www-form-urlencoded');
+		expect(new URLSearchParams(req.body?.toString())).toEqual(
+			new URLSearchParams([
+				['chat_id', '1'],
+				['tags', 'a'],
+				['tags', 'b'],
+				['extra', '{"n":1}'],
+			]),
+		);
+	});
+
 	it('drops a stream and a multipart form, so the guard sees a request without a body', () => {
 		const stream = toCapturedRequest({
 			url: 'https://a.test/x',
@@ -125,6 +144,22 @@ describe('createNodeRequestGuard', () => {
 			body: { messages: [] },
 			headers: { 'x-a': 'b' },
 		});
+	});
+
+	it('refuses a call whose body holds a file, and does not read the file as JSON', async () => {
+		const file = { value: Buffer.from('bytes'), options: { filename: 'a.txt' } };
+
+		const answer = await createNodeRequestGuard(scope)(
+			{
+				url: 'https://api.telegram.org/bot123:abc/sendDocument',
+				method: 'POST',
+				body: { chat_id: '1', document: file },
+			},
+			{} as never,
+		);
+
+		expect(answer).toMatchObject({ statusCode: 400 });
+		expect(handle).not.toHaveBeenCalled();
 	});
 
 	it.each(['arraybuffer', 'blob'] as const)(

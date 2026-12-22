@@ -1,5 +1,5 @@
 import type { SerializedCredential } from '@n8n/api-types';
-import { CredentialsFinderService, EventService, loginIdOf } from '@n8n/backend-services';
+import { CredentialsFinderService, EventService, loginOf } from '@n8n/backend-services';
 import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnprocessableRequestError, UnexpectedError } from '@n8n/errors';
@@ -9,6 +9,7 @@ import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { CredentialTypes } from '@/credential-types';
 import { getExternalSecretExpressionPaths } from '@/credentials/external-secrets.utils';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 
@@ -19,6 +20,8 @@ import {
 	mergeIntoStored,
 	plannedCredentialUpdates,
 } from './credential-conflict-policy';
+import { keepConfirmedCredentialData } from './credential-display-controllers';
+import { keepExpressionValues } from './credential-export-policy';
 import { CredentialMatcherFactory } from './credential-matcher-factory';
 import {
 	canStayUnresolved,
@@ -26,6 +29,7 @@ import {
 	credentialMissingModeUsesPackageData,
 	credentialsToStub,
 } from './credential-missing-mode';
+import { resolveCredentialProperties } from './credential-shareable-values';
 import type {
 	CredentialBindResult,
 	CredentialBindingRequest,
@@ -35,6 +39,7 @@ import type {
 	CredentialResolutionFailure,
 	CredentialUpdateCandidate,
 	PlacedCredentialRequirement,
+	SelectedCredentialPlan,
 } from './credential.types';
 import type { ImportBindingMap, ImportContext } from '../../n8n-packages.types';
 import { mergeRequirementConsumers } from '../../spec/requirement-consumers';
@@ -47,6 +52,7 @@ export class CredentialImporter {
 		private readonly credentialsFinder: CredentialsFinderService,
 		private readonly eventService: EventService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
+		private readonly credentialTypes: CredentialTypes,
 	) {}
 
 	/**
@@ -59,16 +65,19 @@ export class CredentialImporter {
 		context: ImportContext,
 		request: CredentialBindingRequest,
 	): Promise<CredentialImportPlan> {
-		const resolution = await this.withoutAllowedUnresolved(
+		const resolution = await this.withExistingIdsMarked(
 			request,
-			await this.credentialMatcherFactory
-				.getMatcher(request.matchingMode)
-				.match(request.requirements, {
-					projectId: context.projectId,
-					user: context.user,
-					credentialBindings: request.credentialBindings,
-					excludePersonalRoute: request.personalRoute === 'exclude',
-				}),
+			await this.withoutAllowedUnresolved(
+				request,
+				await this.credentialMatcherFactory
+					.getMatcher(request.matchingMode)
+					.match(request.requirements, {
+						projectId: context.projectId,
+						user: context.user,
+						credentialBindings: request.credentialBindings,
+						excludePersonalRoute: request.personalRoute === 'exclude',
+					}),
+			),
 		);
 		const stubIds = new Map(
 			credentialsToStub(request.missingMode, resolution).map(({ sourceId }) => [
@@ -77,15 +86,121 @@ export class CredentialImporter {
 			]),
 		);
 
+		const { selected, forbidden: selectedForbidden } = await this.planSelected(context, request);
 		if (request.conflictPolicy === 'keep-existing') {
-			return { ...resolution, stubIds, candidates: [], updates: [], forbidden: [] };
+			return {
+				...resolution,
+				stubIds,
+				candidates: [],
+				updates: [],
+				forbidden: selectedForbidden,
+				selected,
+			};
 		}
 
+		const planned = await this.planUpdates(context.user, request, resolution);
 		return {
 			...resolution,
 			stubIds,
-			...(await this.planUpdates(context.user, request, resolution)),
+			...planned,
+			forbidden: [...planned.forbidden, ...selectedForbidden],
+			selected,
 		};
+	}
+
+	/**
+	 * Plans the selected credentials. One that the project owns gets the package name, description
+	 * and expressions. Secrets and settings stay. A missing one is not created.
+	 */
+	private async planSelected(
+		context: ImportContext,
+		request: CredentialBindingRequest,
+	): Promise<{ selected: SelectedCredentialPlan; forbidden: CredentialMatch[] }> {
+		const selected: SelectedCredentialPlan = { missing: [], updates: [], unchanged: [] };
+		const forbidden: CredentialMatch[] = [];
+		const requested = request.selectedCredentials ?? [];
+		if (requested.length === 0) return { selected, forbidden };
+
+		const requestedIds = [...new Set(requested.map(({ id }) => id))];
+		const credentials = await this.credentialsFinder.findProjectCredentialsByIds(requestedIds, {
+			includeSharedProject: true,
+		});
+		const destinations = new Map(credentials.map((credential) => [credential.id, credential]));
+		const ids = [...destinations.keys()];
+		const [readable, updatable] = await Promise.all([
+			this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+				'credential:read',
+			]),
+			request.allowCredentialValueTransfer
+				? undefined
+				: this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
+						'credential:update',
+					]),
+		]);
+
+		for (const packageCredential of requested) {
+			const { id, name, description } = packageCredential;
+			const destination = destinations.get(id);
+			if (!destination) {
+				selected.missing.push(id);
+				continue;
+			}
+			if (!isUpdateCandidate(destination, { projectIds: new Set([context.projectId]) })) {
+				selected.unchanged.push(id);
+				continue;
+			}
+			if (!readable.has(id)) {
+				// Hide the stored name when the user cannot read the credential.
+				forbidden.push({ sourceId: id, targetId: id, targetName: name, usedBy: [] });
+				continue;
+			}
+
+			const expressions =
+				packageCredential.data !== undefined && packageCredential.type === destination.type
+					? keepExpressionValues(packageCredential.data)
+					: undefined;
+
+			if (updatable && !updatable.has(id)) {
+				// Without update scope, do not decrypt: expressions cannot be compared.
+				const plainDiffers =
+					destination.name !== name ||
+					(description !== undefined && (destination.description ?? null) !== description);
+				const hasExpressions = expressions !== undefined && Object.keys(expressions).length > 0;
+				if (plainDiffers || hasExpressions) {
+					forbidden.push({ sourceId: id, targetId: id, targetName: destination.name, usedBy: [] });
+				} else {
+					selected.unchanged.push(id);
+				}
+				continue;
+			}
+
+			const differs = credentialDiffers(
+				{
+					name: destination.name,
+					description: destination.description,
+					data: await this.readStoredData(destination),
+				},
+				{ ...packageCredential, data: expressions },
+			);
+			if (!differs) {
+				selected.unchanged.push(id);
+				continue;
+			}
+
+			selected.updates.push({
+				sourceId: id,
+				targetId: id,
+				targetName: destination.name,
+				targetType: destination.type,
+				ownerProjectId: context.projectId,
+				name,
+				usedBy: [],
+				...(expressions !== undefined ? { data: expressions } : {}),
+				...(description !== undefined ? { description } : {}),
+			});
+		}
+
+		return { selected, forbidden };
 	}
 
 	/**
@@ -115,8 +230,37 @@ export class CredentialImporter {
 	}
 
 	/**
+	 * Under `id-only`, a created credential gets the source id. This method marks each `not_found`
+	 * failure whose id is already on the instance. The mark blocks the import before the first
+	 * write. The matcher gives the reason only to a user who can read all credentials. Thus this
+	 * lookup runs for each user. The import never reports the mark.
+	 */
+	private async withExistingIdsMarked(
+		request: CredentialBindingRequest,
+		resolution: CredentialResolution,
+	): Promise<CredentialResolution> {
+		if (request.matchingMode !== 'id-only') return resolution;
+		const candidates = credentialsToStub(request.missingMode, resolution);
+		if (candidates.length === 0) return resolution;
+
+		const onInstance = await this.credentialsService.findUsageScopes(
+			candidates.map(({ sourceId }) => sourceId),
+		);
+		if (onInstance.size === 0) return resolution;
+		return {
+			...resolution,
+			failures: resolution.failures.map((failure) =>
+				failure.kind === 'not_found' && onInstance.has(failure.sourceId)
+					? { ...failure, existsOnInstance: true }
+					: failure,
+			),
+		};
+	}
+
+	/**
 	 * Compares each matched credential in the update scope that has a package file with its
-	 * stored state. A match the user cannot update is `forbidden` instead, and is not read.
+	 * stored state. A match the operation cannot update is not read. It is `forbidden` unless the
+	 * package would leave it unchanged.
 	 * Decrypted values stay in this method: the plan keeps only ids and the package payload.
 	 */
 	private async planUpdates(
@@ -164,14 +308,13 @@ export class CredentialImporter {
 			});
 		}
 
-		// Matching needs only use access. The comparison reads the stored secret, so a match in
-		// scope that the user cannot update blocks without being read.
+		// Archive imports require update access. Apply can update readable credentials in scope.
 		const updatableIds =
 			inScope.length > 0
 				? await this.credentialsFinder.findCredentialIdsWithScopeForUser(
 						[...new Set(inScope.map(({ match }) => match.targetId))],
 						user,
-						['credential:update'],
+						[request.allowCredentialValueTransfer ? 'credential:read' : 'credential:update'],
 					)
 				: new Set<string>();
 		const candidates: CredentialUpdateCandidate[] = [];
@@ -179,21 +322,30 @@ export class CredentialImporter {
 		const forbidden: CredentialMatch[] = [];
 
 		for (const { match, packageCredential, destination, ownerProjectId } of inScope) {
-			if (!updatableIds.has(match.targetId)) {
-				forbidden.push(match);
-				continue;
-			}
-
+			const applied = this.withoutSettings(packageCredential, destination.type);
 			const candidate: CredentialUpdateCandidate = {
 				...match,
 				targetType: destination.type,
 				ownerProjectId,
-				name: packageCredential.name,
-				...(packageCredential.data !== undefined ? { data: packageCredential.data } : {}),
-				...(packageCredential.description !== undefined
-					? { description: packageCredential.description }
-					: {}),
+				name: applied.name,
+				...(applied.data !== undefined ? { data: applied.data } : {}),
+				...(applied.description !== undefined ? { description: applied.description } : {}),
 			};
+
+			if (!updatableIds.has(match.targetId)) {
+				// Without data the comparison reads no stored secret, so an unchanged credential
+				// needs no update scope. With data it would decrypt, so it stays forbidden.
+				const unchanged =
+					applied.data === undefined &&
+					!credentialDiffers(
+						{ name: destination.name, description: destination.description, data: {} },
+						applied,
+					);
+				if (unchanged) candidates.push(candidate);
+				else forbidden.push(match);
+				continue;
+			}
+
 			candidates.push(candidate);
 
 			const differs = credentialDiffers(
@@ -202,12 +354,33 @@ export class CredentialImporter {
 					description: destination.description,
 					data: await this.readStoredData(destination),
 				},
-				packageCredential,
+				applied,
 			);
 			if (differs) updates.push(candidate);
 		}
 
 		return { candidates, updates, forbidden };
+	}
+
+	/**
+	 * A package credential can carry settings, such as a port. An update does not apply them yet:
+	 * it applies what it applied before packages carried settings, which is the expressions and the
+	 * plain values that decide which expression fields show. The diff and the merge both read the
+	 * result, so a changed setting is neither a difference nor a write. LIGO-1591 removes this
+	 * filter and adds the choice between keeping the local value and overwriting it.
+	 */
+	private withoutSettings(
+		packageCredential: SerializedCredential,
+		destinationType: string,
+	): SerializedCredential {
+		if (packageCredential.data === undefined) return packageCredential;
+
+		const { data } = keepConfirmedCredentialData(
+			packageCredential.data,
+			resolveCredentialProperties(this.credentialTypes, destinationType),
+		);
+		const { data: _all, ...rest } = packageCredential;
+		return data === undefined ? rest : { ...rest, data };
 	}
 
 	/**
@@ -390,7 +563,7 @@ export class CredentialImporter {
 			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(saved.type),
 			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(saved.type, data),
 			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(saved.type, data),
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

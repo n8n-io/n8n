@@ -62,6 +62,35 @@ describe('createWebSearchMock', () => {
 		expect(calls[0].args.query).toBe('acme export limit');
 	});
 
+	it('anchors the dates of the results to the clock the run pins', async () => {
+		extractText.mockReturnValue(resultsJson);
+		const search = createWebSearchMock({
+			agentInstructions: 'Answer product questions.',
+			onSearch: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T07:00:00Z'),
+		});
+
+		await search({ query: 'acme export limit' });
+
+		expect(generate.mock.calls[0][0]).toContain('- today: 2027-09-13');
+	});
+
+	it('takes today in the time zone the run pins', async () => {
+		extractText.mockReturnValue(resultsJson);
+		const search = createWebSearchMock({
+			agentInstructions: 'Answer product questions.',
+			onSearch: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		await search({ query: 'acme export limit' });
+
+		expect(generate.mock.calls[0][0]).toContain('- today: 2027-09-12');
+	});
+
 	it('caps results at maxResults and caches identical queries', async () => {
 		extractText.mockReturnValue(resultsJson);
 		const search = buildMock();

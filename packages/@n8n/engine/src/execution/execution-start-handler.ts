@@ -20,6 +20,8 @@ export class ExecutionStartHandler {
 		private readonly stepStore: StepStore,
 		private readonly orchestrationQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
+		/** Told the deadline of each execution this handler claims, so a timeout fires on time. */
+		private readonly onDeadline: (deadline: Date) => void = () => {},
 	) {}
 
 	async handle(event: ExecutionEnqueuedEvent): Promise<void> {
@@ -32,6 +34,7 @@ export class ExecutionStartHandler {
 		if (!claimed) return;
 
 		const execution = await this.executionStore.loadExecution(event.executionId);
+		if (execution.deadline !== null) this.onDeadline(execution.deadline);
 
 		// This worker won the claim, so it is the one that announces the start.
 		// After the load, because the ids it carries save consumers a round trip.
@@ -56,7 +59,7 @@ export class ExecutionStartHandler {
 		// No payload means no slots at all: every successor edge reads undefined
 		// and is treated as dead, same as any other step that produced nothing.
 		// The claim above makes this the only writer, so no row can exist yet.
-		const [triggerStep] = await this.stepStore.createSteps(event.executionId, [
+		const [triggerStep] = await this.stepStore.createGraphSteps(event.executionId, [
 			{
 				nodeId: trigger.id,
 				iteration: 0,

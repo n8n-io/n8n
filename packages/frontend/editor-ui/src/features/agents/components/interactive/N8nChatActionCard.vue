@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import {
-	N8nButton,
-	N8nOption,
-	N8nRadioGroup,
-	N8nRadioGroupItem,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nRadioGroup, N8nRadioGroupItem, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 import type {
 	N8nChatCardComponent,

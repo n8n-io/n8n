@@ -13,7 +13,7 @@ const track = vi.fn();
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: vi.fn(() => ({
-		isVariantEnabled: (flag: string, variant: string) => getVariant(flag) === variant,
+		getVariant,
 		trackExposure,
 	})),
 }));
@@ -29,20 +29,25 @@ const experimentProperties = {
 
 describe('useRecommendedSkillsExperiment', () => {
 	beforeEach(() => {
-		getVariant.mockReset();
+		getVariant.mockReset().mockReturnValue('variant');
 		trackExposure.mockReset();
 		track.mockReset();
 		localStorage.clear();
 	});
 
 	it.each([
-		['variant', true],
-		['control', false],
-		[undefined, false],
-	])('shows the recommended skills for the flag value %s: %s', (assigned, expected) => {
+		['variant', true, false],
+		['recommended_skills_and_discovery', true, true],
+		['control', false, false],
+		[undefined, false, false],
+		[true, false, false],
+		['unknown', false, false],
+	])('shows the assigned features for %s', (assigned, recommendations, discovery) => {
 		getVariant.mockReturnValue(assigned);
 
-		expect(useRecommendedSkillsExperiment().showRecommendedSkills.value).toBe(expected);
+		const experiment = useRecommendedSkillsExperiment();
+		expect(experiment.showRecommendedSkills.value).toBe(recommendations);
+		expect(experiment.showDiscovery.value).toBe(discovery);
 	});
 
 	it('tracks the exposure of the experiment', () => {
@@ -51,25 +56,35 @@ describe('useRecommendedSkillsExperiment', () => {
 		expect(trackExposure).toHaveBeenCalledWith(RECOMMENDED_SKILLS_EXPERIMENT.name);
 	});
 
-	it('reports the cards shown with the entry point and the variant', () => {
-		useRecommendedSkillsExperiment().trackCardsShown('create_menu');
+	it.each(['variant', 'recommended_skills_and_discovery'])(
+		'reports the cards shown with the entry point and the variant (%s)',
+		(variant) => {
+			getVariant.mockReturnValue(variant);
+			useRecommendedSkillsExperiment().trackCardsShown('create_menu');
 
-		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
-			entry_point: 'create_menu',
-			...experimentProperties,
-		});
-	});
+			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS, {
+				entry_point: 'create_menu',
+				'$feature/143_recommended_skills': variant,
+				variant,
+			});
+		},
+	);
 
-	it('reports the added skill with the recommended skill, the new skill and the entry point', () => {
-		useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
+	it.each(['variant', 'recommended_skills_and_discovery'])(
+		'reports the added skill with the recommended skill, the new skill and the entry point (%s)',
+		(variant) => {
+			getVariant.mockReturnValue(variant);
+			useRecommendedSkillsExperiment().trackSkillAdded('research', 'skill-1', 'empty_state');
 
-		expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
-			recommended_skill_id: 'research',
-			skill_id: 'skill-1',
-			entry_point: 'empty_state',
-			...experimentProperties,
-		});
-	});
+			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL, {
+				recommended_skill_id: 'research',
+				skill_id: 'skill-1',
+				entry_point: 'empty_state',
+				'$feature/143_recommended_skills': variant,
+				variant,
+			});
+		},
+	);
 
 	it('reports the added skill without a skill id from the agent skill picker', () => {
 		useRecommendedSkillsExperiment().trackSkillAdded('humanizer', undefined, 'agent_skill_modal');

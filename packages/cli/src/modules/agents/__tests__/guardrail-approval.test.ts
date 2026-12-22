@@ -78,6 +78,8 @@ function makeService(overrides: Partial<AgentsConfig> = {}) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	// The routing attaches a catch handler to the fired execution.
+	executeWorkflow.mockResolvedValue(undefined as never);
 	// The routing resolves the runner through the DI container.
 	Container.set(WorkflowRunner, mock<WorkflowRunner>());
 });
@@ -86,7 +88,7 @@ describe('ToolGuardrailApprovalService.route', () => {
 	it('warns and routes nothing when the run has no approval identity', async () => {
 		const { service, logger } = makeService();
 
-		await service.route(undefined, approvalGuardrail, toolCtx, {
+		const result = await service.route(undefined, approvalGuardrail, toolCtx, {
 			stage: 'before',
 			value: {},
 			matchDetails: {},
@@ -96,13 +98,14 @@ describe('ToolGuardrailApprovalService.route', () => {
 			'A guardrail approval request did not route: the run has no approval identity',
 			expect.anything(),
 		);
+		expect(result).toEqual({ routed: false, reason: 'no_identity' });
 		expect(executeWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('warns and routes nothing when human approval is disabled', async () => {
 		const { service, logger } = makeService({ humanReviewEnabled: false });
 
-		await service.route(context, approvalGuardrail, toolCtx, {
+		const result = await service.route(context, approvalGuardrail, toolCtx, {
 			stage: 'before',
 			value: {},
 			matchDetails: {},
@@ -112,29 +115,36 @@ describe('ToolGuardrailApprovalService.route', () => {
 			'A guardrail approval request did not route: human approval is not enabled',
 			expect.anything(),
 		);
+		expect(result).toEqual({ routed: false, reason: 'review_disabled' });
 		expect(executeWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('warns and routes nothing when the configuration is gone', async () => {
 		const { service, logger } = makeService();
 
-		await service.route({ ...context, configurations: [] }, approvalGuardrail, toolCtx, {
-			stage: 'before',
-			value: {},
-			matchDetails: {},
-		});
+		const result = await service.route(
+			{ ...context, configurations: [] },
+			approvalGuardrail,
+			toolCtx,
+			{
+				stage: 'before',
+				value: {},
+				matchDetails: {},
+			},
+		);
 
 		expect(logger.warn).toHaveBeenCalledWith(
 			'A guardrail approval request did not route: its configuration is unavailable',
 			expect.anything(),
 		);
+		expect(result).toEqual({ routed: false, reason: 'configuration_unavailable' });
 		expect(executeWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('skips a channel destination instead of sending a broken approval card', async () => {
 		const { service, logger } = makeService();
 
-		await service.route(
+		const result = await service.route(
 			{
 				...context,
 				configurations: [
@@ -157,6 +167,7 @@ describe('ToolGuardrailApprovalService.route', () => {
 			'A guardrail approval request did not route: channel approval destinations are not supported yet',
 			expect.anything(),
 		);
+		expect(result).toEqual({ routed: false, reason: 'channel_unsupported' });
 		expect(executeWorkflow).not.toHaveBeenCalled();
 	});
 
@@ -167,7 +178,7 @@ describe('ToolGuardrailApprovalService.route', () => {
 			nodes: [{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger', disabled: false }],
 		} as never);
 
-		await service.route(context, approvalGuardrail, toolCtx, {
+		const result = await service.route(context, approvalGuardrail, toolCtx, {
 			stage: 'before',
 			value: {},
 			matchDetails: {},
@@ -177,6 +188,25 @@ describe('ToolGuardrailApprovalService.route', () => {
 			'A guardrail approval request did not route: the approval workflow has no Request from agent trigger',
 			expect.anything(),
 		);
+		expect(result).toEqual({ routed: false, reason: 'no_trigger' });
+		expect(executeWorkflow).not.toHaveBeenCalled();
+	});
+
+	it('reports an unavailable approval workflow', async () => {
+		const { service, loader, logger } = makeService();
+		loader.loadWorkflow.mockResolvedValue(undefined as never);
+
+		const result = await service.route(context, approvalGuardrail, toolCtx, {
+			stage: 'before',
+			value: {},
+			matchDetails: {},
+		});
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A guardrail approval request did not route: the approval workflow is unavailable',
+			expect.anything(),
+		);
+		expect(result).toEqual({ routed: false, reason: 'workflow_unavailable' });
 		expect(executeWorkflow).not.toHaveBeenCalled();
 	});
 
@@ -184,12 +214,13 @@ describe('ToolGuardrailApprovalService.route', () => {
 		const { service, loader } = makeService();
 		loader.loadWorkflow.mockResolvedValue(workflowWithTrigger as never);
 
-		await service.route(context, approvalGuardrail, toolCtx, {
+		const result = await service.route(context, approvalGuardrail, toolCtx, {
 			stage: 'before',
 			value: { note: 'a secret' },
 			matchDetails: { matchedKeywords: ['secret'] },
 		});
 
+		expect(result).toEqual({ routed: true });
 		expect(loader.loadWorkflow).toHaveBeenCalledWith(
 			'project-1',
 			{ workflowId: 'wf-9', workflowName: 'Security approval' },
@@ -245,9 +276,129 @@ describe('ToolGuardrailApprovalService.route', () => {
 				value: {},
 				matchDetails: {},
 			}),
-		).resolves.toBeUndefined();
+		).resolves.toEqual({ routed: false, reason: 'error' });
 		expect(logger.warn).toHaveBeenCalledWith(
 			'A guardrail approval request did not route',
+			expect.anything(),
+		);
+	});
+});
+
+describe('ToolGuardrailApprovalService.routeBudgetAlert', () => {
+	const summary = {
+		agentId: 'agent-1',
+		agentName: 'Support Agent',
+		monthlyBudgetUsd: 20,
+		monthSpendUsd: 18,
+		alertThresholdPercent: 80,
+	};
+
+	it('routes nothing when the run has no approval identity', async () => {
+		const { service, logger } = makeService();
+
+		const result = await service.routeBudgetAlert(undefined, 'config-1', summary);
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A budget alert review request did not route: the run has no approval identity',
+			expect.anything(),
+		);
+		expect(result).toEqual({ routed: false, reason: 'no_identity' });
+		expect(executeWorkflow).not.toHaveBeenCalled();
+	});
+
+	it('routes nothing when human approval is disabled', async () => {
+		const { service, logger } = makeService({ humanReviewEnabled: false });
+
+		const result = await service.routeBudgetAlert(context, 'config-1', summary);
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A budget alert review request did not route: human approval is not enabled',
+			expect.anything(),
+		);
+		expect(result).toEqual({ routed: false, reason: 'review_disabled' });
+	});
+
+	it('routes nothing when the configuration is gone', async () => {
+		const { service, logger } = makeService();
+
+		const result = await service.routeBudgetAlert(
+			{ ...context, configurations: [] },
+			'config-1',
+			summary,
+		);
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A budget alert review request did not route: its configuration is unavailable',
+			expect.objectContaining({
+				agentId: 'agent-1',
+				reason: 'configuration_unavailable',
+			}),
+		);
+		expect(result).toEqual({ routed: false, reason: 'configuration_unavailable' });
+	});
+
+	it('skips a channel destination', async () => {
+		const { service, logger } = makeService();
+
+		const result = await service.routeBudgetAlert(
+			{
+				...context,
+				configurations: [
+					{
+						id: 'config-1',
+						name: 'Slack approval',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'cred-1',
+						recipient: { kind: 'channel', id: 'C1', name: '#security' },
+					},
+				],
+			},
+			'config-1',
+			summary,
+		);
+
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A budget alert review request did not route: channel approval destinations are not supported yet',
+			expect.anything(),
+		);
+		expect(result).toEqual({ routed: false, reason: 'channel_unsupported' });
+	});
+
+	it('fires the review workflow with the budget summary and never waits', async () => {
+		const { service, loader } = makeService();
+		loader.loadWorkflow.mockResolvedValue(workflowWithTrigger as never);
+
+		const result = await service.routeBudgetAlert(context, 'config-1', summary);
+
+		expect(result).toEqual({ routed: true });
+		expect(executeWorkflow).toHaveBeenCalledTimes(1);
+		const item = executeWorkflow.mock.calls[0][2];
+		expect(item).toMatchObject({
+			agentId: 'agent-1',
+			toolName: 'budget.alert',
+		});
+		expect(item.toolInput).toMatchObject({
+			agentId: 'agent-1',
+			agentName: 'Support Agent',
+			monthlyBudgetUsd: 20,
+			monthSpendUsd: 18,
+			alertThresholdPercent: 80,
+		});
+		expect(item.description).toContain('Support Agent');
+		expect(item.description).toContain('80% threshold');
+	});
+
+	it('resolves even when the routing itself throws', async () => {
+		const { service, loader, logger } = makeService();
+		loader.loadWorkflow.mockRejectedValue(new Error('loader blew up'));
+
+		await expect(service.routeBudgetAlert(context, 'config-1', summary)).resolves.toEqual({
+			routed: false,
+			reason: 'error',
+		});
+		expect(logger.warn).toHaveBeenCalledWith(
+			'A budget alert review request did not route',
 			expect.anything(),
 		);
 	});

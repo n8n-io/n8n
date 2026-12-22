@@ -26,6 +26,7 @@ export const OAUTH_PINNED_FIELDS = [
 	'usePkce', // OAuth2
 	'requestTokenUrl',
 	'signatureMethod', // OAuth1
+	'serverUrl', // MCP registry endpoint
 ] as const;
 
 /** Values negotiated for {@link DCR_MANAGED_CREDENTIAL_FIELDS}; `undefined` clears the field. */

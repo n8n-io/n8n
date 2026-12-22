@@ -1,4 +1,4 @@
-import { deriveLoops, type WorkflowGraph } from '../graph';
+import { deriveLoops, getTriggerReachableNodeIds, type WorkflowGraph } from '../graph';
 import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionRecord, ExecutionStore } from './execution-store';
 import type { SubExecutionOutcome, SubExecutionResult } from './execution.types';
@@ -42,7 +42,8 @@ export async function resumeAwaitingParent(
 /**
  * The nodes whose outputs are a sub-execution's result, in graph order: the
  * nodes nothing follows. A loop's entry node counts when no edge leaves the
- * loop, since its edges into the loop body are the loop's own.
+ * loop, since its edges into the loop body are the loop's own. Only nodes that
+ * the trigger reaches count: a tool node has no edges and runs only as an action.
  */
 export function terminalNodeIds(graph: WorkflowGraph): string[] {
 	const closedLoopEntries = new Set(
@@ -50,8 +51,10 @@ export function terminalNodeIds(graph: WorkflowGraph): string[] {
 			.filter((loop) => loop.exitEdges.length === 0)
 			.map((loop) => loop.batchNodeId),
 	);
+	const reachable = getTriggerReachableNodeIds(graph);
 	const sources = new Set(graph.edges.map((edge) => edge.from));
 	return graph.nodes
+		.filter((node) => reachable.has(node.id))
 		.filter((node) => closedLoopEntries.has(node.id) || !sources.has(node.id))
 		.map((node) => node.id);
 }

@@ -19,6 +19,28 @@ describe('ExportPackageRequestDto', () => {
 		});
 	});
 
+	describe('includeSkillAvailability', () => {
+		it('stays undefined when omitted', () => {
+			expect(
+				ExportPackageRequestDto.parse({ skillIds: ['skill'] }).includeSkillAvailability,
+			).toBeUndefined();
+		});
+
+		it.each([true, false])('accepts explicit %s', (includeSkillAvailability) => {
+			expect(
+				ExportPackageRequestDto.parse({ skillIds: ['skill'], includeSkillAvailability })
+					.includeSkillAvailability,
+			).toBe(includeSkillAvailability);
+		});
+
+		it('rejects a non-boolean value', () => {
+			expect(
+				ExportPackageRequestDto.safeParse({ skillIds: ['skill'], includeSkillAvailability: 'yes' })
+					.success,
+			).toBe(false);
+		});
+	});
+
 	describe('folderIds', () => {
 		it('accepts a non-empty array of folder ids', () => {
 			const result = ExportPackageRequestDto.safeParse({ folderIds: ['fld-1'] });
@@ -170,14 +192,17 @@ describe('ExportPackageRequestDto', () => {
 	});
 
 	describe('credentialExportPolicy', () => {
-		it.each(['expression-values-only', 'no-values'])('accepts %s', (credentialExportPolicy) => {
-			const result = ExportPackageRequestDto.safeParse({
-				workflowIds: ['wf-1'],
-				credentialExportPolicy,
-			});
+		it.each(['expression-values-only', 'expressions-and-settings', 'no-values'])(
+			'accepts %s',
+			(credentialExportPolicy) => {
+				const result = ExportPackageRequestDto.safeParse({
+					workflowIds: ['wf-1'],
+					credentialExportPolicy,
+				});
 
-			expect(result.success).toBe(true);
-		});
+				expect(result.success).toBe(true);
+			},
+		);
 
 		it('defaults to expression-values-only', () => {
 			const result = ExportPackageRequestDto.safeParse({ workflowIds: ['wf-1'] });
@@ -188,10 +213,10 @@ describe('ExportPackageRequestDto', () => {
 			}
 		});
 
-		it('rejects unknown values', () => {
+		it.each(['all-values'])('rejects %s', (credentialExportPolicy) => {
 			const result = ExportPackageRequestDto.safeParse({
 				workflowIds: ['wf-1'],
-				credentialExportPolicy: 'all-values',
+				credentialExportPolicy,
 			});
 
 			expect(result.success).toBe(false);

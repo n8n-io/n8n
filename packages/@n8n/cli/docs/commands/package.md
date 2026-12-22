@@ -38,7 +38,7 @@ n8n-cli package export -w abc --include-tags=false -o export.n8np
 | `--include-archived` | `false` (default) or `true`. Whether folder exports include archived workflows and project exports include archived workflows and agents. When `true`, they travel with `isArchived: true` and are archived on import. Workflows given by `--workflow-id` and agents given by `--agent-id` always export, also when archived. |
 | `--dependency-policy` | Policy for workflow and agent dependencies outside the selected package contents. `fail` (default) aborts when a required definition is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including their definitions. |
 | `--version-policy` | Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Skills always export their latest saved version. |
-| `--credential-export-policy` | Whether expression values from credential data are bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`); `no-values` keeps credential data out of the package, so each credential file carries only its id, name and type. A literal value travels only when it decides whether another credential field shows (a toggle or an auth type, for example) and an exported expression sits in that field. No other literal value travels. |
+| `--credential-export-policy` | Which credential data is bundled into the package: `expression-values-only` (default on the instance) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`), plus a literal value only when it decides whether another credential field shows; older n8n versions can read the package. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file names those fields in `omittedFields`. `no-values` keeps credential data out of the package, so each credential file carries only its id, name, type and description. |
 
 Provide at least one `--skill-id`, `--agent-id`, `--workflow-id`, `--folder-id`, or `--project-id`.
 Explicit Agent selections require `agent:export`. Workflow and folder selections
@@ -68,6 +68,11 @@ requirements.
 Skills have no published versions. The package always contains the latest saved
 version of each selected Skill and each Skill that an exported Agent uses. This also applies under
 `published-strict`. The package does not pin a skill version.
+
+Synced and stopped-sync Skills export saved content without contacting the source.
+The destination gets an editable copy. Source connections, credentials, pending
+updates, and check results stay on the source instance. Workflow references inside
+Skill content keep their source IDs.
 
 `--dependency-policy` also applies to workflows and agents. Dependencies include
 static workflow references and disabled agent references. With `fail`, include
@@ -107,7 +112,7 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `--folder-conflict-policy` | What to do when a package folder already exists in the target project. **Defaults to whatever `--project-conflict-policy` is**, so you state the intent once; for a workflow package, which defines no projects, it defaults to `merge`. `merge` reuses the existing folder and merges the package's children into it; `fail` rejects the import; `overwrite` additionally removes workflows the package does not contain, at the project root and in package-defined folders (see `--overwrite-deletion-policy`), and is rejected unless `--project-conflict-policy` is also `overwrite`. Folders the package does not define are removed too, but only once nothing is left inside them, so target-only content is never swept up. The import requires a folders-enabled license only when it creates, changes or removes a folder. When `overwrite` removes a workflow, it requires the `workflow:delete` scope. When it removes a folder, it requires `folder:delete`. |
 | `--overwrite-deletion-policy` | How `--folder-conflict-policy=overwrite` removes a workflow the package does not contain: `archive` (instance default) archives it, keeping it and its execution history recoverable; `hard-delete` archives it — the step that unpublishes it — then deletes the workflow and its executions permanently. Each entry in `removedWorkflows` reports what actually happened in its `deletion` field, so a `hard-delete` whose row cannot be dropped yet (unpublishing defers trigger teardown) shows as `archived` rather than failing the import. Ignored unless the folder conflict policy is `overwrite`. |
 | `--credential-matching-mode` | How credential references are matched on the target instance: `id-only` (default, match by id), `name-and-type` (match by exact name and type), or `type-only` (match by type). For `name-and-type` and `type-only`, candidates are ranked by scope — owned by the target project, then shared into it, then global — and ties within a scope use the most recently updated credential. |
-| `--credential-missing-mode` | What to do when a referenced credential cannot be resolved. `create-stub` (instance default) creates empty placeholder credentials in the target project; `create-with-values` also creates them, seeded from the expression data bundled in the package (a reference the package carries no data for falls back to an empty stub). A credential created with package data is listed under `credentials.seeded` when the package confirms that it carries all source data, and under `credentials.incomplete` otherwise. The import does not publish the imported version of an Agent or workflow that uses an incomplete credential (`incomplete-credential`). An active earlier version stays active. `create-stub` and `create-with-values` need the `credential:create` scope when the import creates a credential. `must-preexist` requires every referenced credential to already exist. |
+| `--credential-missing-mode` | What to do when a referenced credential cannot be resolved. `create-stub` (instance default) creates empty placeholder credentials in the target project; `create-with-values` also creates them, seeded from the expression data bundled in the package (a reference the package carries no data for falls back to an empty stub). A credential created with package data is listed under `credentials.seeded` when the package confirms that it carries all source data, and under `credentials.incomplete` otherwise. The import does not publish the imported version of an Agent or workflow that uses an incomplete credential (`incomplete-credential`). An active earlier version stays active. `create-stub` and `create-with-values` need the `credential:create` scope when the import creates a credential. Under `--credential-matching-mode=id-only`, a created credential gets the source id. Thus a missing credential that several projects of a package use blocks the import before it writes, with the reason `used-in-several-projects`. `must-preexist` requires every referenced credential to already exist. |
 | `--credential-conflict-policy` | What to do when a referenced credential matches an existing credential and the package has a different name or different values for it. `keep-existing` (instance default) never changes a matched credential. `overwrite` writes the package name and the expression values from the package to a matched credential that a project of the import owns, and lists it under `credentials.updated`. It keeps all other stored values: secrets, other fields, the OAuth connection, and array fields. It never changes a global credential that a different project owns, or a managed, end-user (resolvable) or instance-level credential. `fail` rejects the import when `overwrite` would change a matched credential. No policy writes a match that would not change. `overwrite` and `fail` compare stored values, so they need the `credential:update` permission on each matched credential that a project of the import owns, also when it would not change. |
 | `--data-table-matching-mode` | How data tables referenced by the package are matched on the target instance: `by-id` (default and only mode) matches the target-project table with the same id — imported tables keep their source id — and never falls back to name matching. |
 | `--data-table-missing-mode` | What to do when a referenced data table is absent in the target project. `create` (instance default) creates it from the package schema — keeping the source id, with no rows; `must-preexist` requires it to already exist; `do-nothing` skips creation. Under the `keep-existing` and `fail` schema conflict policies, matched tables are schema-validated (all package columns present with the same name and type), even under `do-nothing`. Under `overwrite-non-destructive`, a matched table blocks the import only when a change removes or retypes a column. The import never imports table rows. Matched tables change only under `--data-table-schema-conflict-policy=overwrite` or `overwrite-non-destructive`, which keep their rows. |
@@ -208,7 +213,10 @@ issues. Examples:
   would overwrite with different values
 
 Under the default `--credential-missing-mode=create-stub`, missing credentials
-are stubbed instead of blocking the import.
+are stubbed instead of blocking the import. Under `id-only`, a missing credential
+that several projects use blocks the import with the reason
+`used-in-several-projects`. Create the credential and share it with the projects,
+bind it with `--bindings`, or import with `--credential-matching-mode=name-and-type`.
 
 ### Skills
 
@@ -244,9 +252,32 @@ Protected instances reject Skill changes during package planning and apply.
   `--json`, it also writes them to standard output. The command exits with an
   error in both modes.
 
-Explicit Skill selections use package format 2. This destination also reads format
-1. Older destinations reject format 2. Skills must be available on the
-destination. Unsupported formats and files fail validation before writes.
+The importer also accepts format 3 packages with selected Skill snapshots. It keeps
+exact Agent pins and maps source version UUIDs to local version UUIDs. `skip` keeps
+the destination content current. It still saves missing snapshots required by new
+Agents. When needed, it appends a copy of the kept content last. The highest local
+version remains current. A retry reuses saved mappings and adds no duplicate history.
+For a new Skill used only by pins, the last required snapshot in package order
+becomes current. Package order does not indicate source version age.
+A destination Skill that has an external sync link blocks a format 3 import.
+Source snapshots become editable copies without a sync link. External-source updates
+do not update these destination copies.
+
+Format 3 results include `skills[].snapshots`: version mappings, all added version
+UUIDs, the preservation UUID, the final current UUID, and the independent-copy policy.
+Successful Agent results include `skillRefs` with the committed local pins. Use
+`--json` to inspect these fields. A later failure includes only committed Skill results.
+Adding versions to an existing Skill reports `updated`. Keeping different current
+content without adding versions reports `skipped`. An import with no content
+difference or writes reports `unchanged`.
+This import path keeps workflow mentions within snapshots unchanged.
+
+Packages with Preferences or a Skill selection, such as `--skill-id`, use format 2,
+also when the selection is empty. Other packages use format 1.
+This destination reads formats 1, 2, and 3.
+Destinations that do not support the package format reject the import.
+Update the destination to a version that supports that format, including format 3 for snapshots.
+Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
 such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.
 Packages preserve text as text and binary content as Base64. Agents can read
@@ -423,9 +454,9 @@ needs only `aiPreference:import`. The user must still have access to each
 Preference. Project permissions and permissions for other package entities still
 apply.
 
-Packages with a Preferences collection use package format `2`. They require an
-n8n destination that supports this format and has Preferences enabled. Older
-readers reject the package. Packages without the collection keep format `1`. The source n8n
-version does not override the format check. A format `2` manifest with an
-unknown field fails before any writes. Other format numbers also fail. Do not
-change the format number to bypass a rejection.
+Exports with Preferences or an explicit Skill selection use format `2`.
+Other exports use format `1`. The importer also accepts format `3` with Skill
+snapshots and Preferences. The destination must support the format and have
+Preferences enabled to import Preferences. Unknown fields in format `2` or `3`
+manifests and unsupported formats fail before writes. The source n8n version
+does not override this check. Do not change the format number to bypass a rejection.

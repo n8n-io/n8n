@@ -19,6 +19,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
 	openOAuthPopup,
@@ -44,6 +45,8 @@ interface CreateAndAuthorizeOptions {
 	credentialFetchScope?: CredentialFetchScope;
 	data?: ICredentialDataDecryptedObject;
 	name?: string;
+	/** A name that gets a number when another credential has it. `name` has priority. */
+	suggestedName?: string;
 }
 
 /**
@@ -186,6 +189,7 @@ export function useCredentialOAuth() {
 
 	async function getOAuthAuthorizationUrl(
 		credential: ICredentialsResponse,
+		signal?: AbortSignal,
 	): Promise<Result<string, 'api-error' | 'no-url'>> {
 		const parentTypes = getParentTypes(credential.type);
 
@@ -197,10 +201,12 @@ export function useCredentialOAuth() {
 				return createResultOk(await credentialsStore.oAuth1Authorize(credential));
 			}
 		} catch (error) {
-			toast.showError(
-				error,
-				i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
-			);
+			if (!signal?.aborted) {
+				toast.showError(
+					error,
+					i18n.baseText('credentialEdit.credentialEdit.showError.generateAuthorizationUrl.title'),
+				);
+			}
 			return createResultError('api-error');
 		}
 
@@ -250,6 +256,11 @@ export function useCredentialOAuth() {
 		signal?: AbortSignal,
 		options: OAuthAuthorizationOptions = {},
 	): Promise<boolean> {
+		if (signal?.aborted) {
+			options.popup?.window.close();
+			return false;
+		}
+
 		const popupWindow = options.popup?.window ?? openOAuthPopup(signal);
 		if (!popupWindow) {
 			showPopupBlockedError();
@@ -266,7 +277,17 @@ export function useCredentialOAuth() {
 
 		let outcome: OAuthFlowOutcome;
 		while (true) {
-			const urlResult = await getOAuthAuthorizationUrl(credential);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
+			const urlResult = await getOAuthAuthorizationUrl(credential, signal);
+			if (signal?.aborted) {
+				popup.window.close();
+				return false;
+			}
+
 			if (!urlResult.ok) {
 				popup.window.close();
 				if (urlResult.error === 'no-url') showOAuthUrlError();
@@ -300,34 +321,37 @@ export function useCredentialOAuth() {
 
 			// The callback can finish while a timeout, retry, or cancellation starts.
 			if (
-				(outcome === 'timeout' || outcome === 'aborted') &&
+				(outcome.status === 'timeout' || outcome.status === 'aborted') &&
 				canVerifyConnected &&
 				(await isConnected(credential.id))
 			) {
-				outcome = 'success';
+				outcome = { status: 'success' };
 			}
 
 			// Reopening needs fresh server state and a fresh callback timeout.
-			if (!retryController.signal.aborted || signal?.aborted || outcome !== 'aborted') break;
+			if (!retryController.signal.aborted || signal?.aborted || outcome.status !== 'aborted') break;
 		}
 
 		// No-op when the opener relationship was severed by the provider's COOP
 		// policy; the callback page closes itself in that case.
 		popup.window.close();
 
-		if (outcome === 'success') {
+		if (outcome.status === 'success') {
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnected'),
 				type: 'success',
 			});
-		} else if (outcome !== 'aborted') {
+		} else if (outcome.status !== 'aborted') {
+			const message =
+				outcome.status === 'error' ? getOAuthCallbackErrorMessage(outcome.errorCode) : undefined;
 			toast.showMessage({
 				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(message ? { message } : {}),
 				type: 'error',
 			});
 		}
 
-		return outcome === 'success';
+		return outcome.status === 'success';
 	}
 
 	/**
@@ -437,10 +461,12 @@ export function useCredentialOAuth() {
 			const name =
 				existingCredential?.name ??
 				options.name ??
-				(await credentialsStore.getNewCredentialName({
-					credentialTypeName,
-					fallbackName: credentialType.displayName,
-				}));
+				(options.suggestedName
+					? await credentialsStore.getDedupedCredentialName(options.suggestedName)
+					: await credentialsStore.getNewCredentialName({
+							credentialTypeName,
+							fallbackName: credentialType.displayName,
+						}));
 			credential =
 				existingCredential ??
 				(await credentialsStore.createNewCredential(

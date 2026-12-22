@@ -4,11 +4,13 @@ import {
 	instanceAiResourceAttachmentSchema,
 	type InstanceAiAgentPreviewHandoffContext,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadArtifact,
 	type InstanceAiThreadArtifactsContext,
 } from '@n8n/api-types';
+import { listChatTokens, parseChatResourceHref } from '@n8n/utils/chat-tokens';
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -28,6 +30,9 @@ export const AUTO_FOLLOW_UP_MESSAGE = '(continue)';
 export const CLOUD_BROWSER_TASK_COMPLETED_OPEN_TAG = '<cloud-browser-task-completed>';
 export const CLOUD_BROWSER_TASK_COMPLETED_CLOSE_TAG = '</cloud-browser-task-completed>';
 
+export const BACKGROUND_TASKS_ENDED_OPEN_TAG = '<background-tasks-ended>';
+export const BACKGROUND_TASKS_ENDED_CLOSE_TAG = '</background-tasks-ended>';
+
 /**
  * Legacy hand-off wrapper. New turns encode resource attachments as the leading
  * JSON line inside `<thread-artifacts>` (inside `<thread-context>`). Kept so
@@ -41,6 +46,12 @@ export const AGENT_PREVIEW_CONTEXT_OPEN_TAG = '<agent-preview-context>';
 export const AGENT_PREVIEW_CONTEXT_CLOSE_TAG = '</agent-preview-context>';
 export const MIGRATION_REPORT_CONTEXT_OPEN_TAG = '<migration-report-context>';
 export const MIGRATION_REPORT_CONTEXT_CLOSE_TAG = '</migration-report-context>';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+export const UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_OPEN_TAG =
+	'<unpublished-workflows-reminder-context>';
+export const UNPUBLISHED_WORKFLOWS_REMINDER_CONTEXT_CLOSE_TAG =
+	'</unpublished-workflows-reminder-context>';
+// EOF Experiment cleanup
 
 /**
  * Wraps what is going on in this instance — what exists here, what changed lately, and what has
@@ -116,7 +127,7 @@ export function buildWorkflowTestRequestBlock(workflowId: string): string {
  * content is the workflow context).
  */
 const TASK_CONTEXT_BLOCK =
-	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>|<cloud-browser-task-completed>\n[\s\S]*?\n<\/cloud-browser-task-completed>)(?:\n\n|$)/;
+	/^(?:<thread-context>\n[\s\S]*?\n<\/thread-context>|<running-tasks>\n[\s\S]*?\n<\/running-tasks>|<planned-task-follow-up[\s\S]*?\n<\/planned-task-follow-up>|<planning-blueprint>\n[\s\S]*?\n<\/planning-blueprint>|<background-task-completed>\n[\s\S]*?\n<\/background-task-completed>|<workflow-verification-follow-up>\n[\s\S]*?\n<\/workflow-verification-follow-up>|<workflow-setup-required>\n[\s\S]*?\n<\/workflow-setup-required>|<workflow-setup-state>\n[\s\S]*?\n<\/workflow-setup-state>|<workflow-test-request>\n[\s\S]*?\n<\/workflow-test-request>|<editor-context>\n[\s\S]*?\n<\/editor-context>|<credential-context>\n[\s\S]*?\n<\/credential-context>|<agent-preview-context>\n[\s\S]*?\n<\/agent-preview-context>|<migration-report-context>\n[\s\S]*?\n<\/migration-report-context>|<unpublished-workflows-reminder-context>\n[\s\S]*?\n<\/unpublished-workflows-reminder-context>|<instance-context>\n[\s\S]*?\n<\/instance-context>|<thread-artifacts>\n[\s\S]*?\n<\/thread-artifacts>|<cloud-browser-task-completed>\n[\s\S]*?\n<\/cloud-browser-task-completed>|<background-tasks-ended>\n[\s\S]*?\n<\/background-tasks-ended>)(?:\n\n|$)/;
 
 /**
  * Captures the leading JSON line inside a thread-artifacts block (hand-off
@@ -650,6 +661,17 @@ function toTagSafeJson(value: unknown): string {
 	return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
+const GATEWAY_ACTIONS_HEADER =
+	'The user chose these Gateway credits actions to add to the Agent of this conversation (the one built or changed last):';
+
+const GATEWAY_ACTIONS_GUIDANCE =
+	'Find each chosen action by its slug and add it to the Agent as an MCP server on Gateway credits. Then update the Agent instructions so that the Agent uses each new tool for the tasks it fits. Then test the Agent with a message like the last test, and show the result. When there is no earlier test, use a representative message. When the conversation has no Agent yet, ask the user which Agent to add the actions to before you build anything.';
+
+function buildGatewayActionAttachmentLine(attachment: InstanceAiGatewayActionAttachment): string {
+	// The client sends the attachment, so all values are quoted as JSON strings.
+	return `  - ${quotePageText(attachment.title)} (slug ${quotePageText(attachment.slug)}, node type ${quotePageText(attachment.nodeTypeName)})`;
+}
+
 function attachmentToThreadArtifact(
 	attachment: Extract<InstanceAiResourceAttachment, { type: 'workflow' | 'agent' }>,
 ): InstanceAiThreadArtifact {
@@ -662,15 +684,44 @@ function attachmentToThreadArtifact(
 	};
 }
 
+/** The resources that the inline tokens of a message point to, as `kind:id` keys. */
+function inlineMentionKeys(messageText: string | undefined): Set<string> {
+	const keys = new Set<string>();
+	for (const { href } of listChatTokens(messageText ?? '')) {
+		const target = parseChatResourceHref(href);
+		if (!target) continue;
+		const [id] = target.ids;
+		// A node or group token points into its workflow, which a nodes attachment names.
+		keys.add(
+			target.kind === 'node' || target.kind === 'group' ? `nodes:${id}` : `${target.kind}:${id}`,
+		);
+	}
+	return keys;
+}
+
+function attachmentMentionKey(attachment: InstanceAiResourceAttachment): string | undefined {
+	if (attachment.type === 'nodes') return `nodes:${attachment.workflowId}`;
+	if (attachment.type === 'workflow' || attachment.type === 'agent') {
+		return `${attachment.type}:${attachment.id}`;
+	}
+	return undefined;
+}
+
+const INLINE_MENTIONS_HEADER =
+	'The user mentioned these items in their message. Each mention is written inline where the user refers to it, as `[@name](n8n-resource://<kind>/<id>)`: `workflow/<workflowId>`, `agent/<agentId>`, `node/<workflowId>/<nodeId>` or `group/<workflowId>/<canvasGroupId>`. Apply each part of the request to the item that it mentions:';
+
 /**
- * Preview-tab index plus any editor hand-off resources for this turn. Ids and
- * names for the ambient list; when resource attachments are present, a leading
- * JSON line keeps them durable for reload (replacing the old `<editor-context>`
- * block). Lives inside `<thread-context>` for prompt-caching reasons.
+ * Preview-tab index plus any editor hand-off and inline mentioned resources for
+ * this turn. Ids and names for the ambient list; when resource attachments are
+ * present, a leading JSON line keeps them durable for reload (replacing the old
+ * `<editor-context>` block). Lives inside `<thread-context>` for prompt-caching
+ * reasons. `messageText` is the user's text: an attachment that one of its
+ * inline tokens points to is listed as a mention, not as a hand-off.
  */
 export function buildThreadArtifactsBlock(
 	context: InstanceAiThreadArtifactsContext | undefined,
 	resourceAttachments: InstanceAiResourceAttachment[] = [],
+	messageText?: string,
 ): string {
 	// A fixed order, so reordering tabs does not change the block and re-send it.
 	const previewArtifacts = [...(context?.artifacts ?? [])].sort((a, b) =>
@@ -711,21 +762,29 @@ export function buildThreadArtifactsBlock(
 		),
 	);
 
-	// Section 2: what the editor handed off that is not already a tab — a node
-	// selection is never a tab, so it always lands here.
+	// Sections 2 and 3: what the message mentions inline, and what the editor handed
+	// off, when it is not already a tab — a node selection is never a tab, so it
+	// always lands here.
 	const listedKeys = new Set(previewArtifacts.map((artifact) => `${artifact.type}:${artifact.id}`));
+	const mentionKeys = inlineMentionKeys(messageText);
+	const mentionLines: string[] = [];
 	const handoffLines: string[] = [];
 	for (const attachment of resourceAttachments) {
+		const mentionKey = attachmentMentionKey(attachment);
+		const lines = mentionKey && mentionKeys.has(mentionKey) ? mentionLines : handoffLines;
 		if (attachment.type === 'nodes') {
-			handoffLines.push(buildNodesAttachmentLine(attachment));
+			lines.push(buildNodesAttachmentLine(attachment));
 			continue;
 		}
 		if (attachment.type === 'element') {
-			handoffLines.push(buildElementAttachmentLine(attachment));
+			lines.push(buildElementAttachmentLine(attachment));
 			continue;
 		}
-		if (listedKeys.has(`${attachment.type}:${attachment.id}`)) continue;
-		handoffLines.push(
+		// Chosen actions are a request, not something the user looks at: own section below.
+		if (attachment.type === 'gateway-action') continue;
+		// A mention is listed even when it is a tab, so the agent can read its token.
+		if (lines === handoffLines && listedKeys.has(`${attachment.type}:${attachment.id}`)) continue;
+		lines.push(
 			formatThreadArtifactLine(
 				attachmentToThreadArtifact(attachment),
 				false,
@@ -749,8 +808,13 @@ export function buildThreadArtifactsBlock(
 	const inspectGuidance =
 		'Use these ids only when the request is about these items. Do not inspect, run, change, or describe them beyond what it needs.';
 
+	const gatewayActionLines = resourceAttachments.flatMap((attachment) =>
+		attachment.type === 'gateway-action' ? [buildGatewayActionAttachmentLine(attachment)] : [],
+	);
+
 	const prose = [
 		...(previewLines.length > 0 ? [PREVIEW_TABS_HEADER, ...previewLines] : []),
+		...(mentionLines.length > 0 ? [INLINE_MENTIONS_HEADER, ...mentionLines] : []),
 		...(handoffLines.length > 0
 			? [
 					'The user opened this conversation from the editor, where they are looking at:',
@@ -760,6 +824,10 @@ export function buildThreadArtifactsBlock(
 		currentGuidance,
 		pendingAgentGuidance,
 		inspectGuidance,
+		// Last: the actions ask to change and run, which the general guidance above holds back.
+		...(gatewayActionLines.length > 0
+			? [GATEWAY_ACTIONS_HEADER, ...gatewayActionLines, GATEWAY_ACTIONS_GUIDANCE]
+			: []),
 	]
 		.filter(Boolean)
 		.join('\n');

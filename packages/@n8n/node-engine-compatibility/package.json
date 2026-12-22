@@ -1,6 +1,6 @@
 {
   "name": "@n8n/node-engine-compatibility",
-  "version": "1.5.0",
+  "version": "1.8.0",
   "description": "Adapts v1 nodes and workflows to the Engine v2 execution model",
   "scripts": {
     "clean": "rimraf dist .turbo",
@@ -41,17 +41,22 @@
     "uuid": "catalog:"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "catalog:",
     "@n8n/eslint-config": "workspace:*",
+    "@n8n/n8n-nodes-langchain": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@n8n/workflow-engine-check": "workspace:*",
     "@testcontainers/postgresql": "catalog:",
+    "@testcontainers/redis": "catalog:",
     "n8n-nodes-base": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "testcontainers": "catalog:",
     "typescript": "catalog:typescript",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

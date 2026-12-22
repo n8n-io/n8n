@@ -14,13 +14,7 @@ import type {
 import { ProjectScopeService } from '@n8n/backend-services';
 import { Logger } from '@n8n/backend-common';
 import { validate as isUuid } from 'uuid';
-import {
-	GLOBAL_OWNER_ROLE,
-	TransactionRunner,
-	UserRepository,
-	type OperationContext,
-	type User,
-} from '@n8n/db';
+import { TransactionRunner, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -74,7 +68,8 @@ import { SkillUsageProxy } from './skill-usage-proxy.service';
 import { SkillAccessService } from './skill-access.service';
 import { SkillSecurityScanner } from './skill-security-scanner.service';
 import { SkillSourceCredentialsProxy } from './skill-source-credentials-proxy.service';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillSyncGate } from './skill-sync-gate';
+import { SkillsGate } from './skills-gate';
 import {
 	flaggedCodes,
 	SkillsTelemetry,
@@ -114,11 +109,11 @@ export class SkillSyncService {
 
 	constructor(
 		private readonly logger: Logger,
-		private readonly flagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
+		private readonly skillsGate: SkillsGate,
 		private readonly skillAccess: SkillAccessService,
 		private readonly sourceRepository: SkillSourceRepository,
 		private readonly skillRepository: SkillRepository,
-		private readonly userRepository: UserRepository,
 		private readonly clients: SkillSourceClientRegistry,
 		private readonly credentials: SkillSourceCredentialsProxy,
 		private readonly scanner: SkillSecurityScanner,
@@ -434,7 +429,7 @@ export class SkillSyncService {
 	}
 
 	private async requireReview(user: User, sourceId: string) {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		const client = source && this.clients.get(source.type);
 		if (!source || !client || !(await this.skillAccess.canOnSource(user, source, 'view'))) {
@@ -511,6 +506,7 @@ export class SkillSyncService {
 	 * skill was created.
 	 */
 	async stopSyncing(user: User, skillId: string): Promise<void> {
+		if (!this.skillsGate.isEnabled) throw new NotFoundError('Not found');
 		this.skills.assertWritable();
 		const checked = await this.requireSource(user, skillId, 'stopSyncing');
 		const [canRead, canUpdate] = await Promise.all([
@@ -549,7 +545,7 @@ export class SkillSyncService {
 	 * again, and the answer says so.
 	 */
 	async checkNow(user: User, sourceId: string): Promise<SkillSourceCheckResponse> {
-		await this.flagGate.assertEnabled(user);
+		this.skillSyncGate.assertEnabled();
 		// A malformed id finds no source. Postgres refuses it in a uuid column, so it is not read.
 		const source = isUuid(sourceId) ? await this.sourceRepository.findById(sourceId) : null;
 		const client = source && this.clients.get(source.type);
@@ -627,25 +623,16 @@ export class SkillSyncService {
 	}
 
 	/**
-	 * The hourly check: each source in turn. A source whose type has no client on this build,
-	 * or whose creator (the instance owner when the creator is gone) does not have Skill Sync,
+	 * The hourly check: each source in turn. A source whose type has no client on this build
 	 * is skipped. A failed source does not stop the others: its reason is stored on the source.
 	 */
 	async checkAll(signal?: AbortSignal): Promise<void> {
+		if (!this.skillSyncGate.isEnabled) return;
 		const sources = await this.sourceRepository.findAllSources();
-		const creators = await this.findCreators(sources);
-		const owner = sources.some((source) => !source.createdById)
-			? await this.findInstanceOwner()
-			: null;
-		for (const { id, type, createdById } of sources) {
-			if (signal?.aborted) return;
+		for (const { id, type } of sources) {
+			if (signal?.aborted || !this.skillSyncGate.isEnabled) return;
 			if (!this.clients.get(type)) continue;
-			// The check has no user, so it reads the flag of the user who connected the source. A
-			// source whose creator is gone reads the flag of the instance owner, so its checks go on.
-			const flagUser = (createdById ? creators.get(createdById) : undefined) ?? owner;
-			if (!flagUser) continue;
 			try {
-				if (!(await this.flagGate.isEnabled(flagUser))) continue;
 				// A run can take half an hour, so the row read at the start can be stale: a Check now
 				// meanwhile moves the cursor, and the stale one would download the source again.
 				const source = await this.sourceRepository.findById(id);
@@ -965,7 +952,6 @@ export class SkillSyncService {
 		skillId: string,
 		action: 'stopSyncing',
 	): Promise<{ link: SkillSourceLink; source: SkillSourceConnection }> {
-		await this.flagGate.assertEnabled(user);
 		// 404 for a skill the user cannot read, so the answer reveals nothing about it.
 		await this.skillAccess.requireAccess(user, skillId, 'read');
 		const link = await this.sourceRepository.findLinkBySkillId(skillId);
@@ -975,20 +961,6 @@ export class SkillSyncService {
 			throw new ForbiddenError('You are not allowed to change the skills of this source.');
 		}
 		return { link, source };
-	}
-
-	private async findCreators(sources: SkillSourceConnection[]): Promise<Map<string, User>> {
-		const ids = [...new Set(sources.flatMap((source) => source.createdById ?? []))];
-		if (ids.length === 0) return new Map();
-		const users = await this.userRepository.findManyByIds(ids);
-		return new Map(users.map((user) => [user.id, user]));
-	}
-
-	private async findInstanceOwner(): Promise<User | null> {
-		return await this.userRepository.findOne({
-			where: { role: { slug: GLOBAL_OWNER_ROLE.slug } },
-			relations: ['role'],
-		});
 	}
 }
 

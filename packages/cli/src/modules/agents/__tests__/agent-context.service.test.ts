@@ -4,6 +4,7 @@ import { estimateObservationTokens } from '@n8n/agents';
 import { beforeEach, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import type { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -42,6 +43,8 @@ function makeService() {
 	const agentConfigService = mock<AgentConfigService>();
 	const workflowRepository = mock<WorkflowRepository>();
 	const workflowFinderService = mock<WorkflowFinderService>();
+	const gatewayActionsFlagGate = mock<GatewayActionsFlagGate>();
+	gatewayActionsFlagGate.isEnabled.mockResolvedValue(false);
 	agentsSettingsService.assertEnabled.mockResolvedValue(undefined);
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
 	workflowRepository.findByIds.mockResolvedValue([]);
@@ -60,6 +63,7 @@ function makeService() {
 		agentConfigService,
 		workflowRepository,
 		workflowFinderService,
+		gatewayActionsFlagGate,
 	);
 	return {
 		service,
@@ -76,6 +80,7 @@ function makeService() {
 		agentConfigService,
 		workflowRepository,
 		workflowFinderService,
+		gatewayActionsFlagGate,
 	};
 }
 
@@ -287,7 +292,31 @@ describe('AgentContextService', () => {
 			results: '',
 			queriesWithNoResults: ['linear'],
 		});
-		expect(mcpRegistryService.search).toHaveBeenCalledWith(['linear']);
+		expect(mcpRegistryService.search).toHaveBeenCalledWith(['linear'], {
+			includeGatewayActions: false,
+		});
+	});
+
+	// Gateway credits actions are part of an experiment, so only its variant group finds them.
+	it('searches Gateway credits actions only for the experiment variant', async () => {
+		const { service, mcpRegistryService, agentsToolsService, gatewayActionsFlagGate } =
+			makeService();
+		gatewayActionsFlagGate.isEnabled.mockResolvedValue(true);
+		mcpRegistryService.search.mockResolvedValue([]);
+		agentsToolsService.searchAgentToolNodes.mockResolvedValue({
+			results: '',
+			queriesWithNoResults: [],
+		});
+
+		await service.createReader(user, 'project-1').lookup({
+			type: 'integrations',
+			queries: ['read web page'],
+		});
+
+		expect(gatewayActionsFlagGate.isEnabled).toHaveBeenCalledWith(user);
+		expect(mcpRegistryService.search).toHaveBeenCalledWith(['read web page'], {
+			includeGatewayActions: true,
+		});
 	});
 
 	it('lists attachable workflows using the search term', async () => {
@@ -824,8 +853,24 @@ describe('AgentContextService', () => {
 		await expect(service.readArtifact(user, 'project-1', 'agent-1')).rejects.toThrow('Read failed');
 	});
 
+	it('returns no session data for an agent outside the project', async () => {
+		const { service, agentsService, agentExecutionService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(false);
+		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
+
+		await expect(service.listSessions(user, 'project-1', 'instance-agent', {})).resolves.toEqual({
+			sessions: [],
+			nextCursor: null,
+		});
+		await expect(
+			service.readSession(user, 'project-1', 'instance-agent', 'thread-1'),
+		).resolves.toBeNull();
+		expect(agentExecutionService.getThreadDetail).not.toHaveBeenCalled();
+	});
+
 	it('scopes session reads to the user and checks access on each read', async () => {
-		const { service, agentExecutionService, agentsSettingsService } = makeService();
+		const { service, agentsService, agentExecutionService, agentsSettingsService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreadDetail.mockResolvedValue(null);
 		expect(await service.readSession(user, 'project-1', 'agent-1', 'thread-1')).toBeNull();
 		expect(agentExecutionService.getThreadDetail).toHaveBeenCalledWith(
@@ -846,7 +891,8 @@ describe('AgentContextService', () => {
 	});
 
 	it('lists sessions for the user and checks access on each list', async () => {
-		const { service, agentExecutionService } = makeService();
+		const { service, agentsService, agentExecutionService } = makeService();
+		agentsService.existsByIdAndProjectId.mockResolvedValue(true);
 		agentExecutionService.getThreads.mockResolvedValue({ threads: [], nextCursor: 'next' });
 
 		await expect(
