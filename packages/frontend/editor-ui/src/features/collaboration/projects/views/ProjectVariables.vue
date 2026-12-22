@@ -23,13 +23,13 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
+	N8nCombobox,
 	N8nIcon,
 	N8nInputLabel,
 	N8nLink,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useAsyncState } from '@vueuse/core';
 import pickBy from 'lodash/pickBy';
 import type { ComponentExposed } from 'vue-component-type-helpers';
@@ -289,12 +289,34 @@ const projectOptions = computed<Array<{ value: string; label: string; icon: Icon
 	return options;
 });
 
-const selectedProjectIcon = computed<IconOrEmoji>(() => {
-	const selectedOption = projectOptions.value.find(
-		(option) => option.value === filters.value.projectId,
-	);
-	return selectedOption?.icon ?? { type: 'icon' as const, value: 'database' };
+const projectFilterItems = computed(() => {
+	const [globalOption, ...projects] = projectOptions.value;
+	if (!globalOption) return [];
+
+	return [
+		{
+			value: globalOption.value,
+			label: globalOption.label,
+			icon: 'database' as const,
+		},
+		{ type: 'separator' as const },
+		...projects.map((option) => ({
+			value: option.value,
+			label: option.label,
+			icon: option.icon,
+		})),
+	];
 });
+
+function projectOptionIcon(value: string): IconOrEmoji | undefined {
+	return projectOptions.value.find((option) => option.value === value)?.icon;
+}
+
+function onProjectScopeFilter(setKeyValue: (key: string, value: unknown) => void, value: unknown) {
+	if (typeof value !== 'string') return;
+	filters.value.projectId = value;
+	setKeyValue('projectId', value);
+}
 
 function goToUpgrade() {
 	void usePageRedirectionHelper().goToUpgrade('variables', 'upgrade-variables');
@@ -381,38 +403,27 @@ onMounted(() => {
 					class="mb-3xs"
 				/>
 
-				<N8nSelect
-					v-model="filters.projectId"
+				<N8nCombobox
+					:model-value="filters.projectId || undefined"
+					:items="projectFilterItems"
 					size="large"
-					filterable
 					data-test-id="variable-modal-scope-select"
-					@update:model-value="setKeyValue('projectId', $event)"
+					@update:model-value="onProjectScopeFilter(setKeyValue, $event)"
 				>
-					<template #prefix>
-						<N8nText v-if="selectedProjectIcon?.type === 'emoji'" :class="$style.menuItemEmoji">{{
-							selectedProjectIcon?.value
-						}}</N8nText>
-						<N8nIcon v-else-if="selectedProjectIcon?.value" :icon="selectedProjectIcon.value" />
+					<template #item-leading="{ item, ui }">
+						<N8nText
+							v-if="projectOptionIcon(item.value)?.type === 'emoji'"
+							:class="[$style.menuItemEmoji, ui.class]"
+						>
+							{{ projectOptionIcon(item.value)?.value }}
+						</N8nText>
+						<N8nIcon
+							v-else-if="projectOptionIcon(item.value)?.type === 'icon'"
+							:class="ui.class"
+							:icon="projectOptionIcon(item.value)?.value ?? 'layers'"
+						/>
 					</template>
-					<N8nOption
-						v-for="option in projectOptions"
-						:key="option.value || 'global'"
-						:value="option.value"
-						:label="option.label"
-						:class="{ [$style.globalOption]: option.value === 'global' }"
-					>
-						<div :class="$style.optionContent">
-							<N8nText
-								v-if="option.icon && option.icon?.type === 'emoji'"
-								:class="$style.menuItemEmoji"
-							>
-								{{ option.icon.value }}
-							</N8nText>
-							<N8nIcon v-else-if="option.icon?.value" :icon="option.icon.value" />
-							<span>{{ option.label }}</span>
-						</div>
-					</N8nOption>
-				</N8nSelect>
+				</N8nCombobox>
 			</div>
 		</template>
 		<template v-if="!isFeatureEnabled" #preamble>
@@ -571,30 +582,8 @@ onMounted(() => {
 </style>
 
 <style lang="scss" module>
-.optionContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
 .menuItemEmoji {
 	font-size: var(--font-size--sm);
 	line-height: 1;
-}
-
-.globalOption {
-	position: relative;
-	margin-bottom: var(--spacing--sm);
-	overflow: visible;
-
-	&::after {
-		content: '';
-		position: absolute;
-		bottom: calc(var(--spacing--sm) / -2);
-		left: var(--spacing--xs);
-		right: var(--spacing--xs);
-		height: 1px;
-		background-color: var(--color--foreground);
-	}
 }
 </style>
