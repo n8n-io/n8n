@@ -339,37 +339,11 @@ const onTabSelect = (tabId: string) => {
 	activeTab.value = tabId;
 };
 
-<<<<<<< HEAD
-const deleteResolver = async () => {
-	if (!props.data?.resolverId) return;
-
-	// Create a resolver object for the composable
-	const resolver: CredentialResolver = {
-		id: props.data.resolverId,
-		name: resolverName.value,
-		type: resolverType.value,
-		config: JSON.stringify(resolverConfig.value),
-		createdAt: new Date(),
-		updatedAt: new Date(),
-	};
-
-	const deleted = await deleteResolverFromComposable(resolver);
-
-	if (deleted) {
-		hasUnsavedChanges.value = false;
-		if (props.data?.onDelete) {
-			props.data.onDelete(props.data.resolverId);
-		}
-		modalBus.emit('close');
-	}
-};
-=======
 function onResolverDeleted(resolverId: string) {
 	hasUnsavedChanges.value = false;
 	props.data?.onDelete?.(resolverId);
-	closeDialog();
+	modalBus.emit('close');
 }
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 
 onMounted(async () => {
 	isLoading.value = true;
@@ -549,10 +523,7 @@ onMounted(async () => {
 				</div>
 			</div>
 		</template>
-<<<<<<< HEAD
 	</Modal>
-=======
-	</N8nDialog>
 	<ResolverDeleteDialog
 		v-if="showDeleteDialog && props.data?.resolverId"
 		:resolver-id="props.data.resolverId"
@@ -561,7 +532,6 @@ onMounted(async () => {
 		@close="showDeleteDialog = false"
 		@deleted="onResolverDeleted"
 	/>
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 </template>
 
 <style module lang="scss">

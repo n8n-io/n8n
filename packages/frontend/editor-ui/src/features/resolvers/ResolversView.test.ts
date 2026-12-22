@@ -2,13 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, type MockedStore } from '@/__tests__/utils';
-<<<<<<< HEAD
-import { waitFor, within } from '@testing-library/vue';
-=======
 import { routerKey } from 'vue-router';
 import router from '@/app/router';
 import { screen, waitFor, within } from '@testing-library/vue';
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 import userEvent from '@testing-library/user-event';
 
 import ResolversView from './ResolversView.vue';
@@ -23,14 +19,6 @@ import type {
 } from '@n8n/api-types';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
-<<<<<<< HEAD
-const clickActionToggle = async (actionToggle: Element) => {
-	await userEvent.click(within(actionToggle as HTMLElement).getByRole('button'));
-};
-
-const mockConfirm = vi.fn();
-=======
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 const mockShowError = vi.fn();
 const mockShowMessage = vi.fn();
 
@@ -238,93 +226,6 @@ describe('ResolversView', () => {
 				},
 			});
 		});
-<<<<<<< HEAD
-
-		it('should show confirmation dialog when deleting a resolver', async () => {
-			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([mockResolvers[0]]);
-			mockConfirm.mockResolvedValue(MODAL_CANCEL);
-
-			const { container, getByText } = renderComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByText('Test Resolver')).toBeInTheDocument();
-			});
-
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			expect(actionToggle).toBeInTheDocument();
-			await clickActionToggle(actionToggle!);
-
-			// Wait for dropdown to appear and click delete
-			await waitFor(() => {
-				const deleteOption = getByText('Delete');
-				expect(deleteOption).toBeInTheDocument();
-			});
-			await userEvent.click(getByText('Delete'));
-
-			expect(mockConfirm).toHaveBeenCalled();
-		});
-
-		it('should delete resolver when confirmed', async () => {
-			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([mockResolvers[0]]);
-			vi.mocked(restApiClient.deleteCredentialResolver).mockResolvedValue(undefined);
-			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
-
-			const { container, getByText } = renderComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByText('Test Resolver')).toBeInTheDocument();
-			});
-
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
-
-			await waitFor(() => {
-				expect(getByText('Delete')).toBeInTheDocument();
-			});
-			await userEvent.click(getByText('Delete'));
-
-			await waitFor(() => {
-				expect(restApiClient.deleteCredentialResolver).toHaveBeenCalledWith(
-					rootStore.restApiContext,
-					'resolver-1',
-				);
-			});
-
-			expect(mockShowMessage).toHaveBeenCalledWith({
-				title: expect.any(String),
-				type: 'success',
-			});
-		});
-
-		it('should not delete resolver when cancelled', async () => {
-			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue([mockResolvers[0]]);
-			mockConfirm.mockResolvedValue(MODAL_CANCEL);
-
-			const { container, getByText } = renderComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByText('Test Resolver')).toBeInTheDocument();
-			});
-
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
-
-			await waitFor(() => {
-				expect(getByText('Delete')).toBeInTheDocument();
-			});
-			await userEvent.click(getByText('Delete'));
-
-			await waitFor(() => {
-				expect(mockConfirm).toHaveBeenCalled();
-			});
-
-			expect(restApiClient.deleteCredentialResolver).not.toHaveBeenCalled();
-		});
-=======
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 	});
 
 	describe('Delete resolver', () => {
@@ -332,11 +233,46 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValueOnce([mockResolvers[0]]);
 			renderComponent({ pinia, global: { provide: { [routerKey]: router } } });
 
-			await userEvent.click(await screen.findByRole('button', { name: 'Actions' }));
+			const toggle = await screen.findByTestId('action-toggle');
+			await userEvent.click(within(toggle).getByRole('button'));
 			await userEvent.click(await screen.findByText('Delete'));
 
 			return await screen.findByRole('dialog', { name: 'Delete Credential Resolver?' });
 		}
+
+		it('should show confirmation dialog when deleting a resolver', async () => {
+			const dialog = await openDeleteDialog();
+
+			expect(dialog).toHaveTextContent(
+				'Are you sure you want to delete the credential resolver Test Resolver?',
+			);
+			expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+			expect(restApiClient.deleteCredentialResolver).not.toHaveBeenCalled();
+		});
+
+		it('should delete resolver when confirmed', async () => {
+			const dialog = await openDeleteDialog();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+			expect(restApiClient.deleteCredentialResolver).toHaveBeenCalledWith(
+				rootStore.restApiContext,
+				'resolver-1',
+			);
+			expect(mockShowMessage).toHaveBeenCalledWith({ title: expect.any(String), type: 'success' });
+		});
+
+		it('should not delete resolver when cancelled while workflows load', async () => {
+			const workflows = createDeferredPromise<CredentialResolverAffectedWorkflow[]>();
+			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockReturnValueOnce(
+				workflows.promise,
+			);
+			const dialog = await openDeleteDialog();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			workflows.resolve([]);
+
+			await waitFor(() => expect(dialog).not.toBeInTheDocument());
+			expect(restApiClient.deleteCredentialResolver).not.toHaveBeenCalled();
+		});
 
 		it('links to affected workflows and refreshes the list only after confirmation', async () => {
 			const workflows = createDeferredPromise<CredentialResolverAffectedWorkflow[]>();
@@ -407,31 +343,10 @@ describe('ResolversView', () => {
 			vi.mocked(restApiClient.deleteCredentialResolver).mockRejectedValueOnce(error);
 			const dialog = await openDeleteDialog();
 
-<<<<<<< HEAD
-			const { container, getByText } = renderComponent({ pinia });
-
-			await waitFor(() => {
-				expect(getByText('Test Resolver')).toBeInTheDocument();
-			});
-
-			// Find and click the action toggle button
-			const actionToggle = container.querySelector('[data-test-id="action-toggle"]');
-			await clickActionToggle(actionToggle!);
-
-			await waitFor(() => {
-				expect(getByText('Delete')).toBeInTheDocument();
-			});
-			await userEvent.click(getByText('Delete'));
-
-			await waitFor(() => {
-				expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
-			});
-=======
 			await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
 			expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
 			expect(screen.getByRole('heading', { name: 'Test Resolver' })).toBeInTheDocument();
->>>>>>> ce3224905 (fix(editor): Open the delete dialog for credential resolvers used by (#48210))
 		});
 	});
 });
