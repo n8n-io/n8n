@@ -19,12 +19,17 @@ import { isWorkflowIdValid } from '@/utils';
 const DATABASE_RETRY_WINDOW_MS = 5 * Time.minutes.toMilliseconds;
 const DATABASE_RETRY_MAX_DELAY_MS = 30 * Time.seconds.toMilliseconds;
 
+/** The deadline of one retry window. Share it between writes, so they wait one window in total. */
+export function databaseRetryDeadline() {
+	return Date.now() + DATABASE_RETRY_WINDOW_MS;
+}
+
 export async function retryWhileDatabaseUnreachable<T>(
 	executionId: string,
 	write: () => Promise<T>,
+	giveUpAt = databaseRetryDeadline(),
 ): Promise<T> {
 	const logger = Container.get(Logger);
-	const giveUpAt = Date.now() + DATABASE_RETRY_WINDOW_MS;
 
 	for (let attempt = 1; ; attempt++) {
 		try {
@@ -142,9 +147,10 @@ export async function saveExecutionOutcome(parameters: {
 	workflowId: string;
 	executionData: Partial<IExecutionDb>;
 	conditions?: UpdateExecutionConditions;
+	retryDeadline?: number;
 }): Promise<ExecutionOutcomeSaveResult> {
 	const logger = Container.get(Logger);
-	const { executionId, workflowId, executionData, conditions } = parameters;
+	const { executionId, workflowId, executionData, conditions, retryDeadline } = parameters;
 	// Leave log message before flatten as that operation increased memory usage a lot and the chance of a crash is highest here
 	logger.debug(`Save execution data to database for execution ID ${executionId}`, {
 		executionId,
@@ -159,6 +165,7 @@ export async function saveExecutionOutcome(parameters: {
 		executionId,
 		async () =>
 			await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions),
+		retryDeadline,
 	);
 
 	if (!result.updated) {

@@ -39,6 +39,7 @@ import { executeErrorWorkflow } from './execute-error-workflow';
 import { assignDatabaseFilesToExecution, restoreBinaryDataId } from './restore-binary-data-id';
 import { saveExecutionProgress } from './save-execution-progress';
 import {
+	databaseRetryDeadline,
 	determineFinalExecutionStatus,
 	prepareExecutionDataForDbUpdate,
 	retryWhileDatabaseUnreachable,
@@ -681,6 +682,8 @@ function hookFunctionsSave(
 			workflowId: this.workflowData.id,
 		});
 		runsEndedBySave.delete(fullRunData);
+		// Every retried write below shares one window, so an outage holds the run for one window.
+		const retryDeadline = databaseRetryDeadline();
 		const markEnded = ({ ended }: { ended: boolean }) => {
 			if (ended) runsEndedBySave.add(fullRunData);
 		};
@@ -700,7 +703,7 @@ function hookFunctionsSave(
 			);
 		} else {
 			// Not for a sub-execution: its run data refers to files of its parent.
-			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId, retryDeadline);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -775,6 +778,7 @@ function hookFunctionsSave(
 							this.executionId,
 							async () =>
 								await executionPersistence.softDeleteWithOutcome(this.executionId, finalState),
+							retryDeadline,
 						),
 					);
 					return;
@@ -785,6 +789,7 @@ function hookFunctionsSave(
 				await retryWhileDatabaseUnreachable(
 					this.executionId,
 					async () => await executionRepository.softDelete(this.executionId),
+					retryDeadline,
 				);
 				try {
 					markEnded(
@@ -797,6 +802,7 @@ function hookFunctionsSave(
 								fullRunData.status === 'canceled'
 									? { includeDeleted: true }
 									: { ...saveConditions, includeDeleted: true },
+							retryDeadline,
 						}),
 					);
 				} catch (error) {
@@ -839,6 +845,7 @@ function hookFunctionsSave(
 								},
 								finalState,
 							),
+						retryDeadline,
 					),
 				);
 
@@ -859,6 +866,7 @@ function hookFunctionsSave(
 					workflowId: this.workflowData.id,
 					executionData: fullExecutionData,
 					conditions: saveConditions,
+					retryDeadline,
 				}),
 			);
 
@@ -911,6 +919,8 @@ function hookFunctionsSaveWorker(
 			workflowId: this.workflowData.id,
 		});
 		runsEndedBySave.delete(fullRunData);
+		// Every retried write below shares one window, so an outage holds the run for one window.
+		const retryDeadline = databaseRetryDeadline();
 
 		await restoreBinaryDataId(fullRunData, this.executionId, this.mode);
 
@@ -924,7 +934,7 @@ function hookFunctionsSaveWorker(
 			);
 		} else {
 			// Not for a sub-execution: its run data refers to files of its parent.
-			await assignDatabaseFilesToExecution(fullRunData, this.executionId);
+			await assignDatabaseFilesToExecution(fullRunData, this.executionId, retryDeadline);
 		}
 
 		const isManualMode = this.mode === 'manual';
@@ -995,6 +1005,7 @@ function hookFunctionsSaveWorker(
 				workflowId: this.workflowData.id,
 				executionData,
 				conditions: fullRunData.status === 'canceled' ? undefined : { requireNotCanceled: true },
+				retryDeadline,
 			});
 			wasUpdated = saved.updated;
 			if (saved.ended) runsEndedBySave.add(fullRunData);

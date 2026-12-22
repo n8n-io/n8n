@@ -252,6 +252,7 @@ describe('Execution Lifecycle Hooks', () => {
 		executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended: true });
 		executionPersistence.deleteInFlightExecution.mockResolvedValue({ ended: true });
 		executionPersistence.softDeleteWithOutcome.mockResolvedValue({ ended: true });
+		databaseManager.assignToExecution.mockResolvedValue();
 		userRepository.findOne.mockResolvedValue(mock<User>());
 		redactionProxy.processExecution.mockImplementation(async (execution) => execution);
 		workflowData.settings = {};
@@ -1753,6 +1754,23 @@ describe('Execution Lifecycle Hooks', () => {
 						);
 					});
 
+					it('should give up on the files and the save within one retry window', async () => {
+						lifecycleHooks = createHooks('webhook');
+						successfulRun.data.resultData.runData = runDataWithBinary(`database:${databaseFileId}`);
+						databaseManager.assignToExecution.mockRejectedValue(connectionRefused());
+						executionPersistence.saveExecutionOutcome.mockRejectedValue(connectionRefused());
+
+						let settled = false;
+						void lifecycleHooks
+							.runHook('workflowExecuteAfter', [successfulRun, {}])
+							.catch(() => {})
+							.finally(() => (settled = true));
+						await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
+
+						expect(settled).toBe(true);
+						expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
+					});
+
 					it('should save a waiting run with its wait time', async () => {
 						executionPersistence.saveExecutionOutcome.mockRejectedValueOnce(connectionRefused());
 
@@ -2469,6 +2487,26 @@ describe('Execution Lifecycle Hooks', () => {
 			expect(handlers.nodeFetchedData).toHaveLength(1);
 			expect(handlers.sendResponse).toHaveLength(0);
 			expect(handlers.sendChunk).toHaveLength(0);
+		});
+
+		it('should give up on the files and the save within one retry window', async () => {
+			const connectionRefused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), {
+				code: 'ECONNREFUSED',
+			});
+			lifecycleHooks = createHooks('webhook');
+			successfulRun.data.resultData.runData = runDataWithBinary(`database:${databaseFileId}`);
+			databaseManager.assignToExecution.mockRejectedValue(connectionRefused);
+			executionPersistence.saveExecutionOutcome.mockRejectedValue(connectionRefused);
+
+			let settled = false;
+			void lifecycleHooks
+				.runHook('workflowExecuteAfter', [successfulRun, {}])
+				.catch(() => {})
+				.finally(() => (settled = true));
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1000);
+
+			expect(settled).toBe(true);
+			expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledTimes(1);
 		});
 
 		it('should save the outcome once the database is reachable again', async () => {

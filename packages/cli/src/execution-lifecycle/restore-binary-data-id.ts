@@ -82,7 +82,11 @@ function collectDatabaseFileIds(run: IRun): string[] {
 	return [...new Set(fileIds)];
 }
 
-export async function assignDatabaseFilesToExecution(run: IRun, executionId: string) {
+export async function assignDatabaseFilesToExecution(
+	run: IRun,
+	executionId: string,
+	retryDeadline?: number,
+) {
 	try {
 		const fileIds = collectDatabaseFileIds(run);
 
@@ -90,6 +94,7 @@ export async function assignDatabaseFilesToExecution(run: IRun, executionId: str
 			await retryWhileDatabaseUnreachable(
 				executionId,
 				async () => await Container.get(DatabaseManager).assignToExecution(fileIds, executionId),
+				retryDeadline,
 			);
 		}
 	} catch (error) {
