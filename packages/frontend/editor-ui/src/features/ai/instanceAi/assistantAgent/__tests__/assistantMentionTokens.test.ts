@@ -8,6 +8,7 @@ import {
 	isMentionedInline,
 	mentionAttachmentsOf,
 	mentionHref,
+	mentionsOf,
 	type PickedMention,
 	withoutAttachedResources,
 	withoutProjectMentions,
@@ -49,6 +50,25 @@ describe('assistantMentionTokens', () => {
 		expect(mentionHref(workflowItem)).toBe('n8n-resource://workflow/wf-1');
 		expect(mentionHref(agentItem)).toBe('n8n-resource://agent/agent-1');
 		expect(mentionHref(nodeItem('n 1'))).toBe('n8n-resource://node/wf-1/n%201');
+	});
+
+	it('sends and counts a pasted action or workflow, which has no pick', () => {
+		const text =
+			'Use [@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) in [@Orders](n8n-resource://workflow/wf-1) with [@Bot](n8n-resource://agent/agent-1)';
+
+		expect(mentionAttachmentsOf(text, new Map())).toEqual([
+			{
+				type: 'gateway-action',
+				slug: 'n8n-connect-read-web-page',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				title: 'Read web page',
+			},
+			{ type: 'workflow', id: 'wf-1', name: 'Orders' },
+		]);
+		expect(mentionsOf(text, new Map()).map(({ item }) => item.kind)).toEqual([
+			'gateway_action',
+			'workflow',
+		]);
 	});
 
 	it('sends one attachment for each resource that the text holds, in order', () => {

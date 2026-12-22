@@ -16,6 +16,7 @@ import type {
 	AssistantMentionKind,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
+import { gatewayActionTarget } from '@/features/ai/shared/utils/chatResourceTokens';
 import { mergeNodeSets } from '@/features/ai/instanceAi/utils/buildNodesAttachment';
 
 /**
@@ -73,13 +74,36 @@ export function mentionHrefsOf(text: string): string[] {
 }
 
 /**
- * The attachment of a token that the picker did not stage, for example after
- * the composer remounted. Only a workflow can be rebuilt from its target.
+ * The mention of a token that the picker did not stage, for example a pasted
+ * one. Only a workflow or an action can be rebuilt from its target.
  */
-function attachmentFromToken(token: ChatToken): InstanceAiResourceAttachment | undefined {
+function mentionFromToken(token: ChatToken): PickedMention | undefined {
+	const action = gatewayActionTarget(token.href);
+	if (action) {
+		return {
+			item: { kind: 'gateway_action' },
+			attachment: { type: 'gateway-action', ...action, title: token.label },
+		};
+	}
 	const target = parseChatResourceHref(token.href);
 	if (target?.kind !== 'workflow' || target.ids.length !== 1) return undefined;
-	return { type: 'workflow', id: target.ids[0], name: token.label };
+	return {
+		item: { kind: 'workflow' },
+		attachment: { type: 'workflow', id: target.ids[0], name: token.label },
+	};
+}
+
+/** The distinct mentions that a text sends, in order. */
+export function mentionsOf(
+	text: string,
+	picked: ReadonlyMap<string, PickedMention>,
+): PickedMention[] {
+	const mentions = new Map<string, PickedMention>();
+	for (const token of listChatTokens(text)) {
+		const mention = picked.get(token.href) ?? mentionFromToken(token);
+		if (mention && !mentions.has(token.href)) mentions.set(token.href, mention);
+	}
+	return [...mentions.values()];
 }
 
 /**
@@ -92,12 +116,7 @@ export function mentionAttachmentsOf(
 ): InstanceAiResourceAttachment[] {
 	const attachments: InstanceAiResourceAttachment[] = [];
 	const nodesByWorkflow = new Map<string, InstanceAiNodesAttachment>();
-	const seen = new Set<string>();
-	for (const token of listChatTokens(text)) {
-		if (seen.has(token.href)) continue;
-		seen.add(token.href);
-		const attachment = picked.get(token.href)?.attachment ?? attachmentFromToken(token);
-		if (!attachment) continue;
+	for (const { attachment } of mentionsOf(text, picked)) {
 		if (attachment.type !== 'nodes') {
 			attachments.push(attachment);
 			continue;

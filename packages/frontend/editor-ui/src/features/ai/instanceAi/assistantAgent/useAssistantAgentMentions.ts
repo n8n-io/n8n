@@ -32,6 +32,7 @@ import {
 	gatewayActionToken,
 	mentionAttachmentsOf,
 	mentionHrefsOf,
+	mentionsOf,
 	mentionToken,
 	withoutAttachedResources,
 	withoutProjectMentions,
@@ -290,12 +291,7 @@ export function useAssistantAgentMentions(options: {
 
 	/** The mentions that a sent text carries, by kind. */
 	function sentMentionCounts(text: string): AssistantMentionCounts {
-		return countMentions(
-			mentionHrefsOf(text).flatMap((href) => {
-				const mention = picked.get(href);
-				return mention ? [mention.item] : [];
-			}),
-		);
+		return countMentions(mentionsOf(text, picked).map(({ item }) => item));
 	}
 
 	/**
