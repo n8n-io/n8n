@@ -24,6 +24,7 @@ const i18n = useI18n();
 		<template #header>
 			<span :class="$style.title">
 				{{ i18n.baseText('updatesPanel.weVeBeenBusy') }}
+				<span aria-hidden="true">✨</span>
 			</span>
 		</template>
 		<template #content>

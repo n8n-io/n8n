@@ -191,7 +191,11 @@ const platforms = {
 								target: '_blank',
 								rel: 'noopener noreferrer',
 							},
-							text('agents.channels.whatsapp.removed.link'),
+							[
+								text('agents.channels.whatsapp.removed.link'),
+								' ',
+								h('span', { 'aria-hidden': 'true' }, '↗'),
+							],
 						),
 					],
 				),
