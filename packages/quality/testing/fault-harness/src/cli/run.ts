@@ -1,12 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { z } from 'zod';
-
 import { loadManifest, MANIFEST_PATH, PLAYWRIGHT_DIR, runnersImage, SPEC_DIR } from './manifest';
+import { readReport } from './report';
 import type { Variant } from '../scenario';
 
 const USAGE = `Usage: pnpm scenarios [scenario ...] [--runs N] [--variant before|after]
@@ -60,6 +59,7 @@ interface Row {
 	total: number;
 	note?: 'no image' | 'image missing';
 	exitCode?: number | null;
+	failures?: string[];
 }
 
 const exitedBadly = (row: Row) => row.exitCode !== undefined && row.exitCode !== 0;
@@ -71,13 +71,13 @@ export function runFailed(rows: Row[]): boolean {
 	);
 }
 
-function formatTable(rows: Row[]): string {
+export function formatTable(rows: Row[]): string {
 	return [
 		'scenario | variant | image | passed',
-		...rows.map(
-			(r) =>
-				`${r.name} | ${r.variant} | ${r.image} | ${r.note ?? `${r.passed}/${r.total}`}${exitedBadly(r) ? ` (exit ${r.exitCode})` : ''}`,
-		),
+		...rows.flatMap((r) => [
+			`${r.name} | ${r.variant} | ${r.image} | ${r.note ?? `${r.passed}/${r.total}`}${exitedBadly(r) ? ` (exit ${r.exitCode})` : ''}`,
+			...(r.failures ?? []).map((failure) => `  ${failure}`),
+		]),
 	].join('\n');
 }
 
@@ -88,16 +88,19 @@ function ensureImage(image: string): boolean {
 	return spawnSync('docker', ['pull', '-q', image], { stdio: 'inherit' }).status === 0;
 }
 
-const reportSchema = z.object({ stats: z.object({ expected: z.number() }) });
-
-function passedInReport(file: string): number {
-	try {
-		const report = reportSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-		return report.success ? report.data.stats.expected : 0;
-	} catch {
-		return 0;
-	}
-}
+export const variantEnv = (
+	image: string,
+	variant: Variant,
+	report: string,
+	scenarioEnv?: Record<string, string>,
+): NodeJS.ProcessEnv => ({
+	...process.env,
+	...scenarioEnv,
+	TEST_IMAGE_N8N: image,
+	TEST_IMAGE_TASK_RUNNER: runnersImage(image),
+	FAULT_HARNESS_VARIANT: variant,
+	PLAYWRIGHT_JSON_OUTPUT_NAME: report,
+});
 
 function main() {
 	const options = parseRunArgs(process.argv.slice(2));
@@ -143,16 +146,10 @@ function main() {
 				{
 					cwd: options.playwrightDir,
 					stdio: 'inherit',
-					env: {
-						...process.env,
-						...scenario.env,
-						TEST_IMAGE_N8N: image,
-						FAULT_HARNESS_VARIANT: variant,
-						PLAYWRIGHT_JSON_OUTPUT_NAME: report,
-					},
+					env: variantEnv(image, variant, report, scenario.env),
 				},
 			);
-			rows.push({ name, variant, image, passed: passedInReport(report), total, exitCode: status });
+			rows.push({ name, variant, image, total, exitCode: status, ...readReport(report) });
 		}
 	}
 
