@@ -27,6 +27,7 @@ import {
 import { validateTopology } from '../topology/validate';
 import { ask, type Choice, confirm, intro, multiselect, note, outro, select } from '../ui/prompt';
 import { slotsInUse } from '../topology/slots';
+import { DEFAULT_OWNER } from '../runtime/owner';
 
 type Start = PresetName | 'custom';
 
@@ -273,6 +274,18 @@ export async function wizard(
 			'shared',
 		);
 	}
+	topology.owner = await select(
+		'Owner account',
+		[
+			{
+				value: true,
+				label: 'Yes',
+				hint: `log in as ${DEFAULT_OWNER.email} with ${DEFAULT_OWNER.password}, no setup screen`,
+			},
+			{ value: false, label: 'No', hint: 'n8n shows its setup screen' },
+		],
+		true,
+	);
 	const license =
 		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
 	if (license) topology.license = license;

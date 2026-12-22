@@ -1,0 +1,190 @@
+{
+	"name": "Send and Wait Step-Bound Agent Approval",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "manual",
+			"name": "Manual",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "resume-url",
+							"name": "resumeUrl",
+							"value": "={{ $execution.resumeUrl }}",
+							"type": "string"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "capture-url",
+			"name": "Capture Resume URL",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [200, 0]
+		},
+		{
+			"parameters": {
+				"promptType": "define",
+				"text": "What is 2+2? Use the Calculator.",
+				"options": {}
+			},
+			"id": "agent",
+			"name": "AI Agent",
+			"type": "@n8n/n8n-nodes-langchain.agent",
+			"typeVersion": 3.1,
+			"position": [400, 0]
+		},
+		{
+			"parameters": {
+				"model": {
+					"__rl": true,
+					"mode": "list",
+					"value": "claude-sonnet-5-5",
+					"cachedResultName": "Claude Sonnet 5.5"
+				},
+				"options": {}
+			},
+			"id": "model",
+			"name": "Anthropic Chat Model",
+			"type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+			"typeVersion": 1.5,
+			"position": [300, 220],
+			"credentials": {
+				"anthropicApi": {
+					"id": "PLACEHOLDER_CREDENTIAL_ID",
+					"name": "Anthropic Test Credential"
+				}
+			}
+		},
+		{
+			"parameters": {
+				"authentication": "accessToken",
+				"resource": "message",
+				"operation": "sendAndWait",
+				"select": "channel",
+				"channelId": {
+					"__rl": true,
+					"value": "C12345678",
+					"mode": "id"
+				},
+				"message": "Please approve this Calculator call",
+				"responseType": "approval",
+				"approvalOptions": {
+					"values": {
+						"approvalType": "double",
+						"approveLabel": "Approve",
+						"disapproveLabel": "Reject"
+					}
+				},
+				"options": {}
+			},
+			"id": "slack-approval",
+			"name": "Slack",
+			"type": "n8n-nodes-base.slackHitlTool",
+			"typeVersion": 2.2,
+			"position": [500, 220],
+			"webhookId": "cccccccc-3333-3333-3333-333333333333",
+			"credentials": {
+				"slackApi": {
+					"id": "PLACEHOLDER_CREDENTIAL_ID",
+					"name": "Slack Test Credential"
+				}
+			}
+		},
+		{
+			"parameters": {},
+			"id": "calculator",
+			"name": "Calculator",
+			"type": "@n8n/n8n-nodes-langchain.toolCalculator",
+			"typeVersion": 1,
+			"position": [500, 440]
+		},
+		{
+			"parameters": {},
+			"id": "after",
+			"name": "After",
+			"type": "n8n-nodes-base.noOp",
+			"typeVersion": 1,
+			"position": [700, 0]
+		}
+	],
+	"connections": {
+		"Manual": {
+			"main": [
+				[
+					{
+						"node": "Capture Resume URL",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Capture Resume URL": {
+			"main": [
+				[
+					{
+						"node": "AI Agent",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"AI Agent": {
+			"main": [
+				[
+					{
+						"node": "After",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Anthropic Chat Model": {
+			"ai_languageModel": [
+				[
+					{
+						"node": "AI Agent",
+						"type": "ai_languageModel",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Slack": {
+			"ai_tool": [
+				[
+					{
+						"node": "AI Agent",
+						"type": "ai_tool",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Calculator": {
+			"ai_tool": [
+				[
+					{
+						"node": "Slack",
+						"type": "ai_tool",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"pinData": {}
+}

@@ -313,7 +313,7 @@ export class WorkflowPublicationApplier {
 		});
 	}
 
-	/** After the removal of an owner change no trigger runs, so a permanent failure leaves no mapping. */
+	/** The owner-change removal in this apply left no trigger running, so a permanent failure in the same apply also removes the mapping. */
 	private async removeAppliedStateIfPermanent(workflowId: string, error: Error): Promise<void> {
 		if (isPermanentFailure(error)) await this.removeAppliedState(workflowId);
 	}

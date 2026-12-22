@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { KNOWLEDGE_FILE_CONTENT_MAX_BYTES, type KnowledgeFileContentDto } from '@n8n/api-types';
 import {
-	N8nAlertDialog,
 	N8nButton,
 	N8nCallout,
-	N8nDialogDescription,
 	N8nIcon,
 	N8nLoading2,
 	N8nText,
@@ -28,7 +26,7 @@ const props = withDefaults(
 		file: KnowledgeFileSummary | null;
 		/** Each open and each retry calls it. */
 		loadContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
-		source: 'agent' | 'collection';
+		source: 'agent' | 'collection' | 'mcp_server';
 		canDelete?: boolean;
 		deleting?: boolean;
 	}>(),
@@ -40,7 +38,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
 	'update:open': [value: boolean];
-	/** The user confirmed the delete in the viewer. */
+	/** The host asks for the confirmation. */
 	delete: [];
 }>();
 
@@ -48,7 +46,6 @@ const i18n = useI18n();
 const agentTelemetry = useAgentTelemetry();
 
 const content = ref<KnowledgeFileContentDto | null>(null);
-const deleteConfirmOpen = ref(false);
 const loading = ref(false);
 const loadFailed = ref(false);
 // A newer load, or a close, makes the result of an older load stale.
@@ -60,23 +57,29 @@ const fileSize = computed(() =>
 	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes, i18n) : '',
 );
 const fileKind = computed(() => (props.file ? getKnowledgeFileKind(props.file) : 'other'));
+/** Agents search a file in the sandbox. A custom MCP server sends the stored text to AI clients. */
+const VIEWER_TEXT_KEYS = {
+	agent: {
+		pdfNote: 'agents.builder.files.viewer.pdfNote',
+		truncated: 'agents.builder.files.viewer.truncated',
+		empty: 'agents.builder.files.viewer.empty',
+	},
+	collection: {
+		pdfNote: 'agents.builder.files.viewer.pdfNote',
+		truncated: 'agents.builder.files.viewer.truncated',
+		empty: 'agents.builder.files.viewer.empty',
+	},
+	mcp_server: {
+		pdfNote: 'mcpServers.files.viewer.pdfNote',
+		truncated: 'mcpServers.files.viewer.truncated',
+		empty: 'mcpServers.files.viewer.empty',
+	},
+} as const;
+const viewerText = computed(() => VIEWER_TEXT_KEYS[props.source]);
 // A cut text that starts with blank lines still has text after the cut.
 const isEmpty = computed(
 	() => content.value !== null && !content.value.truncated && content.value.content.trim() === '',
 );
-const deleteConfirmDescription = computed(() =>
-	i18n.baseText(
-		props.source === 'collection'
-			? 'settings.context.collections.files.deleteModal.description'
-			: 'agents.builder.files.deleteModal.description',
-		{ interpolate: { name: fileName.value } },
-	),
-);
-
-function confirmDelete() {
-	deleteConfirmOpen.value = false;
-	emit('delete');
-}
 
 async function load() {
 	const file = props.file;
@@ -108,7 +111,6 @@ async function load() {
 watch(
 	() => [props.open, props.file?.id] as const,
 	([open, fileId]) => {
-		deleteConfirmOpen.value = false;
 		if (!open || !fileId) {
 			loadId++;
 			return;
@@ -146,7 +148,7 @@ watch(
 				role="note"
 				data-testid="agent-knowledge-file-pdf-note"
 			>
-				{{ i18n.baseText('agents.builder.files.viewer.pdfNote') }}
+				{{ i18n.baseText(viewerText.pdfNote) }}
 			</N8nCallout>
 			<N8nCallout
 				v-if="content.truncated"
@@ -155,7 +157,7 @@ watch(
 				data-testid="agent-knowledge-file-truncated-note"
 			>
 				{{
-					i18n.baseText('agents.builder.files.viewer.truncated', {
+					i18n.baseText(viewerText.truncated, {
 						interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
 					})
 				}}
@@ -186,31 +188,12 @@ watch(
 		</div>
 		<div v-else-if="content" :class="$style.content">
 			<N8nText v-if="isEmpty" step="sm">
-				{{ i18n.baseText('agents.builder.files.viewer.empty') }}
+				{{ i18n.baseText(viewerText.empty) }}
 			</N8nText>
 			<pre v-else :class="$style.text" data-testid="agent-knowledge-file-content">{{
 				content.content
 			}}</pre>
 		</div>
-		<N8nAlertDialog
-			v-model:open="deleteConfirmOpen"
-			:title="
-				i18n.baseText('agents.builder.files.deleteModal.title', {
-					interpolate: { name: fileName },
-				})
-			"
-			:action-label="i18n.baseText('agents.builder.files.viewer.deleteConfirm.button')"
-			:cancel-label="i18n.baseText('generic.cancel')"
-			size="medium"
-			stacked
-			data-testid="agent-knowledge-file-delete-confirm"
-			@action="confirmDelete"
-		>
-			<div :class="$style.deleteConfirm">
-				<N8nIcon icon="triangle-alert" color="warning" size="xlarge" :class="$style.warningIcon" />
-				<N8nDialogDescription>{{ deleteConfirmDescription }}</N8nDialogDescription>
-			</div>
-		</N8nAlertDialog>
 
 		<template v-if="props.canDelete" #footerLeft>
 			<N8nButton
@@ -218,7 +201,7 @@ watch(
 				:class="$style.deleteButton"
 				:loading="props.deleting"
 				data-testid="agent-knowledge-file-delete"
-				@click="deleteConfirmOpen = true"
+				@click="emit('delete')"
 			>
 				<template #icon><N8nIcon icon="trash-2" :size="16" /></template>
 				{{ i18n.baseText('agents.builder.files.delete') }}
@@ -255,15 +238,5 @@ watch(
 
 .deleteButton {
 	--button--color: var(--text-color--danger);
-}
-
-.deleteConfirm {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--xs);
-}
-
-.warningIcon {
-	flex-shrink: 0;
 }
 </style>

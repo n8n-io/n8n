@@ -13,6 +13,7 @@ import { AgentsService } from '@/modules/agents/agents.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { CompleteAgentDefinition } from '@/modules/agents/utils/agent-definition';
 import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
+import { composeJsonConfig } from '@/modules/agents/json-config/agent-config-composition';
 import {
 	resolveImportedChannels,
 	type ImportedChannel,
@@ -359,9 +360,13 @@ export class AgentImporter {
 			if (id !== tool.descriptor.name)
 				throw new UserError(`Custom tool "${id}" must use its descriptor name as its ID.`);
 		}
+		const previousConfig = item.existing
+			? composeJsonConfig(item.existing, await this.skillRefs.refsForDraft(item.existing, {}))
+			: null;
 		const definition = await this.configPreparation.validateDefinition(
 			item.sourceAgentId,
 			completeDefinition(item),
+			previousConfig,
 		);
 		return { ...item, config: definition.config };
 	}

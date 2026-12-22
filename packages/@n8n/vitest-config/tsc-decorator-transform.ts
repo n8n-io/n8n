@@ -75,6 +75,7 @@ export function tscDecoratorTransform({
 
 		const versions = new Map(rootFiles.map((fileName) => [fileName, 0]));
 		const contents = new Map<string, string>();
+		let projectVersion = 0;
 
 		function refresh(fileName: string): string | undefined {
 			const normalizedFileName = path.normalize(fileName);
@@ -82,6 +83,7 @@ export function tscDecoratorTransform({
 				? fs.readFileSync(normalizedFileName, 'utf-8')
 				: undefined;
 			if (next !== contents.get(normalizedFileName)) {
+				projectVersion++;
 				if (next === undefined) {
 					contents.delete(normalizedFileName);
 				} else {
@@ -95,12 +97,15 @@ export function tscDecoratorTransform({
 		}
 
 		const host: ts.LanguageServiceHost = {
+			getProjectVersion: () => String(projectVersion),
 			getScriptFileNames: () => Array.from(versions.keys()),
 			getScriptVersion: (fileName) => String(versions.get(path.normalize(fileName)) ?? 0),
 			getScriptSnapshot: (fileName) => {
-				const cached = contents.get(path.normalize(fileName));
-				const text =
-					cached ?? (fs.existsSync(fileName) ? fs.readFileSync(fileName, 'utf-8') : undefined);
+				// The first emit reads the other entities too. Record their original text so
+				// the first transform of each one does not invalidate the entire TS program.
+				const name = path.normalize(fileName);
+				const text = contents.get(name) ?? ts.sys.readFile(name);
+				if (text !== undefined && isSelected(name)) contents.set(name, text);
 				return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
 			},
 			getCurrentDirectory: () => normalizedProjectDir,

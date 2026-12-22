@@ -1,5 +1,5 @@
 import type { RedactionFloor } from '@n8n/api-types';
-import { EventService, RoleService, loginIdOf } from '@n8n/backend-services';
+import { EventService, RoleService, loginOf } from '@n8n/backend-services';
 import {
 	type OperationContext,
 	SettingsRepository,
@@ -42,12 +42,12 @@ export interface SecurityPolicyReadResult {
 }
 
 /**
- * The `instance-policies-updated` payload without the `user` and `loginId` envelope. Kept as a
- * distributed union so each `settingName` stays bound to its own `value` type.
+ * The `instance-policies-updated` payload without the `user`, `loginId` and `loginSourceId`
+ * envelope. Kept as a distributed union so each `settingName` stays bound to its own `value` type.
  */
 type InstancePolicyUpdate = DistributiveOmit<
 	RelayEventMap['instance-policies-updated'],
-	'user' | 'loginId'
+	'user' | 'loginId' | 'loginSourceId'
 >;
 
 @Service()
@@ -148,7 +148,7 @@ export class SecuritySettingsService {
 					user,
 					before,
 					after,
-					loginId: loginIdOf(ctx),
+					...loginOf(ctx),
 				});
 				// Report the redaction enforcement floor alongside the other instance
 				// policies. `'off' | 'production' | 'all'` captures both adoption
@@ -176,7 +176,7 @@ export class SecuritySettingsService {
 		this.eventService.emit('instance-policies-updated', {
 			user,
 			...update,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 	}
 

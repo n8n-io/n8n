@@ -33,10 +33,10 @@ export const AGENT_TOOLS_MODAL_KEY = 'agentToolsModal';
 export const AGENT_TOOL_CONFIG_MODAL_KEY = 'agentToolConfigModal';
 export const AGENT_GUARDRAIL_MODAL_KEY = 'agentGuardrailModal';
 export const AGENT_SKILL_MODAL_KEY = 'agentSkillModal';
+export const AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY = 'agentKnowledgeFileViewerModal';
 export const AGENT_TASK_MODAL_KEY = 'agentTaskModal';
 export const AGENT_SUB_AGENTS_MODAL_KEY = 'agentSubAgentsModal';
 export const AGENT_VECTOR_STORES_MODAL_KEY = 'agentVectorStoresModal';
-export const AGENT_MODEL_COMPARISON_MODAL_KEY = 'agentModelComparisonModal';
 
 // The route names of the model comparison pages. Only this feature links to them.
 export const AGENT_MODEL_COMPARISON_LIST_VIEW = 'AgentModelComparisonListView';
@@ -67,6 +67,12 @@ export const ADVANCED_SECTION_KEY = '__advanced';
 export const CONFIG_JSON_SECTION_KEY = '__config_json';
 /** Synthetic tree key for the agent executions tab. */
 export const EXECUTIONS_SECTION_KEY = '__executions';
+/** The Quality tab of the agent builder (`?section=quality`). */
+export const QUALITY_SECTION_KEY = 'quality';
+/** The comparison that the Quality tab shows (`?section=quality&comparison=<id>`). */
+export const COMPARISON_QUERY_PARAM = 'comparison';
+/** On the Sessions tab: show only the examples. */
+export const EXAMPLES_QUERY_PARAM = 'examples';
 
 /**
  * Rows read in one page of an agent's eval cases. Set to the row route's own ceiling

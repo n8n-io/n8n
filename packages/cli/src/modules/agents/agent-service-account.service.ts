@@ -1,4 +1,4 @@
-import { EventService, loginIdOf } from '@n8n/backend-services';
+import { EventService, loginOf } from '@n8n/backend-services';
 import { type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
@@ -60,7 +60,7 @@ export class AgentServiceAccountService implements ServiceAccountProjectSource {
 	): void {
 		this.eventService.emit('agent-service-account-created', {
 			...(actor.kind === 'user'
-				? { user: actor.user, loginId: loginIdOf(ctx) }
+				? { user: actor.user, ...loginOf(ctx) }
 				: {
 						user: null,
 						source: actor.reason,
@@ -115,7 +115,7 @@ export class AgentServiceAccountService implements ServiceAccountProjectSource {
 		const by =
 			actor.kind === 'system'
 				? { user: null, source: actor.reason }
-				: { user: actor, loginId: loginIdOf(ctx), ...(source && { source }) };
+				: { user: actor, ...loginOf(ctx), ...(source && { source }) };
 		this.eventService.emit('agent-service-account-deleted', {
 			...by,
 			serviceAccountId: agent.identityId,

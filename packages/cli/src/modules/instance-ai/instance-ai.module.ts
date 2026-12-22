@@ -1,6 +1,6 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
-import { BackendModule, OnShutdown } from '@n8n/decorators';
+import { BackendModule, ModuleMetadata, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 
@@ -62,6 +62,11 @@ export class InstanceAiModule implements ModuleInterface {
 			'./instance-ai-setup-telemetry.service.js'
 		);
 		await Container.get(InstanceAiSetupTelemetryService).recordSetupCompletedIfNeeded();
+		// Instantiating it registers its listeners for the server start and settings saves.
+		const { AssistantCloudBrowserTelemetryService } = await import(
+			'./assistant-agent/assistant-cloud-browser-telemetry.service.js'
+		);
+		Container.get(AssistantCloudBrowserTelemetryService);
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
 		await import('./assistant-usage/assistant-usage.controller.js');
@@ -98,6 +103,7 @@ export class InstanceAiModule implements ModuleInterface {
 				'./self-healing/self-healing-telemetry.event-relay.js'
 			);
 			Container.get(SelfHealingTelemetryEventRelay).init();
+			await this.registerSelfHealingAgent();
 		}
 
 		if (Container.get(InstanceAiConfig).assistantAgentEnabled) {
@@ -111,6 +117,11 @@ export class InstanceAiModule implements ModuleInterface {
 		const { InstanceAiEventRelay } = await import('./instance-ai-event-relay.service.js');
 		Container.get(InstanceAiEventRelay);
 
+		void this.reconcileInvestigations().catch((error: unknown) => {
+			Container.get(Logger)
+				.scoped('instance-ai')
+				.error('Startup investigation reconciliation failed', { error });
+		});
 		void this.reconcileInterruptedRuns().catch((error: unknown) => {
 			Container.get(Logger)
 				.scoped('instance-ai')
@@ -122,12 +133,9 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 	}
 
-	/** Serve agent test runs with the LLM mock, unless another simulation backend is selected. */
+	/** Serve the agent test chats whose simulator is the LLM mock. */
 	private async registerSimulationBackend(): Promise<void> {
-		const { ModuleRegistry } = await import('@n8n/backend-common');
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
-		const { AgentsConfig } = await import('@n8n/config');
-		if (Container.get(AgentsConfig).simulationBackend !== 'llm-mock') return;
 		const { SimulationBackendRegistry } = await import(
 			'@/modules/agents/simulation/simulation-backend-registry.js'
 		);
@@ -135,9 +143,23 @@ export class InstanceAiModule implements ModuleInterface {
 		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
 	}
 
+	private async registerSelfHealingAgent(): Promise<void> {
+		// Agents starts after Instance AI. A command can load only a subset of eligible modules.
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
+		if (!Container.get(ModuleMetadata).get('agents')) return;
+		const { SystemAgentRegistrationService } = await import(
+			'@/modules/agents/system-agents/system-agent-registration.service.js'
+		);
+		const { SelfHealingAgentProvider } = await import(
+			'./self-healing/self-healing-agent.provider.js'
+		);
+		await Container.get(SystemAgentRegistrationService).register(
+			Container.get(SelfHealingAgentProvider),
+		);
+	}
+
 	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
 	private async registerAssistantAgent(): Promise<void> {
-		const { ModuleRegistry } = await import('@n8n/backend-common');
 		// This module starts before the agents module, so check that agents will start, not
 		// that it is active. Registration needs only the agents tables.
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) {
@@ -174,13 +196,16 @@ export class InstanceAiModule implements ModuleInterface {
 	private async reconcileInterruptedRuns(): Promise<void> {
 		const { InterruptedRunSweeper } = await import('./event-bus/interrupted-run-sweeper.js');
 		const { InstanceAiService } = await import('./instance-ai.service.js');
-		const { SelfHealingInvestigationService } = await import(
-			'./self-healing/self-healing-investigation.service.js'
-		);
 		const sweeper = Container.get(InterruptedRunSweeper);
 		sweeper.setResumeHost(Container.get(InstanceAiService));
 
 		await sweeper.sweep();
+	}
+
+	private async reconcileInvestigations(): Promise<void> {
+		const { SelfHealingInvestigationService } = await import(
+			'./self-healing/self-healing-investigation.service.js'
+		);
 		await Container.get(SelfHealingInvestigationService).reconcile();
 	}
 

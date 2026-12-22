@@ -7,13 +7,17 @@ import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decora
 process.env.TZ = 'UTC';
 
 export default mergeConfig(
-	createVitestConfigWithDecorators({
-		// `vitest doctor` measured threads 18% faster than forks for this suite.
-		pool: 'threads',
-		globalSetup: ['./test/globalSetup.ts'],
-		setupFiles: ['./test/setup.ts'],
-		exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
-	}),
+	createVitestConfigWithDecorators(
+		{
+			// `vitest doctor` measured threads 18% faster than forks for this suite.
+			pool: 'threads',
+			globalSetup: ['./test/globalSetup.ts'],
+			setupFiles: ['./test/setup.ts'],
+			exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+		},
+		// Share one workflow module with n8n-core instead of loading both builds in every worker.
+		{ pinCjs: ['n8n-workflow'] },
+	),
 	{
 		resolve: {
 			alias: {

@@ -20,6 +20,7 @@ import {
 	type InstanceAiResourceAttachment,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
+import { withoutImageMarkers } from '@n8n/utils/chat-tokens';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
 import { useAssistantAtMentions } from '@/features/ai/assistant-at-mentions/composables/useAssistantAtMentions';
 import { useAssistantMentionAttachments } from '@/features/ai/assistant-at-mentions/composables/useAssistantMentionAttachments';
@@ -195,7 +196,7 @@ watch(
 	},
 );
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
 const fileIds = new WeakMap<File, number>();
 let nextFileId = 0;
 
@@ -545,7 +546,7 @@ const inlineMentionMode: ComposerMentionMode = {
 		reference: inlineMentions.menuAnchor.value ?? composerRef.value,
 		inputElement: chatInputRef.value?.getEditorElement() ?? null,
 	}),
-	tokens: () => inlineMentions.tokenOptions.value,
+	tokens: () => ({ ...inlineMentions.tokenOptions.value, images: inlineImages }),
 	close: () => inlineMentions.close(),
 	handleTextChange: (text) => {
 		inputText.value = text;
@@ -713,7 +714,8 @@ function restoreSubmittedDraft(
 		// Dirty only because something was attached after the send: the text slot is
 		// still free, so give the draft back and leave the new attachments alone.
 		if (inputText.value.trim()) return false;
-		inputText.value = message;
+		const imageCount = files.filter((file) => file.type.startsWith('image/')).length;
+		inputText.value = props.inlineMentions ? withoutImageMarkers(message, imageCount) : message;
 		restorePrefill();
 		return true;
 	}
@@ -916,7 +918,9 @@ function handleTabAutocomplete() {
 }
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
 	attachedFiles.value.push(...files);
+	chatInputRef.value?.getTokenEditor()?.insertImages(inlineImages().length - previousCount);
 }
 
 function handleFilesRejected(files: File[]) {

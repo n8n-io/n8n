@@ -1,6 +1,7 @@
 import { createComponentRenderer, type MockedStore, mockedStore } from '@n8n/frontend-test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { vi } from 'vitest';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import userEvent from '@testing-library/user-event';
 import type { Role } from '@n8n/permissions';
 import RoleHoverPopover from './RoleHoverPopover.vue';
@@ -73,11 +74,16 @@ describe('RoleHoverPopover', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		capabilityRegistry.clear();
 		createTestingPinia();
 		settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isCustomRolesFeatureEnabled = true;
 		rbacStore = mockedStore(useRBACStore);
 		rbacStore.hasScope.mockReturnValue(false);
+	});
+
+	afterEach(() => {
+		capabilityRegistry.clear();
 	});
 
 	describe('Rendering', () => {
@@ -103,7 +109,8 @@ describe('RoleHoverPopover', () => {
 				TOTAL_PROJECT_PERMISSIONS -
 				scopeCountOf('app') -
 				scopeCountOf('mcpServer') -
-				scopeCountOf('projectSkill');
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
 			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
 		});
 
@@ -112,8 +119,48 @@ describe('RoleHoverPopover', () => {
 			const { getByText } = renderComponent();
 
 			const total =
-				TOTAL_PROJECT_PERMISSIONS - scopeCountOf('mcpServer') - scopeCountOf('projectSkill');
+				TOTAL_PROJECT_PERMISSIONS -
+				scopeCountOf('mcpServer') -
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
 			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
+		});
+
+		describe('with the default promotion scopes', () => {
+			const roleWithPromotionScopes: Role = {
+				...mockSystemRole,
+				scopes: [
+					...mockSystemRole.scopes,
+					'promotions:promote',
+					'promotions:apply',
+					'promotions:readReviews',
+				],
+			};
+			const totalWithoutPromotions =
+				TOTAL_PROJECT_PERMISSIONS -
+				scopeCountOf('mcpServer') -
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
+
+			beforeEach(() => {
+				settingsStore.isAppsEnabled = true;
+			});
+
+			it('should leave out the promotions scopes while promotions is off', () => {
+				const { getByText } = renderComponent({ props: { role: roleWithPromotionScopes } });
+
+				expect(getByText(`3/${totalWithoutPromotions} permissions`)).toBeInTheDocument();
+			});
+
+			it('should count the promotions scopes once promotions is on', () => {
+				capabilityRegistry.provide(capabilities.environmentsSettings, {
+					isPromotionsEnabled: () => true,
+				} as never);
+				const { getByText } = renderComponent({ props: { role: roleWithPromotionScopes } });
+
+				// The catalog has four promotion scopes: promote, apply, readReviews and approveReviews.
+				expect(getByText(`6/${totalWithoutPromotions + 4} permissions`)).toBeInTheDocument();
+			});
 		});
 
 		it('should display role description when available', () => {

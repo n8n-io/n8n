@@ -212,6 +212,9 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	if (sharedProvider.value?.id === change.id) {
+		sharedProvider.value = { ...sharedProvider.value, name: change.name };
+	}
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
@@ -318,7 +321,12 @@ async function save() {
 			title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect', {
 				interpolate: { name: saved.name },
 			}),
-			message: connectErrors.get(saved.id),
+			message: [
+				i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect.description'),
+				connectErrors.get(saved.id),
+			]
+				.filter(Boolean)
+				.join(' '),
 			type: 'error',
 			duration: 0,
 		});

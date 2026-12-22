@@ -7,6 +7,8 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 
 import { AgentPolicyService } from '../agent-policy.service';
+import type { ProjectAgent } from '../entities/agent.entity';
+import type { AgentRepository } from '../repositories/agent.repository';
 
 vi.mock('@/node-execution/resolve-tool-node-type', () => ({
 	resolveToolNodeType: (nodeType: string) => nodeType,
@@ -47,7 +49,12 @@ function setUp() {
 	backend.evaluate.mockResolvedValue({ violations: [] });
 	const enforcement = new PolicyEnforcementService();
 	enforcement.setImplementation(backend);
-	return { backend, service: new AgentPolicyService(enforcement) };
+	const agentRepository = mock<AgentRepository>();
+	return {
+		backend,
+		agentRepository,
+		service: new AgentPolicyService(enforcement, agentRepository),
+	};
 }
 
 describe('AgentPolicyService', () => {
@@ -155,6 +162,51 @@ describe('AgentPolicyService', () => {
 				expect.objectContaining({ type: 'n8n-nodes-base.dateTime' }),
 				expect.objectContaining({ type: '@n8n/n8n-nodes-langchain.mcpClientTool' }),
 			]);
+		});
+	});
+
+	describe('findStoredNodes', () => {
+		const pullTool = {
+			...dateTimeTool,
+			node: { ...dateTimeTool.node, nodeParameters: { action: 'pull' } },
+		};
+
+		it('gives the policed nodes of the draft and of the published version', async () => {
+			const { agentRepository, service } = setUp();
+			agentRepository.findById.mockResolvedValue({
+				schema: agent([dateTimeTool]),
+				activeVersion: { schema: agent([pullTool]) },
+			} as unknown as ProjectAgent);
+
+			const [draft, published] = await service.findStoredNodes('agent-1');
+
+			expect(agentRepository.findById).toHaveBeenCalledWith('agent-1');
+			expect(draft).toEqual([
+				expect.objectContaining({ type: 'n8n-nodes-base.dateTime', parameters: {} }),
+			]);
+			expect(published).toEqual([
+				expect.objectContaining({
+					type: 'n8n-nodes-base.dateTime',
+					parameters: { action: 'pull' },
+				}),
+			]);
+		});
+
+		it('gives only the draft of an agent that was never published', async () => {
+			const { agentRepository, service } = setUp();
+			agentRepository.findById.mockResolvedValue({
+				schema: agent([dateTimeTool]),
+				activeVersion: null,
+			} as unknown as ProjectAgent);
+
+			expect(await service.findStoredNodes('agent-1')).toHaveLength(1);
+		});
+
+		it('gives nothing for an agent that does not exist', async () => {
+			const { agentRepository, service } = setUp();
+			agentRepository.findById.mockResolvedValue(null);
+
+			expect(await service.findStoredNodes('agent-1')).toEqual([]);
 		});
 	});
 });

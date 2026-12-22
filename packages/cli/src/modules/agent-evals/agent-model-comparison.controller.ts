@@ -1,11 +1,14 @@
 import {
 	GoldCaseStateDto,
+	ReplayModelComparisonDto,
+	SaveQualityCheckScheduleDto,
 	StartModelComparisonDto,
 	type GoldCaseRecord,
 	type GoldCaseState,
 	type ModelComparisonEstimate,
 	type ModelComparisonReport,
 	type ModelComparisonSummary,
+	type QualityCheckSchedule,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
@@ -16,6 +19,7 @@ import { GoldCaseService } from './gold-case/gold-case.service';
 import { ModelComparisonPlanner } from './model-comparison/comparison-planner.service';
 import { ModelComparisonService } from './model-comparison/model-comparison.service';
 import { ModelComparisonRunner } from './model-comparison/model-comparison-runner.service';
+import { QualityCheckScheduleService } from './quality-check/quality-check-schedule.service';
 
 type AgentParam = { projectId: string; agentId: string };
 type ThreadParam = AgentParam & { threadId: string };
@@ -35,6 +39,7 @@ export class AgentModelComparisonController {
 		private readonly comparisons: ModelComparisonService,
 		private readonly runner: ModelComparisonRunner,
 		private readonly planner: ModelComparisonPlanner,
+		private readonly checks: QualityCheckScheduleService,
 	) {}
 
 	// ---- gold cases ----
@@ -117,6 +122,21 @@ export class AgentModelComparisonController {
 		return await this.comparisons.get(req.user, projectId, agentId, comparisonId);
 	}
 
+	// Replaying spends model credits of the user, like starting a comparison.
+	@Post('/:agentId/model-comparisons/:comparisonId/replay')
+	@ProjectScope('agent:execute')
+	async replayModelComparison(
+		req: AuthenticatedRequest<ComparisonParam>,
+		res: Response,
+		@Body payload: ReplayModelComparisonDto,
+	): Promise<{ id: string }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, comparisonId } = req.params;
+		const replayed = await this.runner.replay(req.user, projectId, agentId, comparisonId, payload);
+		res.status(202);
+		return replayed;
+	}
+
 	// Acts on a comparison that someone else may have started, so it is not `agent:execute`.
 	@Post('/:agentId/model-comparisons/:comparisonId/cancel')
 	@ProjectScope('agent:update')
@@ -136,6 +156,43 @@ export class AgentModelComparisonController {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId, comparisonId } = req.params;
 		await this.comparisons.remove(projectId, agentId, comparisonId);
+		return { success: true };
+	}
+
+	// ---- scheduled quality checks ----
+
+	@Get('/:agentId/quality-check-schedule')
+	@ProjectScope('agent:read')
+	async getQualityCheckSchedule(
+		req: AuthenticatedRequest<AgentParam>,
+	): Promise<QualityCheckSchedule | null> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		return await this.checks.get(projectId, agentId);
+	}
+
+	// A schedule changes the agent, like DELETE. The service also checks `agent:execute`, because
+	// the checks spend model credits as the user who saves the schedule.
+	@Put('/:agentId/quality-check-schedule')
+	@ProjectScope('agent:update')
+	async saveQualityCheckSchedule(
+		req: AuthenticatedRequest<AgentParam>,
+		_res: unknown,
+		@Body payload: SaveQualityCheckScheduleDto,
+	): Promise<QualityCheckSchedule> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		return await this.checks.save(req.user, projectId, agentId, payload);
+	}
+
+	@Delete('/:agentId/quality-check-schedule')
+	@ProjectScope('agent:update')
+	async deleteQualityCheckSchedule(
+		req: AuthenticatedRequest<AgentParam>,
+	): Promise<{ success: true }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		await this.checks.remove(projectId, agentId);
 		return { success: true };
 	}
 }

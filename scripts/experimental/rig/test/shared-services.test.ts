@@ -33,7 +33,7 @@ import {
 	saveGlobalConfig,
 	setGlobalConfigValue,
 } from '../src/config/global-config';
-import { EnvPaths, envsDir, globalConfigFile } from '../src/config/paths';
+import { envsDir, globalConfigFile } from '../src/config/paths';
 import { PRESETS } from '../src/config/presets';
 import { resolveProcessEnv } from '../src/env/resolve';
 import { envPaths, RigEnv } from '../src/environment';
@@ -260,7 +260,7 @@ describe('shared names', () => {
 });
 
 describe('shared env vars', () => {
-	const paths = new EnvPaths('/tmp/web');
+	const paths = envPaths('web');
 
 	it('should point an instance at its database, key prefixes, and the shared ports', () => {
 		const topology = parseTopology({ name: 'web', ...queue, engine: 'remote' });
