@@ -9,7 +9,8 @@
 | agentName | varchar(255) |  | false |  |  |  |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | emoji | varchar(8) |  | true |  |  |  |
-| id | varchar(128) |  | false | [public.agent_attention_flags](public.agent_attention_flags.md) [public.agent_execution](public.agent_execution.md) [public.agent_message_queue](public.agent_message_queue.md) [public.agent_plan](public.agent_plan.md) [public.agent_thread_grants](public.agent_thread_grants.md) |  |  |
+| id | varchar(128) |  | false | [public.agent_attention_flags](public.agent_attention_flags.md) [public.agent_execution](public.agent_execution.md) [public.agent_message_queue](public.agent_message_queue.md) [public.agent_plan](public.agent_plan.md) [public.agent_thread_grants](public.agent_thread_grants.md) [public.agent_wakeup_timer](public.agent_wakeup_timer.md) |  |  |
+| isReplay | boolean | false | false |  |  | True for a session that a model comparison replayed. |
 | isTestChat | boolean | false | false |  |  | True for a test chat: its tool calls go to a simulation, not to real services. |
 | ownerId | uuid |  | true |  | [public.user](public.user.md) | User who started this private session |
 | parentAgentId | varchar(36) |  | true |  |  | Saved agent id of the parent that delegated this subagent run. |
@@ -43,6 +44,7 @@
 | agent_execution_threads_agentName_not_null | n | NOT NULL "agentName" |
 | agent_execution_threads_createdAt_not_null | n | NOT NULL "createdAt" |
 | agent_execution_threads_id_not_null | n | NOT NULL id |
+| agent_execution_threads_isReplay_not_null | n | NOT NULL "isReplay" |
 | agent_execution_threads_isTestChat_not_null | n | NOT NULL "isTestChat" |
 | agent_execution_threads_projectId_not_null | n | NOT NULL "projectId" |
 | agent_execution_threads_sessionNumber_not_null | n | NOT NULL "sessionNumber" |
@@ -73,6 +75,7 @@ erDiagram
 "public.agent_message_queue" }o--|| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
 "public.agent_plan" }o--|| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
 "public.agent_thread_grants" }o--|| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
+"public.agent_wakeup_timer" }o--o| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
 "public.agent_execution_threads" }o--o| "public.user" : "FOREIGN KEY (#quot;ownerId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_execution_threads" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.agent_execution_threads" }o--o| "public.agent_history" : "FOREIGN KEY (#quot;taskVersionId#quot;) REFERENCES agent_history(#quot;versionId#quot;) ON DELETE SET NULL"
@@ -84,6 +87,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_8_ emoji
   varchar_128_ id
+  boolean isReplay
   boolean isTestChat
   uuid ownerId FK
   varchar_36_ parentAgentId
@@ -190,7 +194,26 @@ erDiagram
   varchar_128_ threadId FK
   timestamp_3__with_time_zone updatedAt
 }
+"public.agent_wakeup_timer" {
+  varchar_36_ agentId FK
+  timestamp_3__with_time_zone cancelledAt
+  timestamp_3__with_time_zone createdAt
+  varchar_36_ executionId FK
+  timestamp_3__with_time_zone firedAt
+  uuid id
+  json metadata
+  varchar_16_ mode
+  varchar_128_ principalHash
+  varchar_36_ projectId FK
+  text reason
+  varchar_255_ resourceId
+  varchar_16_ status
+  varchar_128_ threadId FK
+  timestamp_3__with_time_zone updatedAt
+  timestamp_3__with_time_zone wakeAt
+}
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email

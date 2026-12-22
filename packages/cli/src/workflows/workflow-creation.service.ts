@@ -1,6 +1,7 @@
 import {
 	isGeneratedWorkflowId,
 	isValidSourceWorkflowId,
+	type CustomFieldValuesInput,
 	type RedactionFloor,
 } from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
@@ -43,6 +44,7 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { DeprecatedNodesValidationService } from './deprecated-nodes-validation.service';
 import { NodeGroupRulesFlagGate } from './node-group-rules-flag-gate';
 import { dropRedactionPolicy } from './utils';
+import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { WorkflowEngineDefaults } from './workflow-engine-defaults';
 import { WorkflowFinderService } from './workflow-finder.service';
 import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
@@ -91,6 +93,7 @@ export class WorkflowCreationService {
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
 		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly workflowCustomFields: WorkflowCustomFieldsService,
 	) {}
 
 	/**
@@ -225,6 +228,7 @@ export class WorkflowCreationService {
 			/** For a caller that fills the workflow in a following update, which writes the first real version. */
 			skipHistoryVersion?: boolean;
 			batchContext?: WorkflowCreateBatchContext;
+			customFields?: CustomFieldValuesInput;
 		} = {},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity> {
@@ -241,6 +245,7 @@ export class WorkflowCreationService {
 			versionDescription,
 			skipHistoryVersion = false,
 			batchContext,
+			customFields,
 		} = options;
 
 		if (newWorkflow.id) this.assertPresetIdAllowed(newWorkflow.id, source);
@@ -452,6 +457,12 @@ export class WorkflowCreationService {
 				});
 
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
+
+				if (customFields) {
+					await this.workflowCustomFields.write(workflow.id, customFields, trxCtx, {
+						isNewWorkflow: true,
+					});
+				}
 
 				if (!skipHistoryVersion) {
 					await this.workflowHistoryService.saveVersion(

@@ -299,12 +299,8 @@ describe('AgentValidationService — structured issues', () => {
 		);
 
 		expect(mismatchResult.status).toBe('invalid');
-		expect(mismatchResult.issues).toEqual([
-			expect.objectContaining({
-				code: 'incompatible_credential',
-				path: 'credential',
-				capability: { kind: 'agent' },
-			}),
+		expect(mismatchResult.issues, 'a built-in model gives no reason').toEqual([
+			{ code: 'incompatible_credential', path: 'credential', capability: { kind: 'agent' } },
 		]);
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
@@ -362,11 +358,12 @@ describe('AgentValidationService — structured issues', () => {
 		expect(supported.issues).not.toEqual(
 			expect.arrayContaining([expect.objectContaining({ code: 'incompatible_credential' })]),
 		);
-		expect(unsupported.issues).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ code: 'incompatible_credential', path: 'credential' }),
-			]),
-		);
+		expect(unsupported.issues).toContainEqual({
+			code: 'incompatible_credential',
+			path: 'credential',
+			capability: { kind: 'agent' },
+			reason: 'chat_model_node_not_installed',
+		});
 	});
 
 	it('accepts Azure OpenAI and AWS Bedrock credentials paired with their own provider models', async () => {
@@ -1884,6 +1881,163 @@ describe('AgentValidationService — structured issues', () => {
 				).resolves.toEqual([]);
 			},
 		);
+	});
+
+	describe('budget alert review destination', () => {
+		const budgetPath = 'config.guardrails.budget.alertConfigurationId';
+		const capability = { kind: 'guardrail', id: 'budget' } as const;
+
+		type ReviewState = 'missing' | 'archived' | 'unpublished' | 'wrong-trigger' | 'valid';
+
+		async function validateBudgetAlert({
+			alertConfigurationId = 'review',
+			hitlConfigurations = [
+				{ id: 'review', name: 'Review', method: 'workflow', workflowId: 'decision' },
+			],
+			state = 'valid',
+			scope = 'publish',
+			enabled = true,
+		}: {
+			alertConfigurationId?: string | null;
+			hitlConfigurations?: unknown[];
+			state?: ReviewState;
+			scope?: 'publish' | 'runtime';
+			enabled?: boolean;
+		} = {}) {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository, workflowRepository } = makeService();
+			const budget = {
+				enabled,
+				monthlyBudgetUsd: 20,
+				alertThresholdPercent: 80,
+				...(alertConfigurationId ? { alertConfigurationId } : {}),
+			};
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					hitlConfigurations,
+					config: { guardrails: { budget } },
+				} as unknown as AgentJsonConfig),
+			);
+			workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+				state === 'missing'
+					? null
+					: mockDeep<WorkflowEntity>({
+							id: 'decision',
+							isArchived: state === 'archived',
+							activeVersionId: state === 'unpublished' ? null : 'version',
+							nodes: [
+								{
+									disabled: false,
+									type:
+										state === 'wrong-trigger'
+											? 'n8n-nodes-base.manualTrigger'
+											: 'n8n-nodes-base.agentDecisionTrigger',
+								},
+							],
+							activeVersion: {
+								nodes: [
+									{
+										disabled: false,
+										type:
+											state === 'wrong-trigger'
+												? 'n8n-nodes-base.manualTrigger'
+												: 'n8n-nodes-base.agentDecisionTrigger',
+									},
+								],
+							},
+						}),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+			return result.issues.filter((issue) => issue.path === budgetPath);
+		}
+
+		it.each([
+			['missing', { code: 'missing_reference' }],
+			['archived', { code: 'missing_reference' }],
+			['unpublished', { code: 'incompatible_reference', reason: 'review_not_published' }],
+			['wrong-trigger', { code: 'incompatible_reference', reason: 'review_no_decision_trigger' }],
+			['valid', undefined],
+		] as const)(
+			'checks the budget alert review workflow before publication: %s',
+			async (state, expected) => {
+				const issues = await validateBudgetAlert({ state });
+
+				expect(issues).toEqual(expected ? [{ ...expected, path: budgetPath, capability }] : []);
+			},
+		);
+
+		it('does not require a published review workflow at runtime scope', async () => {
+			await expect(
+				validateBudgetAlert({ state: 'unpublished', scope: 'runtime' }),
+			).resolves.toEqual([]);
+		});
+
+		it('reports a review configuration that no longer exists', async () => {
+			await expect(validateBudgetAlert({ hitlConfigurations: [] })).resolves.toEqual([
+				{ code: 'missing_reference', path: budgetPath, capability },
+			]);
+		});
+
+		it('reports a channel destination as unsupported', async () => {
+			const issues = await validateBudgetAlert({
+				hitlConfigurations: [
+					{
+						id: 'review',
+						name: 'Review',
+						method: 'channel',
+						channel: 'slack',
+						credentialId: 'slack-cred',
+						recipient: { kind: 'channel', id: 'C123' },
+					},
+				],
+			});
+
+			expect(issues).toEqual([
+				{
+					code: 'incompatible_reference',
+					path: budgetPath,
+					capability,
+					reason: 'review_channel_unsupported',
+				},
+			]);
+		});
+
+		it('skips the check when no alert review is configured', async () => {
+			await expect(
+				validateBudgetAlert({ alertConfigurationId: null, state: 'missing' }),
+			).resolves.toEqual([]);
+		});
+
+		it('skips the check when the budget is disabled', async () => {
+			await expect(validateBudgetAlert({ enabled: false, state: 'missing' })).resolves.toEqual([]);
+		});
+
+		it('skips the check when the alert threshold is off but a stale review ref remains', async () => {
+			setToolGuardrailsEnabled(true);
+			const { service, agentRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					...runnableConfig,
+					config: {
+						guardrails: {
+							budget: { enabled: true, monthlyBudgetUsd: 20, alertConfigurationId: 'review' },
+						},
+					},
+				} as unknown as AgentJsonConfig),
+			);
+			const result = await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+			);
+			expect(result.issues.filter((issue) => issue.path === budgetPath)).toEqual([]);
+		});
 	});
 
 	it('flags an enabled task with an invalid schedule while keeping its body available, but ignores the same invalid body on a disabled task', async () => {

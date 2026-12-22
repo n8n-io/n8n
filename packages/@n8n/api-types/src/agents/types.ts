@@ -676,6 +676,10 @@ export interface AgentPersistedMessageDto {
 	guardrailStopCode?: string;
 	/** ISO timestamp of when this turn was recorded. Absent on older history. */
 	createdAt?: string;
+	/** ISO time when the agent started to work on this turn. Set on assistant messages. */
+	turnStartedAt?: string;
+	/** ISO time when the agent stopped working on this turn. Absent while it runs. */
+	turnStoppedAt?: string;
 }
 
 export interface AgentBuilderOpenSuspension {
@@ -871,6 +875,26 @@ export interface AgentSessionLangSmithExportResponse {
 
 export interface AgentSessionStopResponse {
 	cancelRequested: boolean;
+}
+
+export type AgentWakeupTimerMode = 'same_session' | 'new_session';
+export type AgentWakeupTimerStatus = 'pending' | 'fired' | 'cancelled';
+
+export interface AgentWakeupTimerDto {
+	id: string;
+	agentId?: string;
+	projectId?: string;
+	threadId?: string | null;
+	wakeAt: string;
+	reason: string;
+	mode?: AgentWakeupTimerMode;
+	status?: AgentWakeupTimerStatus;
+	metadata?: Record<string, unknown> | null;
+	/** Spawned thread ID when `mode === 'new_session'`. */
+	targetThreadId?: string | null;
+	firedAt?: string | null;
+	cancelledAt?: string | null;
+	createdAt: string;
 }
 
 /**

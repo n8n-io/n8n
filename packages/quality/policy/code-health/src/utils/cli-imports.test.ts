@@ -4,7 +4,15 @@ import * as path from 'node:path';
 import { Project } from 'ts-morph';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { entryPointOf, importReferences, loadCliFiles, resolveLocalImport } from './cli-imports.js';
+import {
+	entryPointOf,
+	findCliFiles,
+	hasAliasInto,
+	importReferences,
+	loadCliCompilerOptions,
+	parseSourceFile,
+	resolveLocalImport,
+} from './cli-imports.js';
 
 describe('cli-imports', () => {
 	describe('resolveLocalImport', () => {
@@ -86,7 +94,7 @@ describe('cli-imports', () => {
 		});
 	});
 
-	describe('loadCliFiles', () => {
+	describe('loadCliCompilerOptions and findCliFiles', () => {
 		let rootDir: string;
 
 		beforeEach(() => {
@@ -100,10 +108,43 @@ describe('cli-imports', () => {
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			fs.writeFileSync(file, 'export {};');
 
-			const { files, options } = loadCliFiles(rootDir, [`${rootDir}/packages/cli/src/**/*.ts`]);
+			const options = loadCliCompilerOptions(rootDir);
+			const files = findCliFiles([`${rootDir}/packages/cli/src/**/*.ts`]);
 
-			expect(files.map((f) => f.getBaseName())).toEqual(['example.ts']);
+			expect(files.map((f) => path.basename(f))).toEqual(['example.ts']);
 			expect(options.paths).toBeUndefined();
+		});
+
+		it('parses compiler options and detects aliases pointing into a directory', () => {
+			const tsconfig = path.join(rootDir, 'packages/cli/tsconfig.json');
+			fs.mkdirSync(path.dirname(tsconfig), { recursive: true });
+			fs.writeFileSync(
+				tsconfig,
+				JSON.stringify({
+					compilerOptions: {
+						paths: {
+							'@/*': ['./src/*'],
+							'@custom/*': ['./src/modules/skills/*'],
+						},
+					},
+				}),
+			);
+
+			const options = loadCliCompilerOptions(rootDir);
+			const skillsDir = path.join(rootDir, 'packages/cli/src/modules/skills');
+			const agentsDir = path.join(rootDir, 'packages/cli/src/modules/agents');
+
+			expect(hasAliasInto(rootDir, options, skillsDir)).toBe(true);
+			expect(hasAliasInto(rootDir, options, agentsDir)).toBe(false);
+		});
+
+		it('parses source files directly with parseSourceFile', () => {
+			const file = path.join(rootDir, 'packages/cli/src/example.ts');
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, "import { foo } from './foo';\n");
+
+			const refs = importReferences(parseSourceFile(file));
+			expect(refs).toEqual([{ specifier: './foo', typeOnly: false, line: 1 }]);
 		});
 	});
 

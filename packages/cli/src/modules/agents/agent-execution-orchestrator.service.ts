@@ -305,13 +305,15 @@ export interface ExecuteForTaskNowConfig extends AgentExecutionInput {
 }
 
 export interface ExecuteForWakeConfig extends AgentExecutionInput {
-	backgroundJobSignal: AgentBackgroundJobSignal;
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	pauseReport?: boolean;
 	abortSignal: AbortSignal;
 	/** Runs after the execution record exists and before the agent starts. */
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. */
 	onRuntimeStarted?: () => void;
+	/** Session mode for the wake turn; defaults to `'existing'`. */
+	sessionMode?: AgentSessionMode;
 	identity:
 		| { type: 'draft'; user: User; principalHash: AgentSandboxPrincipalHash }
 		| {
@@ -1337,6 +1339,7 @@ export class AgentExecutionOrchestratorService {
 					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					projectId,
 					message,
@@ -1546,14 +1549,20 @@ export class AgentExecutionOrchestratorService {
 		}
 		const access: AgentThreadAccess = setup?.access ?? { accessScope: 'project', ownerId: null };
 		const integrationType = isDraft ? N8N_CHAT_INTEGRATION_TYPE : identity.integrationType;
-		const messageContext = await this.integrationMessageContextService.getLatest(memory.threadId);
+		const isNewSession = config.sessionMode === 'new';
+
+		const messageContext = isNewSession
+			? null
+			: await this.integrationMessageContextService.getLatest(memory.threadId);
 		const episodicScope =
-			!isDraft && !productionUserId
+			!isDraft && !productionUserId && !isNewSession
 				? await this.loadIntegrationEpisodicScope(memory.threadId, memory.resourceId)
 				: undefined;
-		const delivery = setup
-			? undefined
-			: await this.getWakeDelivery(agentId, integrationType, messageContext);
+		const delivery =
+			setup || isNewSession
+				? undefined
+				: await this.getWakeDelivery(agentId, integrationType, messageContext);
+
 		let usageWrite: Promise<void> | undefined;
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
@@ -1901,6 +1910,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: memoryScope.threadId,
 			agentId: config.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),
@@ -2426,6 +2439,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: threadId,
 			agentId,
 			...(config.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(config.budget?.alertConfigurationId
+				? { alertConfigurationId: config.budget.alertConfigurationId }
+				: {}),
+			...(config.guardrailApproval ? { approvalContext: config.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),
@@ -2562,6 +2579,7 @@ export class AgentExecutionOrchestratorService {
 					? { attributionUserId: setup.runtime.attributionUserId }
 					: {}),
 				...(setup?.runtime.user ? { user: setup.runtime.user } : {}),
+				...(config.sessionMode === 'new' ? { allowBackgroundTasks: false } : {}),
 				sandboxPrincipalHash: identity.principalHash,
 			},
 			{
@@ -2573,7 +2591,7 @@ export class AgentExecutionOrchestratorService {
 				source: setup?.source ?? integrationType,
 				abortSignal,
 				access,
-				sessionMode: 'existing',
+				sessionMode: config.sessionMode ?? 'existing',
 			},
 		);
 	}
@@ -2656,7 +2674,7 @@ export class AgentExecutionOrchestratorService {
 			hideUserMessageFromTranscript: true,
 			isWakeRun: true,
 			pauseReport: config.pauseReport,
-			sessionMode: 'existing',
+			sessionMode: config.sessionMode ?? 'existing',
 			backgroundJobSignal: config.pauseReport ? undefined : config.backgroundJobSignal,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,

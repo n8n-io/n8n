@@ -333,6 +333,24 @@ describe('NodeCatalogService', () => {
 				expect(filter('n8n-nodes-base.dataTable')).toBe(false);
 			});
 
+			test('leaves out Gateway credits actions, which are not nodes to build with', async () => {
+				loadNodesAndCredentials.collectTypes.mockResolvedValue({
+					nodes: [
+						{ name: 'n8n-nodes-base.set' },
+						{ name: '@n8n/mcp-registry.notion' },
+						{ name: '@n8n/mcp-registry.searchTheWeb', hidden: true, gatewayAction: 'active' },
+					],
+				} as unknown as Awaited<ReturnType<LoadNodesAndCredentials['collectTypes']>>);
+				await service.initialize();
+
+				await service.searchNodes(['search']);
+
+				const filter = searchFilter();
+				expect(filter('@n8n/mcp-registry.searchTheWeb')).toBe(false);
+				expect(filter('@n8n/mcp-registry.notion')).toBe(true);
+				expect(filter('n8n-nodes-base.set')).toBe(true);
+			});
+
 			test('searches again after agents are turned off at runtime', async () => {
 				await service.initialize();
 

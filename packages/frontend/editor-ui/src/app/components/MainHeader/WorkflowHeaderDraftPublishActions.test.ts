@@ -803,6 +803,33 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			});
 		});
 
+		it('opens the publish modal with Shift+P', async () => {
+			const openModalSpy = vi.spyOn(uiStore, 'openModalWithData');
+			uiStore.markStateClean();
+			setupEnabledPublishButton();
+			renderComponent();
+
+			await userEvent.keyboard('{Shift>}P{/Shift}');
+
+			await waitFor(() =>
+				expect(openModalSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ name: WORKFLOW_PUBLISH_MODAL_KEY }),
+				),
+			);
+		});
+
+		it('does not react to its keyboard shortcuts when the host turns them off', async () => {
+			const openModalSpy = vi.spyOn(uiStore, 'openModalWithData');
+			uiStore.markStateClean();
+			setupEnabledPublishButton();
+			renderComponent({ props: { ...defaultWorkflowProps, disableKeybindings: true } });
+
+			await userEvent.keyboard('{Shift>}P{/Shift}');
+			await nextTick();
+
+			expect(openModalSpy).not.toHaveBeenCalled();
+		});
+
 		it('should save workflow first when dirty then open publish modal', async () => {
 			const openModalSpy = vi.spyOn(uiStore, 'openModalWithData');
 			uiStore.markStateDirty();

@@ -77,6 +77,44 @@ describe('frontendConfig', () => {
 		return parsed.diagnostics.filter((d) => d.code === ruleCode);
 	};
 
+	it('rejects a poll that can finish after the test', () => {
+		const diagnostics = lintFile(
+			'poll.test.ts',
+			`import { expect, it } from 'vitest';
+it('waits for the result', async () => {
+	expect.poll(readResult).toBe('ready');
+	await expect.poll(readResult).toBe('ready');
+});`,
+			'vitest(require-awaited-expect-poll)',
+		);
+		assert.deepEqual([...new Set(diagnostics.map((d) => d.labels[0].span.line))], [3]);
+	});
+
+	for (const [rule, body] of [
+		['no-wait-for-side-effects', 'fireEvent.click(button);'],
+		['no-wait-for-multiple-assertions', 'expect(a).toHaveFocus();'],
+	]) {
+		it(`checks waitFor callbacks with ${rule}`, () => {
+			const diagnostics = lintFile(
+				'wait.test.ts',
+				`import { waitFor, fireEvent } from '@testing-library/vue';
+it('waits for the result', async () => {
+	await waitFor(() => {
+		expect(a).toBeVisible();
+		${body}
+	});
+	await fireEvent.click(button);
+	await waitFor(() => { expect(a).toBe(1); });
+});`,
+				`testing-library(${rule})`,
+			);
+			assert.deepEqual(
+				diagnostics.map((d) => [d.labels[0].span.line, d.severity]),
+				[[5, 'error']],
+			);
+		});
+	}
+
 	it('rejects Expression.resolveWithoutWorkflow in TypeScript files', () => {
 		const diagnostics = lintFile(
 			'invalid.ts',

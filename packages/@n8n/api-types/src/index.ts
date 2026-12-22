@@ -8,6 +8,7 @@ export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
 export type * from './service-accounts';
+export type * from './custom-fields';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
@@ -610,6 +611,7 @@ export {
 	instanceAiAttachmentSchema,
 	instanceAiFileAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 	instanceAiElementAttachmentSchema,
 	base64EncodedSize,
 	exceedsAttachmentSizeLimit,
@@ -817,6 +819,7 @@ export type {
 	InstanceAiTargetResource,
 	InstanceAiFileAttachment,
 	InstanceAiNodesAttachment,
+	InstanceAiGatewayActionAttachment,
 	InstanceAiElementAttachment,
 	InstanceAiResourceAttachment,
 	InstanceAiWorkflowAttachment,
@@ -953,7 +956,10 @@ export type {
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
-export { mcpRegistryDiscoveryRequestSchema } from './schemas/mcp-registry.schema';
+export {
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
+	mcpRegistryDiscoveryRequestSchema,
+} from './schemas/mcp-registry.schema';
 
 export {
 	createInitialState,
@@ -1130,7 +1136,12 @@ export {
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
+	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
+	modelComparisonTriggerSchema,
+	qualityCheckCadenceSchema,
+	QUALITY_CHECK_MAX_SPEND_CAP_USD,
+	SaveQualityCheckScheduleDto,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
@@ -1149,6 +1160,10 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	ModelComparisonTrigger,
+	QualityCheckCadence,
+	QualityCheckOutcome,
+	QualityCheckSchedule,
 } from './schemas/agent-model-comparison.schema';
 
 export {
@@ -1191,6 +1206,7 @@ export {
 	findCustomModelDefaults,
 	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
+	supportsInstanceAiNativeSearch,
 } from './constants/instance-ai-models';
 export {
 	BLOCK_ACCESS_ASSIGNMENT,
@@ -1322,4 +1338,4 @@ export type {
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
 
-export type { ExecutionAgentRun } from './execution-agent-run';
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';

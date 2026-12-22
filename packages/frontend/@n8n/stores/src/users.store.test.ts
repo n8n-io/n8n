@@ -229,6 +229,23 @@ describe('users.store', () => {
 				testCallout: true,
 			});
 		});
+
+		it('should set callout as dismissed for a new user without settings', () => {
+			const usersStore = useUsersStore();
+
+			usersStore.usersById['1'] = {
+				...mockUser,
+				isDefaultUser: false,
+				isPendingUser: false,
+				mfaEnabled: false,
+				settings: null,
+			};
+			usersStore.currentUserId = '1';
+
+			usersStore.setCalloutDismissed('testCallout');
+
+			expect(usersStore.isCalloutDismissed('testCallout')).toBe(true);
+		});
 	});
 
 	describe('loggingHooks', () => {

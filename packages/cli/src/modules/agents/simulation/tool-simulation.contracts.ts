@@ -52,11 +52,20 @@ export interface SimulationBackend {
 	saveWorld?(worldId: string): Promise<string | undefined>;
 
 	/**
+	 * Whether a world that this backend opens now keeps state, so that a chat can lose it.
+	 * Optional: a backend with `saveWorld` and without this method always keeps state.
+	 */
+	worldsKeepState?(): Promise<boolean>;
+
+	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. An older copy of the world that this main still holds closes first.
-	 * Optional, and only useful together with `saveWorld`.
+	 * `input` is the chat input that `openWorld` gets, so a restored world knows the agent and the
+	 * chat as the opened world did. `firstMessage` is the message that opened the world. A world
+	 * saved without it gets the message of the turn that restores it, or an empty message outside
+	 * a turn. Optional, and only useful together with `saveWorld`.
 	 */
-	restoreWorld?(worldId: string, saved: unknown, scope?: SimulatorScope): Promise<SimulationWorld>;
+	restoreWorld?(worldId: string, saved: unknown, input: OpenWorldInput): Promise<SimulationWorld>;
 }
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
@@ -74,7 +83,17 @@ export interface OpenWorldInput extends SimulatorScope {
 	agent: SimulatedAgent;
 	/** Can seed the world. */
 	firstMessage: string;
+	/** Set when this world replaces a world of earlier turns that the chat lost. */
+	lostWorld?: WorldLostReason;
 }
+
+/**
+ * Why a test chat lost the world of its earlier turns, so that it runs on a new, empty world.
+ * - `world_store_unavailable`: the store of saved worlds did not answer, for example Redis is down.
+ * - `world_missing`: the world expired, the store evicted it, or the instance restarted.
+ * - `world_restore_failed`: the saved world was found, but this main could not open it again.
+ */
+export type WorldLostReason = 'world_store_unavailable' | 'world_missing' | 'world_restore_failed';
 
 export interface SimulationWorld {
 	readonly worldId: string;

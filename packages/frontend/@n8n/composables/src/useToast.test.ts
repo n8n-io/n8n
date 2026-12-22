@@ -57,13 +57,10 @@ describe('useToast', () => {
 		const messageData = { message: 'Test message', title: 'Test title' };
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('Test title');
-			expect(screen.getByRole('alert')).toContainHTML('<p>Test message</p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toHaveTextContent('Test title');
+		expect(alert).toContainHTML('<p>Test message</p>');
 	});
 
 	it('should sanitize message and title', async () => {
@@ -73,13 +70,10 @@ describe('useToast', () => {
 		};
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('alert("xss")');
-			expect(screen.getByRole('alert')).toContainHTML('<p>alert("xss")</p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toHaveTextContent('alert("xss")');
+		expect(alert).toContainHTML('<p>alert("xss")</p>');
 	});
 
 	it('should sanitize but keep valid, allowed HTML tags', async () => {
@@ -91,18 +85,14 @@ describe('useToast', () => {
 
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('Title');
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }).querySelectorAll('*'),
-			).toHaveLength(0);
-			expect(screen.getByRole('alert')).toContainHTML(
-				'<a data-action="reload">Refresh</a> to see the <strong>latest status</strong>.<br /> <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/" target="_blank">More info</a> or go to the <a href="/settings/usage">Usage and plan</a> settings page.',
-			);
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		const heading = within(alert).getByRole('heading', { level: 2 });
+		expect(heading).toHaveTextContent('Title');
+		expect(heading.querySelectorAll('*')).toHaveLength(0);
+		expect(alert).toContainHTML(
+			'<a data-action="reload">Refresh</a> to see the <strong>latest status</strong>.<br /> <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/" target="_blank">More info</a> or go to the <a href="/settings/usage">Usage and plan</a> settings page.',
+		);
 	});
 
 	it('should render component as message, sanitized as well', async () => {
@@ -116,16 +106,10 @@ describe('useToast', () => {
 
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).queryByRole('heading', { level: 2 }),
-			).toHaveTextContent('');
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }).querySelectorAll('*'),
-			).toHaveLength(0);
-			expect(screen.getByRole('alert')).toContainHTML('<p>Test <strong>content</strong></p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toBeEmptyDOMElement();
+		expect(alert).toContainHTML('<p>Test <strong>content</strong></p>');
 	});
 
 	describe('telemetry tracking for error messages', () => {

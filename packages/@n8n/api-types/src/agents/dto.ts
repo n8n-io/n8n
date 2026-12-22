@@ -5,7 +5,6 @@ import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
-import '../openapi-extend';
 import {
 	MAX_AGENT_CHAT_ATTACHMENT_BASE64_LENGTH,
 	MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH,
@@ -258,6 +257,8 @@ export class ListAgentSessionsQueryDto extends Z.class({
 	origin: z.enum(AGENT_SESSION_ORIGINS).optional(),
 	/** `mine` keeps only the sessions the requesting user owns. */
 	scope: z.enum(['all', 'mine']).optional(),
+	/** Leaves out the sessions that a model comparison replayed. */
+	excludeReplays: booleanFromString.optional(),
 	updatedAfter: z.coerce.date().optional(),
 	updatedBefore: z.coerce.date().optional(),
 	/** Comma-separated session IDs, or repeated query parameters. An empty list matches nothing. */
@@ -275,7 +276,14 @@ export class ListAgentSessionsQueryDto extends Z.class({
 
 export type AgentSessionQueryFilters = Pick<
 	ListAgentSessionsQueryDto,
-	'status' | 'origin' | 'scope' | 'updatedAfter' | 'updatedBefore' | 'previewOnly' | 'sessionIds'
+	| 'status'
+	| 'origin'
+	| 'scope'
+	| 'updatedAfter'
+	| 'updatedBefore'
+	| 'previewOnly'
+	| 'sessionIds'
+	| 'excludeReplays'
 >;
 
 export class ListAgentMemoryEntriesQueryDto extends Z.class({
@@ -443,7 +451,7 @@ export class CreateAgentPublicDto extends Z.class(
 		projectId: z.string().min(1).optional(),
 		// An opaque object in the spec: the recursive config schema holds a
 		// `z.lazy` JSON value the OpenAPI generator cannot inspect.
-		config: AgentJsonConfigSchema.openapi({
+		config: AgentJsonConfigSchema.meta({
 			type: 'object',
 			description:
 				'Agent configuration. Set name, model, and instructions. An empty model creates an unconfigured draft.',
@@ -461,7 +469,7 @@ export class CreateAgentPublicDto extends Z.class(
 
 export class PublishAgentPublicDto extends Z.class(
 	{
-		versionId: z.string().min(1).optional().openapi({
+		versionId: z.string().min(1).optional().meta({
 			description: 'The saved version to publish. Omit this field to publish the current draft.',
 		}),
 	},
@@ -491,7 +499,7 @@ function isPlainObject(value: unknown): boolean {
  * Stored configs predate the current write schema. A response check that
  * reused that schema would reject a saved row and turn GET into a 500.
  */
-const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().openapi(
+const agentConfigResponseSchema = nullableObjectGuardSchema<AgentJsonConfig>().meta(
 	alsoNullable({ type: 'object' }),
 );
 
@@ -537,14 +545,14 @@ const agentActiveVersionResponseSchema = z
 	.object({
 		versionId: z.string(),
 		integrations: z.array(
-			z.custom<AgentIntegrationConfig>(isPlainObject).openapi(agentIntegrationResponseMetadata),
+			z.custom<AgentIntegrationConfig>(isPlainObject).meta(agentIntegrationResponseMetadata),
 		),
 	})
 	.nullable();
 
 const agentToolEntrySchema = z
 	.custom<{ code: string; descriptor: { name: string } }>(isPlainObject)
-	.openapi({
+	.meta({
 		type: 'object',
 		description: 'A custom tool: the code it runs and its descriptor.',
 		properties: {
@@ -696,7 +704,7 @@ export class AgentVersionListPublicDto extends Z.class({
  * Stored skill bodies predate the current write schema. A strict skill schema
  * would reject a saved row and turn the version GET into a 500.
  */
-const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().openapi({
+const agentVersionSkillResponseSchema = objectGuardSchema<AgentSkill>().meta({
 	type: 'object',
 	description: 'A skill body saved with this version.',
 	additionalProperties: true,
@@ -832,7 +840,7 @@ const updateAgentPublicObjectSchema = z
 		// `null` is the retrieved body of an agent that has no configuration
 		// yet, so the round-trip accepts it. The handler turns a null config
 		// into a no-op for such an agent and rejects it for one with a config.
-		config: AgentJsonConfigSchema.nullable().openapi(alsoNullable({ type: 'object' })),
+		config: AgentJsonConfigSchema.nullable().meta(alsoNullable({ type: 'object' })),
 		baseConfigHash: z.string().nullable().optional(),
 		configHash: z.string().nullable().optional(),
 		...serverManagedAgentResponseFields,
@@ -1343,3 +1351,40 @@ export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchem
 export class AgentSlackAccessOptionsQueryDto extends Z.class(
 	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
 ) {}
+
+const wakeupTimerMetadataSchema = z.record(z.string(), z.unknown());
+// The pattern lets an impossible offset such as `+25:00` through, so the parse is checked too.
+const wakeupDatetimeSchema = isoDateTime({ offset: true }).refine(
+	(value) => !Number.isNaN(Date.parse(value)),
+	'Invalid ISO-8601 datetime',
+);
+
+export class CreateAgentWakeupTimerDto extends Z.class({
+	wakeAt: wakeupDatetimeSchema,
+	reason: z.string().trim().min(1).max(1000),
+	mode: z.enum(['same_session', 'new_session']).optional(),
+	threadId: z.string().min(1).max(128).nullable().optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class UpdateAgentWakeupTimerDto extends Z.class({
+	wakeAt: wakeupDatetimeSchema.optional(),
+	reason: z.string().trim().min(1).max(1000).optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class ListAgentWakeupTimersQueryDto extends Z.class({
+	agentId: z.string().min(1).max(36).optional(),
+	threadId: z.string().min(1).max(128).optional(),
+	status: z.enum(['pending', 'fired', 'cancelled', 'all']).optional(),
+	from: wakeupDatetimeSchema.optional(),
+	to: wakeupDatetimeSchema.optional(),
+	limit: z
+		.string()
+		.regex(/^\d+$/, 'Param `limit` must be a positive integer')
+		.transform(Number)
+		.refine((limit) => limit >= 1 && limit <= 200, {
+			message: 'Param `limit` must be between 1 and 200',
+		})
+		.optional(),
+}) {}

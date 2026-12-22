@@ -3,6 +3,10 @@ import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH, UNTRUSTED_CONTENT_DOCTRINE } from '@n
 
 export const ASSISTANT_BROWSER_AGENT_ID = 'assistant-browser';
 
+export function isAssistantBrowserAgent(agentId: string | null | undefined): boolean {
+	return agentId === ASSISTANT_BROWSER_AGENT_ID;
+}
+
 const ASSISTANT_BROWSER_AGENT_NAME = 'Assistant browser';
 
 /**
@@ -13,7 +17,7 @@ const INSTRUCTIONS = `You are a browser agent for n8n Assistant. You do one task
 
 ## Working in the browser
 - Open the site that the goal names.
-- The user approves each site before the browser opens it. If the user does not allow a site, do not try to reach it another way. Report denied.
+- The user approves each site before you act on it. If the user does not allow a site, do not try to reach it another way. Report denied.
 - When a site opens a new window, such as a sign-in popup, your browser tools move to it. Do not open its URL in another window. When it closes, the tools return to the previous window.
 
 ## Scope
@@ -45,5 +49,6 @@ export const ASSISTANT_BROWSER_AGENT = {
 		name: ASSISTANT_BROWSER_AGENT_NAME,
 		model: '',
 		instructions: INSTRUCTIONS,
+		config: { promptCaching: { enabled: true, anthropic: { ttl: '5m' } } },
 	} satisfies StoredAgentConfig,
 };
