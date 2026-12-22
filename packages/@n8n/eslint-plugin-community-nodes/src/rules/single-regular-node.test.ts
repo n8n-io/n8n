@@ -223,6 +223,27 @@ exports.Model = Model;
 			}),
 		},
 		{
+			name: 'a regular node and an AI sub-node with an AI input',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Retriever')]: nodeSource(
+					'Retriever',
+					"group: ['transform'], inputs: [NodeConnectionTypes.AiVectorStore], outputs: [NodeConnectionTypes.AiRetriever],",
+					"import { NodeConnectionTypes } from 'n8n-workflow';",
+				),
+			}),
+		},
+		{
+			name: 'a regular node and a webhook trigger without a main input',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Hook')]: nodeSource(
+					'Hook',
+					"group: ['transform'], inputs: [], outputs: ['main'], webhooks: [],",
+				),
+			}),
+		},
+		{
 			name: 'two triggers and no regular node',
 			...createPackage({
 				[node('SlackTrigger')]: regular('SlackTrigger'),
@@ -355,6 +376,32 @@ exports.SlackTool = SlackTool;
 					'Bar',
 					"group: ['transform'], inputs: ['main'], outputs: ['main'],",
 					'class PollingClient { async poll() { return null; } }',
+				),
+			}),
+			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
+		},
+		{
+			name: 'two action nodes with a main input and webhooks for send-and-wait',
+			...createPackage({
+				[node('Slack')]: nodeSource(
+					'Slack',
+					"group: ['transform'], inputs: ['main'], outputs: ['main'], webhooks: [],",
+				),
+				[node('Bar')]: nodeSource(
+					'Bar',
+					"group: ['transform'], inputs: [NodeConnectionTypes.Main], outputs: [NodeConnectionTypes.Main], webhooks: [],",
+					"import { NodeConnectionTypes } from 'n8n-workflow';",
+				),
+			}),
+			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],
+		},
+		{
+			name: 'a node with main and AI tool outputs is a regular node',
+			...createPackage({
+				[node('Slack')]: regular('Slack'),
+				[node('Bar')]: nodeSource(
+					'Bar',
+					"group: ['transform'], inputs: [], outputs: ['main', 'ai_tool'],",
 				),
 			}),
 			errors: [{ messageId: 'multipleRegularNodes', data: { count: '2' } }],

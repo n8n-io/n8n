@@ -11,7 +11,7 @@ import {
 	getPropertyKeyName,
 	getStringLiteralValue,
 	getTopLevelObjectInJson,
-	isAiOnlyNode,
+	isMainConnection,
 	parseNodeFile,
 	readFromNodeDescription,
 	readPackageJsonN8n,
@@ -105,13 +105,23 @@ function readNodeFileSignals(nodeFile: string): NodeFileSignals | null {
 	return signals;
 }
 
+function hasMainInput(description: TSESTree.ObjectExpression): boolean {
+	const inputs = findArrayLiteralProperty(description, 'inputs')?.elements ?? [];
+	return inputs.some((input) => isMainConnection(input) === true);
+}
+
+function hasOnlyAiOutputs(description: TSESTree.ObjectExpression): boolean {
+	const outputs = findArrayLiteralProperty(description, 'outputs')?.elements ?? [];
+	return outputs.length > 0 && outputs.every((output) => isMainConnection(output) === false);
+}
+
 function isTriggerDescription(description: TSESTree.ObjectExpression): boolean {
 	const groups = findArrayLiteralProperty(description, 'group')?.elements ?? [];
 	const polling = findObjectProperty(description, 'polling')?.value ?? null;
 	return (
 		groups.some((group) => getStringLiteralValue(group) === 'trigger') ||
 		getBooleanLiteralValue(polling) === true ||
-		findObjectProperty(description, 'webhooks') !== null
+		(findObjectProperty(description, 'webhooks') !== null && !hasMainInput(description))
 	);
 }
 
@@ -123,7 +133,7 @@ function classifyDescription(description: TSESTree.ObjectExpression): NodeKind {
 	if (isTriggerDescription(description)) {
 		return 'trigger';
 	}
-	return isAiOnlyNode(description) ? 'ai' : 'regular';
+	return hasOnlyAiOutputs(description) ? 'ai' : 'regular';
 }
 
 function classifyNode(nodeFile: string): NodeKind {
@@ -154,7 +164,7 @@ export const SingleRegularNodeRule = createRule({
 		},
 		messages: {
 			multipleRegularNodes:
-				'This package registers {{ count }} regular nodes, but a node that is verified by n8n can only have one regular node. Triggers and AI nodes do not count. Combine the nodes into one node and offer each of them as a "resource".',
+				'This package registers {{ count }} regular nodes, but a package that is verified by n8n can only have one regular node. Triggers and AI nodes do not count. Combine the nodes into one node and offer each of them as a "resource".',
 		},
 		schema: [],
 	},
