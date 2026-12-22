@@ -296,9 +296,9 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
 stays. For a Promote environment with a linked project, n8n first removes the
 project from the base branch of its repository with a commit. When that commit
 fails, n8n still deletes the environment and prints a warning on stderr: the
-repository still holds the project, so remove it there by hand. `--json` keeps
-the warnings in the output. Otherwise nothing in the Git repository changes.
-The open promotion reviews of the environment close in n8n. Their merge
+repository still holds the project, so remove it there by hand. For other
+environments, nothing in the Git repository changes. `--json` keeps the
+warnings in the output. The open promotion reviews of the environment close in n8n. Their merge
 requests stay open on the Git host.
 Open promotion reviews that hold a linked project stop the delete of a Promote
 environment.
@@ -1257,11 +1257,11 @@ base branch of its repository with a commit. When that commit fails, n8n still
 unlinks the project and prints a warning on stderr: the repository still holds
 the project, so remove it there by hand. With an Apply environment it changes
 nothing in Git. `--json` keeps the warnings in the output. n8n refuses the
-unlink while project environments are off, and when you cannot update the project. A project that is
-linked to another environment of that direction stops the unlink. Open
-promotion reviews of a Promote environment that hold the project stop the
-unlink. Close them first. Another operation on a Promote environment also stops
-its unlink: try again when it finishes.
+unlink while project environments are off, and when you cannot update the
+project. A project that is linked to another environment of that direction stops
+the unlink. Open promotion reviews of a Promote environment that hold the
+project stop the unlink. Close them first. Another operation on a Promote
+environment also stops its unlink: try again when it finishes.
 
 ## `promotion-review list` / `get`
 
