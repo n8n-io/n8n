@@ -93,7 +93,13 @@ function onDateInput(key: 'startDate' | 'endDate', event: Event) {
 </script>
 
 <template>
-	<N8nPopover width="360px" align="end" side="bottom" :content-class="$style.popoverContent">
+	<N8nPopover
+		width="360px"
+		align="end"
+		side="bottom"
+		has-outer-padding
+		:content-class="$style.popoverContent"
+	>
 		<template #trigger>
 			<N8nButton
 				variant="outline"

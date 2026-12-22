@@ -969,6 +969,7 @@ onMounted(async () => {
 					<N8nPopover
 						width="304px"
 						:content-class="$style['popover-content']"
+						has-outer-padding
 						style="align-self: normal"
 						z-index="2000"
 					>

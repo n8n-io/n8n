@@ -82,7 +82,13 @@ Default.parameters = {
 export const InFilterPopover: StoryFn = () => ({
 	components: { N8nPopover, N8nButton, N8nInput, N8nSelect, N8nOption },
 	template: `
-		<N8nPopover open :teleported="false" width="304px" content-class="p-s">
+		<N8nPopover
+			open
+			:teleported="false"
+			width="304px"
+			content-class="p-s"
+			has-outer-padding
+		>
 			<template #trigger>
 				<N8nButton class="m-s" variant="outline">Filters</N8nButton>
 			</template>
@@ -116,6 +122,50 @@ InFilterPopover.play = async ({ canvasElement }) => {
 	const style = getComputedStyle(select);
 	const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
 	await expect(outline).toBeGreaterThan(0);
+	await expect(control.left - outline).toBeGreaterThanOrEqual(bounds.left);
+	await expect(control.right + outline).toBeLessThanOrEqual(bounds.right);
+	await expect(control.bottom + outline).toBeLessThanOrEqual(bounds.bottom);
+};
+
+export const InFilterPopoverWithInnerPadding: StoryFn = () => ({
+	components: { N8nPopover, N8nButton, N8nInput, N8nSelect, N8nOption },
+	template: `
+		<N8nPopover open :teleported="false" width="304px">
+			<template #trigger>
+				<N8nButton class="m-s" variant="outline">Filters</N8nButton>
+			</template>
+			<template #content>
+				<div style="display: grid; gap: var(--spacing--xs); padding: var(--spacing--sm)">
+					<N8nInput size="xlarge" placeholder="Search" />
+					<N8nSelect size="xlarge" placeholder="Status">
+						<N8nOption value="active" label="Active" />
+					</N8nSelect>
+				</div>
+			</template>
+		</N8nPopover>
+	`,
+});
+InFilterPopoverWithInnerPadding.parameters = {
+	visual: {
+		target: 'viewport',
+		states: [{ name: 'select', action: 'focus', selector: '[role="combobox"]' }],
+	},
+};
+InFilterPopoverWithInnerPadding.play = async ({ canvasElement }) => {
+	const select = await within(canvasElement).findByRole('combobox');
+	select.focus();
+	const viewport = select.closest('[data-reka-scroll-area-viewport]');
+	const popover = select.closest('[role="dialog"]');
+	if (!viewport || !popover) throw new Error('Expected a scrollable popover');
+	const bounds = viewport.getBoundingClientRect();
+	const popoverBounds = popover.getBoundingClientRect();
+	const control = select.getBoundingClientRect();
+	const style = getComputedStyle(select);
+	const outline = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+	await expect(bounds.left).toBeGreaterThanOrEqual(popoverBounds.left);
+	await expect(bounds.right).toBeLessThanOrEqual(popoverBounds.right);
+	await expect(bounds.top).toBeGreaterThanOrEqual(popoverBounds.top);
+	await expect(bounds.bottom).toBeLessThanOrEqual(popoverBounds.bottom);
 	await expect(control.left - outline).toBeGreaterThanOrEqual(bounds.left);
 	await expect(control.right + outline).toBeLessThanOrEqual(bounds.right);
 	await expect(control.bottom + outline).toBeLessThanOrEqual(bounds.bottom);
