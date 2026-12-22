@@ -97,12 +97,12 @@ export class OAuthAuthorizationCodeService {
 		);
 
 		if (!authCode) return null;
+		const context = oauthFlowContext.getStore();
+		if (context) context.approvedResource = authCode.resource;
 		if (authCode.expiresAt < Date.now()) {
 			await this.authorizationCodeRepository.removeCode(authCode, {});
 			return null;
 		}
-		const context = oauthFlowContext.getStore();
-		if (context) context.approvedResource = authCode.resource;
 		if (redirectUri && authCode.redirectUri !== redirectUri) return null;
 
 		return authCode;

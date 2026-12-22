@@ -20,6 +20,7 @@ import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
 import { AccessToken } from '../database/entities/oauth-access-token.entity';
+import { AuthorizationCode } from '../database/entities/oauth-authorization-code.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';
@@ -751,9 +752,14 @@ describe('POST /mcp-oauth/token', () => {
 		expect(response.body.error).toBeDefined();
 	});
 
-	test.each([undefined, 'https://example.com/mcp-servers/custom'])(
-		'uses the approved resource %s when the redirect URI does not match',
-		async (resource) => {
+	test.each([
+		{ resource: undefined, expired: false },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: false },
+		{ resource: undefined, expired: true },
+		{ resource: 'https://example.com/mcp-servers/custom', expired: true },
+	])(
+		'attributes invalid_grant to the approved resource $resource (expired=$expired)',
+		async ({ resource, expired }) => {
 			const clientId = randomUUID();
 			const redirectUri = 'https://example.com/callback';
 			await Container.get(DataSource)
@@ -772,6 +778,11 @@ describe('POST /mcp-oauth/token', () => {
 				null,
 				resource,
 			);
+			if (expired) {
+				await Container.get(DataSource)
+					.getRepository(AuthorizationCode)
+					.update({ code }, { expiresAt: 0 });
+			}
 			const instanceUrl = Container.get(McpProtectedResource).getResourceUrl();
 			const listener = watchFlowSteps();
 			const response = await testServer.restlessAgent
@@ -781,7 +792,7 @@ describe('POST /mcp-oauth/token', () => {
 					grant_type: 'authorization_code',
 					code,
 					client_id: clientId,
-					redirect_uri: 'https://example.com/other',
+					redirect_uri: expired ? redirectUri : 'https://example.com/other',
 					code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
 					...(resource && { resource: instanceUrl }),
 				});
