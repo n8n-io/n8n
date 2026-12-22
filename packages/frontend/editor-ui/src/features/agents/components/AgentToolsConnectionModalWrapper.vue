@@ -1005,6 +1005,7 @@ function connectRegistryItem(
 		return;
 	}
 
+	if (registryServer.aiGatewayKind === 'action') toolTelemetry.trackAddStarted('gateway_action');
 	const draft: AgentRegistryMcpDraft = {
 		name: makeUniqueName(
 			registryServer.title,

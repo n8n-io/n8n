@@ -3,6 +3,8 @@ import { defineComponent, nextTick, onMounted, watchEffect } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { AI_GATEWAY_MANAGED_TAG, type McpRegistryServerResponse } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
@@ -1481,6 +1483,22 @@ describe('AgentToolsConnectionModalWrapper', () => {
 
 					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
 				});
+			});
+
+			it('reports that the user started adding an action', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn());
+				await flushPromises();
+
+				const item = getItems().find(({ id }) => id === `registry:${readWebPage.slug}`);
+				emitSelectCredential(item!, 'n8nConnectReadWebPageMcpAiGatewayApi', AI_GATEWAY_MANAGED_TAG);
+				await flushPromises();
+
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL,
+					expect.objectContaining({ tool_type: 'gateway_action', source: 'manual' }),
+				);
 			});
 
 			// No own tab: the action sits in the Gateway credits tab, after its nodes.
