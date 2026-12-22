@@ -35,14 +35,14 @@ async function clickApprovalLink(api: ApiHelpers, url: string) {
 	expect(response.ok()).toBe(true);
 }
 
-test.use({ capability: 'gym' });
+test.use({ capability: { services: ['gym'] } });
 
 test.describe(
 	'Send and Wait workflow interactions',
 	{ annotation: [{ type: 'owner', description: 'NODES' }] },
 	() => {
 		test('should complete approval flow when clicking approve URL', async ({ n8n, services }) => {
-			await using slack = await setupSlack(n8n.api, services.gym.slack);
+			const slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -62,7 +62,7 @@ test.describe(
 		});
 
 		test('should complete rejection flow when clicking reject URL', async ({ n8n, services }) => {
-			await using slack = await setupSlack(n8n.api, services.gym.slack);
+			const slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -82,7 +82,7 @@ test.describe(
 		});
 
 		test('should reject requests with invalid signatures', async ({ n8n, services }) => {
-			await using slack = await setupSlack(n8n.api, services.gym.slack);
+			const slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },
@@ -107,7 +107,7 @@ test.describe(
 		});
 
 		test('should complete form submission flow', async ({ n8n, services }) => {
-			await using slack = await setupSlack(n8n.api, services.gym.slack);
+			const slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-form.json',
 				{ transform: slack.withCredential },
@@ -148,7 +148,7 @@ test.describe(
 			n8n,
 			services,
 		}) => {
-			await using slack = await setupSlack(n8n.api, services.gym.slack);
+			const slack = await setupSlack(n8n.api, services.gym.slack);
 			const { workflowId, webhookPath } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',
 				{ transform: slack.withCredential },

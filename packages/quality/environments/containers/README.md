@@ -513,7 +513,7 @@ EOF
 ```
 
 From `packages/quality/environments/containers`, run `pnpm stack --services gym`.
-For Playwright, set `test.use({ capability: 'gym' })`. The stack pins `slack.com`
+For Playwright, set `test.use({ capability: { services: ['gym'] } })`. The stack pins `slack.com`
 and `api.anthropic.com` to the Gym container address. It installs the Gym CA
 in the n8n containers.
 The reference server works with the default Docker security profile.
@@ -521,17 +521,17 @@ Do not use external mode, the global `proxy` service, Keycloak or Redis TLS with
 The `mockServer` service provides a direct endpoint for a single credential. It does
 not set a global proxy. Use it when a test must inspect a model request body.
 
-Use the standard Playwright `services` fixture. For stacks with Gym, it creates one
-tenant per test and deletes it after the test. `services.gym.slack` and
-`services.gym.anthropic` share the tenant but have separate credentials.
+Gym creates one tenant when the stack starts. Use `services.gym.slack` and
+`services.gym.anthropic` to access its providers. Tests on the same worker share
+state. Use distinct channels or prompts. Set `TEST_ISOLATION` in the capability
+environment when a suite needs a separate worker stack.
 To add a provider, define its hostname and helper in `services/gym/` and register
 it in `services/gym/tenant.ts`. The stack routes the provider hostname to Gym.
 
-For Send and Wait, use `await using slack = await setupSlack(api, services.gym.slack)`.
-This helper creates channel `C12345678` and an n8n credential. Pass
+For Send and Wait, use `const slack = await setupSlack(api, services.gym.slack)`.
+This helper creates a unique channel and an n8n credential. Pass
 `transform: slack.withCredential` when you import the workflow. Call
-`slack.deliveredBlocks()` when the workflow enters the waiting state. The helper
-deletes the credential when it goes out of scope.
+`slack.deliveredBlocks()` when the workflow enters the waiting state. The worker removes the container and its state when it stops.
 
 ## AI Gateway (LiteLLM)
 

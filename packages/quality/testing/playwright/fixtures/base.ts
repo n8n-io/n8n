@@ -1,7 +1,6 @@
 import type { CurrentsFixtures, CurrentsWorkerFixtures } from '@currents/playwright';
 import { fixtures as currentsFixtures } from '@currents/playwright';
 import { test as base, expect, request } from '@playwright/test';
-import type { GymTenant } from 'n8n-containers/services/gym';
 import type { ServiceHelpers } from 'n8n-containers/services/types';
 import type { N8NProcessUrl } from 'n8n-containers/stack';
 
@@ -49,7 +48,7 @@ type TestFixtures = EnvironmentTestFixtures & {
 	session: StorageState;
 	setupRequirements: (requirements: TestRequirements) => Promise<void>;
 	/** Type-safe service helpers (mailpit, gitea, proxy, observability, etc.) */
-	services: ServiceHelpers & { gym: GymTenant };
+	services: ServiceHelpers;
 	/**
 	 * Direct URLs to each main instance (bypasses load balancer).
 	 * Empty unless the environment exposes its mains. Index 0 = main-1, Index 1 = main-2, etc.
@@ -215,18 +214,7 @@ export const test = base.extend<
 		await use(async (requirements) => await setupTestRequirements(n8n, context, requirements));
 	},
 
-	services: async ({ environment, n8nStackConfig }, use) => {
-		const { services } = environment;
-		if (!n8nStackConfig.services?.includes('gym')) {
-			await use(services as TestFixtures['services']);
-			return;
-		}
-		// Inherit the stack's lazy helpers without caching a tenant on the worker.
-		await services.gym.withTenant(async (tenant) => {
-			const gym = Object.assign(Object.create(services.gym), tenant);
-			await use(Object.create(services, { gym: { value: gym } }));
-		});
-	},
+	services: async ({ environment }, use) => await use(environment.services),
 });
 
 export { expect };

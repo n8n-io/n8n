@@ -13,6 +13,7 @@ export interface SlackMessage {
 
 type SlackState = { channels: Array<{ id: string; messages: SlackMessage[] }> };
 type Monitor = Array<{
+	seq: number;
 	service: string;
 	request?: { method: string; path: string; status: number };
 }>;
@@ -24,6 +25,9 @@ export const slack = {
 			await client.request('/seed/slack', 'POST', {
 				channel: { id, name, members: 'U01GYMBOT01' },
 			});
+			// The worker shares its monitor. Ignore posts from earlier workflows.
+			const events = await client.request<Monitor>('/monitor');
+			return events.at(-1)?.seq ?? 0;
 		};
 
 		const getMessages = async (channelId: string) => {
@@ -36,10 +40,11 @@ export const slack = {
 			token,
 			createChannel,
 			getMessages,
-			deliveredBlocks: async (channel: string) => {
+			deliveredBlocks: async (channel: string, after: number) => {
 				const events = await client.request<Monitor>('/monitor');
 				const posts = events.filter(
-					({ service, request }) =>
+					({ seq, service, request }) =>
+						seq > after &&
 						service === 'slack' &&
 						request?.method === 'POST' &&
 						request.path === '/api/chat.postMessage',
