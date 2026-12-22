@@ -57,6 +57,13 @@ export interface LeaseClaimerDeps {
 	metrics: LeaseMetrics;
 }
 
+interface ClaimedLease {
+	row: ClaimableLease;
+	fencingToken: number;
+	failedStartAttempts: number;
+	lockReadAtMs: number;
+}
+
 const UNSHOWABLE_ERROR_MESSAGE = 'Holder failed with a value that cannot be shown as text';
 
 /** Never throws: it runs in the holder's catch block, and a throw would skip the release. */
@@ -319,19 +326,43 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, leases, kinds, sessions, txRunner, session, metrics, clock } = this.deps;
+		const { kind, config, session, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
-		const filter = this.claimableFilter(sessionId);
-		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
-			// Every round with a session writes the gauges, because the host drops writes until its metrics start.
-			metrics.setLeasesHeld(kind, this.heldCount);
-			metrics.setLeasesReady(kind, this.readyCount);
-			return false;
-		}
+		// The database timeout cannot end a claim on a dead connection, so the round also gives up on its own.
+		const claimed = await withTimeout(
+			this.claimLeases(sessionId),
+			config.heldLeaseCheckTimeoutMs,
+			() => new OperationalError('Lease claim timed out'),
+		);
 
-		const claimed = await txRunner.run({}, async (ctx) => {
+		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
+		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
+		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
+		if (this.stopped || session.currentSessionId !== sessionId) return false;
+		for (const { row, fencingToken, failedStartAttempts, lockReadAtMs } of claimed) {
+			this.startHolder(row, fencingToken, failedStartAttempts, sessionId, lockReadAtMs);
+		}
+		// Every round with a session writes the gauges, because the host drops writes until its metrics start.
+		metrics.setLeasesHeld(kind, this.heldCount);
+		metrics.setLeasesReady(kind, this.readyCount);
+		return claimed.length === config.claimBatch;
+	}
+
+	/** Claims up to one batch for the session and returns the claimed leases once the claim committed. */
+	private async claimLeases(sessionId: string): Promise<ClaimedLease[]> {
+		const { kind, config, leases, kinds, sessions, txRunner, clock } = this.deps;
+		const timeoutMs = config.heldLeaseCheckTimeoutMs;
+		const startedMs = clock.monotonicMs();
+		const filter = this.claimableFilter(sessionId);
+		if (!(await leases.hasClaimableWithoutLocking(filter, timeoutMs, {}))) return [];
+
+		return await txRunner.run({}, async (ctx) => {
+			await leases.limitFencedTransaction(
+				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+				ctx,
+			);
 			const counter = await kinds.lockAndFetchTokenCounter(kind, ctx);
 			if (counter === undefined) return [];
 			// The session can expire while the claim waits for the kind lock.
@@ -355,6 +386,10 @@ export class LeaseClaimer implements LeaseSessionListener {
 				};
 			});
 			await leases.assignToSession(kind, sessionId, assignments, ctx);
+			// The round no longer waits for a claim past its limit, so a commit would leave the leases without holders.
+			if (clock.monotonicMs() - startedMs >= timeoutMs) {
+				throw new OperationalError('Lease claim timed out');
+			}
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,
@@ -362,17 +397,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 				lockReadAtMs,
 			}));
 		});
-
-		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
-		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
-		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
-		if (this.stopped || session.currentSessionId !== sessionId) return false;
-		for (const { row, fencingToken, failedStartAttempts, lockReadAtMs } of claimed) {
-			this.startHolder(row, fencingToken, failedStartAttempts, sessionId, lockReadAtMs);
-		}
-		metrics.setLeasesHeld(kind, this.heldCount);
-		metrics.setLeasesReady(kind, this.readyCount);
-		return claimed.length === config.claimBatch;
 	}
 
 	private claimableFilter(sessionId: string): ClaimableFilter {

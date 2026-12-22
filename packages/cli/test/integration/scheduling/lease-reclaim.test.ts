@@ -181,4 +181,54 @@ describe('lease reclaim by the same instance', () => {
 
 		expect(starts[0].leaseSessionId).toBe(assign.mock.calls[0][1]);
 	});
+
+	describe('when the first claim hangs', () => {
+		let endHang: () => void;
+
+		/** Runs `hang` in the first claim: inside its transaction, or after its commit. */
+		const hangFirstClaim = (place: 'before commit' | 'after commit') => {
+			const hang = new Promise<void>((resolve) => (endHang = resolve));
+			const runner = Container.get(TransactionRunner);
+			const realRun: Run = runner.run.bind(runner);
+			const assign = vi.spyOn(leases, 'assignToSession');
+			vi.spyOn(runner, 'run').mockImplementation(async (context, fn, options) => {
+				let isFirstClaim = false;
+				const result = await realRun(
+					context,
+					async (ctx) => {
+						const value = await fn(ctx);
+						isFirstClaim = assign.mock.calls.length === 1 && assign.mock.calls[0][3] === ctx;
+						if (isFirstClaim && place === 'before commit') await hang;
+						return value;
+					},
+					options,
+				);
+				if (isFirstClaim && place === 'after commit') await hang;
+				return result;
+			});
+		};
+
+		afterEach(() => endHang());
+
+		it('runs the lease once when the commit never answers', async () => {
+			hangFirstClaim('after commit');
+
+			await holdLeases();
+			await waitForStarts(1);
+			await waitForClaimRounds(CLAIM_ROUNDS);
+
+			expect(starts).toHaveLength(1);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'runs the lease when the claim keeps its transaction open',
+			async () => {
+				hangFirstClaim('before commit');
+
+				await holdLeases();
+
+				await waitForStarts(1);
+			},
+		);
+	});
 });

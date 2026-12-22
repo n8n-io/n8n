@@ -165,7 +165,7 @@ describe('LeaseRepository', () => {
 
 	describe('hasClaimableWithoutLocking', () => {
 		it('reports false when the kind has no rows', async () => {
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(false);
 		});
 
 		it.each([
@@ -174,13 +174,13 @@ describe('LeaseRepository', () => {
 		])('reports true for %s', async (_name, holder) => {
 			await insertLease('a', { leaseSessionId: await holder() });
 
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(true);
 		});
 
 		it('ignores rows of another kind', async () => {
 			await insertOtherKindLease();
 
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(false);
 		});
 
 		it('applies the same predicate as lockAndFetchClaimable', async () => {
@@ -192,6 +192,7 @@ describe('LeaseRepository', () => {
 			await expect(
 				repository.hasClaimableWithoutLocking(
 					filter({ maxFailedStartAttempts: 5, excludedKeys: k('unfinished') }),
+					5000,
 					{},
 				),
 			).resolves.toBe(false);
@@ -200,7 +201,7 @@ describe('LeaseRepository', () => {
 		it('reports false when the only row is removed', async () => {
 			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
 
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(false);
 		});
 	});
 
@@ -346,7 +347,7 @@ describe('LeaseRepository', () => {
 			const other = await insertSession();
 			await insertLease('a', { leaseSessionId: other, revokedAt: pastDeadline() });
 
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(true);
 			expect(await claimableKeys()).toEqual(['a']);
 		});
 
@@ -410,7 +411,7 @@ describe('LeaseRepository', () => {
 		])('skips %s', async (_name, overrides) => {
 			await insertLease('a', await overrides());
 
-			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			await expect(repository.hasClaimableWithoutLocking(filter(), 5000, {})).resolves.toBe(false);
 			expect(await claimableKeys()).toEqual([]);
 		});
 	});
@@ -1576,6 +1577,9 @@ describe('LeaseRepository', () => {
 					await expect(
 						repository.fetchHeldIdsAndTokens(kind, ownSessionId, 100, {}),
 					).rejects.toThrow('statement timeout');
+					await expect(repository.hasClaimableWithoutLocking(filter(), 100, {})).rejects.toThrow(
+						'statement timeout',
+					);
 				} finally {
 					unlock();
 					await blocker;
@@ -2184,14 +2188,19 @@ describe('LeaseRepository', () => {
 			async (maxFailedStartAttempts) => {
 				await expect(
 					async () =>
-						await repository.hasClaimableWithoutLocking(filter({ maxFailedStartAttempts }), {}),
+						await repository.hasClaimableWithoutLocking(
+							filter({ maxFailedStartAttempts }),
+							5000,
+							{},
+						),
 				).rejects.toThrow(UnexpectedError);
 			},
 		);
 
 		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
 			await expect(
-				async () => await repository.hasClaimableWithoutLocking(filter({ handoverSeconds }), {}),
+				async () =>
+					await repository.hasClaimableWithoutLocking(filter({ handoverSeconds }), 5000, {}),
 			).rejects.toThrow(UnexpectedError);
 			await expect(
 				async () => await repository.lockAndFetchClaimable(filter({ handoverSeconds }), 1, {}),

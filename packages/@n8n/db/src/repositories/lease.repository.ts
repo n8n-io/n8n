@@ -205,15 +205,21 @@ export class LeaseRepository {
 		this.tableName = dataSource.driver.escape(`${config.tablePrefix}lease`);
 	}
 
-	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
+	/** Returns true when the session can claim at least one lease of the kind now; takes no lock; on Postgres the database cancels the read after `timeoutMs`. */
 	async hasClaimableWithoutLocking(
 		filter: ClaimableFilter,
+		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l').select('1', 'found');
-		this.whereClaimable(query, filter);
-		const row = await query.limit(1).getRawOne();
-		return row !== undefined;
+		return await this.readWithin(timeoutMs, ctx, async (readCtx) => {
+			const query = this.table
+				.managerFor(readCtx)
+				.createQueryBuilder(Lease, 'l')
+				.select('1', 'found');
+			this.whereClaimable(query, filter);
+			const row = await query.limit(1).getRawOne();
+			return row !== undefined;
+		});
 	}
 
 	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and ID, each with the database time of this statement. */
@@ -323,12 +329,10 @@ export class LeaseRepository {
 			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 		}
 		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
-			if (this.isPostgres) {
-				await this.limitFencedTransaction(
-					{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
-					txCtx,
-				);
-			}
+			await this.limitFencedTransaction(
+				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+				txCtx,
+			);
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
 				.select(['l.id', 'l.removedAt', 'l.revokedAt', 'l.readyAt'])
@@ -472,19 +476,31 @@ export class LeaseRepository {
 		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<HeldLeaseToken[]> {
-		if (!this.isPostgres) return await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, ctx);
+		return await this.readWithin(
+			timeoutMs,
+			ctx,
+			async (readCtx) => await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, readCtx),
+		);
+	}
+
+	/** Runs the read; on Postgres the database cancels it after `timeoutMs`, so a stuck read frees its connection. */
+	private async readWithin<T>(
+		timeoutMs: number,
+		ctx: OperationContext,
+		read: (ctx: OperationContext) => Promise<T>,
+	): Promise<T> {
+		if (!this.isPostgres) return await read(ctx);
 		assertNonNegativeSafeInteger(timeoutMs, 'timeoutMs');
 		return await this.transactionRunner.run(ctx, async (txCtx) => {
 			const manager = this.table.managerFor(txCtx);
 			const [{ previous }]: Array<{ previous: string }> = await manager.query(
 				"SELECT current_setting('statement_timeout') AS previous",
 			);
-			// Postgres cancels the read itself, so a stuck read frees its connection.
 			await manager.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
-			const rows = await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, txCtx);
+			const result = await read(txCtx);
 			// SET LOCAL lasts until the transaction ends, which may be a caller's; a failed read aborts that transaction anyway.
 			await manager.query("SELECT set_config('statement_timeout', $1, true)", [previous]);
-			return rows;
+			return result;
 		});
 	}
 
@@ -543,13 +559,14 @@ export class LeaseRepository {
 		return await sessionAlive();
 	}
 
-	/** Sets transaction-local timeouts that bound the current transaction. */
+	/** Sets transaction-local timeouts that bound the current transaction on Postgres; does nothing on SQLite, which has no such timeouts. */
 	async limitFencedTransaction(
 		limits: FencedTransactionLimits,
 		ctx: OperationContext,
 	): Promise<void> {
 		// A timeout of 0 turns the Postgres timeout off.
 		for (const [name, value] of Object.entries(limits)) assertPositiveSafeInteger(value, name);
+		if (!this.isPostgres) return;
 		const manager = this.table.managerFor(ctx);
 		if ('transactionTimeoutMs' in limits) {
 			await manager.query(`SET LOCAL transaction_timeout = ${limits.transactionTimeoutMs}`);
