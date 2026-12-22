@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import {
 	ExecutionUsageDto,
 	toExecutionUsage,
@@ -109,11 +108,6 @@ export interface ProjectExecutionUsagePage {
 	count: number;
 	data: ProjectExecutionUsageListItemDto[];
 }
-
-export class ListProjectExecutionUsageQueryDto extends Z.class({
-	limit: publicApiPaginationSchema.limit,
-	cursor: z.string().optional(),
-}) {}
 
 /** The usage of one project that has a policy, with the limit of that policy. */
 export type ProjectUsageWithPolicySource = {

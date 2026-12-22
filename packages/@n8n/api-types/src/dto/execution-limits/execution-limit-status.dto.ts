@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
+import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import {
 	ExecutionUsageDto,
 	toExecutionUsage,
@@ -84,6 +85,11 @@ export class ProjectExecutionLimitStatusListItemDto extends Z.class({
 export class ProjectExecutionLimitStatusListDto extends Z.class({
 	data: z.array(ProjectExecutionLimitStatusListItemDto.schema),
 	nextCursor: z.string().nullable(),
+}) {}
+
+export class ListProjectExecutionLimitStatusQueryDto extends Z.class({
+	limit: publicApiPaginationSchema.limit,
+	cursor: z.string().optional(),
 }) {}
 
 export function toInstanceExecutionLimitStatus(

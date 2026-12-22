@@ -1,6 +1,7 @@
 import type { ExecutionUsageSource } from '../execution-usage.dto';
 import {
 	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
 	ProjectExecutionLimitStatusDto,
 	ProjectExecutionLimitStatusListDto,
 	ProjectExecutionLimitStatusListItemDto,
@@ -180,5 +181,17 @@ describe('ProjectExecutionLimitStatusListDto', () => {
 		expect(
 			ProjectExecutionLimitStatusListDto.safeParse({ data: [], nextCursor: null }).success,
 		).toBe(true);
+	});
+});
+
+describe('ListProjectExecutionLimitStatusQueryDto', () => {
+	test('uses the default limit, caps the limit at 250, and keeps the cursor', () => {
+		expect(ListProjectExecutionLimitStatusQueryDto.parse({})).toEqual({ limit: 100 });
+		expect(ListProjectExecutionLimitStatusQueryDto.parse({ limit: '1000', cursor: 'abc' })).toEqual(
+			{
+				limit: 250,
+				cursor: 'abc',
+			},
+		);
 	});
 });
