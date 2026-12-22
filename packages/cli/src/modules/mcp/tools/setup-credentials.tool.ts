@@ -57,7 +57,7 @@ const outputSchema = {
 					.string()
 					.optional()
 					.describe(
-						'The account that signed in, as the service names it: an email, a login or a user ID. For Slack OAuth it is the Slack user ID. Absent when the service does not give it.',
+						'The account that signed in, as the service names it: a login or a user ID. For Slack OAuth it is the Slack user ID. Absent when the service does not give it, or gives an email address.',
 					),
 			}),
 		)
@@ -164,6 +164,8 @@ export const createSetupCredentialsTool = (
 			parameters: { workflowId, can_open_link: canOpenLink, answer: action ?? 'none' },
 		};
 
+		// Each poll skips the credentials that a previous poll found connected.
+		const connectedIds = new Set<string>();
 		const readMissing = async () => {
 			const workflow = await getMcpWorkflow(
 				workflowId,
@@ -174,7 +176,9 @@ export const createSetupCredentialsTool = (
 			const unfinishedIds = new Set<string>();
 			await Promise.all(
 				listAssignedCredentials(workflow.nodes).map(async ({ credentialId }) => {
-					if (!(await isConnected(credentialId))) unfinishedIds.add(credentialId);
+					if (connectedIds.has(credentialId)) return;
+					const isFinished = await isConnected(credentialId);
+					(isFinished ? connectedIds : unfinishedIds).add(credentialId);
 				}),
 			);
 			return {

@@ -28,6 +28,8 @@ export const readCredentialDataForEditor = async (
  * Reads the account that a credential signs in as, for example a Slack user ID. The value is a
  * label from the service, so it survives redaction. `undefined` when the grant cannot read
  * credentials.
+ *
+ * An email address is personal data that the client did not ask for, so the reader omits it.
  */
 export function createAccountReader(
 	user: User,
@@ -44,7 +46,7 @@ export function createAccountReader(
 			credentialsFinderService,
 		);
 		const account = credential?.data.accountIdentifier;
-		return typeof account === 'string' && account ? account : undefined;
+		return typeof account === 'string' && account && !account.includes('@') ? account : undefined;
 	};
 }
 

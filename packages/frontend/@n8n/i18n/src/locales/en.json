@@ -4447,6 +4447,8 @@
 	"connectAccounts.usedBy": "Used by {nodes}",
 	"connectAccounts.connect": "Connect",
 	"connectAccounts.enterDetails": "Enter details",
+	"connectAccounts.checkDetails": "Check details",
+	"connectAccounts.failed": "Couldn't connect with these details",
 	"connectAccounts.connected": "Connected",
 	"connectAccounts.busy": "Finish signing in to {account} in the other window to continue.",
 	"connectAccounts.privacy": "Your sign-in details are stored in n8n. They aren't shared with your AI assistant.",

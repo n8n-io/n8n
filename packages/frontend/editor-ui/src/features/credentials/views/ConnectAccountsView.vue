@@ -76,11 +76,26 @@ const isWrongUser = computed(() => {
 	return typeof expected === 'string' && expected !== usersStore.currentUserId;
 });
 
+function getAssignedCredentials(item: AccountItem) {
+	return (item.nodeBindings ?? []).map(({ nodeName }) => ({
+		nodeName,
+		assigned: setup.getNodeByName(nodeName)?.credentials?.[item.credentialType],
+	}));
+}
+
+/** A form saves its credential before the test, so a wrong key is also assigned to the nodes. */
+function getFailedCredentialId(item: AccountItem) {
+	return getAssignedCredentials(item)
+		.map(({ assigned }) => assigned?.id)
+		.find((id) => id && credentialsStore.credentialTestResults.get(id) === 'error');
+}
+
 const items = computed(() =>
 	setup.derivedCredentialItems.value
 		.filter((item): item is AccountItem => item.kind === 'credential')
 		.map((item) => {
 			const restriction = credentialTypeRestriction(item.credentialType);
+			const hasFailed = getFailedCredentialId(item) !== undefined;
 			return {
 				item,
 				name: getAppNameFromNodeName(
@@ -89,7 +104,8 @@ const items = computed(() =>
 				nodes: (item.nodeBindings ?? []).map(({ nodeName }) => nodeName),
 				restriction,
 				// The workflow cannot use a restricted account, also when it is connected.
-				isDone: !restriction && setup.isItemDone(item),
+				isDone: !restriction && !hasFailed && setup.isItemDone(item),
+				hasFailed,
 				isOneClick: oauth.canOAuthCredentialQuickConnect(item.credentialType),
 			};
 		})
@@ -115,7 +131,10 @@ async function attach(item: AccountItem, credentialId: string) {
 		const credential = credentialsStore.getCredentialById(credentialId);
 		await bindCredential(
 			workflowId.value,
-			(item.nodeBindings ?? []).map(({ nodeName }) => nodeName),
+			// A node that already has a working account keeps it.
+			getAssignedCredentials(item)
+				.filter(({ assigned }) => !setup.isCredentialConfigured(assigned))
+				.map(({ nodeName }) => nodeName),
 			{ id: credential.id, name: credential.name, type: item.credentialType },
 		);
 		await setup.refreshWorkflow({ force: true });
@@ -129,6 +148,15 @@ async function connect(item: AccountItem) {
 	const node = nodeName ? setup.getNodeByName(nodeName) : undefined;
 
 	if (!oauth.canOAuthCredentialQuickConnect(item.credentialType)) {
+		const failedCredentialId = getFailedCredentialId(item);
+		if (failedCredentialId) {
+			uiStore.openExistingCredential(failedCredentialId, {
+				hideAskAssistant: true,
+				workflowId: workflowId.value,
+				contextNode: node,
+			});
+			return;
+		}
 		uiStore.openNewCredential(
 			item.credentialType,
 			false,
@@ -232,7 +260,7 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 
 				<ul :class="$style.list">
 					<li
-						v-for="{ item, name, nodes, restriction, isDone, isOneClick } in items"
+						v-for="{ item, name, nodes, restriction, isDone, hasFailed, isOneClick } in items"
 						:key="item.id"
 						:class="$style.row"
 						data-test-id="connect-accounts-item"
@@ -240,7 +268,10 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 						<CredentialIcon :credential-type-name="item.credentialType" :size="24" />
 						<div :class="$style.details">
 							<N8nText bold>{{ name }}</N8nText>
-							<N8nText size="small" color="text-light">
+							<N8nText v-if="hasFailed" size="small" color="danger">
+								{{ i18n.baseText('connectAccounts.failed') }}
+							</N8nText>
+							<N8nText v-else size="small" color="text-light">
 								{{
 									i18n.baseText('connectAccounts.usedBy', {
 										interpolate: { nodes: nodes.join(', ') },
@@ -282,7 +313,11 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 								:aria-describedby="busyMessage && busyMessageId"
 								@click="connect(item)"
 							>
-								{{ i18n.baseText('connectAccounts.enterDetails') }}
+								{{
+									i18n.baseText(
+										hasFailed ? 'connectAccounts.checkDetails' : 'connectAccounts.enterDetails',
+									)
+								}}
 							</N8nButton>
 						</N8nTooltip>
 					</li>

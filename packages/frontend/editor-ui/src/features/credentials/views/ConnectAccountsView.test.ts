@@ -6,7 +6,10 @@ import type { ICredentialType } from 'n8n-workflow';
 import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
+import { getWorkflow } from '@/app/api/workflows';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
@@ -20,6 +23,10 @@ const { createAndAuthorize, credentialTypeRestriction } = vi.hoisted(() => ({
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	useRoute: () => ({ params: { workflowId: 'wf-1' }, query: {} }),
+}));
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getWorkflow: vi.fn(),
 }));
 vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
 	useCredentialOAuth: () => ({
@@ -36,7 +43,7 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 }));
 vi.mock('@/features/setupPanel/setupPanel.utils', () => ({
 	getNodeCredentialTypes: (_provider: unknown, { name }: { name: string }) =>
-		name === 'Slack' ? ['slackOAuth2Api'] : ['telegramApi'],
+		name.startsWith('Slack') ? ['slackOAuth2Api'] : ['telegramApi'],
 	getNodeParametersIssues: () => ({}),
 }));
 
@@ -122,5 +129,76 @@ describe('ConnectAccountsView', () => {
 		finishSignIn(null);
 		await vi.waitFor(() => expect(other).not.toHaveAttribute('aria-disabled', 'true'));
 		expect(screen.queryByRole('status')).not.toBeInTheDocument();
+	});
+
+	it('attaches a new account only to the nodes that need one', async () => {
+		const teamAccount = { id: 'c-team', name: 'Team Slack', type: 'slackOAuth2Api' };
+		const myAccount = { id: 'c-mine', name: 'My Slack', type: 'slackOAuth2Api' };
+		const workflow = createTestWorkflow({
+			id: 'wf-1',
+			versionId: 'v1',
+			nodes: [
+				createTestNode({ name: 'Slack' }),
+				createTestNode({
+					name: 'Slack alerts',
+					credentials: { slackOAuth2Api: { id: 'c-team', name: 'Team Slack' } },
+				}),
+			],
+		});
+		mockedStore(useWorkflowsListStore).fetchWorkflow.mockResolvedValue(workflow);
+		vi.mocked(getWorkflow).mockResolvedValue({ ...workflow, checksum: 'sum-1' } as never);
+		credentialsStore.getUsableCredentialsForScope = vi
+			.fn()
+			.mockReturnValue({ 'c-team': teamAccount });
+		credentialsStore.getCredentialById = vi.fn().mockReturnValue(myAccount);
+		createAndAuthorize.mockResolvedValue(myAccount);
+		const { updateWorkflow } = mockedStore(useWorkflowsStore);
+		renderComponent();
+
+		await userEvent.click(await screen.findByRole('button', { name: /Connect$/ }));
+
+		await vi.waitFor(() => expect(updateWorkflow).toHaveBeenCalledTimes(1));
+		expect(updateWorkflow).toHaveBeenCalledWith('wf-1', {
+			nodes: [
+				expect.objectContaining({
+					name: 'Slack',
+					credentials: { slackOAuth2Api: { id: 'c-mine', name: 'My Slack' } },
+				}),
+				expect.objectContaining({
+					name: 'Slack alerts',
+					credentials: { slackOAuth2Api: { id: 'c-team', name: 'Team Slack' } },
+				}),
+			],
+			versionId: 'v1',
+			expectedChecksum: 'sum-1',
+		});
+	});
+
+	it('does not show an account as connected when its test failed, and reopens its details', async () => {
+		mockedStore(useWorkflowsListStore).fetchWorkflow.mockResolvedValue(
+			createTestWorkflow({
+				id: 'wf-1',
+				nodes: [
+					createTestNode({
+						name: 'Telegram',
+						credentials: { telegramApi: { id: 'c-bot', name: 'Bot' } },
+					}),
+				],
+			}),
+		);
+		credentialsStore.getUsableCredentialsForScope = vi
+			.fn()
+			.mockReturnValue({ 'c-bot': { id: 'c-bot', name: 'Bot', type: 'telegramApi' } });
+		credentialsStore.credentialTestResults = new Map([['c-bot', 'error']]);
+		const { openExistingCredential } = mockedStore(useUIStore);
+		renderComponent();
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Check details' }));
+
+		expect(openExistingCredential).toHaveBeenCalledWith('c-bot', expect.anything());
+		expect(screen.queryByText('Connected')).not.toBeInTheDocument();
+
+		credentialsStore.credentialTestResults = new Map([['c-bot', 'success']]);
+		expect(await screen.findByText('Connected')).toBeInTheDocument();
 	});
 });

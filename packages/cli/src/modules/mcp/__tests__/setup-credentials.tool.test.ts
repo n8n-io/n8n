@@ -14,7 +14,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import type { ToolHandlerResult } from '../mcp.types';
-import { createConnectionReader } from '../tools/credential-utils';
+import { createAccountReader, createConnectionReader } from '../tools/credential-utils';
 import { createSetupCredentialsTool } from '../tools/setup-credentials.tool';
 import {
 	findMissingCredentials,
@@ -204,10 +204,58 @@ describe('setup_credentials MCP tool', () => {
 		});
 	});
 
+	it('checks a connected credential one time while it waits for the others', async () => {
+		vi.useFakeTimers();
+		try {
+			const partly = slackNode({
+				credentials: { ...connected.credentials, slackApi: { id: 'c2', name: 'Bot' } },
+			});
+			isConnected.mockImplementation(async (id: string) => id === 'c2');
+			const pending = setup(partly).handler({ workflowId: 'wf-1' }, ctx({ url: {} }, 'accept'));
+			await vi.advanceTimersByTimeAsync(40);
+
+			expect(structured(await pending)).toMatchObject({ status: 'pending' });
+			const checkedIds = isConnected.mock.calls.map(([id]) => id);
+			expect(checkedIds.filter((id) => id === 'c2')).toHaveLength(1);
+			expect(checkedIds.filter((id) => id === 'c1').length).toBeGreaterThan(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('does not send a link when nothing is missing', async () => {
 		const result = await setup(connected).handler({ workflowId: 'wf-1' }, ctx({ url: {} }));
 
 		expect(structured(result)).toMatchObject({ status: 'connected' });
+	});
+});
+
+describe('createAccountReader', () => {
+	const createReader = (accountIdentifier: string, allowedToolNames?: Set<string>) =>
+		createAccountReader(
+			user,
+			allowedToolNames,
+			mockInstance(CredentialsService, {
+				decrypt: vi.fn().mockResolvedValue({ accountIdentifier }),
+			}),
+			mockInstance(CredentialsFinderService, {
+				// The user can edit `own` and can only use `shared`.
+				findCredentialForUser: vi.fn(async (id: string, _user: User, scopes: string[]) =>
+					id === 'own' || !scopes.includes('credential:update') ? new CredentialsEntity() : null,
+				),
+			}),
+		);
+
+	it.each([
+		['a service user ID', 'own', 'U123', 'U123'],
+		['an email address', 'own', 'ada@example.com', undefined],
+		['an account that the user cannot edit', 'shared', 'U123', undefined],
+	])('handles %s', async (_label, id, identifier, expected) => {
+		expect(await createReader(identifier)?.(id)).toBe(expected);
+	});
+
+	it('is not available to a grant that cannot read credentials', () => {
+		expect(createReader('U123', new Set(['setup_credentials']))).toBeUndefined();
 	});
 });
 
