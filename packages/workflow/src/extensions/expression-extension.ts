@@ -243,6 +243,7 @@ export const extendTransform = (expression: string): { code: string } | undefine
 							patchNode = types.builders.memberExpression(
 								valueMemberExpression,
 								currentNode.property,
+								currentNode.computed,
 							);
 							// In the case of a call expression we take the arguments and make the
 							// callee our chain value.

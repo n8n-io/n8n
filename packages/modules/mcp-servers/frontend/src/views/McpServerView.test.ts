@@ -872,7 +872,7 @@ describe('McpServerView', () => {
 
 			expect(track).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL,
-				{ server_id: server.id, client: 'claude-ai', method: 'copy_url' },
+				{ server_id: server.id, client: 'n8n-werk', method: 'copy_url' },
 			);
 		});
 

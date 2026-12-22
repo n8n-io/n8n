@@ -61,6 +61,11 @@ const sandboxValue = computed(() => {
 });
 const searchValue = computed(() => {
 	if (configuration.searchState.value === 'notset') return notSet.value;
+	if (configuration.searchState.value === 'native') {
+		return i18n.baseText(
+			configuration.nativeSearchWarning.value ?? 'instanceAi.onboarding.search.nativeValue',
+		);
+	}
 	if (configuration.searchState.value === 'disabled') {
 		return i18n.baseText('instanceAi.onboarding.disabled');
 	}
@@ -150,6 +155,7 @@ onMounted(async () => {
 			:model-value="modelValue"
 			:sandbox-value="sandboxValue"
 			:search-value="searchValue"
+			:search-locked="searchEnvConfigured"
 			@setup="startAt()"
 			@setup-later="setUpLater"
 			@open-step="editStep"

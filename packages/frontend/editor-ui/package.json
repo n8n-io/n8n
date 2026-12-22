@@ -126,7 +126,6 @@
     "change-case": "catalog:",
     "chart.js": "catalog:frontend",
     "comlink": "^4.4.1",
-    "core-js": "^3.40.0",
     "cron": "catalog:",
     "curlconverter": "^4.12.0",
     "dateformat": "catalog:frontend",

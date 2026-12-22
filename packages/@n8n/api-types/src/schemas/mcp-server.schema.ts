@@ -850,6 +850,8 @@ export type McpServerActionSource = z.infer<typeof mcpServerActionSourceSchema>;
 
 /** Client IDs shown on the share page and Connect modal setup picker. */
 export const MCP_SERVER_SHARE_CLICK_CLIENTS = [
+	'n8n-werk',
+	'nod',
 	'claude-code',
 	'codex',
 	'gemini-cli',

@@ -220,7 +220,7 @@ removeFieldsContaining.doc = {
 			evaluated: "{ city: 'hanoi', age: 42 }",
 		},
 		{
-			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('Han')",
+			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('han')",
 			evaluated: '{ age: 42 }',
 		},
 		{
@@ -301,7 +301,7 @@ toJsonString.doc = {
 	examples: [
 		{
 			example: "({ name: 'Mr Nathan', age: 42 }).toJsonString()",
-			evaluated: '\'{"name":"Nathan","age":42}\'',
+			evaluated: '\'{"name":"Mr Nathan","age":42}\'',
 		},
 	],
 	docURL:
