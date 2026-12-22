@@ -473,7 +473,7 @@ describe('usePostMessageHandler', () => {
 
 		it.each([
 			{ reason: 'a non-parent sender', event: { source: window } },
-			{ reason: 'an opaque origin', event: { origin: 'null' } },
+			{ reason: 'a custom scheme', event: { origin: 'app://host' } },
 			{ reason: 'an invalid request ID', requestId: 'invalid' },
 			{ reason: 'a non-demo view', route: 'workflow' },
 		])('does not confirm a preview for $reason', async ({ event, requestId, route }) => {
@@ -514,10 +514,13 @@ describe('usePostMessageHandler', () => {
 			expect(postMessage).not.toHaveBeenCalled();
 		});
 
-		it('confirms the preview to its parent only after import and canvas fit', async () => {
+		it.each([
+			[origin, origin],
+			['null', '*'],
+		])('confirms a preview from %s only after import and canvas fit', async (sender, target) => {
 			const pending = Promise.withResolvers<void>();
 			mockImportWorkflowExact.mockReturnValueOnce(pending.promise);
-			openPreview();
+			openPreview(previewRequestId, { origin: sender });
 			await flushPromises();
 			expect(postMessage).not.toHaveBeenCalled();
 			pending.resolve();
@@ -528,7 +531,7 @@ describe('usePostMessageHandler', () => {
 			await flushPromises();
 			expect(postMessage).toHaveBeenCalledExactlyOnceWith(
 				'{"command":"workflowRendered","previewRequestId":"95b87649-ed04-4398-8134-e37147f4314f"}',
-				origin,
+				target,
 			);
 		});
 	});

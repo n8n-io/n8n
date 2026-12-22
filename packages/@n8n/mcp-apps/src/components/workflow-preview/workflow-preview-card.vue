@@ -43,6 +43,7 @@ watch(
 		clearPreviewReadyTimeout();
 
 		previewReadyTimeout = setTimeout(() => {
+			previewReadyTimeout = undefined;
 			emit('previewError', t('workflowPreview.error.previewUnavailable'));
 		}, PREVIEW_READY_TIMEOUT_MS);
 	},
@@ -108,10 +109,12 @@ function getPreviewErrorMessage(message: Record<string, unknown>) {
 }
 
 function handlePolicyViolation(event: SecurityPolicyViolationEvent) {
+	if (previewReadyTimeout === undefined) return;
 	if (event.disposition !== 'enforce' || event.effectiveDirective !== 'frame-src') return;
 	const origin = getPreviewOrigin();
 	// Browsers can omit the path of a blocked cross-origin URL.
 	if (origin && (event.blockedURI === origin || event.blockedURI.startsWith(`${origin}/`))) {
+		clearPreviewReadyTimeout();
 		emit('frameBlocked');
 	}
 }

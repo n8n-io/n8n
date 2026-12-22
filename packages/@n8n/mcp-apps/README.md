@@ -102,12 +102,12 @@ The instance flag `179_mcp_workflow_preview` assigns `control` (no app) or
 `test` (preview). An unassigned instance keeps its current preview setting.
 `N8N_MCP_APPS_ENABLED=false` takes precedence. Other apps do not use this flag.
 
-Use the first assigned `MCP workflow create attempted` event per instance for
-both groups. Check the split and `preview_registered` before comparing results.
-For each complete seven-day window, measure whether the instance successfully
-ran a workflow it created through MCP in that window. Also compare creation and
-publishing. Group by the client on the first attempt. Include failed attempts
-and instances without client telemetry.
+Start each instance's seven-day window at its first `MCP workflow create
+attempted` event, even if validation fails. Only calls with create and read
+access and an assigned variant count. Check the split and `preview_registered`.
+Use `User called mcp tool` for successful `create_workflow_from_code` calls
+and workflow IDs. Compare successful runs and publishing by original group
+and client brand, including instances without client events.
 
 For delivery, join events by instance and workflow ID. Count each workflow once.
 The original `workflow-preview app rendered successfully` event only means the

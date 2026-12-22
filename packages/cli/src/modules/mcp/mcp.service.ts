@@ -202,7 +202,10 @@ export type McpFeatureFlags = {
 	minifiedInstructionsVariant?: string;
 };
 
-type WorkflowPreviewVariant = 'control' | 'test' | 'unassigned';
+type WorkflowPreviewExposure = {
+	variant: 'control' | 'test';
+	preview_registered: boolean;
+};
 
 type McpAppTelemetryResolution = {
 	telemetry: McpAppTelemetryConfig;
@@ -412,35 +415,10 @@ export class McpService {
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
-		return (
-			tool: ToolDefinition<ToolShape, ToolHandlerResult>,
-			previewVariant?: WorkflowPreviewVariant,
-		) => {
+		return (tool: ToolDefinition<ToolShape, ToolHandlerResult>) => {
 			// `ToolHandler` is a union of 1- and 2-arity signatures, so we invoke it
 			// through a generic callable and narrow the result back to a tool result.
 			const invoke = tool.handler as (...handlerArgs: unknown[]) => Promise<ToolHandlerResult>;
-
-			const trackCreate = (status: 'success' | 'error', workflowId?: string) => {
-				if (!previewVariant || tool.name !== MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName) return;
-
-				try {
-					const ui = tool.config._meta?.ui;
-					this.telemetry.track(TELEMETRY_EVENT.MCP.WORKFLOW_CREATE_ATTEMPTED, {
-						user_id: user.id,
-						client_name: clientInfo?.name,
-						client_version: clientInfo?.version,
-						variant: previewVariant,
-						...(previewVariant !== 'unassigned' && {
-							[`$feature/${MCP_WORKFLOW_PREVIEW_FLAG}`]: previewVariant,
-						}),
-						preview_registered: isRecord(ui) && ui.resourceUri === WORKFLOW_PREVIEW_APP_URI,
-						status,
-						workflow_id: workflowId,
-					});
-				} catch {
-					this.logger.debug('Could not track MCP workflow creation');
-				}
-			};
 
 			const instrumentedHandler = async (...handlerArgs: unknown[]) => {
 				const workflowId = getWorkflowId(handlerArgs[0]);
@@ -463,9 +441,6 @@ export class McpService {
 							}
 						: await invoke(...handlerArgs);
 					const { status, errorMessage } = getToolCallOutcome(result);
-					const outputWorkflowId = isInputRequired(result)
-						? undefined
-						: getWorkflowId(result?.structuredContent);
 					// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 					if (
 						(tool.name === 'create_workflow_from_code' || tool.name === 'update_workflow') &&
@@ -476,7 +451,7 @@ export class McpService {
 							userId: user.id,
 							toolName: tool.name,
 							status,
-							workflowId: outputWorkflowId,
+							workflowId: getWorkflowId(result.structuredContent),
 							structuredContent: result.structuredContent,
 						});
 					}
@@ -484,7 +459,9 @@ export class McpService {
 					this.eventService.emit('mcp-tool-called', {
 						user,
 						toolName: tool.name,
-						workflowId: workflowId ?? outputWorkflowId,
+						workflowId:
+							workflowId ??
+							(isInputRequired(result) ? undefined : getWorkflowId(result?.structuredContent)),
 						status,
 						errorMessage,
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
@@ -492,7 +469,6 @@ export class McpService {
 						clientName: clientInfo?.name,
 						...loginOf(ctx),
 					});
-					trackCreate(status, outputWorkflowId);
 					return result;
 				} catch (error) {
 					this.eventService.emit('mcp-tool-called', {
@@ -506,7 +482,6 @@ export class McpService {
 						clientName: clientInfo?.name,
 						...loginOf(ctx),
 					});
-					trackCreate('error');
 					throw error;
 				}
 			};
@@ -573,11 +548,11 @@ export class McpService {
 		// The builder walkthrough is only useful when the grant can actually
 		// create workflows; a read-only grant gets the plain intro instead of
 		// steps referencing tools it cannot call.
-		const createToolAllowed =
+		const builderInstructionsEnabled =
 			builderEnabled &&
 			(allowedToolNames?.has(MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName) ?? true);
 		const agentsEnabled = areAgentToolsAvailable(this.globalConfig, this.moduleRegistry);
-		// Same rationale as createToolAllowed: a grant that cannot call
+		// Same rationale as builderInstructionsEnabled: a grant that cannot call
 		// the agent tools gets no agent build walkthrough.
 		const agentInstructionsEnabled =
 			agentsEnabled && (allowedToolNames?.has(MCP_CREATE_AGENT_TOOL_NAME) ?? true);
@@ -611,7 +586,7 @@ export class McpService {
 						this.moduleRegistry.isActive('instance-ai') &&
 						this.globalConfig.activityLog.enabled &&
 						contextToolsAllowed,
-					isBuilderEnabled: createToolAllowed,
+					isBuilderEnabled: builderInstructionsEnabled,
 					isN8nConnectAvailable: n8nConnectAvailable,
 					isAgentsEnabled: agentInstructionsEnabled,
 					isUserPreferencesEnabled: userPreferencesInstructionsEnabled,
@@ -624,11 +599,6 @@ export class McpService {
 			},
 		);
 
-		const previewEligible = createToolAllowed && this.globalConfig.endpoints.mcpAppsEnabled;
-		const previewVariant =
-			previewEligible && this.globalConfig.diagnostics.enabled
-				? await this.resolveWorkflowPreviewVariant()
-				: undefined;
 		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
 		const registerResource = this.createResourceRegistrar(server);
 
@@ -639,7 +609,7 @@ export class McpService {
 				return;
 			}
 
-			registerTool(tool, previewVariant);
+			registerTool(tool);
 		};
 
 		// Existing tools
@@ -999,8 +969,9 @@ export class McpService {
 		}
 
 		// Workflow builder tools (enabled via N8N_MCP_BUILDER_ENABLED)
+		let preview: WorkflowPreviewExposure | undefined;
 		if (builderEnabled) {
-			await this.registerBuilderTools(
+			preview = await this.registerBuilderTools(
 				server,
 				user,
 				dataTableOps,
@@ -1008,7 +979,6 @@ export class McpService {
 				registerResource,
 				allowedToolNames,
 				readMigrationFindings,
-				previewEligible && previewVariant !== 'control',
 				clientInfo,
 				ctx,
 			);
@@ -1051,7 +1021,7 @@ export class McpService {
 			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
-		this.attachToolResponseTelemetry(server, user.id, clientInfo, INVALID_PARAMS);
+		this.attachToolResponseTelemetry(server, user.id, clientInfo, INVALID_PARAMS, preview);
 		return server;
 	}
 
@@ -1061,6 +1031,7 @@ export class McpService {
 		userId: string,
 		clientInfo: McpClientInfo | undefined,
 		invalidParamsCode: number,
+		preview?: WorkflowPreviewExposure,
 	) {
 		const clientName = typeof clientInfo?.name === 'string' ? clientInfo.name : '';
 		const caller = {
@@ -1070,6 +1041,30 @@ export class McpService {
 		};
 		const connect = server.connect.bind(server);
 		server.connect = async (transport) => {
+			// The SDK calls the existing listener before it validates tool arguments.
+			if (preview) {
+				const onmessage = transport.onmessage;
+				transport.onmessage = (message, extra) => {
+					onmessage?.(message, extra);
+					if (
+						!('id' in message && 'method' in message) ||
+						message.method !== 'tools/call' ||
+						message.params?.name !== MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName
+					) {
+						return;
+					}
+
+					try {
+						this.telemetry.track(TELEMETRY_EVENT.MCP.WORKFLOW_CREATE_ATTEMPTED, {
+							...caller,
+							...preview,
+							[`$feature/${MCP_WORKFLOW_PREVIEW_FLAG}`]: preview.variant,
+						});
+					} catch {
+						this.logger.debug('Could not track MCP workflow creation');
+					}
+				};
+			}
 			const send = transport.send.bind(transport);
 			transport.send = async (message, options) => {
 				await send(message, options);
@@ -1159,12 +1154,12 @@ export class McpService {
 		);
 	}
 
-	private async resolveWorkflowPreviewVariant(): Promise<WorkflowPreviewVariant> {
+	private async resolveWorkflowPreviewVariant() {
 		try {
 			const flag = await this.postHogClient.getFeatureFlagForInstance(MCP_WORKFLOW_PREVIEW_FLAG);
-			return flag === 'control' || flag === 'test' ? flag : 'unassigned';
+			return flag === 'control' || flag === 'test' ? flag : undefined;
 		} catch {
-			return 'unassigned';
+			return undefined;
 		}
 	}
 
@@ -1176,10 +1171,9 @@ export class McpService {
 		registerResource: RegisterResourceFn,
 		allowedToolNames: Set<string> | undefined,
 		readMigrationFindings: ReadWorkflowMigrationFindings | undefined,
-		previewEnabled: boolean,
 		clientInfo?: McpClientInfo,
 		ctx: OperationContext = {},
-	) {
+	): Promise<WorkflowPreviewExposure | undefined> {
 		await this.nodeCatalogService.initialize();
 
 		// Only surfaces that can follow up with an install step opt into the
@@ -1267,11 +1261,17 @@ export class McpService {
 			ctx,
 		);
 
-		// The preview app only accompanies the create tool, so both are gated
-		// together by the granted scopes. The app tool goes through the same
-		// registrar as every other tool (schema bridging + instrumentation);
-		// only its _meta marks it as backed by the preview app resource.
-		if (previewEnabled) {
+		// The preview reads the new workflow with get_workflow_details.
+		const previewEligible =
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			(!allowedToolNames ||
+				(allowedToolNames.has(createTool.name) && allowedToolNames.has('get_workflow_details')));
+		const variant =
+			previewEligible && this.globalConfig.diagnostics.enabled
+				? await this.resolveWorkflowPreviewVariant()
+				: undefined;
+		const previewRegistered = previewEligible && variant !== 'control';
+		if (previewRegistered) {
 			const appTelemetry = this.buildMcpAppTelemetryConfig();
 			registerWorkflowPreviewApp(server, {
 				instanceOrigin: appTelemetry.instanceOrigin,
@@ -1414,6 +1414,8 @@ export class McpService {
 		// so all clients can access the SDK reference regardless of resource support.
 		const sdkRefTool = createGetWorkflowSdkReferenceTool(user, this.telemetry);
 		registerIfAllowed(sdkRefTool);
+
+		return variant ? { variant, preview_registered: previewRegistered } : undefined;
 	}
 
 	/**

@@ -26,16 +26,14 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 	WORKFLOW_CREATE_ATTEMPTED: {
 		name: 'MCP workflow create attempted',
 		description:
-			'The instance MCP server handled create_workflow_from_code with MCP apps enabled. Registration does not confirm that the client displayed the preview. Exclude unassigned attempts from the experiment.',
+			'The instance MCP server received a create_workflow_from_code call in the workflow preview experiment. This includes calls with invalid arguments. Registration does not confirm that the client displayed the preview.',
 		properties: z.object({
 			user_id: z.string(),
-			client_name: z.string().optional(),
-			client_version: z.string().optional(),
-			variant: z.enum(['control', 'test', 'unassigned']),
-			'$feature/179_mcp_workflow_preview': z.enum(['control', 'test']).optional(),
+			client_brand: clientBrand,
+			client_type: clientType,
+			variant: z.enum(['control', 'test']),
+			'$feature/179_mcp_workflow_preview': z.enum(['control', 'test']),
 			preview_registered: z.boolean(),
-			status: z.enum(['success', 'error']),
-			workflow_id: z.string().optional(),
 		}),
 	},
 	OAUTH_FLOW_SUMMARY: {

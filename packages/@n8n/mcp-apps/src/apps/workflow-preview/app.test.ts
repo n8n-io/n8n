@@ -51,6 +51,16 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+function violation(disposition: string) {
+	document.dispatchEvent(
+		Object.assign(new Event('securitypolicyviolation'), {
+			blockedURI: WORKFLOW_PREVIEW_ORIGIN,
+			effectiveDirective: 'frame-src',
+			disposition,
+		}),
+	);
+}
+
 describe('workflow preview app', () => {
 	it('tries an unknown policy and collapses if the iframe never becomes ready', async () => {
 		vi.useFakeTimers();
@@ -67,15 +77,6 @@ describe('workflow preview app', () => {
 
 	it('collapses on an enforced CSP block for the preview, not a report-only warning', async () => {
 		await mountPreview();
-		function violation(disposition: string) {
-			document.dispatchEvent(
-				Object.assign(new Event('securitypolicyviolation'), {
-					blockedURI: WORKFLOW_PREVIEW_ORIGIN,
-					effectiveDirective: 'frame-src',
-					disposition,
-				}),
-			);
-		}
 		violation('report');
 		await nextTick();
 		expect(root.querySelector('iframe')).not.toBeNull();
@@ -121,6 +122,9 @@ describe('workflow preview app', () => {
 				expect.objectContaining({ workflow_id: 'wf', mcp_client_name: 'host' }),
 			],
 		]);
+		violation('enforce');
+		await nextTick();
+		expect(root.querySelector('iframe')).not.toBeNull();
 		expect(sendSizeChanged).not.toHaveBeenCalled();
 	});
 

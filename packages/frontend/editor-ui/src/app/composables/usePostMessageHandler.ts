@@ -84,19 +84,14 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 		}
 	}
 
-	async function handleOpenWorkflow(
-		json: {
-			workflow: WorkflowDataUpdate;
-			projectId?: string;
-			tidyUp?: boolean;
-			canOpenNDV?: boolean;
-			suppressNotifications?: boolean;
-			allowErrorNotifications?: boolean;
-			previewRequestId?: string;
-		},
-		{ origin, source }: MessageEvent,
-	) {
-		const version = ++workspaceVersion;
+	async function handleOpenWorkflow(json: {
+		workflow: WorkflowDataUpdate;
+		projectId?: string;
+		tidyUp?: boolean;
+		canOpenNDV?: boolean;
+		suppressNotifications?: boolean;
+		allowErrorNotifications?: boolean;
+	}) {
 		canOpenNDV.value =
 			canOpenNDVFromRouteQuery(route.query.canOpenNDV) && json.canOpenNDV !== false;
 
@@ -134,18 +129,22 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 		if (json.tidyUp === true) {
 			canvasEventBus.emit('tidyUp', { source: 'import-workflow-data' });
 		}
+	}
 
-		const { previewRequestId } = json;
-		const { nodes } = json.workflow;
+	function confirmPreviewOnFit(
+		{ origin, source }: MessageEvent,
+		previewRequestId: string,
+		nodes: WorkflowDataUpdate['nodes'],
+		version: number,
+	) {
 		if (
-			!previewRequestId ||
 			!isUuid(previewRequestId) ||
 			!nodes?.length ||
 			version !== workspaceVersion ||
 			route.name !== VIEWS.DEMO ||
 			window === window.parent ||
 			source !== window.parent ||
-			!/^https?:\/\//.test(origin)
+			(origin !== 'null' && !/^https?:\/\//.test(origin))
 		) {
 			return;
 		}
@@ -159,9 +158,10 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 					nodes.length === nodeIds.size &&
 					nodes.every(({ id }) => nodeIds.has(id))
 				) {
+					// Opaque parents can only receive '*'. Echo only their request ID.
 					window.parent.postMessage(
 						JSON.stringify({ command: 'workflowRendered', previewRequestId }),
-						origin,
+						origin === 'null' ? '*' : origin,
 					);
 				}
 			},
@@ -282,7 +282,11 @@ export function usePostMessageHandler({ currentWorkflowDocumentStore }: PostMess
 			const json = JSON.parse(messageEvent.data);
 			if (json && json.command === 'openWorkflow') {
 				try {
-					await handleOpenWorkflow(json, messageEvent);
+					const version = ++workspaceVersion;
+					await handleOpenWorkflow(json);
+					if (json.previewRequestId) {
+						confirmPreviewOnFit(messageEvent, json.previewRequestId, json.workflow.nodes, version);
+					}
 				} catch (e) {
 					reportErrorToParent(i18n.baseText('openWorkflow.workflowImportError'));
 					toast.showError(e, i18n.baseText('openWorkflow.workflowImportError'));

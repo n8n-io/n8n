@@ -1063,9 +1063,9 @@ describe('McpService scope enforcement', () => {
 		});
 	});
 
-	it('registers the MCP app and the marked create tool when it is in scope', async () => {
+	it('registers the preview and create tool with workflow read and write scopes', async () => {
 		const server = await buildService().getServer(user, mcpFeatureFlags(), undefined, {
-			grantedScopes: ['workflow:write'],
+			grantedScopes: ['workflow:read', 'workflow:write'],
 		});
 
 		expect(getRegisteredToolNames(server)).toContain('create_workflow_from_code');
