@@ -86,6 +86,8 @@ const isWrongUser = computed(() => {
 	return typeof expected === 'string' && expected !== usersStore.currentUserId;
 });
 
+const canConnect = computed(() => !isWrongUser.value && !isLoading.value && !hasLoadError.value);
+
 function getAssignedState(assigned: INodeCredentialsDetails | undefined): AssignedState {
 	if (setup.isCredentialConfigured(assigned)) return 'connected';
 	if (!assigned?.id || setup.getUsableCredential(assigned.id)) return 'needed';
@@ -178,6 +180,15 @@ const heading = computed(() => {
 		? i18n.baseText('connectAccounts.complete.headingOwnOnly')
 		: i18n.baseText('connectAccounts.complete.heading');
 });
+
+const signedInAs = computed(() => {
+	const { fullName, email } = usersStore.currentUser ?? {};
+	if (!email) return '';
+	return fullName
+		? i18n.baseText('oauth.consentView.signedInAs', { interpolate: { name: fullName, email } })
+		: i18n.baseText('oauth.consentView.signedInAsEmail', { interpolate: { email } });
+});
+const instanceHost = window.location.host;
 
 /** A one-click account blocks HTTP Request nodes, so there the user sets the domains in the form. */
 function isOneClick(item: AccountItem) {
@@ -305,147 +316,161 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 
 <template>
 	<main :class="$style.overlay">
-		<div :class="$style.card" data-test-id="connect-accounts-view">
-			<N8nLogo size="small" collapsed release-channel="stable" />
-
-			<N8nCallout v-if="isWrongUser" theme="warning" data-test-id="connect-accounts-wrong-user">
-				{{
-					i18n.baseText('connectAccounts.wrongUser', {
-						interpolate: { email: usersStore.currentUser?.email ?? '' },
-					})
-				}}
-			</N8nCallout>
-
-			<N8nSpinner v-else-if="isLoading" />
-
-			<N8nCallout v-else-if="hasLoadError" theme="danger" role="alert">
-				{{ i18n.baseText('connectAccounts.error.load') }}
-				<template #actions>
-					<N8nButton variant="outline" size="small" @click="load">
-						{{ i18n.baseText('generic.retry') }}
-					</N8nButton>
-				</template>
-			</N8nCallout>
-
-			<template v-else>
-				<header :class="$style.header" aria-live="polite">
-					<N8nText tag="h1" size="xlarge" bold>
-						{{ heading }}
-					</N8nText>
-					<N8nText color="text-light">
+		<div :class="$style.column" data-test-id="connect-accounts-view">
+			<N8nLogo size="large" release-channel="stable" />
+			<div :class="$style.card">
+				<div :class="$style.body">
+					<N8nCallout v-if="isWrongUser" theme="warning" data-test-id="connect-accounts-wrong-user">
 						{{
-							isComplete
-								? i18n.baseText('connectAccounts.complete.description')
-								: i18n.baseText('connectAccounts.description', {
-										interpolate: { workflow: workflowName },
-									})
+							i18n.baseText('connectAccounts.wrongUser', {
+								interpolate: { email: usersStore.currentUser?.email ?? '' },
+							})
 						}}
-					</N8nText>
-				</header>
+					</N8nCallout>
 
-				<ul :class="$style.list">
-					<li
-						v-for="{
-							item,
-							name,
-							nodes,
-							others,
-							restriction,
-							isDone,
-							isManagedByOther,
-							hasFailed,
-							isOneClick: canSignIn,
-						} in items"
-						:key="item.id"
-						:class="$style.row"
-						data-test-id="connect-accounts-item"
-					>
-						<CredentialIcon :credential-type-name="item.credentialType" :size="24" />
-						<div :class="$style.details">
-							<N8nText bold>{{ name }}</N8nText>
-							<N8nText v-if="hasFailed" size="small" color="danger">
-								{{ i18n.baseText('connectAccounts.failed') }}
-							</N8nText>
-							<N8nText v-else size="small" color="text-light">
-								{{
-									i18n.baseText('connectAccounts.usedBy', {
-										interpolate: { nodes },
-									})
-								}}
-							</N8nText>
-							<N8nText
-								v-for="{ nodeName, assignedName } in others"
-								:key="nodeName"
-								size="small"
-								color="text-light"
-							>
-								{{
-									i18n.baseText('connectAccounts.otherAccount', {
-										interpolate: { node: nodeName, credential: assignedName },
-									})
-								}}
-							</N8nText>
-						</div>
-						<span v-if="restriction" :class="$style.restricted">
-							<N8nText size="small" color="text-light">
-								{{ scopeLabel(restriction) }}
-							</N8nText>
-							<CredentialTypeRestrictedMarker
-								telemetry-source="connect_accounts"
-								placement="field"
-								:name="name"
-								:restriction="restriction"
-								@contact-admin="(audience) => requestContactAdmin(name, audience)"
-							/>
-						</span>
-						<N8nText v-else-if="isDone && isManagedByOther" size="small" color="text-light">
-							{{ i18n.baseText('connectAccounts.managedByOther') }}
-						</N8nText>
-						<span v-else-if="isDone" :class="$style.connected">
-							<N8nIcon icon="circle-check" size="small" />
-							{{ i18n.baseText('connectAccounts.connected') }}
-						</span>
-						<QuickConnectButton
-							v-else-if="canSignIn"
-							:credential-type-name="item.credentialType"
-							:service-name="name"
-							:label="i18n.baseText('connectAccounts.connect')"
-							:disabled="busyMessage !== undefined && item.id !== busyItemId"
-							:disabled-tooltip="busyMessage"
-							:aria-describedby="busyMessage && busyMessageId"
-							@click="connect(item)"
-						/>
-						<N8nTooltip v-else as-child :disabled="!busyMessage" :content="busyMessage">
-							<N8nButton
-								variant="outline"
-								:disabled="busyMessage !== undefined"
-								focusable-when-disabled
-								:aria-describedby="busyMessage && busyMessageId"
-								@click="connect(item)"
-							>
-								{{
-									i18n.baseText(
-										hasFailed ? 'connectAccounts.checkDetails' : 'connectAccounts.enterDetails',
-									)
-								}}
+					<N8nSpinner v-else-if="isLoading" />
+
+					<N8nCallout v-else-if="hasLoadError" theme="danger" role="alert">
+						{{ i18n.baseText('connectAccounts.error.load') }}
+						<template #actions>
+							<N8nButton variant="outline" size="small" @click="load">
+								{{ i18n.baseText('generic.retry') }}
 							</N8nButton>
-						</N8nTooltip>
-					</li>
-				</ul>
+						</template>
+					</N8nCallout>
 
-				<div v-if="busyMessage" :class="$style.busy">
-					<N8nText :id="busyMessageId" size="small" role="status">
-						{{ busyMessage }}
-					</N8nText>
-					<N8nButton variant="ghost" size="small" @click="oauth.cancelAuthorize()">
-						{{ i18n.baseText('connectAccounts.cancelSignIn') }}
-					</N8nButton>
+					<template v-else>
+						<header :class="$style.header" aria-live="polite">
+							<N8nText tag="h1" size="xlarge" bold>
+								{{ heading }}
+							</N8nText>
+							<N8nText color="text-light">
+								{{
+									isComplete
+										? i18n.baseText('connectAccounts.complete.description')
+										: i18n.baseText('connectAccounts.description', {
+												interpolate: { workflow: workflowName },
+											})
+								}}
+							</N8nText>
+						</header>
+
+						<ul :class="$style.list">
+							<li
+								v-for="{
+									item,
+									name,
+									nodes,
+									others,
+									restriction,
+									isDone,
+									isManagedByOther,
+									hasFailed,
+									isOneClick: canSignIn,
+								} in items"
+								:key="item.id"
+								:class="$style.row"
+								data-test-id="connect-accounts-item"
+							>
+								<CredentialIcon :credential-type-name="item.credentialType" :size="24" />
+								<div :class="$style.details">
+									<N8nText bold>{{ name }}</N8nText>
+									<N8nText v-if="hasFailed" size="small" color="danger">
+										{{ i18n.baseText('connectAccounts.failed') }}
+									</N8nText>
+									<N8nText v-else size="small" color="text-light">
+										{{
+											i18n.baseText('connectAccounts.usedBy', {
+												interpolate: { nodes },
+											})
+										}}
+									</N8nText>
+									<N8nText
+										v-for="{ nodeName, assignedName } in others"
+										:key="nodeName"
+										size="small"
+										color="text-light"
+									>
+										{{
+											i18n.baseText('connectAccounts.otherAccount', {
+												interpolate: { node: nodeName, credential: assignedName },
+											})
+										}}
+									</N8nText>
+								</div>
+								<span v-if="restriction" :class="$style.restricted">
+									<N8nText size="small" color="text-light">
+										{{ scopeLabel(restriction) }}
+									</N8nText>
+									<CredentialTypeRestrictedMarker
+										telemetry-source="connect_accounts"
+										placement="field"
+										:name="name"
+										:restriction="restriction"
+										@contact-admin="(audience) => requestContactAdmin(name, audience)"
+									/>
+								</span>
+								<N8nText v-else-if="isDone && isManagedByOther" size="small" color="text-light">
+									{{ i18n.baseText('connectAccounts.managedByOther') }}
+								</N8nText>
+								<span v-else-if="isDone" :class="$style.connected">
+									<N8nIcon icon="circle-check" size="small" />
+									{{ i18n.baseText('connectAccounts.connected') }}
+								</span>
+								<QuickConnectButton
+									v-else-if="canSignIn"
+									:credential-type-name="item.credentialType"
+									:service-name="name"
+									:label="i18n.baseText('connectAccounts.connect')"
+									:disabled="busyMessage !== undefined && item.id !== busyItemId"
+									:disabled-tooltip="busyMessage"
+									:aria-describedby="busyMessage && busyMessageId"
+									@click="connect(item)"
+								/>
+								<N8nTooltip v-else as-child :disabled="!busyMessage" :content="busyMessage">
+									<N8nButton
+										variant="outline"
+										:disabled="busyMessage !== undefined"
+										focusable-when-disabled
+										:aria-describedby="busyMessage && busyMessageId"
+										@click="connect(item)"
+									>
+										{{
+											i18n.baseText(
+												hasFailed ? 'connectAccounts.checkDetails' : 'connectAccounts.enterDetails',
+											)
+										}}
+									</N8nButton>
+								</N8nTooltip>
+							</li>
+						</ul>
+
+						<div v-if="busyMessage" :class="$style.busy">
+							<N8nText :id="busyMessageId" size="small" role="status">
+								{{ busyMessage }}
+							</N8nText>
+							<N8nButton variant="ghost" size="small" @click="oauth.cancelAuthorize()">
+								{{ i18n.baseText('connectAccounts.cancelSignIn') }}
+							</N8nButton>
+						</div>
+					</template>
 				</div>
-
-				<N8nText v-if="!isComplete" size="small" color="text-light">
-					{{ i18n.baseText('connectAccounts.privacy') }}
-				</N8nText>
-			</template>
+				<div v-if="canConnect" :class="$style.privacy">
+					<N8nIcon icon="lock" size="medium" />
+					<div :class="$style.header">
+						<N8nText size="small" bold>
+							{{ i18n.baseText('connectAccounts.privacy.title') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('connectAccounts.privacy.description') }}
+						</N8nText>
+					</div>
+				</div>
+			</div>
+			<div :class="$style.identity" data-test-id="connect-accounts-identity">
+				<N8nText size="small" color="text-light">{{ signedInAs }}</N8nText>
+				<N8nText size="small" color="text-light">{{ instanceHost }}</N8nText>
+			</div>
 		</div>
 		<ContactAdminModal
 			v-model:open="isContactAdminOpen"
@@ -466,25 +491,59 @@ onBeforeUnmount(() => oauth.cancelAuthorize());
 	display: flex;
 	justify-content: center;
 	align-items: flex-start;
-	padding: var(--spacing--4xl) var(--spacing--sm);
+	padding: var(--spacing--2xl) var(--spacing--sm);
 	overflow-y: auto;
 	scrollbar-gutter: stable;
 	background: var(--background--subtle);
 	@include mixins.scroll-bar;
 }
 
-.card {
+.column {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
+	align-items: center;
 	width: 100%;
 	max-width: 36rem;
-	padding: var(--spacing--xl);
+}
+
+.card {
+	width: 100%;
+	overflow: hidden;
 	background: var(--background--surface);
 	background-clip: padding-box;
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	box-shadow: var(--shadow--sm);
+}
+
+.body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
+	padding: var(--spacing--xl);
+
+	&:not(:last-child) {
+		padding-bottom: var(--spacing--sm);
+	}
+}
+
+.privacy {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm) var(--spacing--xl);
+	color: var(--text-color--subtle);
+	background: var(--background--subtle);
+	border-top: var(--border);
+}
+
+.identity {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	margin-top: var(--spacing--md);
+	text-align: center;
 }
 
 .header,
