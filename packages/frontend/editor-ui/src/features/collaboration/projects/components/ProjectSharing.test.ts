@@ -9,6 +9,8 @@ import { i18n, useI18n } from '@n8n/i18n';
 import type * as I18nModule from '@n8n/i18n';
 import type { ProjectListItem } from '../projects.types';
 import type { ProjectSearchFn } from '../projects.utils';
+import { DEBOUNCE_TIME } from '@/app/constants';
+import { getDebounceTime } from '@n8n/composables/useDebounce';
 
 vi.mock('@n8n/i18n', async (importOriginal) => {
 	const actual = await importOriginal<typeof I18nModule>();
@@ -328,28 +330,36 @@ describe('ProjectSharing', () => {
 	});
 
 	it('keeps the selected project name when the search excludes it', async () => {
-		const selected = { ...createProjectListItem('team'), name: 'Archive' };
-		const searchFn = vi.fn(async (query: string) => {
-			if (query && query !== selected.name) return { count: 0, data: [] };
-			return { count: 1, data: [selected] };
-		});
-		const { getByTestId } = renderComponent({
-			props: {
-				searchFn,
-				modelValue: selected,
-			},
-		});
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		try {
+			const selected = { ...createProjectListItem('team'), name: 'Archive' };
+			const searchFn = vi.fn(async (query: string) => {
+				if (query && query !== selected.name) return { count: 0, data: [] };
+				return { count: 1, data: [selected] };
+			});
+			const { getByTestId } = renderComponent({
+				props: {
+					searchFn,
+					modelValue: selected,
+				},
+			});
 
-		const projectSelect = getByTestId('project-sharing-select');
-		const input = within(projectSelect).getByRole('combobox');
-		await waitFor(() => expect(input).toHaveValue(selected.name));
+			const projectSelect = getByTestId('project-sharing-select');
+			const input = within(projectSelect).getByRole('combobox');
+			await waitFor(() => expect(input).toHaveValue(selected.name));
 
-		await userEvent.type(input, 'zzz');
-		await waitFor(() => expect(searchFn).toHaveBeenCalledWith('zzz'));
-		await userEvent.keyboard('{Escape}');
+			await user.type(input, 'zzz');
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			expect(searchFn).toHaveBeenCalledWith('zzz');
 
-		await waitFor(() => expect(input).toHaveValue(selected.name));
-		expect(searchFn.mock.calls.map((call) => call[0])).not.toContain(selected.id);
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(input).toHaveValue(selected.name));
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			expect(searchFn.mock.calls.map((call) => call[0])).not.toContain(selected.id);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('should render home project as owner when defined', async () => {
