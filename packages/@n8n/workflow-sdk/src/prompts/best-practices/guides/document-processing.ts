@@ -76,12 +76,12 @@ Choose extraction method based on document type and content:
 - The Extract from File node has multiple operations, each for a specific file type:
   - "Extract from PDF" for PDF files
   - "Extract from MS Excel" for Excel files (.xlsx, .xls)
-  - "Extract from MS Word" for Word documents (.docx, .doc)
   - "Extract from CSV" for CSV files
   - "Extract from HTML" for HTML files
   - "Extract from RTF" for Rich Text Format files
   - "Extract from Text File" for plain text files
 - Using the wrong operation will result in errors or empty output
+- No operation reads Word (.docx) or PowerPoint (.pptx). Both are zip archives of XML: set the binary \`fileExtension\` to \`zip\` in a Code node, unzip with the Compression node, then strip the tags from \`word/document.xml\` or from each \`ppt/slides/slideN.xml\`
 
 ### Decision Tree for Extraction
 1. **Check file type** → Route to appropriate extraction method
