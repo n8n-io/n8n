@@ -1,0 +1,33 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_317c9570f4acdf::t_110c7e3900a72d 296-300,1254-1258
+packages/@n8n/cli/src/commands/promotion-environment/remove-project.ts
+  s_317c9570f4acdf::t_ef6bfb904d619a 7,23-27,31
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_317c9570f4acdf::t_110c7e3900a72d 379-383
+  s_317c9570f4acdf::t_a619ebb29b1a56 384-385
+packages/@n8n/cli/src/base-command.ts
+  s_317c9570f4acdf::t_ef6bfb904d619a 152-163
+packages/@n8n/cli/src/commands/promotion-environment/delete.ts
+  s_317c9570f4acdf::t_ef6bfb904d619a 7,18-19,23
+packages/@n8n/cli/src/client.ts
+  s_317c9570f4acdf::t_ef6bfb904d619a 278-280,514,542-544
+packages/@n8n/cli/src/__tests__/promotion-environment-leave-warnings.test.ts
+  s_317c9570f4acdf::t_2096a6f4747d99 58,88
+  s_317c9570f4acdf::t_b5aad7f1dc7323 1-57,59-87,89-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6d91c4b8e092d172a9f688f690cc40955d664042",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
