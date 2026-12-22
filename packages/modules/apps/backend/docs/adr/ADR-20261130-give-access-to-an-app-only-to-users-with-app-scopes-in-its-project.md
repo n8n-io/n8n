@@ -1,4 +1,4 @@
-# Give only members of the app project access to an app
+# Give access to an app only to users with app scopes in its project
 
 Date: 2026-11-30
 
@@ -14,20 +14,23 @@ An app belongs to one project. At first, each app had a visibility: `public` for
 sign-in, `instance` for all n8n users, or `project` for the members of its project. An app acts as
 its project through its bindings. A visitor of a public app would then use project resources
 without an identity. A visitor of an instance app would use project resources that the visitor
-cannot open in n8n. The permission model of n8n gives access to resources through project roles.
-n8n removed `public` when apps got bindings, and this record removes `instance`.
+cannot open in n8n. The permission model of n8n gives access to the resources of a project through
+scopes. A role in the project or a global role gives these scopes. n8n removed `public` when apps
+got bindings, and this record removes `instance`.
 
 ## Decision
 
-Only users with a role in the app project can open an app. To open a published app, a user needs
-the `app:read` scope in the project. To open a preview, a user needs `app:update`, because a
-preview runs unpublished code with the identity of the viewer. An app has no visibility setting.
+Only a user with the `app:read` scope in the app project can open the app. A role in the project
+or a global role can give this scope. The instance owner and admin roles have it in every
+project, so these users can open each app without a role in its project. To open a preview, a
+user needs `app:update` in the same way, because a preview runs unpublished code with the
+identity of the viewer. An app has no visibility setting.
 
 n8n checks the scope at sign-in and again on later requests. A workflow run checks it again when it
 resolves credentials.
 
-The main reason is that a project role is the one way to get access to resources in n8n. An app
-must not give access around it.
+The main reason is that the scopes of a user are the one way to get access to resources in n8n.
+An app must not give access around them.
 
 ## Alternatives Considered
 

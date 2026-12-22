@@ -59,4 +59,4 @@ RFC: -
 
 Documentation: https://github.com/n8n-io/n8n/pull/42112, https://github.com/n8n-io/n8n/pull/44558
 
-Related ADRs: ADR-20261028-serve-apps-on-a-separate-parent-domain-with-one-subdomain-for-each-app, ADR-20261130-give-only-members-of-the-app-project-access-to-an-app
+Related ADRs: ADR-20261028-serve-apps-on-a-separate-parent-domain-with-one-subdomain-for-each-app, ADR-20261130-give-access-to-an-app-only-to-users-with-app-scopes-in-its-project
