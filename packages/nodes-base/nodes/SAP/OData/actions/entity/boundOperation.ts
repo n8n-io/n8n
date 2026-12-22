@@ -68,7 +68,12 @@ export async function executeBoundOperation(
 	let resource = buildResourcePath(entitySet);
 	if (binding === 'entity') {
 		// An action writes, a function reads
-		const entityKey = await getEntityKey(context, itemIndex, operation.kind === 'Action');
+		const entityKey = await getEntityKey(
+			context,
+			itemIndex,
+			entitySet,
+			operation.kind === 'Action',
+		);
 		const keyTypes = await declaredKeyTypes(context, itemIndex, entitySet, entityKey);
 		resource = buildResourcePath(entitySet, validateAndFormatKey(entityKey, node, 'v4', keyTypes));
 	}
