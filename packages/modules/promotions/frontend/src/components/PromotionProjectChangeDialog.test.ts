@@ -40,6 +40,9 @@ describe('PromotionProjectChangeDialog', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		createTestingPinia();
+		api.linkProjectToPromotionEnvironment.mockImplementation(
+			async (_context, environmentId, projectId) => ({ environmentId, projectId }),
+		);
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = {
 			...settingsStore.settings,

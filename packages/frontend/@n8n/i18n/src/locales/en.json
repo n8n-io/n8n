@@ -6505,6 +6505,7 @@
 	"settings.promotions.projectEnvironments.project.toast.title": "Environment {environment} updated",
 	"settings.promotions.projectEnvironments.project.toast.added.promote": "{project} now promotes to {environment}.",
 	"settings.promotions.projectEnvironments.project.toast.added.apply": "{project} now applies from {environment}.",
+	"settings.promotions.projectEnvironments.project.toast.added.notRemoved": "Its files are still in the {default} repository, because the Git host rejected the change. The next Promote of the default environment {default} includes their removal.",
 	"settings.promotions.projectEnvironments.project.toast.removed": "{project} removed from {environment}.",
 	"settings.promotions.projectEnvironments.project.toast.reminder": "Linked any instances? Update their environments too.",
 	"settings.promotions.projectEnvironments.toast.removed": "Environment {name} removed",
