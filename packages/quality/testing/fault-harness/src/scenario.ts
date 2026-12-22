@@ -95,14 +95,15 @@ export class Scenario {
 		Object.assign(this.result, values);
 	}
 
-	/** Runs the checks for this variant, records the failures and returns them. */
+	/** Runs the checks for this variant, adds the failures to those of earlier calls and returns the new ones. */
 	verify(checks: Partial<Record<Variant | 'always', Check[]>>): string[] {
 		const failed = [...(checks.always ?? []), ...(checks[this.variant] ?? [])]
 			.filter(([, actual, expected]) => !expected.test(actual))
 			.map(
 				([label, actual, expected]) => `${label}: ${JSON.stringify(actual)} ${expected.describe}`,
 			);
-		this.result.failedChecks = failed;
+		const earlier = (this.result.failedChecks as string[] | undefined) ?? [];
+		this.result.failedChecks = [...earlier, ...failed];
 		return failed;
 	}
 

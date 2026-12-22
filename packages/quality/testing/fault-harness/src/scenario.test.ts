@@ -55,6 +55,22 @@ describe('Scenario', () => {
 		expect(failed).toEqual(['shared: 1 is 2', 'own: 1 is 3']);
 		expect(s.result.failedChecks).toEqual(failed);
 	});
+
+	it('keeps the failures of an earlier verify when a later one passes', async () => {
+		const s = new Scenario(
+			'demo',
+			{ n8nContainers: () => [], stop: async () => await Promise.resolve() },
+			dir,
+		);
+
+		await expect(
+			s.run({ attach: async () => await Promise.resolve() }, async () => {
+				s.verify({ always: [['first', 1, is(0)]] });
+				expect(s.verify({ always: [['second', 0, is(0)]] })).toEqual([]);
+				await Promise.resolve();
+			}),
+		).rejects.toThrow('failed checks: first: 1 is 0');
+	});
 });
 
 describe('variant', () => {
