@@ -20,10 +20,6 @@
       "types": "./dist/configs/vize.d.ts",
       "default": "./dist/configs/vize.js"
     },
-    "./vize-check": {
-      "types": "./dist/configs/vize-check.d.ts",
-      "default": "./dist/configs/vize-check.js"
-    },
     "./nodes": {
       "types": "./dist/configs/nodes.d.ts",
       "default": "./dist/configs/nodes.js"

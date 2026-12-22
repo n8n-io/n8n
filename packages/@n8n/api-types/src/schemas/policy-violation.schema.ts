@@ -8,6 +8,9 @@ export const POLICY_VIOLATION_KIND = {
 	executionLimit: 'execution-limit',
 } as const;
 
+/** The `checkId` of a refused deprecated node version that can move to a supported version. */
+export const DEPRECATED_NODE_VERSION_CHECK_ID = 'deprecated-node-version';
+
 /** Who sets the policy behind a violation. */
 export const POLICY_VIOLATION_MANAGED_BY = {
 	/** n8n itself, for example a hardening rule or a deprecation. */

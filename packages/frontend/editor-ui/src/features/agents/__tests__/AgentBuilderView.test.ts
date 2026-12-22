@@ -55,6 +55,7 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 
 const fullWidthAiPanelEnabled = ref(false);
@@ -2160,6 +2161,64 @@ describe('AgentBuilderView — preview routing', () => {
 				name: AGENT_BUILDER_VIEW,
 			}),
 		);
+	});
+
+	it('passes the budget focus marker to the editor column and clears it from history', async ({
+		onTestFinished,
+	}) => {
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_BUDGET_FOCUS_STATE]: true,
+			existingState: 'keep',
+		});
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget'),
+		).toBeGreaterThan(0);
+		expect(history.state).toMatchObject({
+			[PENDING_BUDGET_FOCUS_STATE]: null,
+			existingState: 'keep',
+		});
+	});
+
+	it('leaves the budget focus off without the history marker', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget')).toBe(
+			0,
+		);
+	});
+
+	it('focuses the budget section when a notice on the mounted builder asks for it', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		const focusBudget = () =>
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget') as number;
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'other-agent' });
+		await flushPromises();
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		const first = focusBudget();
+		expect(first).toBeGreaterThan(0);
+
+		// A repeat request re-focuses with a fresh nonce.
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		expect(focusBudget()).toBeGreaterThan(first);
 	});
 
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {

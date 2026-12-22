@@ -98,6 +98,7 @@ import {
 	createAgentSkillRefsService,
 	storedAgentConfig,
 } from '../../agents/__tests__/test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const userHasScopesMock = userHasScopes as Mock;
 
@@ -324,6 +325,7 @@ describe('McpAgentToolsService', () => {
 			mock<ChatIntegrationRegistry>(),
 			mock<AgentDefinitionService>(),
 			skillVersionTelemetry,
+			mock<CustomFieldValuesProxyService>(),
 		);
 		agentCustomToolsService.buildCustomTool.mockImplementation(
 			async (agentId, projectId, code, descriptor, context, options) =>

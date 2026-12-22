@@ -189,8 +189,7 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 			this.claimers.delete(kind);
 			this.syncs.delete(kind);
 			if (sync) track(this.stoppingManagers, sync.stop());
-			track(this.stoppingManagers, claimer.stop());
-			track(this.stoppingManagers, manager.stop());
+			track(this.stoppingManagers, this.stopClaimerThenManager(claimer, manager));
 			throw error;
 		}
 		this.registeredKinds.add(kind);
@@ -346,14 +345,27 @@ export class DatabaseLeaseProvider implements LeaseProvider<LeaseTransaction> {
 		this.stopController.abort();
 		clearTimeout(this.periodicTimer);
 		this.periodicTimer = undefined;
-		// Claimers stop first, so holders release their leases while the session row still exists.
+		// Each kind stops its claimer first, so its leases are released while its session row still exists.
+		const kindStops = [...this.managers].map(async ([kind, manager]) => {
+			await this.stopClaimerThenManager(this.claimers.get(kind), manager);
+		});
 		await Promise.allSettled([
 			...[...this.syncs.values()].map(async (sync) => await sync.stop()),
-			...[...this.claimers.values()].map(async (claimer) => await claimer.stop()),
+			...kindStops,
 			...this.startupSyncs,
 			...this.periodicPasses,
+			...this.stoppingManagers,
 		]);
-		const stops = [...this.managers.values()].map(async (manager) => await manager.stop());
-		await Promise.allSettled([...stops, ...this.stoppingManagers]);
+	}
+
+	private async stopClaimerThenManager(
+		claimer: LeaseClaimer | undefined,
+		manager: LeaseSessionManager,
+	): Promise<void> {
+		try {
+			await claimer?.stop();
+		} finally {
+			await manager.stop();
+		}
 	}
 }
