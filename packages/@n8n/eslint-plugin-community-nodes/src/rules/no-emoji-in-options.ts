@@ -32,7 +32,13 @@ export const NoEmojiInOptionsRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
+		// A typed array inside a node description is visited twice
+		const checkedValues = new WeakSet<TSESTree.Node>();
+
 		const checkLabelValue = (key: string, valueNode: TSESTree.Node): void => {
+			if (checkedValues.has(valueNode)) return;
+			checkedValues.add(valueNode);
+
 			const value = getStringLiteralValue(valueNode);
 			if (value === null) {
 				return;

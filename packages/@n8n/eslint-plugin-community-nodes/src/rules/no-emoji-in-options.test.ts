@@ -115,6 +115,27 @@ ruleTester.run('no-emoji-in-options', NoEmojiInOptionsRule, {
 	],
 	invalid: [
 		{
+			name: 'node properties declared in a function inside the node description',
+			filename: '/tmp/TestNode.node.ts',
+			code: `
+				import type { INodeProperties, INodeType, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestNode implements INodeType {
+					description: INodeTypeDescription = {
+						displayName: 'Test',
+						name: 'test',
+						properties: (() => {
+							const fields: INodeProperties[] = [
+								{ displayName: 'Limit 🎉', name: 'limit', type: 'number', default: 50 },
+							];
+							return fields;
+						})(),
+					};
+				}
+			`,
+			errors: [{ messageId: 'emojiInOption', data: { key: 'displayName', emoji: '🎉' } }],
+		},
+		{
 			name: 'node properties in a helper file',
 			filename: '/tmp/resources/getAll.ts',
 			code: `

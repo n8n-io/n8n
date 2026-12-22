@@ -123,30 +123,42 @@ describe.each(['recommended', 'recommendedWithoutN8nCloudSupport'] as const)(
 	},
 );
 
-new RuleTester().run('open-ended-node-fields: helper files', OpenEndedNodeFieldsRule, {
-	valid: [
-		{
-			name: 'array that is not typed as node properties',
-			filename: '/tmp/resources/create.ts',
-			code: `
-				export const fields = [
-					{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
-				];
-			`,
-		},
-	],
-	invalid: [
-		{
-			name: 'optional JSON field in node properties of a helper file',
-			filename: '/tmp/resources/create.ts',
-			code: `
+new RuleTester().run(
+	'open-ended-node-fields: files without the .node.ts suffix',
+	OpenEndedNodeFieldsRule,
+	{
+		valid: [
+			{
+				name: 'node properties outside a node class, which can be the options of a collection',
+				filename: '/tmp/resources/create.ts',
+				code: `
 				import type { INodeProperties } from 'n8n-workflow';
 
 				export const fields: INodeProperties[] = [
 					{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
 				];
 			`,
-			errors: [{ messageId: 'optionalJson' }],
-		},
-	],
-});
+			},
+		],
+		invalid: [
+			{
+				name: 'node class in a file without the .node.ts suffix',
+				filename: '/tmp/TestNode.ts',
+				code: `
+				import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestNode implements INodeType {
+					description: INodeTypeDescription = {
+						displayName: 'Test',
+						name: 'test',
+						properties: [
+							{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
+						],
+					};
+				}
+			`,
+				errors: [{ messageId: 'optionalJson' }],
+			},
+		],
+	},
+);
