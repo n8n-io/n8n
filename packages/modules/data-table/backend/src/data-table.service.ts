@@ -685,7 +685,7 @@ export class DataTableService {
 			throw new DataTableValidationError('Data columns must not be empty');
 		}
 
-		const [transformedData] = this.validateAndTransformRows([data], columns, false);
+		const [transformedData] = this.validateAndTransformRows([data], columns);
 		const transformedFilter = this.validateAndTransformFilters(filter, columns);
 
 		return { data: transformedData, filter: transformedFilter };
@@ -862,11 +862,14 @@ export class DataTableService {
 	private validateAndTransformRows(
 		rows: DataTableRows,
 		columns: Array<{ name: string; type: DataTableColumnType }>,
-		includeSystemColumns = false,
-		skipDateTransform = false,
+		options: {
+			includeSystemColumns?: boolean;
+			skipDateTransform?: boolean;
+			defaultZone?: string;
+		} = {},
 	): DataTableRows {
 		// Include system columns like 'id' if requested
-		const allColumns = includeSystemColumns
+		const allColumns = options.includeSystemColumns
 			? [
 					...Object.entries(DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP).map(([name, type]) => ({
 						name,
@@ -885,12 +888,7 @@ export class DataTableService {
 				if (!columnNames.has(key)) {
 					throw new DataTableValidationError(`unknown column name '${key}'`);
 				}
-				transformedRow[key] = this.validateAndTransformCell(
-					row[key],
-					key,
-					columnTypeMap,
-					skipDateTransform,
-				);
+				transformedRow[key] = this.validateAndTransformCell(row[key], key, columnTypeMap, options);
 			}
 			return transformedRow;
 		});
@@ -900,7 +898,7 @@ export class DataTableService {
 		cell: DataTableColumnJsType,
 		key: string,
 		columnTypeMap: Map<string, string>,
-		skipDateTransform = false,
+		options: { skipDateTransform?: boolean; defaultZone?: string } = {},
 	): DataTableColumnJsType {
 		if (cell === null) return null;
 
@@ -913,6 +911,7 @@ export class DataTableService {
 		const validationResult = validateFieldType(key, cell, fieldType, {
 			strict: false, // Allow type coercion (e.g., string numbers to numbers)
 			parseStrings: false,
+			defaultZone: options.defaultZone,
 		});
 
 		if (!validationResult.valid) {
@@ -922,7 +921,7 @@ export class DataTableService {
 		}
 
 		if (columnType === 'date') {
-			if (skipDateTransform && cell instanceof Date) {
+			if (options.skipDateTransform && cell instanceof Date) {
 				return cell;
 			}
 			try {
@@ -993,8 +992,7 @@ export class DataTableService {
 				};
 			}),
 			columns,
-			true,
-			true,
+			{ includeSystemColumns: true, skipDateTransform: true },
 		);
 
 		const columnTypeMap = new Map<string, DataTableColumnType>([
