@@ -172,6 +172,29 @@ describe('AssistantAtMentionPicker', () => {
 		expect(queryByText('No recent workflows')).toBeNull();
 	});
 
+	it('keeps browse results until a search returns no matches', async ({ onTestFinished }) => {
+		const { findByText, rerender, queryByText } = renderComponent({
+			props: {
+				modelValue: true,
+				query: '',
+				artifacts: [{ id: 'w1', name: 'Orders' }],
+			},
+		});
+		await findByText('Orders');
+
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		await rerender({ query: 'zzz' });
+		expect(queryByText('Orders')).toBeVisible();
+		expect(document.querySelector('.n8n-spinner')).not.toBeInTheDocument();
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect(queryByText('No results')).toBeVisible();
+		expect(queryByText('Orders')).not.toBeInTheDocument();
+	});
+
 	it('shows a spinner while workflows load', async () => {
 		setActivePinia(createTestingPinia());
 		const { useRecentWorkflowsStore } = await import('@/app/stores/recentWorkflows.store');

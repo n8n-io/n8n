@@ -105,13 +105,6 @@ let suppressNextCloseAutoFocus = false;
 const isExternalSearchMode = computed(() => props.searchable && props.searchMode === 'external');
 const effectiveModal = computed(() => (isExternalSearchMode.value ? false : props.modal));
 
-/**
- * Items that keyboard navigation can reach in a searchable menu.
- * While loading, skeleton rows replace the items, so hidden items must not get the highlight.
- * An empty list sends ArrowDown and the first highlight to the footer action, which stays visible.
- **/
-const navigableItems = computed(() => (props.loading ? [] : props.items));
-
 // Track open sub-menu index for non-searchable menus. Searchable menus own this in
 // DropdownMenuSearchableContent because they use virtual keyboard focus.
 const openSubMenuIndex = ref(-1);
@@ -549,7 +542,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						v-if="searchable"
 						ref="searchableContentRef"
 						:open="internalOpen"
-						:items="navigableItems"
+						:items="items"
+						:loading="loading"
 						:menu-id="contentId"
 						:search-placeholder="searchPlaceholder"
 						:search-debounce="searchDebounce"
@@ -571,9 +565,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						<template #default="searchableContent">
 							<DropdownMenuItems
 								:items="items"
-								:loading="loading"
+								:loading="searchableContent.showLoading"
 								:loading-item-count="loadingItemCount"
-								:has-more="hasMore"
+								:has-more="hasMore && !loading"
 								:loading-more="loadingMore"
 								:empty-text="emptyText"
 								:highlighted-index="searchableContent.highlightedIndex"

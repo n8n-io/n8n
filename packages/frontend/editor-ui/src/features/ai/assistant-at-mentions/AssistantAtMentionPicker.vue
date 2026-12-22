@@ -19,8 +19,10 @@ import {
 	nextTick,
 	onBeforeUnmount,
 	ref,
+	shallowRef,
 	useTemplateRef,
 	watch,
+	watchPostEffect,
 	type ComponentPublicInstance,
 } from 'vue';
 
@@ -227,7 +229,7 @@ function sourceErrorItems(errorItemId: string, divided: boolean): MentionMenuIte
 	];
 }
 
-const menuItems = computed<MentionMenuItem[]>(() => {
+const sourceItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim()) {
 		const results = sources.searchResults.value
 			.map((item) => toMenuItem(item, true))
@@ -265,6 +267,14 @@ const isLoading = computed(
 			: !sources.browseSections.value.some((section) => section.items.length > 0)) &&
 		(searchPending.value || sources.isBrowsing.value || sources.isSearching.value),
 );
+
+// The sources clear their results before each search. Keep the last rendered list while they load.
+const previousItems = shallowRef<MentionMenuItem[]>([]);
+const menuItems = computed(() => (isLoading.value ? previousItems.value : sourceItems.value));
+watchPostEffect(() => {
+	if (!props.modelValue) previousItems.value = [];
+	else if (!isLoading.value) previousItems.value = sourceItems.value;
+});
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
