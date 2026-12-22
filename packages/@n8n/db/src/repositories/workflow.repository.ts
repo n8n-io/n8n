@@ -383,23 +383,38 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	/**
 	 * `total` counts every workflow by the engine in its settings. `active` counts
-	 * active workflows by the engine stored on the active version, which is the
-	 * engine that production runs use. A missing engine counts as `v1`.
-	 * With `excludeArchived`, archived workflows are not counted.
+	 * active workflows by engine. With `activeEngineFrom: 'activeVersion'` (the
+	 * default), this is the engine stored on the active version. While a publish
+	 * is pending, production can still run the previous version, so the two can
+	 * differ for a short time. With `'workflow'`, this is the engine in the
+	 * workflow settings, which production runs use when version-scoped settings
+	 * are off.
+	 * A missing engine counts as `v1`. With `excludeArchived`, archived workflows
+	 * are not counted.
 	 */
 	async getCountByEngine({
 		excludeArchived = false,
-	}: { excludeArchived?: boolean } = {}): Promise<WorkflowCountByEngine> {
+		activeEngineFrom = 'activeVersion',
+	}: {
+		excludeArchived?: boolean;
+		activeEngineFrom?: 'activeVersion' | 'workflow';
+	} = {}): Promise<WorkflowCountByEngine> {
+		const isV2 = (field: string) => `${this.settingsTextValue(field, 'engineType')} = 'v2'`;
 		// `SUM` is NULL on an empty table.
-		const v2Count = (field: string) =>
-			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
+		const countWhen = (condition: string) =>
+			`COALESCE(SUM(CASE WHEN ${condition} THEN 1 ELSE 0 END), 0)`;
+		const activeEngineSettings =
+			activeEngineFrom === 'workflow' ? 'workflow.settings' : 'activeVersion.settings';
 
 		const query = this.createQueryBuilder('workflow')
 			.leftJoin('workflow.activeVersion', 'activeVersion')
 			.select('COUNT(*)', 'total')
-			.addSelect(v2Count('workflow.settings'), 'totalV2')
+			.addSelect(countWhen(isV2('workflow.settings')), 'totalV2')
 			.addSelect('COUNT(activeVersion.versionId)', 'active')
-			.addSelect(v2Count('activeVersion.settings'), 'activeV2');
+			.addSelect(
+				countWhen(`activeVersion.versionId IS NOT NULL AND ${isV2(activeEngineSettings)}`),
+				'activeV2',
+			);
 		if (excludeArchived) query.where('workflow.isArchived = :archived', { archived: false });
 
 		const row = await query.getRawOne<WorkflowCountRow>();

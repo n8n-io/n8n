@@ -295,7 +295,7 @@ describe('workflow_execution table (integration)', () => {
 				id: generateId(),
 				workflowId: 'wf-5',
 				status: 'waiting',
-				mode: 'production',
+				mode: 'manual',
 				callerContext: { hostMode: 'trigger' },
 				graph: { nodes: [], edges: [] },
 				workflow: {},
@@ -310,7 +310,8 @@ describe('workflow_execution table (integration)', () => {
 		const row = await repo.findOneOrFail({ where: { id: created.id } });
 		expect(row.status).toBe('failed');
 		expect(row.finishedAt).toBeInstanceOf(Date);
-		expect(finished).toEqual({ finishedAt: row.finishedAt });
+		// The same write returns the workflow id and mode, so a wrapper can count the run.
+		expect(finished).toEqual({ finishedAt: row.finishedAt, workflowId: 'wf-5', mode: 'manual' });
 	});
 
 	it.each<ExecutionStatus>(['completed', 'queued'])(
@@ -354,7 +355,11 @@ describe('workflow_execution table (integration)', () => {
 			expect(row.status).toBe('cancelled');
 			expect(row.finishedAt).toBeInstanceOf(Date);
 			// the caller reports the time the row records, not a second reading of the clock
-			expect(cancelled).toEqual({ finishedAt: row.finishedAt });
+			expect(cancelled).toEqual({
+				finishedAt: row.finishedAt,
+				workflowId: 'wf-7',
+				mode: 'production',
+			});
 		},
 	);
 

@@ -18,6 +18,13 @@ type RetryStrategy = () => number;
 type RedisClientCreateOptions = {
 	type: RedisClientType;
 	extraOptions?: RedisOptions;
+	/**
+	 * Whether to exit the process when this client stays unreachable past the
+	 * timeout. Set to `false` for a best-effort client (for example, telemetry)
+	 * that must not stop the process. The client then retries without end.
+	 * Default: `true`.
+	 */
+	exitOnUnreachable?: boolean;
 };
 
 const RECONNECT_AND_RETRY = 2;
@@ -64,7 +71,9 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 	}
 
 	createClient(options: RedisClientCreateOptions) {
-		const { retryStrategy, resetRetryState } = this.makeRetryStrategy();
+		const { retryStrategy, resetRetryState } = this.makeRetryStrategy(
+			options.exitOnUnreachable ?? true,
+		);
 
 		const client =
 			this.clusterNodes().length > 0
@@ -240,10 +249,14 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 	 * Builds a per-client retry strategy and reset hook.
 	 *
 	 * On every failed attempt, increment a timeout counter - if the cumulative
-	 * timeout exceeds a limit, exit the process. Reset the cumulative timeout
-	 * on successful reconnect or if >30s between reconnection attempts.
+	 * timeout exceeds a limit, exit the process (unless `exitOnUnreachable` is
+	 * `false`). Reset the cumulative timeout on successful reconnect or if >30s
+	 * between reconnection attempts.
 	 */
-	private makeRetryStrategy(): { retryStrategy: RetryStrategy; resetRetryState: () => void } {
+	private makeRetryStrategy(exitOnUnreachable: boolean): {
+		retryStrategy: RetryStrategy;
+		resetRetryState: () => void;
+	} {
 		let lastAttemptTs = 0;
 		let cumulativeTimeout = 0;
 
@@ -259,7 +272,7 @@ export class RedisClientService extends TypedEmitter<RedisEventMap> {
 				if (cumulativeTimeout > this.config.maxTimeout) {
 					const maxTimeout = Math.round(this.config.maxTimeout / 1000) + 's';
 					this.logger.error(`Unable to connect to Redis after trying to connect for ${maxTimeout}`);
-					if (this.exitOnRedisUnreachable) {
+					if (this.exitOnRedisUnreachable && exitOnUnreachable) {
 						this.logger.error('Exiting process due to Redis connection error');
 						process.exit(1);
 					}

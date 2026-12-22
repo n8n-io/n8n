@@ -180,6 +180,7 @@ export type {
 	ExecutionRecord,
 	ExecutionStatus,
 	DueStep,
+	EndedExecution,
 	ExecutionStore,
 	ExecutionView,
 	NewExecutionRecord,

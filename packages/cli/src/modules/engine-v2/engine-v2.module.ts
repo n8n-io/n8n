@@ -1,5 +1,6 @@
 import { Logger } from '@n8n/backend-common';
-import { EngineConfig, ExecutionsConfig, PrometheusMetricsConfig } from '@n8n/config';
+import { EventService } from '@n8n/backend-services';
+import { EngineConfig, ExecutionsConfig, GlobalConfig, PrometheusMetricsConfig } from '@n8n/config';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -18,13 +19,16 @@ import { randomBytes } from 'node:crypto';
  * shared with other mains or workers. In `remote` mode (`N8N_ENGINE_MODE`) one
  * or more `n8n engine` processes host the data plane, with its work queues in
  * Redis; this module then starts only the control plane server, the client that
- * dials the engine, and the Redis subscriber of the execution channel.
+ * dials the engine, the Redis subscriber of the execution channel, and the counter
+ * of finished executions.
  */
 @BackendModule({ name: 'engine-v2', instanceTypes: ['main'] })
 export class EngineV2Module implements ModuleInterface {
 	private channelPublisher?: { stop(): Promise<void> };
 
 	private channelSubscriber?: { stop(): Promise<void> };
+
+	private finishedExecutionCounter?: { stop(): Promise<void> };
 
 	async init() {
 		const engineConfig = Container.get(EngineConfig);
@@ -90,6 +94,8 @@ export class EngineV2Module implements ModuleInterface {
 				lifecycleEventSender,
 				workQueueFactory: createInMemoryWorkQueueFactory(),
 				metricsRegistry,
+				onExecutionFinished: (finished) =>
+					Container.get(EventService).emit('engine-v2-execution-finished', finished),
 			});
 		} else {
 			// The remote data plane publishes over Redis, so only the subscribing end
@@ -114,6 +120,7 @@ export class EngineV2Module implements ModuleInterface {
 			Container.get(EngineV2LifecycleSubscriptions).useReceiver(
 				new ExecutionChannelReceiver(subscriber, createLifecycleEventCodec(logger), logger),
 			);
+			await this.countRemoteFinishedExecutions(logger);
 		}
 
 		const { EngineDataPlaneClient } = await import('./engine-data-plane-client.js');
@@ -123,6 +130,29 @@ export class EngineV2Module implements ModuleInterface {
 		Container.get(EngineDataPlaneProxyService).registerProvider(
 			Container.get(EngineDataPlaneClient),
 		);
+	}
+
+	/**
+	 * The `n8n engine` process has no instance id for telemetry, so it adds
+	 * each finished execution to a Redis list and a main counts it. Each item
+	 * goes to one main only.
+	 */
+	private async countRemoteFinishedExecutions(logger: Logger) {
+		// With diagnostics off, this main must not take items that another main would report.
+		if (!Container.get(GlobalConfig).diagnostics.enabled) return;
+
+		const { startFinishedExecutionCounter } = await import(
+			'./execution-channel/redis-execution-channel.js'
+		);
+		const eventService = Container.get(EventService);
+		// Telemetry is best effort: a failure here must not stop the main.
+		try {
+			this.finishedExecutionCounter = await startFinishedExecutionCounter(logger, (finished) =>
+				eventService.emit('engine-v2-execution-finished', finished),
+			);
+		} catch (error) {
+			logger.warn('Failed to start counting Engine v2 executions', { error });
+		}
 	}
 
 	private async initInMemoryExecutionChannel(logger: Logger) {
@@ -171,7 +201,11 @@ export class EngineV2Module implements ModuleInterface {
 		} finally {
 			// After the engine, so a final response still has somewhere to go.
 			// A failed runtime shutdown must still release both endpoints.
-			await Promise.all([this.channelPublisher?.stop(), this.channelSubscriber?.stop()]);
+			await Promise.all([
+				this.channelPublisher?.stop(),
+				this.channelSubscriber?.stop(),
+				this.finishedExecutionCounter?.stop(),
+			]);
 		}
 
 		// After the engine, so a step that still runs can resolve credentials.
