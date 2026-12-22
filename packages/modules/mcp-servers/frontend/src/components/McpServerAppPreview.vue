@@ -420,6 +420,8 @@ onBeforeUnmount(() => disconnect?.());
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .preview {
 	display: flex;
 	flex-direction: column;
@@ -454,9 +456,7 @@ onBeforeUnmount(() => disconnect?.());
 }
 
 .hint {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	@include utils.utils-ellipsis;
 }
 
 .actions {

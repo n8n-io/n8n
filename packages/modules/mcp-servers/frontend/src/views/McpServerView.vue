@@ -27,7 +27,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, defineAsyncComponent, ref, useId, useTemplateRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
@@ -314,15 +314,11 @@ function appsById({ apps }: McpServerDetailResponse) {
 	return new Map(apps?.map((app) => [app.id, JSON.stringify(app)]));
 }
 
-async function openApp(id: string) {
-	if (props.artifactMode) {
-		localAppId.value = id;
-		return;
-	}
-	await router.push({
+function appRoute(id: string): RouteLocationRaw {
+	return {
 		name: MCP_SERVER_APP_VIEW,
 		params: { projectId: projectId.value, serverId: serverId.value, appId: id },
-	});
+	};
 }
 
 async function closeApp() {
@@ -764,11 +760,12 @@ defineExpose({ refresh });
 						:can-use-test-url="canUseTestUrl"
 						:assistant-available="canUseAssistant"
 						:refresh-key="contentsRefreshKey"
+						:app-route="artifactMode ? undefined : appRoute"
 						@build-with-assistant="onBuildWithAssistant"
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
 						@draft-changed="onDraftChanged"
-						@open-app="openApp"
+						@open-app="localAppId = $event"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"

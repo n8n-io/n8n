@@ -23,7 +23,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 import {
 	addSkills,
@@ -63,6 +63,8 @@ const props = defineProps<{
 	assistantAvailable?: boolean;
 	/** A new value loads the server again, after the Assistant changed it. */
 	refreshKey?: number;
+	/** The page of an app. Without it, an app opens in place with `open-app`. */
+	appRoute?: (appId: string) => RouteLocationRaw;
 }>();
 
 const emit = defineEmits<{
@@ -72,7 +74,7 @@ const emit = defineEmits<{
 	'tools-changed': [count: number];
 	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
 	'draft-changed': [];
-	/** The user picked an app to open its page. */
+	/** The user picked an app, and there is no `appRoute` to link to. */
 	'open-app': [appId: string];
 }>();
 
@@ -890,12 +892,13 @@ onBeforeUnmount(() => {
 				</template>
 				<ul v-if="server.apps?.length" :class="$style.apps" data-test-id="mcp-server-apps">
 					<li v-for="app in server.apps" :key="app.id">
-						<button
-							type="button"
+						<component
+							:is="appRoute ? RouterLink : 'button'"
+							v-bind="appRoute ? { to: appRoute(app.id) } : { type: 'button' }"
 							:class="$style.app"
 							data-test-id="mcp-server-app-row"
 							data-attr="mcp-server-app-row"
-							@click="emit('open-app', app.id)"
+							v-on="appRoute ? {} : { click: () => emit('open-app', app.id) }"
 						>
 							<span :class="$style.appIcon" aria-hidden="true">
 								<N8nIcon icon="app-window" size="large" />
@@ -909,7 +912,7 @@ onBeforeUnmount(() => {
 								</N8nText>
 							</span>
 							<N8nIcon icon="chevron-right" :class="$style.appChevron" />
-						</button>
+						</component>
 					</li>
 				</ul>
 				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-apps-empty">
@@ -1129,6 +1132,7 @@ onBeforeUnmount(() => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/utils';
 
 .contents {
 	display: flex;
@@ -1157,8 +1161,10 @@ onBeforeUnmount(() => {
 	border: var(--border);
 	border-radius: var(--radius--lg);
 	background: light-dark(var(--background--surface), var(--background--subtle));
+	color: inherit;
 	font-family: inherit;
 	text-align: start;
+	text-decoration: none;
 	cursor: pointer;
 
 	&:hover {
@@ -1191,9 +1197,7 @@ onBeforeUnmount(() => {
 }
 
 .appText {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	@include utils.utils-ellipsis;
 }
 
 .appChevron {

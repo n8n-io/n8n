@@ -436,7 +436,18 @@ function sessionGrantKey(action: WriteAction): string {
 const BLOCKED_RESULT = { success: false, denied: true, reason: 'Action blocked by admin' };
 
 type Refusal = { success: false; refused: true; reason: string };
-type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
+interface ServerToolContext extends ConfirmationToolContext {
+	continuation?: unknown;
+	suspend: (
+		payload: ConfirmationSuspendPayload,
+		options?: { continuation: string },
+	) => Promise<never>;
+}
+
+type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'> & {
+	/** The draft that the card describes. The tool gets it again after the approval. */
+	draftVersionId?: string;
+};
 
 /**
  * Every write asks first, unless the user allowed this action for the conversation. `delete`
@@ -445,11 +456,11 @@ type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
  */
 async function withApproval<T extends object>(
 	context: InstanceAiContext,
-	ctx: ConfirmationToolContext,
+	ctx: ServerToolContext,
 	action: WriteAction,
 	/** The project of the change. Without it, the project of this conversation or the personal one. */
 	projectId: string | undefined,
-	request: () => Promise<ApprovalCard | Refusal>,
+	describe: () => Promise<ApprovalCard | Refusal>,
 	run: () => Promise<T>,
 	/** `true` for a change that needs its own approval each time, also with a session grant. */
 	alwaysAsk = false,
@@ -465,11 +476,15 @@ async function withApproval<T extends object>(
 	if (!granted && !resumeData) {
 		// No card for a change that the user cannot make: the write would only fail after the approval.
 		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
-		const card = await request();
+		const card = await describe();
 		if ('refused' in card) return card;
+		const { draftVersionId, ...payload } = card;
 		const separator = card.message.includes('\n') ? '\n' : ' ';
 		const message = action === 'delete' ? card.message : `${card.message}${separator}${DRAFT_NOTE}`;
-		return await ctx.suspend({ requestId: nanoid(), ...card, message });
+		const request = { requestId: nanoid(), ...payload, message };
+		return draftVersionId
+			? await ctx.suspend(request, { continuation: draftVersionId })
+			: await ctx.suspend(request);
 	}
 	if (resumeData && !resumeData.approved) {
 		return { success: false, denied: true, reason: 'User denied the action' };
@@ -550,14 +565,6 @@ async function reportServerArtifact(
 		...(server.name ? { name: server.name } : {}),
 		...(server.projectId ? { projectId: server.projectId } : {}),
 	});
-}
-
-interface ServerToolContext extends ConfirmationToolContext {
-	continuation?: unknown;
-	suspend: (
-		payload: ConfirmationSuspendPayload,
-		options?: { continuation: string },
-	) => Promise<never>;
 }
 
 const APP_VISIBILITY_NOTE =
@@ -752,7 +759,7 @@ async function handleUpdate(
 	context: InstanceAiContext,
 	service: InstanceAiCustomMcpServerService,
 	input: ActionInput<'update'>,
-	ctx: ConfirmationToolContext,
+	ctx: ServerToolContext,
 ) {
 	const { name, description, app } = input;
 	const changes = { name, description };
@@ -790,10 +797,12 @@ async function handleUpdate(
 			const { server, patched } = await patchedApps(app);
 			if ('error' in patched) return { success: false, refused: true, reason: patched.error };
 			const previous = server.apps ?? [];
+			const { draftVersionId } = server.changeset;
 			if (app.remove) {
 				const removed = previous.find(({ id }) => id === app.id);
 				return {
 					resourceName: server.name,
+					draftVersionId,
 					severity: 'destructive',
 					message: [
 						message,
@@ -810,6 +819,7 @@ async function handleUpdate(
 			if (isDeepStrictEqual(appLinks(previous), appLinks(patched.apps))) {
 				return {
 					resourceName: server.name,
+					draftVersionId,
 					severity: 'info',
 					message: [
 						message,
@@ -822,6 +832,7 @@ async function handleUpdate(
 			}
 			return {
 				resourceName: server.name,
+				draftVersionId,
 				severity: 'warning',
 				message: [
 					message,
@@ -838,8 +849,18 @@ async function handleUpdate(
 			let appChanges = {};
 			if (app !== undefined) {
 				const { server, patched } = await patchedApps(app);
+				const { draftVersionId } = server.changeset;
+				// The approval is for the draft on the card, not for a later one.
+				if (typeof ctx.continuation === 'string' && ctx.continuation !== draftVersionId) {
+					return {
+						success: false,
+						refused: true,
+						reason:
+							'The draft changed while the approval was open. Read the server again, then ask for the change again.',
+					};
+				}
 				if ('error' in patched) return { success: false, refused: true, reason: patched.error };
-				appChanges = { apps: patched.apps, draftVersionId: server.changeset.draftVersionId };
+				appChanges = { apps: patched.apps, draftVersionId };
 			}
 			const server = await service.update(toRef(input), { ...changes, ...appChanges });
 			await reportServerArtifact(context, server);

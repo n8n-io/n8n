@@ -529,6 +529,16 @@ describe('McpServerContentsTab', () => {
 			expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 			expect(api.updateMcpServer).not.toHaveBeenCalled();
 		});
+
+		it('links each app to its page when it has one', async () => {
+			const appRoute = vi.fn((appId: string) => `/apps/${appId}`);
+			const { emitted } = await render({ props: { appRoute } });
+			const rows = await screen.findAllByTestId('mcp-server-app-row');
+			expect(rows[1].tagName).toBe('A');
+			expect(appRoute).toHaveBeenCalledWith(other.id);
+			await userEvent.click(rows[1]);
+			expect(emitted('open-app')).toBeUndefined();
+		});
 	});
 
 	describe('server URL panel', () => {

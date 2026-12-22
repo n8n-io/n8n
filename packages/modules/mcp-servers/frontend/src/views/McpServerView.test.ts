@@ -138,9 +138,13 @@ const RUNNER: Scope[] = [...VIEWER, 'workflow:execute'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
-	props: ['assistantAvailable', 'refreshKey'],
+	props: ['assistantAvailable', 'refreshKey', 'appRoute'],
 	emits: ['build-with-assistant', 'tools-changed', 'draft-changed', 'open-app'],
-	template: `<div data-test-id="mcp-server-contents" :data-refresh-key="refreshKey">
+	template: `<div
+		data-test-id="mcp-server-contents"
+		:data-refresh-key="refreshKey"
+		:data-app-route="appRoute && JSON.stringify(appRoute('report'))"
+	>
 		<button data-test-id="stub-open-app" type="button" @click="$emit('open-app', 'report')" />
 		<button data-test-id="stub-add-tool" type="button" @click="$emit('tools-changed', 1)" />
 		<button data-test-id="stub-draft-changed" type="button" @click="$emit('draft-changed')" />
@@ -1998,10 +2002,10 @@ describe('McpServerView', () => {
 			delete params().appId;
 		});
 
-		it('opens an app on a page with its own URL', async () => {
+		it('links an app to a page with its own URL', async () => {
 			await renderPage();
-			await userEvent.click(screen.getByTestId('stub-open-app'));
-			expect(push).toHaveBeenCalledWith({
+			const { appRoute } = screen.getByTestId('mcp-server-contents').dataset;
+			expect(JSON.parse(appRoute!)).toEqual({
 				name: MCP_SERVER_APP_VIEW,
 				params: { projectId: 'project-1', serverId: server.id, appId: 'report' },
 			});

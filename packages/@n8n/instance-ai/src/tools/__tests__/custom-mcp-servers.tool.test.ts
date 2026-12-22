@@ -740,6 +740,35 @@ describe('custom-mcp-servers tool', () => {
 		);
 	});
 
+	it('does not apply an approval to a draft that the card did not show', async () => {
+		const before = { ...detail, tools: [tool, nodeTool], apps: [app] };
+		service.get.mockResolvedValue(before);
+		const mcp = createCustomMcpServersTool(createContext(service));
+		const input = { action: 'update', serverId: SERVER_ID, app: { id: 'stats', remove: true } };
+		const suspend = vi.fn();
+		await executeTool(mcp, input, suspendCtx(suspend));
+		const [, options] = suspend.mock.calls[0];
+		expect(options).toEqual({ continuation: DRAFT_VERSION_ID });
+
+		// An editor changes the draft while the card is open.
+		service.get.mockResolvedValue({
+			...before,
+			apps: [{ ...app, appOnlyToolIds: [nodeTool.id] }],
+			changeset: { ...before.changeset, draftVersionId: 'a-newer-draft' },
+		});
+		const result = await executeTool(mcp, input, {
+			resumeData: { approved: true },
+			suspend: vi.fn(),
+			...options,
+		} as never);
+		expect(result).toMatchObject({
+			success: false,
+			refused: true,
+			reason: expect.stringContaining('The draft changed while the approval was open'),
+		});
+		expect(service.update).not.toHaveBeenCalled();
+	});
+
 	it('shows the visibility of the tools by name when an app gets other tools', async () => {
 		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });
 		const links = { appOnlyToolIds: [nodeTool.id], sharedToolIds: [agentTool.id] };
@@ -756,6 +785,7 @@ describe('custom-mcp-servers tool', () => {
 				),
 				severity: 'warning',
 			}),
+			{ continuation: DRAFT_VERSION_ID },
 		);
 		expect(suspend.mock.calls[0][0].message).toContain(
 			'\nThe change goes to the draft. Publish the server to make it live.',
@@ -780,6 +810,7 @@ describe('custom-mcp-servers tool', () => {
 		);
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({ severity, message: expect.stringContaining(text) }),
+			{ continuation: DRAFT_VERSION_ID },
 		);
 		expect(service.update).not.toHaveBeenCalled();
 	});

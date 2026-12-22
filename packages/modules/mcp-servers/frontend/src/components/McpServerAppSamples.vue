@@ -83,7 +83,6 @@ const edited = computed<Samples | null>(() => {
 	}
 	return samples;
 });
-const canSave = computed(() => dirty.value && edited.value !== null && !props.saving);
 
 // A save, or a change by the Assistant, gives new saved data. It replaces the fields.
 watch(() => JSON.stringify([props.tools, props.samples]), reset, { immediate: true });
@@ -106,7 +105,14 @@ async function fillFromLastRun({ id, name }: { id: string; name: string }) {
 }
 
 function save() {
-	if (canSave.value && edited.value) emit('save', edited.value);
+	if (!dirty.value || props.saving) return;
+	if (edited.value) {
+		emit('save', edited.value);
+		return;
+	}
+	// Each field shows its error. Go to the first one that stops the save.
+	const [firstInvalid] = errors.value.keys();
+	inputs.get(firstInvalid)?.focus();
 }
 
 function setInput(name: string, input: unknown) {
@@ -199,7 +205,7 @@ defineExpose({
 				variant="solid"
 				size="small"
 				:label="i18n.baseText('generic.save')"
-				:disabled="!canSave"
+				:disabled="saving"
 				:loading="saving"
 				data-test-id="mcp-app-samples-save"
 				@click="save"
@@ -209,6 +215,8 @@ defineExpose({
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/breakpoints';
+
 .tool {
 	display: flex;
 	flex-direction: column;
@@ -232,6 +240,11 @@ defineExpose({
 .code textarea {
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--xs);
+
+	// Safari zooms in on a field with smaller text.
+	@include breakpoints.breakpoint('sm-and-down') {
+		font-size: var(--font-size--md);
+	}
 }
 
 .lastRun {

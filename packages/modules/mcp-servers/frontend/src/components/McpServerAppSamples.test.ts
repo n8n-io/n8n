@@ -60,7 +60,8 @@ describe('McpServerAppSamples', () => {
 			await replace('filter_tasks', text);
 			expect(field('filter_tasks')).toHaveAttribute('aria-invalid', 'true');
 			expect(field('filter_tasks')).toHaveAccessibleDescription('Enter a JSON object');
-			expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+			await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+			expect(field('filter_tasks')).toHaveFocus();
 			// The preview keeps the last valid data: the empty field from before the paste.
 			expect(emitted('edit').at(-1)).toEqual([{ list_tasks: samples.list_tasks }]);
 			expect(emitted('save')).toBeUndefined();
@@ -81,7 +82,8 @@ describe('McpServerAppSamples', () => {
 		expect(field('list_tasks')).toHaveAccessibleDescription(
 			'Enter sample data for the tool that opens the app',
 		);
-		expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(field('list_tasks')).toHaveFocus();
 		expect(emitted('save')).toBeUndefined();
 	});
 
