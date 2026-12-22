@@ -56,6 +56,7 @@ function createHarness(
 	vi.mocked(useWorkflowSetupItems).mockReturnValue({
 		credentialsAvailable: computed(() => true),
 		workflowNodes: computed(() => undefined),
+		usedCredentials: ref([]),
 		savedWorkflowChecksum: computed(() => undefined),
 		isCheckingOAuthCredentials: computed(() => false),
 		isWorkflowAvailable: computed(() => available.value),
