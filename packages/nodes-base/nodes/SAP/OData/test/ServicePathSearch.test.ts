@@ -13,14 +13,14 @@ const HOST = 'https://sap.example.test';
 
 type Entry = Record<string, string>;
 
-function editor(catalog: Entry[] | number | Error, store: Record<string, any> = {}) {
+function editor(catalog: Entry[] | number | Error, store: Record<string, any> = {}, host = HOST) {
 	const requests: string[] = [];
 	const ctx = {
 		getCurrentNodeParameter: () => undefined,
 		getNodeParameter: (_n: string, _i: number, fallback: unknown) => fallback,
 		getCredentials: vi.fn().mockImplementation(async () => {
 			if (catalog instanceof Error) throw catalog;
-			return { host: HOST, authentication: 'basicAuth', username: 'u', password: 'p' };
+			return { host, authentication: 'basicAuth', username: 'u', password: 'p' };
 		}),
 		getNode: () => ({
 			id: 'discover',
@@ -184,5 +184,54 @@ describe('"From List" search of the service path', () => {
 		expect(error.message).toMatch(/refused the connection|could not be read/);
 		expect(error.message).not.toContain('abc');
 		expect(error.message).not.toContain('127.0.0.1');
+	});
+
+	describe('behind a gateway with a path prefix on the host', () => {
+		const GATEWAY = 'https://sandbox.example.test/s4hanacloud';
+		const catalog = [
+			{
+				ID: 'API_BP_0001',
+				TechnicalServiceName: 'API_BP',
+				ServiceUrl: `${GATEWAY}/sap/opu/odata/sap/API_BP/`,
+			},
+			{ ID: 'Z_A_0001', TechnicalServiceName: 'Z_A', ServiceUrl: '/sap/opu/odata/sap/Z_A/' },
+			{ ID: 'Z_B_0001', TechnicalServiceName: 'Z_B', ServiceUrl: '/s4hanacloudx/Z_B/' },
+		];
+
+		it.each([GATEWAY, `${GATEWAY}/`])(
+			'drops the prefix the catalog already carries, host %s',
+			async (host) => {
+				const { ctx } = editor(catalog, {}, host);
+				expect(await search(ctx)).toEqual([
+					{
+						name: 'API_BP (API_BP)',
+						value: '/sap/opu/odata/sap/API_BP/',
+						url: `${GATEWAY}/sap/opu/odata/sap/API_BP/`,
+					},
+					{
+						name: 'Z_A (Z_A)',
+						value: '/sap/opu/odata/sap/Z_A/',
+						url: `${GATEWAY}/sap/opu/odata/sap/Z_A/`,
+					},
+					{
+						name: 'Z_B (Z_B)',
+						value: '/s4hanacloudx/Z_B/',
+						url: `${GATEWAY}/s4hanacloudx/Z_B/`,
+					},
+				]);
+				expect((await search(ctx, 's4hanacloud')).map((r) => r.value)).toEqual([
+					'/s4hanacloudx/Z_B/',
+				]);
+			},
+		);
+
+		it('keeps a catalog path that is the prefix alone', async () => {
+			const { ctx } = editor(
+				[{ ID: 'ROOT_0001', TechnicalServiceName: 'ROOT', ServiceUrl: `${GATEWAY}/` }],
+				{},
+				GATEWAY,
+			);
+			expect((await search(ctx)).map((r) => r.value)).toEqual(['/s4hanacloud/']);
+		});
 	});
 });
