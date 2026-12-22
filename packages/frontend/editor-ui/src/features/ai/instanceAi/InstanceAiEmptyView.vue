@@ -792,7 +792,7 @@ const visibleNotice = computed(() => {
 });
 type AutoBuild = {
 	recoverDraft?: () => boolean;
-	navigating?: boolean;
+	navigatingToSentThread?: boolean;
 	discardPendingAgentMessage?: () => boolean;
 	isViewActive: () => boolean;
 	isCurrent: () => boolean;
@@ -861,8 +861,7 @@ function handleOpeningTimeout(attempt: AutoBuild, retry: () => void) {
 		return;
 	}
 
-	// Supersede a stalled navigation before returning control to the user.
-	if (attempt.navigating) void router.replace(route.fullPath);
+	if (attempt.navigatingToSentThread) void router.replace(route.fullPath);
 	const canRecover = attempt.discardPendingAgentMessage?.() ?? true;
 	if (canRecover && attempt.recoverDraft?.()) return;
 
@@ -1225,7 +1224,7 @@ async function submitMessage(
 	try {
 		// Experiment cleanup (162_onboarding_builds_prompt)
 		if (autoBuild && !autoBuild.isCurrent()) return;
-		if (autoBuild) autoBuild.navigating = true;
+		if (autoBuild) autoBuild.navigatingToSentThread = true;
 		// EOF Experiment cleanup
 		const failure = await router.replace({
 			name: INSTANCE_AI_THREAD_VIEW,
@@ -1310,10 +1309,17 @@ async function startAssistantAgentThread(
 	}
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	if (autoBuild) {
-		autoBuild.navigating = true;
 		autoBuild.discardPendingAgentMessage = discardPending;
 		autoBuild.recoverDraft = restoreDraft;
 	}
+	// Check after the route loads. Block only this thread if the build was cancelled.
+	const removeGuard =
+		autoBuild &&
+		router.beforeResolve((to) => {
+			if (to.name === INSTANCE_AI_THREAD_VIEW && to.params.threadId === pendingMessage.threadId) {
+				return autoBuild.isCurrent();
+			}
+		});
 	// EOF Experiment cleanup
 	try {
 		const failure = await router.push({
@@ -1330,6 +1336,8 @@ async function startAssistantAgentThread(
 		if (!failure) return;
 	} catch (error) {
 		if (!autoBuild || autoBuild.isCurrent()) toast.showError(error, i18n.baseText('generic.error'));
+	} finally {
+		removeGuard?.(); // Experiment cleanup (162_onboarding_builds_prompt)
 	}
 	if (discardPending() && (!autoBuild || autoBuild.isCurrent())) {
 		restoreDraftAfterFailedSubmit(restoreDraft);
@@ -1611,12 +1619,14 @@ async function handleWorkflowPreviewExampleUse(
 }
 
 .openingPrompt {
+	display: flex;
 	flex: 1;
 	flex-direction: column;
 	justify-content: center;
+	align-items: center;
+	gap: var(--spacing--lg);
 }
 
-.openingPrompt,
 .openingStatus {
 	display: flex;
 	align-items: center;

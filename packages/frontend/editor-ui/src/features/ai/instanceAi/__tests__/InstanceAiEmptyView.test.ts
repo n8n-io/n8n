@@ -64,6 +64,7 @@ const {
 	agentsN8nChatVariant,
 	replaceMock,
 	pushMock,
+	beforeResolveMock,
 	showErrorMock,
 	showMessageMock,
 	telemetryTrack,
@@ -133,6 +134,7 @@ const {
 	personalizedPromptSuggestionsComponent: { name: 'InstanceAiPersonalizedPromptSuggestionsStub' },
 	replaceMock: vi.fn(),
 	pushMock: vi.fn(),
+	beforeResolveMock: vi.fn<Router['beforeResolve']>(),
 	showErrorMock: vi.fn(),
 	showMessageMock: vi.fn(),
 	telemetryTrack: vi.fn(),
@@ -311,7 +313,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 		},
 		// EOF Experiment cleanup
 	}),
-	useRouter: () => ({ push: pushMock, replace: replaceMock }),
+	useRouter: () => ({ push: pushMock, replace: replaceMock, beforeResolve: beforeResolveMock }),
 }));
 
 const InstanceAiInputStub = defineComponent({
@@ -1237,11 +1239,13 @@ describe('InstanceAiEmptyView', () => {
 				});
 				await router.push('/home/workflows');
 				await router.push(`/assistant${buildRoute.hash}`);
+				beforeResolveMock.mockImplementation(router.beforeResolve);
 				pushMock.mockImplementation(router.push);
 				replaceMock.mockImplementation(router.replace);
 			});
 
 			afterEach(() => {
+				beforeResolveMock.mockReset();
 				pushMock.mockReset();
 				replaceMock.mockReset();
 				vi.mocked(Range.prototype.getBoundingClientRect).mockReset();
@@ -1336,7 +1340,7 @@ describe('InstanceAiEmptyView', () => {
 			});
 
 			it.each(['owner', 'project'])(
-				'discards the pending build when the %s changes during a slow navigation',
+				'discards the pending build and stays out of its thread when the %s changes',
 				async (changed) => {
 					const { view, navigation } = await startBuildWithPendingNavigation();
 					await vi.advanceTimersByTimeAsync(5000);
@@ -1348,9 +1352,23 @@ describe('InstanceAiEmptyView', () => {
 					navigation.resolve();
 					await flushPromises();
 					expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+					expect(router.currentRoute.value.fullPath).toBe(`/assistant#onboardingBuild=${id}`);
 					expect(view.queryByText(prompt)).toBeNull();
 				},
 			);
+
+			it('keeps a newer navigation when the owner changes during a build', async () => {
+				const { navigation } = await startBuildWithPendingNavigation();
+				const leaving = router.push('/assistant/another-thread');
+				await flushPromises();
+				mockedStore(useUsersStore).currentUserId = 'another-owner';
+				navigation.resolve();
+				await leaving;
+				await flushPromises();
+
+				expect(router.currentRoute.value.fullPath).toBe('/assistant/another-thread');
+				expect(consumePendingAssistantAgentMessage('thread-placeholder')).toBeUndefined();
+			});
 
 			it.each(['edit', 'timeout'])(
 				'restores the draft and cancels the pending navigation on %s',
