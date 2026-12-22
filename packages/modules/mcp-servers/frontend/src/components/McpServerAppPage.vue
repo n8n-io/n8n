@@ -45,7 +45,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
 	back: [];
-	'server-updated': [server: McpServerResponse];
+	'server-updated': [server: McpServerResponse, apps: McpServerApp[]];
 	'edit-with-assistant': [app: McpServerApp];
 	'element-selected': [element: AppPreviewElement];
 }>();
@@ -127,7 +127,7 @@ async function saveApps(apps: McpServerApp[], errorTitle: string) {
 		});
 		latestFetch.invalidate();
 		server.value = { ...current, ...updated, apps };
-		emit('server-updated', updated);
+		emit('server-updated', updated, apps);
 		return true;
 	} catch (error) {
 		if (error instanceof ResponseError && error.httpStatusCode === 409) {

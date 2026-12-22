@@ -70,14 +70,22 @@ vi.mock('vue-router', async (importOriginal) => {
 });
 
 // The page of an app loads the server and runs the app. Its own test covers it.
+/** What the stub of the app page sends when the user saves sample data. */
+const savedApp = vi.hoisted(() => ({ server: {}, apps: [] as unknown[] }));
 vi.mock('../components/McpServerAppPage.vue', async () => {
 	const { defineComponent: define } = await import('vue');
 	return {
 		default: define({
 			props: ['appId', 'assistantAvailable', 'artifactMode'],
-			emits: ['back', 'edit-with-assistant'],
+			emits: ['back', 'edit-with-assistant', 'server-updated'],
+			setup: () => ({ savedApp }),
 			template: `<div data-test-id="mcp-server-app-page" :data-app-id="appId">
 				<button data-test-id="stub-app-back" type="button" @click="$emit('back')" />
+				<button
+					data-test-id="stub-app-save"
+					type="button"
+					@click="$emit('server-updated', savedApp.server, savedApp.apps)"
+				/>
 				<button
 					v-if="assistantAvailable"
 					data-test-id="stub-app-assistant"
@@ -2155,6 +2163,30 @@ describe('McpServerView', () => {
 				expect(screen.queryByTestId('mcp-server-app-page')).not.toBeInTheDocument();
 				// The chat is next to the page, so no route changes.
 				expect(push).not.toHaveBeenCalled();
+			});
+
+			it('shows the app that the Assistant changed after the user saved sample data of another app', async () => {
+				const other = { ...app, id: 'orders', name: 'Orders' };
+				const saved = { ...app, samples: { get_pipeline: { data: [{ total: 1 }] } } };
+				api.getMcpServer.mockResolvedValue({ ...server, apps: [app, other] });
+				requestMcpServerAppFocus(server.id, 'report');
+				renderNextToChat();
+				await screen.findByTestId('mcp-server-app-page');
+
+				Object.assign(savedApp, { server, apps: [saved, other] });
+				await userEvent.click(screen.getByTestId('stub-app-save'));
+
+				api.getMcpServer.mockResolvedValue({
+					...server,
+					apps: [saved, { ...other, html: '<h1>New</h1>' }],
+				});
+				await userEvent.click(screen.getByTestId('trigger-refresh'));
+				await waitFor(() =>
+					expect(screen.getByTestId('mcp-server-app-page')).toHaveAttribute(
+						'data-app-id',
+						'orders',
+					),
+				);
 			});
 
 			it('opens on the app that the user sent to the Assistant', async () => {

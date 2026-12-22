@@ -278,7 +278,7 @@ async function load({ silent = false } = {}) {
 		const response = await getMcpServer(rootStore.restApiContext, projectId.value, serverId.value);
 		if (!isLatest()) return;
 		server.value = response;
-		loadedApps = appsById(response);
+		loadedApps = appsById(response.apps);
 		shareableToolCount.value = response.tools.filter((tool) => tool.brokenReason === null).length;
 	} catch (error) {
 		if (!isLatest()) return;
@@ -310,8 +310,15 @@ watch(serverId, () => {
 	localAppId.value = null;
 });
 
-function appsById({ apps }: McpServerDetailResponse) {
+function appsById(apps: McpServerDetailResponse['apps']) {
 	return new Map(apps?.map((app) => [app.id, JSON.stringify(app)]));
+}
+
+/** The response has no apps, so the page of the app sends the apps that it saved. */
+function onAppsSaved(response: McpServerResponse, apps: McpServerDetailResponse['apps']) {
+	if (response.id !== serverId.value) return;
+	applyResponse(response);
+	loadedApps = appsById(apps);
 }
 
 function appRoute(id: string): RouteLocationRaw {
@@ -650,7 +657,7 @@ defineExpose({ refresh });
 						:refresh-key="contentsRefreshKey"
 						:element-selected="props.selectedElementAppId === appId"
 						@back="closeApp"
-						@server-updated="applyResponse"
+						@server-updated="onAppsSaved"
 						@element-selected="emit('element-selected', appId, $event)"
 						@edit-with-assistant="onEditAppWithAssistant"
 					/>
