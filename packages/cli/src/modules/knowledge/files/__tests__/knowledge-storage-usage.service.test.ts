@@ -130,7 +130,7 @@ describe('KnowledgeStorageUsageService', () => {
 			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(600);
 		});
 
-		it('counts no collection while collections are off, and reads no links', async () => {
+		it('counts the private collection but no linked collection while collections are off, and reads no links', async () => {
 			const { service, fileRepository, collectionRepository } = makeService({
 				collectionsEnabled: false,
 			});
@@ -138,10 +138,15 @@ describe('KnowledgeStorageUsageService', () => {
 			collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(
 				new Map([['agent-1', ['c-1']]]),
 			);
+			collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', 'private-1']]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['c-1', 600], ['private-1', 200]),
+			);
 
-			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(300);
+			await expect(service.getAgentUsedBytes('agent-1', ctx)).resolves.toBe(500);
 			expect(collectionRepository.findCollectionIdsByAgentIds).not.toHaveBeenCalled();
-			expect(collectionRepository.findPrivateIdsByAgentIds).not.toHaveBeenCalled();
 		});
 	});
 
@@ -323,6 +328,21 @@ describe('KnowledgeStorageUsageService', () => {
 			).rejects.toMatchObject({
 				meta: { scope: 'agent', limitBytes: LIMIT_BYTES, requiredBytes: 200, availableBytes: 199 },
 			});
+		});
+
+		it('counts the private collection of the agent', async () => {
+			const { service, collectionRepository } = makeServiceWithAgent({ ownBytes: 0, linked: [] });
+			collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', 'private-1']]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['private-1', LIMIT_BYTES - 199], ['c-new', 200]),
+			);
+
+			await expect(
+				service.assertAgentHasRoomForCollection('agent-1', 'c-new', ctx),
+			).rejects.toMatchObject({ meta: { requiredBytes: 200, availableBytes: 199 } });
+			expect(collectionRepository.findFileTotals).toHaveBeenCalledWith(['private-1', 'c-new'], ctx);
 		});
 
 		it('reads the sizes of the linked and the new collection in one query, and no settings', async () => {

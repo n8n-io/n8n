@@ -46,10 +46,11 @@ export interface KnowledgeOwnFiles {
 }
 
 /**
- * Selects where the own files of an agent are. With collections on, new files go
- * in the private collection of the agent, and the files in `agent_files` stay
- * readable. With collections off, they are in the `agent_files` table. Callers
- * do not read the collections flag themselves.
+ * Selects where the own files of an agent are. The collections flag selects only
+ * where a new file goes: the private collection of the agent with collections on,
+ * the `agent_files` table with collections off. List, read and delete always use
+ * both places, so a change of the flag hides no file. Callers do not read the
+ * collections flag themselves.
  */
 @Service()
 export class KnowledgeOwnFilesService {
@@ -64,11 +65,12 @@ export class KnowledgeOwnFilesService {
 	) {}
 
 	async ownFiles(scope: KnowledgeConsumerScope): Promise<KnowledgeOwnFiles> {
+		const ownFiles = this.privateCollectionFiles(scope);
 		if (await this.availabilityService.isCollectionsEnabled()) {
-			return this.privateCollectionFiles(scope);
+			return ownFiles;
 		}
 
-		return this.agentFiles(scope);
+		return { ...ownFiles, upload: this.agentFiles(scope).upload };
 	}
 
 	private agentFiles(scope: KnowledgeConsumerScope): KnowledgeOwnFiles {

@@ -22,9 +22,11 @@
   so the project routes answer 404 and an agent cannot link it. With
   collections on, new own files of an agent go in its private collection, and
   the reads also include its files in `agent_files` until a migration moves
-  them. With collections off, the own files are only in `agent_files`. Get
-  them through `KnowledgeOwnFilesService.ownFiles` and do not read the
-  collections flag for this. The first upload creates the private collection.
+  them. With collections off, only the place of a new file changes: it goes in
+  `agent_files`. List, read, delete and the storage total always use both
+  places, so the switch hides no own file. Get them through
+  `KnowledgeOwnFilesService.ownFiles` and do not read the collections flag for
+  this. The first upload creates the private collection.
 - **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
   of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
   The mcp-servers module checks the server and the user. A server delete is

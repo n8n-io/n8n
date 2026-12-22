@@ -90,7 +90,7 @@ describe('AgentKnowledgeService', () => {
 			projectDeletion,
 			knowledgeFileCleanupService,
 			collectionCatalogService,
-			// A real selector: with collections off, it uses the mocked `agent_files` service.
+			// A real selector: the agent has no private collection, so it uses the mocked `agent_files` service.
 			new KnowledgeOwnFilesService(
 				knowledgeAvailabilityService,
 				knowledgeFileService,
@@ -109,6 +109,7 @@ describe('AgentKnowledgeService', () => {
 		agentRepository = mock<AgentRepository>();
 		agentRepository.findByIdAndProjectId.mockResolvedValue({ id: agentId, projectId } as never);
 		knowledgeFileService = mock<KnowledgeFileService>();
+		knowledgeFileService.listFiles.mockResolvedValue([]);
 		knowledgeRetrievalService = mock<KnowledgeRetrievalService>();
 		projectDeletion = mock<AgentProjectDeletionRepository>();
 		projectDeletion.withWritableProject.mockImplementation(

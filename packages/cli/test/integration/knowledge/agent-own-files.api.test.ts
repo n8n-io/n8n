@@ -215,6 +215,26 @@ describe('agent own file routes', () => {
 		});
 	});
 
+	it('lists, reads, counts and deletes a file of the private collection after collections go off', async () => {
+		Container.get(KnowledgeConfig).maxTotalSizeMb = 1;
+		const [file] = (await upload('private.txt', 'private')).body.data;
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+		const list = await server.authAgentFor(editor).get(filesPath()).expect(200);
+		expect(list.body.data).toEqual([file]);
+		const content = await server
+			.authAgentFor(editor)
+			.get(`${filesPath()}/${file.id}/content`)
+			.expect(200);
+		expect(content.body.data).toEqual({ content: 'private', truncated: false });
+
+		// With the 7 bytes of `private.txt`, this is 1 byte above the limit.
+		expect((await upload('large.txt', 'x'.repeat(1024 * 1024 - 6))).status).toBe(400);
+
+		await server.authAgentFor(editor).delete(`${filesPath()}/${file.id}`).expect(200);
+		expect((await server.authAgentFor(editor).get(filesPath()).expect(200)).body.data).toEqual([]);
+	});
+
 	it('stores an upload in the agent files when collections are off', async () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = false;
 

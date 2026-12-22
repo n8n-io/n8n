@@ -198,9 +198,12 @@ describe('KnowledgeFileService', () => {
 		// The agents in these tests use no collections, so collections count as off.
 		const availabilityService = mock<KnowledgeAvailabilityService>();
 		availabilityService.isCollectionsEnabled.mockResolvedValue(false);
+		const collectionRepository = mock<KnowledgeCollectionRepository>();
+		collectionRepository.findPrivateIdsByAgentIds.mockResolvedValue(new Map());
+		collectionRepository.findFileTotals.mockResolvedValue(new Map());
 		const storageUsage = new KnowledgeStorageUsageService(
 			fileRepository as unknown as KnowledgeFileRepository,
-			mock<KnowledgeCollectionRepository>(),
+			collectionRepository,
 			mock<KnowledgeCollectionUsageProxy>(),
 			availabilityService,
 			config,
