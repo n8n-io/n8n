@@ -368,4 +368,11 @@ function handleEscapeKeyDown(event: KeyboardEvent) {
 .cm-tooltip {
 	pointer-events: auto;
 }
+
+/* Message boxes mount inside the open dialog to stay in its focus trap.
+   The dialog transform makes it the containing block for the fixed overlay,
+   so inherit the dialog border radius to keep the backdrop corners rounded. */
+[data-n8n-dialog-content] > .el-overlay {
+	border-radius: inherit;
+}
 </style>

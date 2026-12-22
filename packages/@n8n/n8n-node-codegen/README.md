@@ -39,9 +39,16 @@ flowchart LR
 - `packages/nodes-base/nodes/N8n/v2/overrides.ts` gives the decisions about the node.
   It has one entry for each `operationId` that needs a decision. An entry can have:
   - `exclude`: the reason why the operation is not in the node.
+  - `summary`: the operation name in the node, when the name from the spec is
+    not correct for the node. For example, `createUser` creates a list of
+    users, but with `flatten` the node creates one user for each item.
   - `flatten`: the object, or the list that the operation sends with one
     item. Its fields become fields of the node. See
     [Send one item of a list](#send-one-item-of-a-list).
+  - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
+    See [Get pages with an offset](#get-pages-with-an-offset).
+  - `eslintDisable`: the lint rules that the file of the resource turns off.
+    See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
   - `default: true`: the operation is the default operation of its resource.
@@ -110,6 +117,11 @@ roles. With `addUsersToProject: { flatten: 'relations' }`, the fields of one
 list item (`userId` and `role`) become fields of the node. The node sends a
 list with one item. To add two users, give the node two input items.
 
+When the request body is the list, use `body` as the name. For example,
+`createUser` takes a list of users. With `createUser: { flatten: 'body' }`, the
+fields of one user (`email` and `role`) become fields of the node, and the node
+sends a list with one user.
+
 Flatten only a list of independent actions. Do not flatten a list that sets the
 full new state, for example the tags of a workflow.
 
@@ -118,6 +130,18 @@ full new state, for example the tags of a workflow.
 With `generateAudit: { flatten: 'additionalOptions' }`, these become fields of
 the node, and the node sends them in `additionalOptions`. When the object is
 optional, its fields are in `Options`.
+
+### Get pages with an offset
+
+The generator finds the operations that get pages with `cursor` in the spec.
+The public API uses `cursor` for lists, but some operations get pages with an
+offset. For example, `listFolders` takes `skip` and `take`. With
+`listFolders: { pagination: 'offset' }`, the node gets a `Return All` field.
+When it is off, the `Limit` field sends `take`, from 1. When it is on, n8n gets
+pages of 100 items, or of the `maximum` of `take` when it is smaller, and stops
+after a page with fewer items. The node does not show `skip`. `Limit` is a
+number field, also when the spec gives a string. The names `skip` and `take`
+come from `skipParameter` and `takeParameter` in `src/n8n-node.config.ts`.
 
 ### Defaults
 
@@ -155,6 +179,20 @@ export const overrides = {
 - A resource locator on a path parameter gets the request URL, so that the URL
   mode sends the ID. An operation can have one resource locator in its path.
   The list mode needs its search method in `methods.listSearch` of the node.
+
+### Turn off a lint rule
+
+The node lint rules also check the texts from the spec and from `fields`. Some
+texts must break a rule. For example, the `select` field of `listFolders` takes
+the field names of the API, and `["id"]` returns only the ID. The text must
+name `id`, because the API does not accept `ID`.
+`node-param-description-miscased-id` rejects `id` in all forms, also in
+backticks, so no text in the spec or in `fields` can name this field. With
+`eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id']`, the
+generator puts `/* eslint-disable … */` at the top of the file of the resource.
+The comment has the rules of all operations of the resource, one time each. The
+generator never turns off a rule without an entry. Add an entry only when you
+cannot correct the text in the spec or with `fields`.
 
 ## Limits
 
@@ -212,6 +250,7 @@ you add it to the node.
 | Add or remove the enum on the items of a list | The field changes between a JSON field and a multi-select field. |
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
+| Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
 | Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |
 | Change the order of the variants, so that another variant is first | A workflow that kept the default gets another variant. To keep the old default, set `fields.<discriminator>.default` in `overrides.ts`. |
 | Remove a variant, or a field from a variant | The saved value does not fit, or the field loses its value. |
@@ -268,30 +307,14 @@ The label applies to all later commits of the pull request.
   parameter names, and the operation names come from the `summary`.
 - To change a text in the node, prefer a change in the spec to an entry in
   `overrides.ts`. A change in the spec also corrects the API docs, and a text
-  change does not change the API. Use `fields` when the node needs a different
-  field, for example a resource locator, or a text that only the node needs.
+  change does not change the API. Use `summary` in `overrides.ts` only when the
+  name from the spec is correct for the API but not for the node. Use `fields`
+  when the node needs a different field, for example a resource locator, or a
+  text that only the node needs.
 - The node lint checks the texts in the generated files. If it reports a
   text, correct the text in the spec. For example, a description with one
   sentence must not end with a period, and `id` must be `ID`. If the text
   contains code, for example the field `id`, change the words around the code,
-  or give the node its own text in `fields`.
-
-### Test version 2 locally
-
-The editor does not show version 2 yet. To test it on your computer:
-
-1. In `packages/nodes-base/nodes/N8n/N8n.node.ts`, uncomment the import of
-   `N8nV2` and the line `2: new N8nV2(baseDescription)`. Set `defaultVersion`
-   to `2`.
-2. Remove `exclude` from the entries of the operations that you want to test,
-   and run `generate`.
-3. Build `n8n-nodes-base` and start n8n:
-
-   ```bash
-   pnpm --filter n8n-nodes-base build
-   pnpm start
-   ```
-
-4. Add the n8n node to a workflow. The editor adds it with version 2.
-
-Do not commit these changes.
+  or give the node its own text in `fields`. When the text must name the code
+  and the rule rejects it in all forms, see
+  [Turn off a lint rule](#turn-off-a-lint-rule).

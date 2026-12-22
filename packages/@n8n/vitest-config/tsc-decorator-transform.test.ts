@@ -37,6 +37,33 @@ describe('tscDecoratorTransform', () => {
 		expect(getCode(result)).toContain('__metadata("design:type", String)');
 	});
 
+	it('emits current metadata for edited and newly added files in the same project', async () => {
+		const first = path.join(projectDir, 'src', 'first.config.ts');
+		const second = path.join(projectDir, 'src', 'second.config.ts');
+		const added = path.join(projectDir, 'src', 'added.config.ts');
+		writeDecoratedClass(first);
+		writeDecoratedClass(second);
+		const plugin = tscDecoratorTransform({
+			projectDir,
+			filePredicate: (fileName) => fileName.endsWith('.config.ts'),
+		});
+
+		expect(getCode(await runTransform(plugin, first))).toContain(
+			'__metadata("design:type", String)',
+		);
+		fs.writeFileSync(
+			second,
+			fs.readFileSync(second, 'utf8').replace('value!: Kind', 'value!: number'),
+		);
+		expect(getCode(await runTransform(plugin, second))).toContain(
+			'__metadata("design:type", Number)',
+		);
+		writeDecoratedClass(added);
+		expect(getCode(await runTransform(plugin, added))).toContain(
+			'__metadata("design:type", String)',
+		);
+	});
+
 	it('transforms files that match a file predicate', async () => {
 		const configFile = path.join(projectDir, 'src', 'example.config.ts');
 		const otherFile = path.join(projectDir, 'src', 'example.ts');

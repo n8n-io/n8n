@@ -43,10 +43,7 @@ import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import type { PublicApiRequest } from '@/public-api/public-api-client';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 import { publicApiActor } from './execution-limit-write-actor';
 
@@ -197,7 +194,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution limit of a project')
 	@ApiDescription(
-		`${PREVIEW}Returns the limit that applies to a project. A team project has \`source\` \`policy\` (a named policy, with its ID and name), \`project\` (its own limits), or \`none\`. A personal project uses the \`personalProjects\` scope policy: \`policy\` when that scope has one, otherwise \`none\`. Returns 404 for an unknown project.`,
+		`${PREVIEW}Returns the limit that applies to a project. A team project has \`source\` \`policy\` (a named policy), \`project\` (its own limits), or \`none\`. \`policy\` holds the \`id\`, \`name\`, \`periodUnit\`, and \`maxExecutions\` of the limit. When \`source\` is \`project\`, \`policy.id\` and \`policy.name\` are \`null\`. When \`source\` is \`none\`, \`policy\` is \`null\`. A personal project uses the \`personalProjects\` scope policy: \`source\` is \`policy\` when that scope has one, otherwise \`none\`. Returns 404 for an unknown project.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionLimitDto)
@@ -217,7 +214,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Set the execution limit of a project')
 	@ApiDescription(
-		`${PREVIEW}Sets where the limit of a team project comes from. \`source: project\` sets limits for this project only. \`source: policy\` gives the project a named policy. Either one replaces what the project had, and the last write wins. Limits set with \`source: project\` cannot be above the instance limit when the project period fits in the instance period. A \`GET\` response is not a valid \`PUT\` body. A personal project is rejected with 400.`,
+		`${PREVIEW}Sets where the limit of a team project comes from. \`source: project\` sets limits for this project only. \`source: policy\` gives the project a named policy. Either one replaces what the project had, and the last write wins. Returns the limit of the project in the same shape as \`GET\`. Limits set with \`source: project\` cannot be above the instance limit when the project period fits in the instance period. A \`GET\` response is not a valid \`PUT\` body. A personal project is rejected with 400.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ProjectExecutionLimitDto)
@@ -266,7 +263,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution limit policy of a scope')
 	@ApiDescription(
-		`${PREVIEW}Returns the ID and name of the named policy of the scope. When the scope has no policy, both values are \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
+		`${PREVIEW}Returns the named policy of the scope in \`policy\`, with its \`id\`, \`name\`, \`description\`, \`periodUnit\`, and \`maxExecutions\`. When the scope has no policy, \`policy\` is \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitScopePolicyDto)
@@ -287,7 +284,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Replace the execution limit policy of a scope')
 	@ApiDescription(
-		`${PREVIEW}Gives the scope a named policy, or removes its policy when \`policyId\` is \`null\`. Each new team project gets the policy of the \`newProjects\` scope, while existing team projects keep their policy. Every personal project uses the policy of the \`personalProjects\` scope, with each personal project counting its own executions. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only. The \`defaultProjectMaxExecutions\` of the instance execution limit is a different setting, and this route does not change it.`,
+		`${PREVIEW}Gives the scope a named policy. To remove the policy of the scope, use \`DELETE\`. Returns the policy of the scope in the same shape as \`GET\`. Each new team project gets the policy of the \`newProjects\` scope, while existing team projects keep their policy. Every personal project uses the policy of the \`personalProjects\` scope, with each personal project counting its own executions. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400. An unknown policy returns 404. The policy of the project-specific limits of a project returns 400. A \`GET\` response is not a valid \`PUT\` body: send \`policyId\` only.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitScopePolicyDto)
@@ -300,14 +297,33 @@ export class ExecutionLimitsPublicController {
 		scope: ExecutionLimitPolicyAssignableScope,
 		@Body dto: PutExecutionLimitScopePolicyDto,
 	): Promise<ExecutionLimitScopePolicyDto> {
-		const assignments = await this.assignments();
-		if (dto.policyId === null) {
-			await assignments.unassignPolicyFromScope(scope, publicApiActor(req));
-			return toExecutionLimitScopePolicy(null);
-		}
-
 		return toExecutionLimitScopePolicy(
-			await assignments.assignPolicyToScope(dto.policyId, scope, publicApiActor(req)),
+			await (await this.assignments()).assignPolicyToScope(
+				dto.policyId,
+				scope,
+				publicApiActor(req),
+			),
 		);
+	}
+
+	@Delete('/scopes/:scope')
+	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
+	@ApiKeyScope('executionLimit:update')
+	@GlobalScope('executionLimit:update')
+	@ApiSummary('Preview: Remove the execution limit policy of a scope')
+	@ApiDescription(
+		`${PREVIEW}Removes the named policy of the scope. When you remove the policy of the \`newProjects\` scope, new team projects get no policy, and existing team projects keep their policy. When you remove the policy of the \`personalProjects\` scope, personal projects have no limit of their own. When the scope has no policy, returns 204 and changes nothing. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
+	)
+	@ApiTags(tags)
+	@ApiResponse(204)
+	@ApiErrorResponse(400)
+	@ApiErrorResponse(503)
+	async deleteExecutionLimitScopePolicy(
+		req: PublicApiRequest,
+		_res: Response,
+		@Param('scope', executionLimitPolicyScopeParamSchema)
+		scope: ExecutionLimitPolicyAssignableScope,
+	): Promise<void> {
+		await (await this.assignments()).unassignPolicyFromScope(scope, publicApiActor(req));
 	}
 }

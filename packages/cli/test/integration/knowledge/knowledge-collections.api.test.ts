@@ -251,6 +251,7 @@ describe('knowledge collection routes', () => {
 					name: 'Billing',
 					description: 'How we handle returns and refunds',
 					fileCount: 0,
+					totalSizeBytes: 0,
 					usedByAgent: false,
 				},
 				{
@@ -258,6 +259,7 @@ describe('knowledge collection routes', () => {
 					name: 'Zebra',
 					description: 'How we handle returns and refunds',
 					fileCount: 0,
+					totalSizeBytes: 0,
 					usedByAgent: false,
 				},
 			]);

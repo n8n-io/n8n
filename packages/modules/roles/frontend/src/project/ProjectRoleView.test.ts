@@ -715,6 +715,44 @@ describe('ProjectRoleView', () => {
 		});
 	});
 
+	describe('promotions:approveReviews scope dependency', () => {
+		beforeEach(() => {
+			capabilityRegistry.provide(capabilities.environmentsSettings, {
+				isPromotionsEnabled: () => true,
+			} as never);
+		});
+
+		it('checks promotions:readReviews when promotions:approveReviews is checked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			expect(read).not.toBeChecked();
+
+			await userEvent.click(approve);
+
+			expect(approve).toBeChecked();
+			expect(read).toBeChecked();
+		});
+
+		it('keeps promotions:approveReviews when promotions:readReviews is unchecked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			await userEvent.click(approve);
+
+			await userEvent.click(read);
+
+			expect(read).not.toBeChecked();
+			expect(approve).toBeChecked();
+		});
+	});
+
 	describe('App scopes', () => {
 		it('hides App scopes when the module is inactive', async () => {
 			const { getByTestId, queryByTestId } = renderComponent();
@@ -967,6 +1005,39 @@ describe('ProjectRoleView', () => {
 			// keeps the visible scope and its auto-added list companion
 			expect(sentScopes).toEqual(expect.arrayContaining(['workflow:read', 'workflow:list']));
 		});
+
+		const DEFAULT_PROMOTION_SCOPES = [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+		];
+
+		it.each([
+			['off', false, defaultScopes],
+			['on', true, [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES]],
+		])(
+			'applies a preset without the hidden promotions scopes (promotions %s)',
+			async (_case, enabled, expectedScopes) => {
+				capabilityRegistry.provide(capabilities.environmentsSettings, {
+					isPromotionsEnabled: () => enabled,
+				} as never);
+				rolesStore.processedProjectRoles = mockSystemRoles.map((role) =>
+					role.slug === 'project:editor'
+						? { ...role, scopes: [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES] }
+						: role,
+				);
+				rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'new-role-slug' });
+				const { container, getByRole } = renderComponent();
+
+				await userEvent.click(getByRole('button', { name: 'Editor' }));
+				await fillForm(container, 'Templated Role');
+				await userEvent.click(getByRole('button', { name: 'Create' }));
+
+				await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
+				const sent = rolesStore.createRole.mock.calls[0][0].scopes;
+				expect([...sent].sort()).toEqual([...expectedScopes].sort());
+			},
+		);
 
 		it('does not forward non-assignable scopes when applying an existing role as a preset', async () => {
 			rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'new-role-slug' });
