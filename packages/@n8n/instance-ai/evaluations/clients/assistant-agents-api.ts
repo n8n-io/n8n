@@ -17,7 +17,7 @@ import type {
 	InstanceAiResourceAttachment,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const ASSISTANT_RUNTIMES = ['instance-ai', 'agents'] as const;
 export type AssistantRuntime = (typeof ASSISTANT_RUNTIMES)[number];
@@ -226,8 +226,11 @@ export class AssistantAgentsApi {
 		}
 		const projectId = this.projectByThread.get(threadId);
 		const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+		// An attached Agent stands for the Agent Builder hand-off, which also binds the thread to it.
+		const subject = options.attachments?.find((attachment) => attachment.type === 'agent');
 		const clientContext = {
 			...(options.attachments?.length ? { attachments: options.attachments } : {}),
+			...(subject ? { subject } : {}),
 			...(options.context ? { context: options.context } : {}),
 		};
 		const first = await this.transport.postSseUntil(

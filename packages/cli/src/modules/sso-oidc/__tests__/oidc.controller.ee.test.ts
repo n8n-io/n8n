@@ -1,3 +1,4 @@
+import type { OidcConfigDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService, UrlService } from '@n8n/backend-services';
 import type { GlobalConfig, InstanceSettingsLoaderConfig } from '@n8n/config';
@@ -14,7 +15,8 @@ import type { AuthlessRequest } from '@/requests';
 
 import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
-import { OIDC_ID_TOKEN_COOKIE_NAME } from '../constants';
+import { OIDC_CLIENT_SECRET_REDACTED_VALUE, OIDC_ID_TOKEN_COOKIE_NAME } from '../constants';
+import type { OidcLoginPath } from '../oidc-login-path';
 import { OidcController } from '../oidc.controller.ee';
 import type { OidcService } from '../oidc.service.ee';
 
@@ -42,6 +44,8 @@ const controller = new OidcController(
 	logger,
 	instanceSettingsLoaderConfig,
 );
+
+const loginPath: OidcLoginPath = { path: 'settings-row' };
 
 const person = mock<Person>({
 	id: '456',
@@ -83,7 +87,7 @@ describe('OidcController', () => {
 			);
 
 			// Mock successful OIDC login
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
+			oidcService.loginUser.mockResolvedValueOnce({ user: person, loginPath });
 
 			await controller.callbackHandler(req, res);
 
@@ -119,7 +123,7 @@ describe('OidcController', () => {
 				state: 'n8n_state:uuid',
 				redirectUrl: '/workflow/abc?tab=1',
 			});
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
+			oidcService.loginUser.mockResolvedValueOnce({ user: person, loginPath });
 
 			await controller.callbackHandler(req, res);
 
@@ -140,7 +144,7 @@ describe('OidcController', () => {
 				state: 'n8n_state:uuid',
 				redirectUrl: '//evil.example/phish',
 			});
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
+			oidcService.loginUser.mockResolvedValueOnce({ user: person, loginPath });
 
 			await controller.callbackHandler(req, res);
 
@@ -163,7 +167,7 @@ describe('OidcController', () => {
 				'http://localhost:5678/sso/oidc/callback?code=different_code&state=different_state&session_state=session123',
 			);
 
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
+			oidcService.loginUser.mockResolvedValueOnce({ user: person, loginPath });
 
 			await controller.callbackHandler(req, res);
 
@@ -189,7 +193,7 @@ describe('OidcController', () => {
 
 			const expectedCallbackUrl = new URL('http://localhost:5678/sso/oidc/callback');
 
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
+			oidcService.loginUser.mockResolvedValueOnce({ user: person, loginPath });
 
 			await controller.callbackHandler(req, res);
 
@@ -221,11 +225,35 @@ describe('OidcController', () => {
 			);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'user-login-failed',
-				expect.objectContaining({ userEmail: 'unknown', authenticationMethod: 'oidc' }),
+				expect.objectContaining({
+					userEmail: 'unknown',
+					authenticationMethod: 'oidc',
+					reasonCode: 'other',
+				}),
 			);
 			// A failed login must not create a session or emit a success event.
 			expect(authService.issueCookie).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalledWith('user-logged-in', expect.anything());
+		});
+
+		test('Should fall back to the generic reason when the provider error code is empty', async () => {
+			const req = mock<AuthlessRequest>({
+				originalUrl: '/sso/oidc/callback?error=&state=state_value',
+				cookies: {
+					[OIDC_STATE_COOKIE_NAME]: 'state_value',
+					[OIDC_NONCE_COOKIE_NAME]: 'nonce_value',
+				},
+			});
+			const res = mock<Response>();
+
+			oidcService.loginUser.mockRejectedValueOnce(new Error('Invalid authorization code'));
+
+			await controller.callbackHandler(req, res);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'user-login-failed',
+				expect.objectContaining({ reason: 'oidc_callback_failed', reasonCode: 'other' }),
+			);
 		});
 
 		test('Should record the provider error code in the failed-login reason', async () => {
@@ -249,6 +277,7 @@ describe('OidcController', () => {
 					userEmail: 'unknown',
 					authenticationMethod: 'oidc',
 					reason: 'access_denied',
+					reasonCode: 'provider_error',
 				}),
 			);
 			expect(res.redirect).toHaveBeenCalledWith(
@@ -305,9 +334,13 @@ describe('OidcController', () => {
 
 			// loginUser resolves, but OIDC is disabled while it was awaiting: the
 			// pre-issue re-check redirects to the sign-in page before a cookie is minted.
-			oidcService.loginUser.mockResolvedValueOnce({ user: person });
-			oidcService.assertOidcLoginEnabled.mockImplementationOnce(() => {
-				throw new ForbiddenError('OIDC login is not enabled');
+			// The re-check must use the settings of the path that the login used.
+			oidcService.loginUser.mockResolvedValueOnce({
+				user: person,
+				loginPath: { path: 'trusted-source' },
+			});
+			oidcService.assertOidcLoginEnabled.mockImplementationOnce(async (path) => {
+				if (path === 'trusted-source') throw new ForbiddenError('OIDC login is not enabled');
 			});
 
 			await controller.callbackHandler(req, res);
@@ -318,7 +351,89 @@ describe('OidcController', () => {
 			);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'user-login-failed',
-				expect.objectContaining({ userEmail: 'unknown', authenticationMethod: 'oidc' }),
+				expect.objectContaining({
+					userEmail: 'unknown',
+					authenticationMethod: 'oidc',
+					reasonCode: 'other',
+				}),
+			);
+		});
+
+		test('Should start the login again with new state and nonce cookies when the callback restarts it', async () => {
+			const req = mock<AuthlessRequest>({
+				originalUrl: '/sso/oidc/callback?code=auth_code&state=state_value',
+				browserId: 'browser-id-123',
+				cookies: {
+					[OIDC_STATE_COOKIE_NAME]: 'state_value',
+					[OIDC_NONCE_COOKIE_NAME]: 'nonce_value',
+				},
+			});
+			const res = mock<Response>();
+			oidcService.loginUser.mockResolvedValueOnce({
+				restart: {
+					url: new URL('https://row.example.com/authorize?client_id=row-client'),
+					state: 'new_state',
+					nonce: 'new_nonce',
+				},
+			});
+
+			await controller.callbackHandler(req, res);
+
+			const cookieOptions = {
+				maxAge: 15 * Time.minutes.toMilliseconds,
+				httpOnly: true,
+				sameSite: 'lax',
+				secure: true,
+			};
+			expect(res.cookie).toHaveBeenCalledWith(OIDC_STATE_COOKIE_NAME, 'new_state', cookieOptions);
+			expect(res.cookie).toHaveBeenCalledWith(OIDC_NONCE_COOKIE_NAME, 'new_nonce', cookieOptions);
+			// The new cookies come after the old ones are cleared, so the browser keeps the new ones.
+			expect(Math.min(...res.cookie.mock.invocationCallOrder)).toBeGreaterThan(
+				Math.max(...res.clearCookie.mock.invocationCallOrder),
+			);
+			expect(res.redirect).toHaveBeenCalledWith(
+				'https://row.example.com/authorize?client_id=row-client',
+			);
+			expect(authService.issueCookie).not.toHaveBeenCalled();
+			expect(oidcService.assertOidcLoginEnabled).not.toHaveBeenCalled();
+			// The failed first attempt reaches the audit log, telemetry and metrics.
+			expect(eventService.emit).toHaveBeenCalledTimes(1);
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'oidc',
+				reason: 'oidc_callback_failed',
+				reasonCode: 'other',
+			});
+		});
+
+		test('Should record the provider error code when a provider error restarts the login', async () => {
+			const req = mock<AuthlessRequest>({
+				originalUrl:
+					'/sso/oidc/callback?error=invalid_client&error_description=nope&state=state_value',
+				cookies: {
+					[OIDC_STATE_COOKIE_NAME]: 'state_value',
+					[OIDC_NONCE_COOKIE_NAME]: 'nonce_value',
+				},
+			});
+			const res = mock<Response>();
+			oidcService.loginUser.mockResolvedValueOnce({
+				restart: {
+					url: new URL('https://row.example.com/authorize?client_id=row-client'),
+					state: 'new_state',
+					nonce: 'new_nonce',
+				},
+			});
+
+			await controller.callbackHandler(req, res);
+
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'oidc',
+				reason: 'invalid_client',
+				reasonCode: 'provider_error',
+			});
+			expect(res.redirect).toHaveBeenCalledWith(
+				'https://row.example.com/authorize?client_id=row-client',
 			);
 		});
 
@@ -333,7 +448,11 @@ describe('OidcController', () => {
 			});
 			const res = mock<Response>();
 
-			oidcService.loginUser.mockResolvedValueOnce({ user: person, idToken: 'raw-id-token' });
+			oidcService.loginUser.mockResolvedValueOnce({
+				user: person,
+				idToken: 'raw-id-token',
+				loginPath,
+			});
 			oidcService.encryptIdToken.mockResolvedValueOnce('encrypted-id-token');
 
 			await controller.callbackHandler(req, res);
@@ -362,7 +481,11 @@ describe('OidcController', () => {
 			});
 			const res = mock<Response>();
 
-			oidcService.loginUser.mockResolvedValueOnce({ user: person, idToken: 'raw-id-token' });
+			oidcService.loginUser.mockResolvedValueOnce({
+				user: person,
+				idToken: 'raw-id-token',
+				loginPath,
+			});
 			oidcService.encryptIdToken.mockResolvedValueOnce('x'.repeat(5000));
 
 			await controller.callbackHandler(req, res);
@@ -389,7 +512,11 @@ describe('OidcController', () => {
 			});
 			const res = mock<Response>();
 
-			oidcService.loginUser.mockResolvedValueOnce({ user: person, idToken: 'raw-id-token' });
+			oidcService.loginUser.mockResolvedValueOnce({
+				user: person,
+				idToken: 'raw-id-token',
+				loginPath,
+			});
 			oidcService.encryptIdToken.mockRejectedValueOnce(new Error('encryption failed'));
 
 			await controller.callbackHandler(req, res);
@@ -429,6 +556,7 @@ describe('OidcController', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
 				userEmail: 'unknown',
 				authenticationMethod: 'oidc',
+				reasonCode: 'access_denied',
 			});
 			expect(eventService.emit).not.toHaveBeenCalledWith('user-logged-in', expect.anything());
 		});
@@ -737,6 +865,95 @@ describe('OidcController', () => {
 			expect(logger.warn).toHaveBeenCalled();
 			expect(eventService.emit).toHaveBeenCalledTimes(1);
 			expect(eventService.emit).toHaveBeenCalledWith('user-logged-out', { user: person });
+		});
+	});
+
+	describe('retrieveConfiguration', () => {
+		const saved = {
+			clientId: 'source-client',
+			discoveryEndpoint: new URL('https://idp.example.com/.well-known/openid-configuration'),
+			loginEnabled: true,
+			prompt: 'select_account' as const,
+			authenticationContextClassReference: [],
+			additionalScopes: '',
+			rpInitiatedLogoutEnabled: false,
+		};
+
+		test('redacts the client secret of the saved settings', async () => {
+			// The trusted source holds the secret in plain text.
+			oidcService.loadSavedConfig.mockResolvedValueOnce({ ...saved, clientSecret: 'plain-secret' });
+
+			const result = await controller.retrieveConfiguration(mock<AuthenticatedRequest>());
+
+			expect(result).toEqual({ ...saved, clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE });
+		});
+	});
+
+	describe('saveConfiguration', () => {
+		const previous: OidcConfigDto = {
+			clientId: 'old-client',
+			clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+			discoveryEndpoint: 'https://idp.example.com/.well-known/openid-configuration',
+			loginEnabled: false,
+			prompt: 'select_account',
+			authenticationContextClassReference: [],
+			additionalScopes: '',
+			emailVerifiedRequired: false,
+			rpInitiatedLogoutEnabled: false,
+		};
+
+		test('emits sso-settings-updated and names the client secret when a new one is submitted', async () => {
+			const saved = { ...previous, clientId: 'new-client', loginEnabled: true };
+			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(saved);
+			const payload = { ...saved, clientSecret: 'new-secret' };
+			const req = mock<AuthenticatedRequest>({ user: person });
+
+			const result = await controller.saveConfiguration(req, mock<Response>(), payload);
+
+			expect(oidcService.updateConfig).toHaveBeenCalledWith(payload);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-settings-updated', {
+				user: person,
+				protocol: 'oidc',
+				loginEnabled: true,
+				fieldsChanged: ['clientId', 'loginEnabled', 'clientSecret'],
+				publicApi: false,
+			});
+			const [, eventPayload] = eventService.emit.mock.calls[0];
+			expect(JSON.stringify(eventPayload)).not.toContain('new-secret');
+			expect(result).toEqual(saved);
+		});
+
+		test('leaves the client secret out of the changed fields when the redacted sentinel is submitted', async () => {
+			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(previous);
+
+			await controller.saveConfiguration(
+				mock<AuthenticatedRequest>({ user: person }),
+				mock<Response>(),
+				previous,
+			);
+
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'sso-settings-updated',
+				expect.objectContaining({ loginEnabled: false, fieldsChanged: [] }),
+			);
+		});
+
+		test('does not emit when the settings are managed by the environment', async () => {
+			instanceSettingsLoaderConfig.ssoManagedByEnv = true;
+			try {
+				await expect(
+					controller.saveConfiguration(
+						mock<AuthenticatedRequest>({ user: person }),
+						mock<Response>(),
+						previous,
+					),
+				).rejects.toThrow(ForbiddenError);
+			} finally {
+				instanceSettingsLoaderConfig.ssoManagedByEnv = false;
+			}
+
+			expect(oidcService.updateConfig).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});
 });

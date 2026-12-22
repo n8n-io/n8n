@@ -10,6 +10,7 @@ import {
 	type WorkflowReviewRequestState,
 } from '../entities/workflow-review-request.ee';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 
 export type WorkflowReviewRequestForWorkflowRow = Pick<
 	WorkflowReviewRequest,
@@ -167,5 +168,60 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			.andWhere('request.state = :state', { state })
 			.orderBy('request.createdAt', 'DESC')
 			.getOne();
+	}
+
+	async hasApprovedReviewForVersion(
+		workflowId: string,
+		workflowVersionId: string,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const decision: WorkflowReviewRequestDecision = 'approved';
+
+		return await this.managerFor(ctx)
+			.createQueryBuilder(WorkflowReviewRequest, 'request')
+			.innerJoin(
+				WorkflowReviewRequestWorkflow,
+				'requestWorkflow',
+				'requestWorkflow.workflowReviewRequestId = request.id',
+			)
+			.where('requestWorkflow.workflowId = :workflowId', { workflowId })
+			.andWhere('requestWorkflow.workflowVersionId = :workflowVersionId', { workflowVersionId })
+			.andWhere('request.decision = :decision', { decision })
+			.getExists();
+	}
+
+	async findWorkflowIdsWithApprovedVersion(
+		versions: Array<{ workflowId: string; versionId: string }>,
+		ctx: OperationContext,
+	): Promise<Set<string>> {
+		const decision: WorkflowReviewRequestDecision = 'approved';
+		const approved = new Set<string>();
+
+		for (const chunk of chunkIds(versions)) {
+			const rows = await this.managerFor(ctx)
+				.createQueryBuilder(WorkflowReviewRequestWorkflow, 'requestWorkflow')
+				.innerJoin(
+					WorkflowReviewRequest,
+					'request',
+					'request.id = requestWorkflow.workflowReviewRequestId',
+				)
+				.select('requestWorkflow.workflowId', 'workflowId')
+				.addSelect('requestWorkflow.workflowVersionId', 'versionId')
+				.where('request.decision = :decision', { decision })
+				.andWhere('requestWorkflow.workflowId IN (:...workflowIds)', {
+					workflowIds: chunk.map(({ workflowId }) => workflowId),
+				})
+				.andWhere('requestWorkflow.workflowVersionId IN (:...versionIds)', {
+					versionIds: chunk.map(({ versionId }) => versionId),
+				})
+				.getRawMany<{ workflowId: string; versionId: string }>();
+
+			const approvedPairs = new Set(rows.map((row) => `${row.workflowId}:${row.versionId}`));
+			for (const { workflowId, versionId } of chunk) {
+				if (approvedPairs.has(`${workflowId}:${versionId}`)) approved.add(workflowId);
+			}
+		}
+
+		return approved;
 	}
 }

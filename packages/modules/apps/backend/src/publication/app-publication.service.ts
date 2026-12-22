@@ -24,7 +24,7 @@ export class AppPublicationService {
 
 	async assertCanPublish(projectId: string, appId: string, versionId: string) {
 		this.assertValidIds(appId, versionId);
-		const app = await this.apps.findInProject(projectId, appId);
+		const app = await this.apps.findInProject(projectId, appId, {});
 		if (!app) throw new NotFoundError('App not found.');
 		await this.assertPublishable(app, versionId);
 	}
@@ -52,20 +52,11 @@ export class AppPublicationService {
 						);
 					}
 				}
-				await this.apps.setPublishedVersion(projectId, appId, versionId, details.visibility, ctx);
+				await this.apps.setPublishedVersion(projectId, appId, versionId, ctx);
 				return app;
 			},
 			{ subKey: appStorageLockSubKey(appId) },
 		);
-		const visibility = details.visibility ?? before.visibility;
-		if (visibility !== before.visibility) {
-			this.events.emit('app-visibility-changed', {
-				...actor,
-				appId,
-				from: before.visibility,
-				to: visibility,
-			});
-		}
 		if (before.publishedVersionId === versionId) return;
 		if (versionId === null) {
 			this.events.emit('app-unpublished', { ...actor, appId });
@@ -74,7 +65,6 @@ export class AppPublicationService {
 				...actor,
 				appId,
 				versionId,
-				visibility,
 				isFirstPublish: before.publishedVersionId === null,
 			});
 		}
@@ -89,7 +79,7 @@ export class AppPublicationService {
 		}
 	}
 
-	private async assertPublishable(app: App, versionId: string, ctx?: OperationContext) {
+	private async assertPublishable(app: App, versionId: string, ctx: OperationContext = {}) {
 		if (!this.hosts.origin(app.namespace)) {
 			throw new BadRequestError('Use a valid app namespace before publishing this app.');
 		}

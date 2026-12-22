@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { jsonParse } from 'n8n-workflow';
 import { z } from 'zod';
 
@@ -42,7 +40,7 @@ const makeFilterValidator = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
 				const result = schema.safeParse(jsonParse(val));
 				if (!result.success) {
 					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
+						code: 'custom',
 						message: 'Invalid filter fields',
 						path: ['filter'],
 					});
@@ -51,13 +49,14 @@ const makeFilterValidator = <T extends z.ZodObject<z.ZodRawShape>>(schema: T) =>
 				return result.data;
 			} catch {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter format',
 					path: ['filter'],
 				});
 				return z.NEVER;
 			}
-		});
+		})
+		.optional();
 
 const filterValidator = makeFilterValidator(filterSchema);
 const publicApiFilterValidator = makeFilterValidator(publicApiFilterSchema);
@@ -75,6 +74,6 @@ export class ListDataTableQueryDto extends Z.class({
 export class PublicApiListDataTableQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),
-	filter: publicApiFilterValidator.openapi(listDataTablesQueryDocs.filter),
-	sortBy: sortByValidator.openapi(listDataTablesQueryDocs.sortBy),
+	filter: publicApiFilterValidator.meta(listDataTablesQueryDocs.filter),
+	sortBy: sortByValidator.meta(listDataTablesQueryDocs.sortBy),
 }) {}

@@ -29,7 +29,7 @@ import {
 	isNodeLog,
 	isGroupLog,
 } from './logs.types';
-import { CHAT_TRIGGER_NODE_TYPE, MANUAL_CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
+import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
 import type {
 	GroupExecutionStatus,
 	NodeExecutionSnapshot,
@@ -240,6 +240,7 @@ function snapshotFromRunData(runData: ITaskData | undefined): NodeExecutionSnaps
 		// Crashed nodes carry no error object but must not read as success (mirrors canvas)
 		hasExecutionError: status === 'error' || status === 'crashed' || Boolean(runData?.error),
 		hasValidationError: false,
+		needsCredentialSetup: false,
 		status,
 		dirty: false,
 		iterations: 0,
@@ -819,9 +820,6 @@ export function getDepth(entry: LogEntry): number {
 }
 
 export function getInputKey(node: INodeUi): string {
-	if (node.type === MANUAL_CHAT_TRIGGER_NODE_TYPE && node.typeVersion < 1.1) {
-		return 'input';
-	}
 	if (node.type === CHAT_TRIGGER_NODE_TYPE) {
 		return 'chatInput';
 	}

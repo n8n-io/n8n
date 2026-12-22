@@ -18,11 +18,6 @@ function check(settings: IWorkflowSettings) {
 describe('settings rules', () => {
 	it.each<{ setting: string; settings: IWorkflowSettings; code: EngineV2ReasonCode }>([
 		{
-			setting: 'an error workflow id',
-			settings: { errorWorkflow: 'wf-123' },
-			code: 'ERROR_WORKFLOW',
-		},
-		{
 			setting: 'a credential resolver',
 			settings: { credentialResolverId: 'resolver-1' },
 			code: 'END_USER_CREDENTIALS',
@@ -30,7 +25,7 @@ describe('settings rules', () => {
 	])('blocks $setting with code $code', ({ settings, code }) => {
 		expect(check(settings)).toEqual({
 			eligible: false,
-			reasons: [{ code, severity: 'blocking', message: expect.any(String) }],
+			reasons: [{ code, kind: 'temporary', severity: 'blocking', message: expect.any(String) }],
 		});
 	});
 
@@ -39,13 +34,22 @@ describe('settings rules', () => {
 		(redactionPolicy) => {
 			expect(check({ redactionPolicy })).toEqual({
 				eligible: true,
-				reasons: [{ code: 'REDACTION_POLICY', severity: 'warning', message: expect.any(String) }],
+				reasons: [
+					{
+						code: 'REDACTION_POLICY',
+						kind: 'temporary',
+						severity: 'warning',
+						message: expect.any(String),
+					},
+				],
 			});
 		},
 	);
 
 	it.each<{ setting: string; settings: IWorkflowSettings }>([
 		{ setting: 'empty settings', settings: {} },
+		// Engine v2 starts the error workflow of a failed execution.
+		{ setting: 'an error workflow id', settings: { errorWorkflow: 'wf-123' } },
 		{ setting: 'the error workflow set to DEFAULT', settings: { errorWorkflow: 'DEFAULT' } },
 		{ setting: 'an empty error workflow', settings: { errorWorkflow: '' } },
 		// The runtime never evaluates an expression here, so v1 runs no error workflow either.
@@ -70,7 +74,6 @@ describe('settings rules', () => {
 
 		expect(result.eligible).toBe(false);
 		expect(result.reasons.map(({ code, severity }) => ({ code, severity }))).toEqual([
-			{ code: 'ERROR_WORKFLOW', severity: 'blocking' },
 			{ code: 'REDACTION_POLICY', severity: 'warning' },
 			{ code: 'END_USER_CREDENTIALS', severity: 'blocking' },
 		]);

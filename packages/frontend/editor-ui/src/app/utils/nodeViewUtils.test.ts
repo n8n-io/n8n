@@ -19,8 +19,10 @@ import {
 	GRID_SIZE,
 	NODE_X_SPACING,
 	HORIZONTAL_NODE_STEP,
+	NODE_Y_SPACING,
 	doRectsOverlap,
-	canUsePosition,
+	isPositionBlocked,
+	getNextNodeSlot,
 } from './nodeViewUtils';
 import type { INode, INodeTypeDescription, INodeExecutionData, Workflow } from 'n8n-workflow';
 import type { INodeUi, XYPosition } from '@/Interface';
@@ -30,11 +32,11 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { SET_NODE_TYPE, STICKY_NODE_TYPE } from '@/app/constants';
 import { createTestNode } from '@/__tests__/mocks';
-import type { GraphNode } from '@vue-flow/core';
-import { v4 as uuid } from 'uuid';
+import { createCanvasGraphNode } from '@/features/workflows/canvas/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
-import { MAIN_HEADER_TABS, VIEWS } from '@/app/constants';
+import { MAIN_HEADER_TABS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { RouteLocation } from 'vue-router';
 
 describe('getGenericHints', () => {
@@ -228,33 +230,86 @@ describe('getGenericHints', () => {
 
 describe('generateOffsets', () => {
 	it('should return correct offsets for 0 nodes', () => {
-		const result = generateOffsets(0, 96, GRID_SIZE);
+		const result = generateOffsets(0, 96, NODE_Y_SPACING);
 		expect(result).toEqual([]);
 	});
 
 	it('should return correct offsets for 1 node', () => {
-		const result = generateOffsets(1, 96, GRID_SIZE);
+		const result = generateOffsets(1, 96, NODE_Y_SPACING);
 		expect(result).toEqual([0]);
 	});
 
 	it('should return correct offsets for 2 nodes', () => {
-		const result = generateOffsets(2, 96, GRID_SIZE);
+		const result = generateOffsets(2, 96, NODE_Y_SPACING);
 		expect(result).toEqual([-96, 96]);
 	});
 
 	it('should return correct offsets for 3 nodes', () => {
-		const result = generateOffsets(3, 96, GRID_SIZE);
-		expect(result).toEqual([-112, 0, 112]);
+		const result = generateOffsets(3, 96, NODE_Y_SPACING);
+		expect(result).toEqual([-192, 0, 192]);
 	});
 
 	it('should return correct offsets for 4 nodes', () => {
-		const result = generateOffsets(4, 96, GRID_SIZE);
-		expect(result).toEqual([-208, -96, 96, 208]);
+		const result = generateOffsets(4, 96, NODE_Y_SPACING);
+		expect(result).toEqual([-288, -96, 96, 288]);
 	});
 
 	it('should return correct offsets for large node count', () => {
-		const result = generateOffsets(10, 96, GRID_SIZE);
-		expect(result).toEqual([-544, -432, -320, -208, -96, 96, 208, 320, 432, 544]);
+		const result = generateOffsets(10, 96, NODE_Y_SPACING);
+		expect(result).toEqual([-864, -672, -480, -288, -96, 96, 288, 480, 672, 864]);
+	});
+
+	it('should put two offsets half a node size and spacing away from 0', () => {
+		const result = generateOffsets(2, 128, GRID_SIZE);
+		expect(result).toEqual([-72, 72]);
+	});
+});
+
+describe('getNextNodeSlot', () => {
+	it('should place the node one NODE_X_SPACING gap past the right edge of the source', () => {
+		const slot = getNextNodeSlot({
+			source: { position: [32, 64], width: 224, handleOffset: 48 },
+			target: { height: 96, handleOffset: 48 },
+		});
+
+		expect(slot).toEqual([32 + 224 + NODE_X_SPACING, 64]);
+	});
+
+	it('should line up the main handles of the source and the new node', () => {
+		// 4-input Merge (160 high) followed by a default node
+		const slot = getNextNodeSlot({
+			source: { position: [0, 0], width: 96, handleOffset: 80 },
+			target: { height: 96, handleOffset: 48 },
+		});
+
+		expect(slot).toEqual([224, 32]);
+	});
+
+	it.each([
+		[2, [-96, 96]],
+		[3, [-176, 16, 208]],
+	])('should fan %s outputs by the height of the new node and NODE_Y_SPACING', (count, ys) => {
+		// The source is 128 high for 3 outputs, so its handle line sits at 64
+		const sourceHandleOffset = count === 3 ? 64 : 48;
+		const slots = ys.map((_, index) =>
+			getNextNodeSlot({
+				source: { position: [0, 0], width: 96, handleOffset: sourceHandleOffset },
+				target: { height: 96, handleOffset: 48 },
+				fan: { index, count },
+			}),
+		);
+
+		expect(slots).toEqual(ys.map((y) => [224, y]));
+	});
+
+	it('should not fan the node for an output index out of range', () => {
+		const slot = getNextNodeSlot({
+			source: { position: [0, 0], width: 96, handleOffset: 48 },
+			target: { height: 96, handleOffset: 48 },
+			fan: { index: 5, count: 2 },
+		});
+
+		expect(slot).toEqual([224, 0]);
 	});
 });
 
@@ -350,6 +405,41 @@ describe('getNewNodePosition', () => {
 		const newPosition: XYPosition = [96, 96];
 		const result = getNewNodePosition(nodes, newPosition);
 		expect(result).toEqual([288, 288]);
+	});
+
+	it('should test the new node against the full width of a wide node', () => {
+		const nodes: INodeUi[] = [createTestNode({ id: '1', position: [0, 0], type: SET_NODE_TYPE })];
+		const result = getNewNodePosition(nodes, [160, 0], {
+			getNodeSize: () => [224, 96],
+		});
+		expect(result).toEqual([256, 96]);
+	});
+
+	it('should test the new node against the full height of a tall node', () => {
+		const nodes: INodeUi[] = [
+			createTestNode({ id: '1', position: [224, -96], type: SET_NODE_TYPE }),
+		];
+		const result = getNewNodePosition(nodes, [224, 96], {
+			getNodeSize: () => [96, 224],
+		});
+		expect(result).toEqual([272, 144]);
+	});
+
+	it('should keep a wide new node at its position when no node is in its rectangle', () => {
+		const nodes: INodeUi[] = [createTestNode({ id: '1', position: [0, 0], type: SET_NODE_TYPE })];
+		const result = getNewNodePosition(nodes, [784, -48], { size: [1440, 96] });
+		expect(result).toEqual([784, -48]);
+	});
+
+	it('should ignore a node with a position or size that is not a finite number', () => {
+		const nodes: INodeUi[] = [
+			createTestNode({ id: '1', position: [Number.NaN, 0], type: SET_NODE_TYPE }),
+			createTestNode({ id: '2', position: [0, 0], type: SET_NODE_TYPE }),
+		];
+		const result = getNewNodePosition(nodes, [0, 0], {
+			getNodeSize: (node) => (node.id === '2' ? [Infinity, 96] : DEFAULT_NODE_SIZE),
+		});
+		expect(result).toEqual([0, 0]);
 	});
 });
 
@@ -463,6 +553,17 @@ describe('getNodesGroupSize', () => {
 		expect(we).toBe(DEFAULT_NODE_SIZE[0]);
 		expect(he).toBe(DEFAULT_NODE_SIZE[1]);
 	});
+
+	it('should include the size of each node in the bounding box', () => {
+		const nodes: INode[] = [
+			createTestNode({ id: 'wide', position: [0, 0] }),
+			createTestNode({ id: 'tall', position: [400, -96] }),
+		];
+		const sizes: Record<string, [number, number]> = { wide: [320, 128], tall: [96, 224] };
+		const [width, height] = getNodesGroupSize(nodes, (node) => sizes[node.id]);
+		expect(width).toBe(496);
+		expect(height).toBe(224);
+	});
 });
 
 describe('updateViewportToContainNodes', () => {
@@ -470,7 +571,7 @@ describe('updateViewportToContainNodes', () => {
 		const result = updateViewportToContainNodes(
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
-			[createTestGraphNode({ position: { x: 0, y: 0 }, dimensions: { width: 36, height: 36 } })],
+			[createCanvasGraphNode({ position: { x: 0, y: 0 }, dimensions: { width: 36, height: 36 } })],
 			0,
 		);
 
@@ -482,7 +583,7 @@ describe('updateViewportToContainNodes', () => {
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
 			[
-				createTestGraphNode({
+				createCanvasGraphNode({
 					position: { x: -10, y: -20 },
 					dimensions: { width: 36, height: 36 },
 				}),
@@ -498,7 +599,7 @@ describe('updateViewportToContainNodes', () => {
 			{ x: 0, y: 0, zoom: 2 },
 			{ width: 1000, height: 800 },
 			[
-				createTestGraphNode({
+				createCanvasGraphNode({
 					position: { x: 500, y: 400 },
 					dimensions: { width: 36, height: 36 },
 				}),
@@ -641,27 +742,6 @@ describe('getNodeSizeFromPorts', () => {
 	});
 });
 
-function createTestGraphNode(data: Partial<GraphNode> = {}): GraphNode {
-	return {
-		computedPosition: { z: 0, ...(data.position ?? { x: 0, y: 0 }) },
-		handleBounds: {
-			source: null,
-			target: null,
-		},
-		dimensions: { width: 0, height: 0 },
-		isParent: true,
-		selected: false,
-		resizing: false,
-		dragging: false,
-		data: undefined,
-		events: {},
-		type: '',
-		id: uuid(),
-		position: { x: 0, y: 0 },
-		...data,
-	};
-}
-
 describe('doRectsOverlap', () => {
 	it('should return true when rectangles overlap', () => {
 		const rect1 = { x: 0, y: 0, width: 100, height: 100 };
@@ -694,29 +774,29 @@ describe('doRectsOverlap', () => {
 	});
 });
 
-describe('canUsePosition', () => {
-	it('should return true when positions are far apart', () => {
-		const pos1: XYPosition = [0, 0];
-		const pos2: XYPosition = [200, 200];
-		expect(canUsePosition(pos1, pos2)).toBe(true);
+describe('isPositionBlocked', () => {
+	const obstacle = { x: 0, y: 0, width: 224, height: 96 };
+
+	it('should block a candidate that overlaps the obstacle', () => {
+		expect(isPositionBlocked({ x: 200, y: 0, width: 96, height: 96 }, obstacle)).toBe(true);
 	});
 
-	it('should return false when positions overlap', () => {
-		const pos1: XYPosition = [0, 0];
-		const pos2: XYPosition = [50, 50];
-		expect(canUsePosition(pos1, pos2)).toBe(false);
+	it('should block a candidate less than one grid cell away', () => {
+		expect(
+			isPositionBlocked({ x: 224 + GRID_SIZE - 1, y: 0, width: 96, height: 96 }, obstacle),
+		).toBe(true);
+		expect(
+			isPositionBlocked({ x: 0, y: 96 + GRID_SIZE - 1, width: 96, height: 96 }, obstacle),
+		).toBe(true);
 	});
 
-	it('should return true when positions are separated horizontally', () => {
-		const pos1: XYPosition = [0, 0];
-		const pos2: XYPosition = [DEFAULT_NODE_SIZE[0] + 1, 0];
-		expect(canUsePosition(pos1, pos2)).toBe(true);
-	});
-
-	it('should return true when positions are separated vertically', () => {
-		const pos1: XYPosition = [0, 0];
-		const pos2: XYPosition = [0, DEFAULT_NODE_SIZE[1] + 1];
-		expect(canUsePosition(pos1, pos2)).toBe(true);
+	it('should not block a candidate one grid cell or more away', () => {
+		expect(isPositionBlocked({ x: 224 + GRID_SIZE, y: 0, width: 96, height: 96 }, obstacle)).toBe(
+			false,
+		);
+		expect(isPositionBlocked({ x: 0, y: -96 - GRID_SIZE, width: 96, height: 96 }, obstacle)).toBe(
+			false,
+		);
 	});
 });
 

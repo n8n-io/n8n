@@ -1,13 +1,16 @@
 import {
 	checkOverlap,
 	computeNodeDisplaySize,
+	getHandleEdgePosition,
 	createCanvasConnectionHandleString,
 	createCanvasConnectionId,
 	createEmptyCanvasRenderData,
+	getMainHandleOffset,
 	insertSpacersBetweenEndpoints,
 	mapCanvasConnectionToLegacyConnection,
 	mapLegacyConnectionsToCanvasConnections,
 	mapLegacyEndpointsToCanvasConnectionPort,
+	nodeNeedsCredentialSetup,
 	parseCanvasConnectionHandleString,
 	resolveCanonicalConnection,
 	shouldIgnoreCanvasShortcut,
@@ -22,7 +25,7 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import type { CanvasConnection } from './canvas.types';
 import { CANVAS_NODE_GROUP_OUTPUT_HANDLE, CanvasConnectionMode } from './canvas.types';
 import type { INodeUi } from '@/Interface';
-import type { Connection } from '@vue-flow/core';
+import { Position, type Connection, type InternalNode } from '@xyflow/vue';
 import { createTestNode } from '@/__tests__/mocks';
 import { NODE_MIN_INPUT_ITEMS_COUNT } from '@/app/constants';
 import { getNodeSizeFromPorts } from '@/app/utils/nodeViewUtils';
@@ -862,6 +865,17 @@ describe('resolveCanonicalConnection', () => {
 			targetHandle: 'inputs/main/0',
 		});
 	});
+
+	it('should return null for a missing handle', () => {
+		const result = resolveCanonicalConnection({ source: 'node-a', target: 'node-b' });
+
+		expect(result).toEqual({
+			source: 'node-a',
+			target: 'node-b',
+			sourceHandle: null,
+			targetHandle: null,
+		});
+	});
 });
 
 describe('mapLegacyEndpointsToCanvasConnectionPort', () => {
@@ -1002,6 +1016,27 @@ describe('mapLegacyEndpointsToCanvasConnectionPort', () => {
 			{ type: NodeConnectionTypes.AiMemory, maxConnections: 1, index: 0, label: 'Optional Tool' },
 		]);
 	});
+});
+
+describe('getMainHandleOffset', () => {
+	it.each([
+		[96, 48],
+		[160, 80],
+		[80, 40],
+	])('should put the handles of a %s px high node at half its height', (height, expected) => {
+		expect(getMainHandleOffset(height, false)).toBe(expected);
+	});
+
+	it.each([
+		[128, 64],
+		[206, 96],
+		[356, 176],
+	])(
+		'should put the handle of a %s px high agent card on the grid line nearest its center',
+		(height, expected) => {
+			expect(getMainHandleOffset(height, true)).toBe(expected);
+		},
+	);
 });
 
 describe('checkOverlap', () => {
@@ -1243,5 +1278,95 @@ describe('computeNodeDisplaySize', () => {
 		expect(
 			displaySize([AiLanguageModel, AiMemory, AiTool, AiOutputParser], [AiTool], configurable),
 		).toEqual({ width: 224, height: 96 });
+	});
+});
+
+describe('nodeNeedsCredentialSetup', () => {
+	const credentialIssue = { notionApi: ['Credentials for Notion are not set.'] };
+
+	function nodeWith(overrides: Partial<INodeUi>): INodeUi {
+		return { ...createTestNode({ id: 'a', name: 'Alpha' }), ...overrides } as INodeUi;
+	}
+
+	it('is true when the only issue is a credential without an id', () => {
+		expect(nodeNeedsCredentialSetup(nodeWith({ issues: { credentials: credentialIssue } }))).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		['the node is missing', undefined],
+		['the node has no credential issues', nodeWith({ issues: {} })],
+		[
+			'the node also has parameter issues',
+			nodeWith({
+				issues: {
+					credentials: credentialIssue,
+					parameters: { pageId: ['Parameter "Page" is required.'] },
+				},
+			}),
+		],
+		[
+			'the credential is already selected',
+			nodeWith({
+				issues: { credentials: credentialIssue },
+				credentials: { notionApi: { id: '1', name: 'Notion account' } },
+			}),
+		],
+		[
+			'the credential is managed by Gateway credits',
+			nodeWith({
+				issues: { credentials: credentialIssue },
+				credentials: { notionApi: { id: null, name: '', __aiGatewayManaged: true } },
+			}),
+		],
+	])('is false when %s', (_, node) => {
+		expect(nodeNeedsCredentialSetup(node)).toBe(false);
+	});
+});
+
+describe('getHandleEdgePosition', () => {
+	function internalNode(handlePosition: Position): InternalNode {
+		return {
+			id: 'target',
+			position: { x: 100, y: 200 },
+			data: {},
+			measured: { width: 100, height: 100 },
+			internals: {
+				positionAbsolute: { x: 100, y: 200 },
+				z: 0,
+				isParent: false,
+				userNode: { id: 'target', position: { x: 100, y: 200 }, data: {} },
+				handleBounds: {
+					source: null,
+					target: [
+						{
+							id: 'inputs/main/0',
+							nodeId: 'target',
+							type: 'target',
+							position: handlePosition,
+							x: 0,
+							y: 40,
+							width: 16,
+							height: 20,
+						},
+					],
+				},
+			},
+		};
+	}
+
+	it.each([
+		[Position.Left, { x: 100, y: 250 }],
+		[Position.Top, { x: 108, y: 240 }],
+		[Position.Bottom, { x: 108, y: 260 }],
+		[Position.Right, { x: 116, y: 250 }],
+	])('should return the end of an edge at a %s target handle', (position, expected) => {
+		expect(getHandleEdgePosition(internalNode(position), 'inputs/main/0')).toEqual(expected);
+	});
+
+	it('should return undefined when the handle is not measured', () => {
+		expect(getHandleEdgePosition(internalNode(Position.Left), 'inputs/main/1')).toBeUndefined();
+		expect(getHandleEdgePosition(undefined, 'inputs/main/0')).toBeUndefined();
 	});
 });

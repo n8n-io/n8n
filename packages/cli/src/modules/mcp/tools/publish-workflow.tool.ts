@@ -1,10 +1,13 @@
 import {
+	type WorkflowPublicationDetails,
+	WorkflowPublicationDetailsSchema,
 	type WorkflowPublishBlockedDetails,
 	type WorkflowPublishBlockedReason,
 	workflowPublishBlockedDetailsShape,
 	workflowVersionDescriptionSchema,
 	workflowVersionNameSchema,
 } from '@n8n/api-types';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { jsonStringify } from 'n8n-workflow';
@@ -12,7 +15,7 @@ import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
-import type { Telemetry } from '@/telemetry';
+import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
@@ -45,6 +48,7 @@ type PublishWorkflowOutput = {
 	success: boolean;
 	workflowId: string;
 	activeVersionId: string | null;
+	publicationStatus?: WorkflowPublicationDetails;
 	error?: string;
 } & Partial<WorkflowPublishBlockedDetails>;
 
@@ -52,9 +56,11 @@ const outputSchema = {
 	success: z.boolean(),
 	workflowId: z.string(),
 	activeVersionId: z.string().nullable(),
+	publicationStatus: WorkflowPublicationDetailsSchema.optional(),
 	error: z.string().optional(),
 	reason: workflowPublishBlockedDetailsShape.reason.optional(),
 	workflowReviewRequestId: workflowPublishBlockedDetailsShape.workflowReviewRequestId.optional(),
+	versionId: workflowPublishBlockedDetailsShape.versionId.optional(),
 } satisfies z.ZodRawShape;
 
 /** Only these two failures carry a machine-readable reason; anything else reports just its message. */
@@ -70,14 +76,15 @@ export const createPublishWorkflowTool = (
 	user: User,
 	workflowFinderService: WorkflowFinderService,
 	workflowService: WorkflowService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	collaborationService: CollaborationService,
+	publicationStatusService?: WorkflowPublicationStatusService,
 	ctx: OperationContext = {},
 ): ToolDefinition<typeof inputSchema.shape> => ({
 	name: 'publish_workflow',
 	config: {
 		description:
-			'Publish (activate) a workflow to make it available for production execution. This creates an active version from the current draft.',
+			'Publish (activate) a workflow to make it available for production execution. This creates an active version from the current draft. If publicationStatus.status is in_progress, poll get_workflow_details and check workflow.publicationStatus before reporting that the workflow is live. If the result has reason review_required, review_pending or changes_requested, do not retry. Ask the user to submit the workflow for review in the n8n editor, or to wait until the open review closes.',
 		inputSchema: inputSchema.shape,
 		outputSchema,
 		annotations: {
@@ -85,7 +92,7 @@ export const createPublishWorkflowTool = (
 			readOnlyHint: false,
 			destructiveHint: false,
 			idempotentHint: true,
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({ workflowId, versionId, name, description }: z.infer<typeof inputSchema>) => {
@@ -96,7 +103,13 @@ export const createPublishWorkflowTool = (
 		};
 
 		try {
-			await getMcpWorkflow(workflowId, user, ['workflow:publish'], workflowFinderService);
+			const workflow = await getMcpWorkflow(
+				workflowId,
+				user,
+				['workflow:publish'],
+				workflowFinderService,
+			);
+			const requestedVersionId = versionId ?? workflow.versionId;
 
 			await collaborationService.ensureWorkflowEditable(workflowId);
 
@@ -104,7 +117,7 @@ export const createPublishWorkflowTool = (
 				user,
 				workflowId,
 				{
-					versionId,
+					versionId: requestedVersionId,
 					name,
 					description,
 					source: 'n8n-mcp',
@@ -115,18 +128,36 @@ export const createPublishWorkflowTool = (
 
 			void collaborationService.broadcastWorkflowUpdate(workflowId, user.id).catch(() => {});
 
+			const publicationStatus = await publicationStatusService?.waitForPublication(
+				workflowId,
+				requestedVersionId,
+			);
+			const replaced =
+				publicationStatus !== undefined &&
+				(publicationStatus.versionId !== requestedVersionId ||
+					publicationStatus.status === 'not_published');
+			const publicationError = replaced
+				? 'Another publication replaced this request. Check the current workflow publication status.'
+				: publicationStatus?.errorMessage;
 			const output: PublishWorkflowOutput = {
-				success: true,
+				success:
+					publicationStatus === undefined ||
+					(!replaced &&
+						publicationStatus.status === 'published' &&
+						publicationStatus.liveVersionId === requestedVersionId),
 				workflowId: activatedWorkflow.id,
 				activeVersionId: activatedWorkflow.activeVersionId,
+				...(publicationStatus ? { publicationStatus } : {}),
+				...(publicationError ? { error: publicationError } : {}),
 			};
 
 			telemetryPayload.results = {
-				success: true,
+				success: output.success,
 				data: {
 					workflow_id: workflowId,
-					active_version_id: activatedWorkflow.activeVersionId,
+					active_version_id: output.activeVersionId,
 				},
+				...(output.error ? { error: output.error } : {}),
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 

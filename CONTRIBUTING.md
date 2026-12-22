@@ -5,37 +5,48 @@ Great that you are here and you want to contribute to n8n
 ## Contents
 
 - [Contributing to n8n](#contributing-to-n8n)
-	- [Contents](#contents)
-	- [Code of conduct](#code-of-conduct)
-	- [Directory structure](#directory-structure)
-	- [Development setup](#development-setup)
-		- [Dev Container](#dev-container)
-		- [Requirements](#requirements)
-			- [Node.js](#nodejs)
-			- [pnpm](#pnpm)
-				- [pnpm workspaces](#pnpm-workspaces)
-			- [Build tools](#build-tools)
-		- [Actual n8n setup](#actual-n8n-setup)
-		- [Start](#start)
-	- [Development cycle](#development-cycle)
-		- [Stacked pull requests](#stacked-pull-requests)
-			- [Enabling `gh stack`](#enabling-gh-stack)
-			- [Splitting work into a stack yourself](#splitting-work-into-a-stack-yourself)
-			- [Asking an agent to do it](#asking-an-agent-to-do-it)
-		- [Community PR Guidelines](#community-pr-guidelines)
-			- [**1. Change Request/Comment**](#1-change-requestcomment)
-			- [**2. General Requirements**](#2-general-requirements)
-			- [**3. PR Specific Requirements**](#3-pr-specific-requirements)
-			- [**4. Workflow Summary for Non-Compliant PRs**](#4-workflow-summary-for-non-compliant-prs)
-		- [Test suite](#test-suite)
-			- [Unit tests](#unit-tests)
-			- [Code Coverage](#code-coverage)
-			- [E2E tests](#e2e-tests)
-	- [Releasing](#releasing)
-	- [Create custom nodes](#create-custom-nodes)
-	- [Extend documentation](#extend-documentation)
-	- [Contribute workflow templates](#contribute-workflow-templates)
-	- [Contributor License Agreement](#contributor-license-agreement)
+  - [Contents](#contents)
+  - [Code of conduct](#code-of-conduct)
+  - [GitHub issues and comments](#github-issues-and-comments)
+  - [Directory structure](#directory-structure)
+  - [Development setup](#development-setup)
+    - [Dev Container](#dev-container)
+    - [Requirements](#requirements)
+      - [Node.js](#nodejs)
+      - [pnpm](#pnpm)
+        - [pnpm workspaces](#pnpm-workspaces)
+      - [corepack](#corepack)
+      - [Build tools](#build-tools)
+      - [actionlint (for GitHub Actions workflow development)](#actionlint-for-github-actions-workflow-development)
+      - [tbls (for database schema docs)](#tbls-for-database-schema-docs)
+    - [Actual n8n setup](#actual-n8n-setup)
+      - [For external contributors](#for-external-contributors)
+      - [For everyone](#for-everyone)
+    - [Start](#start)
+    - [Environment variables (optional)](#environment-variables-optional)
+  - [Development cycle](#development-cycle)
+    - [Basic Development Workflow Example (most used within n8n)](#basic-development-workflow-example-most-used-within-n8n)
+    - [Selective Package Development](#selective-package-development)
+      - [Available Filtered Commands](#available-filtered-commands)
+      - [Custom Selective Development](#custom-selective-development)
+      - [Running the BE server with a clean database](#running-the-be-server-with-a-clean-database)
+    - [Hot Reload for Nodes (N8N\_DEV\_RELOAD)](#hot-reload-for-nodes-n8n_dev_reload)
+    - [Run local instances in different configurations](#run-local-instances-in-different-configurations)
+    - [Work locally with syslog](#work-locally-with-syslog)
+    - [Performance Considerations](#performance-considerations)
+    - [Community PR Guidelines](#community-pr-guidelines)
+      - [**1. Change Request/Comment**](#1-change-requestcomment)
+      - [**2. General Requirements**](#2-general-requirements)
+      - [**3. PR Specific Requirements**](#3-pr-specific-requirements)
+      - [**4. Workflow Summary for Non-Compliant PRs**](#4-workflow-summary-for-non-compliant-prs)
+    - [Test suite](#test-suite)
+      - [Unit tests](#unit-tests)
+      - [Code Coverage](#code-coverage)
+      - [E2E tests](#e2e-tests)
+  - [Create custom nodes](#create-custom-nodes)
+  - [Extend documentation](#extend-documentation)
+  - [Contribute workflow templates](#contribute-workflow-templates)
+  - [Contributor License Agreement](#contributor-license-agreement)
 
 ## Code of conduct
 
@@ -43,6 +54,14 @@ This project and everyone participating in it are governed by the Code of
 Conduct which can be found in the file [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 By participating, you are expected to uphold this code. Please report
 unacceptable behavior to jan@n8n.io.
+
+## GitHub issues and comments
+
+When you report a bug, describe what happened and what you expected to happen. Give clear steps to reproduce the problem.
+
+Do not use GitHub issue bodies or comments to direct or manipulate automated triage agents. This includes instructions hidden in formatting or HTML comments.
+
+Clearly labeled logs, code snippets, and reproduction steps are welcome.
 
 ## Directory structure
 
@@ -59,7 +78,6 @@ The most important directories:
   starting on any changes here**
 - [/packages/frontend/@n8n/design-system](/packages/frontend/@n8n/design-system) - Vue frontend components
 - [/packages/frontend/editor-ui](/packages/frontend/editor-ui) - Vue frontend workflow editor
-- [/packages/node-dev](/packages/node-dev) - CLI to create new n8n-nodes
 - [/packages/nodes-base](/packages/nodes-base) - Base n8n nodes
 - [/packages/workflow](/packages/workflow) - Workflow code with interfaces which
   get used by front- & backend
@@ -84,7 +102,7 @@ If you already have VS Code and Docker installed, you can click [here](https://v
 [pnpm](https://pnpm.io/) is required for development. Install it globally with npm:
 
 ```bash
-npm i -g pnpm@12.4.2
+npm i -g pnpm@12.29.0
 ```
 
 The root [package.json](package.json) pins the exact version in its `packageManager` field. Always install that version, and update your global install when the pin changes.
@@ -191,6 +209,10 @@ checked out and set up:
    ```
    pnpm build
    ```
+
+   Use `pnpm build:checked` to build and run all workspace type checks together.
+   Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
+   Both commands build dependencies and reuse cached results after each edit.
 
 ### Start
 

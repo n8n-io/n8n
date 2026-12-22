@@ -9,6 +9,7 @@ import {
 	type InjectionKey,
 } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { singleFlight } from '@n8n/utils/promise/single-flight';
 import { useToast } from '@n8n/composables/useToast';
 import { i18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -76,7 +77,7 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		},
 		// Refresh thread list to pick up auto-generated titles
 		onRunFinish: () => {
-			void loadThreads();
+			void refreshThreads();
 		},
 		getThreadMetadata: (threadId) => threads.value.find((t) => t.id === threadId)?.metadata,
 		onOnboardingLeft: leaveOnboarding,
@@ -134,7 +135,8 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 		return [...threads.value, ...threadHistory.value.threads].filter((t) => t.id === threadId);
 	}
 
-	async function loadThreads(): Promise<boolean> {
+	/** Always sends a request. Use it when the list must be newer than a load in progress. */
+	async function refreshThreads(): Promise<boolean> {
 		try {
 			const result = await fetchThreadsApi(rootStore.restApiContext);
 			for (const thread of result.threads) {
@@ -151,6 +153,10 @@ export const useInstanceAiStore = defineStore('instanceAi', () => {
 			return false;
 		}
 	}
+
+	// The sidebar and the Assistant view both load the threads when the Assistant
+	// opens, so loads that overlap share one request.
+	const loadThreads = singleFlight(refreshThreads);
 
 	/** Fetch a thread the sidebar list does not hold, e.g. an older one opened by URL. */
 	async function loadThread(threadId: string): Promise<void> {

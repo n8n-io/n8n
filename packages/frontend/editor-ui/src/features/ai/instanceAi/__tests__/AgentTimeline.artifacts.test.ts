@@ -9,7 +9,7 @@ import { INSTANCE_AI_EMBED_SUBJECT_KEY } from '../embed/instanceAiEmbed.types';
 const renderComponent = createThreadComponentRenderer(AgentTimeline, {
 	global: {
 		stubs: {
-			ThinkingBlock: { template: '<div />' },
+			AiActivityTrace: { template: '<div />' },
 			AgentSection: { template: '<div />' },
 			TimelineTextSegment: { template: '<div />' },
 		},
@@ -119,11 +119,11 @@ describe('AgentTimeline artifact cards', () => {
 				{ type: 'text', responseId: 'r3', content: 'Checked.' },
 			],
 		};
-		const { container, getAllByTestId } = renderComponent({
+		const { getAllByTestId } = renderComponent({
 			props: { agentNode },
 			global: {
 				stubs: {
-					ThinkingBlock: { template: '<div data-test-id="activity" />' },
+					AiActivityTrace: { template: '<div data-test-id="activity" />' },
 					TimelineTextSegment: {
 						props: ['entry'],
 						template: '<div data-test-id="answer-text">{{ entry.content }}</div>',
@@ -133,17 +133,12 @@ describe('AgentTimeline artifact cards', () => {
 		});
 
 		const texts = getAllByTestId('answer-text');
-		expect(texts.map((text) => text.textContent)).toEqual(['Done.', 'Checked.']);
-		const firstGroup = texts[0].parentElement;
-		const secondGroup = texts[1].parentElement;
-		const activity = getAllByTestId('activity').at(-1);
-		expect(firstGroup).not.toBe(secondGroup);
-		expect(firstGroup?.nextElementSibling).toBe(activity);
-		expect(activity?.nextElementSibling).toBe(secondGroup);
-		expect(
-			container.querySelector('[data-test-id="instance-ai-artifact-card"]')?.parentElement,
-		).toBe(firstGroup);
-		expect(secondGroup?.children).toHaveLength(1);
+		expect(texts.map((text) => text.textContent)).toEqual(['Checked.']);
+		const workGroup = getAllByTestId('ai-activity-work-group')[0];
+		const answerGroup = texts[0].parentElement;
+		expect(workGroup.contains(answerGroup)).toBe(false);
+		expect(answerGroup?.querySelector('[data-test-id="instance-ai-artifact-card"]')).toBeNull();
+		expect(answerGroup?.children).toHaveLength(1);
 	});
 
 	describe('Agents the orchestrator builds itself', () => {

@@ -23,6 +23,7 @@ import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { MfaService } from '@/mfa/mfa.service';
 import { Push } from '@/push';
 import type { FrontendService, PublicFrontendSettings } from '@/services/frontend.service';
+import { LocalesService } from '@/services/locales/locales.service';
 import { Telemetry } from '@/telemetry';
 
 import { createOwner } from './shared/db/users';
@@ -46,6 +47,8 @@ type Mount = (typeof MOUNTS)[number];
 const ICON_MARKER = 'node-icon-marker';
 const SCHEMA_MARKER = 'node-schema-marker';
 const BROWSER_ID = 'test-browser-id';
+const CATALOG_FILE = 'de.6fa8ce5ab2f85192.json';
+const CATALOG_CONTENT = '{"generic.save":"Speichern"}';
 
 const PUBLIC_SETTINGS = {
 	settingsMode: 'public',
@@ -117,12 +120,25 @@ describe('Server static assets', () => {
 		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.json'), '[{"name":"a-node"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'credentials.json'), '[{"name":"a-cred"}]');
 		writeFileSync(path.join(staticCacheDir, 'types', 'node-versions.json'), '{"a-node":1}');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.pt-BR.json'), '[{"name":"a-node-pt"}]');
+		writeFileSync(
+			path.join(staticCacheDir, 'types', 'credentials.pt-BR.json'),
+			'[{"name":"a-cred-pt"}]',
+		);
+		// Files of languages that the instance does not offer
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.fr.json'), '[{"name":"a-node-fr"}]');
+		writeFileSync(path.join(staticCacheDir, 'types', 'nodes.en.json'), '[{"name":"a-node-en"}]');
 		writeFileSync(
 			path.join(staticCacheDir, 'index.html'),
 			`<html><head><script nonce="${HTML_NONCE_PLACEHOLDER}"></script></head><body></body></html>`,
 		);
 		writeFileSync(path.join(staticCacheDir, 'public-asset.txt'), 'public');
 		writeFileSync(path.join(staticCacheDir, 'types-extra.txt'), 'extra');
+		mkdirSync(path.join(staticCacheDir, 'locales'));
+		writeFileSync(path.join(staticCacheDir, 'locales', CATALOG_FILE), CATALOG_CONTENT);
+		mkdirSync(path.join(staticCacheDir, 'assets'));
+		writeFileSync(path.join(staticCacheDir, 'assets', 'emscripten-module-uFzwHH0Y.wasm'), 'wasm');
+		writeFileSync(path.join(staticCacheDir, 'assets', 'index-uFzwHH0Y.js'), 'js');
 
 		const resolvedDir = path.join(staticCacheDir, 'resolved');
 		mkdirSync(resolvedDir);
@@ -137,11 +153,18 @@ describe('Server static assets', () => {
 		mockInstance(PostHogClient);
 		mockInstance(Push);
 		mockInstance(Telemetry);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(MessageEventBus);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(CredentialsOverwrites);
 		mockInstance(MfaService);
+		Container.set(
+			LocalesService,
+			mock<LocalesService>({
+				// The language "es" has no copies of the type files, as after a failed write
+				getAvailableLocales: () => [{ code: 'en' }, { code: 'pt-BR' }, { code: 'es' }],
+			}),
+		);
 		const externalHooks = mockInstance(ExternalHooks);
 
 		await testDb.init();
@@ -217,6 +240,16 @@ describe('Server static assets', () => {
 			expect(headers['cache-control']).toBeUndefined();
 		});
 
+		test.each([
+			['/assets/emscripten-module-uFzwHH0Y.wasm', 'public, max-age=31536000, immutable'],
+			['/assets/index-uFzwHH0Y.js', 'public, max-age=86400'],
+		])('serves %s with the cache header %s', async (requestPath, cacheControl) => {
+			const { statusCode, headers } = await get(requestPath, ports[mount]);
+
+			expect(statusCode).toBe(200);
+			expect(headers['cache-control']).toBe(cacheControl);
+		});
+
 		describe('type files', () => {
 			const assertProtected = async (requestPath: string, method = 'GET') => {
 				const { statusCode, body } = await request(method, requestPath, ports[mount]);
@@ -230,6 +263,9 @@ describe('Server static assets', () => {
 				'/types/nodes.json',
 				'/types/credentials.json',
 				'/types/node-versions.json',
+				'/types/nodes.pt-BR.json',
+				'/types/credentials.pt-BR.json',
+				'/types/nodes.fr.json',
 				'/types',
 			])(
 				'requires authentication for %s',
@@ -259,14 +295,46 @@ describe('Server static assets', () => {
 				['/types/nodes.json', 'a-node'],
 				['/types/credentials.json', 'a-cred'],
 				['/types/node-versions.json', 'a-node'],
+				['/types/nodes.pt-BR.json', 'a-node-pt'],
+				['/types/credentials.pt-BR.json', 'a-cred-pt'],
 			])('serves %s to an authenticated request', async (requestPath, content) => {
-				const { statusCode, body } = await get(requestPath, ports[mount], {
+				const { statusCode, headers, body } = await get(requestPath, ports[mount], {
 					cookie: authCookie,
 				});
 
 				expect(statusCode).toBe(200);
 				expect(body).toContain(content);
+				expect(headers['cache-control']).toBe('no-cache, must-revalidate');
 			});
+
+			test.each([
+				['/types/nodes.es.json', 'a-node'],
+				['/types/credentials.es.json', 'a-cred'],
+			])(
+				'serves the English file for %s, because the copy does not exist',
+				async (requestPath, content) => {
+					const { statusCode, headers, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(200);
+					expect(body).toContain(content);
+					expect(body).not.toContain(`${content}-pt`);
+					expect(headers['cache-control']).toBe('no-cache, must-revalidate');
+				},
+			);
+
+			test.each(['/types/nodes.fr.json', '/types/nodes.en.json', '/types/nodes.pt-br.json'])(
+				'answers %s with 404, because the instance does not offer the language',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						cookie: authCookie,
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('a-node');
+				},
+			);
 
 			test('denies a non-canonical form without clearing the session cookie', async () => {
 				const { statusCode, headers } = await get('/types//nodes.json', ports[mount], {
@@ -276,6 +344,31 @@ describe('Server static assets', () => {
 				expect(statusCode).toBe(401);
 				expect(headers['set-cookie']).toBeUndefined();
 			});
+		});
+
+		describe('locale catalogs', () => {
+			test('serves a catalog without authentication and lets the browser keep it', async () => {
+				const { statusCode, headers, body } = await get(`/locales/${CATALOG_FILE}`, ports[mount], {
+					accept: 'application/json, text/plain, */*',
+				});
+
+				expect(statusCode).toBe(200);
+				expect(body).toBe(CATALOG_CONTENT);
+				expect(headers['content-type']).toContain('application/json');
+				expect(headers['cache-control']).toBe('public, max-age=31536000, immutable');
+			});
+
+			test.each(['/locales/de.ffffffffffffffff.json', '/locales/', '/locales'])(
+				'answers %s with 404, not with the editor page',
+				async (requestPath) => {
+					const { statusCode, body } = await get(requestPath, ports[mount], {
+						accept: 'text/html, */*',
+					});
+
+					expect(statusCode).toBe(404);
+					expect(body).not.toContain('<html');
+				},
+			);
 		});
 
 		describe('node icons', () => {

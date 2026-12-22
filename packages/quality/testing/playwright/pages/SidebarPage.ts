@@ -53,14 +53,12 @@ export class SidebarPage extends BasePage {
 	}
 
 	async clickWorkflowsLink(): Promise<void> {
-		// Not scoped to `this.container` (#side-menu): after selecting a project these
-		// links render as project-header tabs in the main content area, outside the sidebar.
-		await this.page.getByRole('link', { name: 'Workflows' }).click();
+		// Project navigation renders as tabs outside the sidebar.
+		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Workflows' }).click();
 	}
 
 	async clickCredentialsLink(): Promise<void> {
-		// See clickWorkflowsLink: the link can live in the project header, not the sidebar.
-		await this.page.getByRole('link', { name: 'Credentials' }).click();
+		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Credentials' }).click();
 	}
 
 	getProjectButtonInUniversalAdd(): Locator {
@@ -152,10 +150,6 @@ export class SidebarPage extends BasePage {
 	async clickAboutMenuItem(): Promise<void> {
 		await this.clickHelpMenuItem();
 		await this.page.getByTestId('main-sidebar-help-about').click();
-	}
-
-	async openAboutModalViaShortcut(): Promise<void> {
-		await this.page.keyboard.press('Alt+Meta+o');
 	}
 
 	async closeAboutModal(): Promise<void> {

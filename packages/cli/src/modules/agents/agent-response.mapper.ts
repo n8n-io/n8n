@@ -1,14 +1,35 @@
-import type { AgentDto, AgentListItemDto, AgentSkillVersionInfo } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type {
+	AgentDto,
+	AgentListItemDto,
+	AgentListPublicItemDto,
+	AgentPublicDto,
+	AgentSkillVersionInfo,
+} from '@n8n/api-types';
+import type { Folder, User } from '@n8n/db';
 import { Service } from '@n8n/di';
+
+import { FolderService } from '@/services/folder.service';
 
 import type { ValidAgentConfigValidationResponse } from './agent-publish.service';
 import { AgentRunnableStateService, type AgentRunnableState } from './agent-runnable-state.service';
 import type { Agent } from './entities/agent.entity';
+import { hasN8nChatChannel } from './repositories/agent.repository';
 
 @Service()
 export class AgentResponseMapper {
-	constructor(private readonly runnableState: AgentRunnableStateService) {}
+	constructor(
+		private readonly runnableState: AgentRunnableStateService,
+		private readonly folderService: FolderService,
+	) {}
+
+	async toPublicDto(agent: Agent, projectId: string, user: User): Promise<AgentPublicDto> {
+		const dto = await this.toAgentDto(agent, projectId, user);
+		const [folder] = agent.parentFolderId
+			? await this.folderService.getFoldersByIds([agent.parentFolderId])
+			: [];
+
+		return toAgentPublicDto(dto, folder);
+	}
 
 	async toAgentDto(
 		agent: Agent,
@@ -36,6 +57,7 @@ export function mapAgentDto(agent: Agent, state: AgentRunnableState): AgentDto {
 		id: agent.id,
 		name: agent.name ?? '',
 		projectId: agent.projectId ?? '',
+		parentFolderId: agent.parentFolderId ?? null,
 		project: mapProject(agent.project),
 		availableInMCP: agent.availableInMCP ?? false,
 		isArchived: agent.isArchived,
@@ -54,6 +76,57 @@ export function mapAgentDto(agent: Agent, state: AgentRunnableState): AgentDto {
 		skillHashes: state.skillHashes,
 		outdatedSkillIds: state.outdatedSkillIds,
 		skillVersions: state.skillVersions,
+		collectTraces: agent.collectTraces ?? false,
+	};
+}
+
+/**
+ * Public API single-agent shape: `AgentDto` minus builder-only state.
+ * Create, GET, and PUT responses share this one shape.
+ */
+export function toAgentPublicDto(agent: AgentDto, folder?: Folder): AgentPublicDto {
+	return {
+		id: agent.id,
+		name: agent.name,
+		projectId: agent.projectId,
+		parentFolder: folder
+			? {
+					id: folder.id,
+					name: folder.name,
+					parentFolderId: folder.parentFolderId,
+					createdAt: folder.createdAt.toISOString(),
+					updatedAt: folder.updatedAt.toISOString(),
+				}
+			: null,
+		project: agent.project,
+		availableInMCP: agent.availableInMCP,
+		isArchived: agent.isArchived,
+		versionId: agent.versionId,
+		activeVersionId: agent.activeVersionId,
+		createdAt: agent.createdAt,
+		updatedAt: agent.updatedAt,
+		config: agent.config,
+		configHash: agent.configHash,
+		tools: agent.tools,
+		activeVersion: agent.activeVersion,
+	};
+}
+
+/**
+ * List row of the Public API list. `config` is absent for the same reason as
+ * {@link mapAgentListItem}: a list row must not be a full-replace body.
+ */
+export function mapAgentListPublicItem(agent: Agent): AgentListPublicItemDto {
+	return {
+		id: agent.id,
+		name: agent.name ?? '',
+		projectId: agent.projectId ?? '',
+		availableInMCP: agent.availableInMCP ?? false,
+		isArchived: agent.isArchived,
+		versionId: agent.versionId ?? null,
+		activeVersionId: agent.activeVersionId ?? null,
+		createdAt: toIsoTimestamp(agent.createdAt),
+		updatedAt: toIsoTimestamp(agent.updatedAt),
 	};
 }
 
@@ -63,13 +136,14 @@ export function mapAgentDto(agent: Agent, state: AgentRunnableState): AgentDto {
  * page), so the card can flag skill-only changes without loading the agent.
  */
 export function mapAgentListItem(
-	agent: Agent & { skillVersions?: Record<string, AgentSkillVersionInfo> },
+	agent: Agent & { skillVersions?: Record<string, AgentSkillVersionInfo>; folderPath?: string[] },
 ): AgentListItemDto {
 	return {
 		id: agent.id,
 		name: agent.name ?? '',
 		projectId: agent.projectId ?? '',
-		project: mapProject(agent.project),
+		parentFolderId: agent.parentFolderId ?? null,
+		project: mapListProject(agent.project),
 		availableInMCP: agent.availableInMCP ?? false,
 		isArchived: agent.isArchived,
 		versionId: agent.versionId ?? null,
@@ -78,7 +152,9 @@ export function mapAgentListItem(
 		updatedAt: toIsoTimestamp(agent.updatedAt),
 		personalisation: agent.schema?.personalisation ?? null,
 		hasConfig: isPresent(agent.schema),
+		publishedIncludesN8nChat: hasN8nChatChannel(agent.activeVersion?.schema?.integrations),
 		...(agent.skillVersions === undefined ? {} : { skillVersions: agent.skillVersions }),
+		...(agent.folderPath === undefined ? {} : { folderPath: agent.folderPath }),
 	};
 }
 
@@ -87,6 +163,18 @@ function mapProject(project: Agent['project']): AgentDto['project'] {
 		return null;
 	}
 	return { id: project.id, name: project.name, type: project.type };
+}
+
+function mapListProject(project: Agent['project']): AgentListItemDto['project'] {
+	if (!project?.id || !project.name || !isPresent(project.type)) {
+		return null;
+	}
+	return {
+		id: project.id,
+		name: project.name,
+		type: project.type,
+		icon: project.icon ?? null,
+	};
 }
 
 function mapActiveVersion(agent: Agent): AgentDto['activeVersion'] {

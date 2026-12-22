@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Module } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -25,8 +26,10 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME } from '@/constants';
+import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 
 import { LoadNodesAndCredentials } from '../load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 vi.mock('lodash/debounce', () => ({ default: (fn: () => void) => fn }));
 
@@ -125,7 +128,15 @@ describe('LoadNodesAndCredentials', () => {
 
 		beforeEach(() => {
 			const mockInstance = (pkg: string, directory: string) => {
-				const mi = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+				const mi = new LoadNodesAndCredentials(
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					new NodeSoftExcludeService(mock(), new NodesConfig()),
+				);
 				const mockLoader = mock<DirectoryLoader>({ directory } as never);
 				Object.setPrototypeOf(mockLoader, DirectoryLoader.prototype);
 				mi.loaders[pkg] = mockLoader;
@@ -154,6 +165,21 @@ describe('LoadNodesAndCredentials', () => {
 		it('should return undefined if the URL is outside the package directory', () => {
 			const result = instance.resolveIcon('package1', `${pathPrefix}/../../../etc/passwd`);
 			expect(result).toBeUndefined();
+		});
+
+		it('keeps percent-encoded dot segments literal', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/%2e%2e/%2e%2e/icon.svg`);
+			expect(result).toBe(`${dir}/dist/%2e%2e/%2e%2e/icon.svg`);
+		});
+
+		it('resolves the path without the query string', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg?v=1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
+		});
+
+		it('resolves the path without the fragment', () => {
+			const result = instance.resolveIcon('package1', `${pathPrefix}/dist/x.svg#v1`);
+			expect(result).toBe(`${dir}/dist/x.svg`);
 		});
 
 		describe('N8N_CUSTOM_EXTENSIONS', () => {
@@ -188,7 +214,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			const loader = mock<DirectoryLoader>({ directory: '/nodes/package1' } as never);
 			Object.setPrototypeOf(loader, DirectoryLoader.prototype);
 			instance.loaders.package1 = loader;
@@ -211,12 +245,40 @@ describe('LoadNodesAndCredentials', () => {
 		});
 	});
 
+	describe('loaderDirectories', () => {
+		it('returns the folder of each directory loader, and ignores a loader without a folder', () => {
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
+			const directoryLoader = mock<DirectoryLoader>({ directory: '/nodes/package1' } as never);
+			Object.setPrototypeOf(directoryLoader, DirectoryLoader.prototype);
+			instance.loaders.package1 = directoryLoader;
+			instance.loaders.package2 = mock<DirectoryLoader>();
+
+			expect(instance.loaderDirectories).toEqual(['/nodes/package1']);
+		});
+	});
+
 	describe('recognizesNode and getNode', () => {
 		let instance: LoadNodesAndCredentials;
 		const loadedNode = { sourcePath: 'Test.node.js', type: mock<INodeType>() };
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.loaders.package1 = mock<DirectoryLoader>({
 				known: {
 					nodes: { testNode: { className: 'TestNode', sourcePath: 'Test.node.js' } },
@@ -251,11 +313,51 @@ describe('LoadNodesAndCredentials', () => {
 		);
 	});
 
+	describe('getPackageCredentialTypes', () => {
+		let instance: LoadNodesAndCredentials;
+
+		beforeEach(() => {
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
+			instance.loaders.package1 = mock<DirectoryLoader>({
+				known: {
+					nodes: {},
+					credentials: {
+						exampleApi: { className: 'ExampleApi', sourcePath: 'ExampleApi.credentials.js' },
+					},
+				},
+			});
+		});
+
+		it('should return the credential types the package ships', () => {
+			expect(instance.getPackageCredentialTypes('package1')).toEqual(['exampleApi']);
+		});
+
+		it('should return an empty list for a package without a loader', () => {
+			expect(instance.getPackageCredentialTypes('unknownPackage')).toEqual([]);
+		});
+	});
+
 	describe('resolveSchema', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.knownNodes['n8n-nodes-base.test'] = {
 				className: 'Test',
 				sourcePath: '/nodes-base/dist/nodes/Test/Test.node.js',
@@ -289,6 +391,40 @@ describe('LoadNodesAndCredentials', () => {
 			});
 			expect(result).toEqual('/nodes-base/dist/nodes/Test/__schema__/v1.0.0.json');
 		});
+
+		it('should use the schemaPath that the node declares', () => {
+			const type = { description: { properties: [], schemaPath: 'Test/TestTrigger' } };
+			vi.spyOn(instance, 'getNode').mockReturnValue({
+				sourcePath: 'Test.node.js',
+				type: type as unknown as INodeType,
+			});
+
+			const result = instance.resolveSchema({
+				node: 'n8n-nodes-base.test',
+				version: '1.0.0',
+				resource: 'account',
+				operation: 'get',
+			});
+			expect(result).toEqual(
+				'/nodes-base/dist/nodes/Test/TestTrigger/__schema__/v1.0.0/account/get.json',
+			);
+		});
+
+		it('should ignore a schemaPath that leaves the package nodes folder', () => {
+			const type = { description: { properties: [], schemaPath: '../../elsewhere' } };
+			vi.spyOn(instance, 'getNode').mockReturnValue({
+				sourcePath: 'Test.node.js',
+				type: type as unknown as INodeType,
+			});
+
+			const result = instance.resolveSchema({
+				node: 'n8n-nodes-base.test',
+				version: '1.0.0',
+				resource: 'account',
+				operation: 'get',
+			});
+			expect(result).toEqual('/nodes-base/dist/nodes/Test/__schema__/v1.0.0/account/get.json');
+		});
 	});
 
 	describe('createOutputSchemaLookup', () => {
@@ -301,7 +437,15 @@ describe('LoadNodesAndCredentials', () => {
 			mkdirSync(schemaDir, { recursive: true });
 			writeFileSync(join(schemaDir, 'get.json'), JSON.stringify({ type: 'object' }));
 
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.knownNodes['n8n-nodes-base.test'] = {
 				className: 'Test',
 				sourcePath: join(nodesDir, 'Test', 'Test.node.js'),
@@ -410,6 +554,93 @@ describe('LoadNodesAndCredentials', () => {
 			});
 		});
 
+		describe('default resource and operation', () => {
+			const triggerSchema = { type: 'object', title: 'trigger output' };
+			const actionNode = {
+				description: {
+					properties: [
+						{ name: 'resource', type: 'options', default: 'account' },
+						{
+							name: 'operation',
+							type: 'options',
+							default: 'get',
+							displayOptions: { show: { resource: ['account'] } },
+						},
+					],
+				},
+			} as unknown as INodeType;
+
+			beforeEach(() => {
+				// A trigger that shares the folder stores its schema as output.json.
+				writeFileSync(
+					join(nodesDir, 'Test', '__schema__', 'v1.0.0', 'output.json'),
+					JSON.stringify(triggerSchema),
+				);
+				vi.spyOn(instance, 'getNode').mockReturnValue({
+					sourcePath: 'Test.node.js',
+					type: actionNode,
+				});
+			});
+
+			it('should use the default resource and operation when the node does not set them', () => {
+				expect(
+					instance.createOutputSchemaLookup()({
+						type: 'n8n-nodes-base.test',
+						typeVersion: 1,
+						parameters: {},
+					}),
+				).toEqual({ type: 'object' });
+			});
+
+			it('should use the default operation of the resource that the node sets', () => {
+				expect(
+					instance.createOutputSchemaLookup()({
+						type: 'n8n-nodes-base.test',
+						typeVersion: 1,
+						resource: 'account',
+						parameters: { resource: 'account' },
+					}),
+				).toEqual({ type: 'object' });
+			});
+		});
+
+		it('should load the schema from the schemaPath folder that the node declares', () => {
+			const packageNodes = join(nodesDir, 'pkg', 'dist', 'nodes');
+			const triggerSchemaDir = join(
+				packageNodes,
+				'Shared',
+				'SharedTrigger',
+				'__schema__',
+				'v1.0.0',
+			);
+			mkdirSync(triggerSchemaDir, { recursive: true });
+			writeFileSync(
+				join(triggerSchemaDir, 'output.json'),
+				JSON.stringify({ type: 'object', title: 'trigger' }),
+			);
+			mkdirSync(join(packageNodes, 'Shared', '__schema__', 'v1.0.0'), { recursive: true });
+			writeFileSync(
+				join(packageNodes, 'Shared', '__schema__', 'v1.0.0', 'output.json'),
+				JSON.stringify({ type: 'object', title: 'sibling' }),
+			);
+			instance.knownNodes['n8n-nodes-base.sharedTrigger'] = {
+				className: 'SharedTrigger',
+				sourcePath: join(packageNodes, 'Shared', 'SharedTrigger.node.js'),
+			};
+			const type = { description: { properties: [], schemaPath: 'Shared/SharedTrigger' } };
+			vi.spyOn(instance, 'getNode').mockReturnValue({
+				sourcePath: 'SharedTrigger.node.js',
+				type: type as unknown as INodeType,
+			});
+
+			expect(
+				instance.createOutputSchemaLookup()({
+					type: 'n8n-nodes-base.sharedTrigger',
+					typeVersion: 1,
+				}),
+			).toEqual({ type: 'object', title: 'trigger' });
+		});
+
 		it('should return undefined for unknown nodes or missing schemas', () => {
 			const lookup = instance.createOutputSchemaLookup();
 			expect(
@@ -448,6 +679,7 @@ describe('LoadNodesAndCredentials', () => {
 				mock(),
 				mock(),
 				mockExecutionContextHookRegistry as never,
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
 			);
 		});
 
@@ -706,7 +938,15 @@ describe('LoadNodesAndCredentials', () => {
 		const injectedOption = { name: CUSTOM_API_CALL_NAME, value: CUSTOM_API_CALL_KEY };
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 		});
 
 		it('should inject the option when a credential extends a base OAuth type directly', () => {
@@ -776,7 +1016,15 @@ describe('LoadNodesAndCredentials', () => {
 		Object.setPrototypeOf(mockLoader, DirectoryLoader.prototype);
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.loaders = { CUSTOM: mockLoader };
 
 			// Allow access to directory
@@ -881,7 +1129,15 @@ describe('LoadNodesAndCredentials', () => {
 
 	describe('reloadCustomNodes', () => {
 		it('should reload only custom-directory loaders', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			const postProcessSpy = vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -913,7 +1169,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should throw a UserError when a loader fails, so the endpoint reports failure', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -932,7 +1196,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should keep serializing after a failed reload', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			const customLoader = mock<CustomDirectoryLoader>({
@@ -949,7 +1221,15 @@ describe('LoadNodesAndCredentials', () => {
 		});
 
 		it('should serialize concurrent reloads instead of interleaving them', async () => {
-			const instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			vi.spyOn(instance, 'postProcessLoaders').mockResolvedValue(undefined);
 
 			let active = 0;
@@ -994,7 +1274,15 @@ describe('LoadNodesAndCredentials', () => {
 			createAiTools.mockClear();
 			createHitlTools.mockClear();
 
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1096,6 +1384,95 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
+		it.each([
+			['excluded', []],
+			['blocked', ['test-package.testNode', 'test-package.testNodeTool']],
+		] as const)(
+			'keeps a %s node and its tool variant out of the node panel',
+			async (mode, hiddenNames) => {
+				const softExclude = new NodeSoftExcludeService(mock(), new NodesConfig());
+				softExclude.registerSource({
+					id: 'test',
+					load: async () => [
+						{ nodeType: 'test-package.testNode', mode, reason: { message: 'Deprecated' } },
+					],
+				});
+				await softExclude.load();
+				instance = new LoadNodesAndCredentials(
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					mock(),
+					softExclude,
+				);
+				instance.excludeNodes = [];
+				createAiTools.mockImplementationOnce((types: { nodes: INodeTypeDescription[] }) => {
+					types.nodes.push({
+						name: 'test-package.testNodeTool',
+						version: 1,
+					} as INodeTypeDescription);
+				});
+				instance.loaders = {
+					'test-package': mock<NodeLoader>({
+						packageName: 'test-package',
+						known: { nodes: {}, credentials: {} },
+						types: {
+							nodes: [
+								{ name: 'testNode', version: 1 },
+								{ name: 'otherNode', version: 1 },
+							],
+							credentials: [],
+						},
+						ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+					}),
+				};
+
+				await instance.postProcessLoaders();
+
+				const listed = instance.types.nodes.map(({ name, hidden, deprecated }) => ({
+					name,
+					hidden: hidden === true,
+					deprecated: deprecated === true,
+				}));
+				expect(listed).toEqual(
+					expect.arrayContaining([
+						...hiddenNames.map((name) => ({ name, hidden: true, deprecated: true })),
+						{ name: 'test-package.otherNode', hidden: false, deprecated: false },
+					]),
+				);
+				expect(listed).toHaveLength(hiddenNames.length + 1);
+			},
+		);
+
+		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
+			const customLoader = mock<CustomDirectoryLoader>({
+				packageName: 'CUSTOM',
+				directory: '/custom',
+				known: {
+					nodes: { gatewayChatModel: { className: 'GatewayChatModel', sourcePath: 'a.node.js' } },
+					credentials: {
+						gatewayApi: {
+							className: 'GatewayApi',
+							sourcePath: 'a.credentials.js',
+							supportedNodes: ['gatewayChatModel'],
+						},
+					},
+				},
+				types: { nodes: [{ name: 'gatewayChatModel' }], credentials: [] },
+				ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+			});
+			Object.setPrototypeOf(customLoader, CustomDirectoryLoader.prototype);
+			instance.loaders = { CUSTOM: customLoader };
+
+			await instance.postProcessLoaders();
+
+			expect(instance.knownCredentials.gatewayApi.supportedNodes).toEqual([
+				'CUSTOM.gatewayChatModel',
+			]);
+		});
+
 		describe('atomic registry swap (known, loaded, types)', () => {
 			const createLoader = () =>
 				mock<NodeLoader>({
@@ -1147,7 +1524,11 @@ describe('LoadNodesAndCredentials', () => {
 				known: {
 					nodes: {},
 					credentials: {
-						[credentialType.name]: { className: 'TestApi', sourcePath: 'TestApi.credentials.js' },
+						[credentialType.name]: {
+							className: 'TestApi',
+							sourcePath: 'TestApi.credentials.js',
+							supportedNodes: [],
+						},
 					},
 				},
 				types: { nodes: [], credentials: [] },
@@ -1161,7 +1542,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1216,7 +1605,15 @@ describe('LoadNodesAndCredentials', () => {
 		let instance: LoadNodesAndCredentials;
 
 		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 		});
 
@@ -1291,7 +1688,15 @@ describe('LoadNodesAndCredentials', () => {
 
 		beforeEach(() => {
 			Container.set(Logger, mock<Logger>());
-			instance = new LoadNodesAndCredentials(mock(), mock(), mock(), mock(), mock(), mock());
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
 			instance.excludeNodes = [];
 			loader = new TwoStepLoader('/test/two-step');
 			instance.loaders = { testPackage: loader };
@@ -1330,6 +1735,258 @@ describe('LoadNodesAndCredentials', () => {
 
 			expect(types.nodes).toHaveLength(1);
 			expect(types.credentials).toHaveLength(1);
+		});
+	});
+
+	describe('credential type conflicts', () => {
+		const createLoader = (packageName: string, credentialTypes: string[]) =>
+			mock<NodeLoader>({
+				packageName,
+				known: {
+					nodes: {},
+					credentials: Object.fromEntries(
+						credentialTypes.map((name) => [
+							name,
+							{ className: name, sourcePath: `${name}.credentials.js` },
+						]),
+					),
+				},
+			});
+
+		let instance: LoadNodesAndCredentials;
+		let logger: ReturnType<typeof mock<Logger>>;
+
+		beforeEach(() => {
+			logger = mock<Logger>();
+			instance = new LoadNodesAndCredentials(
+				logger,
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
+			instance.loaders = {
+				'n8n-nodes-base': createLoader('n8n-nodes-base', ['awsAssumeRole', 'slackApi']),
+			};
+		});
+
+		describe('when conflicts are only logged', () => {
+			it('should not throw, so a package that is already installed keeps loading', () => {
+				const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader, false)).not.toThrow();
+			});
+
+			it('should log a warning that names the conflicting types and their owners', () => {
+				const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+				instance['assertNoCredentialTypeConflicts'](loader, false);
+
+				expect(logger.warn).toHaveBeenCalledTimes(1);
+				expect(logger.warn).toHaveBeenCalledWith(
+					expect.stringContaining('"awsAssumeRole" (provided by "n8n-nodes-base")'),
+				);
+				expect(logger.warn).toHaveBeenCalledWith(expect.not.stringContaining('uniqueApi'));
+			});
+
+			it('should not log a warning for a package with unique credential types', () => {
+				instance['assertNoCredentialTypeConflicts'](
+					createLoader('community-package', ['uniqueApi']),
+					false,
+				);
+
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+		});
+
+		it('should reject a package that reuses the credential type of a loaded package', () => {
+			const loader = createLoader('community-package', ['awsAssumeRole', 'uniqueApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				CredentialTypeConflictError,
+			);
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				'"awsAssumeRole" (provided by "n8n-nodes-base")',
+			);
+		});
+
+		it('should report every conflicting credential type', () => {
+			const loader = createLoader('community-package', ['awsAssumeRole', 'slackApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+				/"awsAssumeRole".*"slackApi"/,
+			);
+		});
+
+		it('should accept a package with unique credential types', () => {
+			const loader = createLoader('community-package', ['uniqueApi']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		it('should not treat inherited object keys as credential types', () => {
+			const loader = createLoader('community-package', ['constructor', 'toString']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		it('should ignore the loader itself, so a reload of the same package is accepted', () => {
+			const loader = createLoader('n8n-nodes-base', ['awsAssumeRole']);
+
+			expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+		});
+
+		describe('allowed credential type overrides', () => {
+			const BRAVE_PACKAGE = '@brave/n8n-nodes-brave-search';
+
+			beforeEach(() => {
+				instance.loaders['@n8n/n8n-nodes-langchain'] = createLoader('@n8n/n8n-nodes-langchain', [
+					'braveSearchApi',
+				]);
+			});
+
+			it('should accept the Brave Search package although it reuses the built-in braveSearchApi', () => {
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).not.toThrow();
+			});
+
+			it('should not log a warning for an allowed override', () => {
+				instance['assertNoCredentialTypeConflicts'](
+					createLoader(BRAVE_PACKAGE, ['braveSearchApi']),
+					false,
+				);
+
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+
+			it('should reject another package that reuses braveSearchApi', () => {
+				const loader = createLoader('community-package', ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "@n8n/n8n-nodes-langchain")',
+				);
+			});
+
+			it('should reject the Brave Search package when another package owns braveSearchApi', () => {
+				instance.loaders = {
+					'community-package': createLoader('community-package', ['braveSearchApi']),
+				};
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "community-package")',
+				);
+			});
+
+			it('should reject the Brave Search package when core and another package own braveSearchApi', () => {
+				instance.loaders['community-package'] = createLoader('community-package', [
+					'braveSearchApi',
+				]);
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi']);
+
+				expect(() => instance['assertNoCredentialTypeConflicts'](loader)).toThrow(
+					'"braveSearchApi" (provided by "community-package")',
+				);
+			});
+
+			it('should still reject the other conflicting credential types of the Brave Search package', () => {
+				const loader = createLoader(BRAVE_PACKAGE, ['braveSearchApi', 'slackApi']);
+
+				const error = (() => {
+					try {
+						instance['assertNoCredentialTypeConflicts'](loader);
+					} catch (e) {
+						return e as Error;
+					}
+					return undefined;
+				})();
+
+				expect(error).toBeInstanceOf(CredentialTypeConflictError);
+				expect(error?.message).toContain('"slackApi"');
+				expect(error?.message).not.toContain('braveSearchApi');
+			});
+		});
+
+		describe('runDirectoryLoader', () => {
+			const conflictingLoaderClass = () => {
+				const conflicting = createLoader('community-package', ['awsAssumeRole']);
+				conflicting.loadAll.mockResolvedValue(undefined);
+				return class {
+					constructor() {
+						return conflicting;
+					}
+				} as never;
+			};
+
+			it('should reject a conflicting loader without registering it', async () => {
+				await expect(
+					instance['runDirectoryLoader'](conflictingLoaderClass(), '/downloads/community-package', {
+						credentialTypeConflicts: 'reject',
+					}),
+				).rejects.toThrow(CredentialTypeConflictError);
+
+				expect(instance.loaders).not.toHaveProperty('community-package');
+			});
+
+			it('should register a conflicting loader and log a warning in warn mode', async () => {
+				await instance['runDirectoryLoader'](
+					conflictingLoaderClass(),
+					'/downloads/community-package',
+					{ credentialTypeConflicts: 'warn' },
+				);
+
+				expect(instance.loaders).toHaveProperty('community-package');
+				expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('awsAssumeRole'));
+			});
+
+			it('should register a conflicting loader without a check when no mode is set', async () => {
+				await instance['runDirectoryLoader'](
+					conflictingLoaderClass(),
+					'/downloads/community-package',
+				);
+
+				expect(instance.loaders).toHaveProperty('community-package');
+				expect(logger.warn).not.toHaveBeenCalled();
+			});
+		});
+
+		describe('loadPackage', () => {
+			let runDirectoryLoader: Mock;
+
+			beforeEach(() => {
+				instance = new LoadNodesAndCredentials(
+					logger,
+					mock(),
+					mock({ nodesDownloadDir: '/downloads' }),
+					mock(),
+					mock(),
+					mock(),
+					new NodeSoftExcludeService(mock(), new NodesConfig()),
+				);
+				runDirectoryLoader = vi.fn().mockResolvedValue(mock());
+				instance['runDirectoryLoader'] = runDirectoryLoader;
+			});
+
+			it('should only warn on conflicts by default, so installed packages keep loading', async () => {
+				await instance.loadPackage('community-package');
+
+				expect(runDirectoryLoader).toHaveBeenCalledWith(
+					expect.anything(),
+					join('/downloads', 'node_modules', 'community-package'),
+					{ credentialTypeConflicts: 'warn' },
+				);
+			});
+
+			it('should reject conflicts when the caller asks for it', async () => {
+				await instance.loadPackage('community-package', { rejectCredentialTypeConflicts: true });
+
+				expect(runDirectoryLoader).toHaveBeenCalledWith(expect.anything(), expect.any(String), {
+					credentialTypeConflicts: 'reject',
+				});
+			});
 		});
 	});
 });

@@ -224,13 +224,17 @@ describe('fetchFollowingRedirects', () => {
 		expect(fetcher).toHaveBeenCalledTimes(1);
 	});
 
-	it('throws when redirects exceed the maximum', async () => {
-		const fetcher = mockFetcher().mockResolvedValue(makeRedirect(302, 'https://example.com/loop'));
+	it('cancels the final response and throws when redirects exceed the maximum', async () => {
+		const finalResponse = makeRedirect(302, 'https://example.com/loop');
+		const fetcher = mockFetcher()
+			.mockResolvedValueOnce(makeRedirect(302, 'https://example.com/loop'))
+			.mockResolvedValueOnce(finalResponse);
 
 		await expect(
-			fetchFollowingRedirects(fetcher, 'https://example.com', undefined, { maxRedirects: 3 }),
-		).rejects.toThrow('Too many redirects (max 3)');
-		expect(fetcher).toHaveBeenCalledTimes(4); // initial + 3 redirects
+			fetchFollowingRedirects(fetcher, 'https://example.com', undefined, { maxRedirects: 1 }),
+		).rejects.toThrow('Too many redirects (max 1)');
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		expect(finalResponse.bodyUsed).toBe(true);
 	});
 
 	it('uses the default max-redirects (20) when not specified', async () => {

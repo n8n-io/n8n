@@ -5,12 +5,12 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nIconButton,
-	N8nLoading,
 	N8nText,
 	N8nTimeAgo,
 	N8nTooltip,
 	type ActionDropdownItem,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';

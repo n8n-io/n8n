@@ -15,7 +15,7 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceAiConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { randomUUID } from 'node:crypto';
 import {
 	buildAgentTreeFromEvents,
@@ -187,10 +187,15 @@ function buildLogDerivedSnapshots(
 	// A run's run-start is its first fact, so the run-to-group mapping is
 	// complete before any grouping decision needs it.
 	const groupKeyByRun = new Map<string, string>();
+	// Agents that keep working after their turn ended, such as cloud browser tasks.
+	const detachedFromTurnAgentIds = new Set<string>();
 	for (const row of rows) {
 		if (row.event.type === 'run-start') {
 			const groupId = row.event.payload.messageGroupId;
 			if (typeof groupId === 'string' && groupId) groupKeyByRun.set(row.runId, groupId);
+		}
+		if (row.event.type === 'agent-spawned' && row.event.detachedFromTurn) {
+			detachedFromTurnAgentIds.add(row.event.agentId);
 		}
 	}
 	// An excluded run poisons its whole message group: deriving a partial tree
@@ -240,9 +245,13 @@ function buildLogDerivedSnapshots(
 		// happen long after the turn. It must not move the anchor: the parser
 		// drops a snapshot anchored after the next conversational message, so a
 		// late fact would unpair the whole turn instead of correcting one card.
+		// An agent detached from its turn logs its events under the run that started it, long
+		// after the turn ended, while the user keeps chatting. For the same reason, they must not
+		// move the anchor.
 		if (
 			row.runId === group.runIds[0] &&
 			row.event.type !== 'preference-card' &&
+			!detachedFromTurnAgentIds.has(row.event.agentId) &&
 			row.createdAt > group.anchorAt
 		) {
 			group.anchorAt = row.createdAt;
@@ -270,6 +279,12 @@ function buildLogDerivedSnapshots(
 	return { entries };
 }
 
+/** The user who acts on a thread, also for a self-healing thread, which runs for a user. */
+function threadActorId(resourceId: string): string | undefined {
+	if (!isSelfHealingResourceId(resourceId)) return resourceId;
+	return resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+}
+
 @Service()
 export class InstanceAiMemoryService {
 	private readonly instanceAiConfig: InstanceAiConfig;
@@ -295,10 +310,7 @@ export class InstanceAiMemoryService {
 	/** Resolve the actor for background cleanup without granting thread access. */
 	async getThreadActorId(threadId: string): Promise<string | undefined> {
 		const thread = await this.agentMemory.getThread(threadId);
-		if (!thread) return undefined;
-		if (!isSelfHealingResourceId(thread.resourceId)) return thread.resourceId;
-
-		return thread.resourceId.slice(SELF_HEALING_RESOURCE_PREFIX.length) || undefined;
+		return thread ? threadActorId(thread.resourceId) : undefined;
 	}
 
 	async listThreadHistory(
@@ -376,7 +388,8 @@ export class InstanceAiMemoryService {
 			};
 		}
 
-		const created = await this.agentMemory.saveThreadWithProject(
+		// A concurrent request can create the thread after the check above, so the save says which one did.
+		const { thread, created } = await this.agentMemory.createThreadWithProject(
 			{
 				id: threadId,
 				resourceId: userId,
@@ -391,8 +404,8 @@ export class InstanceAiMemoryService {
 		);
 
 		return {
-			thread: this.toThreadInfo(created),
-			created: true,
+			thread: this.toThreadInfo(thread),
+			created,
 		};
 	}
 
@@ -554,13 +567,18 @@ export class InstanceAiMemoryService {
 		const start = Date.now();
 		let rows;
 		try {
-			const runStarts = await this.eventLogRepository.getRunStarts(threadId);
+			const runStarts = await this.eventLogRepository.getRunStarts(threadId, {});
 			if (runStarts.length === 0) return [];
 
-			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(threadId, pageWindow);
+			const windowedRunIds = await this.eventLogRepository.findRunIdsInWindow(
+				threadId,
+				pageWindow,
+				{},
+			);
 			rows = await this.eventLogRepository.getForThreadRuns(
 				threadId,
 				expandRunIdsToGroups(windowedRunIds, runStarts),
+				{},
 			);
 		} catch (error) {
 			// Degrade to messages-without-trees rather than failing the page read.
@@ -751,7 +769,7 @@ export class InstanceAiMemoryService {
 	 * before the next thread once `signal` aborts.
 	 */
 	async cleanupExpiredThreads(
-		onThreadDeleted?: (threadId: string) => Promise<void>,
+		onThreadDeleted?: (threadId: string, actorId: string | undefined) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<number> {
 		const ttlDays = this.instanceAiConfig.threadTtlDays;
@@ -777,7 +795,7 @@ export class InstanceAiMemoryService {
 				if (signal?.aborted) break;
 				if (thread.updatedAt < cutoff) {
 					try {
-						await onThreadDeleted?.(thread.id);
+						await onThreadDeleted?.(thread.id, threadActorId(thread.resourceId));
 						await this.deleteThread(thread.id);
 						deletedCount++;
 						deletedInPage++;

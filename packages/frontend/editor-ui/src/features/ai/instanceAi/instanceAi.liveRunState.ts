@@ -96,7 +96,6 @@ export function shouldRearmRunAfterConfirm(payload: InstanceAiConfirmRequest): b
 		case 'resourceDecision':
 		case 'questions':
 		case 'setupWorkflowApply':
-		case 'setupWorkflowTestTrigger':
 		case 'mcpConnect':
 		case 'appBlueprint':
 			return true;

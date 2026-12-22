@@ -4,7 +4,16 @@ import type { MainPanelType, NodePanelType } from '../ndv.types';
 import { createEventBus } from '@n8n/utils/event-bus';
 import type { IRunData, NodeConnectionType } from 'n8n-workflow';
 import { jsonParse, NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
-import { computed, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	inject,
+	onBeforeUnmount,
+	onMounted,
+	provide,
+	ref,
+	useTemplateRef,
+	watch,
+} from 'vue';
 
 import NDVHeader from '../../panel/components/NDVHeader.vue';
 import NodeSettings from '@/features/ndv/settings/components/NodeSettings.vue';
@@ -24,6 +33,7 @@ import { usePinnedData } from '@/app/composables/usePinnedData';
 import { useStyles } from '@n8n/composables/useStyles';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { NdvLayerKey } from '@/app/constants/injectionKeys';
 import {
 	APP_MODALS_ELEMENT_ID,
 	EXECUTABLE_TRIGGER_NODE_TYPES,
@@ -45,7 +55,10 @@ import OutputPanel from '../../panel/components/OutputPanel.vue';
 import PanelDragButton from '../../panel/components/PanelDragButton.vue';
 import TriggerPanel from '../../panel/components/TriggerPanel.vue';
 import { useCanvasOnlyExternalLinks } from '@/app/composables/useCanvasOnlyExternalLinks';
-import { useNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import {
+	useNodeTypeRestriction,
+	useTypeAvailabilityPoliciesStore,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { N8nResizeWrapper } from '@n8n/design-system';
@@ -76,6 +89,7 @@ const externalHooks = useExternalHooks();
 const nodeHelpers = useNodeHelpers();
 const activeNode = computed(() => ndvStore.value.activeNode);
 const { isRestricted } = useNodeTypeRestriction(() => activeNode.value?.type);
+const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 const pinnedData = usePinnedData(activeNode);
 
 // The AI Agent node's NDV data facade (referenced summary + inline editing).
@@ -93,6 +107,10 @@ const i18n = useI18n();
 const message = useMessage();
 const aiSimulatedDataGuard = useAiSimulatedDataGuard();
 const { APP_Z_INDEXES } = useStyles();
+const { teleportTo, zIndex } = inject(NdvLayerKey, {
+	teleportTo: `#${APP_MODALS_ELEMENT_ID}`,
+	zIndex: APP_Z_INDEXES.NDV,
+});
 
 const settingsEventBus = createEventBus();
 const runInputIndex = ref(-1);
@@ -629,6 +647,16 @@ const handleChangeDisplayMode = (pane: NodePanelType, mode: IRunDataDisplayMode)
 
 //watchers
 watch(
+	() => activeNode.value?.type,
+	(type) => {
+		if (type && !typeAvailabilityPoliciesStore.isLoading) {
+			void typeAvailabilityPoliciesStore.reload();
+		}
+	},
+	{ immediate: true },
+);
+
+watch(
 	activeNode,
 	(node, oldNode) => {
 		if (node && !oldNode) {
@@ -674,8 +702,9 @@ watch(
 						output_first_connector_runs: maxOutputRun.value,
 						selected_view_inputs: isTriggerNode.value
 							? 'trigger'
-							: ndvStore.value.inputPanelDisplayMode,
-						selected_view_outputs: ndvStore.value.outputPanelDisplayMode,
+							: (ndvStore.value.input.shownDisplayMode ?? ndvStore.value.inputPanelDisplayMode),
+						selected_view_outputs:
+							ndvStore.value.output.shownDisplayMode ?? ndvStore.value.outputPanelDisplayMode,
 						input_connectors: parentNodes.value.length,
 						output_connectors: outgoingConnections?.main?.length,
 						input_displayed_run_index: inputRun.value,
@@ -703,17 +732,22 @@ watch(maxInputRun, () => {
 	runInputIndex.value = -1;
 });
 
-watch(inputNodeName, (nodeName) => {
-	setTimeout(() => {
+// immediate: the view loads async and can mount after a node is already open
+watch(
+	inputNodeName,
+	(nodeName) => {
 		ndvStore.value.setInputNodeName(nodeName);
-	}, 0);
-});
+	},
+	{ immediate: true },
+);
 
-watch(inputRun, (run) => {
-	setTimeout(() => {
+watch(
+	inputRun,
+	(run) => {
 		ndvStore.value.setInputRunIndex(run);
-	}, 0);
-});
+	},
+	{ immediate: true },
+);
 
 watch(mainPanelRef, (mainPanel) => {
 	if (!mainPanel) return;
@@ -758,11 +792,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<Teleport v-if="activeNode && !isActiveStickyNode" :to="`#${APP_MODALS_ELEMENT_ID}`">
+	<Teleport v-if="activeNode && !isActiveStickyNode" :to="teleportTo">
 		<div
 			data-test-id="ndv-backdrop"
 			:class="$style.backdrop"
-			:style="{ zIndex: APP_Z_INDEXES.NDV }"
+			:style="{ zIndex }"
 			@click="close"
 		></div>
 
@@ -772,7 +806,7 @@ onBeforeUnmount(() => {
 			aria-modal="true"
 			data-test-id="ndv"
 			:class="$style.dialog"
-			:style="{ zIndex: APP_Z_INDEXES.NDV }"
+			:style="{ zIndex }"
 		>
 			<NDVFloatingNodes :root-node="activeNode" @switch-selected-node="onSwitchSelectedNode" />
 			<div

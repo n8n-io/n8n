@@ -8,6 +8,8 @@ import type { Publisher } from '@n8n/backend-services';
 import type { AgentExecutionService } from '../agent-execution.service';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemetry.service';
+import type { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
 import { AgentSessionStopService } from '../agent-session-stop.service';
@@ -24,6 +26,8 @@ describe('AgentSessionStopService', () => {
 	const streams = mock<AgentQueuedTestStreamService>();
 	const attachments = mock<AgentChatAttachmentService>();
 	const threads = mock<AgentExecutionThreadRepository>();
+	const goalBasedTelemetry = mock<AgentGoalBasedTelemetryService>();
+	const wakeupTimerService = mock<AgentWakeupTimerService>();
 	const service = new AgentSessionStopService(
 		executionService,
 		queue,
@@ -34,6 +38,8 @@ describe('AgentSessionStopService', () => {
 		streams,
 		attachments,
 		threads,
+		goalBasedTelemetry,
+		wakeupTimerService,
 	);
 	const thread = mock<AgentExecutionThread>({
 		id: 'thread-1',
@@ -179,5 +185,83 @@ describe('AgentSessionStopService', () => {
 		expect(queue.prepareSessionStop).toHaveBeenCalledWith(thread.id, { preserveInput: true });
 		expect(chatExecutions.cancelProjectSessionWork).toHaveBeenCalledWith(thread.agentId, thread.id);
 		expect(attachments.deleteByIds).not.toHaveBeenCalled();
+	});
+	it('tracks session stop telemetry on stop request', async () => {
+		await stop();
+
+		expect(goalBasedTelemetry.trackUserStoppedRun).toHaveBeenCalledExactlyOnceWith({
+			agentId: 'agent-1',
+			threadId: 'thread-1',
+			userId: 'user-1',
+			surface: 'sessions',
+			stopKind: 'session',
+		});
+	});
+
+	it('aborts one execution on this process without stopping the rest of the session', async () => {
+		await expect(service.abortExecution('agent-1', 'thread-1', 'execution-1')).resolves.toBe(true);
+		expect(executionService.stopExecution).toHaveBeenCalledExactlyOnceWith('execution-1');
+		expect(chatExecutions.stopSessionExecutions).toHaveBeenCalledExactlyOnceWith(
+			'agent-1',
+			'thread-1',
+			['execution-1'],
+		);
+		expect(queue.prepareSessionStop).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	it('relays one execution when another main may hold it', async () => {
+		config.mode = 'queue';
+		executionService.stopExecution.mockReturnValue(false);
+		await expect(service.abortExecution('agent-1', 'thread-1', 'execution-1')).resolves.toBe(true);
+		expect(chatExecutions.stopSessionExecutions).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+			command: 'stop-agent-session',
+			payload: { agentId: 'agent-1', threadId: 'thread-1', executionIds: ['execution-1'] },
+		});
+	});
+
+	it('reports that a single process could not abort the execution', async () => {
+		executionService.stopExecution.mockReturnValue(false);
+		await expect(service.abortExecution('agent-1', 'thread-1', 'execution-1')).resolves.toBe(false);
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
+		expect(chatExecutions.stopSessionExecutions).not.toHaveBeenCalled();
+	});
+
+	it('cancels pending wakeup timers and reports cancelRequested even when idle', async () => {
+		queue.prepareSessionStop.mockResolvedValue({
+			executionIds: [],
+			queueIds: [],
+			attachmentIds: [],
+		});
+		wakeupTimerService.cancelAllForThread.mockResolvedValue(1);
+
+		await expect(stop()).resolves.toEqual({ cancelRequested: true });
+		expect(wakeupTimerService.cancelAllForThread).toHaveBeenCalledWith('thread-1', {
+			projectId: 'project-1',
+			agentId: 'agent-1',
+		});
+	});
+
+	it('does not cancel wakeup timers when the session is inaccessible', async () => {
+		executionService.findAccessibleThreadById.mockResolvedValue(null);
+
+		await expect(stop()).rejects.toThrow(NotFoundError);
+		expect(wakeupTimerService.cancelAllForThread).not.toHaveBeenCalled();
+	});
+
+	it('still aborts running executions when cancelling wakeup timers fails', async () => {
+		queue.prepareSessionStop.mockResolvedValue({
+			executionIds: ['execution-1'],
+			queueIds: [],
+			attachmentIds: [],
+		});
+		wakeupTimerService.cancelAllForThread.mockRejectedValue(new Error('timer store unavailable'));
+
+		await expect(stop()).resolves.toEqual({ cancelRequested: true });
+		expect(executionService.stopExecution).toHaveBeenCalledWith('execution-1');
+		expect(chatExecutions.cancelSessionWork).toHaveBeenCalledWith('agent-1', 'thread-1', [
+			'execution-1',
+		]);
 	});
 });

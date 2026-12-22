@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import type { DependencyType } from '../../schemas/dependency.schema';
@@ -29,7 +28,7 @@ export const DEPENDENCY_PUBLIC_TYPES: Record<DependencyType, DependencyPublicTyp
 };
 
 const dependencyPublicSchema = z.object({
-	type: z.enum(dependencyPublicTypes).openapi({
+	type: z.enum(dependencyPublicTypes).meta({
 		description:
 			'The relation to the requested resource. ' +
 			'`credential`, `dataTable`, `subWorkflow`, `errorWorkflow`: the requested workflow uses this dependency. ' +
@@ -37,9 +36,9 @@ const dependencyPublicSchema = z.object({
 			'`errorWorkflowParent`: this workflow uses the requested workflow as its error workflow. ' +
 			'`agent`: this agent uses the requested resource.',
 	}),
-	id: z.string().openapi({ example: '2tUt1wbLX592XDdX' }),
-	name: z.string().openapi({ example: 'Sync customers' }),
-	projectId: z.string().optional().openapi({
+	id: z.string().meta({ example: '2tUt1wbLX592XDdX' }),
+	name: z.string().meta({ example: 'Sync customers' }),
+	projectId: z.string().optional().meta({
 		description: 'The project that owns the dependency, when it is known.',
 	}),
 });
@@ -52,7 +51,7 @@ export class ListDependenciesQueryDto extends Z.class({
 export class DependencyListPublicDto extends Z.class({
 	data: z.array(dependencyPublicSchema),
 	nextCursor: z.string().nullable(),
-	inaccessibleCount: z.number().int().min(0).openapi({
+	inaccessibleCount: z.number().int().min(0).meta({
 		description: 'The number of dependencies that you do not have access to. They are not listed.',
 	}),
 }) {}

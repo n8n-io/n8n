@@ -1,8 +1,24 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { findLinkedWorkspacePackages, SANDBOX_LINK_ROOT_PACKAGE } from '../pack-workspace-sdk';
+import type { Logger } from '../../logger';
+import {
+	findLinkedWorkspacePackages,
+	packWorkspacePackage,
+	packWorkspacePackageList,
+	SANDBOX_LINK_ROOT_PACKAGE,
+} from '../pack-workspace-sdk';
+
+vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
+
+const NOOP_LOGGER: Logger = {
+	info: () => {},
+	warn: () => {},
+	error: () => {},
+	debug: () => {},
+};
 
 async function writePackage(dir: string, name: string, dependencies: Record<string, string> = {}) {
 	await mkdir(dir, { recursive: true });
@@ -29,11 +45,34 @@ describe('findLinkedWorkspacePackages', () => {
 		expect(found.map((pkg) => pkg.name).sort()).toEqual([
 			'@n8n/errors',
 			'@n8n/utils',
+			'@n8n/workflow-engine-check',
 			'@n8n/workflow-sdk',
 			'n8n-workflow',
 		]);
 		const names = found.map((pkg) => pkg.name);
 		expect(names.indexOf('@n8n/errors')).toBeLessThan(names.indexOf('n8n-workflow'));
+		expect(names.indexOf('n8n-workflow')).toBeLessThan(names.indexOf('@n8n/workflow-engine-check'));
+		expect(names.at(-1)).toBe('@n8n/workflow-sdk');
+	});
+
+	it('finds the complete runtime workspace dependency closure for snapshots', async () => {
+		const sdkPath = path.dirname(require.resolve(`${SANDBOX_LINK_ROOT_PACKAGE}/package.json`));
+
+		const found = await findLinkedWorkspacePackages(SANDBOX_LINK_ROOT_PACKAGE, sdkPath, null);
+
+		expect(found.map((pkg) => pkg.name).sort()).toEqual([
+			'@n8n/constants',
+			'@n8n/errors',
+			'@n8n/expression-runtime',
+			'@n8n/tournament',
+			'@n8n/utils',
+			'@n8n/workflow-engine-check',
+			'@n8n/workflow-sdk',
+			'n8n-workflow',
+		]);
+		const names = found.map((pkg) => pkg.name);
+		expect(names.indexOf('@n8n/constants')).toBeLessThan(names.indexOf('@n8n/utils'));
+		expect(names.indexOf('@n8n/expression-runtime')).toBeLessThan(names.indexOf('n8n-workflow'));
 		expect(names.at(-1)).toBe('@n8n/workflow-sdk');
 	});
 
@@ -68,5 +107,115 @@ describe('findLinkedWorkspacePackages', () => {
 		await expect(
 			findLinkedWorkspacePackages('sdk', rootPath, new Set(['sdk', 'errors'])),
 		).rejects.toThrow('errors (a dependency of sdk) could not be resolved');
+	});
+});
+
+describe('packWorkspacePackageList', () => {
+	it('packs every discovered package in order', async () => {
+		const packPackage = vi.fn(
+			async (_logger: Logger, packageName: string, packagePath: string) => ({
+				filename: `${packageName}.tgz`,
+				packageName,
+				packagePath,
+				tarball: Buffer.from(packageName),
+				version: '1.0.0',
+			}),
+		);
+
+		const result = await packWorkspacePackageList(
+			NOOP_LOGGER,
+			[
+				{ name: 'dependency', path: '/repo/dependency' },
+				{ name: 'root', path: '/repo/root' },
+			],
+			packPackage,
+		);
+
+		expect(result.map(({ packageName }) => packageName)).toEqual(['dependency', 'root']);
+		expect(packPackage).toHaveBeenCalledTimes(2);
+	});
+
+	it('fails when a discovered package cannot be packed', async () => {
+		const packPackage = vi.fn(async () => await Promise.resolve(null));
+
+		await expect(
+			packWorkspacePackageList(
+				NOOP_LOGGER,
+				[{ name: 'missing', path: '/repo/missing' }],
+				packPackage,
+			),
+		).rejects.toThrow('missing could not be packed');
+	});
+});
+
+describe('packWorkspacePackage', () => {
+	const originalPlatform = process.platform;
+	let packagePath: string;
+
+	type ExecFileCallback = (error: Error | null, result: { stdout: string; stderr: string }) => void;
+
+	/** Writes the tarball into the destination that the command names, as `pnpm pack` does. */
+	function mockPnpmPack(findDestination: (args: string[], env: NodeJS.ProcessEnv) => string) {
+		vi.mocked(execFile).mockImplementation(((
+			_file: string,
+			args: string[],
+			options: { env: NodeJS.ProcessEnv },
+			done: ExecFileCallback,
+		) => {
+			const destination = findDestination(args, options.env);
+			void writeFile(path.join(destination, 'sdk-1.2.3.tgz'), 'tarball').then(() =>
+				done(null, { stdout: 'sdk-1.2.3.tgz\n', stderr: '' }),
+			);
+		}) as unknown as typeof execFile);
+	}
+
+	beforeEach(async () => {
+		packagePath = await mkdtemp(path.join(tmpdir(), 'pack-workspace-sdk-'));
+		await mkdir(path.join(packagePath, 'dist'));
+	});
+
+	afterEach(async () => {
+		Object.defineProperty(process, 'platform', { value: originalPlatform });
+		vi.mocked(execFile).mockReset();
+		await rm(packagePath, { recursive: true, force: true });
+	});
+
+	it('passes the destination as an argument outside Windows', async () => {
+		Object.defineProperty(process, 'platform', { value: 'linux' });
+		mockPnpmPack((args) => args[2]);
+
+		const result = await packWorkspacePackage(NOOP_LOGGER, 'sdk', packagePath);
+
+		expect(result).toMatchObject({
+			packageName: 'sdk',
+			version: '1.2.3',
+			filename: 'sdk-1.2.3.tgz',
+		});
+		expect(execFile).toHaveBeenCalledWith(
+			'pnpm',
+			['pack', '--pack-destination', expect.stringContaining('n8n-workspace-pack-')],
+			expect.not.objectContaining({ shell: true }),
+			expect.any(Function),
+		);
+	});
+
+	it('passes the destination through an environment variable on Windows', async () => {
+		Object.defineProperty(process, 'platform', { value: 'win32' });
+		mockPnpmPack((_args, env) => env.N8N_PACK_DESTINATION ?? '');
+
+		const result = await packWorkspacePackage(NOOP_LOGGER, 'sdk', packagePath);
+
+		expect(result).toMatchObject({ version: '1.2.3' });
+		expect(execFile).toHaveBeenCalledWith(
+			'pnpm pack --pack-destination "%N8N_PACK_DESTINATION%"',
+			[],
+			expect.objectContaining({
+				shell: true,
+				env: expect.objectContaining({
+					N8N_PACK_DESTINATION: expect.stringContaining('n8n-workspace-pack-'),
+				}),
+			}),
+			expect.any(Function),
+		);
 	});
 });

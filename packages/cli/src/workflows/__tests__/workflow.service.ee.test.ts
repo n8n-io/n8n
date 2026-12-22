@@ -1,7 +1,9 @@
+import type { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialsEntity,
 	CredentialsRepository,
 	FolderRepository,
+	Folder,
 	Project,
 	SharedWorkflow,
 	User,
@@ -17,7 +19,11 @@ import { WorkflowActivationError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { CredentialsFinderService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import type {
+	CredentialsFinderService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+} from '@n8n/backend-services';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
@@ -51,9 +57,15 @@ describe('EnterpriseWorkflowService', () => {
 	const nodeTypes = mock<NodeTypes>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		workflowRepository.findByIds.mockResolvedValue([]);
+		workflowPublishGuard.findWorkflowsRequiringReviewAfterMove.mockResolvedValue(new Set());
+		folderRepository.findOneOrFailFolderInProject.mockResolvedValue(
+			mock<Folder>({ resourceType: 'workflow' }),
+		);
 		nodeTypes.getByNameAndVersion.mockReset();
 		service = new EnterpriseWorkflowService(
 			mock(), // logger
@@ -74,6 +86,11 @@ describe('EnterpriseWorkflowService', () => {
 			nodeTypes,
 			credentialsPermissionChecker,
 			workflowHistoryRepository,
+			workflowPublishGuard,
+			mock(), // eventService
+			mock<GlobalConfig>({ workflows: { useWorkflowPublicationService: false } }),
+			mock(), // outboxRepository
+			mock(), // workflowPublicationNotifier
 		);
 	});
 
@@ -1265,6 +1282,74 @@ describe('EnterpriseWorkflowService', () => {
 			]);
 		});
 
+		describe('with credentials that a package import leaves unresolved', () => {
+			beforeEach(() => {
+				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([]);
+			});
+
+			it('saves a new node whose credential is allowed and does not exist on this instance', async () => {
+				credentialsRepository.findExistingIds.mockResolvedValue([]);
+				const stored = httpNode('own-cred');
+				const added = {
+					...httpNode('missing-cred', 'https://v2.test'),
+					id: 'node-2',
+					name: 'Added',
+				};
+
+				const result = await service.preventTampering(
+					{ nodes: [stored, added] } as IWorkflowBase,
+					'w1',
+					user,
+					[],
+					{ allowMissingCredentialIds: new Set(['missing-cred']) },
+				);
+
+				expect(result.nodes).toEqual([stored, added]);
+				expect(credentialsRepository.findExistingIds).toHaveBeenCalledWith(['missing-cred']);
+			});
+
+			it('saves a stored node that changes to an allowed credential that does not exist on this instance', async () => {
+				credentialsRepository.findExistingIds.mockResolvedValue([]);
+				const submitted = httpNode('missing-cred', 'https://v2.test');
+
+				const result = await service.preventTampering(
+					{ nodes: [submitted] } as IWorkflowBase,
+					'w1',
+					user,
+					[],
+					{ allowMissingCredentialIds: new Set(['missing-cred']) },
+				);
+
+				expect(result.nodes).toEqual([submitted]);
+				expect(credentialsRepository.findExistingIds).toHaveBeenCalledWith(['missing-cred']);
+			});
+
+			it('refuses an allowed credential that exists on this instance and that the user cannot use', async () => {
+				credentialsRepository.findExistingIds.mockResolvedValue(['foreign-cred']);
+
+				await expect(
+					service.preventTampering(
+						{ nodes: [httpNode('foreign-cred')] } as IWorkflowBase,
+						'w1',
+						user,
+						[],
+						{ allowMissingCredentialIds: new Set(['foreign-cred']) },
+					),
+				).rejects.toThrow(BadRequestError);
+			});
+
+			it('refuses a missing credential that the import did not allow, and reads no credential without an allowed id', async () => {
+				await expect(
+					service.preventTampering(
+						{ nodes: [httpNode('missing-cred')] } as IWorkflowBase,
+						'w1',
+						user,
+					),
+				).rejects.toThrow(BadRequestError);
+				expect(credentialsRepository.findExistingIds).not.toHaveBeenCalled();
+			});
+		});
+
 		it('saves a node switched back to a credential an earlier version stored, with its position', async () => {
 			workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([
 				version('v3', [httpNode('own-cred')]),
@@ -1545,6 +1630,25 @@ describe('EnterpriseWorkflowService', () => {
 				.mockResolvedValue(undefined);
 		});
 
+		it('rejects a transfer when the source folder is not found', async () => {
+			folderRepository.findOneOrFailFolderInProject.mockRejectedValue(
+				new Error('Folder not found'),
+			);
+
+			await expect(
+				service.transferFolder(user, 'proj-source', 'folder-1', 'proj-dest', '0'),
+			).rejects.toThrow('Folder not found in the requested project');
+
+			expect(folderRepository.findOneOrFailFolderInProject).toHaveBeenCalledWith(
+				'folder-1',
+				'proj-source',
+				'workflow',
+			);
+
+			expect(transferOwnershipSpy).not.toHaveBeenCalled();
+			expect(moveFoldersSpy).not.toHaveBeenCalled();
+		});
+
 		it('moves the folder without asking the transfer policy', async () => {
 			await service.transferFolder(user, 'proj-source', 'folder-1', 'proj-dest', '0');
 
@@ -1662,7 +1766,9 @@ describe('EnterpriseWorkflowService', () => {
 			await service.previewFolderTransfer(user, 'proj-source', 'folder-1', 'proj-dest');
 
 		beforeEach(() => {
-			folderRepository.findOneOrFailFolderInProject.mockResolvedValue(mock());
+			folderRepository.findOneOrFailFolderInProject.mockResolvedValue(
+				mock<Folder>({ resourceType: 'workflow' }),
+			);
 			folderRepository.getAllFolderIdsInHierarchy.mockResolvedValue([]);
 			projectService.getProjectWithScope.mockResolvedValue(destinationProject);
 			policyEnforcementService.hasChecksFor.mockReturnValue(true);
@@ -1825,9 +1931,14 @@ describe('EnterpriseWorkflowService', () => {
 	describe('transferWorkflowOwnership', () => {
 		const destinationProject = mock<Project>({ id: 'proj-dest' });
 
-		const makeWorkflow = (id: string, ownerProjectId: string) =>
+		const makeWorkflow = (
+			id: string,
+			ownerProjectId: string,
+			activeVersionId: string | null = null,
+		) =>
 			mock<WorkflowEntity>({
 				id,
+				activeVersionId,
 				shared: [
 					mock<SharedWorkflow>({
 						role: 'workflow:owner',

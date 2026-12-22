@@ -9,16 +9,11 @@ on:
         type: string
         default: ''
       nodeVersion:
-        description: Version of node to use.
+        description: Version of node to use. Empty uses NODE_VERSION of docker/docker-bake.hcl.
         required: false
         type: string
-        default: 26.13.0
+        default: ''
       collectCoverage:
-        required: false
-        default: false
-        type: boolean
-      warmPrCache:
-        description: Create backend test cache entries for pull request runs.
         required: false
         default: false
         type: boolean
@@ -65,25 +60,35 @@ env:
   NODE_OPTIONS: --max-old-space-size=7168
   # With a change signal, the shared vitest configs measure only the changed files.
   # Turbo hashes this value, so a scoped coverage result never replays in a full run.
-  # Without coverage the scope has no effect. Keep it 'all' so these runs share
-  # cache entries with master (merge queue runs cannot read each other's caches).
+  # For packages without changed sources, Janitor can reuse full master reports.
   COVERAGE_SCOPE: ${{ inputs.collectCoverage && inputs.changedFiles != '' && 'changed-files' || 'all' }}
   # Read by retry.ts in @n8n/vitest-config.
   VITEST_RETRY: ${{ inputs.testRetries }}
   # Read by `janitor test-scoped` when pnpm-lock.yaml changed.
   LOCKFILE_IMPACTED_PACKAGES: ${{ inputs.lockfileImpactedPackages }}
 
+# The test steps give vitest its options through env vars: VITEST_SHARD (read by
+# @n8n/vitest-config) and VITEST_MAX_WORKERS (read by vitest). Do not pass them as
+# arguments after `--`. Turbo hashes those arguments into every task of the run, so
+# the test step would build again what the Build step built. See AGENTS.md.
+
+# Inherit permissions from the caller. Only ci-master grants OIDC to the test jobs.
+
 jobs:
   unit-test-backend:
-    name: Backend Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    name: Backend Unit Tests (${{ matrix.group }})
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [longest, remaining]
     env:
-      COVERAGE_ENABLED: ${{ inputs.warmPrCache || inputs.collectCoverage }}
-      COVERAGE_SCOPE: ${{ inputs.warmPrCache && 'changed-files' || (inputs.collectCoverage && inputs.changedFiles != '' && 'changed-files' || 'all') }}
+      COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
-      CHANGED_FILES: ${{ inputs.warmPrCache && '.github/cache-warm' || inputs.changedFiles }}
+      CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -92,28 +97,28 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
-      # Confluent publishes prebuilds up to Node 24 only.
-      - name: Verify Kafka native binding installed
-        if: startsWith(inputs.nodeVersion, '24.')
+      # These six suites took about half of the backend test time. Use the
+      # same list for both groups. New packages go to the remaining group.
+      # Two suites with two workers each fit on a four-core runner.
+      - name: Test Unit (backend)
+        shell: bash
         env:
-          NODES_BASE_PACKAGE_JSON: packages/nodes-base/package.json
-        run: node .github/scripts/docker/kafka-native-smoke-check.mjs
+          GROUP: ${{ matrix.group }}
+        run: |
+          longest=(@n8n/instance-ai @n8n/n8n-nodes-langchain n8n-workflow @n8n/agents @n8n/db n8n-core)
+          filters=()
+          if [[ "$GROUP" == longest ]]; then
+            for package in "${longest[@]}"; do filters+=("--filter=$package"); done
+          else
+            # CLI and nodes-base have their own jobs. Rig runs separately below.
+            filters=(--filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --filter='!@n8n/rig')
+            for package in "${longest[@]}"; do filters+=("--filter=!$package"); done
+          fi
+          node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:changed --continue --concurrency=2 "${filters[@]}" --summarize
 
-      # cli is the only backend package wired into janitor scoping today, so
-      # the workspace bulk run excludes it. A dedicated sharded job invokes
-      # the scoped variant below. This avoids turbo silently no-op'ing
-      # `test:unit:changed` for backend packages that haven't added the script.
-      # nodes-base is excluded too: it has its own (change-scoped) unit-test-nodes
-      # job, so its `test:unit` script must only run in the full nightly, not here.
-      #
-      # --concurrency=2 bounds how many suites turbo runs at once. Combined with
-      # the in-CI per-suite cap (each vitest suite uses half the cores, see
-      # @n8n/vitest-config/node), peak forks ≈ 2 × 50% ≈ the core count, instead
-      # of ~10 concurrent suites each spawning a core-sized pool and pegging CPU.
-      # `janitor test-run` replays cached package results first, then runs the
-      # rest with janitor scoping: skip, scoped (vitest related), or full.
-      - name: Test Unit (backend, except cli and nodes-base)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --summarize
+      - name: Test Unit (rig)
+        if: ${{ !cancelled() && matrix.group == 'remaining' && (inputs.changedFiles == '' || contains(inputs.changedFiles, 'scripts/experimental/rig/')) }}
+        run: pnpm --filter=@n8n/rig test:unit
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -129,20 +134,21 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           report_type: test_results
-          name: backend-unit-tests
+          name: backend-unit-tests-${{ matrix.group }}
 
       - name: Upload coverage to Codecov
-        if: env.COVERAGE_ENABLED == 'true' && !inputs.warmPrCache
+        if: env.COVERAGE_ENABLED == 'true'
         uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: backend-unit
-          name: backend-unit
+          name: backend-unit-${{ matrix.group }}
           files: ./packages/**/coverage/lcov.info
 
   unit-test-cli:
     name: CLI Unit Tests (${{ matrix.shard }}/2)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +158,7 @@ jobs:
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
       CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -162,7 +168,9 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test Unit (cli, scoped)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:unit:changed --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=100% --passWithNoTests
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/2
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:unit:changed --filter=n8n --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -191,14 +199,14 @@ jobs:
 
   integration-test-backend:
     name: Backend Integration Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
-      COVERAGE_ENABLED: ${{ inputs.warmPrCache || inputs.collectCoverage }}
-      COVERAGE_SCOPE: ${{ inputs.warmPrCache && 'changed-files' || (inputs.collectCoverage && inputs.changedFiles != '' && 'changed-files' || 'all') }}
+      COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
-      CHANGED_FILES: ${{ inputs.warmPrCache && '.github/cache-warm' || inputs.changedFiles }}
+      CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -237,7 +245,7 @@ jobs:
           name: backend-integration-tests
 
       - name: Upload coverage to Codecov
-        if: env.COVERAGE_ENABLED == 'true' && !inputs.warmPrCache
+        if: env.COVERAGE_ENABLED == 'true'
         uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -246,18 +254,19 @@ jobs:
           files: ./packages/**/coverage/lcov.info
 
   integration-test-cli:
-    name: CLI Integration Tests (${{ matrix.shard }}/2)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    name: CLI Integration Tests (${{ matrix.shard }}/3)
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
       CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -267,7 +276,9 @@ jobs:
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Test Integration (cli, scoped)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize -- --shard=${{ matrix.shard }}/2 --maxWorkers=50% --passWithNoTests
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/3
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -296,13 +307,14 @@ jobs:
 
   unit-test-nodes:
     name: Nodes Unit Tests
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }} # Coverage collected when true
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
       CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -314,7 +326,7 @@ jobs:
       # One package runs on this runner, so use every CPU. The CI default
       # (half the CPUs) is for jobs that run many suites at once.
       - name: Test Nodes
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-nodes-base --summarize -- --maxWorkers=100%
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-nodes-base --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -342,18 +354,19 @@ jobs:
           files: ./packages/**/coverage/lcov.info
 
   unit-test-frontend:
-    name: Frontend (${{ matrix.shard }}/4)
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    name: Frontend (${{ matrix.shard == 'packages' && 'packages' || format('{0}/4', matrix.shard) }})
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, packages]
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
       CHANGED_FILES: ${{ inputs.changedFiles }}
     steps:
-      - uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
 
@@ -362,8 +375,19 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
-      - name: Test
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --only --summarize -- --shard=${{ matrix.shard }}/4
+      # Only the editor needs four shards. Run each smaller suite once, with
+      # two workers per suite so both suites fit on the four CPUs.
+      - name: Test frontend packages
+        if: matrix.shard == 'packages'
+        env:
+          VITEST_MAX_WORKERS: '2'
+        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --filter='!n8n-editor-ui' --only --summarize
+
+      - name: Test editor
+        if: matrix.shard != 'packages'
+        env:
+          VITEST_SHARD: ${{ matrix.shard }}/4
+        run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-editor-ui --only --summarize
 
       - name: Send Test Stats
         if: ${{ !cancelled() }}
@@ -392,7 +416,9 @@ jobs:
 
   unit-test:
     name: Unit tests
+    permissions: {}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs:
       [
         unit-test-backend,

@@ -67,6 +67,8 @@
 	--focus--border-width: 2px;
 	--focus--outline-color: var(--color--black-alpha-200);
 	--focus--border-color: var(--color--neutral-black);
+	--focus--outline-color--danger: color-mix(in srgb, var(--color--danger), transparent 80%);
+	--focus--border-color--danger: var(--color--red-600);
 
 	// LangChain
 	--lm-chat--messages--color--background: var(--color--background);
@@ -414,9 +416,11 @@
 	// Action Dropdown
 	--action-dropdown--item--color--background--active: var(--color--background);
 
+	// Checkbox
+	--checkbox--label--color--disabled: var(--text-color--subtler);
+
 	// Switch (Activation, boolean)
 	--switch--color--background: var(--color--neutral-400);
-	--switch--color--background--active: var(--background--brand);
 	--switch--border-color: transparent;
 	--switch--toggle--color: var(--color--neutral-white);
 
@@ -713,6 +717,8 @@
 	--focus--border-width: 2px;
 	--focus--outline-color: var(--color--white-alpha-300);
 	--focus--border-color: var(--color--white-alpha-700);
+	--focus--outline-color--danger: color-mix(in srgb, var(--color--danger), transparent 70%);
+	--focus--border-color--danger: var(--color--red-400);
 
 	// AI Assistant
 	--assistant--color--highlight-1: #8c90f2;
@@ -1019,9 +1025,13 @@
 	--nps-survey--color--background: var(--color--neutral-850);
 	--nps-survey--color--text: var(--color--neutral-white);
 
+	// Checkbox
+	--checkbox--label--color--disabled: var(--text-color--disabled);
+
 	// Switch (Activation, boolean)
-	--switch--color--background: var(--color--neutral-950);
-	--switch--border-color: var(--color--neutral-700);
+	// Lighter than the page so the unchecked track stands out on dark surfaces
+	--switch--color--background: var(--color--neutral-700);
+	--switch--border-color: transparent;
 	--switch--toggle--color: var(--color--neutral-125);
 
 	// Action Dropdown

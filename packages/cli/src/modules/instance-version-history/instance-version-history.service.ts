@@ -43,9 +43,7 @@ export class InstanceVersionHistoryService {
 	private async getCache(): Promise<VersionEntry[]> {
 		if (this._cache !== null) return this._cache;
 
-		const entries = await this.repository.find({
-			order: { createdAt: 'ASC' },
-		});
+		const entries = await this.repository.listOldestFirst({});
 		this._cache = entries.map((e) => ({
 			major: e.major,
 			minor: e.minor,
@@ -63,8 +61,7 @@ export class InstanceVersionHistoryService {
 		const newest = cache.at(-1);
 
 		if (!newest || compareVersions(newest, current) !== 0) {
-			const entry = this.repository.create(current);
-			const saved = await this.repository.save(entry);
+			const saved = await this.repository.recordVersion(current, {});
 			cache.push({
 				major: saved.major,
 				minor: saved.minor,

@@ -1,15 +1,18 @@
-import { AIMessage } from '@langchain/core/messages';
+import type { SerializedConstructor } from '@langchain/core/load/serializable';
+import { AIMessage, coerceMessageLikeToMessage } from '@langchain/core/messages';
+import { isRecord } from '@n8n/utils/is-record';
 import omit from 'lodash/omit';
 import { nodeNameToToolName } from 'n8n-workflow';
 import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
 
-import type {
-	RequestResponseMetadata,
-	ToolCallData,
-	ThinkingContentBlock,
-	RedactedThinkingContentBlock,
-	TextContentBlock,
-	ToolUseContentBlock,
+import {
+	UNKNOWN_TOOL_CALL_ID,
+	type RequestResponseMetadata,
+	type ToolCallData,
+	type ThinkingContentBlock,
+	type RedactedThinkingContentBlock,
+	type TextContentBlock,
+	type ToolUseContentBlock,
 } from './types';
 
 type AnthropicContentBlock =
@@ -411,6 +414,35 @@ function buildObservation(toolData: {
 	return JSON.stringify('');
 }
 
+const SERIALIZED_AI_MESSAGE_ID = ['langchain_core', 'messages', 'AIMessage'];
+
+/**
+ * Checks for the shape that `JSON.stringify` gives a LangChain `AIMessage`.
+ */
+function isSerializedAIMessage(value: unknown): value is SerializedConstructor {
+	if (!isRecord(value)) return false;
+	const { lc, type, id, kwargs } = value;
+	return (
+		lc === 1 &&
+		type === 'constructor' &&
+		Array.isArray(id) &&
+		id.length === SERIALIZED_AI_MESSAGE_ID.length &&
+		SERIALIZED_AI_MESSAGE_ID.every((part, index) => id[index] === part) &&
+		isRecord(kwargs)
+	);
+}
+
+/**
+ * Turns a JSON-serialized `AIMessage` back into a live instance.
+ * Engine v2 stores the request metadata as JSON between rounds, so the messages
+ * in `previousRequests` arrive as plain objects. Other entries pass through unchanged.
+ */
+function reviveAIMessage<T>(message: T): T | AIMessage {
+	if (!isSerializedAIMessage(message)) return message;
+	const revived = coerceMessageLikeToMessage(message);
+	return AIMessage.isInstance(revived) ? revived : message;
+}
+
 /**
  * Rebuilds the agent steps from previous tool call responses.
  * This is used to continue agent execution after tool calls have been made.
@@ -437,22 +469,43 @@ export function buildSteps(
 	const responses = response.actionResponses ?? [];
 
 	if (response.metadata?.previousRequests) {
-		steps.push(...response.metadata.previousRequests);
+		// previousRequests can contain steps from every item in a batch (see
+		// executeBatch's batch merge), so only carry forward the ones that
+		// belong to this item, or untagged steps persisted before upgrade.
+		steps.push(
+			...response.metadata.previousRequests
+				.filter((step) => step.itemIndex === undefined || step.itemIndex === itemIndex)
+				.map((step) => ({
+					...step,
+					action: {
+						...step.action,
+						...(Array.isArray(step.action.messageLog) && {
+							messageLog: step.action.messageLog.map(reviveAIMessage),
+						}),
+					},
+				})),
+		);
 	}
 
 	// First pass: collect all valid tool responses for this batch
 	const batchTools: ProcessedToolResponse[] = [];
+	const seenToolIds = new Set<string>(
+		steps.map((s) => s.action.toolCallId).filter((id): id is string => typeof id === 'string'),
+	);
 	for (const tool of responses) {
 		if (tool.action?.metadata?.itemIndex !== itemIndex) continue;
 
 		const toolInput = tool.action.input;
 		if (!tool.data) continue;
 
-		const existingStep = steps.find((s) => s.action.toolCallId === tool.action.id);
-		if (existingStep) continue;
+		const toolId = tool.action.id;
+		const hasRealToolId = Boolean(toolId) && toolId !== UNKNOWN_TOOL_CALL_ID;
+		if (hasRealToolId) {
+			if (seenToolIds.has(toolId)) continue;
+			seenToolIds.add(toolId);
+		}
 
 		const providerMetadata = extractProviderMetadata(tool.action.metadata);
-		const toolId = tool.action.id;
 		const toolName = resolveToolName(tool);
 
 		batchTools.push({
@@ -537,6 +590,7 @@ export function buildSteps(
 				...(tool.data.error && { errored: true }),
 			},
 			observation,
+			itemIndex,
 		});
 	}
 

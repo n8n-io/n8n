@@ -5,8 +5,8 @@ import {
 	rejectIfUnsupportedNativeWebSearch,
 	type AgentConfigValidationMessages,
 } from '@n8n/ai-utilities/agent-config';
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import {
+	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
 	AGENT_MODEL_PROVIDERS,
 	AGENT_SESSION_ORIGINS,
 	AGENT_SESSION_STATUSES,
@@ -19,9 +19,15 @@ import {
 	McpOAuth2CredentialTypeSchema,
 	agentSkillSchema,
 	agentTaskSchema,
+	projectSkillDetailsForModel,
+	projectSkillForModel,
 	sanitizeAgentJsonConfig,
+	skillReferenceReadError,
+	skillReferenceReadShape,
 	WEBHOOK_INTEGRATION_TYPE,
 	type AgentJsonConfig,
+	type AgentSkill,
+	type SkillReferenceRead,
 } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import type { OperationContext, User } from '@n8n/db';
@@ -67,6 +73,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { OauthService } from '@/oauth/oauth.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -74,9 +81,9 @@ import {
 	CredentialsFinderService,
 	NodeTypesProxy,
 	ProjectScopeService,
+	TelemetryProxy,
 	UrlService,
 } from '@n8n/backend-services';
-import { Telemetry } from '@/telemetry';
 import { createAiMcpFetch, createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { McpAgentSlackSetup, SLACK_INTEGRATION_TYPE } from './agent-slack-setup';
@@ -95,8 +102,10 @@ import type {
 	RegisterResourceFn,
 	RegisterToolFn,
 	ToolDefinition,
+	ToolShape,
 	UserCalledMCPToolEventPayload,
 } from '../../mcp.types';
+import { isoDateTimeSchema } from '../schemas';
 import { toolResult } from '../tool-result.utils';
 
 const MCP_SERVER_DISCOVERY_LIMIT = 20;
@@ -111,6 +120,19 @@ const MCP_AGENT_CONFIG_MESSAGES: AgentConfigValidationMessages = {
 	dynamicSelectorFollowUp:
 		'Ask the user for the concrete value and write it into nodeParameters as a literal.',
 };
+
+/**
+ * The skills of an Agent as a model reads them: each file as a path and a size, with no
+ * content. One Agent can hold several skills of 2 MiB each, and a tool result has a limit.
+ */
+function skillsForModel(skills: Record<string, AgentSkill>) {
+	return Object.fromEntries(
+		Object.entries(skills).map(([id, skill]) => [
+			id,
+			projectSkillForModel(skill, { paths: [], maxBytes: 0 }).skill,
+		]),
+	);
+}
 
 function integrationsField(config: unknown): unknown {
 	return isRecord(config) ? config.integrations : undefined;
@@ -150,11 +172,21 @@ function integrationsChanged(current: AgentJsonConfig, next: unknown): boolean {
 	);
 }
 
-const TELEGRAM_SETTINGS_JSON_SCHEMA = zodSchemaToJsonSchema(AgentTelegramSettingsSchema);
-const WEBHOOK_SETTINGS_JSON_SCHEMA = zodSchemaToJsonSchema(AgentWebhookSettingsSchema);
+const settingsJsonSchemaOptions = {
+	target: 'draft-07',
+	io: 'input',
+	unrepresentable: 'any',
+} as const;
+const TELEGRAM_SETTINGS_JSON_SCHEMA = z.toJSONSchema(
+	AgentTelegramSettingsSchema,
+	settingsJsonSchemaOptions,
+);
+const WEBHOOK_SETTINGS_JSON_SCHEMA = z.toJSONSchema(
+	AgentWebhookSettingsSchema,
+	settingsJsonSchemaOptions,
+);
 
 const httpUrlSchema = z
-	.string()
 	.url()
 	.refine((value) => /^https?:\/\//i.test(value), { message: 'Must be a valid HTTP(S) URL' });
 
@@ -178,6 +210,14 @@ const getAgentInput = {
 		.describe(
 			'Read a published version snapshot instead of the draft, e.g. the activeVersionId. Snapshots are read-only, so the response has no configHash.',
 		),
+	skillId: z
+		.string()
+		.min(1)
+		.optional()
+		.describe(
+			'Read bounded reference text from one attached skill of this Agent (or of the selected versionId) instead of returning the full Agent snapshot.',
+		),
+	...skillReferenceReadShape,
 } satisfies z.ZodRawShape;
 
 const publishAgentInput = {
@@ -204,13 +244,13 @@ const revertAgentInput = {
 
 const listAgentVersionsInput = {
 	...agentIdentityShape,
-	limit: z.number().int().min(1).max(100).optional().default(20),
-	offset: z.number().int().min(0).optional().default(0),
+	limit: z.number().int().min(1).max(100).prefault(20),
+	offset: z.number().int().min(0).prefault(0),
 } satisfies z.ZodRawShape;
 
 const listAgentSessionsInput = {
 	...agentIdentityShape,
-	limit: z.number().int().min(1).max(50).optional().default(20),
+	limit: z.number().int().min(1).max(50).prefault(20),
 	cursor: z
 		.string()
 		.min(1)
@@ -221,8 +261,8 @@ const listAgentSessionsInput = {
 		.enum(AGENT_SESSION_ORIGINS)
 		.optional()
 		.describe('Where the session started. call_agent test runs have the origin mcp'),
-	updatedAfter: z.string().datetime().optional(),
-	updatedBefore: z.string().datetime().optional(),
+	updatedAfter: isoDateTimeSchema().optional(),
+	updatedBefore: isoDateTimeSchema().optional(),
 } satisfies z.ZodRawShape;
 
 const getAgentSessionInput = {
@@ -253,11 +293,12 @@ const getAgentSessionInput = {
 } satisfies z.ZodRawShape;
 
 const searchAgentsInput = {
+	parentFolderId: z.string().min(1).max(36).nullable().optional(),
 	projectId: z.string().min(1).optional().describe('Restrict results to one project'),
 	query: z.string().optional().describe('Filter by Agent name'),
-	publishedOnly: z.boolean().optional().default(false),
+	publishedOnly: z.boolean().prefault(false),
 	excludeAgentId: z.string().optional().describe('Agent ID to omit, useful for sub-agent search'),
-	limit: z.number().int().min(1).max(100).optional().default(50),
+	limit: z.number().int().min(1).max(100).prefault(50),
 } satisfies z.ZodRawShape;
 
 const initialAgentConfigSchema = AgentJsonConfigBaseSchema.omit({
@@ -271,14 +312,14 @@ const initialAgentConfigSchema = AgentJsonConfigBaseSchema.omit({
 	// deriving from the base schema (ZodEffects has no .omit).
 	if (config.credential?.trim() && isDraftAgentConfig(config)) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['credential'],
 			message: 'A credential requires a model to be set',
 		});
 	}
 	if (config.tools?.some((tool) => tool.type === 'custom')) {
 		ctx.addIssue({
-			code: z.ZodIssueCode.custom,
+			code: 'custom',
 			path: ['tools'],
 			message: 'Create custom tools with mutate_agent after creating the Agent',
 		});
@@ -286,6 +327,7 @@ const initialAgentConfigSchema = AgentJsonConfigBaseSchema.omit({
 });
 
 const createAgentInput = {
+	parentFolderId: z.string().min(1).max(36).nullable().optional(),
 	projectId: z.string().min(1),
 	name: z.string().trim().min(1).max(128),
 	config: initialAgentConfigSchema
@@ -295,13 +337,23 @@ const createAgentInput = {
 		),
 } satisfies z.ZodRawShape;
 
+const moveAgentInput = {
+	...agentIdentityShape,
+	parentFolderId: z
+		.string()
+		.min(1)
+		.max(36)
+		.nullable()
+		.describe('Agent folder in the same project, or null for the project root'),
+} satisfies z.ZodRawShape;
+
 const jsonPatchValueSchema = z.union([
 	z.null(),
 	z.boolean(),
 	z.number(),
 	z.string(),
 	z.array(z.unknown()),
-	z.record(z.unknown()),
+	z.record(z.string(), z.unknown()),
 ]);
 
 const jsonPatchOperationSchema = z.discriminatedUnion('op', [
@@ -314,7 +366,7 @@ const jsonPatchOperationSchema = z.discriminatedUnion('op', [
 ]);
 
 const mutationOperationSchema = z.discriminatedUnion('type', [
-	z.object({ type: z.literal('config.replace'), config: z.record(z.unknown()) }),
+	z.object({ type: z.literal('config.replace'), config: z.record(z.string(), z.unknown()) }),
 	z.object({
 		type: z.literal('config.patch'),
 		patch: z.array(jsonPatchOperationSchema).min(1),
@@ -374,19 +426,19 @@ const discoverAssetsInput = {
 
 const verifyMcpServerInput = {
 	projectId: z.string().min(1),
+	// Same rule as the Agent config: discovery returns a registry server by its title.
 	name: z
 		.string()
 		.min(1)
 		.max(64)
-		.regex(/^[a-zA-Z0-9_-]+$/),
+		.refine((name) => name.trim().length > 0, 'MCP server name cannot be blank'),
 	url: mcpEndpointUrlSchema.describe(
 		'HTTP(S) MCP server endpoint, or a registry `$self`-expression when metadata.nodeTypeName is set',
 	),
-	transport: z.enum(['sse', 'streamableHttp']).optional().default('streamableHttp'),
+	transport: z.enum(['sse', 'streamableHttp']).prefault('streamableHttp'),
 	authentication: z
 		.union([McpAuthenticationSchemaTypes, McpOAuth2CredentialTypeSchema])
-		.optional()
-		.default('none')
+		.prefault('none')
 		.describe('Authentication method; every value other than none requires credential'),
 	credential: z
 		.string()
@@ -423,7 +475,7 @@ const updateIntegrationInput = {
 			'Slack managed setup only: the workspaceId returned by a Slack connect call without credentialId',
 		),
 	settings: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
 			'Integration settings; required for Telegram and API channel (type webhook) connect operations',
@@ -490,7 +542,7 @@ type MutationResource = {
 @Service()
 export class McpAgentToolsService {
 	constructor(
-		private readonly telemetry: Telemetry,
+		private readonly telemetry: TelemetryProxy,
 		private readonly credentialsService: CredentialsService,
 		private readonly agentsService: AgentsService,
 		private readonly agentConfigService: AgentConfigService,
@@ -515,6 +567,7 @@ export class McpAgentToolsService {
 		private readonly slackSetup: McpAgentSlackSetup,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	/**
@@ -533,7 +586,7 @@ export class McpAgentToolsService {
 		ctx: OperationContext = {},
 	): void {
 		const isCallAgentAvailable = allowedToolNames?.has(MCP_CALL_AGENT_TOOL_NAME) ?? true;
-		const registerIfAllowed = <Input extends z.ZodRawShape>(tool: ToolDefinition<Input>): void => {
+		const registerIfAllowed = <Input extends ToolShape>(tool: ToolDefinition<Input>): void => {
 			if (allowedToolNames && !allowedToolNames.has(tool.name)) return;
 			registerTool(tool);
 		};
@@ -541,6 +594,7 @@ export class McpAgentToolsService {
 		registerIfAllowed(this.searchAgentsTool(user));
 		registerIfAllowed(this.getAgentTool(user));
 		registerIfAllowed(this.createAgentTool(user));
+		registerIfAllowed(this.moveAgentTool(user));
 		registerIfAllowed(this.mutateAgentTool(user));
 		registerIfAllowed(this.validateAgentTool(user, isCallAgentAvailable));
 		registerIfAllowed(this.callAgentTool(user));
@@ -602,6 +656,7 @@ export class McpAgentToolsService {
 					}
 					const agents = await this.agentsService.findSummariesInProjects(projectIds, {
 						query: input.query?.trim() || undefined,
+						parentFolderId: input.parentFolderId,
 						publishedOnly: input.publishedOnly,
 						excludeAgentId: input.excludeAgentId,
 						limit: input.limit,
@@ -610,6 +665,7 @@ export class McpAgentToolsService {
 						id: agent.id,
 						name: agent.name,
 						projectId: agent.projectId,
+						parentFolderId: agent.parentFolderId,
 						published: agent.activeVersionId !== null,
 						availableInMCP: agent.availableInMCP,
 						updatedAt: agent.updatedAt.toISOString(),
@@ -624,7 +680,7 @@ export class McpAgentToolsService {
 			name: 'get_agent',
 			config: {
 				description:
-					'Read an Agent draft, sidecar resources, runnable state, and configHash. Call before mutate_agent. Pass versionId to inspect a published version snapshot instead of the draft.',
+					'Read an Agent draft, sidecar resources, runnable state, and configHash. Call before mutate_agent. Pass versionId to inspect a published version snapshot instead of the draft. A skill lists its files by path and size, without content. Pass skillId (and optional referencePath, referenceOffset, and versionId) to read bounded reference text from an attached skill.',
 				inputSchema: getAgentInput,
 				annotations: {
 					title: 'Get Agent',
@@ -634,14 +690,34 @@ export class McpAgentToolsService {
 					openWorldHint: false,
 				},
 			},
-			handler: async ({ agentId, versionId }) =>
+			handler: async ({ agentId, versionId, skillId, referencePath, referenceOffset }) =>
 				await this.run(
 					user,
 					'get_agent',
-					{ agentId, ...(versionId ? { versionId } : {}) },
+					{
+						agentId,
+						...(versionId ? { versionId } : {}),
+						...(skillId ? { skillId } : {}),
+					},
 					async () => {
+						if (!skillId && (referencePath !== undefined || referenceOffset !== undefined)) {
+							throw new UserError('Pass skillId with referencePath or referenceOffset.');
+						}
+						const readError = skillReferenceReadError({ referencePath, referenceOffset });
+						if (readError) throw new UserError(readError);
+
 						const agent = await this.resolveAgent(user, agentId);
 						await this.assertScope(user, agent.projectId, 'agent:read');
+						if (skillId) {
+							return {
+								ok: true,
+								...(await this.getAgentSkillDetails(agent, skillId, {
+									versionId,
+									referencePath,
+									referenceOffset,
+								})),
+							};
+						}
 						const snapshot = versionId
 							? await this.getAgentVersionSnapshot(agent.projectId, agentId, versionId)
 							: await this.getAgentSnapshot(user, agent);
@@ -666,7 +742,7 @@ export class McpAgentToolsService {
 					openWorldHint: false,
 				},
 			},
-			handler: async ({ projectId, name, config }: CreateAgentInput) =>
+			handler: async ({ projectId, name, config, parentFolderId }: CreateAgentInput) =>
 				await this.run(user, 'create_agent', { projectId }, async () => {
 					await this.assertScope(user, projectId, 'agent:create');
 					const initialConfig = config ? { ...config, name } : undefined;
@@ -681,6 +757,7 @@ export class McpAgentToolsService {
 						createdBy: 'mcp',
 						config: initialConfig,
 						availableInMCP: true,
+						parentFolderId,
 					});
 
 					return {
@@ -696,6 +773,36 @@ export class McpAgentToolsService {
 						configHash,
 						url: this.getAgentUrl(projectId, agent.id),
 					};
+				}),
+		};
+	}
+
+	private moveAgentTool(user: User): ToolDefinition<typeof moveAgentInput> {
+		return {
+			name: 'move_agent',
+			config: {
+				description:
+					'Move an Agent to an Agent folder in its project, or to the project root. Keeps its saved versions and publication state.',
+				inputSchema: moveAgentInput,
+				annotations: {
+					title: 'Move Agent',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: true,
+					openWorldHint: false,
+				},
+			},
+			handler: async ({ agentId, parentFolderId }) =>
+				await this.run(user, 'move_agent', { agentId, parentFolderId }, async () => {
+					const agent = await this.resolveAgent(user, agentId);
+					await this.assertScope(user, agent.projectId, 'agent:update');
+					const moved = await this.agentsService.move(agentId, agent.projectId, parentFolderId);
+
+					if (!moved) {
+						throw new UserError('Agent not found');
+					}
+
+					return { ok: true, agentId, parentFolderId };
 				}),
 		};
 	}
@@ -1310,7 +1417,7 @@ export class McpAgentToolsService {
 			configHash: getAgentConfigHash(config),
 			isRunnable: runnable.missing.length === 0,
 			missing: runnable.missing,
-			skills,
+			skills: skillsForModel(skills),
 			skillHashes: Object.fromEntries(
 				Object.entries(skills).map(([id, skill]) => [id, getAgentSkillHash(skill)]),
 			),
@@ -1357,7 +1464,7 @@ export class McpAgentToolsService {
 				isActive: version.versionId === agent.activeVersionId,
 			},
 			config: editableConfig,
-			skills: definition.skills,
+			skills: skillsForModel(definition.skills),
 			tasks: [...definition.tasks].map(([id, task]) => ({
 				id,
 				name: task.name,
@@ -1370,6 +1477,49 @@ export class McpAgentToolsService {
 				id,
 				descriptor: tool.descriptor,
 			})),
+		};
+	}
+
+	/**
+	 * Bounded read of one skill attached to the draft or to a published version snapshot.
+	 * Uses the Agent's own authorization so Agent-scoped MCP clients can read attached files,
+	 * and resolves pinned or published skill versions directly from the selected definition.
+	 */
+	private async getAgentSkillDetails(
+		agent: ProjectAgent,
+		skillId: string,
+		{ versionId, referencePath, referenceOffset }: { versionId?: string } & SkillReferenceRead,
+	) {
+		let skill: AgentSkill;
+		if (versionId) {
+			const { definition } = await this.agentPublishService.getVersion(
+				agent.id,
+				agent.projectId,
+				versionId,
+			);
+			const found = Object.hasOwn(definition.skills, skillId)
+				? definition.skills[skillId]
+				: undefined;
+			if (!found) {
+				throw new UserError(`Skill "${skillId}" is not attached to version "${versionId}".`);
+			}
+			skill = found;
+		} else {
+			skill = await this.agentSkillsService.getSkill(agent.id, agent.projectId, skillId);
+		}
+		const { missingReferencePaths, ...projection } = projectSkillDetailsForModel(skill, {
+			referencePath,
+			referenceOffset,
+		});
+		if (missingReferencePaths) {
+			throw new UserError(`Skill reference not found: ${missingReferencePaths.join(', ')}`);
+		}
+		return {
+			agentId: agent.id,
+			...(versionId ? { versionId } : {}),
+			skillId,
+			...(!versionId ? { skillHash: getAgentSkillHash(skill) } : {}),
+			...projection,
 		};
 	}
 
@@ -1799,6 +1949,8 @@ export class McpAgentToolsService {
 				projectId,
 				credentialProvider,
 				'publish',
+				undefined,
+				user,
 			),
 		]);
 		const errors = schema.valid ? [] : [schema.error];
@@ -1856,12 +2008,20 @@ export class McpAgentToolsService {
 					}),
 				);
 				return {
-					providers: Object.values(catalog).map((provider) => ({
-						provider: provider.id,
-						name: provider.name,
-						modelCount: Object.keys(provider.models).length,
-					})),
-					hint: 'Pass provider (and optionally credentialId) to list the models of one provider.',
+					providers: [
+						...Object.values(catalog).map((provider) => ({
+							provider: provider.id,
+							name: provider.name,
+							modelCount: Object.keys(provider.models).length,
+						})),
+						{
+							provider: 'ollama',
+							name: 'Ollama',
+							requiresCredential: true,
+							credentialType: AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES.ollama[0],
+						},
+					],
+					hint: 'Pass provider to list its models. If the provider requires a credential, use list_credentials to find one of the indicated type, then pass its ID as credentialId.',
 				};
 			}
 			case 'integrations':
@@ -1899,10 +2059,14 @@ export class McpAgentToolsService {
 				});
 				return summaries.map((agent) => ({ agentId: agent.id, name: agent.name }));
 			}
-			case 'mcpServers':
+			case 'mcpServers': {
+				const options = {
+					includeGatewayActions: await this.gatewayActionsFlagGate.isEnabled(user),
+				};
 				return input.query
-					? await this.mcpRegistryService.search([input.query])
-					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT);
+					? await this.mcpRegistryService.search([input.query], options)
+					: await this.mcpRegistryService.list(MCP_SERVER_DISCOVERY_LIMIT, options);
+			}
 		}
 	}
 

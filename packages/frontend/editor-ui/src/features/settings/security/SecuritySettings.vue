@@ -1,14 +1,17 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAsyncState } from '@vueuse/core';
 import { I18nT } from 'vue-i18n';
 import {
 	N8nAlertDialog,
 	N8nBadge,
 	N8nNotice,
+	N8nPreviewBadge,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsRow,
+	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
 	N8nSwitch,
@@ -24,26 +27,47 @@ import { EnterpriseEditionFeature, SECURITY_POLICIES_DOCS_URL } from '@/app/cons
 import EnterpriseEdition from '@/app/components/EnterpriseEdition.ee.vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import DataRedactionSection from './DataRedactionSection.vue';
 import WorkflowReviewsSection from './WorkflowReviewsSection.vue';
-import ApiKeyRateLimitsSection from './rateLimits/ApiKeyRateLimitsSection.vue';
+import ApiKeyRateLimitsRow from './rateLimits/ApiKeyRateLimitsRow.vue';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
 import { usePostHog } from '@/app/stores/posthog.store';
-import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
+import { useExecutionLimitsAccess } from '@n8n/frontend-module-execution-limits';
+import { usePolicyAdminAccess } from '@n8n/frontend-module-type-availability-policies';
 
+const router = useRouter();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const i18n = useI18n();
 const { showToast, showError } = useToast();
+const documentTitle = useDocumentTitle();
 const pageRedirectionHelper = usePageRedirectionHelper();
-const { isWorkflowReviewsAvailable } = useWorkflowReviewsFeature();
+
+onMounted(() => {
+	documentTitle.set(i18n.baseText('settings.security'));
+});
 const posthogStore = usePostHog();
+const { canManagePolicies: canManageTypePolicies, entryRouteName: typePoliciesRouteName } =
+	usePolicyAdminAccess();
+const { canReadExecutionLimits, entryRouteName: executionLimitsRouteName } =
+	useExecutionLimitsAccess();
+
+function openTypePolicies() {
+	void router.push({ name: typePoliciesRouteName.value });
+}
+
+function openExecutionLimits() {
+	void router.push({ name: executionLimitsRouteName });
+}
 
 const isRateLimitSettingsEnabled = computed(() =>
 	posthogStore.isFeatureEnabled(PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG),
 );
+// The API limits row loads its settings itself. Until it has content, it must not show an empty Limits section.
+const isApiLimitsRowLoaded = ref(false);
 
 const mfaTooltipKey = 'settings.personal.mfa.enforce.unlicensed_tooltip';
 const personalSpaceTooltipKey = 'settings.security.personalSpace.unlicensed_tooltip';
@@ -80,19 +104,28 @@ function goToUpgrade() {
 	void pageRedirectionHelper.goToUpgrade('settings-users', 'upgrade-users');
 }
 
-const { state, isReady, error } = useAsyncState(async () => {
-	const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
-	return {
-		personalSpacePublishing: settings.personalSpacePublishing,
-		personalSpaceSharing: settings.personalSpaceSharing,
-		publishedPersonalWorkflowsCount: settings.publishedPersonalWorkflowsCount,
-		sharedPersonalWorkflowsCount: settings.sharedPersonalWorkflowsCount,
-		sharedPersonalCredentialsCount: settings.sharedPersonalCredentialsCount,
-		managedByEnv: settings.managedByEnv,
-		initialRedactionFloor: (settings.redactionEnforcement?.floor ?? 'off') as RedactionFloor,
-		workflowReviewsEnabled: settings.workflowReviews?.enabled ?? false,
-	};
-}, undefined);
+const { state, isReady, error } = useAsyncState(
+	async () => {
+		if (!isPersonalSpacePolicyLicensed.value) return undefined;
+		const settings = await securitySettingsApi.getSecuritySettings(rootStore.restApiContext);
+		// The route guard of the projects page reads the policy from the settings store.
+		if (settings.workflowReviews) settingsStore.setWorkflowReviewsPolicy(settings.workflowReviews);
+		return {
+			personalSpacePublishing: settings.personalSpacePublishing,
+			personalSpaceSharing: settings.personalSpaceSharing,
+			publishedPersonalWorkflowsCount: settings.publishedPersonalWorkflowsCount,
+			sharedPersonalWorkflowsCount: settings.sharedPersonalWorkflowsCount,
+			sharedPersonalCredentialsCount: settings.sharedPersonalCredentialsCount,
+			managedByEnv: settings.managedByEnv,
+			initialRedactionFloor: (settings.redactionEnforcement?.floor ?? 'off') as RedactionFloor,
+			workflowReviews: settings.workflowReviews,
+		};
+	},
+	undefined,
+	{
+		onError: (e) => showError(e, i18n.baseText('settings.security.load.error')),
+	},
+);
 
 const isManagedByEnv = computed(() => state.value?.managedByEnv ?? false);
 
@@ -393,17 +426,82 @@ const sharingCountText = computed(() => {
 		</N8nSettingsSection>
 
 		<N8nSettingsSection
-			v-if="isSecuritySettingsSettled && isWorkflowReviewsAvailable && state !== undefined"
+			v-if="canManageTypePolicies"
+			:title="i18n.baseText('settings.security.nodeAndCredentialPolicies.section')"
+			data-test-id="security-type-policies-section"
+		>
+			<N8nSettingsRowGroup>
+				<N8nSettingsRow
+					clickable
+					data-test-id="security-type-policies-row"
+					data-attr="security-type-policies-row"
+					@click="openTypePolicies"
+				>
+					<template #info>
+						<N8nText :bold="true">
+							{{ i18n.baseText('settings.security.nodeAndCredentialPolicies.title') }}
+							<N8nPreviewBadge class="ml-4xs" data-test-id="security-type-policies-preview-badge" />
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.security.nodeAndCredentialPolicies.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
+					</template>
+				</N8nSettingsRow>
+			</N8nSettingsRowGroup>
+		</N8nSettingsSection>
+
+		<N8nSettingsSection
+			v-if="state?.workflowReviews"
 			:title="i18n.baseText('settings.security.workflowReviews.title')"
 			data-test-id="security-workflow-reviews-section"
 		>
 			<WorkflowReviewsSection
-				:initial-enabled="state.workflowReviewsEnabled"
+				:initial-enabled="state.workflowReviews.enabled"
+				:initial-always-required="state.workflowReviews.alwaysRequired === true"
 				:managed-by-env="isManagedByEnv"
 			/>
 		</N8nSettingsSection>
 
-		<ApiKeyRateLimitsSection v-if="isRateLimitSettingsEnabled" />
+		<N8nSettingsSection
+			v-if="canReadExecutionLimits || isRateLimitSettingsEnabled"
+			v-show="canReadExecutionLimits || isApiLimitsRowLoaded"
+			:title="i18n.baseText('settings.security.limits.section')"
+			data-test-id="security-limits-section"
+		>
+			<N8nSettingsRowGroup>
+				<N8nSettingsRow
+					v-if="canReadExecutionLimits"
+					clickable
+					:title="i18n.baseText('settings.security.executionLimits.title')"
+					data-test-id="security-execution-limits-row"
+					data-attr="security-execution-limits-row"
+					@click="openExecutionLimits"
+				>
+					<template #info>
+						<N8nText bold>
+							{{ i18n.baseText('settings.security.executionLimits.title') }}
+							<N8nPreviewBadge
+								class="ml-4xs"
+								data-test-id="security-execution-limits-preview-badge"
+							/>
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.security.executionLimits.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure :value="i18n.baseText('generic.configure')" />
+					</template>
+				</N8nSettingsRow>
+				<ApiKeyRateLimitsRow
+					v-if="isRateLimitSettingsEnabled"
+					@loaded="isApiLimitsRowLoaded = true"
+				/>
+			</N8nSettingsRowGroup>
+		</N8nSettingsSection>
 
 		<N8nAlertDialog
 			:open="showPublishingDialog"
