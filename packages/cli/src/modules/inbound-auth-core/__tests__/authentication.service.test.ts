@@ -243,6 +243,23 @@ describe('OAuth2AuthenticationService', () => {
 				expect(bearerFake.verify).not.toHaveBeenCalled();
 			});
 
+			it('verifies a token for an audience that an admin set when the login gave only the client', async () => {
+				const { config } = ssoSource(false);
+				const src: TrustedSource = {
+					...source(),
+					config: {
+						...config,
+						surfaces: { ...config.surfaces, trigger: { audiences: ['api://n8n'] } },
+					},
+				};
+				const input = onTrigger();
+				const expected = verified(input, src);
+				bearerFake.selectSource.mockResolvedValue(src);
+				bearerFake.verify.mockResolvedValue(expected);
+
+				expect(await service.authenticate(input)).toBe(expected);
+			});
+
 			it('verifies the token while the login is on', async () => {
 				const src = ssoSource(true);
 				const input = onTrigger();

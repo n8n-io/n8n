@@ -70,7 +70,7 @@ export class OAuth2AuthenticationService extends AuthenticationService {
 		if (extracted.acceptedSourceIds && !extracted.acceptedSourceIds.includes(source.id))
 			return { ok: false, reason: 'source-not-accepted' };
 
-		if (extracted.surface === 'trigger' && isSsoTriggerUnavailable(source.config))
+		if (extracted.surface === 'trigger' && isSsoTriggerUnavailable(source.config, 'bearer'))
 			return { ok: false, reason: 'sso-not-available', detail: SSO_NOT_AVAILABLE_MESSAGE };
 
 		if (source.status !== 'healthy')

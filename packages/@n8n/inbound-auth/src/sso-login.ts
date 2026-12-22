@@ -94,14 +94,26 @@ export function withOidcTrigger(
 }
 
 /**
- * Whether a trigger must refuse the source because SSO is not available: the OIDC login of the
- * source is turned off, and the trigger surface settings or the client came from that login.
+ * How a trigger signs the caller in: `bearer` checks a token that the caller sends, `redirect`
+ * sends the caller to the IdP with the client of the source.
  */
-export function isSsoTriggerUnavailable(config: TrustedSourceConfigLatest): boolean {
+export type TriggerSignIn = 'bearer' | 'redirect';
+
+/**
+ * Whether a trigger must refuse the source because SSO is not available: the OIDC login of the
+ * source is turned off, and the sign-in uses a value that came from that login. Both sign-ins use
+ * the trigger surface settings. Only the redirect sign-in uses the client, so a bearer token for
+ * an audience that an admin set stays valid when the OIDC login gave only the client.
+ */
+export function isSsoTriggerUnavailable(
+	config: TrustedSourceConfigLatest,
+	signIn: TriggerSignIn,
+): boolean {
 	const oidc = config['sso-login']?.oidc;
 	if (!oidc || oidc.enabled) return false;
 	const { surface, client } = oidcTriggerOf(config);
-	return isOidcTriggerSurface(surface, oidc) || isOidcTriggerClient(client, oidc);
+	if (isOidcTriggerSurface(surface, oidc)) return true;
+	return signIn === 'redirect' && isOidcTriggerClient(client, oidc);
 }
 
 /** Whether a source config holds the SSO login of any protocol, which only the SSO saves write. */

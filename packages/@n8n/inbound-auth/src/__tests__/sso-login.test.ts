@@ -230,31 +230,56 @@ describe('withOidcTrigger', () => {
 	});
 
 	describe('isSsoTriggerUnavailable', () => {
-		it('is false while the OIDC login is on', () => {
-			expect(isSsoTriggerUnavailable(ssoOnTriggers(true))).toBe(false);
+		const signIns = ['bearer', 'redirect'] as const;
+
+		it.each(signIns)('is false for a %s sign-in while the OIDC login is on', (signIn) => {
+			expect(isSsoTriggerUnavailable(ssoOnTriggers(true), signIn)).toBe(false);
 		});
 
-		it('is true when the OIDC login is off and gave the trigger settings', () => {
-			expect(isSsoTriggerUnavailable(ssoOnTriggers(false))).toBe(true);
-		});
+		it.each(signIns)(
+			'is true for a %s sign-in when the OIDC login is off and gave the trigger settings',
+			(signIn) => {
+				expect(isSsoTriggerUnavailable(ssoOnTriggers(false), signIn)).toBe(true);
+			},
+		);
 
-		it('is false when an admin set the trigger settings and the client', () => {
+		it('is true only for a redirect sign-in when the OIDC login gave only the client', () => {
 			const adminSource = parse({
 				version: 3,
-				authentication: {
-					type: 'oauth2',
-					client: { kind: 'registered', clientId: 'trigger-client' },
-				},
+				authentication: { type: 'oauth2' },
 				surfaces: { trigger: { audiences: ['api://n8n'] } },
 			});
+			// As the OIDC save writes it: the trigger settings first, then the login.
+			const config = withSsoLoginPartOf(
+				withOidcTrigger(adminSource, ssoTrigger),
+				ssoSource(false),
+				'oidc',
+			);
 
-			expect(
-				isSsoTriggerUnavailable(withSsoLoginPartOf(adminSource, ssoSource(false), 'oidc')),
-			).toBe(false);
+			expect(oidcTriggerOf(config).client).toEqual(ssoTrigger.client);
+			expect(isSsoTriggerUnavailable(config, 'bearer')).toBe(false);
+			expect(isSsoTriggerUnavailable(config, 'redirect')).toBe(true);
 		});
 
-		it('is false for a source without an OIDC login', () => {
-			expect(isSsoTriggerUnavailable(triggerSource)).toBe(false);
+		it.each(signIns)(
+			'is false for a %s sign-in when an admin set the trigger settings and the client',
+			(signIn) => {
+				const adminSource = parse({
+					version: 3,
+					authentication: {
+						type: 'oauth2',
+						client: { kind: 'registered', clientId: 'trigger-client' },
+					},
+					surfaces: { trigger: { audiences: ['api://n8n'] } },
+				});
+				const config = withSsoLoginPartOf(adminSource, ssoSource(false), 'oidc');
+
+				expect(isSsoTriggerUnavailable(config, signIn)).toBe(false);
+			},
+		);
+
+		it.each(signIns)('is false for a %s sign-in without an OIDC login', (signIn) => {
+			expect(isSsoTriggerUnavailable(triggerSource, signIn)).toBe(false);
 		});
 	});
 });

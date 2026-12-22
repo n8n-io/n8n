@@ -319,7 +319,7 @@ describe('OIDC settings as a trusted source', () => {
 
 			const source = await ssoSource();
 			expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
-			expect(isSsoTriggerUnavailable(source.config)).toBe(true);
+			expect(isSsoTriggerUnavailable(source.config, 'bearer')).toBe(true);
 		});
 
 		it('takes the source off the triggers on the next save with the flag off', async () => {
