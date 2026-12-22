@@ -17,7 +17,7 @@ import {
 const status = {
 	...locator('Status', 'statusId', 'getProjectStatuses'),
 	description:
-		"A workspace can limit a status to some teams. Choose a status that the project's lead team uses.",
+		'A workspace can limit a status to some teams. Choose a status that is available to the team that leads the project.',
 };
 
 export const project = defineResource({
