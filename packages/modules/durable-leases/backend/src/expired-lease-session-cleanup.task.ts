@@ -9,7 +9,7 @@ export class ExpiredLeaseSessionCleanupTask implements SystemTask {
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(10 * 60);
 
-	/** A session is either past the cutoff or not, so a repeated run deletes nothing new. */
+	/** A retry deletes only sessions past the grace cutoff, which the next scheduled run deletes anyway. */
 	readonly target = clusterTarget({ scheduler: { retryOnFailure: true } });
 
 	constructor(
