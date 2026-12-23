@@ -17,6 +17,7 @@ import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { UserConsent } from '../database/entities/oauth-user-consent.entity';

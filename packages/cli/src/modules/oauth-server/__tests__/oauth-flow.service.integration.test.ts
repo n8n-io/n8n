@@ -7,10 +7,7 @@ import { GlobalConfig } from '@n8n/config';
 import type { Person } from '@n8n/db';
 import { WebhookRepository, WorkflowHistoryRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-<<<<<<< HEAD
-=======
 import { DataSource, type Repository } from '@n8n/typeorm';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 import {
 	JwkSchema,
 	LocalAuthorizationServer,
@@ -40,11 +37,8 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createOwner, createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
-<<<<<<< HEAD
-=======
 import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
 import { OAuthAuthorizationCodeService } from '../oauth-authorization-code.service';
 import { decodeRefreshGrant, encodeRefreshGrant, OAuth2FlowService } from '../oauth-flow.service';
@@ -1379,15 +1373,9 @@ describe('refresh', () => {
 			current = refreshed.refreshToken;
 		}
 
-<<<<<<< HEAD
-		await expect(
-			Container.get(RefreshTokenRepository).countBy({ clientId: resourceUrl }),
-		).resolves.toBe(1);
-=======
 		const rows = await refreshTokens.findBy({ clientId: resourceUrl });
 		expect(rows.filter((row) => row.consumedAt === null)).toHaveLength(1);
 		expect(rows).toHaveLength(4);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	});
 });
 

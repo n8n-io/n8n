@@ -6,15 +6,7 @@ import {
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-<<<<<<< HEAD
-import { EventService } from '@n8n/backend-services';
-=======
-import {
-	EventService,
-	InstanceWriteAccessService,
-	ProjectScopeService,
-} from '@n8n/backend-services';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
+import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -313,12 +305,7 @@ export class McpServerRuntimeService {
 		private readonly skills: SkillPort,
 		private readonly logger: Logger,
 		private readonly clientUsage: OAuthClientUsagePort,
-<<<<<<< HEAD
-=======
-		private readonly files: McpServerFilePort,
-		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly projectScope: ProjectScopeService,
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	) {}
 
 	/** Checks the token and the connect scope of the person, for this server only. */
@@ -665,7 +652,7 @@ export class McpServerRuntimeService {
 		}
 		switch (tool.kind) {
 			case 'workflow':
-				return await this.runWorkflowTool(server, tool, tool.targetId, input);
+				return await this.runWorkflowTool(server, tool, tool.targetId, input, caller);
 			case 'agent':
 				return await this.runAgentTool(server, tool, tool.targetId, input, caller);
 			default:
@@ -838,10 +825,8 @@ export class McpServerRuntimeService {
 		tool: McpServerTool,
 		workflowId: string,
 		input: unknown,
+		caller: McpServerCaller,
 	): Promise<CallOutcome | { invalidInput: string }> {
-<<<<<<< HEAD
-		const prepared = await this.prepareInputs(server, tool, workflowId, input);
-=======
 		const canExecute = await this.projectScope.hasScopes(caller.subject, server.projectId, [
 			'workflow:execute',
 		]);
@@ -855,8 +840,7 @@ export class McpServerRuntimeService {
 			};
 		}
 
-		const prepared = await this.prepareInputs(server, tool, workflowId, input, preview);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
+		const prepared = await this.prepareInputs(server, tool, workflowId, input);
 		if (!prepared.ok) {
 			return {
 				status: 'error',

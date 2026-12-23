@@ -24,7 +24,6 @@ import { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
-import { isDeepStrictEqual } from 'node:util';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServer } from '../database/entities/mcp-server.entity';
@@ -1464,8 +1463,6 @@ export class McpServerToolsService {
 		}
 	}
 
-<<<<<<< HEAD
-=======
 	private async assertCanAddWorkflows(user: User, projectId: string): Promise<void> {
 		if (!(await this.workflows.canAddWorkflows(user, projectId))) {
 			throw new ForbiddenError(
@@ -1474,47 +1471,6 @@ export class McpServerToolsService {
 		}
 	}
 
-	/**
-	 * A restore needs the same permissions as adding an agent or workflow tool or changing its
-	 * workflow inputs. Text-only changes need no extra permissions. Check before the transaction,
-	 * because scope checks use a separate connection. The save then checks `draftVersionId`.
-	 */
-	async assertCanRestoreAgents(
-		user: User,
-		{
-			projectId,
-			serverId,
-			versionId,
-			draftVersionId,
-		}: { projectId: string; serverId: string; versionId: string; draftVersionId: string },
-	): Promise<void> {
-		const toolsOf = async (id: string) =>
-			(await this.tools.listByVersion(id)).filter(
-				(tool) => tool.serverId === serverId && (tool.kind === 'agent' || tool.kind === 'workflow'),
-			);
-		const restored = await toolsOf(versionId);
-		if (restored.length === 0) return;
-
-		const current = await toolsOf(draftVersionId);
-		const currentAgentIds = targetIdsOf(current, 'agent');
-		if (restored.some((tool) => tool.kind === 'agent' && !currentAgentIds.has(tool.targetId))) {
-			await this.assertCanAddAgents(user, projectId);
-		}
-
-		const currentByKey = new Map(current.map((tool) => [tool.key, tool]));
-		const needsWorkflowPermission = restored.some((tool) => {
-			if (tool.kind !== 'workflow') return false;
-			const before = currentByKey.get(tool.key);
-			return (
-				before?.kind !== 'workflow' ||
-				before.targetId !== tool.targetId ||
-				!isDeepStrictEqual(readInputSettings(before.toolData), readInputSettings(tool.toolData))
-			);
-		});
-		if (needsWorkflowPermission) await this.assertCanAddWorkflows(user, projectId);
-	}
-
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {
 		if (!(await this.agents.canAddAgents(user, projectId))) {
 			throw new ForbiddenError(

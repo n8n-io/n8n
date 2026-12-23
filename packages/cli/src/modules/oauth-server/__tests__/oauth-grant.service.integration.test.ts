@@ -63,6 +63,7 @@ let peer: DataSource | undefined;
 let observer: DataSource | undefined;
 let grants: OAuthGrantRepository;
 let peerGrants: OAuthGrantRepository;
+let peerTxRunner: InstanceType<typeof TypeOrmTransactionRunner>;
 let gate: OAuthGrantService;
 let tokens: OAuthTokenService;
 let peerTokens: OAuthTokenService;
@@ -89,9 +90,6 @@ beforeAll(async () => {
 			logging: false,
 		}).initialize();
 		observer = await new DataSource(peer.options).initialize();
-<<<<<<< HEAD
-		peerGrants = new OAuthGrantRepository(peer, new TypeOrmTransactionRunner(peer, mock<Logger>()));
-=======
 		peerTxRunner = new TypeOrmTransactionRunner(peer, mock<Logger>());
 		peerGrants = new OAuthGrantRepository(peer, peerTxRunner);
 		peerTokens = new OAuthTokenService(
@@ -107,7 +105,6 @@ beforeAll(async () => {
 			new OAuthGrantService(peerTxRunner, peerGrants),
 			Container.get(OAuthServerConfig),
 		);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	}
 	gate = Container.get(OAuthGrantService);
 	tokens = new OAuthTokenService(
@@ -297,13 +294,11 @@ it('keeps the refresh token unused when the rotation fails to store the new toke
 	// insert fails. The mocked signing key cannot mint a pair for the second try.
 	vi.spyOn(tokens, 'generateTokenPair')
 		.mockReturnValueOnce({
-			tokenId: randomUUID(),
 			accessToken: 'incomplete-access',
 			refreshToken: `refresh-${otherUser.id}`,
 			audience: resourceUrl,
 		})
 		.mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: 'rotated-access',
 			refreshToken: 'rotated-refresh',
 			audience: resourceUrl,
@@ -519,7 +514,6 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			return found;
 		});
 		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: randomUUID(),
 			refreshToken: randomUUID(),
 			audience: resourceUrl,
@@ -556,7 +550,6 @@ it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			return found;
 		});
 		vi.spyOn(tokens, 'generateTokenPair').mockReturnValue({
-			tokenId: randomUUID(),
 			accessToken: randomUUID(),
 			refreshToken: randomUUID(),
 			audience: resourceUrl,

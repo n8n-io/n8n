@@ -1,13 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-<<<<<<< HEAD
-import type { EventService } from '@n8n/backend-services';
-=======
-import type {
-	EventService,
-	InstanceWriteAccessService,
-	ProjectScopeService,
-} from '@n8n/backend-services';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
+import type { EventService, ProjectScopeService } from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -65,22 +57,14 @@ function setup() {
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
-<<<<<<< HEAD
-=======
-	const instanceWriteAccess = mock<InstanceWriteAccessService>();
 	const projectScope = mock<ProjectScopeService>();
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	const ports = mockMcpServerPorts();
 
 	runCap.tryAcquire.mockReturnValue(vi.fn());
 	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
-<<<<<<< HEAD
 	tools.listByServerAndKind.mockResolvedValue([]);
-=======
-	tools.listByVersionAndKind.mockResolvedValue([]);
 	projectScope.hasScopes.mockResolvedValue(true);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
 	const service = new McpServerRuntimeService(
 		resources,
@@ -96,40 +80,24 @@ function setup() {
 		ports.skills,
 		logger,
 		ports.clientUsage,
-<<<<<<< HEAD
-	);
-	return { service, tools, toolCalls, runCap, events, ports };
-=======
-		ports.files,
-		instanceWriteAccess,
 		projectScope,
 	);
-	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess, projectScope };
+	return { service, tools, toolCalls, runCap, events, ports, projectScope };
 }
 
 function makeCaller(userId: string, clientId?: string, subject = mock<Principal>({ id: userId })) {
 	return { userId, subject, clientId };
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 }
 
 async function callViaServer(
 	service: McpServerRuntimeService,
-<<<<<<< HEAD
 	server: McpServer,
-	caller: { userId: string; clientId?: string },
-=======
-	server: McpServerRecord,
 	caller: { userId: string; subject?: Principal; clientId?: string },
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	toolName: string,
 	args: Record<string, unknown> = {},
 ) {
-<<<<<<< HEAD
-	const mcp = await service.createServer(server, caller);
-=======
 	const resolvedCaller = makeCaller(caller.userId, caller.clientId, caller.subject);
-	const mcp = await service.createServer({ server, target }, resolvedCaller);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
+	const mcp = await service.createServer(server, resolvedCaller);
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
@@ -550,16 +518,9 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		const { service, tools } = setup();
 		tools.findByName.mockResolvedValue(null);
 		const onUnknownTool = vi.fn();
-		const mcp = await service.createServer(
-<<<<<<< HEAD
-			makeServer(),
-			{ userId: 'creator-1', clientId: 'c1' },
-=======
-			{ server: makeServer(), target: 'published' },
-			makeCaller('creator-1', 'c1'),
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
-			{ onUnknownTool },
-		);
+		const mcp = await service.createServer(makeServer(), makeCaller('creator-1', 'c1'), {
+			onUnknownTool,
+		});
 		const handlers = (
 			mcp as unknown as {
 				_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;

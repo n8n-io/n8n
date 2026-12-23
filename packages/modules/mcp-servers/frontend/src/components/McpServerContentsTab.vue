@@ -803,13 +803,13 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						</template>
 						<template v-else-if="row === 'workflows'">
 							<McpServerChipRow
-								v-if="workflowTools.length > 0 || canUpdate"
+								v-if="workflowTools.length > 0 || canAddWorkflows"
 								:label="i18n.baseText('mcpServers.tools.section.workflows')"
 								:item-count="workflowTools.length"
 								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
 								add-button-test-id="mcp-server-add-workflow"
 								add-button-attr="mcp-server-add-workflow"
-								:hide-add="!canUpdate"
+								:hide-add="!canAddWorkflows"
 								data-test-id="mcp-server-row-workflows"
 								@add="openPicker"
 							>
@@ -891,69 +891,10 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						:warning-reasons="skillWarningReasons(skill)"
 						@click="selectedSkillId = skill.id"
 					/>
-<<<<<<< HEAD
 				</McpServerChipRow>
 				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-skills">
 					{{ i18n.baseText('mcpServers.skills.empty') }}
 				</N8nText>
-=======
-				</McpServerCapabilitySubSection>
-
-				<McpServerCapabilitySubSection
-					:title="i18n.baseText('mcpServers.tools.section.workflows')"
-					:description="i18n.baseText('mcpServers.tools.section.workflows.description')"
-					:item-count="workflowTools.length"
-					:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
-					add-button-test-id="mcp-server-add-workflow"
-					add-button-attr="mcp-server-add-workflow"
-					:hide-add="!canAddWorkflows"
-					:empty-text="i18n.baseText('mcpServers.tools.empty.workflows')"
-					empty-test-id="mcp-server-empty-workflows"
-					data-test-id="mcp-server-row-workflows"
-					@add="openPicker"
-				>
-					<McpServerToolChip
-						v-for="tool in workflowTools"
-						:key="tool.id"
-						:tool="tool"
-						:highlighted="highlightedIds.has(tool.id)"
-						:warning-reasons="toolWarningReasons(tool)"
-						:server-published="serverPublished"
-						@click="selectedToolId = tool.id"
-					/>
-				</McpServerCapabilitySubSection>
-
-				<McpServerCapabilitySubSection
-					:title="i18n.baseText('mcpServers.tools.section.agents')"
-					:description="i18n.baseText('mcpServers.tools.section.agents.description')"
-					:item-count="agentTools.length"
-					:add-label="i18n.baseText('mcpServers.tools.addAgent')"
-					add-button-test-id="mcp-server-add-agent"
-					add-button-attr="mcp-server-add-agent"
-					:hide-add="!canAddAgents"
-					:empty-text="i18n.baseText('mcpServers.tools.empty.agents')"
-					empty-test-id="mcp-server-empty-agents"
-					data-test-id="mcp-server-row-agents"
-					@add="openAgentPicker"
-				>
-					<McpServerToolChip
-						v-for="tool in agentTools"
-						:key="tool.id"
-						:tool="tool"
-						:highlighted="highlightedIds.has(tool.id)"
-						:warning-reasons="toolWarningReasons(tool)"
-						:server-published="serverPublished"
-						@click="selectedToolId = tool.id"
-					/>
-				</McpServerCapabilitySubSection>
-
-				<McpServerFilesSection
-					v-if="filesEnabled"
-					:project-id="projectId"
-					:server-id="serverId"
-					:can-update="canUpdate"
-				/>
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 			</McpServerPanel>
 
 			<McpServerSkillDialog

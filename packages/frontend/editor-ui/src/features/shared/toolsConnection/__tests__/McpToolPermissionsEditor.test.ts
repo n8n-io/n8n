@@ -1,9 +1,5 @@
-<<<<<<< HEAD
-import { fireEvent } from '@testing-library/vue';
-=======
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 import { createComponentRenderer } from '@/__tests__/render';
 import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
 
@@ -37,8 +33,6 @@ it('opens Agent MCP categories with individual tool permissions independently', 
 	expect(read).toHaveAttribute('aria-expanded', 'false');
 	expect(write).toHaveAttribute('aria-expanded', 'true');
 });
-<<<<<<< HEAD
-=======
 
 it('shows a rule saved under the server-prefixed tool name on its tool row', async () => {
 	const props = {
@@ -74,30 +68,3 @@ it('shows a rule saved under the server-prefixed tool name on its tool row', asy
 		'false',
 	);
 });
-
-it('sets Block on a tool whose category is Allow', async () => {
-	const { emitted, getByRole } = renderComponent({
-		props: {
-			availableTools: [{ id: 'list', name: 'List', category: 'read' }],
-			modelValue: {
-				categories: { read: 'always_allow', write: 'require_approval' },
-			},
-			serverTitle: 'Example',
-			status: 'connected',
-		},
-	});
-
-	await userEvent.click(getByRole('button', { name: 'Read-only tools' }));
-	await userEvent.click(screen.getByTestId('select-trigger'));
-	await userEvent.click(await screen.findByRole('option', { name: 'Block' }));
-
-	expect(emitted()['update:modelValue']).toEqual([
-		[
-			{
-				categories: { read: 'always_allow', write: 'require_approval' },
-				tools: { list: 'blocked' },
-			},
-		],
-	]);
-});
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))

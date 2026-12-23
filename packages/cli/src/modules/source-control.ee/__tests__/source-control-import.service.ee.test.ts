@@ -1022,10 +1022,6 @@ describe('SourceControlImportService', () => {
 				expect(workflowMutationHooks.afterWorkflowArchived).toHaveBeenCalledWith('workflow1', null);
 			});
 
-<<<<<<< HEAD
-			it('fires the transfer hook after the owner update completes', async () => {
-				const candidates = setupPull({ existing: {} });
-=======
 			const setupTeamTransfer = () => {
 				projectRepository.findOne.mockResolvedValueOnce(
 					mock<Project>({ id: 'new-team', type: 'team' }),
@@ -1039,9 +1035,8 @@ describe('SourceControlImportService', () => {
 				});
 			};
 
-			it('fires the transfer hook and clears the cached owner project after the owner update completes', async () => {
+			it('fires the transfer hook after the owner update completes', async () => {
 				const candidates = setupTeamTransfer();
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 				sharedWorkflowRepository.syncImportedWorkflowOwner.mockImplementationOnce(async () => {
 					expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
 					return true;
@@ -1059,27 +1054,7 @@ describe('SourceControlImportService', () => {
 				);
 			});
 
-<<<<<<< HEAD
 			it('does not fire the transfer hook when the owner did not change', async () => {
-=======
-			it('keeps importing when the cached owner project cannot be cleared', async () => {
-				const candidates = setupTeamTransfer();
-				sharedWorkflowRepository.syncImportedWorkflowOwner.mockResolvedValueOnce(true);
-				ownershipService.invalidateWorkflowProjectCacheByIds.mockRejectedValueOnce(
-					new Error('Redis unavailable'),
-				);
-
-				const result = await service.importWorkflowFromWorkFolder(candidates, mockUserId);
-
-				expect(result).toEqual([expect.objectContaining({ id: 'workflow1' })]);
-				expect(mockLogger.warn).toHaveBeenCalledWith(
-					expect.stringContaining('workflow1'),
-					expect.objectContaining({ error: expect.any(Error) }),
-				);
-			});
-
-			it('does not fire the transfer hook or clear the cache when the owner did not change', async () => {
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 				const candidates = setupPull({ existing: {} });
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValueOnce(
 					new Map([['workflow1', mock<Project>({ id: 'personal', type: 'personal' })]]),

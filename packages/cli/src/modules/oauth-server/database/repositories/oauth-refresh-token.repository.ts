@@ -39,23 +39,11 @@ export class RefreshTokenRepository extends BaseRepository<RefreshToken> {
 		now: number,
 		ctx: OperationContext,
 	): Promise<number> {
-<<<<<<< HEAD
-		const result = await this.managerFor(ctx).delete(RefreshToken, {
-			token,
-			clientId,
-			expiresAt: MoreThanOrEqual(now),
-		});
-		return result.affected ?? 0;
-	}
-
-=======
-		const result = await this.table
-			.managerFor(ctx)
-			.update(
-				RefreshToken,
-				{ token, clientId, consumedAt: IsNull(), expiresAt: MoreThanOrEqual(now) },
-				{ consumedAt: now },
-			);
+		const result = await this.managerFor(ctx).update(
+			RefreshToken,
+			{ token, clientId, consumedAt: IsNull(), expiresAt: MoreThanOrEqual(now) },
+			{ consumedAt: now },
+		);
 		return result.affected ?? 0;
 	}
 
@@ -66,7 +54,7 @@ export class RefreshTokenRepository extends BaseRepository<RefreshToken> {
 		now: number,
 		ctx: OperationContext,
 	): Promise<RefreshToken | null> {
-		return await this.table.managerFor(ctx).findOne(RefreshToken, {
+		return await this.managerFor(ctx).findOne(RefreshToken, {
 			where: { clientId, familyId, consumedAt: IsNull(), expiresAt: MoreThanOrEqual(now) },
 		});
 	}
@@ -78,7 +66,7 @@ export class RefreshTokenRepository extends BaseRepository<RefreshToken> {
 		now: number,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.table.managerFor(ctx).delete(RefreshToken, {
+		await this.managerFor(ctx).delete(RefreshToken, {
 			clientId,
 			userId,
 			expiresAt: LessThan(now),
@@ -87,7 +75,7 @@ export class RefreshTokenRepository extends BaseRepository<RefreshToken> {
 
 	/** Deletes every refresh token, consumed or not, of one family. */
 	async deleteFamily(clientId: string, familyId: string, ctx: OperationContext): Promise<void> {
-		await this.table.managerFor(ctx).delete(RefreshToken, { clientId, familyId });
+		await this.managerFor(ctx).delete(RefreshToken, { clientId, familyId });
 	}
 
 	/** Deletes every refresh token, consumed or not, that a user holds for a client. */
@@ -96,19 +84,9 @@ export class RefreshTokenRepository extends BaseRepository<RefreshToken> {
 		userId: string,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.table.managerFor(ctx).delete(RefreshToken, { clientId, userId });
+		await this.managerFor(ctx).delete(RefreshToken, { clientId, userId });
 	}
 
-	async deleteByTokenAndClient(
-		token: string,
-		clientId: string,
-		ctx: OperationContext,
-	): Promise<boolean> {
-		const result = await this.table.managerFor(ctx).delete(RefreshToken, { token, clientId });
-		return (result.affected ?? 0) > 0;
-	}
-
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	/** Deletes the tokens of one user for one resource, on all clients. Returns the rows affected. */
 	async deleteByUserAndResource(
 		userId: string,

@@ -172,18 +172,13 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 
 			await createService().addTools(ref, ids(100));
 
-<<<<<<< HEAD
-			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor);
-=======
 			expect(tools.addWorkflowTools).toHaveBeenCalledWith(
 				user,
 				'project-1',
 				SERVER_ID,
 				ids(100),
 				actor,
-				{ allowDraft: true },
 			);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 		});
 
 		it('refuses a server description over the limit', async () => {

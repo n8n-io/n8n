@@ -20,11 +20,7 @@ import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-t
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../oauth-signing-key.constants';
 import { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
-<<<<<<< HEAD
-=======
-import { oauthFlowContext } from '../oauth-flow-context';
 import type { OAuthServerConfig } from '../oauth-server.config';
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 import { OAuthTokenService } from '../oauth-token.service';
 import { JWTVerificationError } from '../oauth.errors';
 import {
@@ -507,15 +503,10 @@ describe('OAuthTokenService', () => {
 					validRecord({ consumedAt: Date.now() - 5000 }),
 				);
 
-				const context = { reported: false };
-				const result = await oauthFlowContext.run(
-					context,
-					async () => await service.validateAndRotateRefreshToken('current-token', clientId),
-				);
+				const result = await service.validateAndRotateRefreshToken('current-token', clientId);
 
 				expect(result).toEqual(currentTokens);
 				const claims = jwtService.decodeUnverified(result.access_token);
-				expect(context).toEqual({ reported: false, refreshedTokenId: claims.jti });
 				expect(claims).toMatchObject({
 					jti: expect.any(String),
 					sub: userId,
@@ -534,7 +525,6 @@ describe('OAuthTokenService', () => {
 						clientId,
 						userId,
 						resource: TEST_RESOURCE_URL,
-						expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
 					},
 					expect.anything(),
 				);
@@ -1171,24 +1161,12 @@ describe('OAuthTokenService', () => {
 				consumedAt,
 			}) as RefreshToken;
 
-<<<<<<< HEAD
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
-=======
 		it('should revoke every token of the refresh token family', async () => {
 			refreshTokenRepository.findByToken.mockResolvedValue(storedToken(null));
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
 			const result = await service.revokeRefreshToken('refresh-token-123', clientId);
 
 			expect(result).toBe(true);
-<<<<<<< HEAD
-			expect(refreshTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
-			expect(logger.info).toHaveBeenCalledWith('Refresh token revoked', { clientId });
-		});
-
-		it('should return false when token not found', async () => {
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
-=======
 			expect(refreshTokenRepository.findByToken).toHaveBeenCalledWith(
 				'refresh-token-123',
 				clientId,
@@ -1210,7 +1188,6 @@ describe('OAuthTokenService', () => {
 
 		it('should revoke the family of a consumed refresh token', async () => {
 			refreshTokenRepository.findByToken.mockResolvedValue(storedToken(Date.now()));
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
 			const result = await service.revokeRefreshToken('refresh-token-123', clientId);
 

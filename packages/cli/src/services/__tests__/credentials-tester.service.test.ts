@@ -48,8 +48,6 @@ describe('CredentialsTester', () => {
 		vi.clearAllMocks();
 	});
 
-<<<<<<< HEAD
-=======
 	function captureSecretProvidersSeenOnResolve() {
 		credentialsHelper.limitExternalSecretProvidersToCredentialProject.mockImplementation(
 			async (additionalData) => {
@@ -64,19 +62,6 @@ describe('CredentialsTester', () => {
 		return seen;
 	}
 
-	function setupRequestTest() {
-		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
-			credentialsHelper: {},
-		} as IWorkflowExecuteAdditionalData);
-		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
-		nodeTypes.getByNameAndVersion.mockReturnValue(
-			mock<INodeType>({
-				description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
-			}),
-		);
-	}
-
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	function mockRoutingNodeResult(outcome: { reject?: unknown; resolve?: unknown }) {
 		// Regular function — RoutingNode is instantiated with `new`.
 		(RoutingNode as unknown as Mock).mockImplementation(function () {

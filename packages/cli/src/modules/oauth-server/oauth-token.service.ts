@@ -229,7 +229,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 		// Minted from the stored resource, not the requested spelling, so the binding
 		// cannot drift across rotations.
-		const { accessToken, refreshToken, tokenId } = this.generateTokenPair(
+		const { accessToken, refreshToken } = this.generateTokenPair(
 			userId,
 			clientId,
 			resource,
@@ -242,7 +242,6 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				clientId,
 				userId,
 				resource,
-				expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
 			},
 			ctx,
 		);
@@ -264,18 +263,14 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 		this.logger.debug('Refresh token rotated and new access token issued', { clientId, userId });
 
-		return this.toTokenResponse(accessToken, refreshToken, scopes, tokenId);
+		return this.toTokenResponse(accessToken, refreshToken, scopes);
 	}
 
 	private toTokenResponse(
 		accessToken: string,
 		refreshToken: string,
 		scopes: string[],
-		tokenId: string,
 	): OAuthTokens {
-		const flow = oauthFlowContext.getStore();
-		if (flow) flow.refreshedTokenId = tokenId;
-
 		return {
 			access_token: accessToken,
 			token_type: 'Bearer',
@@ -357,26 +352,9 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				Date.now(),
 				ctx,
 			);
-<<<<<<< HEAD
-			if (numAffected < 1) {
-				throw new InvalidGrantError('Invalid refresh token');
-			}
-
-			const scopes = refreshTokenRecord.scope;
-
-			// Minted from the stored resource, not the requested spelling, so the binding
-			// cannot drift across rotations.
-			const { accessToken, refreshToken: newRefreshToken } = this.generateTokenPair(
-				refreshTokenRecord.userId,
-				clientId,
-				grantedResource,
-				scopes,
-			);
-=======
 			if (!current) return null;
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
-			const { token: accessToken, jti: tokenId } = this.mintAccessToken(
+			const { token: accessToken } = this.mintAccessToken(
 				userId,
 				clientId,
 				current.resource,
@@ -386,36 +364,16 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				{
 					token: accessToken,
 					clientId,
-<<<<<<< HEAD
-					userId: refreshTokenRecord.userId,
-					resource: grantedResource,
-=======
 					userId,
 					resource: current.resource,
-					expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 				},
 				ctx,
 			);
 
-			return this.toTokenResponse(accessToken, current.token, current.scope, tokenId);
+			return this.toTokenResponse(accessToken, current.token, current.scope);
 		});
 	}
 
-<<<<<<< HEAD
-			this.logger.info('Refresh token rotated and new access token issued', {
-				clientId,
-				userId: refreshTokenRecord.userId,
-			});
-
-			return {
-				access_token: accessToken,
-				token_type: 'Bearer',
-				expires_in: this.ACCESS_TOKEN_EXPIRY_SECONDS,
-				refresh_token: newRefreshToken,
-				scope: scopes.join(' '),
-			};
-=======
 	private async revokeFamily({ clientId, userId, familyId }: RefreshToken): Promise<void> {
 		// The user lock makes this wait for a rotation in flight, so the token that
 		// rotation adds is deleted too.
@@ -424,7 +382,6 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			// An access token has no family, so this deletes every access token that the
 			// user holds for the client.
 			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 		});
 	}
 
@@ -575,19 +532,12 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 	/** Deletes every access and refresh token a user holds for a client. */
 	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
-<<<<<<< HEAD
-		await Promise.all([
-			this.accessTokenRepository.delete({ clientId, userId }),
-			this.refreshTokenRepository.delete({ clientId, userId }),
-		]);
-=======
 		// The user lock makes this wait for a rotation in flight, so the tokens that
 		// rotation adds are deleted too.
 		await this.grantService.runWithUserLock(userId, async (ctx) => {
 			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
 			await this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
 		});
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 	}
 
 	/**
@@ -639,18 +589,9 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	 * Revokes a refresh token together with every token of its family (RFC 7009 §2.1).
 	 */
 	async revokeRefreshToken(token: string, clientId: string): Promise<boolean> {
-<<<<<<< HEAD
-		const result = await this.refreshTokenRepository.delete({
-			token,
-			clientId,
-		});
-
-		const revoked = (result.affected ?? 0) > 0;
-=======
 		const record = await this.refreshTokenRepository.findByToken(token, clientId, {});
 		// A consumed token still identifies its family, so it revokes the same tokens.
 		if (!record) return false;
->>>>>>> 5f2846c6e (chore: Bundle/3.x (#48578))
 
 		await this.revokeFamily(record);
 		this.logger.info('Refresh token revoked', { clientId });
