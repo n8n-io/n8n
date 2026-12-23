@@ -438,7 +438,7 @@ export class E2EController {
 	takeCoverage() {
 		const window = this.coverageWindows.take();
 		if (!window) return { success: false, result: [] };
-		return { success: true, result: window.result };
+		return { success: true, boot: window.boot, result: window.result };
 	}
 
 	/**

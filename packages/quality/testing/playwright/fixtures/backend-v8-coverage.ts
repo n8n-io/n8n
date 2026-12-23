@@ -11,7 +11,14 @@ import {
 	specId,
 } from '../coverage-options';
 
-type BackendCoverageTestFixtures = { backendCoverage: undefined; mainUrls: string[] };
+export type BackendCoverage = {
+	beforeRestart: () => Promise<void>;
+	afterRestart: () => Promise<void>;
+};
+type BackendCoverageTestFixtures = {
+	backendCoverage: BackendCoverage | undefined;
+	mainUrls: string[];
+};
 type BackendCoverageWorkerFixtures = { backendUrl: string };
 
 let warnedMultiMain = false;
@@ -44,15 +51,7 @@ export const backendV8CoverageFixtures: Fixtures<
 	BackendCoverageTestFixtures,
 	BackendCoverageWorkerFixtures
 > = {
-	// Playwright fixture contract: the async function receives `use`, runs setup,
-	// calls `await use(value)` to hand the value to the test (and pause until the
-	// test finishes), then runs teardown. The fixture's value is the `undefined`
-	// passed to `use` — the test never reads `backendCoverage`; this is purely a
-	// side-effecting auto fixture that brackets a coverage window around the test.
-	// All three `use(undefined)` call sites mark "hand control to the test now":
-	//   - early returns when coverage is off (no setup, no teardown);
-	//   - the main path between `/coverage/start` (setup) and `/coverage/take`
-	//     (teardown that writes the raw V8 file).
+	// Tests that restart the main close the current window and open a new one after readiness.
 	backendCoverage: [
 		async ({ backendUrl, mainUrls }, use, testInfo) => {
 			// Target the main directly via backendUrl (always set for a container run);
@@ -69,51 +68,12 @@ export const backendV8CoverageFixtures: Fixtures<
 				);
 			}
 
-			try {
-				const { body } = await postHook(backendUrl, '/rest/e2e/coverage/start');
-				// The first start on an n8n process returns the code that ran at boot.
-				const boot = (body as { data?: { boot?: unknown[] } })?.data?.boot;
-				if (Array.isArray(boot) && boot.length) {
-					mkdirSync(BACKEND_BOOT_DIR, { recursive: true });
-					writeFileSync(
-						join(BACKEND_BOOT_DIR, `raw-${slugify(backendUrl)}-${Date.now()}.json`),
-						JSON.stringify({ result: boot }),
-					);
-				}
-			} catch {
-				// Hook unreachable — fall through; teardown take will no-op.
-			}
-
-			// Run the test inside the start→take coverage window.
-			await use(undefined);
-
-			try {
-				const { status, body } = await postHook(backendUrl, '/rest/e2e/coverage/take');
-				// n8n wraps controller returns in { data: ... } (response-helper.ts).
-				const result = (body as { data?: { result?: unknown[] } })?.data?.result ?? [];
-				if (Array.isArray(result) && result.length) {
-					const spec = specId(testInfo);
-					const specDir = join(BACKEND_BY_SPEC_DIR, slugify(spec));
-					mkdirSync(specDir, { recursive: true });
-					// Unique per test so multiple tests in one spec file accumulate.
-					writeFileSync(
-						join(specDir, `raw-${slugify(testInfo.testId)}.json`),
-						JSON.stringify({ result }),
-					);
-					writeFileSync(join(specDir, '.spec'), spec);
-				} else if (!warnedHookError) {
-					warnedHookError = true;
-					console.warn(
-						`backend coverage: /rest/e2e/coverage/take returned ${status} with ` +
-							`${Array.isArray(result) ? result.length : 'no'} entries — no backend rows this run.`,
-					);
-				}
-			} catch (error) {
-				if (!warnedHookError) {
-					warnedHookError = true;
-					console.warn(`backend coverage: take failed — ${String(error)}`);
-				}
-			}
+			await collectBackendCoverage(
+				backendUrl,
+				specId(testInfo),
+				`${testInfo.testId}-${testInfo.retry}`,
+				use,
+			);
 		},
 		{ auto: true },
 	],
@@ -127,5 +87,68 @@ export const backendV8CoverageFixtures: Fixtures<
 async function postHook(baseURL: string, path: string) {
 	await using ctx = await request.newContext({ baseURL });
 	const res = await ctx.post(path);
-	return { status: res.status(), body: (await res.json()) as unknown };
+	const { data } = (await res.json()) as {
+		data?: { success?: boolean; boot?: boolean | unknown[]; result?: unknown[] };
+	};
+	if (res.status() < 200 || res.status() >= 300 || data?.success !== true) {
+		throw new Error(`${path} failed (HTTP ${res.status()})`);
+	}
+	return data;
+}
+
+function warnOnce(error: unknown) {
+	if (warnedHookError) return;
+	warnedHookError = true;
+	console.warn(`backend coverage: ${String(error)}`);
+}
+
+export async function collectBackendCoverage(
+	backendUrl: string,
+	spec: string,
+	testId: string,
+	use: (value: BackendCoverage | undefined) => Promise<void>,
+) {
+	const specDir = join(BACKEND_BY_SPEC_DIR, slugify(spec));
+	let active = false;
+	let part = 0;
+
+	function writeRaw(dir: string, result: unknown[], kind: string) {
+		mkdirSync(dir, { recursive: true });
+		const name = `raw-${slugify(testId)}-${part}-${kind}.json`;
+		writeFileSync(join(dir, name), JSON.stringify({ result }));
+	}
+
+	async function start() {
+		active = false;
+		part++;
+		try {
+			const { boot } = await postHook(backendUrl, '/rest/e2e/coverage/start');
+			if (Array.isArray(boot) && boot.length) writeRaw(BACKEND_BOOT_DIR, boot, 'boot');
+			active = true;
+		} catch (error) {
+			warnOnce(error);
+		}
+	}
+
+	async function take() {
+		if (!active) return;
+		active = false;
+		try {
+			const { boot, result } = await postHook(backendUrl, '/rest/e2e/coverage/take');
+			if (!Array.isArray(result) || !result.length) throw new Error('Empty coverage window');
+			// If the process changed without a boundary, the window includes startup.
+			if (boot === true) {
+				writeRaw(BACKEND_BOOT_DIR, result, 'mixed');
+				return;
+			}
+			writeRaw(specDir, result, 'test');
+			writeFileSync(join(specDir, '.spec'), spec);
+		} catch (error) {
+			warnOnce(error);
+		}
+	}
+
+	await start();
+	await use({ beforeRestart: take, afterRestart: start });
+	await take();
 }

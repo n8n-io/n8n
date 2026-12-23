@@ -26,7 +26,7 @@ import {
 	type StorageState,
 } from './session';
 import { setupDefaultInterceptors } from '../config/intercepts';
-import { backendV8CoverageFixtures } from '../fixtures/backend-v8-coverage';
+import { type BackendCoverage, backendV8CoverageFixtures } from '../fixtures/backend-v8-coverage';
 import { observabilityFixtures, type ObservabilityTestFixtures } from '../fixtures/observability';
 import {
 	quarantineFixtures,
@@ -66,7 +66,7 @@ type TestFixtures = EnvironmentTestFixtures & {
 	createApiForMain: (mainIndex: number) => Promise<ApiHelpers>;
 	/** Internal auto fixture: per-spec backend V8 coverage (DEVP-370). No-op
 	 *  unless COVERAGE_ENABLED. */
-	backendCoverage: undefined;
+	backendCoverage: BackendCoverage | undefined;
 	containerRequirement: undefined;
 	/** Internal auto fixture: sorts a test into its engine v2 parity bucket by tag. */
 	engineParity: undefined;

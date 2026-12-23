@@ -17,6 +17,7 @@ test.describe(
 	() => {
 		test('should keep firing after a main restart without re-activation', async ({
 			api,
+			backendCoverage,
 			mainUrls,
 			n8nContainer,
 		}) => {
@@ -44,6 +45,7 @@ test.describe(
 			// Restart the main container in place (same writable layer + DB).
 			const [main] = n8nContainer.findContainers(/-n8n(-main-\d+)?$/);
 			expect(main, 'main n8n container should be found').toBeDefined();
+			await backendCoverage?.beforeRestart();
 			await main.restart();
 
 			// Wait until the API is serving again after the restart.
@@ -59,6 +61,7 @@ test.describe(
 					{ timeout: 60_000, intervals: [1_000] },
 				)
 				.toBe(true);
+			await backendCoverage?.afterRestart();
 
 			// A brand-new trigger execution (not in the pre-restart set) appears
 			// without re-activating the workflow, and it succeeds.
