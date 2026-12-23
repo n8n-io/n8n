@@ -101,7 +101,7 @@ Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of 
 
 To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. The key is the scenario name, in lower case with dashes. The entry names the `spec` file, the released `before` and `after` images (`null` when no release has the fix yet), the `issue` it reproduces, and optionally `env` values whose names start with `FAULT_HARNESS_`. Two entries can share one spec and differ only in `env`; the external runner variants do this with `FAULT_HARNESS_RUNNERS=external`.
 
-When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list.
+When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list. The catalogue does not list the engine v2 chaos hooks. The stack start fails when one of them is not installed.
 
 ## Chaos runs
 
