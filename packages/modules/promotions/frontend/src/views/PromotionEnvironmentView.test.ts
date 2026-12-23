@@ -709,7 +709,10 @@ describe('PromotionEnvironmentView', () => {
 			await renderAt('/project-environments/add/promote');
 
 			await createGitProvider();
-			await fillInput('promotion-environment-remote-url-input', 'git@git.example.com:team/billing.git');
+			await fillInput(
+				'promotion-environment-remote-url-input',
+				'git@git.example.com:team/billing.git',
+			);
 			await fillInput('promotion-environment-name-input', 'Billing');
 			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull();
 			await userEvent.click(screen.getByTestId('promotion-environment-save'));
