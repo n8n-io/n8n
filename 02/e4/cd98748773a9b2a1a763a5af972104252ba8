@@ -1,0 +1,47 @@
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionTurnUsage.vue
+  s_20d23a2daecd40::t_80a654f5784f5d 9,76
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetails.vue
+  s_20d23a2daecd40::t_047843e09a0cf4 80-84
+  s_20d23a2daecd40::t_438de04f0c1b6b 12,76-79,85-89
+  s_20d23a2daecd40::t_dae95ef7ffe155 42-44,57-64
+  s_20d23a2daecd40::t_26aef7c4618010 2,41,65,68,90
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_20d23a2daecd40::t_8227674e2cdcbb 2355
+  s_20d23a2daecd40::t_69a4aeb36900db 2356
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetailsSection.vue
+  s_20d23a2daecd40::t_35a0981d5c12ec 8-13,18-25
+  s_20d23a2daecd40::t_08f4cb043f1c87 56-59,62-64,67-73
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionUsageBreakdown.vue
+  s_20d23a2daecd40::t_af24bf85b94ed1 2,107-108
+  s_20d23a2daecd40::t_21c539b8bf81df 73-78,106
+  s_20d23a2daecd40::t_77ed2c0e345420 128,147,173-183
+  s_20d23a2daecd40::t_4ab4ed23601ce7 9-72,79-105,109,120,124,127,131-146,148-171,199,203
+  s_20d23a2daecd40::t_d00e18421260ce 123
+  s_20d23a2daecd40::t_3aa79f1974f16d 184-185
+packages/frontend/editor-ui/src/features/agents/__tests__/SessionTurnUsage.test.ts
+  s_20d23a2daecd40::t_04095d94d0186f 47-48
+  s_20d23a2daecd40::t_293b133abfa2a7 50-61,66-71
+  s_20d23a2daecd40::t_188d856801bb44 62-65
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionDetails.test.ts
+  s_20d23a2daecd40::t_feb92efa7e245b 17
+  s_20d23a2daecd40::t_6a08f37b378e83 106-119,122,131-136
+  s_20d23a2daecd40::t_188d856801bb44 120
+  s_20d23a2daecd40::t_58c67914dd1c13 121,123-129
+  s_20d23a2daecd40::t_3b89e6176e0009 130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "02e4cd98748773a9b2a1a763a5af972104252ba8",
+  "prompts": {},
+  "sessions": {
+    "s_20d23a2daecd40": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a267-d907-757f-9ae2-250c589ddd04",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

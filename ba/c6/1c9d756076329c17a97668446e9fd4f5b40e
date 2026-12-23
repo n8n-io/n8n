@@ -1,0 +1,18 @@
+scripts/experimental/rig/src/commands/wizard.ts
+  h_8fb27e0cdf6d1e 141,143-144,196,217,297
+scripts/experimental/rig/src/ui/prompt.ts
+  h_8fb27e0cdf6d1e 24,28,32,35-37,66-68
+scripts/experimental/rig/test/wizard.test.ts
+  h_8fb27e0cdf6d1e 9,11-13,35,45-46,52-55,57,60,63-65,107,135-154,169,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bac61c9d756076329c17a97668446e9fd4f5b40e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

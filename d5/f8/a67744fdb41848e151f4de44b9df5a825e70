@@ -1,0 +1,42 @@
+packages/@n8n/code-analyzer-js/oxlint.config.mts
+  h_8fb27e0cdf6d1e 1-7
+packages/@n8n/code-analyzer-js/package.json
+  h_8fb27e0cdf6d1e 1-42
+packages/@n8n/code-analyzer-js/src/__tests__/analyze-code.test.ts
+  h_8fb27e0cdf6d1e 1-17
+packages/@n8n/code-analyzer-js/src/built-ins-parser-state.ts
+  h_8fb27e0cdf6d1e 9-10
+packages/@n8n/code-analyzer-js/src/built-ins-parser.ts
+  h_8fb27e0cdf6d1e 41-43,115,144-145,166-197
+packages/@n8n/code-analyzer-js/src/index.ts
+  h_8fb27e0cdf6d1e 1-25
+packages/@n8n/code-analyzer-js/tsconfig.build.json
+  h_8fb27e0cdf6d1e 1-10
+packages/@n8n/code-analyzer-js/tsconfig.json
+  h_8fb27e0cdf6d1e 1-10
+packages/@n8n/code-analyzer-js/vite.config.ts
+  h_8fb27e0cdf6d1e 1-3
+packages/@n8n/task-runner/package.json
+  h_8fb27e0cdf6d1e 40
+packages/@n8n/task-runner/src/js-task-runner/__tests__/data-request-params.test.ts
+  h_8fb27e0cdf6d1e 1-16,18,20-30,32,34-44,46,48-58,60,62-72,74,76-86,88,90-102,106-108,110,112-122,124,126-136,138,140-150
+packages/@n8n/task-runner/src/js-task-runner/__tests__/workflow-data-proxy.test.ts
+  h_8fb27e0cdf6d1e 1-113
+packages/@n8n/task-runner/src/js-task-runner/data-request-params.ts
+  h_8fb27e0cdf6d1e 1-19
+packages/@n8n/task-runner/src/js-task-runner/js-task-runner.ts
+  h_8fb27e0cdf6d1e 1,39,223,227,566
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 2500-2539,4869-4871
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d5f8a67744fdb41848e151f4de44b9df5a825e70",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
