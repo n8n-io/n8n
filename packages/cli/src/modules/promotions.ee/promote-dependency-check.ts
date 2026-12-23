@@ -37,6 +37,8 @@ export type PromoteDependencyFacts = {
 	credentialOwners: ReadonlyMap<string, DependencyOwner>;
 	/** A workflow without an entry does not exist on this instance. */
 	workflowOwners: ReadonlyMap<string, DependencyOwner>;
+	/** The personal project of the user, when known. */
+	userPersonalProjectId?: string;
 	/** The owner projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
 	/** The credentials and workflows outside the promoted projects that the user can read. */
@@ -158,6 +160,43 @@ function addWorkflowRows(
 			});
 		}
 	}
+}
+
+/**
+ * The team project that owns each workflow that the promoted workflows call or use as an error
+ * workflow, when that project is outside the Promote and the user can read it. Unlike the missing
+ * dependencies, this includes a workflow that the branch already holds, so the preview can always
+ * name the project of a workflow that the Promote does not carry.
+ */
+export function outsideWorkflowProjects(
+	facts: PromoteDependencyFacts,
+): Map<string, { id: string; name: string }> {
+	const projects = new Map<string, { id: string; name: string }>();
+	const exported = new Set((facts.manifest.workflows ?? []).map(({ id }) => id));
+	for (const { id } of facts.manifest.requirements?.workflows ?? []) {
+		if (exported.has(id)) continue;
+		const owner = facts.workflowOwners.get(id);
+		if (owner?.type !== 'team' || facts.promotedProjectIds.has(owner.id)) continue;
+		if (!facts.readableProjectIds.has(owner.id)) continue;
+		projects.set(id, { id: owner.id, name: owner.name });
+	}
+	return projects;
+}
+
+/**
+ * The workflows outside the Promote that the personal project of the user owns. The preview tells
+ * users that these are their own, instead of putting them with the projects of other users.
+ */
+export function ownPersonalWorkflowIds(facts: PromoteDependencyFacts): Set<string> {
+	const ids = new Set<string>();
+	if (!facts.userPersonalProjectId) return ids;
+	const exported = new Set((facts.manifest.workflows ?? []).map(({ id }) => id));
+	for (const { id } of facts.manifest.requirements?.workflows ?? []) {
+		if (exported.has(id)) continue;
+		const owner = facts.workflowOwners.get(id);
+		if (owner?.type === 'personal' && owner.id === facts.userPersonalProjectId) ids.add(id);
+	}
+	return ids;
 }
 
 /** A variable never belongs to another project, so it gives only a warning. */

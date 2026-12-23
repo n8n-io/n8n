@@ -190,6 +190,30 @@ const cases: Case[] = [
 		shows: ['No changes. The operation keeps this resource as it is.'],
 	},
 	{
+		name: 'that a Promote does not include a sub-workflow of another project, and its project',
+		direction: 'promote',
+		resource: { ...billingResources.sharedLogger, ownerProject: { id: 'p7', name: 'Finance' } },
+		shows: [
+			"This workflow belongs to another project. This promotion doesn't include it.",
+			'In project Finance',
+		],
+		hides: ['No changes.'],
+	},
+	{
+		name: 'that a sub-workflow is in the personal project of the user',
+		direction: 'promote',
+		resource: { ...billingResources.sharedLogger, ownPersonalProject: true },
+		shows: ['This workflow belongs to another project.', 'In your personal project'],
+		hides: ['In project'],
+	},
+	{
+		name: 'that a sub-workflow of a project that the user cannot read names no project',
+		direction: 'promote',
+		resource: billingResources.sharedLogger,
+		shows: ['This workflow belongs to another project.'],
+		hides: ['In project'],
+	},
+	{
 		name: 'that the content changed after the preview loaded',
 		direction: 'promote',
 		resource: resource({ key: 'tag:g1', name: 'finance', change: 'modified' }),

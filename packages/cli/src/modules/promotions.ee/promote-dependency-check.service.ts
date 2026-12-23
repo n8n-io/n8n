@@ -17,9 +17,23 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { BranchPlacements } from './branch-index';
 import {
 	checkPromoteDependencies,
+	outsideWorkflowProjects,
+	ownPersonalWorkflowIds,
 	type DependencyOwner,
 	type PromoteDependencyCheck,
+	type PromoteDependencyFacts,
 } from './promote-dependency-check';
+
+type CheckInput = {
+	user: User;
+	/** The export of the promoted projects. */
+	manifest: PackageManifest;
+	projectIds: readonly string[];
+	/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
+	branchManifest: BranchPlacements | null;
+	/** `branchManifest` is the head of a review. */
+	branchIsReviewHead?: boolean;
+};
 
 /** Reads what the Promote dependency check needs to know about this instance, then runs it. */
 @Service()
@@ -35,22 +49,40 @@ export class PromoteDependencyCheckService {
 		private readonly variablesService: VariablesService,
 	) {}
 
-	async check({
+	async check(input: CheckInput): Promise<PromoteDependencyCheck> {
+		return checkPromoteDependencies(await this.readFacts(input));
+	}
+
+	/**
+	 * The check, and the team project of each workflow outside the Promote that the user can read.
+	 * The preview names that project, also for a workflow that the branch already holds. It also
+	 * gives the workflows that the personal project of the user owns.
+	 */
+	async checkWithWorkflowProjects(input: CheckInput): Promise<
+		PromoteDependencyCheck & {
+			workflowProjects: Map<string, { id: string; name: string }>;
+			ownPersonalWorkflowIds: Set<string>;
+		}
+	> {
+		const [facts, personalProject] = await Promise.all([
+			this.readFacts(input),
+			this.projectService.getPersonalProject(input.user),
+		]);
+		const withUser = { ...facts, userPersonalProjectId: personalProject?.id };
+		return {
+			...checkPromoteDependencies(withUser),
+			workflowProjects: outsideWorkflowProjects(withUser),
+			ownPersonalWorkflowIds: ownPersonalWorkflowIds(withUser),
+		};
+	}
+
+	private async readFacts({
 		user,
 		manifest,
 		projectIds,
 		branchManifest,
 		branchIsReviewHead = false,
-	}: {
-		user: User;
-		/** The export of the promoted projects. */
-		manifest: PackageManifest;
-		projectIds: readonly string[];
-		/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
-		branchManifest: BranchPlacements | null;
-		/** `branchManifest` is the head of a review. */
-		branchIsReviewHead?: boolean;
-	}): Promise<PromoteDependencyCheck> {
+	}: CheckInput): Promise<PromoteDependencyFacts> {
 		const { requirements } = manifest;
 		const credentialIds = (requirements?.credentials ?? []).map(({ id }) => id);
 		// A workflow of the export belongs to a promoted project, so it needs no lookup.
@@ -71,7 +103,7 @@ export class PromoteDependencyCheckService {
 			]);
 		const promotedProjectIds = new Set(projectIds);
 
-		return checkPromoteDependencies({
+		return {
 			manifest,
 			promotedProjectIds,
 			branchManifest,
@@ -86,7 +118,7 @@ export class PromoteDependencyCheckService {
 			})),
 			credentialNames: new Map(credentialNames.map(({ id, name }) => [id, name])),
 			workflowNames: new Map(workflowNames.map(({ id, name }) => [id, name])),
-		});
+		};
 	}
 
 	/**

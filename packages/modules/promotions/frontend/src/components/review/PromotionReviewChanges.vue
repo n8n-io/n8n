@@ -141,6 +141,7 @@ const tree = computed(() =>
 		? buildPreviewTree(changes.value, {
 				workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
 				otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+				ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),
 				group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 			})
 		: [],

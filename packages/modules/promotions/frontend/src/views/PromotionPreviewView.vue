@@ -228,10 +228,12 @@ const tree = computed(() =>
 				{
 					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
 					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+					ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),
 					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 				},
 				// Promote lists every dependency that it cannot carry, not only those of the selection.
 				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+				{ onlyMissingOutsideWorkflows: props.direction === 'promote' },
 			)
 		: [],
 );

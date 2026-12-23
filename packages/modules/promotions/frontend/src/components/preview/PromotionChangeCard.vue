@@ -27,7 +27,7 @@ import {
 	type DetailSide,
 } from '../../promotionPreview.content';
 import type { ResourceKey, SelectionCheck, SelectionGraph } from '../../promotionPreview.selection';
-import { isContainer, resourceIcon } from '../../promotionPreview.tree';
+import { isContainer, isOutsideWorkflow, resourceIcon } from '../../promotionPreview.tree';
 import { hasWorkflowDiff } from '../../promotionPreview.workflow';
 import DataTableChangeDetails from './DataTableChangeDetails.vue';
 import PromotionFieldChanges from './PromotionFieldChanges.vue';
@@ -81,6 +81,23 @@ const scope = computed(() =>
 		? i18n.baseText('promotions.preview.card.globalScope')
 		: undefined,
 );
+
+// A Promote never carries a workflow of another project, so its card says that instead of "No
+// changes", which reads as if the branch already holds the same workflow.
+const outsideWorkflow = computed(
+	() => props.direction === 'promote' && isOutsideWorkflow(props.resource),
+);
+const ownerProject = computed(() => {
+	if (!outsideWorkflow.value) return undefined;
+	if (props.resource.ownerProject) {
+		return i18n.baseText('promotions.preview.card.ownerProject', {
+			interpolate: { project: props.resource.ownerProject.name },
+		});
+	}
+	return props.resource.ownPersonalProject
+		? i18n.baseText('promotions.preview.card.ownPersonalProject')
+		: undefined;
+});
 
 type Footer = { keypath: BaseTextKey; workflows: Array<{ key: ResourceKey; name: string }> };
 
@@ -216,7 +233,16 @@ const tagNote = computed(() => {
 				</div>
 
 				<N8nText
-					v-if="resource.change === 'unchanged'"
+					v-if="outsideWorkflow && resource.change === 'unchanged'"
+					step="xs"
+					color="text-light"
+					:class="$style.padded"
+					data-test-id="promotion-preview-card-outside-workflow"
+				>
+					{{ i18n.baseText('promotions.preview.card.outsideWorkflow') }}
+				</N8nText>
+				<N8nText
+					v-else-if="resource.change === 'unchanged'"
 					step="xs"
 					color="text-light"
 					:class="$style.padded"
@@ -283,8 +309,15 @@ const tagNote = computed(() => {
 					</N8nText>
 				</template>
 
-				<footer v-if="footer || scope" :class="$style.footer">
+				<footer v-if="footer || scope || ownerProject" :class="$style.footer">
 					<N8nText v-if="scope" step="2xs" color="text-light">{{ scope }}</N8nText>
+					<N8nText
+						v-if="ownerProject"
+						step="2xs"
+						color="text-light"
+						data-test-id="promotion-preview-card-owner-project"
+						>{{ ownerProject }}</N8nText
+					>
 					<N8nText
 						v-if="footer"
 						step="2xs"
