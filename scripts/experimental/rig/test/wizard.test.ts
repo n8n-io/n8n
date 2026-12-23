@@ -6,8 +6,11 @@ import { MAX_SLOT, parseTopology, saveTopology } from '../src/config/env-yaml';
 import { envsDir, globalConfigFile, licensesDir } from '../src/config/paths';
 import { writeLicense } from '../src/licenses';
 import { envPaths } from '../src/environment';
+import { addLicenseInteractively } from '../src/commands/license';
 import { preferredSlot, slotChoices, wizard } from '../src/commands/wizard';
-import { ask, type Choice, editSettings, select } from '../src/ui/prompt';
+import { ask, type Choice, editSettings, note, select } from '../src/ui/prompt';
+
+vi.mock('../src/commands/license', () => ({ addLicenseInteractively: vi.fn() }));
 
 // Each prompt answers with its default, or with its first choice.
 vi.mock('../src/ui/prompt', async (importOriginal) => ({
@@ -29,6 +32,7 @@ afterEach(() => {
 	rmSync(licensesDir(), { recursive: true, force: true });
 	rmSync(globalConfigFile(), { force: true });
 	rmSync(envsDir(), { recursive: true, force: true });
+	vi.mocked(addLicenseInteractively).mockReset();
 	vi.clearAllMocks();
 });
 
@@ -38,19 +42,27 @@ function saveEnv(name: string, slot: number) {
 	saveTopology(paths.envYaml, parseTopology({ name, slot }));
 }
 
-function keys(sequence = '\r') {
+function keys(...sequences: string[]) {
+	let screen = '';
 	vi.mocked(editSettings).mockImplementation(async (rows) => {
 		const { editSettings: edit } =
 			await vi.importActual<typeof import('../src/ui/prompt')>('../src/ui/prompt');
 		const input = new PassThrough();
 		const output = new PassThrough();
+		output.setEncoding('utf8');
+		output.on('data', (chunk: string) => {
+			screen += chunk;
+		});
 		const result = edit(rows, { input, output });
-		input.write(sequence);
+		input.write(sequences.shift() ?? '\r');
 		await result;
 	});
+	return () => screen;
 }
 
-beforeEach(() => keys());
+beforeEach(() => {
+	keys();
+});
 
 describe('wizard ports', () => {
 	it('should prefer the lowest free slot that is not slot 0', () => {
@@ -92,7 +104,7 @@ describe('wizard ports', () => {
 			]),
 		);
 		expect(choices.map((c) => c.value)).toEqual([0, 2]);
-		expect(choices[0].hint).toBe(
+		expect(choices[0].warning).toBe(
 			'editor on port 5678, same as a, b: they cannot run at the same time',
 		);
 		expect(choices[1].label).toBe('Own ports (slot 2)');
@@ -120,6 +132,26 @@ describe('wizard ports', () => {
 });
 
 describe('wizard add-ons', () => {
+	it('shows both warnings without moving the cursor', async () => {
+		for (let slot = 0; slot <= MAX_SLOT; slot++) saveEnv('env-' + slot, slot);
+		vi.mocked(select).mockResolvedValueOnce('multi-main');
+		const screen = keys();
+		await wizard('new');
+		expect(screen()).toContain('multi-main needs a license');
+		expect(screen()).toContain('same as env-0');
+	});
+
+	it('restores the initial license and keeps other edits after a decline', async () => {
+		vi.mocked(addLicenseInteractively)
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new Error('Repeated license prompt'));
+		keys(' ' + '\x1b[B'.repeat(3) + ' \r', '\r');
+		const input = await wizard('new');
+		expect(input?.license).toBeUndefined();
+		expect(input?.tunnel).toEqual({ provider: 'cloudflare' });
+		expect(addLicenseInteractively).toHaveBeenCalledTimes(1);
+	});
+
 	it('applies all edits from one add-ons step', async () => {
 		const cert = {
 			kind: 'cert',
@@ -134,6 +166,7 @@ describe('wizard add-ons', () => {
 		const left = '\x1b[D';
 		keys([' ', ' ', right, ' ', right, left].join(down) + '\r');
 		const input = await wizard('new');
+		expect(note).toHaveBeenCalledWith(expect.stringContaining('Owner account: No'), 'new');
 		expect(input).toMatchObject({
 			tunnel: { provider: 'cloudflare' },
 			mail: { provider: 'mailpit' },
@@ -147,6 +180,7 @@ describe('wizard add-ons', () => {
 	it('keeps the defaults and hides service sharing for SQLite', async () => {
 		const input = await wizard('new');
 		expect(input).toMatchObject({ owner: true, services: 'shared' });
+		expect(note).toHaveBeenCalledWith(expect.stringContaining('Owner account: Yes'), 'new');
 		expect(input?.mail).toBeUndefined();
 		expect(input?.tunnel).toBeUndefined();
 		expect(vi.mocked(editSettings).mock.calls[0][0].map((row) => row.label)).toEqual([

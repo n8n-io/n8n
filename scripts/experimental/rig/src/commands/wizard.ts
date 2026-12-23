@@ -138,9 +138,10 @@ export function slotChoices(used: Map<number, string[]>): Array<Choice<number>> 
 		{
 			value: 0,
 			label: 'Default ports (slot 0)',
-			hint: sharing
+			warning: sharing
 				? `editor on port 5678, same as ${sharing.join(', ')}: they cannot run at the same time`
-				: 'editor on port 5678',
+				: undefined,
+			hint: sharing ? undefined : 'editor on port 5678',
 		},
 	];
 	const slot = preferredSlot(used);
@@ -192,6 +193,7 @@ function summary(input: TopologyInput): string {
 	];
 	return [
 		describeTopology(topology),
+		`Owner account: ${topology.owner ? 'Yes' : 'No'}`,
 		'',
 		...components.map(
 			(c) => `${pc.cyan(c.name)}${c.kind === 'process' ? pc.dim(` :${c.ports.http}`) : ''}`,
@@ -212,7 +214,7 @@ function licenseSetting(mains: number) {
 			{
 				value: NO_LICENSE,
 				label: 'None',
-				hint: mains > 1 ? 'multi-main needs a license' : undefined,
+				warning: mains > 1 ? 'multi-main needs a license' : undefined,
 			},
 			...names.map((name) => ({
 				value: name,
@@ -292,6 +294,7 @@ async function configureAddOns(
 		if (selected !== NEW_LICENSE) break;
 		selected = await addLicenseInteractively();
 		if (selected) break;
+		license.reset();
 	}
 	if (selected && selected !== NO_LICENSE) topology.license = selected;
 	if (tunnel.value) topology.tunnel = { provider: 'cloudflare' };

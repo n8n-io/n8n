@@ -21,15 +21,20 @@ export interface Choice<Value> {
 	value: Value;
 	label: string;
 	hint?: string;
+	warning?: string;
 }
 
 export function setting<T>(label: string, choices: Array<Choice<T>>, initial?: T) {
-	let index = Math.max(
+	const initialIndex = Math.max(
 		0,
 		choices.findIndex((choice) => choice.value === initial),
 	);
+	let index = initialIndex;
 	return {
 		label,
+		reset() {
+			index = initialIndex;
+		},
 		get value() {
 			return choices[index].value;
 		},
@@ -58,6 +63,9 @@ export async function editSettings(
 					const line = label.padEnd(width) + '  ' + choice.label;
 					return i === cursor ? pc.cyan('› ' + line) : '  ' + line;
 				});
+				for (const { choice } of rows) {
+					if (choice.warning) lines.push(pc.yellow('  ⚠ ' + choice.warning));
+				}
 				const hint = rows[cursor].choice.hint;
 				if (hint) lines.push(pc.dim('  ' + hint));
 				lines.push(pc.dim('  ↑/↓ move · ←/→ or space change · enter continue'));
