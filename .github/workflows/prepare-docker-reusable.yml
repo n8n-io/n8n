@@ -1,7 +1,8 @@
 name: 'Prepare n8n Docker (reusable)'
 
-# Build the app and runners in parallel. Downstream jobs restore each archive
-# independently through load-n8n-docker.
+# Cache the app by commit and runners by build inputs. Each shard restores
+# the archives in sequence. A matching runners image skips the Docker import,
+# not the archive restore: the archive supplies the expected image ID.
 
 on:
   workflow_call:
