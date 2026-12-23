@@ -35,6 +35,15 @@ const STREAMING_INCOMING_PATHS = [
 	/^\/mcp-test(\/|$)/, // test MCP webhook (endpoints.mcpTest default)
 ];
 
+/**
+ * High-volume engine v2 route. The path duplicates `CREDENTIALS_RESOLVE_PATH` in
+ * `packages/cli/src/modules/engine-v2/engine-v2.constants.ts`: core can't import from cli.
+ */
+const CREDENTIALS_RESOLVE_TRANSACTION = 'POST /internal/credentials/resolve';
+
+/** Share of fast, successful credential resolves kept as baseline traces. */
+const FAST_CREDENTIALS_RESOLVE_KEEP_RATE = 0.001;
+
 const TELEMETRY_HOSTNAME = 'telemetry.n8n.io';
 
 /** Whether an incoming request path should be skipped before a server span is created. */
@@ -96,6 +105,17 @@ function isSuccessfulWebhook(event: TransactionEvent, webhookEndpoint: string): 
 	return path === prefix || path.startsWith(`${prefix}/`);
 }
 
+/** Whether a transaction is a non-errored credential resolve known to be below the slow threshold. */
+function isFastCredentialsResolve(event: TransactionEvent, slowSpanThresholdMs: number): boolean {
+	if (event.transaction !== CREDENTIALS_RESOLVE_TRANSACTION) return false;
+	if (isErrored(event.contexts?.trace?.status)) return false;
+
+	const { timestamp, start_timestamp: startTimestamp } = event;
+	if (timestamp === undefined || startTimestamp === undefined) return false;
+
+	return (timestamp - startTimestamp) * 1000 < slowSpanThresholdMs;
+}
+
 function reparentChildSpans(
 	spans: SpanJSON[],
 	droppedSpan: SpanJSON,
@@ -115,6 +135,9 @@ function reparentChildSpans(
  * Filters noise before Sentry sends a transaction:
  * - Drops transactions rooted on a `db` operation wholesale (DB queries/pool connects
  *   that became roots outside any request/job span — high volume, no signal).
+ * - Drops fast, non-errored credential resolve transactions (below `slowSpanThresholdMs`),
+ *   except a random `FAST_CREDENTIALS_RESOLVE_KEEP_RATE` share kept as a baseline.
+ *   Slow, errored and unknown-duration ones are kept.
  * - Fast, non-errored `db`/`http.client` child spans (below `slowSpanThresholdMs`).
  *
  * Kept descendants of dropped child spans are reparented.
@@ -131,6 +154,13 @@ export function buildBeforeSendTransaction(
 		// ran outside any request/job span — high volume, no signal. Child db spans under
 		// real transactions keep a non-`db` root op, so they are untouched.
 		if (asFilteredOp(event.contexts?.trace?.op) === 'db') return null;
+
+		if (
+			isFastCredentialsResolve(event, slowSpanThresholdMs) &&
+			Math.random() >= FAST_CREDENTIALS_RESOLVE_KEEP_RATE
+		) {
+			return null;
+		}
 
 		if (webhook && webhook.sampleRate < 1 && isSuccessfulWebhook(event, webhook.endpoint)) {
 			if (Math.random() >= webhook.sampleRate) return null;

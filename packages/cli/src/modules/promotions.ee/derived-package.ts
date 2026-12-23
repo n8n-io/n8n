@@ -45,7 +45,7 @@ import { NO_APPLY_PACKAGE_MESSAGE, PACKAGE_SUBFOLDER } from './constants';
 import { commitFileSource, GitCommitPackageReader } from './git-commit-package-reader';
 
 export interface DerivedPackageHeader {
-	packageFormatVersion: '1';
+	packageFormatVersion: typeof FORMAT_VERSION;
 	sourceN8nVersion: string;
 	sourceId: string;
 }
