@@ -583,6 +583,7 @@ export class AgentTaskService {
 			? await this.taskSnapshotRepository.findByVersionAndTaskId(
 					agent.activeVersionId,
 					request.taskId,
+					{},
 				)
 			: null;
 		if (!agent?.activeVersionId || !snapshot?.enabled || !isProjectAgent(agent)) {
