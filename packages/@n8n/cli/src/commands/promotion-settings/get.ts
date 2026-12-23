@@ -1,8 +1,7 @@
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionSettingsGet extends BaseCommand {
-	static override description =
-		'Get who can approve promotion reviews in their own projects, and the other promotion settings';
+	static override description = 'Get the promotion settings';
 
 	static override examples = ['<%= config.bin %> promotion-settings get'];
 

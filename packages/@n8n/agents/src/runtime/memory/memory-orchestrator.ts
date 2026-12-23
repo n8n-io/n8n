@@ -655,8 +655,8 @@ export class MemoryOrchestrator {
 		// Seed both timestamps to keep new messages after the trusted cursor.
 		if (observations.length > 0) {
 			list.seedLastCreatedAt(observations[observations.length - 1].createdAt.getTime());
-			if (cursor) list.seedLastCreatedAt(new Date(cursor.lastObservedAt).getTime());
 		}
+		if (cursor) list.seedLastCreatedAt(new Date(cursor.lastObservedAt).getTime());
 		return rendered;
 	}
 

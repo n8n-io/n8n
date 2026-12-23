@@ -1,5 +1,10 @@
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
+import {
+	agentsStorageLimitError,
+	agentStorageLimitError,
+	collectionStorageLimitError,
+} from '../../files/knowledge-storage-limit.error';
 import { KnowledgeUploadError } from '../../files/knowledge-upload.error';
 import { toUploadedFilesTelemetry, uploadFailureReason } from '../upload-telemetry';
 
@@ -33,6 +38,18 @@ describe('toUploadedFilesTelemetry', () => {
 });
 
 describe('uploadFailureReason', () => {
+	it.each([
+		['collection', collectionStorageLimitError(10), 'total_limit'],
+		[
+			'agent',
+			agentStorageLimitError({ limitBytes: 10, usedBytes: 9, requiredBytes: 2, addition: 'files' }),
+			'total_limit',
+		],
+		['agents', agentsStorageLimitError(10, []), 'agent_total_limit'],
+	])('returns the reason of a storage limit error of scope %s', (_scope, error, reason) => {
+		expect(uploadFailureReason(error)).toBe(reason);
+	});
+
 	it('returns the reason of a KnowledgeUploadError', () => {
 		const error = new KnowledgeUploadError('exists', 'duplicate_name');
 

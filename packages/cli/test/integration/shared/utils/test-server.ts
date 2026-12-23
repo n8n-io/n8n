@@ -481,6 +481,10 @@ export const setupTestServer = ({
 					case 'execution-limits':
 						await import('@n8n/backend-module-execution-limits/module');
 						break;
+
+					case 'custom-fields':
+						await import('@n8n/backend-module-custom-fields/module');
+						break;
 				}
 			}
 

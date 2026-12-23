@@ -8,6 +8,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmChatNvidia } from '../LmChatNvidia.node';
 
 vi.mock('@langchain/openai');
@@ -16,7 +17,6 @@ vi.mock('@n8n/ai-utilities');
 const MockedChatOpenAI = vi.mocked(ChatOpenAI);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 
 describe('LmChatNvidia', () => {
 	let node: LmChatNvidia;
@@ -115,6 +115,12 @@ describe('LmChatNvidia', () => {
 	});
 
 	describe('supplyData', () => {
+		it('should wire the guarded, bounded aiClientFetch into ChatOpenAI', async () => {
+			await node.supplyData.call(setupMockContext(), 0);
+
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, vi.mocked(aiClientFetch));
+		});
+
 		it('should pass credential url to ChatOpenAI configuration', async () => {
 			const ctx = setupMockContext();
 
@@ -126,7 +132,7 @@ describe('LmChatNvidia', () => {
 					apiKey: 'test-key',
 					model: 'nvidia/llama-3.3-nemotron-super-49b-v1',
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://integrate.api.nvidia.com/v1',
 					}),
 				}),
@@ -142,7 +148,7 @@ describe('LmChatNvidia', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'http://localhost:8000/v1',
 					}),
 				}),

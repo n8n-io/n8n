@@ -1,5 +1,6 @@
 import type { CredentialProvider } from '@n8n/agents';
 import {
+	findUnmatchedMcpToolKeys,
 	rejectIfDynamicSelectorUsesFromAi,
 	rejectIfEmptyInstructions,
 	rejectIfUnsupportedNativeWebSearch,
@@ -17,6 +18,7 @@ import {
 	AgentWebhookSettingsSchema,
 	McpAuthenticationSchemaTypes,
 	McpOAuth2CredentialTypeSchema,
+	mcpToolPermissionsSchema,
 	agentSkillSchema,
 	agentTaskSchema,
 	projectSkillDetailsForModel,
@@ -447,6 +449,11 @@ const verifyMcpServerInput = {
 		.describe('Accessible credential ID; required when authentication is not none'),
 	metadata: z.object({ nodeTypeName: z.string().optional() }).optional(),
 	connectionTimeoutMs: z.number().int().min(1).max(120_000).optional(),
+	toolPermissions: mcpToolPermissionsSchema
+		.optional()
+		.describe(
+			'toolPermissions planned for this server entry. Verification fails when a toolPermissions.tools key matches no tool of the server. Keys are the raw tool names of the result.',
+		),
 } satisfies z.ZodRawShape;
 
 const updateIntegrationInput = {
@@ -2110,6 +2117,16 @@ export class McpAgentToolsService {
 						await this.mcpRegistryService.getConnection(nodeTypeName),
 				},
 			);
+			const unmatchedKeys = input.toolPermissions
+				? findUnmatchedMcpToolKeys([input.toolPermissions], tools, { serverName: input.name })
+				: [];
+			if (unmatchedKeys.length > 0) {
+				return {
+					ok: false,
+					error: `toolPermissions.tools keys match no tool of the server: ${unmatchedKeys.join(', ')}. Valid tool names: ${tools.map((t) => t.name).join(', ')}.`,
+					tools,
+				};
+			}
 			return { ok: true, tools };
 		} catch (error) {
 			if (error instanceof OperationalError) {

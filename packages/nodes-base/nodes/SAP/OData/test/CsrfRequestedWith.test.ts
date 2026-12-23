@@ -31,10 +31,16 @@ interface Reply {
 	body?: IDataObject | string;
 }
 
-type Mode = 'requestedWith' | 'alwaysRejects' | 'noAuthorization' | 'tokenThenNone';
+type Mode =
+	| 'requestedWith'
+	| 'alwaysRejects'
+	| 'noAuthorization'
+	| 'tokenThenNone'
+	| 'noneThenRequired';
 
-/** Gateway in the four shapes under test; `tokenThenNone` issues a token
- * once, rejects it with Required and issues none on renewal */
+/** Gateway in the shapes under test; `tokenThenNone` issues a token
+ * once, rejects it with Required and issues none on renewal;
+ * `noneThenRequired` issues none and rejects the write with Required */
 function gateway(mode: Mode) {
 	const requests: Recorded[] = [];
 	let fetches = 0;
@@ -49,7 +55,7 @@ function gateway(mode: Mode) {
 			return { status: 200, headers: headersOut, body: {} };
 		}
 		if (method !== 'POST') return { status: 404 };
-		if (mode === 'tokenThenNone') {
+		if (mode === 'tokenThenNone' || mode === 'noneThenRequired') {
 			return {
 				status: 403,
 				headers: { 'x-csrf-token': 'Required' },
@@ -194,6 +200,37 @@ describe('writes to a service that issues no CSRF token', () => {
 		expect(error.description).toContain('Missing authorization objects');
 		expect(error.description).toContain('the service issued none');
 		expect(sap.requests.map((r) => r.method)).toEqual(['GET', 'POST']);
+	});
+
+	it('fetches once per session, not once per write, when the service issues no token', async () => {
+		const sap = gateway('requestedWith');
+		const { context } = contextFor(sap);
+
+		for (const type of ['NB', 'FO']) {
+			await sapODataApiRequest.call(context, 'POST', '/A_PurchaseOrder', {
+				PurchaseOrderType: type,
+			});
+		}
+
+		expect(sap.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+			`GET ${ROOT}/`,
+			`POST ${ROOT}/A_PurchaseOrder`,
+			`POST ${ROOT}/A_PurchaseOrder`,
+		]);
+		expect(sap.requests[2].headers['x-requested-with']).toBe('X');
+	});
+
+	it('fetches again after a 403 with Required, though the service issued no token before', async () => {
+		const sap = gateway('noneThenRequired');
+		const { context } = contextFor(sap);
+
+		const error = await rejection(sapODataApiRequest.call(context, 'POST', '/A_PurchaseOrder', {}));
+
+		expect(error.message).toBe(
+			'Write Rejected - CSRF validation failed: CSRF token validation failed',
+		);
+		// Fetch (none), write (Required), renewal fetch (none): no second write
+		expect(sap.requests.map((r) => r.method)).toEqual(['GET', 'POST', 'GET']);
 	});
 
 	it('recomputes the marker on renewal: a renewal without token is noted, the Required marker names CSRF', async () => {

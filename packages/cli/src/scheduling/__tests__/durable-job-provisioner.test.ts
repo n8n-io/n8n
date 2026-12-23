@@ -14,7 +14,9 @@ import { mock } from 'vitest-mock-extended';
 
 import { DurableJobProvisioner } from '../durable-job-provisioner';
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
+import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
+import type { AgentQualityCheckScheduledJobOwner } from '../agent-quality-check-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
 const CLOCK = new Date('2026-01-05T09:00:00.000Z');
@@ -68,6 +70,7 @@ describe('DurableJobProvisioner', () => {
 	const tasks = mock<ScheduledTaskRepository>();
 	const workflowOwner = mock<WorkflowScheduledJobOwner>();
 	const agentOwner = mock<AgentScheduledJobOwner>();
+	const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 	const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
 
 	let provisioner: DurableJobProvisioner;
@@ -97,6 +100,8 @@ describe('DurableJobProvisioner', () => {
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,
+			mock<AgentQualityCheckScheduledJobOwner>(),
+			agentSessionOwner,
 		);
 	};
 

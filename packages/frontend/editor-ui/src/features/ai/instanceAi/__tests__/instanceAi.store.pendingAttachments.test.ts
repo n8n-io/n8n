@@ -91,4 +91,13 @@ describe('instanceAi store — pending composer attachments', () => {
 		store.setComposerElementAppId(null);
 		expect(store.hasComposerElementFor('app-1')).toBe(false);
 	});
+
+	it('knows which Gateway credits actions are in the composer', () => {
+		const store = useInstanceAiStore();
+		expect(store.composerGatewayActionSlugs).toEqual([]);
+
+		store.setComposerGatewayActionSlugs(['n8n-connect-search-the-web']);
+
+		expect(store.composerGatewayActionSlugs).toEqual(['n8n-connect-search-the-web']);
+	});
 });

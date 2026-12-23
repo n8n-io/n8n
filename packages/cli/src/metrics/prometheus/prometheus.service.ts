@@ -7,8 +7,10 @@ import { DatabaseIndependentRoutes } from '@/services/database-independent-route
 
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
 import { PrometheusAgentMetricsService } from './agent-metrics.service';
+import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
+import { PrometheusCodeSandboxMetricsService } from './code-sandbox-metrics.service';
 import { METRICS_PATH } from './constant';
 import { PrometheusDbPoolMetricsService } from './db-pool-metrics.service';
 import { PrometheusDefaultMetricsService } from './default-metrics.service';
@@ -84,6 +86,8 @@ export class PrometheusMetricsService {
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		modelUsage: PrometheusModelUsageMetricsService,
+		codeSandbox: PrometheusCodeSandboxMetricsService,
+		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 		private readonly moduleRegistry: ModuleRegistry,
 	) {
@@ -123,6 +127,8 @@ export class PrometheusMetricsService {
 			license,
 			ssoLogin,
 			modelUsage,
+			codeSandbox,
+			agentQueue,
 		];
 	}
 
@@ -146,7 +152,7 @@ export class PrometheusMetricsService {
 				this.logger.debug(
 					`Initialization of prometheus metrics: init '${collector.constructor.name}'.`,
 				);
-				collector.init(app, promClient);
+				collector.init({ app, promClient });
 			});
 	}
 

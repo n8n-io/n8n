@@ -72,6 +72,17 @@ import type { ToolRegistry } from '../tool-registry';
 import type { WorkflowAgentStreamObserver } from '../workflow-agent-stream';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import type { AgentClusterService } from '../agent-cluster.service';
+import type { AgentMainMemory } from '../queue/agent-main-memory.service';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { MAX_TURN_DEPTH, runDetached } from '../queue/agent-turn-nesting';
+
+function makeGate(mainMaxTurns = 20): AgentTurnGate {
+	return new AgentTurnGate(mock<AgentsConfig>({ mainMaxTurns }), new AgentQueueMetrics(), {
+		isHigh: () => false,
+	} as AgentMainMemory);
+}
 
 const aiConfigMock = mock<AiConfig>();
 
@@ -162,7 +173,11 @@ function makeRuntime(chunks: StreamChunk[] = [{ type: 'finish', finishReason: 's
 }
 
 function makeService(
-	options: { humanReviewEnabled?: boolean; checkpointStorage?: N8NCheckpointStorage } = {},
+	options: {
+		humanReviewEnabled?: boolean;
+		checkpointStorage?: N8NCheckpointStorage;
+		gate?: AgentTurnGate;
+	} = {},
 ) {
 	const skillRefs = createAgentSkillRefsService();
 	const settingsService = mock<AgentsSettingsService>();
@@ -226,6 +241,8 @@ function makeService(
 		backgroundJobs,
 		mock<AgentsConfig>({ humanReviewEnabled: options.humanReviewEnabled ?? true }),
 		collectionTelemetry,
+		mock<AgentClusterService>({ isWorker: false }),
+		options.gate ?? makeGate(),
 	);
 
 	return {
@@ -1427,6 +1444,138 @@ describe('AgentWorkflowExecutionService', () => {
 				instructions: 'Help users',
 			},
 		};
+
+		it('holds its place in the turn gate until the inline run ends', async () => {
+			const gate = makeGate(1);
+			const { service, reconstructionService } = makeService({ gate });
+			let preparing!: () => void;
+			const prepared = new Promise<void>((resolve) => (preparing = resolve));
+			let finish!: () => void;
+			const finished = new Promise<void>((resolve) => (finish = resolve));
+			reconstructionService.reconstructFromResolvedSource.mockImplementation(async () => {
+				preparing();
+				await finished;
+				return makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+			});
+
+			const execution = service.executeInlineForWorkflow(
+				inlinePayload,
+				'hello',
+				'execution-1',
+				'thread-1',
+				projectId,
+			);
+			await prepared;
+
+			// An inline run records no execution. It still counts after the claim start time.
+			expect(gate.turnsHere(Date.now() + AgentTurnGate.CLAIM_START_MS * 2)).toBe(1);
+
+			finish();
+			await execution;
+			expect(gate.turnsHere()).toBe(0);
+		});
+
+		it('lets a turn in a detached approval run wait for room of its own', async () => {
+			const gate = makeGate();
+			const waitForRoom = vi.spyOn(gate, 'waitForRoom');
+			const { service, reconstructionService } = makeService({ gate });
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue(
+				makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+			);
+
+			await runDetached(
+				async () =>
+					await service.executeInlineForWorkflow(
+						inlinePayload,
+						'hello',
+						'execution-1',
+						'thread-1',
+						projectId,
+					),
+			);
+
+			expect(waitForRoom).toHaveBeenCalledWith('background');
+		});
+
+		it('does not start a waiting stored or inline turn after the workflow stops', async () => {
+			for (const mode of ['stored', 'inline'] as const) {
+				const gate = makeGate(1);
+				const { service, agentRepository, reconstructionService } = makeService({ gate });
+				const holder = await gate.waitForRoom('chat');
+				expect(holder.admitted).toBe(true);
+				if (!holder.admitted) throw new Error('expected holder admission');
+
+				const abortController = new AbortController();
+				const workflowContext: ExecuteAgentWorkflowContext = {
+					workflowId: 'wf-1',
+					callingNodeName: 'Message an Agent',
+					nodes: [],
+					runExecutionData: { resultData: { runData: {} } } as unknown as IRunExecutionData,
+					abortSignal: abortController.signal,
+				};
+
+				const waiting =
+					mode === 'stored'
+						? service.executeForWorkflow(
+								agentId,
+								'hello',
+								'execution-1',
+								'thread-1',
+								projectId,
+								undefined,
+								undefined,
+								undefined,
+								workflowContext,
+							)
+						: service.executeInlineForWorkflow(
+								inlinePayload,
+								'hello',
+								'execution-1',
+								'thread-1',
+								projectId,
+								undefined,
+								'production',
+								undefined,
+								workflowContext,
+							);
+				await Promise.resolve();
+				expect(gate.waiting()).toBe(1);
+
+				abortController.abort(new DOMException('Execution stopped', 'AbortError'));
+
+				await expect(waiting).rejects.toThrow('Execution stopped');
+				expect(gate.waiting()).toBe(0);
+
+				holder.claim.release();
+				expect(gate.turnsHere()).toBe(0);
+				expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+				expect(reconstructionService.reconstructFromResolvedSource).not.toHaveBeenCalled();
+			}
+		});
+
+		it('stops a loop between an agent and its approval workflow at the depth limit', async () => {
+			const { service, reconstructionService } = makeService();
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue(
+				makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+			);
+			const turn = async () =>
+				await service.executeInlineForWorkflow(
+					inlinePayload,
+					'hello',
+					'execution-1',
+					'thread-1',
+					projectId,
+				);
+			// Agent → approval workflow → agent → …: each turn starts the next approval run detached.
+			const loop = async (level: number): Promise<unknown> =>
+				await runDetached(async () =>
+					level === MAX_TURN_DEPTH ? await turn() : await loop(level + 1),
+				);
+
+			await expect(loop(1)).rejects.toThrow(`more than ${MAX_TURN_DEPTH} levels deep`);
+			// Below the limit, a turn in a detached run still runs.
+			await expect(runDetached(turn)).resolves.toBeDefined();
+		});
 
 		it('runs the embedded skills and never calls the skill service', async () => {
 			const skillService = mockInstance(SkillService);

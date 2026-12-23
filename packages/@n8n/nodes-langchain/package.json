@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -311,8 +311,7 @@
     "redis": "4.6.14",
     "sanitize-html": "catalog:",
     "weaviate-client": "3.9.0",
-    "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

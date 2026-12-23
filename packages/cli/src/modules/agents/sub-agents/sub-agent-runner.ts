@@ -535,6 +535,14 @@ export class SubAgentRunner {
 				...(reconstructed.modelCredentialGatewayManaged
 					? { modelCredentialGatewayManaged: true }
 					: {}),
+				...(childConfig.config?.guardrails?.budget?.alertConfigurationId
+					? {
+							alertConfigurationId: childConfig.config.guardrails.budget.alertConfigurationId,
+						}
+					: {}),
+				...(reconstructed.guardrailApproval
+					? { approvalContext: reconstructed.guardrailApproval }
+					: {}),
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
 			const { getPendingInputMessages } = reconstructed;
