@@ -55,6 +55,7 @@ const price = computed(() =>
 		align="end"
 		:side-offset="6"
 		max-width="22rem"
+		:content-class="$style.hoverCardContent"
 	>
 		<template #trigger>
 			<button
@@ -86,6 +87,10 @@ const price = computed(() =>
 </template>
 
 <style module lang="scss">
+.hoverCardContent {
+	padding: var(--spacing--2xs);
+}
+
 .trigger {
 	display: inline-flex;
 	align-items: center;
