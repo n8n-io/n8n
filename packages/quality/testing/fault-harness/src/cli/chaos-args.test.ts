@@ -77,4 +77,11 @@ describe('replayCommand', () => {
 		);
 		expect(replayCommand(args)).toContain("--schedule '/tmp/my runs/s.json'");
 	});
+
+	it('gives the engine mode in place of workers for an engine run', () => {
+		const args = parseChaosArgs(['--engine', 'remote', '--seed', '5'], Math.random, 'n8n:x');
+		const [env, , , ...flags] = replayCommand(args).split(' ');
+		const replayed = parseChaosArgs(flags, Math.random, env.replace('TEST_IMAGE_N8N=', ''));
+		expect({ ...replayed, outDir: args.outDir }).toEqual(args);
+	});
 });

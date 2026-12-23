@@ -121,12 +121,13 @@ const shellWord = (word: string): string =>
 
 /** The command that runs the same schedule and workload again. */
 export function replayCommand(args: ChaosArgs): string {
+	const engineFlag = Object.keys(ENGINES).find((flag) => ENGINES[flag] === args.engine);
 	const flags = [
 		`--seed ${args.seed}`,
 		`--faults ${args.faults}`,
 		`--duration ${args.durationMs / 1000}`,
 		`--rate ${args.perSecond}`,
-		`--workers ${args.workers}`,
+		engineFlag ? `--engine ${engineFlag}` : `--workers ${args.workers}`,
 		`--kinds ${args.kinds.join(',')}`,
 		`--settle ${args.settleMs / 1000}`,
 		...(args.scheduleFile ? [`--schedule ${shellWord(args.scheduleFile)}`] : []),
