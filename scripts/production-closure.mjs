@@ -10,22 +10,6 @@ export function dockerBuildTargets(target, withDebian = false) {
 }
 
 export const linuxBindingTargets = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];
-// Bake defaults to the host CPU. Keep all bindings for shared deployments,
-// explicit platform overrides, Debian and release license generation.
-export function deploymentBindings(env, arch) {
-	if (
-		env.DOCKER_BUILD_TARGET === 'n8n' &&
-		env.DOCKER_BUILD_TARBALL_DIR &&
-		!env.DOCKER_PLATFORM &&
-		!env.PLATFORMS &&
-		env.DOCKER_BUILD_DEBIAN !== 'true' &&
-		env.N8N_GENERATE_LICENSES !== 'true'
-	) {
-		return [`${arch}-musl`];
-	}
-	return linuxBindingTargets;
-}
-
 const store = 'node_modules/.pnpm/';
 // pnpm can truncate the injected file: path before +packages+ in long worktrees.
 export const workspace = /(?:^|\/)([^/]+?)@file\+[^/]*(?:packages\+|_[a-f0-9]{32}(?=\/|$))/;
@@ -91,7 +75,7 @@ export function stripProductionFiles(root) {
 	}
 }
 
-export function verifyProductionFiles(root, bindingTargets = linuxBindingTargets) {
+export function verifyProductionFiles(root) {
 	const required = new Map([
 		['instance-ai/skills', /\/@n8n\/instance-ai\/skills\//],
 		['instance-ai/knowledge-base', /\/@n8n\/instance-ai\/knowledge-base\//],
@@ -103,7 +87,7 @@ export function verifyProductionFiles(root, bindingTargets = linuxBindingTargets
 		['agent-browser launcher', /\/agent-browser\/bin\/agent-browser\.js$/],
 	]);
 	for (const pkg of ['canvas', 'image']) {
-		for (const target of bindingTargets) {
+		for (const target of linuxBindingTargets) {
 			const binding = `@napi-rs/${pkg}-linux-${target}`;
 			required.set(binding, new RegExp(`/${binding}/.*\\.node$`));
 		}

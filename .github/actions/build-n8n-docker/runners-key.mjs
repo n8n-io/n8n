@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -7,10 +8,14 @@ import { pathToFileURL } from 'node:url';
 // partial install, and the producer runs before dependencies are installed.
 export function runnersKey(cwd) {
 	const projects = JSON.parse(
-		execFileSync('pnpm', ['--filter', '@n8n/task-runner...', 'list', '--depth', '-1', '--json'], {
-			cwd,
-			encoding: 'utf8',
-		}),
+		execFileSync(
+			'pnpm',
+			['--silent', '--filter', '@n8n/task-runner...', 'list', '--depth', '-1', '--json'],
+			{
+				cwd,
+				encoding: 'utf8',
+			},
+		),
 	);
 	if (!projects.some(({ name }) => name === '@n8n/task-runner')) {
 		throw new Error('Cannot resolve the task runner workspace');
@@ -37,5 +42,7 @@ export function runnersKey(cwd) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	console.log(runnersKey(process.cwd()));
+	const variant = process.env.VARIANT === 'coverage' ? 'coverage' : 'standard';
+	const key = `n8n-runners-v1-${process.env.RUNNER_ARCH}-${variant}-${runnersKey(process.cwd())}`;
+	appendFileSync(process.env.GITHUB_OUTPUT, `key=${key}\n`);
 }

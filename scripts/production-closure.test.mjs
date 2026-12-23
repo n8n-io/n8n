@@ -13,7 +13,6 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import {
-	deploymentBindings,
 	dockerBuildTargets,
 	stripProductionFiles,
 	verifyProductionFiles,
@@ -31,22 +30,6 @@ await test('prepare the app dependencies for the Debian runners npm runtime with
 	assert.equal(targets.app, false);
 	assert.equal(targets.runners, true);
 	assert.equal(targets.deployApp, true);
-});
-
-await test('send only matching musl bindings to a single-platform CI archive', () => {
-	const ci = { DOCKER_BUILD_TARGET: 'n8n', DOCKER_BUILD_TARBALL_DIR: '/tmp/images' };
-	assert.deepEqual(deploymentBindings(ci, 'x64'), ['x64-musl']);
-	assert.deepEqual(deploymentBindings(ci, 'arm64'), ['arm64-musl']);
-	const all = ['x64-musl', 'arm64-musl', 'x64-gnu', 'arm64-gnu'];
-	assert.deepEqual(deploymentBindings({}, 'arm64'), all);
-	for (const override of [
-		{ DOCKER_BUILD_DEBIAN: 'true' },
-		{ DOCKER_PLATFORM: 'linux/arm64' },
-		{ PLATFORMS: 'linux/amd64,linux/arm64' },
-		{ N8N_GENERATE_LICENSES: 'true' },
-	]) {
-		assert.deepEqual(deploymentBindings({ ...ci, ...override }, 'x64'), all);
-	}
 });
 
 await test('remove example and test directories only from the intended pnpm packages', (t) => {

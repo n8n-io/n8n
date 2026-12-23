@@ -33,12 +33,13 @@ const { DbConnection } = require('@n8n/db');
 // exports. Do not inherit database settings or files from the build agent.
 async function migrateWorkspace(tmp: string, env: Record<string, string>) {
 	const home = join(tmp, env.DB_TYPE);
-	await mkdir(join(home, '.n8n'), { recursive: true });
+	const directory = join(home, '.n8n');
+	await mkdir(directory, { recursive: true });
 	await exec(process.execPath, ['-e', migrate, 'bin/n8n'], {
 		cwd: resolve(__dirname, '../../../cli'),
 		env: { HOME: home, N8N_USER_FOLDER: home, NODE_ENV: 'production', ...env },
 	});
-	return join(home, '.n8n');
+	return directory;
 }
 
 async function prepare() {
@@ -67,18 +68,8 @@ async function prepare() {
 			if (fromWorkspace) {
 				const cwd = await migrateWorkspace(tmp, { DB_TYPE: 'sqlite' });
 				// The image runs as node (1000:1000). Copy only the checkpointed database.
-				await exec(
-					'tar',
-					[
-						'--owner=1000',
-						'--group=1000',
-						'--numeric-owner',
-						'-cf',
-						join(tmp, 'sqlite.tar'),
-						'database.sqlite',
-					],
-					{ cwd },
-				);
+				const owner = ['--owner=1000', '--group=1000', '--numeric-owner'];
+				await exec('tar', [...owner, '-cf', join(tmp, 'sqlite.tar'), 'database.sqlite'], { cwd });
 				return;
 			}
 			await using container = await migrateDatabase({ DB_TYPE: 'sqlite' });
@@ -99,15 +90,12 @@ async function prepare() {
 				DB_POSTGRESDB_USER: pg.getUsername(),
 				DB_POSTGRESDB_PASSWORD: pg.getPassword(),
 				DB_POSTGRESDB_DATABASE: pg.getDatabase(),
+				DB_POSTGRESDB_HOST: network ? 'postgres' : pg.getHost(),
 			};
-			if (fromWorkspace) {
-				await migrateWorkspace(tmp, {
-					...env,
-					DB_POSTGRESDB_HOST: pg.getHost(),
-					DB_POSTGRESDB_PORT: String(pg.getPort()),
-				});
+			if (network) {
+				await using _container = await migrateDatabase(env);
 			} else {
-				await using _container = await migrateDatabase({ ...env, DB_POSTGRESDB_HOST: 'postgres' });
+				await migrateWorkspace(tmp, { ...env, DB_POSTGRESDB_PORT: String(pg.getPort()) });
 			}
 			const dump = await pg.exec([
 				'pg_dump',

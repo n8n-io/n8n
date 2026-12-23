@@ -654,7 +654,7 @@ jobs:
       - name: Delete the image tarball from the cache
         uses: useblacksmith/cache-delete@941f534fcf46c8d0a89feeceeb0f5377d82dd5e7 # v2
         with:
-          key: n8n-docker-image-v4-standard-${{ github.sha }}
+          key: n8n-docker-image-v5-standard-${{ github.sha }}
 
   # Posts a QA metrics comparison comment on the PR.
   # Runs after all checks so any job can emit metrics before this reports.
