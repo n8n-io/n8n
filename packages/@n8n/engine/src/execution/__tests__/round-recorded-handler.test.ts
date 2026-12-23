@@ -141,6 +141,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		acknowledgeStartedRound: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		scheduleRetry: vi.fn(),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		loadGraphStepsByKeys: vi.fn(),
