@@ -60,15 +60,15 @@ import {
 	findLatestSkillVersion,
 	findSkill,
 	findSkillIds,
+	findSkillVersions,
 	readSkillTables,
 	moveSkill,
 	linkSkill,
 	createSkillVersion,
-	toSkillContent,
 } from '@n8n/backend-module-skills/testing';
 import { AgentImporter } from '../entities/agent/agent-importer';
 import { SkillSnapshotPlanner } from '../entities/skill/skill-snapshot-plan';
-import { serializedSkillSchema } from '../spec/serialized/skill.schema';
+import { planSelectedSkills, applySelectedSkills } from '../engine/package-skill-plan';
 import { packagedModules } from '@/modules/modules.manifest';
 import { PolicyDecisionService } from '@/modules/policy-infrastructure/policy-decision.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -202,9 +202,19 @@ function source(fixture: AgentPackageFixture, index = 0) {
 
 function packageSkill(fixture: AgentPackageFixture, index = 0) {
 	const file = `${fixture.manifest.skills[index].target}/skill.json`;
-	const skill = serializedSkillSchema.parse(fixture.files[file]);
+	const skill = serializedVersionedSkillSchema.parse(fixture.files[file]);
 	fixture.files[file] = skill;
 	return skill;
+}
+
+function reviseSkill(skill: ReturnType<typeof packageSkill>, instructions: string) {
+	const versionId = '33333333-3333-4333-8333-333333333333';
+	const current = skill.snapshots.find(
+		(snapshot) => snapshot.versionId === skill.currentVersionId,
+	)!;
+	skill.currentVersionId = versionId;
+	current.versionId = versionId;
+	current.skill.instructions = instructions;
 }
 
 function fixture(wholeProject = false) {
@@ -299,16 +309,15 @@ async function planFor(input: AgentPackageFixture, overrides: Partial<ResolvedIm
 	const reader = await readerFor(input);
 	const parser = Container.get(N8nPackageParser);
 	const options = request(overrides);
-	return await orchestrator.plan({
+	const { agents, skills } = await parser.getAgentsAndSkills(reader, input.manifest);
+	const plan = await orchestrator.plan({
 		context: {
 			user: options.user,
 			projectId: options.projectId!,
 			folderId: null,
 			publicApi: false,
 		},
-		packageFormatVersion: input.manifest.packageFormatVersion,
-		agents: await parser.getAgents(reader),
-		skills: await parser.getSkills(reader),
+		agents,
 		folders: [],
 		workflows: await parser.getWorkflows(reader),
 		options,
@@ -334,6 +343,20 @@ async function planFor(input: AgentPackageFixture, overrides: Partial<ResolvedIm
 		tagRequest: { requirements: [], missingMode: 'create', conflictPolicy: 'skip' },
 		checkRootPlacement: false,
 	});
+	const skillPlan = await planSelectedSkills(options, input.manifest, skills, [plan], {
+		destinationProjectId: options.projectId,
+	});
+	return { ...plan, skillPlan, options };
+}
+
+async function applyPlan(plan: Awaited<ReturnType<typeof planFor>>) {
+	const { agentSkillRefs } = await applySelectedSkills(
+		plan.options,
+		plan.skillPlan,
+		[plan],
+		'writes',
+	);
+	return await orchestrator.apply(plan, undefined, agentSkillRefs);
 }
 
 it('applies selected Agents with complete bodies, cycles, workflow bindings and credentials', async () => {
@@ -422,7 +445,7 @@ it('applies selected Agents with complete bodies, cycles, workflow bindings and 
 	});
 	const importedSkills = await Container.get(AgentSkillRefsService).readDraft(saved, {});
 	expect(importedSkills.skillRefs).toEqual(first.config!.skills);
-	expect(Object.values(importedSkills.skills)).toEqual([packageSkill(input).skill]);
+	expect(Object.values(importedSkills.skills)).toEqual([packageSkill(input).snapshots[0].skill]);
 	expect(await findSkill(`${first.id}_skill`)).toMatchObject({
 		projectId: project.id,
 		source: 'import',
@@ -433,7 +456,7 @@ it('applies selected Agents with complete bodies, cycles, workflow bindings and 
 	});
 	const childSkills = await Container.get(AgentSkillRefsService).readDraft(child, {});
 	expect(childSkills.skillRefs).toEqual(second.config!.skills);
-	expect(Object.values(childSkills.skills)).toEqual([packageSkill(input, 1).skill]);
+	expect(Object.values(childSkills.skills)).toEqual([packageSkill(input, 1).snapshots[0].skill]);
 	expect(saved.versionId).not.toBe('draft-version');
 	expect(saved.schema).toMatchObject({
 		credential: credential.id,
@@ -518,7 +541,7 @@ it.each(['project', 'instance'] as const)(
 		]);
 		const copyId = refs[0].id;
 		expect(await findSkill(copyId)).toMatchObject({ projectId: project.id, source: 'import' });
-		const { name, description, instructions } = packageSkill(input).skill;
+		const { name, description, instructions } = packageSkill(input).snapshots[0].skill;
 		expect(await findLatestSkillVersion(copyId)).toMatchObject({
 			version: 1,
 			name,
@@ -577,7 +600,7 @@ it('saves a changed project skill as a new version unless the Agents are skipped
 	const input = fixture();
 	const skill = shareSkill(input, 'project');
 	await importSelected(input);
-	skill.skill.instructions = 'Changed instructions';
+	reviseSkill(skill, 'Changed instructions');
 	await importSelected(input, { conflictPolicy: 'skip' });
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 1,
@@ -590,11 +613,18 @@ it('saves a changed project skill as a new version unless the Agents are skipped
 		version: 2,
 		instructions: 'Changed instructions',
 	});
-	for (const agentId of ['support_source', 'research_source']) {
+	const modifications = telemetry.track.mock.calls.filter(([event]) =>
+		Object.is(event, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT),
+	);
+	expect(modifications).toHaveLength(2);
+	for (const id of ['support_source', 'research_source']) {
 		expect(telemetry.track).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
-			expect.objectContaining({ agent_id: agentId, changed_parts: ['skills'] }),
+			expect.objectContaining({ agent_id: id, changed_parts: ['skills'] }),
 		);
+		const draft = await Container.get(AgentSkillRefsService).readDraft({ id }, {});
+		expect(draft.skillRefs).toEqual([{ type: 'skill', id: skill.id }]);
+		expect(draft.skills[skill.id].instructions).toBe('Changed instructions');
 	}
 	await agents.delete({});
 	await deleteSkill(skill.id);
@@ -604,19 +634,12 @@ it('fails the Agent save when a kept skill was deleted after planning', async ()
 	const input = fixture();
 	input.manifest.agents.splice(1);
 	const skill = packageSkill(input);
-	skill.scope = 'project';
-	await createSkill({
-		id: skill.id,
-		projectId: project.id,
-		createdById: owner.id,
-		content: toSkillContent(skill.skill, skill.frontmatter),
-	});
+	const initial = await planFor(input);
+	await applySelectedSkills(initial.options, initial.skillPlan, [initial], 'writes');
 	const plan = await planFor(input);
-	expect(plan.agentPlan!.skills!.shared).toEqual([]);
+	expect(plan.skillPlan?.outcomes).toMatchObject([{ status: 'unchanged' }]);
 	await deleteSkill(skill.id);
-	await expect(orchestrator.apply(plan)).rejects.toThrow(
-		`Skills ${skill.id} no longer exist. Plan the import again.`,
-	);
+	await expect(applyPlan(plan)).rejects.toThrow('changed after planning');
 	expect(await agents.findByProjectId(project.id)).toEqual([]);
 });
 
@@ -633,9 +656,7 @@ it('rechecks the skill permission before it writes a shared skill', async () => 
 	expect(plan.blockingIssues).toEqual([]);
 	const denied = await createCustomRoleWithScopeSlugs(scopes, { roleType: 'project' });
 	await linkUserToProject(member, project, denied.slug);
-	await expect(orchestrator.apply(plan)).rejects.toThrow(
-		`You are not allowed to create or edit skills "${skill.skill.name}" (${skill.id}).`,
-	);
+	await expect(applyPlan(plan)).rejects.toThrow('changed after planning');
 	expect(await findSkill(skill.id)).toBeNull();
 	expect(await agents.findByProjectId(project.id)).toEqual([]);
 });
@@ -652,8 +673,8 @@ it('reuses destination IDs, replaces removed content, skips writes and preserves
 	const initialSkills = await skillRefs.readDraft(initial, {});
 	await agents.update(initial.id, { activeVersionId: initial.versionId });
 	const skill = packageSkill(input);
-	skill.skill.instructions = 'Promoted skill instructions';
-	skill.skill.references = [];
+	reviseSkill(skill, 'Promoted skill instructions');
+	skill.snapshots[0].skill.references = [];
 	first.tasks[`${first.id}_task`].objective = 'Promoted task objective';
 	const promoted = (await importSelected(input)).scopes[0].imported.agentOutcomes[0].agent;
 	// The project skill save leaves the Agent unchanged. Only the Agent save raises the revision.
@@ -664,7 +685,7 @@ it('reuses destination IDs, replaces removed content, skips writes and preserves
 	// The skill save captures no Agent version. The Agent save captures one.
 	expect(await history.count()).toBe(2);
 	expect(
-		await Container.get(AgentTaskSnapshotRepository).findByVersionId(promoted.versionId!),
+		await Container.get(AgentTaskSnapshotRepository).findByVersionId(promoted.versionId!, {}),
 	).toMatchObject([{ taskId: task.id, objective: 'Promoted task objective' }]);
 	const promotedSkills = await skillRefs.readDraft(initial, {});
 	expect(promotedSkills.skillRefs).toEqual(initialSkills.skillRefs);
@@ -808,7 +829,7 @@ it('publishes workflows before an Agent cycle and snapshots the committed defini
 	vi.spyOn(Container.get(AgentTaskService), 'requestReconcile').mockImplementation(async (id) => {
 		const saved = await agents.findById(id);
 		const published = saved?.activeVersionId
-			? await snapshots.findByVersionId(saved.activeVersionId)
+			? await snapshots.findByVersionId(saved.activeVersionId, {})
 			: [];
 		reconciledTasks.set(
 			id,
@@ -843,7 +864,7 @@ it('publishes workflows before an Agent cycle and snapshots the committed defini
 		);
 		const [task] = await tasks.findByAgentId(applied.id);
 		expect(reconciledTasks.get(applied.id)).toEqual([task.id]);
-		expect(await snapshots.findByVersionId(applied.versionId!)).toMatchObject([
+		expect(await snapshots.findByVersionId(applied.versionId!, {})).toMatchObject([
 			{
 				taskId: task.id,
 				enabled: true,
@@ -1182,7 +1203,7 @@ it.each(['publish', 'unpublish'] as const)(
 		);
 		await linkUserToProject(member, project, allowed.slug);
 		const policy = action === 'publish' ? 'publish-all' : 'unpublish-all';
-		const content = await orchestrator.apply(
+		const content = await applyPlan(
 			await planFor(input, {
 				user: member,
 				publishingPolicy: policy,
@@ -1215,7 +1236,7 @@ it.each(['publish', 'unpublish'] as const)(
 				publishingPolicy: 'publish-all',
 			});
 		const policy = action === 'publish' ? 'publish-all' : 'unpublish-all';
-		const content = await orchestrator.apply(await planFor(input, { publishingPolicy: policy }));
+		const content = await applyPlan(await planFor(input, { publishingPolicy: policy }));
 		const current = (await agents.findById(content.agentOutcomes[0].agent.id))!;
 		current.name = 'Concurrent edit';
 		await agents.saveDraftFenced(current);
@@ -1248,7 +1269,7 @@ it.each(['validation', 'policy', 'post-commit'] as const)(
 		const warning = vi.spyOn(Container.get(Logger), 'warn');
 		const input = publishableFixture();
 		if (failure === 'validation') source(input).config!.instructions = '';
-		const content = await orchestrator.apply(
+		const content = await applyPlan(
 			await planFor(input, {
 				publishingPolicy: 'publish-all',
 			}),
@@ -1310,7 +1331,7 @@ it.each(['create', 'update'] as const)(
 			return changed;
 		});
 		const effects = vi.spyOn(Container.get(AgentSaveCompletionService), 'definitionSaved');
-		await expect(orchestrator.apply(plan)).rejects.toThrow('Task write failed');
+		await expect(applyPlan(plan)).rejects.toThrow('Task write failed');
 		expect(await agents.findById('research_source')).toEqual(beforeAgent);
 		expect(await tasks.findByAgentId('research_source')).toEqual(beforeTasks);
 		expect(await skillRefs.readDraft({ id: 'research_source' }, {})).toEqual(beforeSkills);
@@ -1334,7 +1355,7 @@ it('rejects a plan made before a concurrent draft change', async () => {
 	await agents.saveDraftFenced(current);
 	const before = await agents.findById(saved.id);
 	const effects = vi.spyOn(Container.get(AgentSaveCompletionService), 'definitionSaved');
-	await expect(orchestrator.apply(plan)).rejects.toBeInstanceOf(ConflictError);
+	await expect(applyPlan(plan)).rejects.toBeInstanceOf(ConflictError);
 	expect(await agents.findById(saved.id)).toEqual(before);
 	expect(effects).not.toHaveBeenCalled();
 });
@@ -1351,7 +1372,7 @@ it('keeps a concurrent publication when applying a draft import', async () => {
 		owner,
 		{ by: 'user', trigger: 'explicit' },
 	);
-	const imported = await orchestrator.apply(plan);
+	const imported = await applyPlan(plan);
 	const current = (await agents.findById(saved.id))!;
 	expect(imported.agentOutcomes[0]).toMatchObject({ status: 'updated', publishingAction: 'noop' });
 	expect(current).toMatchObject({
@@ -1381,7 +1402,7 @@ it('keeps strict creation when a planned ID becomes occupied', async () => {
 		projectId: project.id,
 	});
 	const before = await agents.findById(id);
-	await expect(orchestrator.apply(plan)).rejects.toBeInstanceOf(ConflictError);
+	await expect(applyPlan(plan)).rejects.toBeInstanceOf(ConflictError);
 	expect(await agents.findById(id)).toEqual(before);
 	expect(await tasks.findByAgentId(id)).toEqual([]);
 });
@@ -1417,7 +1438,7 @@ it.each(['create', 'update'] as const)(
 		);
 		await linkUserToProject(member, project, denied.slug);
 		const before = await agents.findByProjectId(project.id);
-		await expect(orchestrator.apply(plan)).rejects.toBeInstanceOf(ForbiddenError);
+		await expect(applyPlan(plan)).rejects.toBeInstanceOf(ForbiddenError);
 		expect(await agents.findByProjectId(project.id)).toEqual(before);
 	},
 );
@@ -1442,7 +1463,7 @@ it('rejects a static child workflow outside the destination project at save time
 			nodeParameters: { workflowId: { __rl: true, value: workflow.id, mode: 'id' } },
 		},
 	});
-	await expect(orchestrator.apply(plan)).rejects.toThrow(
+	await expect(applyPlan(plan)).rejects.toThrow(
 		`Workflow "${workflow.id}" is missing or inaccessible.`,
 	);
 	expect(await agents.findByProjectId(project.id)).toEqual([]);
@@ -1464,7 +1485,7 @@ it.each(['body', 'task', 'credential', 'policy'] as const)(
 			item.config!.credential = 'unavailable';
 		} else denySaves = true;
 		const effects = vi.spyOn(Container.get(AgentSaveCompletionService), 'definitionSaved');
-		const apply = orchestrator.apply(plan);
+		const apply = applyPlan(plan);
 		if (failure === 'policy') await expect(apply).rejects.toBeInstanceOf(PolicyViolationError);
 		else await expect(apply).rejects.toThrow(/without a body|cron|missing or inaccessible/i);
 		expect(await agents.findByProjectId(project.id)).toEqual([]);
@@ -1691,7 +1712,6 @@ describe('Skill snapshot packages', () => {
 	const currentVersionId = '22222222-2222-4222-8222-222222222222';
 
 	function snapshotsFixture(input = fixture()) {
-		input.manifest.packageFormatVersion = '3';
 		const target = `${input.manifest.projects?.[0]?.target ? `${input.manifest.projects[0].target}/` : ''}skills/shared`;
 		input.manifest.skills = [{ id: 'shared', name: 'Reference', target }];
 		input.files[`${target}/skill.json`] = {
@@ -1740,7 +1760,7 @@ describe('Skill snapshot packages', () => {
 		await createAgent({ projectId: project.id, schema: { name, model: '', instructions: '' } });
 
 	it.each([false, true])(
-		'rejects missing format-3 Skills before writes (project: %s)',
+		'rejects missing format-1 Skills before writes (project: %s)',
 		async (wholeProject) => {
 			const input = snapshotsFixture(fixture(wholeProject));
 			input.manifest.skills = [];
@@ -1763,7 +1783,7 @@ describe('Skill snapshot packages', () => {
 	);
 
 	it.each(['whole', 'selection'])(
-		'previews and applies format-3 Skills through the %s shared API',
+		'previews and applies format-1 Skills through the %s shared API',
 		async (mode) => {
 			const input = snapshotsFixture(fixture(true));
 			input.manifest.agents = [];
@@ -1848,7 +1868,6 @@ describe('Skill snapshot packages', () => {
 
 	it('imports an Agent only into its own nested project', async () => {
 		const input = fixture(true);
-		input.manifest.packageFormatVersion = '3';
 		input.manifest.skills = [];
 		for (const index of [0, 1]) source(input, index).config!.skills = [];
 		const nested = { id: 'nested_project', name: 'Nested', target: 'projects/operations/nested' };
@@ -1993,25 +2012,6 @@ describe('Skill snapshot packages', () => {
 		expect(await agents.count()).toBe(0);
 	});
 
-	it.each(['1', '2'] as const)(
-		'still rejects missing Skill dependencies in format %s',
-		async (format) => {
-			const input = fixture();
-			input.manifest.packageFormatVersion = format;
-			input.manifest.skills = [];
-			await expect(importSelected(input)).rejects.toMatchObject({
-				httpStatusCode: 422,
-				meta: {
-					issues: expect.arrayContaining([
-						expect.objectContaining({ type: 'agent-invalid', path: 'skills.support_source_skill' }),
-					]),
-				},
-			});
-			expect(await agents.count()).toBe(0);
-			expect(await readSkillTables()).toEqual([[], [], []]);
-		},
-	);
-
 	it('retains the original Agent error when all snapshots are unchanged', async () => {
 		await importSelected(snapshotsFixture());
 		const before = await readSkillTables();
@@ -2019,6 +2019,26 @@ describe('Skill snapshot packages', () => {
 		vi.spyOn(Container.get(AgentImporter), 'apply').mockRejectedValueOnce(error);
 		await expect(importSelected(snapshotsFixture())).rejects.toBe(error);
 		expect(await readSkillTables()).toEqual(before);
+	});
+
+	it('reports a current Skill change only for the follower, once across retries', async () => {
+		const input = snapshotsFixture();
+		await importSelected(input);
+		const skill = packageSkill(input);
+		reviseSkill(skill, 'New current instructions.');
+		telemetry.track.mockClear();
+		await importSelected(input);
+		await importSelected(input);
+		expect(
+			telemetry.track.mock.calls.filter(([event]) =>
+				Object.is(event, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT),
+			),
+		).toEqual([
+			[
+				TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT,
+				expect.objectContaining({ agent_id: 'research_source', changed_parts: ['skills'] }),
+			],
+		]);
 	});
 
 	it('imports exact pins and followers with only the required saved snapshots', async () => {
@@ -2349,6 +2369,47 @@ describe('Skill snapshot packages', () => {
 		expect(await agents.count()).toBe(0);
 	});
 
+	it('imports a distinct Skill version with identical content only once across retries', async () => {
+		const input = snapshotsFixture();
+		source(input, 0).config!.skills = [
+			{ type: 'skill', id: 'shared', versionId: currentVersionId },
+		];
+		const content = {
+			name: 'Reference',
+			description: 'Reference information',
+			instructions: 'Current instructions.',
+		};
+		const original = await createSkill({ id: 'shared', projectId: project.id, content });
+		vi.spyOn(tasks, 'replaceForAgent').mockRejectedValueOnce(new Error('Agent write failed'));
+		await expect(importSelected(input)).rejects.toMatchObject({
+			meta: {
+				skills: [{ snapshots: { mappings: [{ originVersionId: currentVersionId, version: 2 }] } }],
+			},
+		});
+		const history = await findSkillVersions('shared');
+		expect(history).toMatchObject([
+			{ id: original.versionId, version: 1, originVersionId: null },
+			{ version: 2, originVersionId: currentVersionId, instructions: 'Current instructions.' },
+		]);
+		const versionId = history[1].id;
+
+		const { result } = await importSelected(input);
+		expect(await findSkillVersions('shared')).toEqual(history);
+		expect(await findLatestSkillVersion('shared')).toMatchObject({ ...content, id: versionId });
+		expect(result.skills).toMatchObject([
+			{
+				status: 'unchanged',
+				snapshots: {
+					mappings: [{ originVersionId: currentVersionId, versionId, version: 2 }],
+					addedVersionIds: [],
+					currentVersionId: versionId,
+					preservationVersionId: null,
+				},
+			},
+		]);
+		expect(result.agents[0].skillRefs).toEqual([{ type: 'skill', id: 'shared', versionId }]);
+	});
+
 	it('reports committed snapshots when an Agent write fails and reuses them on retry', async () => {
 		const failed = vi
 			.spyOn(tasks, 'replaceForAgent')
@@ -2646,26 +2707,22 @@ describe('Skill snapshot packages', () => {
 		expect(await findSkill('removed')).toBeNull();
 	});
 
-	it.each([
-		{ format: '2', bundled: false },
-		{ format: '3', bundled: false },
-		{ format: '3', bundled: true },
-	] as const)(
-		'omits unused Skill results for format $format (bundled: $bundled)',
-		async ({ format, bundled }) => {
-			const input = format === '3' ? snapshotsFixture() : fixture();
-			input.manifest.packageFormatVersion = format;
-			if (!bundled) input.manifest.skills = [];
-			for (let i = 0; i < input.manifest.agents.length; i++) source(input, i).config!.skills = [];
-			const { result } = await importSelected(input);
-			expect(result).not.toHaveProperty('skills');
-			expect(result.counts).not.toHaveProperty('skills');
-			for (const agent of result.agents) {
-				if (format === '3') expect(agent.skillRefs).toEqual([]);
-				else expect(agent).not.toHaveProperty('skillRefs');
-			}
-		},
-	);
+	it.each([true, false])('omits unused Skill results (bundled: %s)', async (bundled) => {
+		const input = snapshotsFixture();
+		if (!bundled) input.manifest.skills = [];
+		for (let i = 0; i < input.manifest.agents.length; i++) source(input, i).config!.skills = [];
+		const queries = vi.spyOn(Container.get(DataSource).logger, 'logQuery');
+		const { result } = await importSelected(input);
+		expect(result).not.toHaveProperty('skills');
+		expect(result.counts).not.toHaveProperty('skills');
+		expect(result.agents).toHaveLength(2);
+		for (const agent of result.agents) expect(agent.skillRefs).toEqual([]);
+		// Planning and saving use up to six dependency reads per Agent. Do not add a result lookup.
+		const reads = queries.mock.calls.filter(([sql]) =>
+			/^SELECT .*agent_skill_dependency/i.test(sql),
+		);
+		expect(reads.length).toBeLessThanOrEqual(6 * result.agents.length);
+	});
 
 	it('requires a current snapshot when the request directly selects a pinned-only Skill', async () => {
 		const input = snapshotsFixture();

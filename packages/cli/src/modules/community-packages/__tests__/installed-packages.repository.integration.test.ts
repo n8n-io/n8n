@@ -1,10 +1,12 @@
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import type { PackageDirectoryLoader } from 'n8n-core';
 
 import { NODE_PACKAGE_PREFIX } from '@/constants';
 
-import { InstalledNodesRepository } from '../installed-nodes.repository';
+import { InstalledNodes } from '../installed-nodes.entity';
+import { InstalledPackages } from '../installed-packages.entity';
 import { InstalledPackagesRepository } from '../installed-packages.repository';
 
 const PACKAGE_NAME = `${NODE_PACKAGE_PREFIX}test`;
@@ -22,19 +24,22 @@ const buildLoader = (version: string, nodes: LoaderNode[]): PackageDirectoryLoad
 
 describe('InstalledPackagesRepository', () => {
 	let repository: InstalledPackagesRepository;
-	let installedNodesRepository: InstalledNodesRepository;
+	let installedPackagesTable: Repository<InstalledPackages>;
+	let installedNodesTable: Repository<InstalledNodes>;
 
 	beforeAll(async () => {
 		await testModules.loadModules(['community-packages']);
 		await testDb.init();
 		repository = Container.get(InstalledPackagesRepository);
-		installedNodesRepository = Container.get(InstalledNodesRepository);
+		const dataSource = Container.get(DataSource);
+		installedPackagesTable = dataSource.getRepository(InstalledPackages);
+		installedNodesTable = dataSource.getRepository(InstalledNodes);
 	});
 
 	beforeEach(async () => {
 		// Delete nodes before packages to satisfy the foreign key
-		await installedNodesRepository.delete({});
-		await repository.delete({});
+		await installedNodesTable.delete({});
+		await installedPackagesTable.delete({});
 	});
 
 	afterAll(async () => {
@@ -45,19 +50,21 @@ describe('InstalledPackagesRepository', () => {
 		test('should replace the previous package and its nodes in a single record', async () => {
 			const previous = await repository.saveInstalledPackageWithNodes(
 				buildLoader('1.0.0', [{ name: 'nodeA', displayName: 'Node A', version: 1 }]),
+				{},
 			);
 
 			await repository.replaceInstalledPackageWithNodes(
 				previous,
 				buildLoader('2.0.0', [{ name: 'nodeA', displayName: 'Node A', version: 2 }]),
+				{},
 			);
 
-			const packages = await repository.find({ relations: ['installedNodes'] });
+			const packages = await installedPackagesTable.find({ relations: ['installedNodes'] });
 			expect(packages).toHaveLength(1);
 			expect(packages[0].packageName).toBe(PACKAGE_NAME);
 			expect(packages[0].installedVersion).toBe('2.0.0');
 
-			const nodes = await installedNodesRepository.find();
+			const nodes = await installedNodesTable.find();
 			expect(nodes).toHaveLength(1);
 			expect(nodes[0].type).toBe(`${PACKAGE_NAME}.nodeA`);
 			expect(nodes[0].latestVersion).toBe(2);
@@ -66,6 +73,7 @@ describe('InstalledPackagesRepository', () => {
 		test('should preserve the previous record when persisting the new one fails', async () => {
 			const previous = await repository.saveInstalledPackageWithNodes(
 				buildLoader('1.0.0', [{ name: 'nodeA', displayName: 'Node A', version: 1 }]),
+				{},
 			);
 
 			// A loader whose nodeTypes lack the loaded node makes the transaction throw mid-way
@@ -76,10 +84,10 @@ describe('InstalledPackagesRepository', () => {
 			} as unknown as PackageDirectoryLoader;
 
 			await expect(
-				repository.replaceInstalledPackageWithNodes(previous, brokenLoader),
+				repository.replaceInstalledPackageWithNodes(previous, brokenLoader, {}),
 			).rejects.toThrow();
 
-			const packages = await repository.find({ relations: ['installedNodes'] });
+			const packages = await installedPackagesTable.find({ relations: ['installedNodes'] });
 			expect(packages).toHaveLength(1);
 			expect(packages[0].installedVersion).toBe('1.0.0');
 			expect(packages[0].installedNodes).toHaveLength(1);

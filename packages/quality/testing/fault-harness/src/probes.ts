@@ -3,6 +3,8 @@ import { poll } from './poll';
 /** Runs one command in a container and returns its trimmed output. */
 type Exec = (command: string[]) => Promise<string>;
 
+export const FINAL_STATUSES: readonly string[] = ['success', 'error', 'crashed', 'canceled'];
+export const ENGINE_FINAL_STATUSES: readonly string[] = ['completed', 'failed', 'cancelled'];
 const PENDING_STATUSES = ['', 'new', 'running', 'waiting'];
 const STALLED_ERROR = 'failed to be processed too many times';
 
@@ -81,6 +83,15 @@ export class PostgresProbe {
 			(execution) => done(execution.status),
 			timeoutMs,
 		);
+	}
+}
+
+/** Postgres probe for the engine v2 database, `n8n_engine`. */
+export class EngineProbe {
+	constructor(private readonly query: (sql: string) => Promise<string>) {}
+
+	async sql(query: string): Promise<string> {
+		return await this.query(query);
 	}
 }
 

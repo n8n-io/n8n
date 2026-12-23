@@ -32,6 +32,18 @@ const tree = buildPreviewTree(billingPreview(), {
 });
 const renderComponent = createComponentRenderer(PromotionResourceTree);
 
+// The tooltip opens after a delay of 700 ms. A test that expects no tooltip moves a fake clock past it.
+const hoverPastTooltipDelay = async (element: HTMLElement) => {
+	vi.useFakeTimers();
+	try {
+		const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+		await user.hover(element);
+		await vi.advanceTimersByTimeAsync(800);
+	} finally {
+		vi.useRealTimers();
+	}
+};
+
 function render(selectedKeys: string[]) {
 	const selected = new Set(selectedKeys);
 	return renderComponent({
@@ -195,9 +207,13 @@ describe('PromotionResourceTree', () => {
 	describe('dependencies that stop an Apply', () => {
 		// "Invoice reconciliation" (w1) uses a credential that the project cannot use.
 		const outside = listDependencyBlockers([unsharedCredential]);
-		const renderBlocked = (blockerList: Blocker[], missing = [unsharedCredential]) => {
+		const renderBlocked = (
+			blockerList: Blocker[],
+			missing = [unsharedCredential],
+			selectedKeys = ['workflow:w3'],
+		) => {
 			const blockers = indexBlockers(blockerList);
-			const selected = new Set(['workflow:w3']);
+			const selected = new Set(selectedKeys);
 			return renderComponent({
 				pinia: createTestingPinia(),
 				props: {
@@ -231,6 +247,27 @@ describe('PromotionResourceTree', () => {
 			).toHaveAccessibleName(
 				"This credential exists, but 1 workflow that depends on it can't use it. Ask an admin to share it with this project.",
 			);
+		});
+
+		it('should say on the disabled checkbox of a stopped workflow why users cannot select it', async () => {
+			const { getAllByTestId, findByTestId } = renderBlocked(outside);
+
+			await userEvent.hover(
+				row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-checkbox-hint'),
+			);
+
+			expect(await findByTestId('tooltip-content')).toHaveTextContent('1 issue needs your action.');
+		});
+
+		it('should not show the hint on the checkbox of a selected stopped workflow, which users can clear', async () => {
+			const { getAllByTestId, queryByTestId } = renderBlocked(outside, undefined, ['workflow:w1']);
+			const workflow = row(getAllByTestId, 'workflow:w1');
+			expect(workflow.getByRole('checkbox')).toBeChecked();
+			expect(workflow.getByRole('checkbox')).toBeEnabled();
+
+			await hoverPastTooltipDelay(workflow.getByTestId('promotion-preview-tree-checkbox-hint'));
+
+			expect(queryByTestId('tooltip-content')).not.toBeInTheDocument();
 		});
 
 		it('should count each issue that stops a workflow, of both kinds', () => {

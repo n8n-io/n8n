@@ -493,6 +493,8 @@ describe('AgentRepository', () => {
 				transactionRunner,
 				Container.get(AgentSkillRefsService),
 				definitionService,
+				mock(),
+				mock(),
 			);
 			const readTask = taskRepo.findByIdAndAgentId.bind(taskRepo);
 			vi.spyOn(taskRepo, 'findByIdAndAgentId').mockImplementationOnce(async (id, agentId) => {

@@ -113,13 +113,14 @@ it('writes the switches only when the export asks for them', async () => {
 	const { id } = await skillWith({ availableToAssistant: true, availableToMCP: false });
 
 	const plain = await readPackage(await exportSkill(id));
-	expect(plain.manifest.packageFormatVersion).toBe('2');
+	expect(plain.manifest.packageFormatVersion).toBe('1');
+	expect(plain.skills[0]).toMatchObject({ id, snapshots: [{ skill: content }] });
 	expect(plain.skills[0]).not.toHaveProperty('availableToAssistant');
 	expect(plain.skills[0]).not.toHaveProperty('availableToMCP');
 
 	const withAvailability = await readPackage(await exportSkill(id, true));
 	expect(withAvailability.manifest).toMatchObject({
-		packageFormatVersion: '3',
+		packageFormatVersion: '1',
 		selectedSkillIds: [id],
 	});
 	expect(withAvailability.skills[0]).toMatchObject({
@@ -225,7 +226,7 @@ describe('while the preview flag is off', () => {
 			'includeSkillAvailability is not available on this instance.',
 		);
 		const plain = await readPackage(await exportSkill(id));
-		expect(plain.manifest.packageFormatVersion).toBe('2');
+		expect(plain.manifest.packageFormatVersion).toBe('1');
 	});
 
 	it('refuses a package with Skill availability', async () => {

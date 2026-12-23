@@ -47,6 +47,7 @@ type SnapshotPlanItem = {
 	sourceSkillId: string;
 	status: 'created' | 'updated' | 'unchanged' | 'skipped';
 	input: SkillSnapshotImportInput;
+	previousContentHash?: string;
 	preview: Awaited<ReturnType<SkillService['previewSnapshotImport']>>;
 	/** Only the switches that the import changes. */
 	availability?: Partial<SkillAvailability>;
@@ -222,6 +223,7 @@ export class SkillSnapshotPlanner {
 				}
 				plan.items.push({
 					sourceSkillId: skill.id,
+					previousContentHash: latest?.contentHash,
 					input,
 					preview,
 					...(availability ? { availability } : {}),
