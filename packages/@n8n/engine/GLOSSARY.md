@@ -58,7 +58,7 @@ Use these terms in code, comments and reviews. Keep definitions short. Add new t
 | **Graph step** | A step for a node that the graph reaches. The execution, node and iteration uniquely identify it. Only graph steps count toward execution completion. |
 | **Spawned step** | A step for an action. The declaring step, round and action position uniquely identify it. |
 | **Step status** | The state of a step (`StepStatus`): `queued`, `running`, `waiting`, `completed`, `failed`, `skipped` or `cancelled`. |
-| **Settled step** | A `completed`, `failed`, `skipped` or `cancelled` step. Its worker is done with it, and the orchestrator applies the outcome. A `failed` step can still change: the orchestrator can give it another run. The name is under review (CET-1593). |
+| **Settled step** | A `completed`, `failed`, `skipped` or `cancelled` step. Its worker is done with it, and the orchestrator applies the outcome. A `failed` step can still change: the orchestrator can give it another run, or complete it and go on past the failure. The name is under review (CET-1593). |
 | **Decided step** | A `completed`, `skipped` or `cancelled` step (`DECIDED_STEP_STATUSES`). Its status and outputs are final. Planning reads decided steps only. |
 | **Skipped step** | A step the engine creates in the `skipped` state because no incoming edge is live. |
 | **Decidable step** | A step whose predecessors are all decided. The engine can now run or skip it. |
