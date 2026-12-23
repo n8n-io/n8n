@@ -1755,6 +1755,31 @@ export function describeTestChatAcrossMains(
 				expect(detailOf(after.session, after.toolCallId)).toBeUndefined();
 			});
 
+			it.runIf(createWithClock)(
+				'keeps the message about a dropped save as long as the saved world of the chat',
+				async () => {
+					let offset = 0;
+					const clocked = createWithClock!(() => Date.now() + offset);
+					const mainA = startMain('main-a', {}, clocked);
+					const mainB = startMain('main-b', {}, clocked);
+					const testChatId = newTestChat();
+					await turn(mainA, testChatId, 'Read_Slack');
+					// The dropped world has no held action, so it lives for the idle time only. The world
+					// that main B saved has one, so it lives longer.
+					const dropped = await startTurn(mainA, testChatId);
+					const kept = await turn(mainB, testChatId, 'Send_Slack');
+					await dropped.saveWorld();
+
+					offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - 60_000;
+					await kept.session.saveWorld();
+					offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 60_000;
+
+					const next = await turn(mainB, testChatId, 'Read_Slack');
+					expect(messageTexts(next.output)).toContain(MESSAGE);
+					expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				},
+			);
+
 			it('does not tell the user about a save that a reset dropped', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();

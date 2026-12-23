@@ -25,6 +25,7 @@ describe('RedisSimulationWorldStore keys', () => {
 		expect(hashedPart(store.claimKey(key, 'tc-1'))).toBe(world);
 		expect(hashedPart(store.claimKey(key, 'tc-2'))).toBe(world);
 		expect(hashedPart(store.generationKey(key))).toBe(world);
+		expect(hashedPart(store.saveLostKey(key, 0))).toBe(world);
 	});
 
 	it('spreads the chats over the slots when the prefix has no hash tag', () => {

@@ -79,8 +79,9 @@ export interface SimulationWorldStore {
 
 	/**
 	 * Records that a main dropped its save of the chat, for `ttlMs`. The mark stays until a turn
-	 * of the chat, on any main, tells the user. It belongs to the reset generation of the
-	 * dropped world, so a world from after a reset never finds it.
+	 * of the chat, on any main, tells the user, and at least as long as each world saved after
+	 * it. It belongs to the reset generation of the dropped world. When the chat was reset since,
+	 * nothing is recorded: the check and the write are one atomic step.
 	 */
 	markSaveLost(key: string, generation: number, ttlMs: number): Promise<void>;
 
@@ -147,6 +148,11 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		this.entries.set(key, { revision, data, expiresAt });
 		// The generation must not expire before a world saved in it.
 		if (current && current.expiresAt < expiresAt) current.expiresAt = expiresAt;
+		// A world must not live longer than the message about a save that was dropped before it.
+		const lostKey = saveLostKeyOf(key, generation);
+		const lostUntil = this.lostSaves.get(lostKey);
+		if (lostUntil !== undefined && lostUntil > now && lostUntil < expiresAt)
+			this.lostSaves.set(lostKey, expiresAt);
 		// A claim must not expire before a world that still lists its action as pending.
 		for (const actionId of pendingActionIds) {
 			const claim = this.claims.get(claimKeyOf(key, actionId));
@@ -193,6 +199,7 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 	}
 
 	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
+		if ((this.liveGeneration(key)?.value ?? 0) !== generation) return;
 		const now = this.now();
 		for (const [other, until] of this.lostSaves) if (until <= now) this.lostSaves.delete(other);
 		this.lostSaves.set(saveLostKeyOf(key, generation), now + ttlMs);

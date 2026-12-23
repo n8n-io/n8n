@@ -18,9 +18,9 @@ import type { SimulationWorldStore } from './simulation-world-store';
  * revision is the server time in microseconds, and always above the last one in the hash, also
  * after a delete, so a revision never repeats.
  *
- * The generation and each claim in KEYS[3..] then live at least as long as the saved world. A
- * claim that is absent stays absent. All keys share the hash tag of the chat, so the script runs
- * on Redis Cluster.
+ * The generation, the mark of a dropped save in KEYS[3] and each claim in KEYS[4..] then live at
+ * least as long as the saved world. A key that is absent stays absent. All keys share the hash
+ * tag of the chat, so the script runs on Redis Cluster.
  */
 const SAVE_SCRIPT = `
 local fields = redis.call('HMGET', KEYS[1], 'revision', 'data')
@@ -79,6 +79,17 @@ return redis.call('HDEL', KEYS[1], 'data')
 const RELEASE_SCRIPT = `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])
+`;
+
+/**
+ * Marks a dropped save in KEYS[1] for ARGV[2] ms, only while the reset generation in KEYS[2] is
+ * still ARGV[1]. A mark from after a reset could outlive the generation key, and a new world
+ * would then find it.
+ */
+const MARK_SAVE_LOST_SCRIPT = `
+if (redis.call('GET', KEYS[2]) or '0') ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], '1', 'PX', ARGV[2])
+return 1
 `;
 
 /**
@@ -142,6 +153,7 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		const keys = [
 			this.worldKey(key),
 			this.generationKey(key),
+			this.saveLostKey(key, generation),
 			...pendingActionIds.map((actionId) => this.claimKey(key, actionId)),
 		];
 		const revision = await this.client.eval(
@@ -205,7 +217,14 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	}
 
 	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
-		await this.client.set(this.saveLostKey(key, generation), '1', 'PX', toPositiveMs(ttlMs));
+		await this.client.eval(
+			MARK_SAVE_LOST_SCRIPT,
+			2,
+			this.saveLostKey(key, generation),
+			this.generationKey(key),
+			String(generation),
+			String(toPositiveMs(ttlMs)),
+		);
 	}
 
 	async hasSaveLost(key: string, generation: number): Promise<boolean> {

@@ -887,12 +887,14 @@ export class SimulationSessionService {
 					{ worldId },
 				);
 				// The changes of this turn or Run are gone, so the next turn on any main tells the
-				// user. After a reset no world has this generation, so nobody reads the mark.
-				await store.markSaveLost(key, generation, ttlMs).catch((error: unknown) =>
-					this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
-						error: error instanceof Error ? error.message : String(error),
-					}),
-				);
+				// user. The world that was saved first can live longer than this one, up to the cap.
+				await store
+					.markSaveLost(key, generation, HELD_ACTIONS_MAX_SESSION_LIFETIME_MS)
+					.catch((error: unknown) =>
+						this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
+							error: error instanceof Error ? error.message : String(error),
+						}),
+					);
 				// Its revision is old, so each later save would fail too. Not `dropSession`: the
 				// saved world is newer, or the reset already cleared it.
 				if (this.sessions.get(key) === entry) {
