@@ -33,7 +33,6 @@ import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/exec
 import type { PrometheusLeaseMetricsService } from '../prometheus/lease-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
-import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
@@ -92,7 +91,6 @@ describe('PrometheusMetricsService', () => {
 	let lease: Mocked<PrometheusLeaseMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
-	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
 	let codeSandbox: Mocked<PrometheusCodeSandboxMetricsService>;
 	let agentQueue: Mocked<PrometheusAgentQueueMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
@@ -136,7 +134,6 @@ describe('PrometheusMetricsService', () => {
 			lease,
 			license,
 			ssoLogin,
-			modelUsage,
 			codeSandbox,
 			agentQueue,
 			databaseIndependentRoutes,
@@ -186,7 +183,6 @@ describe('PrometheusMetricsService', () => {
 		lease = mock<PrometheusLeaseMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
-		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
 		codeSandbox = mock<PrometheusCodeSandboxMetricsService>({ enabled: true });
 		agentQueue = mock<PrometheusAgentQueueMetricsService>({ enabled: true });
 
@@ -237,7 +233,6 @@ describe('PrometheusMetricsService', () => {
 			expect(lease.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
-			expect(modelUsage.init).toHaveBeenCalledWith(options);
 			expect(codeSandbox.init).toHaveBeenCalledWith(options);
 		});
 

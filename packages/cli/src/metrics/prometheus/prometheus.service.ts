@@ -25,7 +25,6 @@ import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
-import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
@@ -83,7 +82,6 @@ export class PrometheusMetricsService {
 		lease: PrometheusLeaseMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
-		modelUsage: PrometheusModelUsageMetricsService,
 		codeSandbox: PrometheusCodeSandboxMetricsService,
 		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
@@ -123,7 +121,6 @@ export class PrometheusMetricsService {
 			lease,
 			license,
 			ssoLogin,
-			modelUsage,
 			codeSandbox,
 			agentQueue,
 		];
