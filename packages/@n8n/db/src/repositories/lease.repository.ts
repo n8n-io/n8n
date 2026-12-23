@@ -57,6 +57,8 @@ export interface ClaimableLease {
 	failedStartAttempts: number;
 	revokedAt: Date | null;
 	lockedAt: Date;
+	/** True when the claiming session already held the row, which then had no holder. */
+	stranded: boolean;
 }
 
 export interface LeaseAssignment {
@@ -249,6 +251,7 @@ export class LeaseRepository {
 			failedStartAttempts: row.failedStartAttempts,
 			revokedAt: row.revokedAt,
 			lockedAt,
+			stranded: row.leaseSessionId === filter.claimingSessionId,
 		}));
 	}
 

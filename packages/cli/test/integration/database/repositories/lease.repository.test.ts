@@ -235,6 +235,18 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({ excludedKeys: k('running') })).toEqual(['stranded']);
 		});
 
+		it('marks only the rows of the own session as stranded', async () => {
+			await insertLease('own', { leaseSessionId: ownSessionId });
+			await insertLease('expired', { leaseSessionId: await insertSession(-60_000) });
+
+			const rows = await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) => await repository.lockAndFetchClaimable(filter(), 10, ctx),
+			);
+
+			expect(rows.filter((row) => row.stranded).map((row) => row.id)).toEqual([idOf('own')]);
+		});
+
 		it('takes rows of the own session at maxFailedStartAttempts once their next start attempt has passed', async () => {
 			const exhausted = { leaseSessionId: ownSessionId, failedStartAttempts: 5 };
 			await insertLease('passed', {
@@ -333,6 +345,7 @@ describe('LeaseRepository', () => {
 					failedStartAttempts: 3,
 					revokedAt: null,
 					lockedAt: expect.any(Date),
+					stranded: false,
 				},
 			]);
 			expect(rows[0].lockedAt.getTime()).toBeGreaterThanOrEqual(before);

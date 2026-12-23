@@ -332,21 +332,29 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async claimRound(): Promise<boolean> {
-		const { kind, config, session, metrics } = this.deps;
+		const { kind, config, session, clock, logger, metrics } = this.deps;
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
 		const batch = this.claimBatch;
+		const startedMs = clock.monotonicMs();
 		// The database timeout cannot end a claim on a dead connection, so the round also gives up on its own.
 		const claimed = await withTimeout(
-			this.claimLeases(sessionId, batch),
+			this.claimLeases(sessionId, batch, startedMs),
 			config.heldLeaseCheckTimeoutMs,
 			() => new OperationalError('Lease claim timed out'),
 		);
-		this.claimBatch = Math.min(config.claimBatch, batch * 2);
+		// A claim that used more than half of the limit would pass it at twice the batch.
+		if (clock.monotonicMs() - startedMs < config.heldLeaseCheckTimeoutMs / 2) {
+			this.claimBatch = Math.min(config.claimBatch, batch * 2);
+		}
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
+		const strandedKeys = claimed.filter(({ row }) => row.stranded).map(({ row }) => row.key);
+		if (strandedKeys.length > 0) {
+			logger.info('Claimed stranded leases again', { kind, keys: strandedKeys });
+		}
 		// Holders start only after commit, and a session that has since been replaced no longer holds these rows.
 		if (this.stopped || session.currentSessionId !== sessionId) return false;
 		for (const { row, fencingToken, failedStartAttempts, lockReadAtMs } of claimed) {
@@ -359,14 +367,24 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	/** Claims up to `batch` leases for the session and returns the claimed leases once the claim committed. */
-	private async claimLeases(sessionId: string, batch: number): Promise<ClaimedLease[]> {
+	private async claimLeases(
+		sessionId: string,
+		batch: number,
+		startedMs: number,
+	): Promise<ClaimedLease[]> {
 		const { kind, config, leases, kinds, sessions, txRunner, clock } = this.deps;
 		const timeoutMs = config.heldLeaseCheckTimeoutMs;
-		const startedMs = clock.monotonicMs();
+		// The round no longer waits for a claim past its limit, so a commit would leave the leases without holders.
+		const assertWithinLimit = (): void => {
+			if (clock.monotonicMs() - startedMs >= timeoutMs) {
+				throw new OperationalError('Lease claim timed out');
+			}
+		};
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, timeoutMs, {}))) return [];
 
 		return await txRunner.run({}, async (ctx) => {
+			assertWithinLimit();
 			await leases.limitFencedTransaction(
 				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
 				ctx,
@@ -394,10 +412,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				};
 			});
 			await leases.assignToSession(kind, sessionId, assignments, ctx);
-			// The round no longer waits for a claim past its limit, so a commit would leave the leases without holders.
-			if (clock.monotonicMs() - startedMs >= timeoutMs) {
-				throw new OperationalError('Lease claim timed out');
-			}
+			assertWithinLimit();
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,

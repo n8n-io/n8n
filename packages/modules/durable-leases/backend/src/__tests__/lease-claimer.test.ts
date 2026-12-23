@@ -57,6 +57,7 @@ describe('LeaseClaimer', () => {
 		failedStartAttempts,
 		revokedAt,
 		lockedAt: new Date('2027-01-01T00:00:10.000Z'),
+		stranded: false,
 	});
 
 	const heldLeases = () => hold.mock.calls.map(([lease]) => lease);
@@ -495,6 +496,53 @@ describe('LeaseClaimer', () => {
 
 			const limits = leases.lockAndFetchClaimable.mock.calls.map(([, limit]) => limit);
 			expect(limits).toEqual([BATCH, BATCH / 2, BATCH]);
+		});
+
+		it('keeps the batch after a claim that used more than half of its time limit', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValue(true);
+			leases.lockAndFetchClaimable
+				.mockResolvedValueOnce([row('a'), row('b')])
+				.mockResolvedValueOnce([row('a')]);
+			leases.assignToSession
+				.mockReturnValueOnce(new Promise(() => {}))
+				.mockImplementationOnce(
+					async () => await new Promise((resolve) => setTimeout(resolve, CHECK_TIMEOUT_MS * 0.6)),
+				);
+
+			await startAndPoll('session-1', POLL_MS * 2 + CHECK_TIMEOUT_MS * 1.6);
+
+			const limits = leases.lockAndFetchClaimable.mock.calls.map(([, limit]) => limit);
+			expect(limits).toEqual([BATCH, BATCH / 2, BATCH / 2]);
+		});
+
+		it('takes no lock for a claim whose search passed the time limit', async () => {
+			let finishSearch: (found: boolean) => void = () => {};
+			leases.hasClaimableWithoutLocking.mockReset();
+			leases.hasClaimableWithoutLocking.mockReturnValueOnce(
+				new Promise((resolve) => (finishSearch = resolve)),
+			);
+
+			await startAndPoll('session-1', POLL_MS + CHECK_TIMEOUT_MS);
+			finishSearch(true);
+			await vi.advanceTimersByTimeAsync(0);
+
+			await expect(txRunner.run.mock.results[0].value).rejects.toThrow('Lease claim timed out');
+			expect(kinds.lockAndFetchTokenCounter).not.toHaveBeenCalled();
+		});
+
+		it('logs the keys of the stranded leases that it claimed', async () => {
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([
+				{ ...row('a'), stranded: true },
+				row('b'),
+			]);
+
+			await startAndPoll();
+
+			expect(logger.info).toHaveBeenCalledExactlyOnceWith('Claimed stranded leases again', {
+				kind: 'test-kind',
+				keys: [{ workflowId: 'a' }],
+			});
 		});
 
 		it('bounds a held lease by its own session time left and fails it once the session changes', async () => {
