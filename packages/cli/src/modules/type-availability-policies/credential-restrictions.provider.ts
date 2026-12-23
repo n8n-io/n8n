@@ -1,4 +1,4 @@
-import type { CredentialRestriction } from '@n8n/api-types';
+import type { CredentialRestriction, PolicyViolation } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import type { CredentialRestrictionsProvider, CredentialToJudge } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -9,11 +9,13 @@ import { CredentialTypes } from '@/credential-types';
 
 import { toAvailabilityEntry } from './availability-entry';
 import { CREDENTIAL_TYPES_KIND, NODE_TYPES_KIND } from './constants';
+import { SaveTypeRestrictions } from './save-type-restrictions';
 import {
 	TypeAvailabilityPolicyService,
 	type AllProjectsEvaluation,
 	type ComposedTypeVerdict,
 } from './type-availability-policy.service';
+import { CREDENTIAL_TYPE_CHECK_ID, CREDENTIAL_TYPE_SUBJECT } from './type-violation';
 
 const HTTP_REQUEST_OAUTH_PARENTS = ['oAuth2Api', 'oAuth1Api'];
 
@@ -48,7 +50,25 @@ export class CredentialTypePolicyRestrictionsProvider implements CredentialRestr
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly licenseState: LicenseState,
 		private readonly credentialTypes: CredentialTypes,
+		private readonly saveTypeRestrictions: SaveTypeRestrictions,
 	) {}
+
+	/**
+	 * Judges only the credential type policy of one project, as the workflow save does. The list
+	 * judgement of `findRestrictions` also counts node policies, which the save does not refuse.
+	 */
+	async getCredentialTypeRestrictions(
+		projectId: string | null,
+		types: readonly string[],
+	): Promise<ReadonlyMap<string, PolicyViolation>> {
+		return await this.saveTypeRestrictions.read(
+			CREDENTIAL_TYPES_KIND,
+			CREDENTIAL_TYPE_CHECK_ID,
+			CREDENTIAL_TYPE_SUBJECT,
+			projectId,
+			types,
+		);
+	}
 
 	async findRestrictions(
 		credentials: CredentialToJudge[],

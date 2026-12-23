@@ -35,10 +35,33 @@ const NO_QUIET_REPLACEMENT =
 
 export const RESTRICTED_NODE_TYPE_NEXT_STEP = `A policy restricts this node type. ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
 
-const RESTRICTED_MATCHES =
-	'A policy restricts the node types in `restrictedMatches`. `violations` gives the reason for each type.';
+// Every result that sets one of these steps also returns `violations`, one for each restricted type.
+const restrictedTypes = (restricted: string) =>
+	`A policy restricts ${restricted}. \`violations\` gives the reason for each type.`;
 
-export const RESTRICTED_MATCHES_NEXT_STEP = `${RESTRICTED_MATCHES} If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
+const restrictedTypesNextStep = (restricted: string) =>
+	`${restrictedTypes(restricted)} If the task needs one of them: ${NO_QUIET_REPLACEMENT} ${RESTRICTED_TYPE_GUIDANCE}`;
+
+const RESTRICTED_NODE_MATCHES = 'the node types in `restrictedMatches`';
+
+export const RESTRICTED_MATCHES_NEXT_STEP = restrictedTypesNextStep(RESTRICTED_NODE_MATCHES);
+
+export const RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP = restrictedTypesNextStep(
+	'the credential types in `restrictedMatches`',
+);
+
+export const UNAVAILABLE_CREDENTIALS_NEXT_STEP = restrictedTypesNextStep(
+	'the credential types of the credentials marked `unavailable`',
+);
+
+export const RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP = restrictedTypesNextStep(
+	'the credential type in `restrictedType`',
+);
+
+// The gateway list has no `restrictedMatches`: the violations name the restricted types.
+export const RESTRICTED_GATEWAY_CREDENTIAL_TYPES_NEXT_STEP = restrictedTypesNextStep(
+	'the credential types that `violations` names',
+);
 
 const REPORT_RESTRICTION =
 	'Do not use it, and do not use another node type in its place. ' +
@@ -46,7 +69,7 @@ const REPORT_RESTRICTION =
 
 export const RESTRICTED_NODE_TYPE_REPORT_STEP = `A policy restricts this node type. ${REPORT_RESTRICTION}`;
 
-export const RESTRICTED_MATCHES_REPORT_STEP = `${RESTRICTED_MATCHES} If the task needs one of them: ${REPORT_RESTRICTION}`;
+export const RESTRICTED_MATCHES_REPORT_STEP = `${restrictedTypes(RESTRICTED_NODE_MATCHES)} If the task needs one of them: ${REPORT_RESTRICTION}`;
 
 const RESTRICTED_TYPE_KINDS = new Set<string>([
 	POLICY_VIOLATION_KIND.nodeTypeUnavailable,

@@ -1,6 +1,11 @@
 import { isZodSchema } from '@n8n/agents';
 import { zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
-import type { InstanceAiPermissions } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+	type InstanceAiPermissions,
+	type PolicyViolation,
+} from '@n8n/api-types';
 import type { Mock } from 'vitest';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
@@ -14,6 +19,12 @@ import {
 	createSetupCredentialsTool,
 	createTestCredentialTool,
 } from '../credentials.tool';
+import {
+	RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+	RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
+	RESTRICTED_GATEWAY_CREDENTIAL_TYPES_NEXT_STEP,
+	UNAVAILABLE_CREDENTIALS_NEXT_STEP,
+} from '../shared/policy-refusal';
 import { prepareWorkflowSetup } from '../workflows/prepare-workflow-setup';
 import type { SetupRequest } from '../workflows/setup-workflow.schema';
 import { analyzeWorkflow } from '../workflows/setup-workflow.service';
@@ -45,6 +56,7 @@ function createMockContext(
 			updateDescription: vi.fn().mockResolvedValue(undefined),
 			test: vi.fn().mockResolvedValue({ success: true }),
 			searchCredentialTypes: vi.fn().mockResolvedValue([]),
+			getCredentialTypeRestrictions: vi.fn().mockResolvedValue(new Map()),
 			getDocumentationUrl: vi.fn().mockResolvedValue(null),
 			getCredentialFields: vi.fn().mockResolvedValue([]),
 			isTestable: vi.fn().mockResolvedValue(true),
@@ -590,6 +602,210 @@ describe('credential tools', () => {
 
 			expect(context.credentialService.list).not.toHaveBeenCalled();
 			expect(result).toEqual({ credentials: [detail], notFound: ['missing'] });
+		});
+	});
+
+	// ── credential type policies ────────────────────────────────────────────
+
+	describe('credential type policies', () => {
+		const GMAIL = { type: 'gmailOAuth2', displayName: 'Gmail OAuth2 API' };
+		const GOOGLE = { type: 'googleApi', displayName: 'Google Service Account API' };
+		const blockedBy = (type: string): PolicyViolation => ({
+			kind: POLICY_VIOLATION_KIND.credentialTypeUnavailable,
+			checkId: 'credential-type-availability',
+			message: `Credential type "${type}" is blocked by an instance policy`,
+			subject: type,
+			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.credentialType,
+			scope: 'instance',
+			optInAvailable: false,
+		});
+		const GMAIL_VIOLATION = blockedBy(GMAIL.type);
+		const GMAIL_REASON = GMAIL_VIOLATION.message;
+
+		function createRestrictedContext(violation = GMAIL_VIOLATION) {
+			const context = createMockContext();
+			vi.mocked(context.credentialService.getCredentialTypeRestrictions!).mockImplementation(
+				async (types) =>
+					await Promise.resolve(
+						new Map(
+							violation.subject && types.includes(violation.subject)
+								? [[violation.subject, violation]]
+								: [],
+						),
+					),
+			);
+			return context;
+		}
+
+		it('returns a restricted search match in restrictedMatches, without its stored credentials', async () => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.searchCredentialTypes!).mockResolvedValue([
+				GMAIL,
+				GOOGLE,
+			]);
+
+			vi.mocked(context.credentialService.list).mockResolvedValue([
+				{ id: 'c1', name: 'Work Gmail', type: GMAIL.type, description: null },
+			]);
+
+			const result = await executeTool(
+				createSearchCredentialTypesTool(context),
+				{ query: 'gmail' },
+				noSuspendCtx(),
+			);
+
+			expect(context.credentialService.getCredentialTypeRestrictions).toHaveBeenCalledWith([
+				GMAIL.type,
+				GOOGLE.type,
+			]);
+			expect(result).toEqual({
+				results: [GOOGLE],
+				restrictedMatches: [{ ...GMAIL, reason: GMAIL_REASON }],
+				violations: [GMAIL_VIOLATION],
+				nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+			});
+		});
+
+		it('gives no generic auth fallback when every search match is restricted', async () => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.searchCredentialTypes!).mockResolvedValue([GMAIL]);
+
+			const result = await executeTool(
+				createSearchCredentialTypesTool(context),
+				{ query: 'gmail' },
+				noSuspendCtx(),
+			);
+
+			expect(result).toEqual({
+				results: [],
+				restrictedMatches: [{ ...GMAIL, reason: GMAIL_REASON }],
+				violations: [GMAIL_VIOLATION],
+				nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+			});
+		});
+
+		it('leaves a restricted type out of the setup suggestions', async () => {
+			const context = createRestrictedContext();
+			context.credentialService.credentialTypeExists = vi.fn().mockResolvedValue(false);
+			vi.mocked(context.credentialService.searchCredentialTypes!).mockImplementation(
+				async (query: string) => await Promise.resolve(query === 'gmail' ? [GMAIL, GOOGLE] : []),
+			);
+
+			const result = await executeTool(
+				createSetupCredentialsTool(context),
+				{ credentials: [{ credentialType: 'gmailOAuth2Api' }] },
+				suspendCtx(),
+			);
+
+			expect(result).toEqual(
+				expect.objectContaining({
+					error: 'unknown_credential_type',
+					suggestions: { gmailOAuth2Api: [GOOGLE] },
+				}),
+			);
+		});
+
+		it('marks listed credentials whose type is restricted', async () => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.list).mockResolvedValue([
+				{ id: '1', name: 'Work Gmail', type: GMAIL.type, description: null },
+				{ id: '2', name: 'Postgres account', type: 'postgres', description: null },
+			]);
+
+			const result = await executeTool(createListCredentialsTool(context), {}, noSuspendCtx());
+
+			expect(result).toEqual({
+				credentials: [
+					{
+						id: '1',
+						name: 'Work Gmail',
+						type: GMAIL.type,
+						description: null,
+						unavailable: GMAIL_REASON,
+					},
+					{ id: '2', name: 'Postgres account', type: 'postgres', description: null },
+				],
+				violations: [GMAIL_VIOLATION],
+				nextStep: UNAVAILABLE_CREDENTIALS_NEXT_STEP,
+				total: 2,
+				hasMore: false,
+			});
+		});
+
+		it('marks a credential read by id whose type is restricted', async () => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.get).mockResolvedValue({
+				id: '1',
+				name: 'Work Gmail',
+				type: GMAIL.type,
+				description: null,
+			});
+
+			const result = await executeTool(
+				createListCredentialsTool(context),
+				{ ids: ['1'] },
+				noSuspendCtx(),
+			);
+
+			expect(result).toEqual({
+				credentials: [
+					{
+						id: '1',
+						name: 'Work Gmail',
+						type: GMAIL.type,
+						description: null,
+						unavailable: GMAIL_REASON,
+					},
+				],
+				violations: [GMAIL_VIOLATION],
+				nextStep: UNAVAILABLE_CREDENTIALS_NEXT_STEP,
+			});
+		});
+
+		it.each([
+			{ label: 'no credential of the type is stored', stored: [] },
+			{
+				label: 'a credential of the type is stored',
+				stored: [{ id: '1', name: 'Work Gmail', type: GMAIL.type, description: null }],
+			},
+		])('reports a restricted type filter when $label', async ({ stored }) => {
+			const context = createRestrictedContext();
+			vi.mocked(context.credentialService.list).mockResolvedValue(stored);
+
+			const result = await executeTool(
+				createListCredentialsTool(context),
+				{ type: GMAIL.type },
+				noSuspendCtx(),
+			);
+
+			expect(result).toEqual({
+				credentials: stored.map((credential) => ({ ...credential, unavailable: GMAIL_REASON })),
+				restrictedType: { type: GMAIL.type, reason: GMAIL_REASON },
+				violations: [GMAIL_VIOLATION],
+				nextStep: RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
+				total: stored.length,
+				hasMore: false,
+			});
+		});
+
+		it('leaves a restricted type out of the n8n Connect credential types', async () => {
+			const ANTHROPIC_VIOLATION = blockedBy('anthropicApi');
+			const context = createRestrictedContext(ANTHROPIC_VIOLATION);
+			context.credentialService.listAiGatewayCredentialTypes = vi
+				.fn()
+				.mockResolvedValue(['openAiApi', 'anthropicApi']);
+
+			const result = await executeTool(
+				createSearchCredentialTypesTool(context),
+				{ gatewayCreditsOnly: true },
+				noSuspendCtx(),
+			);
+
+			expect(result).toEqual({
+				results: [{ type: 'openAiApi', gatewayCredits: true }],
+				violations: [ANTHROPIC_VIOLATION],
+				nextStep: RESTRICTED_GATEWAY_CREDENTIAL_TYPES_NEXT_STEP,
+			});
 		});
 	});
 

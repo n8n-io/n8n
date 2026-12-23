@@ -3,8 +3,10 @@ import type { ICredentialType } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
+import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
 import { CredentialTypePolicyRestrictionsProvider } from '../credential-restrictions.provider';
+import { SaveTypeRestrictions } from '../save-type-restrictions';
 import type {
 	ComposedTypeVerdict,
 	TypeAvailabilityPolicyService,
@@ -43,10 +45,12 @@ describe('CredentialTypePolicyRestrictionsProvider', () => {
 	const service = mock<TypeAvailabilityPolicyService>();
 	const licenseState = mock<LicenseState>();
 	const credentialTypes = mock<CredentialTypes>();
+	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const provider = new CredentialTypePolicyRestrictionsProvider(
 		service,
 		licenseState,
 		credentialTypes,
+		new SaveTypeRestrictions(service, licenseState, policyEnforcementService),
 	);
 
 	const evaluate = ({
@@ -209,5 +213,82 @@ describe('CredentialTypePolicyRestrictionsProvider', () => {
 		await expect(
 			provider.findRestrictions([{ type: 'uninstalledApi', projectId: 'p1' }]),
 		).resolves.toEqual([expect.objectContaining({ reason: 'typeRestricted' })]);
+	});
+
+	describe('getCredentialTypeRestrictions', () => {
+		beforeEach(() => {
+			policyEnforcementService.hasChecksFor.mockReturnValue(true);
+			service.evaluateComposedTypesFor.mockResolvedValue({
+				verdicts: verdicts(['slackApi', 'gmailOAuth2', 'acmeOAuth2Api'], {
+					slackApi: { scope: 'instance' },
+					gmailOAuth2: { scope: 'project', matchedRuleId: 'rule-1', optInAvailable: true },
+				}),
+				versions: [],
+			});
+		});
+
+		it('reports each denied type of the project as the violation the save check would report', async () => {
+			const restrictions = await provider.getCredentialTypeRestrictions('team-1', [
+				'slackApi',
+				'gmailOAuth2',
+				'acmeOAuth2Api',
+			]);
+
+			expect(service.evaluateComposedTypesFor).toHaveBeenCalledWith('credential-types', 'team-1', [
+				'slackApi',
+				'gmailOAuth2',
+				'acmeOAuth2Api',
+			]);
+			expect(service.evaluateComposedTypesForAllProjects).not.toHaveBeenCalled();
+			expect(restrictions).toEqual(
+				new Map([
+					[
+						'slackApi',
+						{
+							kind: 'credential-type-unavailable',
+							checkId: 'credential-type-availability',
+							message: 'Credential type "slackApi" is blocked by an instance policy',
+							subject: 'slackApi',
+							subjectType: 'credentialType',
+							scope: 'instance',
+							projectId: 'team-1',
+							optInAvailable: false,
+						},
+					],
+					[
+						'gmailOAuth2',
+						{
+							kind: 'credential-type-unavailable',
+							checkId: 'credential-type-availability',
+							message: 'Credential type "gmailOAuth2" is blocked by a project policy',
+							subject: 'gmailOAuth2',
+							subjectType: 'credentialType',
+							scope: 'project',
+							matchedRuleId: 'rule-1',
+							projectId: 'team-1',
+							optInAvailable: true,
+						},
+					],
+				]),
+			);
+		});
+
+		it.each([
+			{
+				label: 'the instance is not licensed',
+				arrange: () => licenseState.isLicensed.mockReturnValue(false),
+			},
+			{
+				label: 'no workflow save check is registered',
+				arrange: () => policyEnforcementService.hasChecksFor.mockReturnValue(false),
+			},
+		])('reports nothing and evaluates nothing when $label', async ({ arrange }) => {
+			arrange();
+
+			expect(await provider.getCredentialTypeRestrictions('team-1', ['slackApi'])).toEqual(
+				new Map(),
+			);
+			expect(service.evaluateComposedTypesFor).not.toHaveBeenCalled();
+		});
 	});
 });

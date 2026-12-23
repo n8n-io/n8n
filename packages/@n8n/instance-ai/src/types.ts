@@ -898,6 +898,11 @@ export interface CredentialTypeSearchResult {
 	documentationUrl?: string;
 }
 
+/** A credential type search match that a policy blocks. `reason` is the backend's message. */
+export interface RestrictedCredentialTypeMatch extends CredentialTypeSearchResult {
+	reason: string;
+}
+
 /** An HTTP-usable credential type with the API host(s) it authenticates against,
  *  derived from credential metadata. Used to steer the builder toward predefined
  *  credentials instead of generic auth. */
@@ -941,6 +946,14 @@ export interface InstanceAiCredentialService {
 	): CredentialFieldInfo[] | Promise<CredentialFieldInfo[]>;
 	/** Search available credential types by keyword. Returns matching types with display names. */
 	searchCredentialTypes?(query: string): Promise<CredentialTypeSearchResult[]>;
+	/**
+	 * The given credential types that a policy blocks in the thread project, each with the
+	 * violation that the save would report. Empty when the policy read fails: the workflow save
+	 * still enforces the policy.
+	 */
+	getCredentialTypeRestrictions?(
+		types: readonly string[],
+	): Promise<ReadonlyMap<string, PolicyViolation>>;
 	/** Whether a credential type with this exact registered name exists on the instance. */
 	credentialTypeExists?(credentialType: string): Promise<boolean>;
 	/** HTTP-usable credential types with the API host(s) they authenticate against,
