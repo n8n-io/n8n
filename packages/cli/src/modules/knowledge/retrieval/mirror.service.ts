@@ -249,20 +249,34 @@ export class KnowledgeMirrorService {
 	): void {
 		void (async () => {
 			await assertWritable();
-			if (!(await shouldSync())) return;
+			if (!(await shouldSync())) {
+				return;
+			}
+
 			// A delete can remove the last file before or during this sync. With no file, no sandbox is necessary.
 			const references = await this.loadKnowledgeFileLookup(scope);
-			if (references.files.length === 0) return;
+			if (references.files.length === 0) {
+				return;
+			}
+
 			try {
 				const runtime = await this.acquireKnowledgeRuntime(scope);
 				await this.ensureMirrorSynced(runtime, references.files);
 			} finally {
 				// Remote sync must not hold a database lock. Remove a mirror that finishes after deletion.
-				const isWritable = await assertWritable().then(
-					() => true,
-					() => false,
-				);
-				if (!isWritable || (await this.loadKnowledgeFileLookup(scope)).files.length === 0) {
+				let isWritable = true;
+				try {
+					await assertWritable();
+				} catch {
+					isWritable = false;
+				}
+
+				if (isWritable) {
+					const remaining = await this.loadKnowledgeFileLookup(scope);
+					if (remaining.files.length === 0) {
+						await this.sandboxProviderProxy.destroy(scope);
+					}
+				} else {
 					await this.sandboxProviderProxy.destroy(scope);
 				}
 			}
