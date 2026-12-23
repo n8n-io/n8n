@@ -1,3 +1,5 @@
+import { TOOL_NODE_BASE_TYPES } from 'n8n-workflow';
+
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { NodeTypes } from '@/node-types';
 
@@ -78,13 +80,23 @@ function credentialTypeAncestors(
 	return [...seen];
 }
 
+/**
+ * The base node type that a `name` rule also matches a node type by: the node that a tool node
+ * in `TOOL_NODE_BASE_TYPES` follows, or else the node that a generated `Tool` variant is made
+ * from. Not `NodeTypes.resolveBaseName` alone: that decides which code runs, and a tool node
+ * runs its own code.
+ */
+export function policedNodeBaseName(nodeTypes: NodeTypes, name: string): string {
+	return TOOL_NODE_BASE_TYPES.get(name) ?? nodeTypes.resolveBaseName(name).baseName;
+}
+
 export function policedTypeFor(
 	kind: string,
 	nodeTypes: NodeTypes,
 	loadNodesAndCredentials: LoadNodesAndCredentials,
 ): (name: string) => PolicedType {
 	if (kind === NODE_TYPES_KIND) {
-		return (name) => ({ name, baseName: nodeTypes.resolveBaseName(name).baseName });
+		return (name) => ({ name, baseName: policedNodeBaseName(nodeTypes, name) });
 	}
 
 	return (name) => ({
@@ -118,17 +130,21 @@ export function isPackageInstalled(
 
 /**
  * Whether a selector names something this instance has loaded, for the write-time
- * `notLoaded` warning. A `name` rule on a synthetic tool variant checks its base node.
+ * `notLoaded` warning. A `name` rule on a synthetic tool variant checks its base node. A tool
+ * node in `TOOL_NODE_BASE_TYPES` is a real node, so the check uses its own name.
  */
 export function loadedCheckFor(
 	kind: string,
 	nodeTypes: NodeTypes,
 	loadNodesAndCredentials: LoadNodesAndCredentials,
 ): (selector: PolicySelector) => boolean {
-	const policedType = policedTypeFor(kind, nodeTypes, loadNodesAndCredentials);
 	const isNameKnown =
 		kind === NODE_TYPES_KIND
-			? (name: string) => Object.hasOwn(loadNodesAndCredentials.knownNodes, name)
+			? (name: string) =>
+					Object.hasOwn(
+						loadNodesAndCredentials.knownNodes,
+						nodeTypes.resolveBaseName(name).baseName,
+					)
 			: (name: string) => isCredentialTypeKnown(loadNodesAndCredentials, name);
 
 	return (selector) => {
@@ -138,7 +154,7 @@ export function loadedCheckFor(
 			case 'extends':
 				return isCredentialTypeKnown(loadNodesAndCredentials, selector.value);
 			case 'name':
-				return isNameKnown(policedType(selector.value).baseName);
+				return isNameKnown(selector.value);
 		}
 	};
 }

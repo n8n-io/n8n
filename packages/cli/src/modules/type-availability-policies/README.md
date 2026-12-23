@@ -247,13 +247,19 @@ the place to read it.
 
 A `name` rule for a node also covers the `Tool` and `HitlTool` variants the registry generates
 from it at startup: a rule for `n8n-nodes-base.gmail` denies `n8n-nodes-base.gmailTool` and
-`n8n-nodes-base.gmailHitlTool` too. A real node whose name ends in `Tool` is not a variant of
-anything, and only its own name matches it. When one rule names the base and another names the
-variant, the first match in rule order decides, as it does when a `name` and a `package` rule
-overlap; a variant rule placed after its base rule can never match, and the write-time shadow
-lint warns about it. The verdict names the variant the user placed and the rule that decided.
-Grandfathering compares literal type names, so adding `gmailTool` to a workflow that already
-stores `gmail` is a new type and is judged.
+`n8n-nodes-base.gmailHitlTool` too. Some real tool nodes do the same job as another node, and
+follow that node in the same way. `TOOL_NODE_BASE_TYPES` in `n8n-workflow` lists them:
+`@n8n/n8n-nodes-langchain.toolCode` follows `n8n-nodes-base.code`,
+`@n8n/n8n-nodes-langchain.toolWorkflow` follows `n8n-nodes-base.executeWorkflow`, and
+`@n8n/n8n-nodes-langchain.mcpClientTool` follows `@n8n/n8n-nodes-langchain.mcpClient`. In this
+README, "tool variant" includes these tool nodes. Any other real node whose name ends in `Tool` is
+not a variant of anything, and only its own name matches it. A `package` rule does not follow
+this list: it matches the package of the type name only. When one rule names the base and
+another names the variant, the first match in rule order decides, as it does when a `name` and a
+`package` rule overlap; a variant rule placed after its base rule can never match, and the
+write-time shadow lint warns about it. The verdict names the variant the user placed and the
+rule that decided. Grandfathering compares literal type names, so adding `gmailTool` to a
+workflow that already stores `gmail` is a new type and is judged.
 
 A credential type policy has a third selector, `extends`. It matches the named type and every
 type built on it through the credential's `extends` list, at any depth: `extends oAuth2Api`
@@ -346,7 +352,7 @@ the type names of `available-types` plus the types that are never policed
 (`UNPOLICED_NODE_TYPES`), which `available-types` leaves out. It decides which node types the
 admin pages list. It leaves out two kinds of type:
 
-- A generated tool variant that the same rule, or the default action, decides as its base type.
+- A tool variant that the same rule, or the default action, decides as its base type.
   Such a variant has the access of its base. When a different rule decides the variant, for
   example an earlier `name` rule for the variant (see the rule order above), the variant keeps its
   row so that the admin can see that rule.
@@ -423,7 +429,8 @@ project, and the instance access of that type. The type name is a query paramete
 type names can contain `/`. Each route needs the policy scope of its own kind only.
 
 The service checks the name first. A name that no loaded type of that kind has returns 404. This
-is the check that rule writes use for `notLoaded`, so a tool variant passes through its base.
+is the check that rule writes use for `notLoaded`, so a generated tool variant passes through its
+base. A tool node in `TOOL_NODE_BASE_TYPES` is a real node, so the check uses its own name.
 
 `projects` holds one entry for each team project, and no personal project. The service iterates
 the team project IDs, so a deleted project that the snapshot still holds is not in the list. A team
@@ -502,7 +509,7 @@ server decision. `policy-access-changes.ts` places the rules:
   the requested access, it places no rule. Otherwise it writes a `name` rule at the position of
   the rule that decides the type today, or at the end when the default action decides. No
   earlier rule matches the type, so the new rule decides it and is never shadowed. Every other
-  type keeps its access. A generated tool variant that followed its base follows the new rule.
+  type keeps its access. A tool variant that followed its base follows the new rule.
   Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
   access. A later change to that broader rule then moves the type too.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
@@ -527,7 +534,7 @@ when the instance denies the type. Thus:
 - When the instance denies the type, no project rule changes the verdict. The write places the
   requested rule, and an `allow` rule gets the `blockedByInstance` warning.
 
-Both endpoints decide a generated tool variant after its base node in the same call, because the
+Both endpoints decide a tool variant after its base node in the same call, because the
 variant can follow the rule of its base. When the same call runs again, it writes nothing.
 
 The write goes through the same path as `PUT`, so the same version check, warnings and `409`
@@ -586,12 +593,12 @@ index writes one row for each node, so Uses is the number of nodes.
   Archived workflows do not count.
 - A workflow counts only in the project that owns it, as for the credential types.
 - A disabled node counts, as in [Grandfathering](#grandfathering).
-- The entry of a node type also counts its generated tool variants, because a `name` rule on the
-  node type also matches them. The entry of `n8n-nodes-base.gmail` counts the `gmail`, `gmailTool`
+- The entry of a node type also counts its tool variants, because a `name` rule on the node
+  type also matches them. The entry of `n8n-nodes-base.gmail` counts the `gmail`, `gmailTool`
   and `gmailHitlTool` nodes, and a workflow with more than one of them counts once. Each variant
   also has an entry of its own, for the row that the Nodes tab shows when a different rule decides
-  the variant. A real node whose name ends in `Tool` is not a variant, and only its own entry
-  counts it.
+  the variant. Any other real node whose name ends in `Tool` is not a variant, and only its own
+  entry counts it.
 
 When a different rule decides a variant, the entry of the base type still counts the nodes of the
 variant. A deny on the base type then blocks fewer nodes than its counts show.

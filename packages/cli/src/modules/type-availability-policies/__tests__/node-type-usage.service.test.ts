@@ -1,4 +1,5 @@
 import type { OperationContext, Transaction, TransactionRunner } from '@n8n/db';
+import { AGENT_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -14,7 +15,7 @@ const GMAIL_HITL_TOOL = 'n8n-nodes-base.gmailHitlTool';
 const SLACK = 'n8n-nodes-base.slack';
 const SLACK_TOOL = 'n8n-nodes-base.slackTool';
 /** A real node whose name ends in `Tool`. It is not a variant of anything. */
-const REAL_TOOL = '@n8n/n8n-nodes-langchain.mcpClientTool';
+const REAL_TOOL = AGENT_TOOL_LANGCHAIN_NODE_TYPE;
 
 const usage = (uses: number, workflows = uses) => ({
 	uses,

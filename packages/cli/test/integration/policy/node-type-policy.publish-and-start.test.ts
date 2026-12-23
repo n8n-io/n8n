@@ -17,11 +17,19 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository, type IWorkflowDb, type User } from '@n8n/db';
 import { PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
-import { createRunExecutionData, type INode } from 'n8n-workflow';
+import { InstanceSettings, UnrecognizedNodeTypeError, type DirectoryLoader } from 'n8n-core';
+import {
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	createRunExecutionData,
+	NodeConnectionTypes,
+	type INode,
+	type INodeType,
+} from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from '../shared/db/users';
@@ -84,9 +92,9 @@ const withBlockedInlineAgentTool = (triggerType: string): INode[] => [
 	},
 ];
 
-async function denySetAtInstanceScope() {
+async function denyAtInstanceScope(ruleId: string, type: string) {
 	const response = await ownerAgent.put('/node-type-policies/instance').send({
-		rules: [{ id: 'deny-set', action: 'deny', selector: { kind: 'name', value: SET } }],
+		rules: [{ id: ruleId, action: 'deny', selector: { kind: 'name', value: type } }],
 		defaultAction: 'allow',
 		version: 0,
 	});
@@ -94,16 +102,62 @@ async function denySetAtInstanceScope() {
 	expect(response.statusCode).toBe(200);
 }
 
-const expectedViolation = {
+const denySetAtInstanceScope = async () => await denyAtInstanceScope('deny-set', SET);
+
+/** Code Tool has no rule of its own: the rule on Code, the node it follows, decides it. */
+const denyCodeAtInstanceScope = async () => await denyAtInstanceScope('deny-code', CODE_NODE_TYPE);
+
+const violationFor = (subject: string, matchedRuleId: string) => ({
 	kind: 'node-type-unavailable',
 	checkId: CHECK_ID,
-	message: `Node type "${SET}" is blocked by an instance policy`,
-	subject: SET,
+	message: `Node type "${subject}" is blocked by an instance policy`,
+	subject,
 	subjectType: 'nodeType',
 	scope: 'instance',
-	matchedRuleId: 'deny-set',
+	matchedRuleId,
 	optInAvailable: false,
-};
+});
+
+const expectedViolation = violationFor(SET, 'deny-set');
+const codeToolViolation = violationFor(CODE_TOOL_LANGCHAIN_NODE_TYPE, 'deny-code');
+
+const LANGCHAIN_PACKAGE = '@n8n/n8n-nodes-langchain';
+
+/**
+ * Loads a stand-in for the Code Tool node. The test node set holds `n8n-nodes-base` nodes only,
+ * and publish and run must know every node type before the policy check runs.
+ */
+function loadCodeToolNode() {
+	const codeTool: INodeType = {
+		description: {
+			displayName: 'Code Tool',
+			name: 'toolCode',
+			group: ['transform'],
+			version: 1,
+			description: '',
+			defaults: {},
+			inputs: [],
+			outputs: [NodeConnectionTypes.AiTool],
+			properties: [],
+		},
+	};
+	const loader = {
+		known: { nodes: {}, credentials: {} },
+		getNode: (nodeType: string) => {
+			if (nodeType !== codeTool.description.name) {
+				throw new UnrecognizedNodeTypeError(LANGCHAIN_PACKAGE, nodeType);
+			}
+			return { type: codeTool, sourcePath: '' };
+		},
+	} as unknown as DirectoryLoader;
+	Container.get(LoadNodesAndCredentials).loaders[LANGCHAIN_PACKAGE] = loader;
+}
+
+/** The Code Tool node stays unconnected: the check reads the node list, not the graph. */
+const withCodeToolNode = (triggerType: string) => [
+	node(triggerType),
+	node(CODE_TOOL_LANGCHAIN_NODE_TYPE, 'Code Tool'),
+];
 
 beforeAll(async () => {
 	// Asserted by id, not by importing the class: the import would register the check itself,
@@ -116,6 +170,7 @@ beforeAll(async () => {
 	// The default set: a real Schedule Trigger that activation can register (its `trigger` is
 	// stubbed, so it never fires) and a real Manual Trigger that a run can execute.
 	await utils.initNodeTypes();
+	loadCodeToolNode();
 	await utils.initBinaryDataService();
 
 	owner = await createOwner();
@@ -193,6 +248,23 @@ describe('POST /workflows/:workflowId/activate', () => {
 			.expect(403);
 
 		expect(response.body).toMatchObject({ meta: { violations: [expectedViolation] } });
+		const stored = await workflowRepository.findOneBy({ id: workflow.id });
+		expect(stored?.activeVersionId).toBeNull();
+	});
+
+	test('refuses to publish a stored workflow with a tool node whose base node is blocked', async () => {
+		const workflow = await createWorkflowWithHistory(
+			{ name: 'Publishing', nodes: withCodeToolNode(SCHEDULE_TRIGGER), connections: {} },
+			owner,
+		);
+		await denyCodeAtInstanceScope();
+
+		const response = await ownerAgent
+			.post(`/workflows/${workflow.id}/activate`)
+			.send({ versionId: workflow.versionId })
+			.expect(403);
+
+		expect(response.body).toMatchObject({ meta: { violations: [codeToolViolation] } });
 		const stored = await workflowRepository.findOneBy({ id: workflow.id });
 		expect(stored?.activeVersionId).toBeNull();
 	});
@@ -282,6 +354,26 @@ describe('starting a run', () => {
 		const error = stored?.data.resultData.error as unknown as { violations?: unknown[] };
 		const { id: projectId } = await getPersonalProject(owner);
 		expect(error?.violations).toEqual([{ ...expectedViolation, projectId }]);
+	});
+
+	test('fails the run of a workflow with a tool node whose base node is blocked', async () => {
+		const workflow = await createWorkflow(
+			{ name: 'Running', nodes: withCodeToolNode(MANUAL_TRIGGER), connections: {} },
+			owner,
+		);
+		await denyCodeAtInstanceScope();
+
+		const executionId = await run(workflow);
+
+		const execution = await waitForFinalStatus(executionId);
+		expect(execution.status).toBe('error');
+		const stored = await executionRepository.findSingleExecution(executionId, {
+			includeData: true,
+			unflattenData: true,
+		});
+		const error = stored?.data.resultData.error as unknown as { violations?: unknown[] };
+		const { id: projectId } = await getPersonalProject(owner);
+		expect(error?.violations).toEqual([{ ...codeToolViolation, projectId }]);
 	});
 
 	test('runs as usual when no rule matches the workflow', async () => {
