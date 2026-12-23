@@ -1,12 +1,13 @@
+import { DURATION_BUCKETS_SECONDS } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
 
-import { InstanceAiRunProbe } from '@/modules/instance-ai/instance-ai-run-probe';
-
-import type { PrometheusMetricsCollector } from './base';
-import { DURATION_BUCKETS_SECONDS } from './constant';
+import { InstanceAiRunProbe } from './instance-ai-run-probe';
 
 /**
  * Tracks Instance AI run counts, durations, and tool-call outcomes, driven off the
@@ -25,7 +26,7 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		return true;
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const runsTotal = new promClient.Counter({
 			name: `${this.config.prefix}instance_ai_runs_total`,
 			help: 'Total number of Instance AI runs.',

@@ -76,6 +76,9 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepSettled(update, session, { status: 'error', error: update.error });
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
+			case 'step:round-recorded':
+				// The editor shows the step as running until it settles, as in a v1 run.
+				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
 			case 'execution:failed':

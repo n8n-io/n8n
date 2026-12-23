@@ -7,8 +7,8 @@ import { AgentQueueMetrics } from '@/modules/agents/queue/agent-queue-metrics';
 import type { PrometheusMetricsCollector } from './base';
 
 /**
- * Agent turn metrics: where turns run, turns that wait or get rejected, and
- * dropped cross-process relays.
+ * Agent turn metrics: where turns run, turns that wait or get rejected,
+ * dropped cross-process relays, and the agent turn queue depth.
  */
 @Service()
 export class PrometheusAgentQueueMetricsService implements PrometheusMetricsCollector {
@@ -51,7 +51,7 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 
 		const turnsRejected = new promClient.Counter({
 			name: `${prefix}agent_turns_rejected_total`,
-			help: 'Agent turns that a main rejected with a busy error, by reason: queue-full (200 turns already wait), wait-too-long (not started within 60 seconds), main-at-limit (the main had no room) or main-memory-high (not started within 60 seconds while above N8N_MEMORY_GUARD_HOLD_LEVEL).',
+			help: 'Agent turns that a main rejected with a busy error, by reason: queue-full (200 turns already wait), wait-too-long (not started within 60 seconds), main-at-limit (no agent worker, and the main had no room) or main-memory-high (not started within 60 seconds while above N8N_MEMORY_GUARD_HOLD_LEVEL).',
 			labelNames: ['reason'],
 		});
 
@@ -90,6 +90,33 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 			help: 'Agent turns that run in this process now.',
 			collect() {
 				this.set(agentMetrics.localTurns());
+			},
+		});
+
+		new promClient.Gauge({
+			name: `${prefix}agent_active_background_runs`,
+			help: 'Background sub-agents and workflows that run in this process now.',
+			collect() {
+				this.set(agentMetrics.backgroundRuns());
+			},
+		});
+
+		new promClient.Gauge({
+			name: `${prefix}agent_turn_queue_jobs`,
+			help: 'Jobs in the agent turn queue, by state. Reported only by processes in agent queue mode.',
+			labelNames: ['state'],
+			async collect() {
+				// Clear the last scrape's values first, so that a failed or empty read
+				// reports nothing instead of an old queue depth.
+				this.reset();
+				try {
+					const counts = await agentMetrics.queueCounts();
+					if (!counts) return;
+					this.set({ state: 'waiting' }, counts.waiting);
+					this.set({ state: 'active' }, counts.active);
+				} catch {
+					// Redis is unreachable. Report nothing rather than fail the scrape.
+				}
 			},
 		});
 	}

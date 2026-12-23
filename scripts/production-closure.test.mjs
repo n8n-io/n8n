@@ -12,7 +12,25 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import { stripProductionFiles, verifyProductionFiles } from './production-closure.mjs';
+import {
+	dockerBuildTargets,
+	stripProductionFiles,
+	verifyProductionFiles,
+} from './production-closure.mjs';
+
+await test('builds both deployments by default but only the selected deployment in CI', () => {
+	assert.deepEqual(dockerBuildTargets(), { app: true, runners: true, deployApp: true });
+	assert.deepEqual(dockerBuildTargets('n8n'), { app: true, runners: false, deployApp: true });
+	assert.deepEqual(dockerBuildTargets('runners'), { app: false, runners: true, deployApp: false });
+	assert.throws(() => dockerBuildTargets('unknown'), /DOCKER_BUILD_TARGET/);
+});
+
+await test('prepare the app dependencies for the Debian runners npm runtime without building the app image', () => {
+	const targets = dockerBuildTargets('runners', true);
+	assert.equal(targets.app, false);
+	assert.equal(targets.runners, true);
+	assert.equal(targets.deployApp, true);
+});
 
 await test('remove example and test directories only from the intended pnpm packages', (t) => {
 	const app = mkdtempSync(join(tmpdir(), 'n8n-closure-'));

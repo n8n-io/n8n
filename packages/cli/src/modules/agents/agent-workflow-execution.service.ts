@@ -231,8 +231,8 @@ const WORKFLOW_AGENT_CLOSE_TIMEOUT_MS = 10_000;
 /**
  * Executes agents invoked from inside a workflow execution (the AI Agent node
  * or a "Message an Agent" tool call): non-streaming runs against isolated
- * compiles that never touch the shared runtime cache. The interactive chat /
- * scheduled-task paths live in `AgentExecutionOrchestratorService`.
+ * compiles. The interactive chat / scheduled-task paths live in
+ * `AgentExecutionOrchestratorService`.
  */
 @Service()
 export class AgentWorkflowExecutionService {
@@ -351,9 +351,8 @@ export class AgentWorkflowExecutionService {
 	}
 
 	/**
-	 * Compile an agent in isolation without writing to the shared runtime cache.
-	 * Used by executeForWorkflow so that concurrent Slack / chat executions
-	 * are not affected.
+	 * Compile an agent in isolation for `executeForWorkflow` so that concurrent
+	 * Slack / chat executions are not affected.
 	 */
 	async compileIsolated(
 		runSource: AgentRunSource,
@@ -387,9 +386,8 @@ export class AgentWorkflowExecutionService {
 			// execution (AI Agent node, or a "Message an Agent" tool call from
 			// another workflow) — there is no interactive n8n user, only a bare
 			// telemetry id (see `executeForWorkflow`'s `telemetryUserId`), and for
-			// webhook/trigger-fired executions even that can be absent. This
-			// runtime also isn't cached (see the docstring above), so there's no
-			// cache-key concern here either — just no per-user tool filtering.
+			// webhook/trigger-fired executions even that can be absent. No per-user
+			// tool filtering runs here.
 			const reconstructed = await this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 				runSource,
 				credentialProvider,
@@ -397,7 +395,10 @@ export class AgentWorkflowExecutionService {
 				undefined,
 				undefined,
 				instrumentation,
-				'manual',
+				// Same rule as chat and task turns: a production run executes its
+				// workflow tools as production runs, so queue mode sends them to
+				// workers and production save settings apply.
+				runType === 'production' ? 'integrated' : 'manual',
 				sandboxPrincipalHash,
 				{ supportsHitl, allowPlanTools: false, allowBackgroundTasks: false },
 			);

@@ -18,6 +18,9 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
+	StepJournalEntryDetail,
+	StepJournalFilter,
+	StepJournalResponse,
 } from '@n8n/engine';
 import { mintIdentityToken, parseApprovalCallback } from '@n8n/engine';
 import { InstanceSettings } from 'n8n-core';
@@ -143,6 +146,33 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionProgressSnapshot;
+	}
+
+	async getStepJournal(
+		executionId: ExecutionIdV2,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryDetail[]> {
+		const response = await this.http.request<StepJournalResponse | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(executionId)}/steps/${encodeURIComponent(stepId)}/journal`,
+			method: 'GET',
+			qs: {
+				attempt: String(filter.attempt),
+				...(filter.round !== undefined ? { round: String(filter.round) } : {}),
+			},
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode >= 300) {
+			throw new OperationalError(
+				`Engine responded with ${response.statusCode} to a step journal read`,
+			);
+		}
+
+		return (response.body as StepJournalResponse).entries;
 	}
 
 	/** Lists executions stored in the engine's data plane, matching `request`. */

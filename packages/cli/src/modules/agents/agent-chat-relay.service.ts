@@ -21,6 +21,7 @@ import { type FlushableResponse, initSseStream, toChatErrorEvent } from './agent
 import type { AgentChatAttachment } from './entities/agent-chat-attachment.entity';
 import { busyEvent } from './queue/agent-busy-event';
 import { AgentTurnGate } from './queue/agent-turn-gate.service';
+import { AgentTurnPlacement } from './queue/agent-turn-placement.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import { resolveInboundMimeType } from './utils/inbound-attachments';
 
@@ -37,6 +38,7 @@ export class AgentChatRelayService {
 		private readonly messageQueue: AgentMessageQueueService,
 		private readonly queuedPreviewStreams: AgentQueuedTestStreamService,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
+		private readonly placement: AgentTurnPlacement,
 		private readonly gate: AgentTurnGate,
 	) {}
 
@@ -131,7 +133,8 @@ export class AgentChatRelayService {
 	 * error when no place is free in time. The message is then not saved.
 	 *
 	 * A message gets a `queue_full` error when `AgentTurnGate.MAX_WAITING`
-	 * turns already wait on this main. It is not saved either.
+	 * turns already wait: in the agent queue for a message that goes to an
+	 * agent worker, else on this main. It is not saved either.
 	 *
 	 * When the memory of this main is high, or it has `AgentTurnGate.MAX_STREAMS`
 	 * live streams, the message is accepted but the stream closes right after
@@ -156,7 +159,7 @@ export class AgentChatRelayService {
 			leaveIntake = await this.gate.enterIntake(abortSignal);
 			if (!leaveIntake) {
 				if (!abortSignal.aborted) {
-					send(busyEvent('main-at-limit', this.gate.retryAfterSeconds()));
+					send(busyEvent('main-at-limit', await this.placement.retryAfterSeconds()));
 				}
 				return;
 			}
@@ -164,9 +167,9 @@ export class AgentChatRelayService {
 			if (!input) return;
 			attachments = input.payload.attachments;
 			abortSignal.throwIfAborted();
-			if (this.gate.waiting() >= AgentTurnGate.MAX_WAITING) {
-				this.gate.rejected('queue-full');
-				send(busyEvent('queue-full', this.gate.retryAfterSeconds()));
+			const toWorker = await this.placement.goesToWorker(input.payload.kind);
+			if (await this.placement.queueFull(toWorker)) {
+				send(busyEvent('queue-full', await this.placement.retryAfterSeconds()));
 				return;
 			}
 			closeStream = this.gate.openStream();

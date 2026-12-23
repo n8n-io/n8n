@@ -211,7 +211,7 @@ export class SimulationSessionService {
 		const retry = cached?.session.worldId === undefined;
 		if (cached && !bound && !retry) {
 			this.sessions.touch(key);
-			// Keep the same session, so its cached runtime stays valid, but use the current tools.
+			// Keep the same session, but use the current tools.
 			cached.session.updateCapabilities(
 				await this.capabilitiesFor(
 					await this.describeAgent(input.agentId, input.projectId),

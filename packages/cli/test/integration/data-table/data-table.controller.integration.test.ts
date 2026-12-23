@@ -10,8 +10,9 @@ import {
 import type { Project, User } from '@n8n/db';
 import { ProjectRepository, QueryFailedError } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import type { DataTableRow } from 'n8n-workflow';
+import { getGlobalState, setGlobalState } from 'n8n-workflow';
 
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import type { SourceControlPreferences } from '@/modules/source-control.ee/types/source-control-preferences';
@@ -2294,6 +2295,36 @@ describe('POST /projects/:projectId/data-tables/:dataTableId/insert', () => {
 			a: '2025-08-15T09:48:14.259Z',
 			b: '2025-08-15T10:34:56.000Z',
 		});
+	});
+
+	test('should read dates without an offset in the instance timezone', async () => {
+		const previousGlobalState = getGlobalState();
+		const previousZone = Settings.defaultZone;
+		setGlobalState({ ...previousGlobalState, defaultTimezone: 'America/New_York' });
+		try {
+			const dataTable = await createDataTable(memberProject, {
+				columns: [{ name: 'startsAt', type: 'date' }],
+			});
+
+			for (const zone of ['Asia/Kolkata', 'UTC']) {
+				Settings.defaultZone = zone;
+				await authMemberAgent
+					.post(`/projects/${memberProject.id}/data-tables/${dataTable.id}/insert`)
+					.send({ data: [{ startsAt: '2026-02-01 09:00' }], returnType: 'id' })
+					.expect(200);
+			}
+
+			const readResponse = await authMemberAgent
+				.get(`/projects/${memberProject.id}/data-tables/${dataTable.id}/rows`)
+				.expect(200);
+			const instants = readResponse.body.data.data.map((row: { startsAt: string }) =>
+				new Date(row.startsAt).toISOString(),
+			);
+			expect(instants).toEqual(['2026-02-01T14:00:00.000Z', '2026-02-01T14:00:00.000Z']);
+		} finally {
+			setGlobalState(previousGlobalState);
+			Settings.defaultZone = previousZone;
+		}
 	});
 
 	test('should insert columns with strings', async () => {

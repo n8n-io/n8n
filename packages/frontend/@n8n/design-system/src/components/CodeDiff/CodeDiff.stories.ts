@@ -4,6 +4,7 @@ import CodeDiff from './CodeDiff.vue';
 
 export default {
 	title: 'Areas/Assistant/CodeDiff',
+	tags: ['visual'],
 	component: CodeDiff,
 	argTypes: {},
 };

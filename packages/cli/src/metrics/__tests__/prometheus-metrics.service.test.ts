@@ -19,7 +19,6 @@ import type { PrometheusEncryptionMetricsService } from '../prometheus/encryptio
 import type { PrometheusEventBusMetricsService } from '../prometheus/event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../prometheus/execution-data-metrics.service';
 import type { PrometheusAgentMetricsService } from '../prometheus/agent-metrics.service';
-import type { PrometheusInstanceAiMetricsService } from '../prometheus/instance-ai-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../prometheus/instance-role-metrics.service';
 import type { PrometheusMcpPostSaveMetricsService } from '../prometheus/mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../prometheus/poll-trigger-metrics.service';
@@ -80,7 +79,6 @@ describe('PrometheusMetricsService', () => {
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
 	let webhook: Mocked<PrometheusWebhookAndFormMetricsService>;
 	let workflowInfo: Mocked<PrometheusWorkflowInfoMetricsService>;
-	let instanceAi: Mocked<PrometheusInstanceAiMetricsService>;
 	let agent: Mocked<PrometheusAgentMetricsService>;
 	let mcpPostSave: Mocked<PrometheusMcpPostSaveMetricsService>;
 	let dbPool: Mocked<PrometheusDbPoolMetricsService>;
@@ -124,7 +122,6 @@ describe('PrometheusMetricsService', () => {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			instanceAi,
 			agent,
 			mcpPostSave,
 			dbPool,
@@ -175,7 +172,6 @@ describe('PrometheusMetricsService', () => {
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
 		workflowInfo = mock<PrometheusWorkflowInfoMetricsService>({ enabled: true });
-		instanceAi = mock<PrometheusInstanceAiMetricsService>({ enabled: true });
 		agent = mock<PrometheusAgentMetricsService>({ enabled: true });
 		mcpPostSave = mock<PrometheusMcpPostSaveMetricsService>({ enabled: true });
 		dbPool = mock<PrometheusDbPoolMetricsService>({ enabled: true });
@@ -208,41 +204,41 @@ describe('PrometheusMetricsService', () => {
 		it('should call init on all enabled collectors', async () => {
 			await service.init(app);
 
-			expect(cache.init).toHaveBeenCalledWith(app, promClient);
-			expect(eventBus.init).toHaveBeenCalledWith(app, promClient);
-			expect(queue.init).toHaveBeenCalledWith(app, promClient);
-			expect(route.init).toHaveBeenCalledWith(app, promClient);
-			expect(roleInstance.init).toHaveBeenCalledWith(app, promClient);
-			expect(activeWorkflow.init).toHaveBeenCalledWith(app, promClient);
-			expect(workflowEngine.init).toHaveBeenCalledWith(app, promClient);
-			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(app, promClient);
-			expect(workflowStatistics.init).toHaveBeenCalledWith(app, promClient);
-			expect(executionData.init).toHaveBeenCalledWith(app, promClient);
-			expect(pss.init).toHaveBeenCalledWith(app, promClient);
-			expect(version.init).toHaveBeenCalledWith(app, promClient);
-			expect(defaultMetrics.init).toHaveBeenCalledWith(app, promClient);
-			expect(tokenExchange.init).toHaveBeenCalledWith(app, promClient);
-			expect(ssrf.init).toHaveBeenCalledWith(app, promClient);
-			expect(dnsCache.init).toHaveBeenCalledWith(app, promClient);
-			expect(webhook.init).toHaveBeenCalledWith(app, promClient);
-			expect(workflowInfo.init).toHaveBeenCalledWith(app, promClient);
-			expect(instanceAi.init).toHaveBeenCalledWith(app, promClient);
-			expect(agent.init).toHaveBeenCalledWith(app, promClient);
-			expect(mcpPostSave.init).toHaveBeenCalledWith(app, promClient);
-			expect(dbPool.init).toHaveBeenCalledWith(app, promClient);
-			expect(workflowPublication.init).toHaveBeenCalledWith(app, promClient);
-			expect(scheduler.init).toHaveBeenCalledWith(app, promClient);
-			expect(pollTrigger.init).toHaveBeenCalledWith(app, promClient);
-			expect(encryption.init).toHaveBeenCalledWith(app, promClient);
-			expect(systemTask.init).toHaveBeenCalledWith(app, promClient);
-			expect(memoryGuard.init).toHaveBeenCalledWith(app, promClient);
-			expect(executionLedger.init).toHaveBeenCalledWith(app, promClient);
-			expect(executionLimits.init).toHaveBeenCalledWith(app, promClient);
-			expect(lease.init).toHaveBeenCalledWith(app, promClient);
-			expect(license.init).toHaveBeenCalledWith(app, promClient);
-			expect(ssoLogin.init).toHaveBeenCalledWith(app, promClient);
-			expect(modelUsage.init).toHaveBeenCalledWith(app, promClient);
-			expect(codeSandbox.init).toHaveBeenCalledWith(app, promClient);
+			const options = { app, promClient };
+			expect(cache.init).toHaveBeenCalledWith(options);
+			expect(eventBus.init).toHaveBeenCalledWith(options);
+			expect(queue.init).toHaveBeenCalledWith(options);
+			expect(route.init).toHaveBeenCalledWith(options);
+			expect(roleInstance.init).toHaveBeenCalledWith(options);
+			expect(activeWorkflow.init).toHaveBeenCalledWith(options);
+			expect(workflowEngine.init).toHaveBeenCalledWith(options);
+			expect(workflowExecutionDuration.init).toHaveBeenCalledWith(options);
+			expect(workflowStatistics.init).toHaveBeenCalledWith(options);
+			expect(executionData.init).toHaveBeenCalledWith(options);
+			expect(pss.init).toHaveBeenCalledWith(options);
+			expect(version.init).toHaveBeenCalledWith(options);
+			expect(defaultMetrics.init).toHaveBeenCalledWith(options);
+			expect(tokenExchange.init).toHaveBeenCalledWith(options);
+			expect(ssrf.init).toHaveBeenCalledWith(options);
+			expect(dnsCache.init).toHaveBeenCalledWith(options);
+			expect(webhook.init).toHaveBeenCalledWith(options);
+			expect(workflowInfo.init).toHaveBeenCalledWith(options);
+			expect(agent.init).toHaveBeenCalledWith(options);
+			expect(mcpPostSave.init).toHaveBeenCalledWith(options);
+			expect(dbPool.init).toHaveBeenCalledWith(options);
+			expect(workflowPublication.init).toHaveBeenCalledWith(options);
+			expect(scheduler.init).toHaveBeenCalledWith(options);
+			expect(pollTrigger.init).toHaveBeenCalledWith(options);
+			expect(encryption.init).toHaveBeenCalledWith(options);
+			expect(systemTask.init).toHaveBeenCalledWith(options);
+			expect(memoryGuard.init).toHaveBeenCalledWith(options);
+			expect(executionLedger.init).toHaveBeenCalledWith(options);
+			expect(executionLimits.init).toHaveBeenCalledWith(options);
+			expect(lease.init).toHaveBeenCalledWith(options);
+			expect(license.init).toHaveBeenCalledWith(options);
+			expect(ssoLogin.init).toHaveBeenCalledWith(options);
+			expect(modelUsage.init).toHaveBeenCalledWith(options);
+			expect(codeSandbox.init).toHaveBeenCalledWith(options);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
@@ -259,8 +255,8 @@ describe('PrometheusMetricsService', () => {
 			expect(lease.init).not.toHaveBeenCalled();
 
 			// Still call enabled ones
-			expect(version.init).toHaveBeenCalledWith(app, promClient);
-			expect(eventBus.init).toHaveBeenCalledWith(app, promClient);
+			expect(version.init).toHaveBeenCalledWith({ app, promClient });
+			expect(eventBus.init).toHaveBeenCalledWith({ app, promClient });
 		});
 
 		it.each(['main', 'worker', 'webhook'] as const)(
