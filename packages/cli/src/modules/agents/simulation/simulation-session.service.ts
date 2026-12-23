@@ -298,6 +298,21 @@ export class SimulationSessionService {
 		};
 	}
 
+	/** The world that was saved first can live longer than the dropped one, up to the cap. */
+	private async markSaveLost(
+		store: SimulationWorldStore,
+		key: string,
+		generation: number,
+	): Promise<void> {
+		try {
+			await store.markSaveLost(key, generation, HELD_ACTIONS_MAX_SESSION_LIFETIME_MS);
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	/**
 	 * Tells the user when a main dropped the save of an earlier turn or Run. The mark stays in the
 	 * store until a tool call shows the message, because a turn can end without a tool call and
@@ -835,8 +850,14 @@ export class SimulationSessionService {
 		// failure is logged and never replaces the error of the turn.
 		try {
 			const backend = session.backend ? this.registry.get(session.backend) : undefined;
-			if (!store || !worldId || !backend?.saveWorld || this.sessions.get(key) !== entry) return;
 			const { generation } = entry;
+			// A later turn on this main found a newer saved world and dropped this session while its
+			// turn or Run still ran, so the changes are gone. After a reset the store marks nothing.
+			if (store && entry.superseded && generation !== undefined) {
+				await this.markSaveLost(store, key, generation);
+				return;
+			}
+			if (!store || !worldId || !backend?.saveWorld || this.sessions.get(key) !== entry) return;
 			// The generation could not be read, so a save could bring back a world that a reset cleared.
 			if (generation === undefined) return;
 			const world = await backend.saveWorld(worldId);
@@ -900,14 +921,8 @@ export class SimulationSessionService {
 					{ worldId },
 				);
 				// The changes of this turn or Run are gone, so the next turn on any main tells the
-				// user. The world that was saved first can live longer than this one, up to the cap.
-				await store
-					.markSaveLost(key, generation, HELD_ACTIONS_MAX_SESSION_LIFETIME_MS)
-					.catch((error: unknown) =>
-						this.logger.warn('[SafeTesting] Failed to mark the dropped save of a test chat', {
-							error: error instanceof Error ? error.message : String(error),
-						}),
-					);
+				// user.
+				await this.markSaveLost(store, key, generation);
 				// Its revision is old, so each later save would fail too. Not `dropSession`: the
 				// saved world is newer, or the reset already cleared it.
 				if (this.sessions.get(key) === entry) {
@@ -1081,6 +1096,7 @@ export class SimulationSessionService {
 		if (held || this.sessions.get(key) !== cached) return;
 		// Not `dropSession`: the saved world is the newer one and stays.
 		this.sessions.delete(key);
+		cached.superseded = true;
 		await this.closeWorld(cached.session);
 	}
 
@@ -1371,6 +1387,8 @@ interface CachedSession {
 	 * so a save after a reset fails. `undefined`: the session does not save its world.
 	 */
 	generation?: number;
+	/** True after a newer saved world of another main replaced this session. */
+	superseded?: boolean;
 	/** The last save of this session. The next save waits for it. */
 	saving?: Promise<void>;
 	/** Set only for a backend whose world depends on the connections of the draft. */

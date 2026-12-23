@@ -1815,6 +1815,22 @@ export function describeTestChatAcrossMains(
 				expect(detailOf(after.session, after.toolCallId)).toBe(SAVE_LOST_DETAIL);
 			});
 
+			it('tells the user about a dropped turn whose world the next turn on its main replaced', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				// A turn that lost the lock, so another main and then its own main go on without it.
+				const dropped = await startTurn(mainA, testChatId);
+				await callTool(dropped, 'Send_Slack');
+				await lockedTurn(mainB, testChatId, 'Read_Slack');
+				await lockedTurn(mainA, testChatId, 'Read_Slack');
+				await dropped.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
 			it('does not tell the user about a save that a reset dropped', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
