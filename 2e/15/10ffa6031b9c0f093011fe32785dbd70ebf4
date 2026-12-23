@@ -1,0 +1,127 @@
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_15d20760ddf84c::t_53b337e157fbde 339-344,379-380,427-430,472
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 400-401,406-407
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  s_15d20760ddf84c::t_53b337e157fbde 76,164-175
+  s_15d20760ddf84c::t_3a0857aba33c77 176-178
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 666,689,756,812,903
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 12-15,470-494
+  s_15d20760ddf84c::t_37993535502645 58,199,389,450,457,465
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_15d20760ddf84c::t_37993535502645 23,35,159,191,213-216
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_15d20760ddf84c::t_0223c34fbc3211 429
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_15d20760ddf84c::t_37993535502645 318
+  s_15d20760ddf84c::t_79db4fb000750c 930
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_15d20760ddf84c::t_37993535502645 1-2,27-31,51-52,62-63,68,80,91,120,125,141,143-158
+  s_15d20760ddf84c::t_79db4fb000750c 142
+packages/@n8n/cli/docs/commands/promotions.md
+  s_15d20760ddf84c::t_79db4fb000750c 553,599
+  s_15d20760ddf84c::t_440b8a979c650d 554-560
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 409-410,608-610,626
+packages/@n8n/cli/src/commands/promotion-environment/promote-check.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 10
+packages/cli/src/modules/promotions.ee/apply-dependency-check.ts
+  s_15d20760ddf84c::t_37993535502645 13,65-66,180-213
+  s_15d20760ddf84c::t_3778ef6b830aff 214-216
+packages/cli/src/modules/n8n-packages/entities/data-table/__tests__/data-table.exporter.test.ts
+  s_15d20760ddf84c::t_afe71de42bf224 306-332
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 247-251
+  s_15d20760ddf84c::t_79db4fb000750c 56
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_15d20760ddf84c::t_53b337e157fbde 161
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_15d20760ddf84c::t_0223c34fbc3211 316-321
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_15d20760ddf84c::t_37993535502645 279,339
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_15d20760ddf84c::t_a7cfed74a8599d 45
+packages/@n8n/cli/src/__tests__/promotion-missing-dependencies.test.ts
+  s_15d20760ddf84c::t_324f1659fcdf7b 250-257
+packages/cli/src/modules/promotions.ee/apply-dependency-check.service.ts
+  s_15d20760ddf84c::t_37993535502645 1-2,24-28,42-43,67,80-81,112,128,146,150-163
+  s_15d20760ddf84c::t_fc3dd2a00e69b1 164-165
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_15d20760ddf84c::t_440b8a979c650d 14272
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 14288
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_15d20760ddf84c::t_dd5264b0459c0f 555,568
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 1,506,556-557,565-567
+  s_15d20760ddf84c::t_53b337e157fbde 607-617
+  s_15d20760ddf84c::t_4bb8d632572fd5 618-619
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_15d20760ddf84c::t_79db4fb000750c 33,2349-2362
+  s_15d20760ddf84c::t_d5e83a1b4690f6 2363
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_15d20760ddf84c::t_9c4fd95070a696 1360
+  s_15d20760ddf84c::t_324f1659fcdf7b 1344,1367,1370-1371,1373,1375-1383,1385-1392,1394-1409
+  s_15d20760ddf84c::t_a4f7f6ad78832d 1246-1270,1272-1273,1275-1302,1305,1307-1309,1320-1343,1345-1359,1361-1366,1368-1369,1372,1374,1384,1393,1410-1411
+  s_15d20760ddf84c::t_436259e9231c05 1271,1274
+  s_15d20760ddf84c::t_e31638231e9ea4 1303-1304,1306,1310-1319
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_15d20760ddf84c::t_e927b8e78e1773 767-790,808-810
+  s_15d20760ddf84c::t_3e5c5cb7405a92 2
+  s_15d20760ddf84c::t_324f1659fcdf7b 154,164,791-807
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 10
+  s_15d20760ddf84c::t_e30f22fe2b1655 25,105,114,122-123,136,157,201,264,968-1018
+  s_15d20760ddf84c::t_8eef67db2529f9 1019-1020
+packages/cli/src/modules/promotions.ee/local-package-entities.service.ts
+  s_15d20760ddf84c::t_37993535502645 127-132,134-136
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  s_15d20760ddf84c::t_440b8a979c650d 423-429
+packages/cli/src/modules/n8n-packages/index.ts
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 7
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_15d20760ddf84c::t_37993535502645 42-47,140-151,154
+  s_15d20760ddf84c::t_3c8d633e8a7bbf 3
+  s_15d20760ddf84c::t_2dc8bdf668b1ec 152-153,155
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_15d20760ddf84c::t_37993535502645 94
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.test.ts
+  s_15d20760ddf84c::t_dd5264b0459c0f 372-400
+packages/modules/promotions/frontend/src/__tests__/missingDependencies.fixtures.ts
+  s_15d20760ddf84c::t_79db4fb000750c 159-170
+packages/cli/src/modules/n8n-packages/entities/data-table/data-table.exporter.ts
+  s_15d20760ddf84c::t_0223c34fbc3211 21-22,58-60,82-85,89
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_15d20760ddf84c::t_0223c34fbc3211 34-35
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  s_15d20760ddf84c::t_e88ddb1ec64b36 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  s_15d20760ddf84c::t_6e419beaeebd73 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChanges.generated.yml
+  s_15d20760ddf84c::t_75b05e58404be2 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromoteCheck.generated.yml
+  s_15d20760ddf84c::t_bf318b918d8288 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChanges.generated.yml
+  s_15d20760ddf84c::t_5727d3d0990db7 8,197
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  s_15d20760ddf84c::t_405d9f974409bc 173
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionDependencyWarning.generated.yml
+  s_15d20760ddf84c::t_ccfd32d1fe2b4f 9
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionMissingDependency.generated.yml
+  s_15d20760ddf84c::t_a5575fc69a521a 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e1510ffa6031b9c0f093011fe32785dbd70ebf4",
+  "prompts": {},
+  "sessions": {
+    "s_15d20760ddf84c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dfc4f31c-b7fd-4526-977d-cb874ddd5561",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
