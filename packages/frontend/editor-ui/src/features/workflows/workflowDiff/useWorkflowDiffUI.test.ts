@@ -149,13 +149,12 @@ describe('useWorkflowDiffUI', () => {
 			});
 		});
 
-		it('should detect tag changes', () => {
-			const sourceWorkflow = computed(() =>
-				createMockWorkflow({ tags: [{ id: '1', name: 'tag1', createdAt: '', updatedAt: '' }] }),
-			);
-			const targetWorkflow = computed(() =>
-				createMockWorkflow({ tags: [{ id: '2', name: 'tag2', createdAt: '', updatedAt: '' }] }),
-			);
+		it.each([
+			{ form: 'objects', before: [{ id: '1', name: 'tag1' }], after: [{ id: '2', name: 'tag2' }] },
+			{ form: 'strings', before: ['tag1'], after: ['tag2'] },
+		])('should detect tag changes when the tags are $form', ({ before, after }) => {
+			const sourceWorkflow = computed(() => createMockWorkflow({ tags: before }));
+			const targetWorkflow = computed(() => createMockWorkflow({ tags: after }));
 
 			const { settingsDiff } = useWorkflowDiffUI({
 				sourceWorkflow,
@@ -165,10 +164,9 @@ describe('useWorkflowDiffUI', () => {
 				selectedDetailId: ref(undefined),
 			});
 
-			const tagsDiff = settingsDiff.value.find((s) => s.name === 'tags');
-			expect(tagsDiff).toBeDefined();
-			expect(tagsDiff?.before).toContain('tag1');
-			expect(tagsDiff?.after).toContain('tag2');
+			expect(settingsDiff.value).toEqual([
+				{ name: 'tags', before: '[\n  "tag1"\n]', after: '[\n  "tag2"\n]' },
+			]);
 		});
 
 		it('should ignore the order of the tags', () => {
