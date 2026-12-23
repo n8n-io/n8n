@@ -43,7 +43,6 @@ jobs:
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
       test-mode: docker-artifact
-      runners-digest: ${{ needs.prepare-docker.outputs.runners-digest }}
       test-command: 'pnpm --filter=n8n-playwright test:benchmark --grep ${{ matrix.grep }}'
       pre-generated-matrix: ${{ matrix.shards }}
       workers: '1'

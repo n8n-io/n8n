@@ -81,9 +81,9 @@ RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set
         cp -r "/bindings/$pkg-linux-$arch-musl" "$dest/"; \
     done
 
-# pnpm puts workspace packages in @file+ directories. Keep their changing
-# contents out of the third-party layer, but preserve the links into the store.
-COPY --exclude=.pnpm/*@file+* --exclude=@napi-rs/*-linux-* --exclude=**/agent-browser/bin/agent-browser-linux-* \
+# A linked copy makes BuildKit merge the full tree before the next layer.
+# Copy once, before release metadata and CLI files can invalidate the layer.
+COPY --exclude=@napi-rs/*-linux-* --exclude=**/agent-browser/bin/agent-browser-linux-* \
     --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
     ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
 
@@ -113,8 +113,6 @@ RUN --mount=type=bind,source=compiled/node_modules/.pnpm,target=/store set -e; \
     chown -R node:node /home/node; \
     rm -rf /root/.npm /tmp/*
 
-# Keep the store directory names so the pnpm links still resolve.
-COPY --parents ./compiled/node_modules/.pnpm/./*@file+* /usr/local/lib/node_modules/n8n/node_modules/.pnpm/
 COPY --exclude=node_modules --exclude=kafka-deps ./compiled /usr/local/lib/node_modules/n8n
 COPY docker/images/n8n/docker-entrypoint.sh /
 

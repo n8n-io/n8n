@@ -51,8 +51,6 @@ jobs:
 
       - name: Load images from cache
         uses: ./.github/actions/load-n8n-docker
-        with:
-          runners-digest: ${{ needs.prepare-docker.outputs.runners-digest }}
 
       - name: Install Dive
         shell: bash

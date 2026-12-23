@@ -1,14 +1,11 @@
 name: 'Prepare n8n Docker (reusable)'
 
-# Cache the app by commit and runners by build inputs. Send the runners image
-# ID to the shards so they can skip the archive when Docker has that image.
+# Cache the app by commit and runners by build inputs. Each shard restores
+# the archives in sequence. A matching runners image skips the Docker import,
+# not the archive restore: the archive supplies the expected image ID.
 
 on:
   workflow_call:
-    outputs:
-      runners-digest:
-        description: 'Runners image config digest, without the sha256 prefix.'
-        value: ${{ jobs.prepare.outputs.runners-digest }}
     secrets:
       QA_METRICS_WEBHOOK_URL:
         description: 'QA metrics webhook URL.'
@@ -41,8 +38,6 @@ permissions: {}
 jobs:
   prepare:
     name: ${{ matrix.target == 'n8n' && 'Build & publish image' || 'Build & publish runners' }}
-    outputs:
-      runners-digest: ${{ steps.runners.outputs.digest }}
     strategy:
       matrix:
         target: [n8n, runners]
@@ -65,16 +60,3 @@ jobs:
           QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
           QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}
           QA_METRICS_WEBHOOK_PASSWORD: ${{ secrets.QA_METRICS_WEBHOOK_PASSWORD }}
-
-      - name: Read the runners image ID
-        if: matrix.target == 'runners'
-        id: runners
-        shell: bash
-        run: |
-          if digest=$(tar -xOf /tmp/n8n-images/runners/runners.tar manifest.json | jq -er '
-            select(length == 1) | .[0].Config | capture("^blobs/sha256/(?<id>[0-9a-f]{64})$").id
-          '); then
-            echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          else
-            echo '::warning::Cannot read the runners image ID. Shards will restore the archive.'
-          fi

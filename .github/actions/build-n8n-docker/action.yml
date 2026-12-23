@@ -51,28 +51,17 @@ runs:
       with:
         key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v4-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
         path: /tmp/n8n-images/${{ inputs.target }}
-        # Read the runners manifest once on the builder instead of on every shard.
-        lookup-only: ${{ inputs.load != 'true' && inputs.target != 'runners' }}
+        lookup-only: ${{ inputs.load != 'true' }}
 
     - name: Build Docker image
       if: steps.cache-check.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-nodejs
       with:
-        # Do not prune a test shard's installed dependencies on a fallback build.
-        install-command: >-
-          ${{ inputs.target == 'runners' && inputs.load != 'true' &&
-          'pnpm install --frozen-lockfile --filter @n8n/task-runner... --filter @n8n/code-health...
-          --filter .>turbo --filter .>zx --filter .>yaml --filter .>@types/node --filter .>tsc-alias'
-          || 'pnpm install --frozen-lockfile' }}
-        cache-dependency-path: |
-          pnpm-lock.yaml
-          ${{ inputs.target == 'runners' && inputs.load != 'true' && 'packages/@n8n/task-runner/package.json' || '' }}
-        # setup-nodejs only sets this flag for an unfiltered install.
         build-command: >-
           ${{ inputs.target == 'n8n' && inputs.build-variant == 'standard' &&
           'bash .github/actions/build-n8n-docker/build-app.sh' ||
-          inputs.build-variant == 'coverage' && 'env N8N_BUILD_DEPS_INSTALLED=true pnpm build:docker:coverage' ||
-          'env N8N_BUILD_DEPS_INSTALLED=true pnpm build:docker' }}
+          inputs.build-variant == 'coverage' && 'pnpm build:docker:coverage' ||
+          'pnpm build:docker' }}
         enable-docker-cache: true
         docker-cache-key: n8n-io/n8n
       env:
