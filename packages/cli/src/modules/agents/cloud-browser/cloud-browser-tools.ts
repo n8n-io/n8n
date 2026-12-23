@@ -8,9 +8,12 @@ import {
 import {
 	agentUserActionResumeSchema,
 	agentUserActionSuspendSchema,
-	cloudBrowserApprovalSchema,
+	cloudBrowserHostnameApprovalSchema,
+	cloudBrowserSavedLoginApprovalSchema,
+	cloudBrowserSavedLoginResumeSchema,
 	type AgentUserActionResumePayload,
 	type AgentUserActionSuspendPayload,
+	type CloudBrowserSavedLoginResume,
 	type CloudBrowserSessionClosedReason,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
@@ -38,6 +41,10 @@ import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,
+	type CloudBrowserLoginReporter,
+	type CloudBrowserSavedLoginPolicy,
+	type CloudBrowserSessionHooks,
+	type CloudBrowserStartedSession,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
@@ -45,7 +52,6 @@ import type {
 	CloudBrowserCredentialPolicy,
 	CloudBrowserAllowedCredentials,
 	CloudBrowserRequestAttribution,
-	CloudBrowserSession,
 	CloudBrowserSiteApprovalPolicy,
 } from './cloud-browser-session-provider';
 import {
@@ -54,9 +60,10 @@ import {
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_CREDENTIAL_TOOLS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
-	CLOUD_BROWSER_TOOLKIT_TOOLS,
+	CLOUD_BROWSER_TOOLKIT_TOOL_NAMES,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
+import { registrableDomainOf } from './registrable-domain';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
@@ -74,6 +81,7 @@ const USER_NOTE_TAG = 'user_browser_note';
 const SYSTEM_INSTRUCTION = `## Cloud browser
 - Start with ${CLOUD_BROWSER_START_SESSION_TOOL_NAME}. It closes the current browser, so pages and sign-ins from before are gone. To open another URL in the same browser, use browser_navigate.
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} and the navigation tools, for example browser_navigate, return a snapshot of the page. Do not call browser_snapshot for a page when its snapshot is in the last result.
+- When ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} returns \`savedLogin\`, the session uses the user's saved login for that site, so you can be signed in already. The session then runs where the login was saved, so \`browserLocation\` can differ from the proxyCountry you asked for. A saved login can expire: if the site asks you to sign in, ask the user to sign in.
 - ${CLOUD_BROWSER_START_SESSION_TOOL_NAME} returns \`browserLocation\`: sites see the browser in \`proxyCountry\` when there is one, otherwise in \`regionCountry\`. Prices, currency, language and search results can follow that country. When the task needs another country, start a new session with proxyCountry.
 - Use browser_content to read a page. Use browser_snapshot only to find an element to click or type into.
 - Do only what the task asks. Do not submit forms, buy, send, delete or change settings unless the task asks for it.
@@ -133,6 +141,11 @@ const requestUserActionInputSchema = z.object({
 		.describe(
 			'One sentence that tells the user what to do, for example "Sign in to Ledgerly so I can create the API key."',
 		),
+	isLoginRequest: z
+		.boolean()
+		.describe(
+			'true when the user must sign in to the site. The user can then save the login for the next tasks. false for any other step.',
+		),
 });
 
 /** Each field carries the error message the model sees when it is invalid. */
@@ -170,19 +183,28 @@ const CLOSE_FIRST_WINDOW_MESSAGE =
  * approval fields, not in `args`: the chat shows `args` to the user as JSON.
  */
 const HOSTNAME_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
-	cloudBrowserApprovalSchema.shape,
+	cloudBrowserHostnameApprovalSchema.shape,
+);
+
+/**
+ * The card that asks whether a new session uses the user's saved login for the site. It has its
+ * own answers, so it is not the standard approval.
+ */
+const SAVED_LOGIN_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend(
+	cloudBrowserSavedLoginApprovalSchema.shape,
 );
 
 /** The card of a new credential. It expires with the session that holds the captured secrets. */
 const CREDENTIAL_APPROVAL_SCHEMA = APPROVAL_SUSPEND_SCHEMA_V4.extend({ expiresAt: z4.string() });
 
 /**
- * A browser tool waits for the user's answer about a hostname or a new credential, or for the
- * user to give control back. The hostname card comes first, so it keeps its hostname, and the
- * credential card comes before a plain approval, so it keeps its deadline.
+ * A browser tool waits for the user's answer about a hostname, a saved login or a new credential,
+ * or for the user to give control back. The hostname, saved-login and credential cards come
+ * before the standard approval, so they keep their own fields.
  */
 const BROWSER_TOOL_SUSPEND_SCHEMA = z4.union([
 	HOSTNAME_APPROVAL_SCHEMA,
+	SAVED_LOGIN_APPROVAL_SCHEMA,
 	CREDENTIAL_APPROVAL_SCHEMA,
 	APPROVAL_SUSPEND_SCHEMA_V4,
 	agentUserActionSuspendSchema,
@@ -223,7 +245,7 @@ export interface CloudBrowserCredentialOptions {
 
 type BrowserToolRunContext = InterruptibleToolContext<
 	z4.infer<typeof BROWSER_TOOL_SUSPEND_SCHEMA>,
-	ApprovalResumePayload | AgentUserActionResumePayload
+	ApprovalResumePayload | CloudBrowserSavedLoginResume | AgentUserActionResumePayload
 >;
 
 /** The user's answer on the card for a hostname. */
@@ -239,6 +261,9 @@ export async function createCloudBrowserTools({
 	siteApprovalPolicy,
 	credentials,
 	sessionAttribution,
+	isSavedLoginAllowed: savedLoginPolicy = async () => false,
+	reportLoginResults,
+	onSessionEvent,
 	agentId,
 	projectId,
 	logger,
@@ -252,6 +277,11 @@ export async function createCloudBrowserTools({
 	credentials?: CloudBrowserCredentialOptions;
 	/** Who pays for a browser session of the thread. Without one, the agent pays. */
 	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
+	/** The saved login policy of the agent. Without one, saved logins are off. */
+	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
+	/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
+	reportLoginResults?: CloudBrowserLoginReporter;
+	onSessionEvent?: CloudBrowserSessionHooks['onSessionEvent'];
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -262,7 +292,7 @@ export async function createCloudBrowserTools({
 	// Not connected to a browser: only the names, descriptions and schemas are read.
 	const definitions = createBrowserTools({ mode: 'remote' }).tools.filter(
 		(tool) =>
-			CLOUD_BROWSER_TOOLKIT_TOOLS.has(tool.name) &&
+			CLOUD_BROWSER_TOOLKIT_TOOL_NAMES.has(tool.name) &&
 			(credentials !== undefined || !CLOUD_BROWSER_CREDENTIAL_TOOLS.has(tool.name)),
 	);
 	/**
@@ -287,12 +317,20 @@ export async function createCloudBrowserTools({
 		resources: AffectedResource[],
 	) => {
 		const policy = await siteApprovalPolicy();
+		const loginSite = sessions.savedLoginDomain(threadId);
 		for (const { kind, resource: hostname, description } of resources) {
 			// Only hostnames are checked here, so a call that touches anything else does not run.
 			if (kind !== 'host') return errorResult(UNSUPPORTED_RESOURCE_MESSAGE);
 			if (hostname === NO_HOSTNAME) return errorResult(NO_HOST_MESSAGE);
 			if (policy === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
-			if (policy === 'always_allow') continue;
+			// A session that uses a saved login acts as the user, so it asks before it goes to a
+			// different site, also when the policy allows every site.
+			if (
+				policy === 'always_allow' &&
+				(!loginSite || (await registrableDomainOf(hostname)) === loginSite)
+			) {
+				continue;
+			}
 			if (sessions.isHostnameAllowed(threadId, hostname)) continue;
 			if (ctx.approvalContext?.approvedKeys.has(hostnameGrantKey(hostname))) continue;
 			return await ctx.suspend(
@@ -309,6 +347,36 @@ export async function createCloudBrowserTools({
 			);
 		}
 		return undefined;
+	};
+
+	/** The user's saved login for the site, when the policy allows saved logins for it now. */
+	const findAllowedSavedLogin = async (threadId: string, userId: string, domain: string) => {
+		if (!(await savedLoginPolicy(domain))) return undefined;
+		return await sessions.findSavedLogin(threadId, userId, domain);
+	};
+
+	/**
+	 * Asks the user whether a new session uses their saved login for the site. It asks also when
+	 * the hostname has a grant or the policy allows every site: the session acts as the user, so
+	 * it needs their consent on each task. An admin block still wins. Nothing keeps the answer.
+	 */
+	const askAboutSavedLogin = async (
+		ctx: BrowserToolRunContext,
+		hostname: string,
+		{ domain, savedAt }: { domain: string; savedAt: Date },
+	) => {
+		if ((await siteApprovalPolicy()) === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
+		return await ctx.suspend(
+			{
+				type: 'approval',
+				toolName: CLOUD_BROWSER_START_SESSION_TOOL_NAME,
+				displayName: `Browser: ${hostname}`,
+				kind: 'cloud-browser-saved-login',
+				hostname,
+				savedLogin: { domain, savedAt: savedAt.toISOString() },
+			},
+			{ resumeSchema: cloudBrowserSavedLoginResumeSchema },
+		);
 	};
 
 	/** Records the user's answer. The host keeps an answer "for the session" as a grant of the thread. */
@@ -415,7 +483,7 @@ export async function createCloudBrowserTools({
 					{
 						type: 'approval',
 						toolName: CLOUD_BROWSER_CREATE_CREDENTIAL_TOOL_NAME,
-						displayName: 'Create credential',
+						displayName: `Create credential in ${allowed.projectLabel}`,
 						description: credentialCardDescription(name, type, sourceHostnames),
 						// The chat shows `args` to the user, so they see each value that is not secret.
 						args: { name, type, data, resolveData },
@@ -573,29 +641,49 @@ export async function createCloudBrowserTools({
 			await recordHostnameDecision(ctx, decision);
 			if (!decision.approved) return errorResult(hostnameDeniedMessage(decision));
 		}
-		if (decision?.hostname === hostname) {
+		const savedLoginDecision = readSavedLoginDecision(ctx);
+		if (savedLoginDecision === 'deny') {
+			return errorResult(hostnameDeniedMessage({ hostname, approved: false }));
+		}
+		const loginDomain = await registrableDomainOf(hostname);
+		if (decision?.hostname === hostname || savedLoginDecision) {
 			// The admin can block the browser while the card waits for an answer.
 			if ((await siteApprovalPolicy()) === 'blocked') return errorResult(BLOCKED_BY_ADMIN_MESSAGE);
 		} else {
-			const stop = await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
-				{
-					toolGroup: 'browser',
-					kind: 'host',
-					resource: hostname,
-					description: `Browser: ${hostname}`,
-				},
-			]);
+			const found = loginDomain
+				? await findAllowedSavedLogin(threadId, userId, loginDomain)
+				: undefined;
+			const stop = found?.savedAt
+				? await askAboutSavedLogin(ctx, hostname, { domain: found.domain, savedAt: found.savedAt })
+				: await gateHostnames(threadId, ctx, CLOUD_BROWSER_START_SESSION_TOOL_NAME, [
+						{
+							toolGroup: 'browser',
+							kind: 'host',
+							resource: hostname,
+							description: `Browser: ${hostname}`,
+						},
+					]);
 			if (stop) return stop;
 		}
 
 		// A new session would close the browser that the user works in.
 		const waiting = await waitWhileUserInControl(threadId, ctx);
 		if (waiting) return waiting;
+		// The checks above wait for the gateway and the policy, and the run can be cancelled meanwhile.
+		if (ctx.abortSignal?.aborted) return errorResult(RUN_CANCELLED_MESSAGE);
 
-		let session: CloudBrowserSession;
+		let session: CloudBrowserStartedSession;
 		try {
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
-			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
+			session = await sessions.start(
+				{ userId, agentId, threadId, attribution },
+				{
+					proxyCountry,
+					loginDomain,
+					...(savedLoginDecision === 'useSavedLogin' && { useSavedLogin: true }),
+				},
+				{ isSavedLoginAllowed: savedLoginPolicy, reportLoginResults, onSessionEvent },
+			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {
 				threadId,
@@ -608,8 +696,11 @@ export async function createCloudBrowserTools({
 					: 'Could not open a browser session.',
 			);
 		}
-		// The new session holds what the user allowed for this session only.
-		if (decision && decision.scope !== 'session') sessions.allowHostname(threadId, hostname);
+		// The new session holds what the user allowed for this session only. An answer on the
+		// saved-login card allows the hostname too.
+		if ((decision && decision.scope !== 'session') || savedLoginDecision) {
+			sessions.allowHostname(threadId, hostname);
+		}
 		return withBrowserLocation(
 			// The hostname was checked before the session opened.
 			await runOnSession(ctx, threadId, 'browser_navigate', { url }, { checkHostnames: false }),
@@ -667,7 +758,7 @@ export async function createCloudBrowserTools({
 		.resume(agentUserActionResumeSchema)
 		.handler(
 			async (
-				{ reason },
+				{ reason, isLoginRequest },
 				ctx: InterruptibleToolContext<AgentUserActionSuspendPayload, AgentUserActionResumePayload>,
 			) => {
 				const threadId = ctx.persistence?.threadId;
@@ -694,7 +785,7 @@ export async function createCloudBrowserTools({
 				}
 				// The user took control before the agent asked, so the agent only waits for them.
 				const userTookControl = sessions.isUserInControl(threadId);
-				if (!sessions.requestUserTakeover(threadId)) {
+				if (!sessions.requestUserTakeover(threadId, { isLoginRequest })) {
 					const closedReason = sessions.closedReason(threadId);
 					throw new OperationalError(
 						closedReason ? SESSION_CLOSED_MESSAGES[closedReason] : NO_SESSION_MESSAGE,
@@ -706,6 +797,7 @@ export async function createCloudBrowserTools({
 						type: 'userAction',
 						reason,
 						expiresAt: userControlDeadline(),
+						...(isLoginRequest && { isLoginRequest }),
 						...(userTookControl ? { requestedBy: 'user' as const } : {}),
 					},
 					{ resumeSchema: agentUserActionResumeSchema },
@@ -821,7 +913,7 @@ function kindOf(value: unknown): string {
 
 /** Names the credential and the sites that its secrets came from, so the user can check them. */
 function credentialCardDescription(name: string, type: string, sourceHostnames: string[]): string {
-	const credential = `${name} (${type})`;
+	const credential = `"${name}" (${type})`;
 	return sourceHostnames.length > 0
 		? `${credential}, with a secret from ${sourceHostnames.join(', ')}`
 		: credential;
@@ -844,6 +936,17 @@ function notListedMessage(allowed: CloudBrowserAllowedCredentials | undefined): 
 function credentialDeniedMessage({ reason }: ApprovalResumePayload): string {
 	const message = 'The user did not allow the credential';
 	return reason ? `${message}: ${reason}` : `${message}.`;
+}
+
+/**
+ * The user's answer on the saved-login card, or nothing when the call is not a resume of one. An
+ * answer that cannot be read is a denial.
+ */
+function readSavedLoginDecision(
+	ctx: BrowserToolRunContext,
+): CloudBrowserSavedLoginResume['decision'] | undefined {
+	if (!SAVED_LOGIN_APPROVAL_SCHEMA.safeParse(ctx.suspendPayload).success) return undefined;
+	return cloudBrowserSavedLoginResumeSchema.safeParse(ctx.resumeData).data?.decision ?? 'deny';
 }
 
 /** The issues of the input, so the model can correct its call. */
@@ -875,20 +978,29 @@ function isWebsiteUrl(url: string): boolean {
 }
 
 /**
- * Adds where sites see the browser to a successful result. The model reads the structured
- * content when there is one, so it goes there, first, to stay visible when a large page is cut.
+ * Adds where sites see the browser, and the saved login that the session uses, to a successful
+ * result. The model reads the structured content when there is one, so they go there, first, to
+ * stay visible when a large page is cut.
  */
 function withBrowserLocation(
 	result: CallToolResult,
-	{ regionCountry, proxyCountry }: CloudBrowserSession,
+	{ regionCountry, proxyCountry, usesSavedLogin }: CloudBrowserStartedSession,
 ): CallToolResult {
 	if (result.isError || !result.structuredContent) return result;
-	if (!regionCountry && !proxyCountry) return result;
-	const browserLocation = {
+	const savedLogin = usesSavedLogin && { domain: usesSavedLogin };
+	if (!regionCountry && !proxyCountry && !savedLogin) return result;
+	const browserLocation = (regionCountry || proxyCountry) && {
 		...(regionCountry && { regionCountry }),
 		...(proxyCountry && { proxyCountry }),
 	};
-	return { ...result, structuredContent: { browserLocation, ...result.structuredContent } };
+	return {
+		...result,
+		structuredContent: {
+			...(savedLogin && { savedLogin }),
+			...(browserLocation && { browserLocation }),
+			...result.structuredContent,
+		},
+	};
 }
 
 /** Tells the model that the tools moved to another window, so it does not act on a page it cannot see. */

@@ -19,6 +19,11 @@ vi.mock('@n8n/instance-ai', () => {
 	};
 });
 
+// The real service loads the Assistant's browser agent, which needs more of `@n8n/instance-ai`.
+vi.mock('../assistant-agent/assistant-cloud-browser-telemetry.service', () => ({
+	AssistantCloudBrowserTelemetryService: class {},
+}));
+
 // The controller imports validation helpers via the parsers subpath so they
 // don't pull in native agent. Re-export the real implementation for the test.
 vi.mock('@n8n/instance-ai/parsers', async () => await vi.importActual('@n8n/instance-ai/parsers'));
@@ -73,6 +78,7 @@ import type { InstanceAiSettingsService } from '../instance-ai-settings.service'
 import { InstanceAiController } from '../instance-ai.controller';
 import type { InstanceAiService } from '../instance-ai.service';
 import type { InstanceAiErrorReporterService } from '../instance-ai-error-reporter.service';
+import type { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
 
 const USER_ID = 'user-1';
@@ -117,6 +123,7 @@ describe('InstanceAiController', () => {
 	const globalConfig = mock<GlobalConfig>({ instanceAi: { evalInstance: false } });
 	const telemetry = mock<TelemetryProxy>();
 	const eventService = mock<EventService>();
+	const cloudBrowserTelemetry = mock<AssistantCloudBrowserTelemetryService>();
 
 	const controller = new InstanceAiController(
 		instanceAiService,
@@ -136,6 +143,7 @@ describe('InstanceAiController', () => {
 		telemetry,
 		cloudBrowserService,
 		eventService,
+		cloudBrowserTelemetry,
 	);
 
 	const req = mock<AuthenticatedRequest>({ user: { id: USER_ID } });
@@ -1469,6 +1477,7 @@ describe('InstanceAiController', () => {
 
 			expect(result).toEqual({ ok: true });
 			expect(cloudBrowserService.deleteSavedLogin).toHaveBeenCalledWith(USER_ID, 'ctx-1');
+			expect(cloudBrowserTelemetry.trackSavedLoginDeleted).toHaveBeenCalledWith(USER_ID);
 		});
 
 		it('should not delete a saved login when Instance AI is disabled', async () => {
@@ -2255,6 +2264,7 @@ describe('InstanceAiController — durable-log SSE replay', () => {
 		mock<TelemetryProxy>(),
 		mock<InstanceAiCloudBrowserService>(),
 		mock<EventService>(),
+		mock<AssistantCloudBrowserTelemetryService>(),
 	);
 
 	beforeEach(() => {

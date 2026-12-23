@@ -15,6 +15,7 @@ import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interru
 import { AgentMessageSteeringService } from '@/modules/agents/agent-message-steering.service';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { AgentExecutionThreadRepository } from '@/modules/agents/repositories/agent-execution-thread.repository';
+import { INTERRUPTED_EXECUTION_ERROR } from '@/modules/agents/agent-execution.service';
 import { SystemAgentExecutionService } from '@/modules/agents/system-agents/system-agent-execution.service';
 import { SystemAgentRegistrationService } from '@/modules/agents/system-agents/system-agent-registration.service';
 import type { AgentChatSurface } from '@/modules/agents/utils/agent-thread-access';
@@ -178,9 +179,7 @@ describe('Agent executions that a restart interrupted', () => {
 			await vi.waitFor(async () => {
 				const execution = await executions.findOneByOrFail({ id: run.executionId });
 				expect(execution.status).toBe('interrupted');
-				expect(execution.error).toBe(
-					'Agent execution stopped because n8n restarted, for example after a crash or an update.',
-				);
+				expect(execution.error).toBe(INTERRUPTED_EXECUTION_ERROR);
 			});
 		});
 

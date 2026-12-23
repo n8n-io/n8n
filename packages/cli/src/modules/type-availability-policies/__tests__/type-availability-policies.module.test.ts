@@ -11,7 +11,7 @@ import {
 } from '@n8n/backend-services';
 
 import { CredentialTypePolicyRestrictionsProvider } from '../credential-restrictions.provider';
-import { NodeTypePolicyInstalledTypeRestrictionsProvider } from '../installed-type-restrictions.provider';
+import { TypeAvailabilityPolicyInstalledTypeRestrictionsProvider } from '../installed-type-restrictions.provider';
 import { NodeTypePolicyRestrictedTypesProvider } from '../restricted-node-types.provider';
 import { TypeAvailabilityPolicySnapshot } from '../type-availability-policy-snapshot';
 // Importing the module runs the @BackendModule decorator, registering its metadata.
@@ -22,7 +22,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 	const provider = mock<WontExecuteWorkflowsProvider>();
 	const restrictedNodeTypesProvider = mock<NodeTypePolicyRestrictedTypesProvider>();
 	const snapshot = mock<TypeAvailabilityPolicySnapshot>();
-	const installedTypesProvider = mock<NodeTypePolicyInstalledTypeRestrictionsProvider>();
+	const installedTypesProvider = mock<TypeAvailabilityPolicyInstalledTypeRestrictionsProvider>();
 	const credentialRestrictionsProvider = mock<CredentialTypePolicyRestrictionsProvider>();
 
 	beforeEach(() => {
@@ -30,7 +30,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 		Container.set(WontExecuteWorkflowsProvider, provider);
 		Container.set(NodeTypePolicyRestrictedTypesProvider, restrictedNodeTypesProvider);
 		Container.set(TypeAvailabilityPolicySnapshot, snapshot);
-		Container.set(NodeTypePolicyInstalledTypeRestrictionsProvider, installedTypesProvider);
+		Container.set(TypeAvailabilityPolicyInstalledTypeRestrictionsProvider, installedTypesProvider);
 		Container.set(CredentialTypePolicyRestrictionsProvider, credentialRestrictionsProvider);
 	});
 
@@ -162,6 +162,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 			nodeTypes: [
 				{ type: 'n8n-nodes-example.alpha', blockedOn: 'instance' as const, optInAvailable: false },
 			],
+			credentialTypes: [],
 		};
 		installedTypesProvider.describeRestrictions.mockResolvedValue(restrictions);
 		const module = new TypeAvailabilityPoliciesModule();
@@ -171,6 +172,7 @@ describe('TypeAvailabilityPoliciesModule', () => {
 		await expect(
 			Container.get(InstalledTypeRestrictionsProxy).describeRestrictions({
 				nodeTypes: ['n8n-nodes-example.alpha'],
+				credentialTypes: [],
 			}),
 		).resolves.toEqual(restrictions);
 	}, 30_000);

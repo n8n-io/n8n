@@ -90,6 +90,20 @@ describe('McpServerCard', () => {
 		windowOpenSpy.mockRestore();
 	});
 
+	it('disables Copy share link for an unpublished server', async () => {
+		await render({
+			publishedSlug: null,
+			publishState: { ...server.publishState, status: 'unpublished', publishedVersionNumber: null },
+		});
+
+		await userEvent.click(screen.getByRole('button', { name: 'MCP server actions' }));
+		const item = await screen.findByRole('menuitem', { name: 'Copy share link' });
+		expect(item).toHaveAttribute('data-disabled');
+		expect(screen.getByRole('menuitem', { name: 'Copy server URL' })).not.toHaveAttribute(
+			'data-disabled',
+		);
+	});
+
 	it('opens the server page on a click on the card name', async () => {
 		const router = await render();
 

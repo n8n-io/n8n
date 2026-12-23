@@ -373,6 +373,25 @@ describe('a caller that has a login', () => {
 	});
 });
 
+describe('the last use of an account', () => {
+	test('is null until a credential logs in, then the newest login of any credential', async () => {
+		const account = await createAccount();
+		expect(account.lastUsedAt).toBeNull();
+		const first = (await createCredential(account.id, { name: 'First' })).body.data.credential;
+		const second = (await createCredential(account.id, { name: 'Second' })).body.data.credential;
+		const older = new Date('2026-01-01T10:00:00.000Z');
+		const newer = new Date('2026-02-01T10:00:00.000Z');
+		await credentials().update({ id: first.id }, { lastUsedAt: newer });
+		await credentials().update({ id: second.id }, { lastUsedAt: older });
+
+		const listed = await testServer.authAgentFor(owner).get('/service-accounts');
+		const read = await testServer.authAgentFor(owner).get(`/service-accounts/${account.id}`);
+
+		expect(listed.body.data.items[0].lastUsedAt).toBe(newer.toISOString());
+		expect(read.body.data.lastUsedAt).toBe(newer.toISOString());
+	});
+});
+
 describe('access', () => {
 	test('a member cannot list, create or revoke credentials', async () => {
 		const account = await createAccount();

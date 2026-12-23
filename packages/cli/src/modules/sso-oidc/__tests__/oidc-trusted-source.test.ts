@@ -58,7 +58,7 @@ describe('fromOidcSettings', () => {
 		);
 	});
 
-	it('discovers an http provider from its issuer, because a metadata URL must be https', () => {
+	it('gives an http provider auto mode and keeps its endpoint only in the sso-login block, because a metadata URL must be https', () => {
 		const config = parse({
 			...settings,
 			discoveryEndpoint: 'http://idp.internal/.well-known/openid-configuration',

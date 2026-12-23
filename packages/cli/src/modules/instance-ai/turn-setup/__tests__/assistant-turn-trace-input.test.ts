@@ -33,6 +33,26 @@ describe('buildAssistantTurnTraceInput', () => {
 		});
 	});
 
+	it('records a chosen Gateway credits action by its registry slug', () => {
+		expect(
+			buildAssistantTurnTraceInput({
+				message: '',
+				fileAttachments: [],
+				contextAttachments: [
+					{
+						type: 'gateway-action',
+						slug: 'n8n-connect-search-the-web',
+						nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+						title: 'Search the web',
+					},
+				],
+			}),
+		).toEqual({
+			message: '',
+			resourceAttachments: [{ type: 'gateway-action', id: 'n8n-connect-search-the-web' }],
+		});
+	});
+
 	it('records a stored file with the same size as its base64 content', () => {
 		expect(
 			buildAssistantTurnTraceInput({

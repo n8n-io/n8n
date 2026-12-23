@@ -43,13 +43,10 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import {
-	getSkillCatalogTargets,
-	preferenceUserName,
-} from '@/features/settings/context/context.utils';
+import { preferenceUserName } from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
 import SkillMoveDialog from '@/features/settings/context/components/SkillMoveDialog.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
+import { useSkillsDiscoverExperiment } from '@/experiments/skillsDiscover/useSkillsDiscoverExperiment';
 import { parseScope } from '@/features/settings/context/skills.utils';
 import {
 	skillNavigationQuery,
@@ -445,14 +442,10 @@ const pickerItems = computed<SkillConnectionItem[]>(() =>
 
 const {
 	showRecommendedSkills,
-	showDiscovery,
 	trackCardsShown: trackRecommendedSkillsShown,
 	trackSkillAdded: trackRecommendedSkillAdded,
 } = useRecommendedSkillsExperiment();
-const skillSyncEnabled = useSkillSyncEnabled();
-const catalogEnabled = computed(
-	() => skillSyncEnabled.value && showDiscovery.value && getSkillCatalogTargets().length > 0,
-);
+const { skillSyncEnabled, catalogEnabled } = useSkillsDiscoverExperiment();
 const recommendedSkillId = ref<RecommendedSkillId>();
 const { loadRecommendedSkill } = useRecommendedSkillLoader();
 const pickerCategories = computed<ToolCategoryKey[]>(() =>
@@ -532,6 +525,12 @@ const syncedFrom = computed(() => props.data.syncedFrom ?? skillAccess.value?.sy
 const canStopSyncing = computed(
 	() => !!syncedFrom.value?.canStopSyncing && !!props.data.onStopSyncing && !!props.data.skillId,
 );
+const syncedBannerKey = computed(() => {
+	if (skillSyncEnabled.value) return 'settings.context.skills.synced.banner';
+	return canStopSyncing.value
+		? 'settings.context.skills.synced.bannerSyncOffCanStop'
+		: 'settings.context.skills.synced.bannerSyncOff';
+});
 
 /** True while a stop runs, so a second click cannot send it again. */
 const isStoppingSync = ref(false);
@@ -1730,7 +1729,6 @@ function onRemove() {
 		:header-divider="usesFileLayout"
 		:header-divider-tone="topBarTheme === 'warning' ? 'warning' : 'default'"
 		:body-flush="usesFileLayout"
-		:body-scrollable="usesFileLayout ? false : undefined"
 		:fixed-size="usesFileLayout"
 		:busy="isImporting || previewLoading || isSaving"
 		size="fit"
@@ -1911,7 +1909,7 @@ function onRemove() {
 				icon="git-branch"
 				data-testid="agent-skill-synced-banner"
 			>
-				<I18nT keypath="settings.context.skills.synced.banner" scope="global" tag="span">
+				<I18nT :keypath="syncedBannerKey" scope="global" tag="span">
 					<template #repo>
 						<a
 							:href="syncedFrom.webUrl"
@@ -2230,9 +2228,9 @@ function onRemove() {
 	gap: 0;
 	align-items: stretch;
 	width: auto;
-	flex: 1;
-	/* The body does not scroll on these steps. The file list and the content scroll. */
-	min-height: 0;
+	/* Let the body scroll past notices before they squeeze the file panes out of view. */
+	flex: 1 1 0px;
+	min-height: min(16rem, 50dvh);
 }
 
 /* Compare mode has no footer, so the file list sits on the bottom edge of the dialog. The dialog

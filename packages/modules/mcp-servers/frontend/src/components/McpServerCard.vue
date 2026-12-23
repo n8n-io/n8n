@@ -29,9 +29,15 @@ const i18n = useI18n();
 
 type CardAction = 'open' | 'copy-share-link' | 'copy-url';
 
+const mustPublish = computed(() => props.server.publishState.status === 'unpublished');
 const actions = computed<Array<ActionDropdownItem<CardAction>>>(() => [
 	{ id: 'open', label: i18n.baseText('mcpServers.actions.open') },
-	{ id: 'copy-share-link', label: i18n.baseText('mcpServers.actions.copyShareLink') },
+	{
+		id: 'copy-share-link',
+		label: i18n.baseText('mcpServers.actions.copyShareLink'),
+		disabled: mustPublish.value,
+		tooltip: mustPublish.value ? i18n.baseText('mcpServers.actions.share.unpublished') : undefined,
+	},
 	{ id: 'copy-url', label: i18n.baseText('mcpServers.actions.copyUrl') },
 ]);
 

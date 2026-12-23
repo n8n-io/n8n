@@ -76,6 +76,7 @@ describe('SettingsMCPWorkflowsView', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			},
 		};
 
@@ -97,6 +98,7 @@ describe('SettingsMCPWorkflowsView', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			},
 		};
 

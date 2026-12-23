@@ -1,18 +1,10 @@
 import path from 'node:path';
-import type { Diagnostic } from 'typescript/unstable/async';
-
-function formatMessage(diagnostic: Diagnostic, indent = ''): string {
-	return [
-		indent + diagnostic.text,
-		...(diagnostic.messageChain ?? []).map((child) => formatMessage(child, indent + '  ')),
-	].join('\n');
-}
 
 // Check only the requested source and its imports. Do not execute the source.
 async function main(): Promise<void> {
 	// The sandbox installs this dependency from its own package manifest.
 	// eslint-disable-next-line import-x/no-extraneous-dependencies
-	const { API, DiagnosticCategory } = await import('typescript/unstable/async');
+	const { API, DiagnosticCategory, flattenDiagnosticMessage } = await import('typescript/async');
 	const cwd = process.cwd();
 	const configPath = path.join(cwd, `.workflow-diagnostics-${process.pid}.json`);
 	const config = JSON.stringify({
@@ -20,16 +12,13 @@ async function main(): Promise<void> {
 		files: [path.resolve(process.argv[2])],
 		include: [],
 	});
-	const api = new API({
-		cwd,
-		fs: {
-			fileExists: (file) => (file === configPath ? true : undefined),
-			readFile: (file) => (file === configPath ? config : undefined),
-		},
-	});
+	const api = new API({ cwd });
 	try {
-		const snapshot = await api.updateSnapshot({ openProjects: [configPath] });
-		const project = snapshot.getProject(configPath);
+		const snapshot = await api.createSnapshot({
+			openProjects: [configPath],
+			fileSystem: { kind: 'layer', files: { [configPath]: config } },
+		});
+		const project = snapshot.getConfiguredProject(configPath);
 		if (!project) throw new Error('Cannot open the workflow project');
 		const program = project.program;
 		const diagnostics = [
@@ -41,8 +30,8 @@ async function main(): Promise<void> {
 		];
 		const errors: string[] = [];
 		for (const diagnostic of diagnostics) {
-			if (diagnostic.category !== DiagnosticCategory.Error) continue;
-			const message = `error TS${diagnostic.code}: ${formatMessage(diagnostic)}`;
+			if (diagnostic.category !== Number(DiagnosticCategory.Error)) continue;
+			const message = `error TS${diagnostic.code}: ${flattenDiagnosticMessage(diagnostic, '\n')}`;
 			if (!diagnostic.fileName) {
 				errors.push(message);
 				continue;

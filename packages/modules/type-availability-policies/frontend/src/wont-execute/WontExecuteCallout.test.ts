@@ -62,6 +62,10 @@ describe('WontExecuteCallout', () => {
 			'Use a credential of an allowed type, then publish again. An admin can lift restrictions.',
 		],
 		['missingCredential', 'Select another credential in the node, then publish again.'],
+		[
+			'credentialNeedsSetup',
+			"Open the workflow and enter the details of its credential, or ask the credential's owner.",
+		],
 	] as const)('gives the fix of the only cause %s', (cause, expected) => {
 		const { getByTestId } = renderComponent({ props: { count: 2, causes: [cause] } });
 
@@ -76,7 +80,7 @@ describe('WontExecuteCallout', () => {
 		});
 
 		expect(getByTestId('wont-execute-callout-fix')).toHaveTextContent(
-			/^Replace affected nodes or credentials, then publish again\. An admin can lift restrictions\.$/,
+			/^Fix the affected nodes or credentials\. Publish again if you change a node\. An admin can lift restrictions\.$/,
 		);
 	});
 

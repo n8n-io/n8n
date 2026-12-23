@@ -399,6 +399,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 					);
 				}
 			},
+			// A fire that started a whole tick late has a backlog behind it: claim
+			// again now instead of one task a tick. Called only by fires, which
+			// happen after the loops below exist.
+			onFireSettled: (lateMs) => {
+				if (lateMs >= lifecycleOptions.executorIntervalSeconds * Time.seconds.toMilliseconds) {
+					executorLoop.runNow();
+				}
+			},
 		},
 		createExecutorTracing(tracer),
 	);
@@ -726,6 +734,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 			},
 		);
 
+	const executorLoop = loopOver(
+		'executor',
+		runExecute,
+		lifecycleOptions.executorIntervalSeconds,
+		lifecycleOptions.executorTimeoutSeconds,
+	);
 	const loops = [
 		loopOver(
 			'materializer',
@@ -733,12 +747,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler & SchedulerPasse
 			lifecycleOptions.materializerIntervalSeconds,
 			lifecycleOptions.materializerTimeoutSeconds,
 		),
-		loopOver(
-			'executor',
-			runExecute,
-			lifecycleOptions.executorIntervalSeconds,
-			lifecycleOptions.executorTimeoutSeconds,
-		),
+		executorLoop,
 		loopOver(
 			'reaper',
 			runReap,

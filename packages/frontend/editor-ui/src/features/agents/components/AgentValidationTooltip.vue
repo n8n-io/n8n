@@ -34,6 +34,8 @@ const PREVIEW_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	no_supported_trigger:
 		'agents.builder.preview.issue.tool.workflow.noSupportedTrigger' as BaseTextKey,
 	restricted_by_inline_tool: 'agents.builder.preview.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed:
+		'agents.builder.preview.issue.agent.credential.chatModelNodeNotInstalled',
 };
 
 const PUBLISH_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
@@ -44,6 +46,7 @@ const PUBLISH_REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	azure_classic_endpoint:
 		'agents.publish.issue.agent.credential.azureClassicEndpoint' as BaseTextKey,
 	restricted_by_inline_tool: 'agents.publish.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed: 'agents.publish.issue.agent.credential.chatModelNodeNotInstalled',
 };
 
 const CORE_PATH_KEYS: Record<string, BaseTextKey> = {

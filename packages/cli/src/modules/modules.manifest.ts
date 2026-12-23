@@ -67,4 +67,6 @@ export const packagedModules: PackagedModules = {
 		return await import('@n8n/backend-module-durable-leases/module');
 	},
 	'model-usage': async () => await import('@n8n/backend-module-model-usage/module'),
+	'model-catalog': async () => await import('@n8n/backend-module-model-catalog/module'),
+	'custom-fields': async () => await import('@n8n/backend-module-custom-fields/module'),
 };

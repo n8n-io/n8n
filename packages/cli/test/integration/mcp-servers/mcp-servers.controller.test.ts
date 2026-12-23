@@ -449,6 +449,14 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			oauthClientId: 'client-1',
 			clientName: 'Claude Code',
 		});
+		const preview = {
+			serverId: server.id,
+			userId: roleUsers['project:admin'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+			target: 'preview' as const,
+		};
+		await createMcpServerConnection(preview);
 		await createMcpServerBlock({
 			serverId: server.id,
 			userId: roleUsers['project:viewer'].id,
@@ -464,10 +472,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			name: 'Revenue tools',
 			slug: 'revenue-tools',
 		});
-		// The save changes only the draft: the connections stay until the publish.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(3);
+		// Only the test URL moves when the draft changes.
+		const remaining = await findMcpServerConnections(server.id);
+		expect(remaining.map(({ target }) => target)).toEqual(['published', 'published', 'published']);
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 
+		// The admin reconnects at the new test URL before publish.
+		await createMcpServerConnection(preview);
 		await publish(response.body.data.draftVersionId);
 		// Old slug stays reserved so no other server can take it.
 		expect(
@@ -475,10 +486,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 				.data,
 		).toEqual({ available: false, reason: 'reserved' });
 		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: 'sales-tools' }).expect(409);
-		// Connections were cleared, while blocks stayed.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(0);
+		// The connections of the server URL were cleared, while blocks and the Test URL row stayed.
+		expect(await findMcpServerConnections(server.id)).toEqual([
+			expect.objectContaining({ userId: roleUsers['project:admin'].id, target: 'preview' }),
+		]);
 		expect(await findMcpServerBlocks(server.id)).toHaveLength(1);
-		// The connection of the blocked viewer was not active, so it does not count.
+		// The connection of the blocked viewer was not active, so it does not count. The Test URL row
+		// does not count either.
 		expect(emit).toHaveBeenCalledWith('mcp-server-url-changed', {
 			serverId: server.id,
 			userId: roleUsers['project:editor'].id,

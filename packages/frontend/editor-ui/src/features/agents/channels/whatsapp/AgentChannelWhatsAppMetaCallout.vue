@@ -80,6 +80,7 @@ const interpolate = computed(() => ({
 				data-testid="whatsapp-meta-callout-action"
 			>
 				{{ i18n.baseText(linkAction.labelKey) }}
+				<span aria-hidden="true">↗</span>
 			</N8nLink>
 		</template>
 	</N8nCallout>

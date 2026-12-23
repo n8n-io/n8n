@@ -17,8 +17,7 @@ export class SapOData implements INodeType {
 		icon: { light: 'file:sap.svg', dark: 'file:sap.dark.svg' },
 		group: ['transform'],
 		version: 1,
-		subtitle:
-			'={{$parameter["operation"] ? $parameter["operation"] + ": " + $parameter["resource"] : $parameter["resource"]}}',
+		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Connect to SAP systems via OData',
 		defaults: {
 			name: 'SAP OData',

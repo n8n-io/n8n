@@ -16,6 +16,9 @@ export class ExecutionLimitPolicy extends WithTimestamps {
 	@Column({ type: 'varchar', length: 128, nullable: true })
 	name: string | null;
 
+	@Column({ type: 'varchar', length: 255, nullable: true })
+	description: string | null;
+
 	@Column({ type: 'varchar', length: 16 })
 	periodUnit: ExecutionLimitPeriodUnit;
 

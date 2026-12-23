@@ -19,7 +19,6 @@ import {
 	type ManifestEntityCollection,
 } from '@/modules/n8n-packages/io/manifest-entry';
 import {
-	packageManifestSchema,
 	type ManifestEntry,
 	type PackageManifest,
 	type WorkflowManifestEntry,
@@ -276,11 +275,13 @@ function applyOperationRules(
 		before,
 		planned,
 		removals,
+		keptElsewhere,
 	}: {
 		direction: PromotionDirection;
 		before: SideResource | undefined;
 		planned: ReadonlyMap<string, PlannedChange> | null;
 		removals?: ReadonlySet<string>;
+		keptElsewhere?: ReadonlySet<string>;
 	},
 ): PromotionResource | null {
 	const { type, change } = resource;
@@ -301,7 +302,7 @@ function applyOperationRules(
 		if (type !== 'workflow' || removals) return unchanged();
 	}
 
-	if (direction === 'promote') return resource;
+	if (direction === 'promote') return keptElsewhere?.has(resource.key) ? unchanged() : resource;
 
 	// The import plan decides for projects, folders, tags, data tables and bound credentials. A tag
 	// can exist here under another name or id, so the files of the two sides do not tell. A folder
@@ -462,6 +463,11 @@ export function buildPreview({
 		 * that the branch lacks stays, such as a sub-workflow that the branch calls.
 		 */
 		removals?: ReadonlySet<string>;
+		/**
+		 * Project Promote only: the keys of the dependencies that the branch holds in the folder of
+		 * another project. The push keeps that copy and writes nothing for them, so they do not change.
+		 */
+		keptElsewhere?: ReadonlySet<string>;
 	} | null;
 	/** Both sides are indexed across all of them, so a workflow that moves between them stays one row. */
 	projectIds: readonly string[];
@@ -623,12 +629,6 @@ export function parseBranchJson<T = unknown>(raw: string): T | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-/** Parses a package manifest read from Git. `null` when the file is missing or invalid. */
-export function parsePackageManifest(raw: string | undefined): PackageManifest | null {
-	const manifest = packageManifestSchema.safeParse(parseBranchJson(raw ?? ''));
-	return manifest.success ? manifest.data : null;
 }
 
 export function blobsByPath(files: readonly PackageFile[]): Map<string, string> {

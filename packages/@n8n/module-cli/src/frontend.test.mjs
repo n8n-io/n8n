@@ -167,6 +167,22 @@ describe('createFrontend', () => {
 			expect(existsSync(join(packageDir, 'eslint.config.mjs'))).toBe(false);
 		});
 
+		it('type-checks with tsc and the Vize content mapper, and not with vue-tsc', () => {
+			scaffold(root);
+			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
+			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+
+			// The second step checks `vite.config.ts`, which `tsconfig.json` does not include.
+			expect(manifest.scripts.typecheck).toBe(
+				'tsc --runExternalCode --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.vite.json',
+			);
+			expect(Object.keys(manifest.devDependencies)).not.toContain('vue-tsc');
+			expect(existsSync(join(packageDir, 'vize-check.config.mjs'))).toBe(false);
+			expect(JSON.parse(readFileSync(join(packageDir, 'tsconfig.json'), 'utf8'))).toMatchObject({
+				contentMappers: [{ package: 'vize', extensions: ['.vue'] }],
+			});
+		});
+
 		it('registers the plugins a design-system consumer needs, and declares them', () => {
 			// design-system is consumed from source, so its `~icons/lucide/*` virtual modules and its
 			// `custom/*.svg` components are this package's problem. Without `svgLoader` an `.svg`

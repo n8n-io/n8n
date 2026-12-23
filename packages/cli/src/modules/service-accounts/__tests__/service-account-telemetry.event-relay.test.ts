@@ -156,6 +156,34 @@ describe('ServiceAccountTelemetryEventRelay', () => {
 		},
 	);
 
+	it.each([
+		['the member role', 'global:member', 'member'],
+		['a custom role', `${PRIVATE}-role`, 'custom'],
+	])(
+		'reports an account that a trusted source provisioned with %s, with no person and no private value',
+		(_title, role, roleType) => {
+			eventService.emit('trusted-source-service-account-provisioned', {
+				serviceAccountId: 'account-id',
+				serviceAccountName: `${PRIVATE} account name`,
+				role,
+				sourceId: 'source-id',
+				issuer: `https://${PRIVATE}.example`,
+				subject: `${PRIVATE} subject`,
+			});
+
+			// Its own entry: "User created service account" stays for the accounts that an admin creates.
+			const entry = Object.values<TelemetryEventDef>(TELEMETRY_EVENT.SERVICE_ACCOUNTS).find(
+				({ name }) => name === 'Trusted source provisioned service account',
+			);
+			expect(entry).toBeDefined();
+			expect(telemetry.track.mock.calls).toStrictEqual([
+				[entry, { service_account_id: 'account-id', source_id: 'source-id', role_type: roleType }],
+			]);
+			expect(entry?.getValidationError(telemetry.track.mock.calls[0][1])).toBeNull();
+			expect(JSON.stringify(telemetry.track.mock.calls)).not.toContain(PRIVATE);
+		},
+	);
+
 	it('reports nothing for the service account of an agent', () => {
 		const agentAccount = {
 			user: admin,

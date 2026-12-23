@@ -58,7 +58,9 @@ describe('useExecutionLimitsAccess', () => {
 		'returns read=$canRead and update=$canUpdate when $reason',
 		({ active, licensed, scopes, canRead, canUpdate }) => {
 			const settingsStore = useSettingsStore();
-			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
+			settingsStore.settings.envFeatureFlags = {
+				N8N_ENV_FEAT_EXECUTION_LIMITS_PROJECT_POLICIES: 'true',
+			};
 			settingsStore.settings.activeModules = active ? ['execution-limits'] : [];
 			settingsStore.settings.enterprise = {
 				...defaultSettings.enterprise,
@@ -66,11 +68,16 @@ describe('useExecutionLimitsAccess', () => {
 			};
 			useRBACStore().setGlobalScopes(scopes);
 
-			const { canReadExecutionLimits, canUpdateExecutionLimits, entryRouteName } =
-				useExecutionLimitsAccess();
+			const {
+				canReadExecutionLimits,
+				canUpdateExecutionLimits,
+				canReadProjectPolicies,
+				entryRouteName,
+			} = useExecutionLimitsAccess();
 
 			expect(canReadExecutionLimits.value).toBe(canRead);
 			expect(canUpdateExecutionLimits.value).toBe(canUpdate);
+			expect(canReadProjectPolicies.value).toBe(canRead);
 			expect(entryRouteName).toBe('ExecutionLimitsView');
 		},
 	);
@@ -79,23 +86,25 @@ describe('useExecutionLimitsAccess', () => {
 		{ backendFlag: undefined, buildTimeFlag: undefined, access: false },
 		{ backendFlag: 'false', buildTimeFlag: 'true', access: false },
 		{ backendFlag: '', buildTimeFlag: 'true', access: false },
+		{ backendFlag: '1', buildTimeFlag: undefined, access: false },
 		{ backendFlag: 'true', buildTimeFlag: 'false', access: true },
 		{ backendFlag: undefined, buildTimeFlag: 'true', access: true },
 	])(
-		'returns access=$access with backend flag "$backendFlag" and build-time flag "$buildTimeFlag"',
+		'returns project policies access=$access with backend flag "$backendFlag" and build-time flag "$buildTimeFlag"',
 		({ backendFlag, buildTimeFlag, access }) => {
-			vi.stubEnv('N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS', buildTimeFlag);
+			vi.stubEnv('N8N_ENV_FEAT_EXECUTION_LIMITS_PROJECT_POLICIES', buildTimeFlag);
 			const settingsStore = useSettingsStore();
 			settingsStore.settings.envFeatureFlags = {
-				N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: backendFlag,
+				N8N_ENV_FEAT_EXECUTION_LIMITS_PROJECT_POLICIES: backendFlag,
 			};
 			settingsStore.settings.activeModules = ['execution-limits'];
 			settingsStore.settings.enterprise = { ...defaultSettings.enterprise, executionLimits: true };
 			useRBACStore().setGlobalScopes(['executionLimit:read']);
 
-			const { canReadExecutionLimits } = useExecutionLimitsAccess();
+			const { canReadExecutionLimits, canReadProjectPolicies } = useExecutionLimitsAccess();
 
-			expect(canReadExecutionLimits.value).toBe(access);
+			expect(canReadProjectPolicies.value).toBe(access);
+			expect(canReadExecutionLimits.value).toBe(true);
 		},
 	);
 });

@@ -9,8 +9,8 @@ Read the [modules AGENTS.md](../../../AGENTS.md) and the
 - The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
 - The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
 - The versions of each server: every save writes a draft version, and a publish (`McpServerPublishService`) makes the draft the next numbered version that the server URL serves. The changeset route compares the draft with the published version by the stable tool `key`.
-- The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
-- The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
+- The stateless MCP runtime endpoints and their per-server concurrency cap. The production URL (`/mcp-servers/:slug`) serves the published version. The test URL (`/mcp-servers/:slug/preview`) serves the draft. By default, only users who can edit the server can use it. When `previewAccess` is `members`, project members with the connect scope and the `workflow:execute` scope can use it too. A block applies to both URLs.
+- The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`). Each URL is a separate protected resource with its own token audience. `McpServerServed` names the server and the URL target.
 
 The module does not own workflow execution, agent runs, the n8n Assistant model, or OAuth client and
 refresh token storage. Those live in `packages/cli` behind ports.

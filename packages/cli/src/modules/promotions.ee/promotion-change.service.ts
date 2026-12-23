@@ -195,13 +195,14 @@ export class PromotionChangeService {
 			},
 			projectId,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
 			(key) => hiddenKeys.has(key) || (!branchIndex.has(key) && !instanceIndex.has(key)),
 		);
 
 		const details = await this.assembleDetails({
+			user,
 			keys: keys.filter((key) => !hiddenKeys.has(key)),
 			direction,
 			branchIndex,
@@ -263,6 +264,7 @@ export class PromotionChangeService {
 		const tablePrefix = resourceKey('dataTable', '');
 		const [details, localTables] = await Promise.all([
 			this.assembleDetails({
+				user,
 				keys: keys.filter((key) => !hiddenKeys.has(key)),
 				direction: 'apply',
 				branchIndex,
@@ -302,6 +304,7 @@ export class PromotionChangeService {
 
 	/** Reads both sides of each requested resource that an index holds. */
 	private async assembleDetails({
+		user,
 		keys,
 		direction,
 		branchIndex,
@@ -312,6 +315,7 @@ export class PromotionChangeService {
 		canSeeVariableValues,
 		tableProjectId,
 	}: {
+		user: User;
 		keys: readonly string[];
 		direction: PromotionDirection;
 		branchIndex: SideIndex;
@@ -323,9 +327,10 @@ export class PromotionChangeService {
 		/** The project whose local data tables a project Apply reuses. `null` for the whole instance. */
 		tableProjectId: string | null;
 	}): Promise<PromotionResourceDetail[]> {
-		const branchContents = await readBranch(
-			keys.flatMap((key) => branchIndex.get(key)?.path ?? []),
-		);
+		const [branchContents, updatableIds] = await Promise.all([
+			readBranch(keys.flatMap((key) => branchIndex.get(key)?.path ?? [])),
+			this.credentialSelection.findUpdatableIds(user, keys, branchIndex, instanceIndex),
+		]);
 		// Apply reuses a data table that exists on this instance, even when no local workflow uses it.
 		const localTables =
 			direction === 'apply'
@@ -377,6 +382,7 @@ export class PromotionChangeService {
 					before,
 					after,
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
+					includeCredentialValues: updatableIds.has(resource.id),
 				}),
 			];
 		});
@@ -401,11 +407,11 @@ export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
 	primaryIndex: SideIndex,
-	fallbackIndex?: SideIndex,
+	fallbackIndex: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
 	for (const key of keys) {
-		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
+		const resource = primaryIndex.get(key) ?? fallbackIndex.get(key);
 		if (resource?.type !== 'credential') continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
 			credentialId: resource.id,
@@ -465,18 +471,24 @@ function parseContent<Schema extends z.ZodType>(
 	return parsed.success ? parsed.data : null;
 }
 
+const credentialMetadataSchema = serializedCredentialSchema
+	.pick({ id: true, name: true, type: true, description: true })
+	.strip();
+
 export function toDetail({
 	key,
 	type,
 	before,
 	after,
 	hideVariableValues,
+	includeCredentialValues = false,
 }: {
 	key: string;
 	type: PromotionResourceType;
 	before: DetailSide;
 	after: DetailSide;
 	hideVariableValues: boolean;
+	includeCredentialValues?: boolean;
 }): PromotionResourceDetail {
 	const parseSides = <Schema extends z.ZodType>(schema: Schema) => ({
 		key,
@@ -492,7 +504,12 @@ export function toDetail({
 		case 'workflow':
 			return { type, ...parseSides(serializedWorkflowSchema) };
 		case 'credential':
-			return { type, ...parseSides(serializedCredentialSchema) };
+			return {
+				type,
+				...parseSides(
+					includeCredentialValues ? serializedCredentialSchema : credentialMetadataSchema,
+				),
+			};
 		case 'tag':
 			return { type, ...parseSides(serializedTagSchema) };
 		case 'variable': {

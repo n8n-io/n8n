@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import McpServerConnectionsTab from './McpServerConnectionsTab.vue';
 
 const api = vi.hoisted(() => ({
+	updateMcpServerSettings: vi.fn(),
 	blockMcpServerUser: vi.fn(),
 	restoreMcpServerUser: vi.fn(),
 	removeMcpServerUser: vi.fn(),
@@ -34,13 +35,13 @@ const server: McpServerResponse = {
 	project: { name: 'Support', type: 'team' },
 	name: 'Support desk',
 	slug: 'support-desk',
-	publishedSlug: null,
+	publishedSlug: 'support-desk',
 	description: '',
 	draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	publishState: {
-		status: 'unpublished',
-		hasPendingChanges: true,
-		publishedVersionNumber: null,
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 1,
 		draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
 	},
 	createdAt: '2026-11-24T10:00:00.000Z',
@@ -57,6 +58,7 @@ function connection(
 ): McpServerConnectionResponse {
 	return {
 		...person,
+		target: 'published',
 		oauthClientId,
 		clientName,
 		firstUsedAt: '2026-11-09T10:00:00.000Z',
@@ -71,11 +73,18 @@ function block(person: typeof TOM): McpServerBlockResponse {
 const renderComponent = createComponentRenderer(McpServerConnectionsTab);
 
 function render(
-	connections: McpServerConnectionsResponse | null,
+	connections: Omit<McpServerConnectionsResponse, 'previewAccess'>,
 	loading = false,
 	canShare = true,
 ) {
-	return renderComponent({ props: { server, connections, loading, canShare } });
+	return renderComponent({
+		props: {
+			server,
+			connections: { previewAccess: 'editors', ...connections },
+			loading,
+			canShare,
+		},
+	});
 }
 
 const rowOf = (name: string) =>
@@ -90,20 +99,63 @@ beforeEach(() => {
 });
 
 describe('McpServerConnectionsTab', () => {
+	it('lets editors open the test URL to members before anyone connects', async () => {
+		const { emitted } = render({ connections: [], blocks: [] });
+		const toggle = screen.getByRole('switch', { name: 'Project members can use the test URL' });
+		expect(toggle).not.toBeChecked();
+		expect(toggle).not.toHaveAccessibleDescription();
+		await userEvent.click(toggle);
+		expect(api.updateMcpServerSettings).toHaveBeenCalledWith(
+			expect.anything(),
+			'project-1',
+			server.id,
+			{ previewAccess: 'members' },
+		);
+		expect(emitted('changed')).toHaveLength(1);
+	});
+
+	it('keeps the switch on and reports a failed change to editors only', async () => {
+		api.updateMcpServerSettings.mockRejectedValueOnce(new Error('Network down'));
+		const { emitted } = renderComponent({
+			props: {
+				server,
+				connections: { previewAccess: 'members', connections: [], blocks: [] },
+				loading: false,
+			},
+		});
+		const toggle = screen.getByRole('switch');
+		await userEvent.click(toggle);
+		expect(api.updateMcpServerSettings).toHaveBeenCalledWith(
+			expect.anything(),
+			'project-1',
+			server.id,
+			{ previewAccess: 'editors' },
+		);
+		expect(toggle).toBeChecked();
+		expect(toast.showError).toHaveBeenCalledWith(
+			expect.any(Error),
+			"Couldn't update access to the test URL. Try again.",
+		);
+		expect(emitted('changed')).toBeUndefined();
+	});
+
 	it('lists each person and client with the access, and the actions of each row', () => {
 		render({
 			connections: [
 				connection(TOM, 'Cursor'),
-				connection(TOM, 'Claude Code'),
+				{ ...connection(TOM, 'Cursor'), target: 'preview' },
 				connection(LEO, 'VS Code'),
 			],
 			blocks: [block(TOM)],
 		});
 
-		const [tomCursor, tomClaude] = rowOf('Tom Becker');
+		const [tomCursor, tomTest] = rowOf('Tom Becker');
 		const [leo] = rowOf('Leo Martins');
 		expect(tomCursor.getByText('Cursor')).toBeInTheDocument();
-		expect(tomClaude.getByText('Claude Code')).toBeInTheDocument();
+		expect(tomCursor.queryByText('Test')).not.toBeInTheDocument();
+		expect(tomTest.getByText('Cursor')).toBeInTheDocument();
+		expect(tomTest.getByText('Test')).toBeInTheDocument();
+		expect(tomTest.getByText('Blocked')).toBeInTheDocument();
 		expect(tomCursor.getByText('Blocked')).toBeInTheDocument();
 		expect(tomCursor.getByText('Restore access')).toBeInTheDocument();
 		expect(tomCursor.getByText('Remove')).toBeInTheDocument();
@@ -129,6 +181,11 @@ describe('McpServerConnectionsTab', () => {
 		});
 
 		expect(screen.getByText('Tom Becker')).toBeInTheDocument();
+		const toggle = screen.getByRole('switch');
+		expect(toggle).toBeDisabled();
+		expect(toggle).toHaveAccessibleDescription(
+			'Only people who can edit the server can change this setting',
+		);
 		expect(screen.queryByText('Block')).not.toBeInTheDocument();
 		expect(screen.queryByText('Restore access')).not.toBeInTheDocument();
 		expect(screen.queryByText('Remove')).not.toBeInTheDocument();

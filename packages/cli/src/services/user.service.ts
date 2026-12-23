@@ -855,6 +855,17 @@ export class UserService {
 		// Module work that must wait for the commit, such as a file delete outside the database.
 		await afterUserDeleted();
 
+		// The cascade deletes the variables of the personal project. Refresh the cache so they
+		// no longer count against the variables limit.
+		try {
+			await (await this.getVariablesService()).updateCache();
+		} catch (error) {
+			this.logger.warn('Failed to refresh the variables cache on user delete', {
+				userId: idToDelete,
+				error: error instanceof Error ? error.message : error,
+			});
+		}
+
 		this.eventService.emit('user-deleted', {
 			// No user acts in a system deletion, so the event names the system.
 			user: actorUser,
@@ -943,6 +954,13 @@ export class UserService {
 	private async getWorkflowService() {
 		const { WorkflowService } = await import('@/workflows/workflow.service.js');
 		return Container.get(WorkflowService);
+	}
+
+	private async getVariablesService() {
+		const { VariablesService } = await import(
+			'@/environments.ee/variables/variables.service.ee.js'
+		);
+		return Container.get(VariablesService);
 	}
 
 	private async getCredentialsService() {

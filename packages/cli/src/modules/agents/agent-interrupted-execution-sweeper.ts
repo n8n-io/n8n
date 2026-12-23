@@ -1,6 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionLiveness } from './agent-execution-liveness';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
@@ -17,6 +18,7 @@ export class AgentInterruptedExecutionSweeper {
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
 		private readonly liveness: AgentExecutionLiveness,
+		private readonly cluster: AgentClusterService,
 		private readonly orchestrator: AgentExecutionOrchestratorService,
 	) {
 		this.logger = this.logger.scoped('agents');
@@ -32,11 +34,27 @@ export class AgentInterruptedExecutionSweeper {
 		}
 
 		const staleBefore = this.liveness.abandonedBefore();
+		const ownerGoneStaleBefore = this.liveness.ownerGoneAbandonedBefore();
+		// Null when the registry answer cannot be trusted. Then only the liveness rule applies.
+		const activeOwners = running.some(({ ownerKey }) => ownerKey)
+			? await this.cluster.activeInstanceKeys()
+			: null;
 		for (const execution of running) {
 			if (this.stopped(signal, 'finalize')) return;
 			try {
-				if (execution.updatedAt > staleBefore) continue;
-				if (!(await this.executionRepository.claimStaleRunning(execution.id, staleBefore)))
+				const ownerGone =
+					activeOwners !== null && !!execution.ownerKey && !activeOwners.has(execution.ownerKey);
+				const cutoff = ownerGone ? ownerGoneStaleBefore : staleBefore;
+				if (execution.updatedAt > cutoff) continue;
+				// The claim moves the row to this process, so the heartbeat of the
+				// previous owner stops matching it.
+				if (
+					!(await this.executionRepository.claimStaleRunning(
+						execution.id,
+						cutoff,
+						this.cluster.instanceKey,
+					))
+				)
 					continue;
 				this.executionService.reattachExecution(execution.id);
 				// The resume runs after the sweep moves on, so one long run does not hold the other rows.

@@ -79,6 +79,10 @@ export {
 	AgentProjectLookupProxy,
 	type AgentProjectLookup,
 } from './collaboration/agent-project-lookup-proxy.service';
+export {
+	AgentNameLookupProxy,
+	type AgentNameLookup,
+} from './services/agent-name-lookup-proxy.service';
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
@@ -181,10 +185,7 @@ export {
 	type WorkflowPublishGuard,
 	type WorkflowPublishTarget,
 } from './workflows/workflow-publish-guard-proxy.service';
-export {
-	NodeTypesProviderMissingError,
-	NodeTypesProxy,
-} from './services/node-types-proxy.service';
+export { NodeTypesProviderMissingError, NodeTypesProxy } from './services/node-types-proxy.service';
 export {
 	CredentialRestrictionsProviderProxy,
 	type CredentialRestrictionsProvider,
@@ -232,3 +233,10 @@ export {
 	type SharedPreferenceChange,
 	type SharedPreferencePlan,
 } from './services/ai-preference-changes';
+
+export {
+	decodeCursor,
+	encodeNextCursor,
+	paginateArray,
+	resolveOffsetPagination,
+} from './pagination/offset-pagination';

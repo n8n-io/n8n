@@ -61,6 +61,7 @@ describe('CredentialsController', () => {
 		mock(), // userRepository
 		mock(), // credentialsFinderService
 		mock(), // credentialsHelper
+		mock(), // credentialsOverwrites
 		mock(), // externalSecretsConfig
 		mock(), // externalSecretsProviderAccessCheckService
 		mock(), // connectionStatusProxy
@@ -155,7 +156,6 @@ describe('CredentialsController', () => {
 				]);
 				expect(getUsableCredentials).toHaveBeenCalledWith(request.user, {
 					projectId: 'project-1',
-					excludePersonalRoute: forAgent === 'true',
 					excludeResolvable: forAgent === 'true',
 				});
 			},

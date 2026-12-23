@@ -1404,6 +1404,78 @@ describe('processRunExecutionData', () => {
 			expect(runData[secondNode.name]).toHaveLength(1);
 		});
 
+		test('does not duplicate actionResponses when a resumed node retries on fail', async () => {
+			const receivedCounts: number[] = [];
+
+			const agentNodeType = modifyNode(passThroughNode)
+				.return({
+					actions: [
+						{
+							actionType: 'ExecutionNodeAction',
+							nodeName: 'tool1',
+							input: { query: 'test' },
+							type: 'ai_tool',
+							id: 'call_1',
+							metadata: {},
+						},
+					],
+					metadata: { iterationCount: 1 },
+				})
+				.return((response?: EngineResponse) => {
+					receivedCounts.push(response?.actionResponses.length ?? 0);
+					throw new Error('Transient failure on resumed agent turn');
+				})
+				.return((response?: EngineResponse) => {
+					receivedCounts.push(response?.actionResponses.length ?? 0);
+					return [[{ json: { output: 'ok' } }]];
+				})
+				.done();
+
+			const tool1Node = createNodeData({ name: 'tool1', type: types.passThrough });
+			const agentNode: INode = {
+				...createNodeData({ name: 'agentNode', type: 'agentNodeType' }),
+				retryOnFail: true,
+				maxTries: 2,
+				waitBetweenTries: 1,
+			};
+
+			const customNodeTypes = NodeTypes({
+				...nodeTypeArguments,
+				agentNodeType: { type: agentNodeType, sourcePath: '' },
+			});
+
+			const workflow = new DirectedGraph()
+				.addNodes(agentNode, tool1Node)
+				.addConnections({ from: tool1Node, to: agentNode, type: 'ai_tool' })
+				.toWorkflow({
+					name: '',
+					active: false,
+					nodeTypes: customNodeTypes,
+					settings: { executionOrder: 'v1' },
+				});
+
+			const taskDataConnection = { main: [[{ json: { input: 'start' } }]] };
+			const executionData = createRunExecutionData({
+				startData: { startNodes: [{ name: agentNode.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [
+						{
+							data: taskDataConnection,
+							node: agentNode,
+							source: { main: [{ previousNode: 'Start' }] },
+						},
+					],
+				},
+			});
+
+			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+
+			const result = await workflowExecute.processRunExecutionData(workflow);
+
+			expect(result.data.resultData.error).toBeUndefined();
+			expect(receivedCounts).toEqual([1, 1]);
+		});
+
 		test('preserves inputOverride and sets error output when AI tool node fails', async () => {
 			// ARRANGE
 			// Create an error-throwing tool node

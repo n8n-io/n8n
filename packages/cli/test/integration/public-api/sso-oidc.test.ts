@@ -5,10 +5,12 @@ import { Container } from '@n8n/di';
 import { vi } from 'vitest';
 
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
+import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
 	OIDC_PREFERENCES_DB_KEY,
 } from '@/modules/sso-oidc/constants';
+import { fromOidcSettings } from '@/modules/sso-oidc/oidc-trusted-source';
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
@@ -18,12 +20,18 @@ import { setupTestServer } from '@test-integration/utils';
 import { sampleConfig as sampleSamlConfig } from '../saml/sample-metadata';
 
 // OIDC config writes validate the provider by running discovery against the discovery
-// endpoint. Stub it so the tests exercise our handler without hitting the network.
+// endpoint. Stub it so the tests exercise our handler without hitting the network. The save
+// reads the issuer from the result, to store the settings as a trusted source.
 vi.mock('openid-client', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('openid-client')>();
 	return {
 		...actual,
-		discovery: vi.fn().mockResolvedValue({}),
+		discovery: vi
+			.fn()
+			.mockImplementation(
+				async () =>
+					new actual.Configuration({ issuer: 'https://accounts.example.com' }, 'n8n-client'),
+			),
 	};
 });
 
@@ -43,6 +51,7 @@ describe('OIDC SSO configuration in Public API', () => {
 	let owner: User;
 	const testServer = setupTestServer({
 		endpointGroups: ['publicApi', 'oidc'],
+		modules: ['inbound-auth-core'],
 	});
 	const licenseErrorMessage = new FeatureNotLicensedError('feat:oidc').message;
 
@@ -61,7 +70,7 @@ describe('OIDC SSO configuration in Public API', () => {
 	});
 
 	beforeEach(async () => {
-		await testDb.truncate(['User']);
+		await testDb.truncate(['User', 'TrustedSourceEntity']);
 		setManagedByEnv(false);
 		await resetOidcConfig();
 		owner = await createOwnerWithApiKey();
@@ -135,6 +144,55 @@ describe('OIDC SSO configuration in Public API', () => {
 			expect(response.body).toStrictEqual({
 				...validConfig,
 				clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+			});
+		});
+
+		describe('with the SSO trusted source flag', () => {
+			const sourceSettings = {
+				...validConfig,
+				clientId: 'source-client',
+				clientSecret: 'source-secret',
+				additionalScopes: 'offline_access',
+			};
+
+			beforeEach(async () => {
+				testServer.license.enable('feat:oidc');
+				await testServer.publicApiAgentFor(owner).put('/settings/sso/oidc').send(validConfig);
+				// Only a direct source write, as the startup check does, makes the row and the source differ.
+				await Container.get(TrustedSourceDbStore).saveSsoLogin({
+					name: 'SSO (OIDC)',
+					issuer: 'https://accounts.example.com',
+					protocol: 'oidc',
+					config: fromOidcSettings(sourceSettings),
+				});
+			});
+
+			afterEach(() => {
+				vi.unstubAllEnvs();
+			});
+
+			it('returns the settings of the trusted source when the flag is on', async () => {
+				vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
+
+				const response = await testServer.publicApiAgentFor(owner).get('/settings/sso/oidc');
+
+				expect(response.status).toBe(200);
+				expect(response.body).toStrictEqual({
+					...sourceSettings,
+					clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+				});
+			});
+
+			it('returns the settings row when the flag is off', async () => {
+				vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'false');
+
+				const response = await testServer.publicApiAgentFor(owner).get('/settings/sso/oidc');
+
+				expect(response.status).toBe(200);
+				expect(response.body).toStrictEqual({
+					...validConfig,
+					clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+				});
 			});
 		});
 

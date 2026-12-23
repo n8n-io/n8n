@@ -6,6 +6,8 @@ export type FeatureReturnType = Partial<
 	} & { [K in NumericLicenseFeature]: number } & { [K in BooleanLicenseFeature]: boolean }
 >;
 
+export type LicenseRenewalErrorKind = 'network' | 'tls' | 'refused' | 'server';
+
 export interface LicenseProvider {
 	/** Returns whether a feature is included in the user's license plan. */
 	isLicensed(feature: BooleanLicenseFeature): boolean;
@@ -22,5 +24,5 @@ export interface LicenseProvider {
 	getExpiryDate?(): Date | null;
 
 	/** Registers a handler that runs when a background license renewal fails. Returns an unsubscribe function. */
-	onRenewalFailure?(onFailure: () => void): () => void;
+	onRenewalFailure?(onFailure: (kind: LicenseRenewalErrorKind | undefined) => void): () => void;
 }

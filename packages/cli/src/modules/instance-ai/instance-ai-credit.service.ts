@@ -106,6 +106,7 @@ export class InstanceAiCreditService {
 		dedupeId: string,
 		call: { model: string; usage: HelperModelUsageReport['usage'] },
 		source: 'chat' | 'self_healing' = 'chat',
+		taskId?: string,
 	): Promise<number | undefined> {
 		try {
 			return await this.claimRunUsage(
@@ -115,6 +116,7 @@ export class InstanceAiCreditService {
 				tokenUsageToBuilderUsageItems(call.model, call.usage),
 				'completed',
 				source,
+				taskId,
 			);
 		} catch (error) {
 			this.logger.warn('Failed to claim Assistant side-call usage', {
@@ -163,6 +165,8 @@ export class InstanceAiCreditService {
 	 *
 	 * `thread.metadata.creditsUsed` is a best-effort *display* total only — the
 	 * authoritative ledger is the service-side claimedCount.
+	 *
+	 * `taskId` is the background job of the task that used the credits, for telemetry.
 	 */
 	async claimRunUsage(
 		user: User,
@@ -171,6 +175,7 @@ export class InstanceAiCreditService {
 		usage: BuilderUsageItem[],
 		status: TraceStatus,
 		source: 'chat' | 'self_healing' = 'chat',
+		taskId?: string,
 	): Promise<number | undefined> {
 		if (!this.aiService.isProxyEnabled()) {
 			this.logger.debug('Skipping Instance AI credit claim: proxy disabled', {
@@ -210,6 +215,7 @@ export class InstanceAiCreditService {
 				instance_id: this.instanceSettings.instanceId,
 				user_id: user.id,
 				thread_id: threadId,
+				...(taskId && { task_id: taskId }),
 				agent_run_id: dedupeId,
 				status,
 				source,
@@ -281,6 +287,7 @@ export class InstanceAiCreditService {
 			instance_id: this.instanceSettings.instanceId,
 			user_id: user.id,
 			thread_id: threadId,
+			...(taskId && { task_id: taskId }),
 			agent_run_id: dedupeId,
 			status,
 			source,

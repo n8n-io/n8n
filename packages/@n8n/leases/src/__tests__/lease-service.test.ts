@@ -8,7 +8,16 @@ import * as leases from '../index';
 import { LeaseService } from '../lease-service';
 import type { LeaseProvider } from '../provider';
 import { DEFAULT_LEASE_KIND_OPTIONS } from '../constants';
-import type { Lease, LeaseKind, LeaseSource, LeaseStatus } from '../types';
+import type { Lease, LeaseKind, LeaseKindName, LeaseSource, LeaseStatus } from '../types';
+
+declare module '../types' {
+	interface LeaseKeys {
+		'kind-name': Pick<LeaseKeyFields, 'workflowId'>;
+		first: Pick<LeaseKeyFields, 'workflowId'>;
+		second: Pick<LeaseKeyFields, 'workflowId'>;
+		third: Pick<LeaseKeyFields, 'workflowId'>;
+	}
+}
 
 type Tx = { id: string };
 
@@ -27,12 +36,15 @@ const source: LeaseSource = {
 	pageDesired: vi.fn(),
 };
 
-const makeKind = (overrides: Partial<LeaseKind<Tx>> = {}): LeaseKind<Tx> => ({
-	name: 'kind-name',
-	handler: { hold: vi.fn().mockResolvedValue(undefined) },
-	source,
-	...overrides,
-});
+const makeKind = (
+	overrides: Omit<Partial<LeaseKind<Tx>>, 'name'> & { name?: string } = {},
+): LeaseKind<Tx> =>
+	({
+		name: 'kind-name',
+		handler: { hold: vi.fn().mockResolvedValue(undefined) },
+		source,
+		...overrides,
+	}) as LeaseKind<Tx>;
 
 describe('LeaseService', () => {
 	let provider: ReturnType<typeof makeProvider>;
@@ -40,7 +52,7 @@ describe('LeaseService', () => {
 
 	beforeEach(() => {
 		provider = makeProvider();
-		service = new LeaseService<Tx>(provider);
+		service = new LeaseService<Tx>(provider as LeaseProvider<Tx>);
 	});
 
 	describe('registerKind', () => {
@@ -96,7 +108,9 @@ describe('LeaseService', () => {
 			const registration = service.registerKind(makeKind());
 
 			await expect(service.changed('kind-name')).rejects.toThrow(UnknownLeaseKindError);
-			await expect(service.status('kind-name', ['a'])).rejects.toThrow(UnknownLeaseKindError);
+			await expect(service.status('kind-name', [{ workflowId: 'a' }])).rejects.toThrow(
+				UnknownLeaseKindError,
+			);
 			await service.syncAll();
 			expect(provider.sync).not.toHaveBeenCalled();
 
@@ -198,7 +212,7 @@ describe('LeaseService', () => {
 			const kind = makeKind();
 			await service.registerKind(kind);
 			const hold = provider.registerHolder.mock.calls[0][2];
-			const lease = { kind: 'kind-name', key: 'k1' } as Lease<Tx>;
+			const lease = { kind: 'kind-name', key: { workflowId: 'k1' } } as Lease<Tx>;
 
 			await hold(lease);
 
@@ -211,7 +225,9 @@ describe('LeaseService', () => {
 			await service.registerKind(kind);
 			const hold = provider.registerHolder.mock.calls[0][2];
 
-			await expect(hold({ kind: 'kind-name', key: 'k1' } as Lease<Tx>)).rejects.toBe(handlerError);
+			await expect(
+				hold({ kind: 'kind-name', key: { workflowId: 'k1' } } as Lease<Tx>),
+			).rejects.toBe(handlerError);
 		});
 	});
 
@@ -219,9 +235,12 @@ describe('LeaseService', () => {
 		it('syncs the given keys', async () => {
 			await service.registerKind(makeKind());
 
-			await service.changed('kind-name', ['a', 'b']);
+			await service.changed('kind-name', [{ workflowId: 'a' }, { workflowId: 'b' }]);
 
-			expect(provider.sync).toHaveBeenCalledWith('kind-name', ['a', 'b']);
+			expect(provider.sync).toHaveBeenCalledWith('kind-name', [
+				{ workflowId: 'a' },
+				{ workflowId: 'b' },
+			]);
 		});
 
 		it('syncs the kind with one argument when no keys are given', async () => {
@@ -273,7 +292,7 @@ describe('LeaseService', () => {
 		it('returns the provider status', async () => {
 			const statuses: LeaseStatus[] = [
 				{
-					key: 'a',
+					key: { workflowId: 'a' },
 					state: 'held',
 					detail: 'ready',
 					attempts: 0,
@@ -285,16 +304,22 @@ describe('LeaseService', () => {
 			provider.status.mockResolvedValue(statuses);
 			await service.registerKind(makeKind());
 
-			await expect(service.status('kind-name', ['a'])).resolves.toBe(statuses);
-			expect(provider.status).toHaveBeenCalledWith('kind-name', ['a']);
+			await expect(service.status('kind-name', [{ workflowId: 'a' }])).resolves.toBe(statuses);
+			expect(provider.status).toHaveBeenCalledWith('kind-name', [{ workflowId: 'a' }]);
 		});
 	});
 
 	describe('unknown kind', () => {
+		const missing = 'missing' as LeaseKindName;
+
 		it('rejects changed and status without calling the provider', async () => {
-			await expect(service.changed('missing')).rejects.toThrow(UnknownLeaseKindError);
-			await expect(service.changed('missing', ['a'])).rejects.toThrow(UnknownLeaseKindError);
-			await expect(service.status('missing', ['a'])).rejects.toThrow(UnknownLeaseKindError);
+			await expect(service.changed(missing)).rejects.toThrow(UnknownLeaseKindError);
+			await expect(service.changed(missing, [{ workflowId: 'a' }])).rejects.toThrow(
+				UnknownLeaseKindError,
+			);
+			await expect(service.status(missing, [{ workflowId: 'a' }])).rejects.toThrow(
+				UnknownLeaseKindError,
+			);
 
 			expect(provider.sync).not.toHaveBeenCalled();
 			expect(provider.status).not.toHaveBeenCalled();

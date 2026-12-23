@@ -27,6 +27,8 @@ import {
 
 import { BadRequestError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 
+import { MANIFEST_FILE } from '@/modules/n8n-packages';
+
 import {
 	GIT_COMMAND_STALL_TIMEOUT_MS,
 	GIT_READ_CONCURRENCY,
@@ -34,6 +36,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
+import { isInProjectSlice } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -50,6 +53,10 @@ import {
 	generateSshKeyPair,
 } from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
+import { assertWithinLimits, type TreeReadLimits } from './tree-read-limits';
+
+/** The repository path of the manifest that the export writes. A promotion commits none. */
+const PACKAGE_MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 
 /** Where one environment keeps its checkout and its pinned host keys. */
 type PromotionGitPaths = {
@@ -69,13 +76,6 @@ export type GitOperation = {
 	branchName: string;
 	/** Only for logging, so a failure points at the right environment. */
 	environmentId: string;
-};
-
-type TreeReadLimits = {
-	maxEntries: number;
-	maxEntryBytes: number;
-	maxUncompressedBytes: number;
-	maxPathLength: number;
 };
 
 type TreeEntry = { path: string; objectName: string; size: number };
@@ -539,6 +539,25 @@ export class PromotionsGitService {
 		}
 	}
 
+	/** The commit of the local branch, or `undefined` when the checkout has no such branch. */
+	async findLocalBranchHead({
+		paths,
+		branchName,
+		environmentId,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<string | undefined> {
+		try {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const head = (
+					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
+				).trim();
+				return head === '' ? undefined : head;
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
 	/** Pushes one empty commit as the base branch of a remote that has no refs. */
 	private async pushEmptyBaseBranch(
 		git: SimpleGit,
@@ -559,8 +578,19 @@ export class PromotionsGitService {
 	/** Stages the package, including removed files, and commits it. */
 	private async commitPackage(git: SimpleGit, stagePathspec: string, commitMessage: string) {
 		await git.add(['--all', '--', stagePathspec]);
+		// Reads derive the package from the entity files. A promotion commits no manifest, and removes
+		// one that an export or an earlier promotion left, so merge requests do not conflict on it.
+		// simple-git runs `git rm -f`. Without `-f`, Git refuses the manifest that `add` just staged.
+		await git.rm(['--ignore-unmatch', '--', PACKAGE_MANIFEST_PATH]);
 		// `git commit` fails when nothing is staged. Report that as a user error, not a Git failure.
-		const staged = await git.diff(['--cached', '--name-only', '--', stagePathspec]);
+		// The removal of an old manifest alone is not a change to promote.
+		const staged = await git.diff([
+			'--cached',
+			'--name-only',
+			'--',
+			stagePathspec,
+			`:(exclude)${PACKAGE_MANIFEST_PATH}`,
+		]);
 		if (!staged.trim()) {
 			throw new BadRequestError('Nothing to promote. The branch already matches the selection.');
 		}
@@ -675,10 +705,15 @@ export class PromotionsGitService {
 		}
 	}
 
+	/**
+	 * Fetches the branch and returns its remote tip. When `pathspecs` holds a path, it also lists the
+	 * tree of the tip under the paths. Otherwise it lists nothing, for a caller that needs only the
+	 * commit.
+	 */
 	async listBranchTree({
 		pathspecs,
 		...operation
-	}: GitOperation & { pathspecs: string[] }): Promise<{
+	}: GitOperation & { pathspecs?: readonly string[] }): Promise<{
 		commitSha: string | null;
 		lsTreeOutput: string;
 	}> {
@@ -700,7 +735,9 @@ export class PromotionsGitService {
 					throw error;
 				}
 				const commitSha = (await git.revparse([`refs/remotes/origin/${branchName}`])).trim();
-				const lsTreeOutput = await git.raw(['ls-tree', '-r', '-z', commitSha, '--', ...pathspecs]);
+				const lsTreeOutput = pathspecs?.length
+					? await git.raw(['ls-tree', '-r', '-z', commitSha, '--', ...pathspecs])
+					: '';
 				return { commitSha, lsTreeOutput };
 			});
 		} catch (error) {
@@ -708,14 +745,17 @@ export class PromotionsGitService {
 		}
 	}
 
-	/** Reports whether the local branch's last commit holds this path. False when it has no commits. */
+	/**
+	 * Reports whether the local branch's last commit holds a path under one of `pathspecs`. False
+	 * when it has no commits.
+	 */
 	async hasCommittedPath({
 		paths,
 		branchName,
 		environmentId,
-		pathspec,
+		pathspecs,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
-		pathspec: string;
+		pathspecs: readonly string[];
 	}): Promise<boolean> {
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
@@ -723,8 +763,8 @@ export class PromotionsGitService {
 				const head = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
 				).trim();
-				if (!head) return false;
-				return (await git.raw(['ls-tree', head, '--', pathspec])).trim() !== '';
+				if (!head || pathspecs.length === 0) return false;
+				return (await git.raw(['ls-tree', head, '--', ...pathspecs])).trim() !== '';
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -765,27 +805,47 @@ export class PromotionsGitService {
 		}
 	}
 
+	/**
+	 * Reads files of one commit. With `limits`, it lists the sizes first and reads all files in one
+	 * `cat-file --batch`. It leaves out a file above the entry limit and a path that the commit
+	 * does not hold. It reads no file when there are more paths than `maxEntries`, or when the
+	 * files together are above `maxUncompressedBytes`.
+	 */
 	async readFilesAtCommit({
 		paths,
 		branchName,
 		environmentId,
 		commitSha,
 		filePaths,
+		limits,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
 		commitSha: string;
 		filePaths: readonly string[];
+		limits?: Pick<TreeReadLimits, 'maxEntries' | 'maxEntryBytes' | 'maxUncompressedBytes'>;
 	}): Promise<Map<string, string>> {
 		if (!COMMIT_SHA.test(commitSha)) {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		if (filePaths.length === 0) return new Map();
+		// Check the count first, so a long list of paths never goes to Git.
+		if (limits && filePaths.length > limits.maxEntries) return new Map();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({
-					...BASE_GIT_OPTIONS,
-					baseDir: paths.repositoryFolder,
-					maxConcurrentProcesses: GIT_READ_CONCURRENCY,
-				});
+				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
+				if (limits) {
+					const entries = blobsWithinSize(
+						await simpleGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
+						limits.maxEntryBytes,
+					);
+					const totalBytes = entries.reduce((total, { size }) => total + size, 0);
+					if (entries.length === 0 || totalBytes > limits.maxUncompressedBytes) return new Map();
+					return new Map(
+						[...(await readBlobBatch(options, entries))].map(
+							([filePath, content]) => [filePath, content.toString('utf8')] as const,
+						),
+					);
+				}
+				const git = simpleGit({ ...options, maxConcurrentProcesses: GIT_READ_CONCURRENCY });
 				const files = await Promise.all(
 					filePaths.map(
 						async (filePath) => [filePath, await git.show([`${commitSha}:${filePath}`])] as const,
@@ -967,11 +1027,14 @@ export class PromotionsGitService {
 		commitSha,
 		directory,
 		limits,
+		projectId,
 		...operation
 	}: GitOperation & {
 		commitSha: string;
 		directory: string;
 		limits: TreeReadLimits;
+		/** Reads only the slice of this project, and checks the limits on the slice. */
+		projectId?: string;
 	}): Promise<Map<string, Buffer>> {
 		const { paths, branchName, environmentId } = operation;
 		if (!COMMIT_SHA.test(commitSha)) {
@@ -990,16 +1053,16 @@ export class PromotionsGitService {
 					'--',
 					`${directory}/`,
 				]);
-				const entries = parseTreeEntries(tree, directory);
+				const entries = parseTreeEntries(
+					tree,
+					directory,
+					projectId === undefined
+						? undefined
+						: (entryPath) => isInProjectSlice(entryPath, projectId),
+				);
 				assertWithinLimits(entries, limits);
 				if (entries.length === 0) return new Map();
-
-				const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
-				const output: Buffer = await simpleGit({
-					...options,
-					input: () => objectNames,
-				}).binaryCatFile(['--batch']);
-				return splitBatchOutput(output, entries);
+				return await readBlobBatch(options, entries);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -1368,50 +1431,61 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 	}
 }
 
-/** Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files. */
-function parseTreeEntries(output: string, directory: string): TreeEntry[] {
+/**
+ * The regular files in `ls-tree -l -z` output whose size is at most `maxBytes`. A symlink has
+ * mode 120000, and its content is the target path, not a file.
+ */
+function blobsWithinSize(output: string, maxBytes: number): TreeEntry[] {
 	return output
 		.split('\0')
 		.filter(Boolean)
-		.map((line) => {
+		.flatMap((line) => {
 			const tab = line.indexOf('\t');
 			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
-			const entryPath = line.slice(tab + 1 + directory.length + 1);
-			if (type !== 'blob' || mode === '120000') {
-				throw new BadRequestError(`Package contains a disallowed entry type for "${entryPath}"`);
-			}
-			return { path: entryPath, objectName, size: Number(size) };
+			return type === 'blob' && mode !== '120000' && Number(size) <= maxBytes
+				? [{ path: line.slice(tab + 1), objectName, size: Number(size) }]
+				: [];
 		});
 }
 
 /**
- * The package import limits, with the messages of `DirectoryPackageReader`. A message here also
- * names the path, so a person can find the file to repair on the branch.
+ * Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files.
+ * With `select`, it checks and returns only the entries that `select` keeps.
  */
-function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
-	if (entries.length > limits.maxEntries) {
-		throw new BadRequestError('Package contains too many entries');
-	}
-	let totalBytes = 0;
-	for (const { path: entryPath, size } of entries) {
-		if (entryPath.length > limits.maxPathLength) {
-			throw new BadRequestError(
-				`Package entry path "${entryPath}" exceeds the maximum allowed length`,
-			);
-		}
-		if (size > limits.maxEntryBytes) {
-			throw new BadRequestError(
-				`Package entry "${entryPath}" exceeds the maximum allowed uncompressed size per entry`,
-			);
-		}
-		totalBytes += size;
-	}
-	if (totalBytes > limits.maxUncompressedBytes) {
-		throw new BadRequestError('Package exceeds the maximum allowed uncompressed size');
-	}
+function parseTreeEntries(
+	output: string,
+	directory: string,
+	select?: (entryPath: string) => boolean,
+): TreeEntry[] {
+	return output
+		.split('\0')
+		.filter(Boolean)
+		.flatMap((line) => {
+			const tab = line.indexOf('\t');
+			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
+			const entryPath = line.slice(tab + 1 + directory.length + 1);
+			if (select && !select(entryPath)) return [];
+			if (type !== 'blob' || mode === '120000') {
+				throw new BadRequestError(`Package contains a disallowed entry type for "${entryPath}"`);
+			}
+			return [{ path: entryPath, objectName, size: Number(size) }];
+		});
 }
 
 /** `cat-file --batch` prints `<name> <type> <size>\n<content>\n` for each object, in input order. */
+/** Reads the content of the listed blobs in one `cat-file --batch`, keyed by path. */
+async function readBlobBatch(
+	options: Partial<SimpleGitOptions>,
+	entries: TreeEntry[],
+): Promise<Map<string, Buffer>> {
+	const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
+	const output: Buffer = await simpleGit({
+		...options,
+		input: () => objectNames,
+	}).binaryCatFile(['--batch']);
+	return splitBatchOutput(output, entries);
+}
+
 function splitBatchOutput(output: Buffer, entries: TreeEntry[]): Map<string, Buffer> {
 	const files = new Map<string, Buffer>();
 	let offset = 0;

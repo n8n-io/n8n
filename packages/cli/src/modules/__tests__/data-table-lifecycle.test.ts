@@ -3,6 +3,7 @@ import {
 	DataTableAggregateService,
 	DataTableProxyService,
 	DataTableRepository,
+	DataTableRowsRepository,
 	DataTableService,
 } from '@n8n/backend-module-data-table';
 import {
@@ -24,6 +25,7 @@ describe('data table lifecycle', () => {
 			const aggregate = mockInstance(DataTableAggregateService);
 			const proxy = mockInstance(DataTableProxyService);
 			const tables = mockInstance(DataTableRepository);
+			mockInstance(DataTableRowsRepository);
 			const handlers = new OwnershipTransferHandlerRegistry<EntityManager>();
 			Container.set(OwnershipTransferHandlerRegistry, handlers);
 			const registry = Container.get(ModuleRegistry);

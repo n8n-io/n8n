@@ -1,7 +1,9 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
+import type { CredentialsEntity } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
 import type { RestrictedWorkflowRepository } from '../database/repositories/restricted-workflow.repository';
@@ -20,6 +22,9 @@ const CREDENTIAL_TYPES = ['slackApi', 'githubApi'];
 const QUERY = { query: 'SELECT 1', parameters: {} };
 const CREDENTIAL_QUERY = { query: 'SELECT 2', parameters: { credentialParameter: 'x' } };
 const MISSING_QUERY = { query: 'SELECT 3', parameters: { missingParameter: 'y' } };
+const NEEDS_SETUP_QUERY = { query: 'SELECT 4', parameters: { setupParameter: 'z' } };
+
+const credential = (id: string) => mock<CredentialsEntity>({ id });
 
 const verdicts = (denied: string[], inUse = IN_USE): ComposedTypeVerdict[] =>
 	inUse.map((name) => ({
@@ -35,11 +40,13 @@ describe('WontExecuteWorkflowsProvider', () => {
 	const licenseState = mock<LicenseState>();
 	const restrictedWorkflowRepository = mock<RestrictedWorkflowRepository>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
+	const credentialsService = mock<CredentialsService>();
 	const provider = new WontExecuteWorkflowsProvider(
 		service,
 		licenseState,
 		restrictedWorkflowRepository,
 		policyEnforcementService,
+		credentialsService,
 	);
 
 	/** The query of the workflows that match any of the causes. */
@@ -57,6 +64,9 @@ describe('WontExecuteWorkflowsProvider', () => {
 			CREDENTIAL_QUERY,
 		);
 		restrictedWorkflowRepository.missingCredentialWorkflowIdsQuery.mockReturnValue(MISSING_QUERY);
+		restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery.mockReturnValue(
+			NEEDS_SETUP_QUERY,
+		);
 		service.evaluateComposedTypesForAllProjects.mockResolvedValue({
 			withoutProjectPolicy: verdicts([CODE]),
 			byProject: [],
@@ -180,6 +190,77 @@ describe('WontExecuteWorkflowsProvider', () => {
 			policyEnforcementService.hasChecksFor.mockReturnValue(false);
 
 			await expect(anyCauseQuery(['missingCredential'])).resolves.toBe(MISSING_QUERY);
+		});
+	});
+
+	describe('credential needs setup', () => {
+		const needsSetupQuery = async () => await anyCauseQuery(['credentialNeedsSetup']);
+
+		it('selects the workflows of the credentials that have no data', async () => {
+			const empty = credential('empty');
+			const filled = credential('filled');
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([empty, filled]);
+			credentialsService.hasNoData.mockImplementation(async (c) => c === empty);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['empty'], {});
+		});
+
+		it('checks the data again on each request, so a credential that gets data leaves', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('first')]);
+			credentialsService.hasNoData.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			await expect(needsSetupQuery()).resolves.toBeNull();
+		});
+
+		it('matches nothing when every credential has data', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('filled')]);
+			credentialsService.hasNoData.mockResolvedValue(false);
+
+			await expect(needsSetupQuery()).resolves.toBeNull();
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).not.toHaveBeenCalled();
+		});
+
+		it('still selects the workflows when the license has lapsed', async () => {
+			licenseState.isLicensed.mockReturnValue(false);
+			policyEnforcementService.hasChecksFor.mockReturnValue(false);
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('empty')]);
+			credentialsService.hasNoData.mockResolvedValue(true);
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+		});
+
+		it('lets other work run during a long check, with the same result', async () => {
+			const credentials = Array.from({ length: 100 }, (_, i) => credential(`c${i}`));
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue(credentials);
+			let checked = 0;
+			credentialsService.hasNoData.mockImplementation(async (c) => {
+				// Hold the thread like a slow check, so it runs past one yield interval.
+				const until = performance.now() + 1;
+				while (performance.now() < until);
+				checked++;
+				return c.id === 'c99';
+			});
+			let checkedWhenOtherWorkRan: number | undefined;
+			setImmediate(() => (checkedWhenOtherWorkRan = checked));
+
+			await expect(needsSetupQuery()).resolves.toBe(NEEDS_SETUP_QUERY);
+			expect(checkedWhenOtherWorkRan).toBeLessThan(100);
+			expect(
+				restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery,
+			).toHaveBeenCalledWith(['c99'], {});
+		});
+
+		it('propagates an error from the credential check instead of hiding it', async () => {
+			restrictedWorkflowRepository.findRunningCredentials.mockResolvedValue([credential('broken')]);
+			credentialsService.hasNoData.mockRejectedValue(new Error('connection lost'));
+
+			await expect(needsSetupQuery()).rejects.toThrow('connection lost');
 		});
 	});
 

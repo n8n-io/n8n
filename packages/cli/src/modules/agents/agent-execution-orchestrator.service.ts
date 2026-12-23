@@ -37,6 +37,7 @@ import {
 	reviewRequesterForUser,
 	type AgentReviewRequester,
 } from './approval/review-requester';
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
 import type { RunningAgentExecution } from './repositories/agent-execution.repository';
 import type { ModelOverride } from './agent-context.contracts';
@@ -68,10 +69,10 @@ import {
 } from './utils/agent-thread-access';
 import { AgentRunTracingService, modelIdFromSnapshot } from './agent-run-tracing.service';
 import {
-	AgentRuntimeCacheService,
+	AgentRuntimeLoaderService,
 	type AgentRuntime,
-	type GetRuntimeParams,
-} from './agent-runtime-cache.service';
+	type LoadAgentRuntimeParams,
+} from './agent-runtime-loader.service';
 import {
 	decodeAgentSandboxHostMetadata,
 	encodeAgentSandboxHostMetadata,
@@ -187,6 +188,11 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	previewChat?: boolean;
 	/** Run on this model and credential instead of the saved ones. Used by model comparisons. */
 	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of the user, when the caller already read it. The runtime is built with
+	 * this value and the flag is not read again. Used by model comparisons.
+	 */
+	safeTestingEnabled?: boolean;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
 	/** Preview chat sends the review-failed callout. The run continues. */
@@ -261,7 +267,7 @@ export interface ResumeForChatConfig extends ChatExecutionCallbacks {
 	usePublishedVersion?: boolean;
 	/**
 	 * Required when the suspended turn invoked a platform-injected tool
-	 * (e.g. an integration action). Without it, `getRuntime` rebuilds the agent
+	 * (e.g. an integration action). Without it, `loadRuntime` builds the agent
 	 * with only its configured tools, and `runtime.resume` throws because the
 	 * persisted tool call references a tool the rebuilt runtime doesn't know.
 	 */
@@ -301,13 +307,15 @@ export interface ExecuteForTaskNowConfig extends AgentExecutionInput {
 }
 
 export interface ExecuteForWakeConfig extends AgentExecutionInput {
-	backgroundJobSignal: AgentBackgroundJobSignal;
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	pauseReport?: boolean;
 	abortSignal: AbortSignal;
 	/** Runs after the execution record exists and before the agent starts. */
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. */
 	onRuntimeStarted?: () => void;
+	/** Session mode for the wake turn; defaults to `'existing'`. */
+	sessionMode?: AgentSessionMode;
 	identity:
 		| { type: 'draft'; user: User; principalHash: AgentSandboxPrincipalHash }
 		| {
@@ -381,9 +389,9 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 /**
  * Executes agents for the interactive surfaces — in-app test chat, published
  * chat integrations (Slack, Telegram, …), and scheduled/manual tasks — as
- * streaming runs against cached runtimes, with HITL suspend/resume via
- * checkpoints. Workflow-invoked runs (AI Agent node, "Message an Agent")
- * live in `AgentWorkflowExecutionService`.
+ * streaming runs, with HITL suspend/resume via checkpoints. Workflow-invoked
+ * runs (AI Agent node, "Message an Agent") live in
+ * `AgentWorkflowExecutionService`.
  */
 interface ResumeCheckpoint {
 	continuationInstruction?: string;
@@ -422,7 +430,7 @@ interface ChatChannelSetup {
 	runtime: {
 		usePublishedVersion: boolean;
 		integrationType: string;
-		/** n8n Chat only: telemetry and the runtime cache key name the chatting user. */
+		/** n8n Chat only: telemetry and attribution name the chatting user. */
 		attributionUserId?: string;
 		/** Preview only: tools and credentials are scoped to the user. */
 		user?: User;
@@ -464,7 +472,7 @@ export class AgentExecutionOrchestratorService {
 		private readonly agentExecutionService: AgentExecutionService,
 		private readonly turnExecutionService: AgentTurnExecutionService,
 		private readonly agentUsageTelemetry: AgentUsageTelemetryService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
+		private readonly runtimeLoader: AgentRuntimeLoaderService,
 		private readonly integrationMessageContextService: IntegrationMessageContextService,
 		private readonly agentRunTracingService: AgentRunTracingService,
 		private readonly externalHooks: ExternalHooks,
@@ -478,6 +486,7 @@ export class AgentExecutionOrchestratorService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly userRepository: UserRepository,
 		private readonly agentExecutionStatisticsRepository: AgentExecutionStatisticsRepository,
+		private readonly cluster: AgentClusterService,
 	) {}
 
 	private async beforeProductionExecution(agentId: string): Promise<void> {
@@ -757,7 +766,7 @@ export class AgentExecutionOrchestratorService {
 				? { allowBackgroundTasks: false }
 				: {}),
 		};
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () => await this.getResumeRuntime(run, checkpoint),
 			(runtime) => this.resumeRuntimeTurn(run, checkpoint, runtime),
 		);
@@ -918,8 +927,17 @@ export class AgentExecutionOrchestratorService {
 		);
 		const { AgentsCredentialProvider } = await import('./adapters/agents-credential-provider.js');
 		const { CredentialsService } = await import('@/credentials/credentials.service.js');
-		// Preview runs resolve credentials as their user. n8n Chat and integrations resolve them project-wide.
+		// Preview runs resolve credentials as their user. A published run with no
+		// user uses the publisher for the personal route only.
 		const credentialUser = scope.runtime.user;
+		let publishedById: string | undefined;
+		if (!credentialUser && resume.usePublishedVersion) {
+			const agent = await this.agentRepository.findByIdAndProjectId(
+				job.subAgentId ?? job.parentAgentId,
+				config.projectId,
+			);
+			publishedById = agent?.activeVersion?.publishedById ?? undefined;
+		}
 		await Container.get(SubAgentBackgroundRunner).resume(
 			job,
 			{ token: config.toolCallId, resumeData: config.resumeData },
@@ -931,7 +949,10 @@ export class AgentExecutionOrchestratorService {
 					config.projectId,
 					credentialUser,
 					job.subAgentId ?? undefined,
+					{},
+					publishedById,
 				),
+				...(publishedById !== undefined ? { publishedById } : {}),
 				runType: resume.usePublishedVersion ? 'production' : 'test',
 				workflowToolExecutionMode: resume.usePublishedVersion ? 'integrated' : 'manual',
 				user: credentialUser,
@@ -1030,7 +1051,7 @@ export class AgentExecutionOrchestratorService {
 					),
 				}
 			: setup;
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () => await this.getDraftChatRuntime(draft, draftSetup),
 			async (runtime) => await this.streamDraftChatResponse(draft, runtime, draftSetup),
 		);
@@ -1060,7 +1081,7 @@ export class AgentExecutionOrchestratorService {
 
 		// Published integration runtimes have no n8n user but are isolated by
 		// their external caller's hashed workspace principal.
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () =>
 				await this.getRuntimeOrRecordFailure(
 					{
@@ -1182,7 +1203,7 @@ export class AgentExecutionOrchestratorService {
 			sessionMode,
 		});
 		await this.beforeProductionExecution(agentId);
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () =>
 				await this.getRuntimeOrRecordFailure(
 					{
@@ -1281,7 +1302,7 @@ export class AgentExecutionOrchestratorService {
 			sessionMode,
 		});
 		await this.beforeProductionExecution(agentId);
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () =>
 				await this.getRuntimeOrRecordFailure(
 					{
@@ -1324,6 +1345,7 @@ export class AgentExecutionOrchestratorService {
 					modelGuardrails: runtime.modelGuardrails,
 					guardrailModel: runtime.guardrailModel,
 					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
 					agentId,
 					projectId,
 					message,
@@ -1355,7 +1377,7 @@ export class AgentExecutionOrchestratorService {
 
 		// Cron-fired runs have no n8n user and reuse the scheduled task's scope.
 		const sandboxPrincipalHash = hashAgentSandboxPrincipal({ type: 'scheduled-task', taskId });
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () =>
 				await this.getRuntimeOrRecordFailure(
 					{
@@ -1425,7 +1447,7 @@ export class AgentExecutionOrchestratorService {
 			type: 'n8n-user',
 			userId: user.id,
 		});
-		yield* this.withRuntimeLease(
+		yield* this.withRuntime(
 			async () =>
 				await this.getRuntimeOrRecordFailure(
 					{
@@ -1533,14 +1555,20 @@ export class AgentExecutionOrchestratorService {
 		}
 		const access: AgentThreadAccess = setup?.access ?? { accessScope: 'project', ownerId: null };
 		const integrationType = isDraft ? N8N_CHAT_INTEGRATION_TYPE : identity.integrationType;
-		const messageContext = await this.integrationMessageContextService.getLatest(memory.threadId);
+		const isNewSession = config.sessionMode === 'new';
+
+		const messageContext = isNewSession
+			? null
+			: await this.integrationMessageContextService.getLatest(memory.threadId);
 		const episodicScope =
-			!isDraft && !productionUserId
+			!isDraft && !productionUserId && !isNewSession
 				? await this.loadIntegrationEpisodicScope(memory.threadId, memory.resourceId)
 				: undefined;
-		const delivery = setup
-			? undefined
-			: await this.getWakeDelivery(agentId, integrationType, messageContext);
+		const delivery =
+			setup || isNewSession
+				? undefined
+				: await this.getWakeDelivery(agentId, integrationType, messageContext);
+
 		let usageWrite: Promise<void> | undefined;
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
@@ -1549,7 +1577,7 @@ export class AgentExecutionOrchestratorService {
 				if (!isDraft) usageWrite = this.recordProductionExecution();
 			},
 		};
-		const stream = this.withRuntimeLease(
+		const stream = this.withRuntime(
 			async () => await this.getWakeRuntime(config, setup, access, integrationType),
 			(runtime) =>
 				this.streamWakeResponse(
@@ -1570,7 +1598,7 @@ export class AgentExecutionOrchestratorService {
 		);
 		try {
 			for await (const _chunk of stream) {
-				// Complete execution and reply delivery within the runtime lease.
+				// Complete execution and reply delivery before closing the runtime.
 			}
 		} finally {
 			await usageWrite;
@@ -1742,7 +1770,7 @@ export class AgentExecutionOrchestratorService {
 				await this.abandonClaimedExecution(execution);
 				return;
 			}
-			runtime = await this.runtimeCacheService.getRuntime({
+			runtime = await this.runtimeLoader.loadRuntime({
 				agentId: thread.agentId,
 				projectId: thread.projectId,
 				usePublishedVersion: !draft,
@@ -1872,7 +1900,7 @@ export class AgentExecutionOrchestratorService {
 			});
 			await this.abandonClaimedExecution(execution);
 		} finally {
-			if (runtime) this.runtimeCacheService.releaseRuntimeLease(runtime.agent);
+			if (runtime) await this.runtimeLoader.closeRuntime(runtime.agent, runtime.agentId);
 		}
 	}
 
@@ -1881,7 +1909,8 @@ export class AgentExecutionOrchestratorService {
 		const current = await this.agentExecutionService.findExecutionById(execution.id);
 		if (current?.status !== 'running') return;
 		this.agentExecutionService.detachExecution(execution.id);
-		if (await this.agentExecutionService.finalizeInterruptedExecution(execution)) {
+		const guard = { ownerKey: this.cluster.instanceKey ?? undefined };
+		if (await this.agentExecutionService.finalizeInterruptedExecution(execution, guard)) {
 			this.logger.info('Marked abandoned agent execution as interrupted', {
 				executionId: execution.id,
 				threadId: execution.threadId,
@@ -1889,19 +1918,19 @@ export class AgentExecutionOrchestratorService {
 		}
 	}
 
-	private async *withRuntimeLease(
-		acquire: () => Promise<AgentRuntime>,
+	private async *withRuntime(
+		load: () => Promise<AgentRuntime>,
 		use: (
 			runtime: AgentRuntime,
 		) =>
 			| AsyncGenerator<AgentExecutionStreamChunk>
 			| Promise<AsyncGenerator<AgentExecutionStreamChunk>>,
 	): AsyncGenerator<AgentExecutionStreamChunk> {
-		const runtime = await acquire();
+		const runtime = await load();
 		try {
 			yield* await use(runtime);
 		} finally {
-			this.runtimeCacheService.releaseRuntimeLease(runtime.agent);
+			await this.runtimeLoader.closeRuntime(runtime.agent, runtime.agentId);
 		}
 	}
 
@@ -1916,7 +1945,7 @@ export class AgentExecutionOrchestratorService {
 
 	/** Record runtime initialization failures before reporting them to the caller. */
 	private async getRuntimeOrRecordFailure(
-		params: GetRuntimeParams,
+		params: LoadAgentRuntimeParams,
 		session: Pick<
 			StartExecutionParams,
 			| 'threadId'
@@ -1953,7 +1982,7 @@ export class AgentExecutionOrchestratorService {
 			await this.settingsService.assertEnabled();
 		}
 		try {
-			return await this.runtimeCacheService.getRuntime(params);
+			return await this.runtimeLoader.loadRuntime(params);
 		} catch (error) {
 			abortSignal?.throwIfAborted();
 			const { agentId, projectId } = params;
@@ -2096,6 +2125,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: memoryScope.threadId,
 			agentId: config.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),
@@ -2480,6 +2513,9 @@ export class AgentExecutionOrchestratorService {
 				// Before the simulation params: a test run turns background tasks off.
 				allowBackgroundTasks: config.allowBackgroundTasks,
 				...(config.modelOverride ? { modelOverride: config.modelOverride } : {}),
+				...(config.safeTestingEnabled !== undefined
+					? { safeTestingEnabled: config.safeTestingEnabled }
+					: {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
 			{
@@ -2618,6 +2654,10 @@ export class AgentExecutionOrchestratorService {
 			sessionId: threadId,
 			agentId,
 			...(config.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(config.budget?.alertConfigurationId
+				? { alertConfigurationId: config.budget.alertConfigurationId }
+				: {}),
+			...(config.guardrailApproval ? { approvalContext: config.guardrailApproval } : {}),
 			...(config.chatSurface === 'preview' && config.onBudgetNotice
 				? { onNotice: config.onBudgetNotice }
 				: {}),
@@ -2754,6 +2794,7 @@ export class AgentExecutionOrchestratorService {
 					? { attributionUserId: setup.runtime.attributionUserId }
 					: {}),
 				...(setup?.runtime.user ? { user: setup.runtime.user } : {}),
+				...(config.sessionMode === 'new' ? { allowBackgroundTasks: false } : {}),
 				sandboxPrincipalHash: identity.principalHash,
 			},
 			{
@@ -2765,7 +2806,7 @@ export class AgentExecutionOrchestratorService {
 				source: setup?.source ?? integrationType,
 				abortSignal,
 				access,
-				sessionMode: 'existing',
+				sessionMode: config.sessionMode ?? 'existing',
 			},
 		);
 	}
@@ -2848,7 +2889,7 @@ export class AgentExecutionOrchestratorService {
 			hideUserMessageFromTranscript: true,
 			isWakeRun: true,
 			pauseReport: config.pauseReport,
-			sessionMode: 'existing',
+			sessionMode: config.sessionMode ?? 'existing',
 			backgroundJobSignal: config.pauseReport ? undefined : config.backgroundJobSignal,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,

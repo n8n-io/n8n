@@ -19,6 +19,7 @@ const FileNavStub = defineComponent({
 
 const ViewerStub = defineComponent({
 	name: 'AgentSkillViewer',
+	methods: { scrollToWorkflowMention: vi.fn() },
 	props: ['skill', 'selectedPath', 'readOnly', 'disabled'],
 	emits: ['update:skill', 'update:valid', 'select:path'],
 	template: `<div data-testid="viewer" :data-read-only="String(readOnly)">

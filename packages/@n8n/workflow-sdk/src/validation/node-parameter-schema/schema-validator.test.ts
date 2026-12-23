@@ -408,7 +408,7 @@ describe('schema-validator messages', () => {
 		writeFileSync(
 			path.join(nodeDir, 'v1.schema.js'),
 			`module.exports = function ({ z }) {
-	return z.object({ parameters: z.object({ payload: z.unknown() }) });
+	return z.object({ parameters: z.object({ payload: z.unknown(), count: z.number().optional() }) });
 };
 `,
 		);
@@ -428,6 +428,16 @@ describe('schema-validator messages', () => {
 				path: 'parameters.payload',
 				message: 'Required field "parameters.payload" is missing. Expected a value.',
 			},
+		]);
+	});
+
+	it.each([Infinity, NaN])('names a rejected number %s, not as "number"', (count) => {
+		const result = validateNodeConfig('custom-pkg.payload', 1, {
+			parameters: { payload: 'x', count },
+		});
+
+		expect(result.errors.map((e) => e.message)).toEqual([
+			`Field "parameters.count" has wrong type. Expected number, but got ${count}.`,
 		]);
 	});
 });

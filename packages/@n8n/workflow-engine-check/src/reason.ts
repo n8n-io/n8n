@@ -28,3 +28,27 @@ export function makeReason({
 		message,
 	};
 }
+
+/** A temporary reason that names the node and the cause. */
+export function temporaryReason(
+	node: Pick<INode, 'id' | 'name'>,
+	code: EngineV2ReasonCode,
+	cause: string,
+): EngineV2Reason {
+	return makeReason({
+		code,
+		kind: 'temporary',
+		node,
+		problem: `Engine v2 cannot run the "${node.name}" node yet, because ${cause}.`,
+	});
+}
+
+/** A permanent or invalid reason. The problem also says what to change. */
+export function finalReason(
+	node: Pick<INode, 'id' | 'name'>,
+	code: EngineV2ReasonCode,
+	kind: 'permanent' | 'invalid',
+	problem: string,
+): EngineV2Reason {
+	return makeReason({ code, kind, node, problem });
+}

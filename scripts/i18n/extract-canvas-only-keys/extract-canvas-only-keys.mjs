@@ -4,12 +4,19 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flattenCatalog } from '../shared/flatten-catalog.mjs';
+import { isMainModule } from '../shared/is-main-module.mjs';
+import { readJsonFile } from '../shared/read-json-file.mjs';
+import { loadDesignSystemCatalog, prefixDesignSystemKeys } from './design-system-keys.mjs';
 import { extractCanvasOnlyKeys } from './extract-canvas-only-keys.lib.mjs';
 
 const USAGE =
 	'Usage: node scripts/i18n/extract-canvas-only-keys/extract-canvas-only-keys.mjs [--warnings] <en.json> > ui.json\n';
 
-export function run({ argv, root, config, stdout, stderr }) {
+/**
+ * `designSystemCatalog`: the English catalog of the design system. The output adds each of its
+ * keys with the `designSystem.` prefix.
+ */
+export function run({ argv, root, config, designSystemCatalog = {}, stdout, stderr }) {
 	const showWarnings = argv[0] === '--warnings';
 	const args = showWarnings ? argv.slice(1) : argv;
 	if (args.length !== 1 || args[0].startsWith('-')) {
@@ -20,9 +27,9 @@ export function run({ argv, root, config, stdout, stderr }) {
 	const inputPath = args[0];
 	let catalog;
 	try {
-		catalog = JSON.parse(readFileSync(inputPath, 'utf8'));
+		catalog = readJsonFile(inputPath);
 	} catch (error) {
-		stderr.write(`Cannot read ${inputPath}: ${error.message}\n`);
+		stderr.write(`${error.message}\n`);
 		return 1;
 	}
 	if (catalog === null || typeof catalog !== 'object' || Array.isArray(catalog)) {
@@ -47,9 +54,14 @@ export function run({ argv, root, config, stdout, stderr }) {
 	}
 
 	const { keys, warnings } = result;
-	stdout.write(`${JSON.stringify(keys, null, '\t')}\n`);
+	const designSystemKeys = prefixDesignSystemKeys(designSystemCatalog);
+	stdout.write(`${JSON.stringify({ ...keys, ...designSystemKeys }, null, '\t')}\n`);
 
 	let summary = `Kept ${Object.keys(keys).length} of ${Object.keys(catalog).length} keys.\n`;
+	const designSystemKeyCount = Object.keys(designSystemKeys).length;
+	if (designSystemKeyCount > 0) {
+		summary += `Added ${designSystemKeyCount} design-system keys.\n`;
+	}
 	if (showWarnings && warnings.length > 0) {
 		summary += `${warnings.length} ${warnings.length === 1 ? 'warning' : 'warnings'}:\n`;
 		summary += warnings.map((warning) => `  ${warning}\n`).join('');
@@ -58,13 +70,14 @@ export function run({ argv, root, config, stdout, stderr }) {
 	return 0;
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
-if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-	const scriptDir = dirname(scriptPath);
+if (isMainModule(import.meta.url)) {
+	const scriptDir = dirname(fileURLToPath(import.meta.url));
+	const root = resolve(scriptDir, '../../..');
 	process.exitCode = run({
 		argv: process.argv.slice(2),
-		root: resolve(scriptDir, '../../..'),
+		root,
 		config: JSON.parse(readFileSync(resolve(scriptDir, 'canvas-only.config.json'), 'utf8')),
+		designSystemCatalog: await loadDesignSystemCatalog(root),
 		stdout: process.stdout,
 		stderr: process.stderr,
 	});

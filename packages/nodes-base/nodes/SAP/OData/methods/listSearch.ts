@@ -13,7 +13,8 @@ import type {
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizeErrorMessage } from '../helpers/SecurityUtils';
 import { getSapCredentialInfo } from '../helpers/CredentialResolver';
-import { metadataLists } from '../transport/MetadataLoader';
+import { boundOperationValue, boundOperationsFor } from '../helpers/BoundOperations';
+import { metadataDocument, metadataLists } from '../transport/MetadataLoader';
 import { discoverServices, serviceLabel } from '../helpers/DiscoveryService';
 import { CacheManager } from '../helpers/CacheManager';
 
@@ -187,4 +188,143 @@ export const sapODataListSearch = {
 			);
 		}
 	},
+
+	// Bound V4 actions and functions of the selected entity set
+	async boundOperationSearch(
+		this: ILoadOptionsFunctions,
+		filter?: string,
+	): Promise<INodeListSearchResult> {
+		// Errors, not hint rows: a row with an empty value could be selected
+		const servicePath = currentServicePath(this);
+		const entitySetParam = this.getCurrentNodeParameter('entitySet') as
+			| string
+			| { value?: string }
+			| undefined;
+		const entitySet =
+			(typeof entitySetParam === 'object' && entitySetParam !== null
+				? entitySetParam.value
+				: entitySetParam) ?? '';
+		if (!servicePath || !entitySet || /^https?:\/\//i.test(entitySet)) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Select a service and an entity set first, or enter the action or function by name',
+			);
+		}
+		const binding =
+			this.getCurrentNodeParameter('operation') === 'callCollectionOperation'
+				? 'collection'
+				: 'entity';
+		let document: Awaited<ReturnType<typeof metadataDocument>>;
+		try {
+			document = await metadataDocument(this, undefined, servicePath);
+		} catch (error) {
+			throw readFailure(this, 'The bound actions and functions', error);
+		}
+		const { schema, lists } = document;
+		if (lists.odataVersion !== 'v4') {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Bound actions and functions exist in OData V4 only',
+			);
+		}
+		const lowerFilter = filter?.toLowerCase();
+		const operations = boundOperationsFor(schema, lists.boundOperations, entitySet, binding);
+		// A name defined in two namespaces is shown with its namespace
+		const namespacesByName = new Map<string, Set<string>>();
+		for (const operation of operations) {
+			namespacesByName.set(
+				operation.name,
+				(namespacesByName.get(operation.name) ?? new Set()).add(operation.namespace),
+			);
+		}
+		const seen = new Set<string>();
+		const results: INodeListSearchItems[] = [];
+		for (const operation of operations) {
+			const value = boundOperationValue(operation);
+			if (
+				seen.has(value) ||
+				(lowerFilter && !operation.qualifiedName.toLowerCase().includes(lowerFilter))
+			)
+				continue;
+			seen.add(value);
+			const label =
+				(namespacesByName.get(operation.name)?.size ?? 0) > 1
+					? operation.qualifiedName
+					: operation.name;
+			results.push({ name: `[${operation.kind}] ${label}`, value });
+		}
+		return { results: results.sort((a, b) => a.name.localeCompare(b.name)) };
+	},
+
+	// Search Function Imports, Actions, and Functions from $metadata (for resourceLocator)
+	async functionImportSearch(
+		this: ILoadOptionsFunctions,
+		filter?: string,
+		_paginationToken?: unknown,
+	): Promise<INodeListSearchResult> {
+		// Errors, not hint rows: a row with an empty value could be selected
+		const servicePath = currentServicePath(this);
+		if (
+			!servicePath ||
+			servicePath === '/sap/opu/odata/sap' ||
+			servicePath === '/sap/opu/odata/sap/'
+		) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'No service selected. Select a service first, or enter its path in "By Path" mode.',
+			);
+		}
+
+		// Callables with their type, from the cached $metadata
+		let callables: Awaited<ReturnType<typeof metadataLists>>['callables'];
+		try {
+			({ callables } = await metadataLists(this, servicePath));
+		} catch (error) {
+			throw readFailure(this, 'The function imports', error);
+		}
+
+		// Apply filter if provided
+		let filtered = callables;
+		if (filter) {
+			const lowerFilter = filter.toLowerCase();
+			filtered = callables.filter((c) => c.name.toLowerCase().includes(lowerFilter));
+		}
+
+		const typeLabels: Record<string, string> = {
+			FunctionImport: 'Function Import',
+			Action: 'Action',
+			Function: 'Function',
+		};
+
+		const results: INodeListSearchItems[] = filtered.map((c) => ({
+			name: `[${typeLabels[c.type]}] ${c.name}`,
+			value: `${c.type}::${c.name}`,
+		}));
+
+		return { results };
+	},
 };
+
+/**
+ * The error of a picker whose $metadata cannot be read. A 403 names the
+ * missing SAP authorizations; any other reason is sanitized.
+ */
+function readFailure(
+	context: ILoadOptionsFunctions,
+	subject: string,
+	error: unknown,
+): NodeOperationError {
+	const message = error instanceof Error ? error.message : String(error);
+	const lower = message.toLowerCase();
+	if (lower.includes('forbidden') || lower.includes('403')) {
+		return new NodeOperationError(
+			context.getNode(),
+			'Access forbidden: missing SAP authorizations for this service',
+			{ description: sanitizeErrorMessage(message, 200) },
+		);
+	}
+	return new NodeOperationError(
+		context.getNode(),
+		`${subject} could not be read: ${sanitizeErrorMessage(message, 200)}`,
+	);
+}

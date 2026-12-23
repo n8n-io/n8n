@@ -1635,6 +1635,25 @@ describe('instanceAiAttachmentSchema — nodes attachment', () => {
 	});
 });
 
+describe('instanceAiAttachmentSchema — Gateway credits action attachment', () => {
+	const action = {
+		type: 'gateway-action',
+		slug: 'n8n-connect-search-the-web',
+		nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+		title: 'Search the web',
+	};
+
+	it('accepts an action the user chose from the offer', () => {
+		expect(instanceAiResourceAttachmentSchema.safeParse(action).success).toBe(true);
+		expect(instanceAiAttachmentSchema.safeParse(action).success).toBe(true);
+	});
+
+	it.each(['slug', 'nodeTypeName', 'title'])('rejects an action without %s', (field) => {
+		const { [field as keyof typeof action]: _omitted, ...rest } = action;
+		expect(instanceAiResourceAttachmentSchema.safeParse(rest).success).toBe(false);
+	});
+});
+
 describe('InstanceAiThreadMessagesQuery', () => {
 	it('defaults to the first page at the default limit', () => {
 		expect(InstanceAiThreadMessagesQuery.parse({})).toEqual({

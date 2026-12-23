@@ -33,6 +33,13 @@ const kind = z
 
 const projectId = z.string().optional().describe('Absent at instance scope');
 
+const actingAs = z
+	.enum(['instance_admin', 'project_admin'])
+	.optional()
+	.describe(
+		"'instance_admin' when the user has the instance-wide manage scope of this kind, else 'project_admin'. Absent for a write from environment configuration",
+	);
+
 /**
  * Where the editor showed a type restriction. The components that pass it type their prop with
  * `RestrictedTypeSurface`, so the prop and this schema share one list.
@@ -92,6 +99,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			scope,
 			project_id: projectId,
@@ -157,6 +165,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			project_id: z.string().describe('The project whose policy was deleted'),
 			default_action: z
@@ -172,6 +181,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			operation: z.enum(['created', 'updated', 'deleted']),
 			policy_id: z.string(),
@@ -186,6 +196,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			scope,
 			project_id: projectId,

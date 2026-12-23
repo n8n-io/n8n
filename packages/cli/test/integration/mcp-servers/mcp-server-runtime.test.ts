@@ -57,6 +57,7 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
 import { UserConsentRepository } from '@/modules/oauth-server/database/repositories/oauth-user-consent.repository';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -304,6 +305,78 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				errorMessage: null,
 			}),
 		]);
+		await client.close();
+	});
+
+	it('refuses a workflow tool call for a viewer without workflow:execute', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run');
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'get_pipeline_summary',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'You do not have permission to execute workflows in this project. Ask a project admin for workflow execute permission.',
+				},
+			],
+		});
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				userId: viewer.id,
+				toolKind: 'workflow',
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_authorized',
+			}),
+		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolName: 'get_pipeline_summary',
+				toolKind: 'workflow',
+				userId: viewer.id,
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining('permission to execute workflows'),
+			}),
+		]);
+		await client.close();
+	});
+
+	it('allows a workflow tool call for a custom project role with mcpServer:connect and workflow:execute', async () => {
+		const customRole = await createCustomRoleWithScopeSlugs(
+			['mcpServer:connect', 'workflow:execute'],
+			{ roleType: 'project' },
+		);
+		const executor = await createMember();
+		await linkUserToProject(executor, project, customRole.slug);
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '2',
+			finished: Promise.resolve(),
+			trigger: 'executeWorkflow',
+			output: [{ ok: true }],
+		});
+		const client = await connect(await tokenFor(executor, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'get_pipeline_summary',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(run).toHaveBeenCalledOnce();
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"ok":true}]' }],
+		});
 		await client.close();
 	});
 
@@ -1238,6 +1311,39 @@ describe('Custom MCP server runtime with input settings', () => {
 });
 
 describe('Custom MCP server runtime access', () => {
+	it('returns 404 while unpublished and restores access with the same token and blocks', async () => {
+		const agent = testServer.authAgentFor(member);
+		const slug = 'offline-server';
+		const server = await createMcpServer({
+			projectId: project.id,
+			name: 'Offline',
+			slug,
+			published: false,
+		});
+		const path = `/projects/${project.id}/mcp-servers/${server.id}`;
+		await post(slug).expect(404);
+		await agent
+			.post(`${path}/publish`)
+			.send({ draftVersionId: server.draftVersionId, versionName: 'First' })
+			.expect(200);
+		const token = await tokenFor(member, resourceUrl(slug));
+		const client = await connect(token, slug);
+		await client.close();
+		await createMcpServerBlock({ serverId: server.id, userId: viewer.id, blockedById: member.id });
+
+		const offline = await agent.post(`${path}/unpublish`).expect(200);
+		await post(slug, token).expect(404);
+		expect(await findMcpServerConnections(server.id)).toHaveLength(1);
+		await agent
+			.post(`${path}/publish`)
+			.send({ draftVersionId: offline.body.data.draftVersionId, versionName: 'Second' })
+			.expect(200);
+		const again = await connect(token, slug);
+		expect(again.getServerVersion()?.name).toBe('Offline');
+		await again.close();
+		await post(slug, await tokenFor(viewer, resourceUrl(slug))).expect(403);
+	});
+
 	it('refuses a person outside the project with 403 and insufficient_scope', async () => {
 		const token = await tokenFor(outsider, resourceUrl(serverSlug));
 
@@ -1377,7 +1483,13 @@ describe('Custom MCP server connections', () => {
 		expect(connected).toEqual([
 			[
 				'mcp-server-connected',
-				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+				{
+					serverId,
+					userId: member.id,
+					clientName: 'Claude Code',
+					isCreator: false,
+					target: 'published',
+				},
 			],
 		]);
 	});
@@ -1923,6 +2035,8 @@ describe('Custom MCP server URL change', () => {
 			const spy = vi
 				.spyOn(refreshTokens, 'deleteForResource')
 				.mockImplementation(async (resource, ctx) => {
+					// The draft save also deletes the Test URL tokens. Count only the server URL deletes of the publish.
+					if (resource.endsWith('/preview')) return await realDelete(resource, ctx);
 					calls += 1;
 					if (calls === failingCall) {
 						throw new Error('transient token store failure');

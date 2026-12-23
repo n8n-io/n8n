@@ -178,7 +178,6 @@ describe('DerivedPackageReader parity with Promote export', () => {
 				{ targetDir },
 			);
 			const files = await collectFiles(targetDir);
-			files.set('manifest.json', Buffer.from(JSON.stringify({ packageFormatVersion: '1' })));
 
 			const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
 			if (!derived) throw new Error('DerivedPackageReader returned null for an exported package');

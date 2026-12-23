@@ -19,11 +19,11 @@
 !packages/@n8n/task-runner-python/**
 
 # Host-only metrics and pnpm install timestamps change on every deployment.
-# Keep the runner's .pnpm/lock.yaml: pnpm add needs it in derived images.
 compiled/build-manifest.json
 compiled/node_modules/.modules.yaml
 dist/task-runner-javascript/build-manifest.json
 dist/task-runner-javascript/node_modules/.modules.yaml
+dist/task-runner-javascript/node_modules/.pnpm/lock.yaml
 
 # Do not ship the nested source archive or runner compiler state.
 **/node_modules/isolated-vm/isolated-vm-*.tgz

@@ -3,14 +3,14 @@ import type { Tool } from '@langchain/core/tools';
 import type { OpenAIClient } from '@langchain/openai';
 import type { BufferWindowMemory } from '@langchain/classic/memory';
 import { isObjectEmpty } from 'n8n-workflow';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 // Copied from langchain(`langchain/src/tools/convert_to_openai.ts`)
 // since these functions are not exported
 
 /**
  * Formats a `Tool` instance into a format that is compatible
- * with OpenAI's ChatCompletionFunctions. It uses the `zodToJsonSchema`
+ * with OpenAI's ChatCompletionFunctions. It uses the `toolSchemaToJsonSchema`
  * function to convert the schema of the tool into a JSON
  * schema, which is then used as the parameters for the OpenAI function.
  */
@@ -20,12 +20,12 @@ export function formatToOpenAIFunction(
 	return {
 		name: tool.name,
 		description: tool.description,
-		parameters: zodToJsonSchema(tool.schema),
+		parameters: toolSchemaToJsonSchema(tool.schema) as Record<string, unknown>,
 	};
 }
 
 export function formatToOpenAITool(tool: Tool): OpenAIClient.Chat.ChatCompletionTool {
-	const schema = zodToJsonSchema(tool.schema);
+	const schema = toolSchemaToJsonSchema(tool.schema) as Record<string, unknown>;
 	return {
 		type: 'function',
 		function: {
@@ -42,7 +42,7 @@ export function formatToOpenAIAssistantTool(tool: Tool): OpenAIClient.Beta.Assis
 		function: {
 			name: tool.name,
 			description: tool.description,
-			parameters: zodToJsonSchema(tool.schema),
+			parameters: toolSchemaToJsonSchema(tool.schema) as Record<string, unknown>,
 		},
 	};
 }
@@ -64,7 +64,7 @@ const requireStrict = (schema: any) => {
 };
 
 export function formatToOpenAIResponsesTool(tool: Tool): OpenAIClient.Responses.FunctionTool {
-	const schema = zodToJsonSchema(tool.schema) as any;
+	const schema = toolSchemaToJsonSchema(tool.schema) as any;
 	const strict = requireStrict(schema);
 
 	// when strict:true, Responses API requires `additionalProperties` either to be true/false or an object with properties

@@ -5,7 +5,6 @@ import {
 	type AgentIntegrationSettings,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import {
 	LOWEST_SHUTDOWN_PRIORITY,
@@ -32,6 +31,7 @@ import {
 	type AgentChatIntegrationContext,
 } from './agent-chat-integration';
 import { AgentChatSubscriptionStateService } from './agent-chat-subscription-state.service';
+import { AgentClusterService } from '../agent-cluster.service';
 import type { CallbackMetadata } from './callback-store';
 import { ComponentMapper, type ShortenCallback } from './component-mapper';
 import { loadChatSdk, loadMemoryState } from './esm-loader';
@@ -195,7 +195,7 @@ export class ChatIntegrationService {
 		private readonly integrationRegistry: ChatIntegrationRegistry,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly changePublisher: AgentChangePublisher,
-		private readonly globalConfig: GlobalConfig,
+		private readonly cluster: AgentClusterService,
 		private readonly chatSubscriptionStateService: AgentChatSubscriptionStateService,
 		private readonly statusReporter: AgentChannelStatusReporter,
 		private readonly leaderChannelRelay: LeaderChannelRelayService,
@@ -259,13 +259,19 @@ export class ChatIntegrationService {
 		agentId: string,
 		integration: AgentIntegrationConfig,
 		projectId: string,
+		actingUserId?: string,
 	): Promise<void> {
 		if (!hasChannelRuntime(integration)) return;
 		const implementation = this.integrationRegistry.require(integration.type);
 		implementation.validateConfig?.(integration);
 		if (!implementation.onBeforeConnect) return;
 
-		const credential = await this.decryptCredentialForProject(integration.credentialId, projectId);
+		const credential = await this.decryptCredentialForProject(
+			integration.credentialId,
+			projectId,
+			agentId,
+			actingUserId,
+		);
 		await implementation.onBeforeConnect({
 			agentId,
 			projectId,
@@ -956,7 +962,7 @@ export class ChatIntegrationService {
 	 */
 	private shouldRouteToLeader(type: string, ingressEnabled: boolean): boolean {
 		return (
-			this.globalConfig.multiMainSetup.enabled &&
+			this.cluster.hasMultipleMains() &&
 			!this.instanceSettings.isLeader &&
 			this.integrationRegistry.get(type)?.requiresLeader({ ingressEnabled }) === true
 		);
@@ -1130,13 +1136,20 @@ export class ChatIntegrationService {
 	private async decryptCredentialForProject(
 		credentialId: string,
 		projectId: string,
+		agentId: string,
+		actingUserId?: string,
 	): Promise<Record<string, unknown>> {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
 		const globalCredentials = await this.credentialsService.findAllGlobalCredentialIds(true);
-		const credential =
+		const carried =
 			projectCredentials.find((c) => c.id === credentialId) ??
 			globalCredentials.find((c) => c.id === credentialId);
+		// The acting user or publisher is a fallback. A project credential stays
+		// usable after they lose their own access to it.
+		const credential =
+			carried ??
+			(await this.personalRouteCredential(agentId, projectId, credentialId, actingUserId));
 		if (!credential) {
 			throw new Error(
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
@@ -1150,6 +1163,25 @@ export class ChatIntegrationService {
 			{ projectId },
 			{ kind: 'system', reason: 'integration' },
 		);
+	}
+
+	private async personalRouteCredential(
+		agentId: string,
+		projectId: string,
+		credentialId: string,
+		actingUserId?: string,
+	): Promise<{ id: string; name: string; type: string } | undefined> {
+		const userId =
+			actingUserId ??
+			(await this.agentRepository.findByIdAndProjectId(agentId, projectId))?.activeVersion
+				?.publishedById;
+		if (!userId) return undefined;
+		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
+			userId,
+			projectId,
+			[credentialId],
+		);
+		return personal;
 	}
 
 	private buildWebhookUrl(agentId: string, projectId: string, platform: string): string {
@@ -1178,6 +1210,7 @@ export class ChatIntegrationService {
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
+			agentId,
 		);
 
 		return {

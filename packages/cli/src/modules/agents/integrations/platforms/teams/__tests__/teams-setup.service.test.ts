@@ -68,6 +68,9 @@ describe('TeamsSetupService', () => {
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([
 			mock({ id: CREDENTIAL_ID, type }),
 		]);
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+			mock({ id: CREDENTIAL_ID, type }),
+		]);
 		credentialsHelper.getDecrypted.mockResolvedValue({
 			clientId: CLIENT_ID,
 			tenantId: TENANT_ID,
@@ -86,7 +89,7 @@ describe('TeamsSetupService', () => {
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
 		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			mock({ id: CREDENTIAL_ID }),
+			mock({ id: CREDENTIAL_ID, type: 'microsoftEntraServicePrincipalApi' }),
 		]);
 		agentRepository.findByIdAndProjectId.mockResolvedValue(agentWith([]));
 		agentRepository.findByIntegrationCredentialAnyProject.mockResolvedValue([]);

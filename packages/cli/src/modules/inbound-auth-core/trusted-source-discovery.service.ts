@@ -6,6 +6,7 @@ import {
 	LocalAuthorizationServer,
 	resolveOAuth2Endpoints,
 	TrustedSourceMetadataSchema,
+	type AuthorizationServerMetadata,
 	type DiscoveryDocument,
 	type TrustedSource,
 } from '@n8n/inbound-auth';
@@ -152,8 +153,28 @@ export class TrustedSourceDiscoveryService {
 
 		const documents: DiscoveryDocument[] = [];
 		const { discovery } = authentication;
+
+		// Only the SSO save writes the `sso-login` block: the trusted-sources API refuses it. Thus
+		// only this endpoint, and the JWKS URL that its document names, get the network rules of
+		// the SSO login. These rules allow http and internal hosts, as the SSO settings page does.
+		const ssoEndpoint = config['sso-login']?.oidc?.discoveryEndpoint;
+		let ssoDocument: AuthorizationServerMetadata | undefined;
+		if (ssoEndpoint !== undefined) {
+			const url = oidcDiscoveryUrl(ssoEndpoint);
+			const fetched = await this.client.fetchOpenIdConfiguration(issuer, {
+				url,
+				network: 'sso-login',
+			});
+			if (!fetched) {
+				throw new OperationalError(`Discovery endpoint "${url}" offers no document`);
+			}
+			ssoDocument = fetched.document;
+			documents.push({ kind: 'openid-configuration', fetchedAt, document: ssoDocument });
+		}
+
 		if (discovery.mode === 'manual') {
-			if (discovery.metadataUrl) {
+			// The SSO save writes an https discovery endpoint here too. That URL is fetched only once.
+			if (discovery.metadataUrl && !isSameUrl(discovery.metadataUrl, ssoEndpoint)) {
 				const fetched = await this.client.fetchOAuth2ServerMetadata({
 					issuer,
 					url: discovery.metadataUrl,
@@ -167,7 +188,9 @@ export class TrustedSourceDiscoveryService {
 					document: fetched.document,
 				});
 			}
-		} else {
+		} else if (ssoDocument === undefined) {
+			// Discovery from the issuer. The SSO document replaces it, because the strict rules refuse
+			// the issuer of an internal http provider.
 			const [oidc, oauth2] = await Promise.all([
 				this.client.fetchOpenIdConfiguration(issuer),
 				this.client.fetchOAuth2ServerMetadata({ issuer }),
@@ -186,10 +209,39 @@ export class TrustedSourceDiscoveryService {
 			}
 		}
 
-		const { jwksUri } = resolveOAuth2Endpoints(config, documents);
+		// A source that holds the SSO login takes its keys from the JWKS that the SSO document names,
+		// with the network rules of the SSO login. Other sources use the URL that
+		// `resolveOAuth2Endpoints` gives, with the strict rules.
+		const jwksUri = ssoDocument
+			? ssoDocument.jwks_uri
+			: resolveOAuth2Endpoints(config, documents).jwksUri;
 		if (!jwksUri) throw new OperationalError(`Issuer "${issuer}" has no jwks_uri`);
-		const { keys } = await this.client.fetchJwks(jwksUri);
+		const { keys } = ssoDocument
+			? await this.client.fetchJwks(jwksUri, { network: 'sso-login' })
+			: await this.client.fetchJwks(jwksUri);
 		documents.push({ kind: 'jwks', fetchedAt, url: jwksUri, keys });
 		return documents;
 	}
+}
+
+/**
+ * The URL of the OIDC discovery document for an SSO discovery endpoint, as openid-client reads it:
+ * an endpoint without a well-known path is an issuer, so the OIDC well-known path is added to it.
+ */
+function oidcDiscoveryUrl(endpoint: string): string {
+	const url = new URL(endpoint);
+	if (url.href.includes('/.well-known/')) return endpoint;
+	url.pathname = url.pathname.endsWith('/')
+		? `${url.pathname}.well-known/openid-configuration`
+		: `${url.pathname}/.well-known/openid-configuration`;
+	return url.href;
+}
+
+/**
+ * Whether two URLs are the same after normalization. The SSO save writes the metadata URL in
+ * normalized form, and the discovery endpoint as the admin entered it.
+ */
+function isSameUrl(url: string, other: string | undefined): boolean {
+	const parsed = URL.parse(url);
+	return parsed !== null && other !== undefined && parsed.href === URL.parse(other)?.href;
 }

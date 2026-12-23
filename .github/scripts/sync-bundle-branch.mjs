@@ -23,8 +23,7 @@
  * FAIL LOUD: this script never resolves a conflict. A conflict is detected before the working
  * tree is touched, so the branch is left exactly as it was; a human merges the base in
  * locally, resolves, and pushes — and that resolution then lives in the merge commit instead
- * of being re-litigated on every later run. Contrast `sync-master-to-3x.mjs`, which
- * auto-resolves mechanical files and opens a conflict PR.
+ * of being re-litigated on every later run.
  *
  * PUBLIC HISTORY ONLY: the base is fetched directly from the public repo. Private master can
  * temporarily contain a bundle cut that public master does not have yet. Using the private base

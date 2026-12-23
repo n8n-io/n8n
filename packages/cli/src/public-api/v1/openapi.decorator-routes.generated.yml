@@ -225,6 +225,8 @@ paths:
       $ref: ./handlers/execution-limits/spec/paths/getExecutionLimitScopePolicy.generated.yml
     put:
       $ref: ./handlers/execution-limits/spec/paths/putExecutionLimitScopePolicy.generated.yml
+    delete:
+      $ref: ./handlers/execution-limits/spec/paths/deleteExecutionLimitScopePolicy.generated.yml
   /executions:
     get:
       $ref: ./handlers/executions/spec/paths/getExecutions.generated.yml

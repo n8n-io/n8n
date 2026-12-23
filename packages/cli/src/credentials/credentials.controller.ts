@@ -134,7 +134,6 @@ export class CredentialsController {
 			.parse(req.query);
 		const options = {
 			...scope,
-			excludePersonalRoute: forAgent === 'true',
 			excludeResolvable: forAgent === 'true',
 		};
 		return forAssistant === 'true'

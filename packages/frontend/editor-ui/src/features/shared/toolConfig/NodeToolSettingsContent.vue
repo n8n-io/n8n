@@ -114,7 +114,10 @@ const nodeTypeDescription = computed(() => {
 	if (!props.initialNode) {
 		return null;
 	}
-	const description = nodeTypesStore.getNodeType(props.initialNode.type);
+	const description = nodeTypesStore.getNodeType(
+		props.initialNode.type,
+		props.initialNode.typeVersion,
+	);
 	if (!description) return null;
 
 	const withFilteredOperations = props.hiddenOperations?.length
@@ -232,8 +235,7 @@ const expressionResolveCtx = computed<ExpressionLocalResolveContext | undefined>
 	};
 });
 
-// Agents cannot use personal credentials yet. A saved selection that the
-// agent-scoped fetch no longer returns must block saving.
+// A saved selection that the agent-scoped fetch no longer returns must block saving.
 const agentCredentialsLoaded = ref(false);
 const hasUnavailableAgentCredential = computed(() => {
 	if (!props.forAgent || !agentCredentialsLoaded.value) return false;

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { editLines, lineIndex, repoRoot, ScaffoldError, writeTemplates } from './scaffold.mjs';
 
-const TEMPLATE_DIR = fileURLToPath(new URL('templates/frontend', import.meta.url));
+export const FRONTEND_TEMPLATE_DIR = fileURLToPath(new URL('templates/frontend', import.meta.url));
 
 /** The four files each registration edits. `root` makes them addressable in a test fixture. */
 export const registrationFiles = (root) => {
@@ -38,7 +38,7 @@ const bindingSource = (manifest, binding) => {
 };
 
 /** template file, then the path in the new package. */
-const files = (name) => [
+export const frontendFiles = (name) => [
 	['package.json.template', 'package.json'],
 	['tsconfig.json.template', 'tsconfig.json'],
 	['tsconfig.vite.json.template', 'tsconfig.vite.json'],
@@ -63,10 +63,10 @@ const files = (name) => [
  *   1. `@n8n/frontend-vite-config/index.ts` gets an entry in `modulePackages`. The shell then
  *      resolves the module to its `src`. The table is a hand-made list.
  *   2. `editor-ui/package.json` gets the devDependency. pnpm then links the package, and a bare
- *      import of it also resolves outside Vite, for vue-tsc and for Node. editor-ui bundles
+ *      import of it also resolves outside Vite, for the type check and for Node. editor-ui bundles
  *      everything it imports, so all of its dependencies are devDependencies.
- *   3. `editor-ui/tsconfig.json` gets the two `paths` entries. vue-tsc then reads the same source
- *      that Vite reads. `editor-ui/vite/aliases.test.ts` fails when 1 and 3 disagree.
+ *   3. `editor-ui/tsconfig.json` gets the two `paths` entries. The type check then reads the same
+ *      source that Vite reads. `editor-ui/vite/aliases.test.ts` fails when 1 and 3 disagree.
  *   4. `editor-ui/src/app/modules.manifest.ts` gets the descriptor, imported from the
  *      `<package>/<name>.module` subpath. The barrel would pull the whole module into the boot
  *      chunk.
@@ -91,7 +91,7 @@ export const createFrontend = ({ name, packageDir, substitutions, root = repoRoo
 		);
 	}
 
-	writeTemplates(TEMPLATE_DIR, packageDir, files(name), substitutions);
+	writeTemplates(FRONTEND_TEMPLATE_DIR, packageDir, frontendFiles(name), substitutions);
 
 	const edits = [];
 	const record = (path, note) => edits.push({ path, note });

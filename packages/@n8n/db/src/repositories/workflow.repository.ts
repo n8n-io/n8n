@@ -4,7 +4,7 @@ import { GlobalConfig } from '@n8n/config';
 import { assertClearedFor, workflowContentSubject, workflowSubject } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
+import { Brackets, DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
 import type {
 	SelectQueryBuilder,
 	UpdateResult,
@@ -27,6 +27,7 @@ import {
 	WebhookEntity,
 	TagEntity,
 	WorkflowEntity,
+	WorkflowHistory,
 	WorkflowTagMapping,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
@@ -384,19 +385,24 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 * `total` counts every workflow by the engine in its settings. `active` counts
 	 * active workflows by the engine stored on the active version, which is the
 	 * engine that production runs use. A missing engine counts as `v1`.
+	 * With `excludeArchived`, archived workflows are not counted.
 	 */
-	async getCountByEngine(): Promise<WorkflowCountByEngine> {
+	async getCountByEngine({
+		excludeArchived = false,
+	}: { excludeArchived?: boolean } = {}): Promise<WorkflowCountByEngine> {
 		// `SUM` is NULL on an empty table.
 		const v2Count = (field: string) =>
 			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
 
-		const row = await this.createQueryBuilder('workflow')
+		const query = this.createQueryBuilder('workflow')
 			.leftJoin('workflow.activeVersion', 'activeVersion')
 			.select('COUNT(*)', 'total')
 			.addSelect(v2Count('workflow.settings'), 'totalV2')
 			.addSelect('COUNT(activeVersion.versionId)', 'active')
-			.addSelect(v2Count('activeVersion.settings'), 'activeV2')
-			.getRawOne<WorkflowCountRow>();
+			.addSelect(v2Count('activeVersion.settings'), 'activeV2');
+		if (excludeArchived) query.where('workflow.isArchived = :archived', { archived: false });
+
+		const row = await query.getRawOne<WorkflowCountRow>();
 		if (!row) throw new UnexpectedError('Workflow count query returned no row');
 
 		const total = Number(row.total);
@@ -877,6 +883,56 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 
 		return workflows.map(({ id }) => id);
+	}
+
+	/** The stored draft nodes of a workflow and the id of its live version, for a policy check. */
+	async findDraftNodesAndLiveVersionId(
+		workflowId: string,
+	): Promise<Pick<WorkflowEntity, 'id' | 'nodes' | 'activeVersionId'> | null> {
+		return await this.findOne({
+			select: { id: true, nodes: true, activeVersionId: true },
+			where: { id: workflowId },
+		});
+	}
+
+	/**
+	 * One page of workflows for the hardening rule scan, keyset-paged by id, archived ones
+	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
+	 * text, and the workflows whose published version differs from the draft. It is a text match,
+	 * so the caller checks the parsed nodes.
+	 */
+	async findHardeningScanPage(
+		afterId: string | undefined,
+		take: number,
+		nodeTypes?: string[],
+	): Promise<WorkflowEntity[]> {
+		const qb = this.createQueryBuilder('workflow')
+			.select(['workflow.id', 'workflow.activeVersionId', 'workflow.versionId', 'workflow.nodes'])
+			.orderBy('workflow.id', 'ASC')
+			.limit(take);
+
+		if (afterId !== undefined) qb.andWhere('workflow.id > :afterId', { afterId });
+
+		if (nodeTypes && nodeTypes.length > 0) {
+			const nodesText =
+				this.globalConfig.database.type === 'postgresdb'
+					? 'CAST(workflow.nodes AS TEXT)'
+					: 'workflow.nodes';
+			qb.andWhere(
+				new Brackets((sub) => {
+					nodeTypes.forEach((nodeType, index) => {
+						sub.orWhere(`${nodesText} LIKE :nodeType${index}`, {
+							[`nodeType${index}`]: `%${nodeType}%`,
+						});
+					});
+					sub.orWhere(
+						'workflow.activeVersionId IS NOT NULL AND workflow.activeVersionId <> workflow.versionId',
+					);
+				}),
+			);
+		}
+
+		return await qb.getMany();
 	}
 
 	/**
@@ -2451,6 +2507,32 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			for (const workflow of workflows) versions.set(workflow.id, workflow.activeVersionId);
 		}
 		return versions;
+	}
+
+	/** The published version and its node ids, with the workflow row locked against publication until the transaction ends. */
+	async lockPublishedNodeIds(
+		workflowId: string,
+		ctx: OperationContext,
+	): Promise<{ versionId: string; nodeIds: Set<string> } | undefined> {
+		const manager = this.managerFor(ctx);
+		const query = manager
+			.createQueryBuilder(WorkflowEntity, 'workflow')
+			.select(['workflow.id', 'workflow.activeVersionId'])
+			.where('workflow.id = :workflowId', { workflowId });
+		// SQLite serialises writes, so no lock is needed there.
+		if (this.globalConfig.database.type === 'postgresdb') query.setLock('pessimistic_write');
+		const workflow = await query.getOne();
+
+		let version: Pick<WorkflowHistory, 'versionId' | 'nodes'> | null = null;
+		if (workflow?.activeVersionId) {
+			version = await manager.findOne(WorkflowHistory, {
+				select: ['versionId', 'nodes'],
+				where: { versionId: workflow.activeVersionId },
+			});
+		}
+		return version
+			? { versionId: version.versionId, nodeIds: new Set(version.nodes.map((node) => node.id)) }
+			: undefined;
 	}
 
 	/**

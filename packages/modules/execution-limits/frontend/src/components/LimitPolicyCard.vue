@@ -104,7 +104,6 @@ const describedBy = computed(() =>
 .info {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--5xs);
 	min-width: 0;
 }
 

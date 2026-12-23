@@ -1,3 +1,6 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { computeCost, fetchProviderCatalog, getCachedCatalog, getModelCost } from '../catalog';
 
 describe('fetchProviderCatalog', () => {
@@ -428,5 +431,100 @@ describe('computeCost', () => {
 		);
 
 		expect(cost).toBeCloseTo(3 * 2);
+	});
+});
+
+describe('getCachedCatalog without an injected fetch', () => {
+	const PROXY_ENV_VARS = [
+		'HTTP_PROXY',
+		'http_proxy',
+		'HTTPS_PROXY',
+		'https_proxy',
+		'NO_PROXY',
+		'no_proxy',
+		'ALL_PROXY',
+		'all_proxy',
+	];
+
+	let proxy: Server;
+	let proxyUrl: string;
+	let tunnelTargets: string[];
+
+	/** Loads a new copy of the module, so the cached catalog of other tests does not apply. */
+	async function loadCatalog() {
+		vi.resetModules();
+		// The shared test setup mocks this module and keeps one instance. These tests need a new one.
+		vi.doUnmock('../catalog');
+		return await import('../catalog.js');
+	}
+
+	beforeEach(async () => {
+		for (const name of PROXY_ENV_VARS) vi.stubEnv(name, undefined);
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		tunnelTargets = [];
+		// An HTTPS request through a forward proxy starts with CONNECT. The proxy records the
+		// target and refuses the tunnel, so the test does not reach the network.
+		proxy = createServer();
+		proxy.on('connect', (req, socket) => {
+			tunnelTargets.push(req.url ?? '');
+			socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+		});
+		await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+		proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+	});
+
+	afterEach(async () => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		proxy.closeAllConnections();
+		await new Promise<void>((resolve) => proxy.close(() => resolve()));
+	});
+
+	it('downloads the catalog through HTTPS_PROXY and keeps the fallback when the download fails', async () => {
+		vi.stubEnv('HTTPS_PROXY', proxyUrl);
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toBeUndefined();
+
+		expect(tunnelTargets).toEqual(['models.dev:443']);
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to fetch model catalog'),
+			expect.anything(),
+		);
+	});
+
+	it('downloads the catalog with the global fetch when no proxy is set', async () => {
+		const globalFetch = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(Response.json({ openai: { id: 'openai', name: 'OpenAI', models: {} } }));
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toEqual({});
+
+		expect(globalFetch).toHaveBeenCalledWith('https://models.dev/api.json', { signal: undefined });
+		expect(tunnelTargets).toEqual([]);
+	});
+
+	it.each(['proxy:8080', ' '])('keeps the fallback when HTTPS_PROXY is %j', async (value) => {
+		vi.stubEnv('HTTPS_PROXY', value);
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toBeUndefined();
+
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to fetch model catalog'),
+			expect.anything(),
+		);
+	});
+
+	it('still uses an injected fetch when a proxy is set', async () => {
+		vi.stubEnv('HTTPS_PROXY', proxyUrl);
+		const injected = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+		const catalog = await loadCatalog();
+
+		await catalog.getCachedCatalog({ fetch: injected });
+
+		expect(injected).toHaveBeenCalledWith('https://models.dev/api.json', { signal: undefined });
+		expect(tunnelTargets).toEqual([]);
 	});
 });

@@ -1,7 +1,8 @@
-import type {
-	CreateServiceAccountCredentialDto,
-	ServiceAccountCredentialCreatedResponse,
-	ServiceAccountCredentialResponse,
+import {
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+	type CreateServiceAccountCredentialDto,
+	type ServiceAccountCredentialCreatedResponse,
+	type ServiceAccountCredentialResponse,
 } from '@n8n/api-types';
 import { EventService, loginOf } from '@n8n/backend-services';
 import type { OperationContext, User } from '@n8n/db';
@@ -17,11 +18,8 @@ import { InternalClientCredentialService } from '@/modules/oauth-server/internal
 
 import { ServiceAccountManagementService, toCreator } from './service-account-management.service';
 
-/**
- * Enough to rotate without downtime. Revoked and expired credentials do not count.
- * Two requests at the same time can each pass the check, so the real limit is a soft one.
- */
-export const MAX_ACTIVE_CREDENTIALS = 5;
+/** Two requests at the same time can each pass the check, so the limit is a soft one. */
+export const MAX_ACTIVE_CREDENTIALS = MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS;
 
 /**
  * Manages the credentials with which a standalone service account logs in.

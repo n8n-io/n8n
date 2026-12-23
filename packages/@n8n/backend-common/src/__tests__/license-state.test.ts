@@ -2,7 +2,7 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import { mock } from 'vitest-mock-extended';
 
 import { LicenseState } from '../license-state';
-import type { LicenseProvider } from '../types';
+import type { LicenseProvider, LicenseRenewalErrorKind } from '../types';
 
 describe('LicenseState', () => {
 	describe('isExecutionLimitsLicensed', () => {
@@ -100,9 +100,15 @@ describe('LicenseState', () => {
 	});
 
 	describe('onRenewalFailure', () => {
-		it('delegates to the provider and returns its unsubscribe function', () => {
+		it('delegates to the provider, forwards the failure kind, and returns its unsubscribe function', () => {
 			const unsubscribe = vi.fn();
-			const onRenewalFailure = vi.fn().mockReturnValue(unsubscribe);
+			let registeredCallback: ((kind: LicenseRenewalErrorKind | undefined) => void) | undefined;
+			const onRenewalFailure = vi.fn(
+				(listener: (kind: LicenseRenewalErrorKind | undefined) => void) => {
+					registeredCallback = listener;
+					return unsubscribe;
+				},
+			);
 			const provider: LicenseProvider = {
 				isLicensed: vi.fn(),
 				getValue: vi.fn(),
@@ -114,8 +120,12 @@ describe('LicenseState', () => {
 			const failureCallback = vi.fn();
 
 			const result = licenseState.onRenewalFailure(failureCallback);
+			registeredCallback?.('network');
+			registeredCallback?.(undefined);
 
 			expect(onRenewalFailure).toHaveBeenCalledWith(failureCallback);
+			expect(failureCallback).toHaveBeenNthCalledWith(1, 'network');
+			expect(failureCallback).toHaveBeenNthCalledWith(2, undefined);
 			expect(result).toBe(unsubscribe);
 		});
 

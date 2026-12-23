@@ -35,6 +35,7 @@ import { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-cha
 import { TeamsIntegration } from '@/modules/agents/integrations/platforms/teams/teams-integration';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
+import { fromAgentDocument } from '@/modules/agents/json-config/agent-document';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import { NodeTypes } from '@/node-types';
@@ -987,6 +988,47 @@ it('keeps a name clash that the Agent already has', async () => {
 	const plan = await planner.plan(request);
 	expect(plan.blockingIssues).not.toContainEqual(
 		expect.objectContaining({ path: expect.stringMatching(/^skills\./) }),
+	);
+	await agents.delete({ id: 'source' });
+});
+
+/** Its `search_text` tool is a built-in tool name. */
+const textVectorStore = {
+	provider: 'qdrant',
+	name: 'text',
+	credential: '',
+	useWhen: 'Search text',
+	embedding: { model: 'openai/text-embedding-3-small', credential: '' },
+	collectionName: 'text',
+} as const;
+
+it('reports a new built-in tool name before writes', async () => {
+	const request = input([agent('source', { vectorStores: [textVectorStore] })]);
+	const before = await records();
+	const plan = await planner.plan(request);
+	expect(plan.blockingIssues).toContainEqual(
+		expect.objectContaining({
+			type: 'agent-invalid',
+			sourceAgentId: 'source',
+			message: expect.stringContaining('reserved for a built-in tool: search_text'),
+		}),
+	);
+	expect(await records()).toEqual(before);
+});
+
+it('keeps a built-in tool name that the Agent already uses', async () => {
+	const { config } = fromAgentDocument(
+		AgentJsonConfigSchema.parse({
+			name: 'source',
+			model: '',
+			instructions: '',
+			vectorStores: [textVectorStore],
+		}),
+	);
+	await createAgent({ id: 'source', name: 'Existing', projectId: project.id, schema: config });
+	const plan = await planner.plan(input([agent('source', { vectorStores: [textVectorStore] })]));
+	expect(plan.blockingIssues).not.toContainEqual(
+		expect.objectContaining({ message: expect.stringContaining('reserved for a built-in tool') }),
 	);
 	await agents.delete({ id: 'source' });
 });

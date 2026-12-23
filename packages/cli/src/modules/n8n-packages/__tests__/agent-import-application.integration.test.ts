@@ -40,7 +40,6 @@ import { SkillService, getSkillHash } from '@/modules/skills';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
 import { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentsService } from '@/modules/agents/agents.service';
@@ -138,7 +137,6 @@ const license = new LicenseMocker();
 mockInstance(ActiveWorkflowManager);
 mockInstance(TelemetryProxy);
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
-const runtimes = mockInstance(AgentRuntimeCacheService);
 const broadcaster = mockInstance(AgentUpdateBroadcaster);
 const telemetry = mockInstance(TelemetryProxy);
 let owner: User;
@@ -467,7 +465,6 @@ it('applies selected Agents with complete bodies, cycles, workflow bindings and 
 	});
 	expect(await Container.get(DataSource).getRepository(AgentHistory).count()).toBe(2);
 	expect(observed).toHaveBeenCalledTimes(2);
-	expect(runtimes.clearRuntimes).not.toHaveBeenCalled();
 	expect(broadcaster.notify).toHaveBeenCalled();
 	expect(connect).not.toHaveBeenCalled();
 	expect(schedule).not.toHaveBeenCalled();
@@ -759,7 +756,6 @@ it('completes a committed update when the setup check fails', async () => {
 	expect(await agents.findById(initial.id)).toMatchObject({
 		schema: { instructions: 'Updated instructions' },
 	});
-	expect(runtimes.clearRuntimes).toHaveBeenCalledWith(initial.id);
 	expect(broadcaster.notify).toHaveBeenCalledWith(
 		expect.objectContaining({ agentId: initial.id }),
 		undefined,
@@ -2109,13 +2105,19 @@ describe('Skill snapshot packages', () => {
 			{},
 		);
 		await refs.replaceDraftRefs(follower, [{ type: 'skill', id: 'shared' }], {});
-		runtimes.clearRuntimes.mockClear();
+		broadcaster.notify.mockClear();
 		const { result } = await importSelected(snapshotsFixture(), { conflictPolicy: 'skip' });
 		const service = Container.get(SkillService);
 		const versions = await service.listVersions(owner, 'shared');
 		expect(versions.map(({ version }) => version)).toEqual([3, 2, 1]);
-		expect(runtimes.clearRuntimes).toHaveBeenCalledWith(follower.id);
-		expect(runtimes.clearRuntimes).not.toHaveBeenCalledWith(pinnedAgent.id);
+		expect(broadcaster.notify).toHaveBeenCalledWith(
+			expect.objectContaining({ agentId: follower.id }),
+			undefined,
+		);
+		expect(broadcaster.notify).not.toHaveBeenCalledWith(
+			expect.objectContaining({ agentId: pinnedAgent.id }),
+			undefined,
+		);
 		expect(result.skills?.[0].followingAgentCount).toBe(1);
 		expect(await refs.refsForDraft(pinnedAgent, {})).toEqual([
 			{ type: 'skill', id: 'shared', versionId: original.versionId },
@@ -2548,7 +2550,10 @@ describe('Skill snapshot packages', () => {
 			version: 3,
 			instructions: 'Current instructions.',
 		});
-		expect(runtimes.clearRuntimes).toHaveBeenCalledWith(follower.id);
+		expect(broadcaster.notify).toHaveBeenCalledWith(
+			expect.objectContaining({ agentId: follower.id }),
+			undefined,
+		);
 		expect(await agents.count()).toBe(1);
 	});
 

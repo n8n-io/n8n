@@ -1,4 +1,5 @@
 import { SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS } from '@n8n/api-types';
+import type { InstanceWriteAccessService } from '@n8n/backend-services';
 import type { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import {
 	type IExecutionResponse,
@@ -137,6 +138,8 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 	const binaryDataService = mock<BinaryDataService>();
 	const binaryDataAccessService = mock<BinaryDataAccessService>();
 	binaryDataAccessService.assertIsAllowed.mockResolvedValue(undefined);
+	const instanceWriteAccess = mock<InstanceWriteAccessService>();
+	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	const runner = new CallableWorkflowRunner(
 		loader,
 		policyChecker,
@@ -148,9 +151,11 @@ function setup({ maxRuns = 20, timezone = 'America/New_York' } = {}) {
 		webhookResponseRelay,
 		binaryDataService,
 		binaryDataAccessService,
+		instanceWriteAccess,
 	);
 	return {
 		runner,
+		instanceWriteAccess,
 		loader,
 		policyChecker,
 		workflowRunner,
@@ -501,6 +506,117 @@ describe('CallableWorkflowRunner', () => {
 			expect(runData.workflowData.id).toBe(WORKFLOW_ID);
 			expect(runData.startNodes).toEqual([{ name: 'Start', sourceData: null }]);
 			expect(runData.pinData).toEqual({ Start: [{ json: { email: 'a@b.c' } }] });
+		});
+
+		it('runs the saved draft of an unpublished workflow as a manual run of the person with the draft option', async () => {
+			const ctx = setup();
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow({ name: 'Draft name' }));
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ email: 'a@b.c' },
+				{
+					...WAIT,
+					draft: { userId: 'user-1' },
+				},
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({ status: 'success', executionId: 'exec-1' });
+			// The current version, not the published one.
+			expect(ctx.loader.loadWorkflow).toHaveBeenCalledExactlyOnceWith(
+				PROJECT_ID,
+				{ workflowId: WORKFLOW_ID, workflowName: '' },
+				{ ctx: undefined },
+			);
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.executionMode).toBe('manual');
+			expect(runData.userId).toBe('user-1');
+			// Queue mode: the worker reads the person from manualData, and the main needs the full data.
+			expect(runData.executionData?.manualData?.userId).toBe('user-1');
+			expect(runData.forceFullExecutionData).toBe(true);
+			expect(runData.workflowData.name).toBe('Draft name');
+			expect(runData.pinData).toEqual({ Start: [{ json: { email: 'a@b.c' } }] });
+		});
+
+		it('refuses a draft run on a protected instance', async () => {
+			const ctx = setup();
+			ctx.instanceWriteAccess.isReadOnly.mockReturnValue(true);
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow());
+
+			await expect(
+				ctx.runner.run(
+					PROJECT_ID,
+					WORKFLOW_ID,
+					{ email: 'a@b.c' },
+					{
+						...WAIT,
+						draft: { userId: 'user-1' },
+					},
+				),
+			).rejects.toThrow('protected instance');
+			expect(ctx.workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		it('runs the published version on a protected instance', async () => {
+			const ctx = setup();
+			ctx.instanceWriteAccess.isReadOnly.mockReturnValue(true);
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow());
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, WAIT);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+		});
+
+		it('runs the saved draft of an engine v2 workflow on engine v1, because v2 cannot start at a pinned node', async () => {
+			const ctx = setup();
+			ctx.loader.loadWorkflow.mockResolvedValue(
+				makeWorkflow({ settings: { engineType: 'v2', timezone: 'Europe/Berlin' } }),
+			);
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(
+				PROJECT_ID,
+				WORKFLOW_ID,
+				{ email: 'a@b.c' },
+				{ ...WAIT, draft: { userId: 'user-1' } },
+			);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.workflowData.settings).toEqual({ timezone: 'Europe/Berlin' });
+		});
+
+		it('keeps the engine setting of a published run', async () => {
+			const ctx = setup();
+			ctx.loader.loadWorkflow.mockResolvedValue(makeWorkflow({ settings: { engineType: 'v2' } }));
+			const done = startExecution(ctx);
+
+			const pending = ctx.runner.run(PROJECT_ID, WORKFLOW_ID, { email: 'a@b.c' }, WAIT);
+			done.resolve(completedRun());
+
+			await expect(pending).resolves.toMatchObject({ status: 'success' });
+			const [runData] = ctx.workflowRunner.run.mock.calls[0] as [IWorkflowExecutionDataProcess];
+			expect(runData.workflowData.settings).toEqual({ engineType: 'v2' });
+		});
+
+		it('describes the saved draft of a published workflow with the draft option', async () => {
+			const { runner, loader } = setup();
+			loader.loadWorkflow.mockResolvedValue(makeWorkflow({ nodes: [trigger] }));
+
+			await expect(
+				runner.describe(PROJECT_ID, WORKFLOW_ID, { draft: true }),
+			).resolves.toMatchObject({ callable: true, nodeNames: ['Start'] });
+			expect(loader.loadWorkflow).toHaveBeenCalledExactlyOnceWith(
+				PROJECT_ID,
+				{ workflowId: WORKFLOW_ID, workflowName: '' },
+				{ ctx: undefined },
+			);
 		});
 
 		it('keeps the save settings of the owner', async () => {

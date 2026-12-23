@@ -65,11 +65,22 @@ export interface WorkflowToolDescribeOptions {
 	ctx?: OperationContext;
 	/** Fall back to the saved draft when the workflow has no published version. */
 	allowDraft?: boolean;
+	/**
+	 * Describe the saved draft (the current version), also for a published workflow. The preview
+	 * URL of a server serves the draft.
+	 */
+	draft?: boolean;
 }
 
 export interface WorkflowToolRunOptions {
 	/** How long the call waits for the run, in milliseconds. After that the run goes on, and the result has status `running`. */
 	waitMs: number;
+	/**
+	 * Run the saved draft (the current version) as a manual run of this person, for the preview URL.
+	 * A manual run does not count as a production execution. Without it, n8n runs the published
+	 * version in the mode `integrated`.
+	 */
+	draft?: { userId: string };
 }
 
 /** A run that started. */
@@ -110,6 +121,9 @@ export interface WorkflowToolInspection {
 }
 
 export abstract class WorkflowToolPort {
+	/** Whether `user` has the scopes to list, read, and execute workflows in `projectId`. */
+	abstract canAddWorkflows(user: User, projectId: string): Promise<boolean>;
+
 	/**
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.
 	 * A workflow that another project shares is not in the list. It does not run `check`.
@@ -159,7 +173,10 @@ export abstract class WorkflowToolPort {
 		ctx: OperationContext,
 	): Promise<Map<string, string | null>>;
 
-	/** Runs the published version in the mode `integrated`, with the credentials of the workflow. */
+	/**
+	 * Runs the published version in the mode `integrated`, with the credentials of the workflow. With
+	 * `draft`, runs the saved draft as a manual run.
+	 */
 	abstract run(
 		projectId: string,
 		workflowId: string,

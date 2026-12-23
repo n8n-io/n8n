@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
-import { nonnegativeIntSchema } from '../schemas';
+import { nonnegativeIntSchema, positiveIntSchema } from '../schemas';
 
 export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
 export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
@@ -131,16 +131,26 @@ export class AgentsConfig {
 	serviceAccountsEnabled: boolean = false;
 
 	/**
-	 * Which simulator answers the tools of an agent test chat. `llm-mock` invents each reply.
-	 * `gym` serves it from the in-process AI Gym, so a later read sees an earlier write; it needs
-	 * a module that binds the Gym, and without one every simulated call is blocked.
+	 * Which simulator answers the tools of a new agent test chat. One of `llm-mock` or `gym`.
+	 * `llm-mock` invents each reply. `gym` serves it from the AI Gym in the n8n process, so a later
+	 * read sees an earlier write. When unset, n8n picks the simulator for each user and uses
+	 * `llm-mock` by default. A test chat keeps the simulator it started with.
 	 */
 	@Env('N8N_AGENTS_SIMULATION_BACKEND', simulationBackendSchema)
-	simulationBackend: 'llm-mock' | 'gym' = 'llm-mock';
+	simulationBackend?: 'llm-mock' | 'gym';
 
 	/** Enable sandbox-backed agent knowledge base operations. */
 	@Env('N8N_AGENTS_AI_SANDBOX_ENABLED')
 	sandboxEnabled: boolean = false;
+
+	/**
+	 * Whether agents can store files from their sandbox in a conversation.
+	 * Set to true on instances without PostHog connectivity to turn on agent
+	 * sandbox files. Cannot force-disable: setting this to `false` falls back
+	 * to PostHog.
+	 */
+	@Env('N8N_AGENTS_SANDBOX_FILES_ENABLED')
+	sandboxFilesEnabled: boolean = false;
 
 	/**
 	 * Outbound internet access policy for Agent sandboxes. One of `disabled`, `opt-in`, or `opt-out`.
@@ -149,9 +159,9 @@ export class AgentsConfig {
 	@Env('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', agentSandboxEgressPolicySchema)
 	sandboxEgressPolicy: AgentSandboxEgressPolicy = 'opt-in';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_AGENTS_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Daytona snapshot name for agent knowledge sandboxes. Falls back to image when unavailable,
@@ -228,4 +238,38 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_WHATSAPP_ALLOW_TEMPORARY_TOKEN')
 	whatsAppAllowTemporaryToken: boolean = false;
+
+	/**
+	 * Temporary. In queue mode, lets agent turns run on workers. Set it on main
+	 * instances and on workers. A main sends turns to workers only while it has
+	 * this set and a worker with this set can take them. Otherwise main
+	 * instances run every agent turn, as before. This setting will be removed
+	 * once agent turns on workers is the default.
+	 */
+	@Env('N8N_AGENTS_RUN_ON_WORKERS')
+	runOnWorkers: boolean = false;
+
+	/**
+	 * Maximum number of agent turns that this worker runs at the same time. Only
+	 * applies when `N8N_AGENTS_RUN_ON_WORKERS` is set. Background sub-agents that
+	 * run on the worker count toward this limit. A turn spends most of its time
+	 * waiting for the model, so a worker with one CPU core and 1 GB of memory
+	 * runs 30 turns with room to spare for tools. Set to 0 so that this worker
+	 * runs no agent turns.
+	 *
+	 * Only turns from n8n Chat and the editor preview run on workers. Use
+	 * database or S3 binary data storage so that workers can read agent files.
+	 */
+	@Env('N8N_AGENTS_WORKER_CONCURRENCY', nonnegativeIntSchema)
+	workerConcurrency: number = 30;
+
+	/**
+	 * Maximum number of agent turns that one main instance runs at the same time.
+	 * Turns over the limit wait until the main instance has room. When they wait
+	 * longer than 60 seconds, n8n rejects them with a busy error. Turns that run
+	 * on workers don't count. The same number limits how many chat messages one
+	 * main instance accepts at the same time.
+	 */
+	@Env('N8N_AGENTS_MAIN_MAX_TURNS', positiveIntSchema)
+	mainMaxTurns: number = 20;
 }

@@ -23,8 +23,14 @@ export interface GymResponse {
 export interface CredentialResult {
 	service: string;
 	token: string;
+	/** The sign-in type. Without it, n8n sends the token in `header`, after `prefix`. */
+	type?: 'header' | 'basic' | 'query';
 	header?: string;
 	prefix?: string;
+	/** For basic auth: the user name to send with the token. */
+	username?: string;
+	/** For query auth: the query parameter that carries the token. */
+	param?: string;
 	signing_secret?: string;
 	[key: string]: unknown;
 }

@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -34,7 +32,7 @@ export const promotionEnvironmentRemoteSchema = z
 export type PromotionEnvironmentRemote = z.infer<typeof promotionEnvironmentRemoteSchema>;
 
 const promotionEnvironmentRemotePublicSchema = promotionEnvironmentRemoteSchema.extend({
-	repositoryPath: z.string().optional().openapi({
+	repositoryPath: z.string().optional().meta({
 		description:
 			'The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.',
 	}),
@@ -93,7 +91,7 @@ const createPromotionEnvironmentSchema = z.discriminatedUnion('direction', [
 			settings: promotionGitApplySettingsSchema,
 		})
 		.strict()
-		.openapi('CreatePromotionApplyEnvironment'),
+		.meta({ id: 'CreatePromotionApplyEnvironment' }),
 	z
 		.object({
 			...createPromotionEnvironmentFields,
@@ -101,7 +99,7 @@ const createPromotionEnvironmentSchema = z.discriminatedUnion('direction', [
 			settings: promotionGitPromoteSettingsSchema,
 		})
 		.strict()
-		.openapi('CreatePromotionPromoteEnvironment'),
+		.meta({ id: 'CreatePromotionPromoteEnvironment' }),
 ]);
 
 export type CreatePromotionEnvironmentDto = z.infer<typeof createPromotionEnvironmentSchema>;
@@ -138,7 +136,7 @@ const updatePromotionEnvironmentSchema = z
 			settings !== undefined,
 		{ message: 'At least one field is required' },
 	)
-	.openapi({ minProperties: 1 });
+	.meta({ minProperties: 1 });
 
 type UpdatePromotionEnvironment = z.infer<typeof updatePromotionEnvironmentSchema>;
 
@@ -197,7 +195,7 @@ const promotionEnvironmentFields = {
 	scope: promotionEnvironmentScopeSchema,
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
-	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).openapi({
+	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).meta({
 		description:
 			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
 	}),
@@ -222,18 +220,18 @@ const promoteEnvironmentSummarySchema = z.object({
 });
 
 export const promotionEnvironmentSummarySchema = z.discriminatedUnion('direction', [
-	applyEnvironmentSummarySchema.openapi('PromotionApplyEnvironmentSummary'),
-	promoteEnvironmentSummarySchema.openapi('PromotionPromoteEnvironmentSummary'),
+	applyEnvironmentSummarySchema.meta({ id: 'PromotionApplyEnvironmentSummary' }),
+	promoteEnvironmentSummarySchema.meta({ id: 'PromotionPromoteEnvironmentSummary' }),
 ]);
 export type PromotionEnvironmentSummary = z.infer<typeof promotionEnvironmentSummarySchema>;
 
 export const promotionEnvironmentPublicSchema = z.discriminatedUnion('direction', [
 	applyEnvironmentSummarySchema
 		.extend({ checkout: promotionEnvironmentCheckoutSchema })
-		.openapi('PromotionApplyEnvironment'),
+		.meta({ id: 'PromotionApplyEnvironment' }),
 	promoteEnvironmentSummarySchema
 		.extend({ checkout: promotionEnvironmentCheckoutSchema })
-		.openapi('PromotionPromoteEnvironment'),
+		.meta({ id: 'PromotionPromoteEnvironment' }),
 ]);
 
 export const PromotionEnvironmentPublicDto = {

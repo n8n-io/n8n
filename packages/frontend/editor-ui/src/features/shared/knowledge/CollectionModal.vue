@@ -34,7 +34,6 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 /**
  * The caller owns `open`. The dialog emits `saved` after every save, and `created` once the server
  * saved the collection of the current opening. With a `collection`, the dialog edits it.
- * With `descriptionOnly` too, it edits only the description of that collection.
  * With a `projectId`, a create uses that project and shows it in a locked project select.
  * A `projectHint` replaces the text under the project select. `stacked` shows it over another dialog.
  * A create reports the created event with `telemetrySource`. Without it, a create sends no event.
@@ -42,7 +41,6 @@ import { useCollectionPermissions } from '@/features/shared/knowledge/useCollect
 const props = defineProps<{
 	open: boolean;
 	collection?: KnowledgeCollectionDto | null;
-	descriptionOnly?: boolean;
 	projectId?: string;
 	projectHint?: string;
 	stacked?: boolean;
@@ -131,28 +129,18 @@ watch(
 );
 
 const isEdit = computed(() => Boolean(props.collection));
-const isDescriptionOnly = computed(() => props.descriptionOnly === true);
 
-const header = computed(() => {
-	if (isDescriptionOnly.value) {
-		// The page can drop the collection while the dialog closes, so the header has a fallback.
-		return props.collection?.name ?? i18n.baseText('settings.context.collections.modal.edit.title');
-	}
-
-	return i18n.baseText(
+const header = computed(() =>
+	i18n.baseText(
 		isEdit.value
 			? 'settings.context.collections.modal.edit.title'
 			: 'settings.context.collections.modal.title',
-	);
-});
+	),
+);
 
-// A change cannot move a collection, so only a create needs a project. Without its field, the
-// name keeps the saved value and needs no check.
+// A change cannot move a collection, so only a create needs a project.
 const isValid = computed(
-	() =>
-		(isDescriptionOnly.value || nameValid.value) &&
-		descriptionValid.value &&
-		(isEdit.value || form.projectId !== ''),
+	() => nameValid.value && descriptionValid.value && (isEdit.value || form.projectId !== ''),
 );
 
 const trimmedName = computed(() => form.name.trim());
@@ -313,7 +301,7 @@ watch(
 		@update:open="emit('update:open', $event)"
 	>
 		<N8nDialogBody :class="$style.form">
-			<div v-if="!isDescriptionOnly">
+			<div>
 				<N8nFormInput
 					v-model="form.name"
 					name="collection-name"
@@ -346,7 +334,6 @@ watch(
 					v-model="form.description"
 					name="collection-description"
 					type="textarea"
-					:focus-initially="isDescriptionOnly"
 					required
 					:label="i18n.baseText('settings.context.collections.modal.description.label')"
 					:placeholder="i18n.baseText('settings.context.collections.modal.description.placeholder')"

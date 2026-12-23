@@ -367,16 +367,16 @@ describe('withToolGuardrails', () => {
 		expect(stop).toEqual({ action: 'stop', code: 'guardrail.keywords.g1' });
 	});
 
-	it('runs only the kind preset stages when stage is absent', () => {
+	it('runs both stages for every kind when stage is absent', () => {
 		const [piiHook] = hooksFor([{ kind: 'pii', id: 'g1', type: 'all' }]);
 		expect(piiHook.beforeTool).toBeDefined();
-		expect(piiHook.afterTool).toBeUndefined();
+		expect(piiHook.afterTool).toBeDefined();
 
 		const [jailbreakHook] = hooksFor(
 			[{ kind: 'jailbreak', id: 'g2' }],
 			mockModel('{"confidenceScore":0,"flagged":false}'),
 		);
-		expect(jailbreakHook.beforeTool).toBeUndefined();
+		expect(jailbreakHook.beforeTool).toBeDefined();
 		expect(jailbreakHook.afterTool).toBeDefined();
 
 		const [keywordsHook] = hooksFor([{ kind: 'keywords', id: 'g3', keywords: ['a'] }]);
@@ -827,11 +827,11 @@ describe('withToolGuardrails workflow kind', () => {
 		expect(hooksFor([workflowGuardrail])).toHaveLength(0);
 	});
 
-	it('registers the tool-call check by default and the tool-result check when the stage is after', () => {
+	it('registers both stages by default and one stage when stage is explicit', () => {
 		withCheckResult({});
 		const [hook] = hooksFor([workflowGuardrail], undefined, { guardrailWorkflowContext });
 		expect(hook.beforeTool).toBeTypeOf('function');
-		expect(hook.afterTool).toBeUndefined();
+		expect(hook.afterTool).toBeTypeOf('function');
 
 		withCheckResult({});
 		const [afterHook] = hooksFor([{ ...workflowGuardrail, stage: 'after' }], undefined, {

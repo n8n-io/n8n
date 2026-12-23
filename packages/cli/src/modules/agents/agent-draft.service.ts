@@ -16,7 +16,6 @@ import type {
 } from './agent-draft.contracts';
 import { AgentKnowledgeService } from './agent-knowledge.service';
 import { AgentResponseMapper } from './agent-response.mapper';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentsService, type AgentCreationResult } from './agents.service';
 import { AgentsSettingsService } from './agents-settings.service';
 
@@ -28,7 +27,6 @@ export class AgentDraftService {
 		private readonly defaultModel: AgentDefaultModelResolverService,
 		private readonly agentResponseMapper: AgentResponseMapper,
 		private readonly knowledge: AgentKnowledgeService,
-		private readonly runtimeCache: AgentRuntimeCacheService,
 	) {}
 
 	async createDraft(
@@ -134,8 +132,6 @@ export class AgentDraftService {
 			throw new ForbiddenError('You do not have permission to update agents in this project.');
 		}
 		const stored = await this.knowledge.uploadTextFiles(agentId, projectId, files);
-		// The runtime decides on the knowledge tools when it is built.
-		this.runtimeCache.clearRuntimes(agentId);
 		return stored.length;
 	}
 }

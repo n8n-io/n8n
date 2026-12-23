@@ -98,6 +98,27 @@ export function visitAgentCredentialReferences(config: unknown, visit: Credentia
 }
 
 /**
+ * Returns true when `id` at `path` already sits unchanged in `previous`.
+ * For list entries, the entire entry must match so editing a URL or parameter
+ * on an entry holding another user's credential counts as a change.
+ */
+export function isUnchangedCredentialReference(
+	next: unknown,
+	previous: unknown,
+	path: string[],
+	id: string,
+): boolean {
+	if (!previous) return false;
+	const indexAt = path.findIndex((segment) => /^\d+$/.test(segment));
+	if (indexAt === -1) {
+		return get(previous, path) === id;
+	}
+	const entry: unknown = get(next, path.slice(0, indexAt + 1));
+	const previousEntries: unknown = get(previous, path.slice(0, indexAt));
+	return Array.isArray(previousEntries) && previousEntries.some((item) => isEqual(item, entry));
+}
+
+/**
  * Returns the credential IDs in `next` that are new, or that sit in a list
  * entry (for example an MCP server) that is not unchanged in `previous`.
  * References that the config already held, unchanged, are left out.
@@ -106,14 +127,7 @@ export function findChangedCredentialReferences(next: unknown, previous: unknown
 	const ids = new Set<string>();
 	visitAgentCredentialReferences(next, ({ id, path, managedToken }) => {
 		if (!id || id === managedToken) return;
-		const indexAt = path.findIndex((segment) => /^\d+$/.test(segment));
-		if (indexAt === -1) {
-			if (get(previous, path) !== id) ids.add(id);
-			return;
-		}
-		const entry: unknown = get(next, path.slice(0, indexAt + 1));
-		const previousEntries: unknown = get(previous, path.slice(0, indexAt));
-		if (!Array.isArray(previousEntries) || !previousEntries.some((item) => isEqual(item, entry))) {
+		if (!isUnchangedCredentialReference(next, previous, path, id)) {
 			ids.add(id);
 		}
 	});

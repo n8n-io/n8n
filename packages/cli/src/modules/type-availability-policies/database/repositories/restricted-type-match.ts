@@ -2,10 +2,11 @@ import difference from 'lodash/difference';
 import mapValues from 'lodash/mapValues';
 import partition from 'lodash/partition';
 
-const bindStringList = (isPostgres: boolean, values: string[]) =>
+/** Binds a list of strings as one parameter, so the statement does not grow with the list. */
+export const bindStringList = (isPostgres: boolean, values: string[]) =>
 	isPostgres ? values : JSON.stringify(values);
 
-const inBoundStringList = (isPostgres: boolean, parameter: string) =>
+export const inBoundStringList = (isPostgres: boolean, parameter: string) =>
 	isPostgres
 		? `= ANY(CAST(:${parameter} AS text[]))`
 		: `IN (SELECT value FROM json_each(:${parameter}))`;

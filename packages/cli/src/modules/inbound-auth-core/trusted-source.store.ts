@@ -69,8 +69,38 @@ export type SaveSsoLoginResult = Pick<TrustedSource, 'id' | 'issuer'> & {
 	changes: SsoLoginSourceChange[];
 };
 
+/**
+ * As `SaveSsoLoginResult`, for a save in the caller's transaction. The cache keeps the old rows
+ * until the caller calls `invalidateCache` after the commit.
+ */
+export type SsoLoginWrite = SaveSsoLoginResult & {
+	/** Clears the cache of each row that the save wrote. It logs a failure and does not throw. */
+	invalidateCache: () => Promise<void>;
+};
+
 /** A config as the database holds it: without the keys that are set to `undefined`. */
 const asStored = (config: TrustedSourceConfigLatest): unknown => jsonParse(JSON.stringify(config));
+
+const hrefOf = (url: string | undefined) => (url === undefined ? undefined : URL.parse(url)?.href);
+
+/** Whether two URLs are the same after normalization, as discovery compares them. */
+const isSameUrl = (url: string | undefined, other: string | undefined): boolean => {
+	const href = hrefOf(url);
+	return href !== undefined && href === hrefOf(other);
+};
+
+/**
+ * Whether the OIDC save wrote the discovery of `config`: its metadata URL is the discovery
+ * endpoint of the OIDC login. The trusted-sources API sets any other metadata URL.
+ */
+const holdsOidcLoginDiscovery = (config: TrustedSourceConfigLatest): boolean => {
+	const { authentication } = config;
+	return (
+		authentication.type === 'oauth2' &&
+		authentication.discovery.mode === 'manual' &&
+		isSameUrl(authentication.discovery.metadataUrl, config['sso-login']?.oidc?.discoveryEndpoint)
+	);
+};
 
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
@@ -467,24 +497,57 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * The save of another protocol for the same issuer gives the source its own authentication, and
 	 * discovery starts for it.
 	 *
+	 * The OIDC save writes an https discovery endpoint as the metadata URL too. When the metadata
+	 * URL of the source is the endpoint of its OIDC login, the earlier save wrote it, so the save
+	 * writes its own discovery. A metadata URL that the API set stays.
+	 *
 	 * Runs under the write lock in a transaction of its own, and clears the cache after the commit.
 	 * Returns the id and issuer of the source that holds the login now, and the change to each
 	 * source that the save wrote. A save that leaves the source as it is writes nothing.
 	 */
 	async saveSsoLogin(input: SaveSsoLoginInput): Promise<SaveSsoLoginResult> {
-		const { protocol } = input;
-		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(input.config), {
-			managedBy: 'admin',
-		});
-		if (!holdsSsoLoginOf(config, protocol)) {
-			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
-		}
+		const config = this.ssoLoginConfig(input);
 		// Under the lock, so a concurrent save or API write cannot work from the rows read here.
 		const { holder, changes } = await this.withWriteLock(
 			async (ctx) => await this.writeSsoLogin(input, config, ctx),
 		);
 		await this.invalidateAfterSsoWrite(changes);
 		return { id: holder.id, issuer: holder.issuer, changes };
+	}
+
+	/**
+	 * As `saveSsoLogin`, but in the transaction of `ctx`, so that the caller can write its own rows
+	 * in the same transaction. It takes the write lock in that transaction. Call it before the other
+	 * writes of the transaction: then every writer takes the locks in the same order, and no
+	 * deadlock can occur. After the commit, call `invalidateCache` of the result.
+	 */
+	async saveSsoLoginInTransaction(
+		input: SaveSsoLoginInput,
+		ctx: OperationContext,
+	): Promise<SsoLoginWrite> {
+		const config = this.ssoLoginConfig(input);
+		// The lock stays until the transaction of `ctx` ends, so the other writes wait for the commit.
+		await this.dbLockService.lockInTransaction(DbLock.TRUSTED_SOURCE_WRITE, ctx, {
+			timeoutMs: WRITE_LOCK_TIMEOUT_MS,
+		});
+		const { holder, changes } = await this.writeSsoLogin(input, config, ctx);
+		return {
+			id: holder.id,
+			issuer: holder.issuer,
+			changes,
+			invalidateCache: async () => await this.invalidateAfterSsoWrite(changes),
+		};
+	}
+
+	/** The config to store for the save. Throws when it holds no login of `input.protocol`. */
+	private ssoLoginConfig({ protocol, config: document }: SaveSsoLoginInput) {
+		const config = migrateToLatest(trustedSourceConfigSchemaFor('admin').parse(document), {
+			managedBy: 'admin',
+		});
+		if (!holdsSsoLoginOf(config, protocol)) {
+			throw new UnexpectedError(`The SSO save has no '${protocol}' login settings`);
+		}
+		return config;
 	}
 
 	private async writeSsoLogin(
@@ -527,6 +590,20 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 					rowChanges.lastError = null;
 					rowChanges.discoveryClaimToken = null;
 					rowChanges.discoveryClaimedAt = null;
+				} else if (
+					protocol === 'oidc' &&
+					merged.authentication.type === 'oauth2' &&
+					config.authentication.type === 'oauth2' &&
+					holdsOidcLoginDiscovery(current)
+				) {
+					// The discovery follows the new endpoint, so discovery does not fetch the old URL.
+					merged = {
+						...merged,
+						authentication: {
+							...merged.authentication,
+							discovery: config.authentication.discovery,
+						},
+					};
 				}
 				// A save of the same settings leaves the source as it is, so it writes and reports nothing.
 				if (!isEqual(asStored(merged), asStored(current))) {
@@ -571,11 +648,26 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * and clears the cache after the commit. Returns the change to each source it wrote.
 	 */
 	async removeSsoLogin(protocol: SsoLoginProtocol): Promise<SsoLoginSourceChange[]> {
+		return (await this.removeSsoLoginIf(protocol, async () => true)) ?? [];
+	}
+
+	/**
+	 * As `removeSsoLogin`, but first calls `stillApplies` under the write lock, in the transaction
+	 * of the write. When it gives `false`, nothing is written and the result is `undefined`. An SSO
+	 * save takes the same lock before it writes its settings, so `stillApplies` sees each save that
+	 * committed before this write, also a save on another main.
+	 */
+	async removeSsoLoginIf(
+		protocol: SsoLoginProtocol,
+		stillApplies: (ctx: OperationContext) => Promise<boolean>,
+	): Promise<SsoLoginSourceChange[] | undefined> {
 		// Under the lock, so a concurrent save or API write cannot work from the rows read here.
-		const changes = await this.withWriteLock(
-			async (ctx) => await this.removeSsoLoginFromHolders(protocol, undefined, ctx),
+		const changes = await this.withWriteLock(async (ctx) =>
+			(await stillApplies(ctx))
+				? await this.removeSsoLoginFromHolders(protocol, undefined, ctx)
+				: undefined,
 		);
-		await this.invalidateAfterSsoWrite(changes);
+		if (changes) await this.invalidateAfterSsoWrite(changes);
 		return changes;
 	}
 

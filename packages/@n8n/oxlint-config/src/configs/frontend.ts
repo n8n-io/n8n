@@ -3,6 +3,10 @@ import { defineConfig } from 'oxlint';
 import { baseConfig } from './base.js';
 
 const require = createRequire(import.meta.url);
+const testingLibrary = {
+	name: 'testing-library',
+	specifier: require.resolve('eslint-plugin-testing-library'),
+};
 const localRulesPlugin = {
 	name: 'n8n-local-rules',
 	specifier: require.resolve('@n8n/eslint-config/plugin'),
@@ -93,6 +97,14 @@ export const frontendConfig = defineConfig({
 		'vue/valid-next-tick': 'error',
 	},
 	overrides: [
+		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			jsPlugins: [testingLibrary],
+			rules: {
+				'testing-library/no-wait-for-side-effects': 'error',
+				'testing-library/no-wait-for-multiple-assertions': 'error',
+			},
+		},
 		{
 			files: ['**/*.test.ts', '**/test/**/*.ts', '**/__tests__/**/*.ts', '**/*.stories.ts'],
 			jsPlugins: [localRulesPlugin],

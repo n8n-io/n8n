@@ -130,6 +130,20 @@ describe('useAssistantBrowserLiveViews', () => {
 		);
 	});
 
+	it('gives the preview the login profile of the session', async () => {
+		const loginProfile = {
+			domain: 'github.com',
+			savedAt: '2026-12-01T10:00:00.000Z',
+			willBeSavedOnSessionEnd: true,
+		};
+		getSystemAgentBackgroundJobLiveView.mockResolvedValue({ ...LIVE, loginProfile });
+		const { views } = setup([{ id: 'job-1', status: 'running' }]);
+
+		await settle();
+
+		expect(views.get('job-1')).toEqual({ ...LIVE_VIEW, loginProfile });
+	});
+
 	it('does not ask a suspended job again until it runs', async () => {
 		getSystemAgentBackgroundJobLiveView.mockResolvedValue({ status: 'no-session' });
 		const { views, current } = setup([{ id: 'job-1', status: 'suspended' }]);

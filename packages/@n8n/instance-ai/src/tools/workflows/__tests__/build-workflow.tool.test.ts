@@ -700,7 +700,7 @@ describe('createBuildWorkflowTool', () => {
 						{
 							kind: 'mapped',
 							parameter: 'options.compression',
-							label: 'options.compression',
+							label: 'Options > Compression',
 							oldValue: true,
 							newValue: 'gzip',
 						},

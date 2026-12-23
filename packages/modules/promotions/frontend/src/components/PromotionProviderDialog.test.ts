@@ -260,7 +260,9 @@ describe('PromotionProviderDialog', () => {
 	});
 
 	it('renames a GitLab provider without changing its token or equivalent URL', async () => {
-		api.updatePromotionProvider.mockResolvedValue(gitlabProvider());
+		api.updatePromotionProvider.mockResolvedValue(
+			sshProvider({ ...gitlabProvider(), name: 'GitLab renamed' }),
+		);
 		const { emitted } = await renderEditDialog(gitlabProvider());
 
 		await fill({ name: 'GitLab renamed', 'base-url': 'https://GITLAB.example.com:443/' });
@@ -268,7 +270,14 @@ describe('PromotionProviderDialog', () => {
 
 		await waitFor(() =>
 			expect(emitted('saved')).toEqual([
-				[{ id: 'provider-gitlab', hostChanged: false, credentialsChanged: false }],
+				[
+					{
+						id: 'provider-gitlab',
+						name: 'GitLab renamed',
+						hostChanged: false,
+						credentialsChanged: false,
+					},
+				],
 			]),
 		);
 		expect(api.updatePromotionProvider).toHaveBeenCalledWith(expect.anything(), 'provider-gitlab', {

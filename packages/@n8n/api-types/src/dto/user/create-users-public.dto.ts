@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import { invitedUserSchema } from '../invitation/invite-users-request.dto';
@@ -9,20 +8,20 @@ export class CreateUsersPublicDto extends Z.array(invitedUserSchema) {}
 
 const invitedUserResultSchema = z.object({
 	user: z.object({
-		id: z.string().openapi({ readOnly: true, example: '123e4567-e89b-12d3-a456-426614174000' }),
-		email: z.email().openapi({ example: 'john.doe@company.com' }),
-		inviteAcceptUrl: z.string().optional().openapi({
+		id: z.string().meta({ readOnly: true, example: '123e4567-e89b-12d3-a456-426614174000' }),
+		email: z.email().meta({ example: 'john.doe@company.com' }),
+		inviteAcceptUrl: z.string().optional().meta({
 			readOnly: true,
 			description:
 				'Link the invited user can open to finish setting up the account. Present only when the instance does not send invite emails.',
 		}),
-		emailSent: z.boolean().openapi({
+		emailSent: z.boolean().meta({
 			readOnly: true,
 			description: 'Whether the invite email was sent to the user.',
 		}),
-		role: z.string().openapi({ readOnly: true, example: 'global:member' }),
+		role: z.string().meta({ readOnly: true, example: 'global:member' }),
 	}),
-	error: z.string().optional().openapi({
+	error: z.string().optional().meta({
 		readOnly: true,
 		description: 'The reason the invite failed for this user. Empty when the invite succeeded.',
 	}),

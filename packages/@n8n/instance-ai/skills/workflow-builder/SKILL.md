@@ -103,7 +103,10 @@ If the service or workflow shape is clear, never stop before the first
 `workflow_builder_build_workflow` call to ask for setup values (recipients,
 IDs, channels, credential choices, timezone). Use
 `placeholder('descriptive hint')` for values only the user knows, and
-unresolved `newCredential()` calls. Never hardcode fake values, and never ask for
+unresolved `newCredential()` calls. A placeholder asks for a value in the form
+the user knows, such as a city name and not its coordinates. When a node needs
+a different form, add a step that gets it from that value.
+Never hardcode fake values, and never ask for
 setup values before the first successful build: `setup_workflow` opens an
 inline setup card in the n8n Assistant panel afterwards. Use `ask_user`
 before the build only when a missing choice changes the workflow's intent or

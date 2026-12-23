@@ -322,7 +322,6 @@ export default defineConfig({
 				'typescript/no-duplicate-type-constituents': 'off',
 				'typescript/no-explicit-any': 'off',
 				'typescript/no-extra-non-null-assertion': 'off',
-				'typescript/no-floating-promises': 'off',
 				'typescript/no-implied-eval': 'off',
 				'typescript/no-invalid-void-type': 'off',
 				'typescript/no-misused-new': 'off',

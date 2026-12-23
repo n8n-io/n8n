@@ -182,6 +182,24 @@ describe('InstanceAiOnboardingView', () => {
 		expect(getByTestId('wizard-stub')).toHaveAttribute('data-edit-mode', 'true');
 	});
 
+	it.each([
+		['always_allow', 'nativeValue'],
+		['require_approval', 'permissionRequired'],
+		['blocked', 'permissionRequired'],
+	])('shows the native search status for %s', (webSearch, label) => {
+		const { pinia } = setupStore({
+			searchEnvConfigured: true,
+			searchNative: true,
+			searchNativeAvailable: true,
+			permissions: { webSearch },
+		});
+		const { getByTestId } = renderView({ pinia });
+		expect(getByTestId('intro-stub')).toHaveAttribute(
+			'data-search-value',
+			`instanceAi.onboarding.search.${label}`,
+		);
+	});
+
 	it('uses the model-only fast path when sandbox and search are server-managed', async () => {
 		const { pinia } = setupStore({
 			sandboxEnabled: true,

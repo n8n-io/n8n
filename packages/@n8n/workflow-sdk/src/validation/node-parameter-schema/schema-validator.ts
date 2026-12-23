@@ -350,6 +350,8 @@ function received(iss: ZodIssue): unknown {
 
 /** The type name of the value that failed, for example `undefined`, `array` or `string`. */
 function receivedType(iss: ZodIssue): string {
+	// Zod names a rejected number (`NaN`, `Infinity`) or an invalid Date here, where `typeof` gives `number` or `object`.
+	if ('received' in iss && typeof iss.received === 'string') return iss.received;
 	const value = received(iss);
 	if (value === null) return 'null';
 	if (Array.isArray(value)) return 'array';

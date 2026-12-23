@@ -488,7 +488,6 @@ describe('N8nMemory', () => {
 			);
 			expect(transactionDelete).toHaveBeenNthCalledWith(4, AgentThreadEntity, { id: 'thread-1' });
 			expect(observationRepository.delete).not.toHaveBeenCalled();
-			expect(observationCursorRepository.delete).not.toHaveBeenCalled();
 			expect(observationLockRepository.delete).not.toHaveBeenCalled();
 			expect(threadRepository.delete).not.toHaveBeenCalled();
 		});
@@ -599,7 +598,6 @@ describe('N8nMemory', () => {
 				id: Like('test-agent-1%'),
 			});
 			expect(observationRepository.delete).not.toHaveBeenCalled();
-			expect(observationCursorRepository.delete).not.toHaveBeenCalled();
 			expect(observationLockRepository.delete).not.toHaveBeenCalled();
 			expect(threadRepository.delete).not.toHaveBeenCalled();
 		});
@@ -931,13 +929,13 @@ describe('N8nMemory', () => {
 
 	describe('cursors', () => {
 		it('returns null when no cursor row exists', async () => {
-			observationCursorRepository.findOneBy.mockResolvedValue(null);
+			observationCursorRepository.findByAgentAndScope.mockResolvedValue(null);
 			expect(await memory.getCursor('t-1')).toBeNull();
 		});
 
 		it('reads lastObservedAt and lastObservedMessageId', async () => {
 			const lastObservedAt = new Date('2026-05-05T00:00:00.250Z');
-			observationCursorRepository.findOneBy.mockResolvedValue({
+			observationCursorRepository.findByAgentAndScope.mockResolvedValue({
 				agentId: 'agent-1',
 				observationScopeId: 't-1',
 				lastObservedMessageId: 'm-7',
@@ -960,16 +958,19 @@ describe('N8nMemory', () => {
 				updatedAt: new Date('2026-05-05T00:00:00Z'),
 			});
 
-			expect(observationCursorRepository.upsert).toHaveBeenCalledWith(
+			expect(observationCursorRepository.upsertForScope).toHaveBeenCalledWith(
 				expect.objectContaining({
 					agentId: 'agent-1',
 					observationScopeId: 't-1',
 					lastObservedMessageId: 'm-9',
 					lastObservedAt,
 				}),
-				expect.objectContaining({ conflictPaths: ['agentId', 'observationScopeId'] }),
+				{},
 			);
-			const call = observationCursorRepository.upsert.mock.calls[0][0] as Record<string, unknown>;
+			const call = observationCursorRepository.upsertForScope.mock.calls[0][0] as Record<
+				string,
+				unknown
+			>;
 			expect(call).not.toHaveProperty('summary');
 			expect(call).not.toHaveProperty('summaryUpdatedAt');
 		});
@@ -1142,32 +1143,13 @@ describe('N8nMemory', () => {
 			updateAffected: number;
 			claimed?: AgentMemoryEntryLockEntity | null;
 		}) => {
-			const updateQueryBuilder = {
-				update: vi.fn().mockReturnThis(),
-				set: vi.fn().mockReturnThis(),
-				where: vi.fn().mockReturnThis(),
-				andWhere: vi.fn().mockReturnThis(),
-				setParameters: vi.fn().mockReturnThis(),
-				execute: vi.fn().mockResolvedValue({ affected: updateAffected }),
-			};
-			const insertQueryBuilder = {
-				insert: vi.fn().mockReturnThis(),
-				into: vi.fn().mockReturnThis(),
-				values: vi.fn().mockReturnThis(),
-				orIgnore: vi.fn().mockReturnThis(),
-				execute: vi.fn().mockResolvedValue({ raw: {}, generatedMaps: [], identifiers: [] }),
-			};
-
-			memoryEntryLockRepository.createQueryBuilder
-				.mockReturnValueOnce(updateQueryBuilder as never)
-				.mockReturnValueOnce(insertQueryBuilder as never);
-			memoryEntryLockRepository.findOneBy.mockResolvedValue(claimed ?? null);
-
-			return { updateQueryBuilder, insertQueryBuilder };
+			memoryEntryLockRepository.updateIfAvailable.mockResolvedValue(updateAffected > 0);
+			memoryEntryLockRepository.insertIfAbsent.mockResolvedValue(undefined);
+			memoryEntryLockRepository.findByAgentResourceAndHolder.mockResolvedValue(claimed ?? null);
 		};
 
 		it('locks on the write scope shared by every author of a thread', async () => {
-			const { insertQueryBuilder } = mockEpisodicLockWrite({
+			mockEpisodicLockWrite({
 				updateAffected: 0,
 				claimed: {
 					agentId: 'agent-1',
@@ -1183,18 +1165,18 @@ describe('N8nMemory', () => {
 			);
 
 			expect(handle).toMatchObject({ resourceId: 'thread:thread-1', holderId: 'A' });
-			expect(insertQueryBuilder.values).toHaveBeenCalledWith(
-				expect.objectContaining({
-					agentId: 'agent-1',
-					resourceId: 'thread:thread-1',
-					holderId: 'A',
-				}),
+			expect(memoryEntryLockRepository.insertIfAbsent).toHaveBeenCalledWith(
+				'agent-1',
+				'thread:thread-1',
+				'A',
+				expect.any(Date),
+				{},
 			);
 			expect(observationLockRepository.createQueryBuilder).not.toHaveBeenCalled();
 		});
 
 		it('locks on the resolved write scope instead of the derived thread scope', async () => {
-			const { insertQueryBuilder } = mockEpisodicLockWrite({
+			mockEpisodicLockWrite({
 				updateAffected: 0,
 				claimed: {
 					agentId: 'agent-1',
@@ -1214,14 +1196,18 @@ describe('N8nMemory', () => {
 			);
 
 			expect(handle).toMatchObject({ resourceId: 'slack:T1:C1' });
-			expect(insertQueryBuilder.values).toHaveBeenCalledWith(
-				expect.objectContaining({ resourceId: 'slack:T1:C1' }),
+			expect(memoryEntryLockRepository.insertIfAbsent).toHaveBeenCalledWith(
+				'agent-1',
+				'slack:T1:C1',
+				'A',
+				expect.any(Date),
+				{},
 			);
 		});
 
 		it('uses the bound agent id for episodic task lock isolation', async () => {
 			const agentTwoMemory = memoryService.getImplementation('agent-2');
-			const { updateQueryBuilder } = mockEpisodicLockWrite({ updateAffected: 1 });
+			mockEpisodicLockWrite({ updateAffected: 1 });
 
 			const handle = await agentTwoMemory.episodic.taskLock?.acquire(
 				{ resourceId: 'resource-1', threadId: 'thread-1' },
@@ -1229,8 +1215,13 @@ describe('N8nMemory', () => {
 			);
 
 			expect(handle).toMatchObject({ resourceId: 'resource-1', holderId: 'B' });
-			expect(updateQueryBuilder.setParameters).toHaveBeenCalledWith(
-				expect.objectContaining({ agentId: 'agent-2', resourceId: 'resource-1' }),
+			expect(memoryEntryLockRepository.updateIfAvailable).toHaveBeenCalledWith(
+				'agent-2',
+				'resource-1',
+				'B',
+				expect.any(Date),
+				expect.any(Date),
+				{},
 			);
 		});
 
@@ -1252,11 +1243,12 @@ describe('N8nMemory', () => {
 				heldUntil: new Date(),
 			});
 
-			expect(memoryEntryLockRepository.delete).toHaveBeenCalledWith({
-				agentId: 'agent-1',
-				resourceId: 'resource-1',
-				holderId: 'A',
-			});
+			expect(memoryEntryLockRepository.deleteByAgentResourceAndHolder).toHaveBeenCalledWith(
+				'agent-1',
+				'resource-1',
+				'A',
+				{},
+			);
 		});
 	});
 
@@ -1588,16 +1580,17 @@ describe('N8nMemory', () => {
 		});
 
 		it('reads source links for episodic entries', async () => {
-			memoryEntrySourceRepository.find.mockResolvedValue([
+			memoryEntrySourceRepository.findByEntryIds.mockResolvedValue([
 				makeMemoryEntrySourceEntity({ memoryEntryId: 'memory-1' }),
 			]);
 
 			const sources = await memory.episodic.getEntrySources(['memory-1', 'memory-2']);
 
-			expect(memoryEntrySourceRepository.find).toHaveBeenCalledWith({
-				where: { agentId: 'agent-1', memoryEntryId: In(['memory-1', 'memory-2']) },
-				order: { createdAt: 'ASC', id: 'ASC' },
-			});
+			expect(memoryEntrySourceRepository.findByEntryIds).toHaveBeenCalledWith(
+				'agent-1',
+				['memory-1', 'memory-2'],
+				{},
+			);
 			expect(sources).toHaveLength(1);
 			expect(sources[0].memoryEntryId).toBe('memory-1');
 		});
@@ -1612,7 +1605,7 @@ describe('N8nMemory', () => {
 					channelId: 'C1',
 				},
 			};
-			memoryEntrySourceRepository.find.mockResolvedValue([
+			memoryEntrySourceRepository.findByEntryIds.mockResolvedValue([
 				makeMemoryEntrySourceEntity({
 					id: 'source-quoted',
 					memoryEntryId: 'memory-1',

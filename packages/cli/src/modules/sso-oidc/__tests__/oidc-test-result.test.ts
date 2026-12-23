@@ -1,3 +1,4 @@
+import type { OidcLoginPath } from '../oidc-login-path';
 import { renderOidcTestFailure, renderOidcTestSuccess } from '../views/oidc-test-result';
 
 describe('renderOidcTestSuccess', () => {
@@ -28,17 +29,65 @@ describe('renderOidcTestSuccess', () => {
 		expect(html).toContain('&quot;acr&quot;');
 	});
 
-	it('escapes HTML metacharacters in claim values', () => {
+	it.each<[string, OidcLoginPath | undefined]>([
+		['without a login path', undefined],
+		['with a login path', { path: 'settings-row', fallbackReason: 'no-holder' }],
+	])('escapes HTML metacharacters in claim values %s', (_, loginPath) => {
 		const html = renderOidcTestSuccess(
 			{
 				claims: { sub: 'user-1' },
 				userInfo: { email: '<script>alert(1)</script>@example.com', sub: 'user-1' },
+				loginPath,
 			},
 			'nonce-value',
 		);
 
 		expect(html).not.toContain('<script>alert(1)</script>');
 		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+	});
+
+	describe('settings used for the test', () => {
+		it('does not show the settings section without a login path', () => {
+			const html = renderOidcTestSuccess({ claims, userInfo }, 'nonce-value');
+
+			expect(html).not.toContain('Settings used for this test');
+			expect(html).not.toContain('<strong>Source:</strong>');
+			expect(html).not.toContain('Fallback reason');
+			expect(html).toContain('</ul>\n\t<details>');
+		});
+
+		it('shows the trusted source and no fallback reason when the test used the source', () => {
+			const html = renderOidcTestSuccess(
+				{ claims, userInfo, loginPath: { path: 'trusted-source' } },
+				'nonce-value',
+			);
+
+			expect(html).toContain('<h2>Settings used for this test:</h2>');
+			expect(html).toContain('<li><strong>Source:</strong> Trusted source</li>');
+			expect(html).not.toContain('Saved OIDC settings');
+			expect(html).not.toContain('Fallback reason');
+		});
+
+		it.each<{ loginPath: OidcLoginPath; source: string; sentence: string }>([
+			{
+				loginPath: { path: 'settings-row', fallbackReason: 'source-unreadable' },
+				source: 'Saved OIDC settings',
+				sentence: "n8n couldn't read the trusted source.",
+			},
+			{
+				loginPath: { path: 'settings-row', fallbackReason: 'no-holder' },
+				source: 'Saved OIDC settings',
+				sentence: "There isn't exactly one trusted source for OIDC login.",
+			},
+		])(
+			'shows $source and the sentence for $loginPath.fallbackReason',
+			({ loginPath, source, sentence }) => {
+				const html = renderOidcTestSuccess({ claims, userInfo, loginPath }, 'nonce-value');
+
+				expect(html).toContain(`<li><strong>Source:</strong> ${source}</li>`);
+				expect(html).toContain(`<li><strong>Fallback reason:</strong> ${sentence}</li>`);
+			},
+		);
 	});
 
 	it('should close the window from a nonced script rather than an inline handler', () => {

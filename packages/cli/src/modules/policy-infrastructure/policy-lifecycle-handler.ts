@@ -21,7 +21,7 @@ export class PolicyLifecycleHandler {
 
 	@OnLifecycleEvent('workflowExecuteBefore')
 	async onWorkflowExecuteBefore(ctx: WorkflowExecuteBeforeContext): Promise<void> {
-		// Nothing is about to run: queue mode also fires this on main once the job is enqueued,
+		// Nothing is about to run: queue mode also fires this on main before the job goes into the queue,
 		// where the worker's own hook gates it, and the failure recorder fires it for a dead run.
 		if (!ctx.workflowInstance) return;
 

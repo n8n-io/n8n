@@ -16,6 +16,8 @@ const saved = {
 	contentHash: 'hash',
 	skill: { name: 'Guide', description: 'Guide', instructions: 'Saved instructions.' },
 	frontmatter: null,
+	availableToAssistant: false,
+	availableToMCP: false,
 };
 
 it.each(['missing', 'another Skill', 'another project', 'unreadable'] as const)(
@@ -72,4 +74,53 @@ it('refuses an explicitly selected Skill outside the exported projects', async (
 		}),
 	).rejects.toThrow('outside this export');
 	expect(writer.files).toEqual([]);
+});
+
+it.each([true, false])(
+	'writes the availability of a selected Skill only when asked (%s)',
+	async (includeAvailability) => {
+		const skills = mock<SkillService>();
+		const access = mock<SkillAccessService>();
+		access.accessCheck.mockResolvedValue(() => true);
+		skills.findForExport.mockResolvedValue({
+			latest: new Map([['guide', { ...saved, availableToAssistant: true, availableToMCP: false }]]),
+			pinned: new Map(),
+		});
+		const writer = new CapturingWriter();
+		const result = await new SkillExporter(skills, access).export({
+			user: mock<User>(),
+			writer,
+			agents: [],
+			skillIds: ['guide'],
+			includeAvailability,
+		});
+		expect(result.withSnapshots).toBe(includeAvailability);
+		const written = JSON.parse(writer.files[0].content) as Record<string, unknown>;
+		if (includeAvailability) {
+			expect(written).toMatchObject({
+				id: 'guide',
+				currentVersionId: versionId,
+				snapshots: [{ versionId, skill: saved.skill, frontmatter: null }],
+				availableToAssistant: true,
+				availableToMCP: false,
+			});
+		} else {
+			expect(written).toEqual({
+				id: 'guide',
+				scope: 'project',
+				skill: saved.skill,
+				frontmatter: null,
+			});
+		}
+	},
+);
+
+it('keeps the plain shape when asked for availability without Skills', async () => {
+	const result = await new SkillExporter(mock<SkillService>(), mock<SkillAccessService>()).export({
+		user: mock<User>(),
+		writer: new CapturingWriter(),
+		agents: [],
+		includeAvailability: true,
+	});
+	expect(result.withSnapshots).toBe(false);
 });

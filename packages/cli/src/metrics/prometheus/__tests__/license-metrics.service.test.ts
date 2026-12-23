@@ -1,4 +1,4 @@
-import type { LicenseState } from '@n8n/backend-common';
+import type { LicenseRenewalErrorKind, LicenseState } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import type { InstanceSettings } from 'n8n-core';
@@ -7,10 +7,18 @@ import { mock } from 'vitest-mock-extended';
 
 import { PrometheusLicenseMetricsService } from '../license-metrics.service';
 
+const ALL_FAILURE_KINDS = ['network', 'tls', 'refused', 'server', 'unknown'] as const;
+
+function getFailureMetricLines(output: string, prefix = 'n8n_'): string[] {
+	return output
+		.split('\n')
+		.filter((line) => line.startsWith(`${prefix}license_renewal_failures_total`));
+}
+
 describe('PrometheusLicenseMetricsService', () => {
 	const config = mockInstance(PrometheusMetricsConfig, { prefix: 'n8n_' });
 	const instanceSettings = mock<InstanceSettings>({ instanceType: 'main' });
-	type FailureListener = () => void;
+	type FailureListener = (kind: LicenseRenewalErrorKind | undefined) => void;
 	let licenseState: ReturnType<typeof mock<LicenseState>>;
 	let failureListeners: FailureListener[];
 	let service: PrometheusLicenseMetricsService;
@@ -53,14 +61,21 @@ describe('PrometheusLicenseMetricsService', () => {
 	});
 
 	describe('exposition', () => {
-		it('omits expiry gauge when unlicensed and exports 0 failed renewals initially', async () => {
+		it('omits expiry gauge when unlicensed and exports 0 for all five failure kinds initially', async () => {
 			licenseState.getExpiryDate.mockReturnValue(null);
 			service.init();
 
 			const output = await promClient.register.metrics();
 
 			expect(output).not.toMatch(/^n8n_license_expiry_seconds /m);
-			expect(output).toContain('n8n_license_renewal_failures_total 0');
+			expect(output).not.toMatch(/^n8n_license_renewal_failures_total /m);
+			expect(getFailureMetricLines(output)).toEqual([
+				'n8n_license_renewal_failures_total{kind="network"} 0',
+				'n8n_license_renewal_failures_total{kind="tls"} 0',
+				'n8n_license_renewal_failures_total{kind="refused"} 0',
+				'n8n_license_renewal_failures_total{kind="server"} 0',
+				'n8n_license_renewal_failures_total{kind="unknown"} 0',
+			]);
 		});
 
 		it('exports remaining seconds until expiry and clamps to 0 once expired', async () => {
@@ -81,25 +96,66 @@ describe('PrometheusLicenseMetricsService', () => {
 			expect(clearedOutput).not.toMatch(/^n8n_license_expiry_seconds /m);
 		});
 
-		it('increments failed renewals counter on background renewal failures', async () => {
+		it.each<{
+			input: LicenseRenewalErrorKind | undefined;
+			expectedLabel: (typeof ALL_FAILURE_KINDS)[number];
+		}>([
+			{ input: 'network', expectedLabel: 'network' },
+			{ input: 'tls', expectedLabel: 'tls' },
+			{ input: 'refused', expectedLabel: 'refused' },
+			{ input: 'server', expectedLabel: 'server' },
+			{ input: undefined, expectedLabel: 'unknown' },
+		])(
+			'increments only kind="$expectedLabel" when a renewal fails with kind $input',
+			async ({ input, expectedLabel }) => {
+				service.init();
+
+				failureListeners.forEach((listener) => listener(input));
+
+				const output = await promClient.register.metrics();
+				expect(output).not.toMatch(/^n8n_license_renewal_failures_total /m);
+				expect(getFailureMetricLines(output)).toEqual(
+					ALL_FAILURE_KINDS.map(
+						(kind) =>
+							`n8n_license_renewal_failures_total{kind="${kind}"} ${kind === expectedLabel ? 1 : 0}`,
+					),
+				);
+			},
+		);
+
+		it('accumulates counts per kind independently across multiple failures', async () => {
 			service.init();
 
-			failureListeners.forEach((listener) => listener());
-			failureListeners.forEach((listener) => listener());
+			failureListeners.forEach((listener) => listener('network'));
+			failureListeners.forEach((listener) => listener('network'));
+			failureListeners.forEach((listener) => listener(undefined));
 
 			const output = await promClient.register.metrics();
-			expect(output).toContain('n8n_license_renewal_failures_total 2');
+			expect(getFailureMetricLines(output)).toEqual([
+				'n8n_license_renewal_failures_total{kind="network"} 2',
+				'n8n_license_renewal_failures_total{kind="tls"} 0',
+				'n8n_license_renewal_failures_total{kind="refused"} 0',
+				'n8n_license_renewal_failures_total{kind="server"} 0',
+				'n8n_license_renewal_failures_total{kind="unknown"} 1',
+			]);
 		});
 
 		it('applies custom metric prefix', async () => {
 			config.prefix = 'custom_';
 			licenseState.getExpiryDate.mockReturnValue(new Date('2026-12-14T12:10:00.000Z'));
 			service.init();
-			failureListeners.forEach((listener) => listener());
+			failureListeners.forEach((listener) => listener('refused'));
 
 			const output = await promClient.register.metrics();
 			expect(output).toMatch(/^custom_license_expiry_seconds 600$/m);
-			expect(output).toContain('custom_license_renewal_failures_total 1');
+			expect(output).not.toMatch(/^custom_license_renewal_failures_total /m);
+			expect(getFailureMetricLines(output, 'custom_')).toEqual([
+				'custom_license_renewal_failures_total{kind="network"} 0',
+				'custom_license_renewal_failures_total{kind="tls"} 0',
+				'custom_license_renewal_failures_total{kind="refused"} 1',
+				'custom_license_renewal_failures_total{kind="server"} 0',
+				'custom_license_renewal_failures_total{kind="unknown"} 0',
+			]);
 		});
 	});
 });

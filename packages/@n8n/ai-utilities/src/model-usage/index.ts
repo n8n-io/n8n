@@ -12,6 +12,11 @@ export { getModelUsageSink, setModelUsageSink } from './state';
 export { enrichModelCallContext, getModelCallContext, runWithModelCallContext } from './context';
 export { createModelUsageRecord, reportModelUsage } from './report';
 export {
+	detectModelCall,
+	type DetectedModelCall,
+	type ModelApiFormat,
+} from './model-call-detector';
+export {
 	createUsageReader,
 	parseProviderUsage,
 	type ParsedUsage,

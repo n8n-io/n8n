@@ -3,8 +3,10 @@ import { LicenseState } from '@n8n/backend-common';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { WorkflowIdsQuery } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { createEventLoopYielder } from '@n8n/utils/promise/create-event-loop-yielder';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type {
 	ExecutionBlockedWorkflowIds,
@@ -43,11 +45,34 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			this.restrictedWorkflowRepository.restrictedCredentialWorkflowIdsQuery(restricted, {}),
 	);
 
+	/**
+	 * Not cached: a credential that gets data must leave the list on the next request. A request
+	 * that arrives while a check runs shares that check, so it can still see the old result. Only
+	 * the credentials that running versions use are decrypted, not every credential of the instance.
+	 * Decrypting runs on the main thread, so a large instance yields to other requests.
+	 */
+	private readonly credentialNeedsSetupWorkflowIds = singleFlight(
+		async (): Promise<WorkflowIdsQuery | null> => {
+			const credentials = await this.restrictedWorkflowRepository.findRunningCredentials({});
+			const yieldToOtherWork = createEventLoopYielder();
+			const empty: string[] = [];
+			for (const credential of credentials) {
+				await yieldToOtherWork();
+				if (await this.credentialsService.hasNoData(credential)) empty.push(credential.id);
+			}
+
+			return empty.length > 0
+				? this.restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery(empty, {})
+				: null;
+		},
+	);
+
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly licenseState: LicenseState,
 		private readonly restrictedWorkflowRepository: RestrictedWorkflowRepository,
 		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly credentialsService: CredentialsService,
 	) {}
 
 	async findExecutionBlockedWorkflowIds(
@@ -67,10 +92,12 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 				return await this.restrictedNodeWorkflowIds();
 			case 'restrictedCredential':
 				return await this.restrictedCredentialWorkflowIds();
+			// A deleted or empty credential stops a run whether a policy is enforced or not, so these
+			// causes skip the policy gate. The module itself still loads only with its license.
 			case 'missingCredential':
-				// A deleted credential stops a run whether a policy is enforced or not, so this cause
-				// skips the policy gate. The module itself still loads only with its license.
 				return this.restrictedWorkflowRepository.missingCredentialWorkflowIdsQuery({});
+			case 'credentialNeedsSetup':
+				return await this.credentialNeedsSetupWorkflowIds();
 		}
 	}
 

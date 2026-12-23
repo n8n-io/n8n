@@ -4,8 +4,9 @@ import {
 	type McpServerBlockResponse,
 	type McpServerConnectionsResponse,
 	type McpServerPerson,
+	type McpServerPreviewAccess,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import { EventService, RoleService } from '@n8n/backend-services';
 import { isPerson, TransactionRunner, UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -18,7 +19,10 @@ import { McpServerRepository } from '../database/repositories/mcp-server.reposit
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import type { McpServerActor } from '../utils/mcp-server-events';
-import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import {
+	EDITOR_PREVIEW_SCOPES,
+	McpServerProtectedResource,
+} from './mcp-server-protected-resource.service';
 
 // An id that is not a UUID cannot exist, and Postgres refuses it in a uuid column.
 const isServerId = (id: string) => mcpServerSchema.shape.id.safeParse(id).success;
@@ -44,6 +48,7 @@ export class McpServerAccessService {
 		private readonly connections: McpServerConnectionRepository,
 		private readonly blocks: McpServerBlockRepository,
 		private readonly users: UserRepository,
+		private readonly roles: RoleService,
 		private readonly resources: McpServerProtectedResource,
 		private readonly refreshTokens: RefreshTokenPort,
 		private readonly txRunner: TransactionRunner,
@@ -62,7 +67,9 @@ export class McpServerAccessService {
 		]);
 		const personOf = (userId: string) => people.get(userId) ?? this.unknownPerson(userId);
 		return {
+			previewAccess: server.previewAccess,
 			connections: connections.map((connection) => ({
+				target: connection.target,
 				...personOf(connection.userId),
 				oauthClientId: connection.oauthClientId,
 				clientName: connection.clientName,
@@ -71,6 +78,33 @@ export class McpServerAccessService {
 			})),
 			blocks: blocks.map((block) => toBlockResponse(block, personOf(block.userId))),
 		};
+	}
+
+	async updatePreviewAccess(
+		projectId: string,
+		serverId: string,
+		previewAccess: McpServerPreviewAccess,
+	): Promise<void> {
+		if (!isServerId(serverId)) throw new McpServerNotFoundError();
+		const editors = previewAccess === 'editors' ? await this.previewEditorIds(projectId) : null;
+		await this.txRunner.run({}, async (ctx) => {
+			if (!(await this.servers.setPreviewAccess(projectId, serverId, previewAccess, ctx))) {
+				throw new McpServerNotFoundError();
+			}
+			if (editors) await this.connections.deletePreviewExcept(serverId, editors, ctx);
+		});
+	}
+
+	private async previewEditorIds(projectId: string) {
+		const [globalRoleSlugs, projectRoleSlugs] = await Promise.all([
+			this.roles.rolesWithScope('global', EDITOR_PREVIEW_SCOPES),
+			this.roles.rolesWithScope('project', EDITOR_PREVIEW_SCOPES),
+		]);
+		return await this.users.findIdsWithGlobalOrProjectRoles({
+			projectIds: [projectId],
+			globalRoleSlugs,
+			projectRoleSlugs,
+		});
 	}
 
 	/**
@@ -100,7 +134,7 @@ export class McpServerAccessService {
 				blockedUserId: userId,
 			});
 		}
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 
 		const block = await this.blocks.findForPerson(server.id, userId);
 		// The insert above wrote the row, or found the row of an earlier block.
@@ -125,7 +159,7 @@ export class McpServerAccessService {
 		}
 		// A refresh that ran during the block can have written a new token. Delete it first, so the
 		// client signs in again. If the delete fails, the block stays and a retry works.
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 		if (!(await this.blocks.deleteForPerson(server.id, userId))) {
 			throw new NotFoundError('User is not blocked');
 		}
@@ -150,13 +184,14 @@ export class McpServerAccessService {
 			await this.connections.deleteForPerson(server.id, userId, ctx);
 		});
 		// A refresh that ran during the block can have written a new token, as for restore.
-		await this.revokeTokens(server, userId);
+		await this.deleteRefreshTokens(server, userId);
 	}
 
-	/** The tokens belong to the published URL, not to the draft slug. */
-	private async revokeTokens(server: McpServerRecord, userId: string) {
-		const url = this.resources.publishedUrl(server);
-		if (url !== null) await this.refreshTokens.deleteForPerson(url, userId);
+	/** A block applies to both URLs, including the last production URL while offline. */
+	private async deleteRefreshTokens(server: McpServerRecord, userId: string): Promise<void> {
+		for (const url of await this.resources.urlsOf(server)) {
+			await this.refreshTokens.deleteForPerson(url, userId);
+		}
 	}
 
 	private async findServer(projectId: string, serverId: string): Promise<McpServerRecord> {

@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 export const skillImportIssueSchema = z.object({
@@ -31,7 +29,7 @@ export const importedSkillSummarySchema = z.object({
 			currentVersionId: z.guid(),
 			copyPolicy: z.literal('independent-unsynced'),
 		})
-		.openapi('SkillSnapshotImportSummary')
+		.meta({ id: 'SkillSnapshotImportSummary' })
 		.optional(),
 });
 

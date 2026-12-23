@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { nodeNameToToolName } from 'n8n-workflow';
 import { z, type ZodError } from 'zod';
 
@@ -466,6 +464,13 @@ export const BudgetGuardrailConfigSchema = z
 		enabled: z.boolean(),
 		monthlyBudgetUsd: PositiveUsdSchema.optional(),
 		alertThresholdPercent: z.number().int().min(1).max(100).optional(),
+		/**
+		 * A human-review configuration the monthly threshold alert routes to in
+		 * addition to the Cloud email. Refers to an entry of the agent's
+		 * `hitlConfigurations`; a channel destination is rejected at validation.
+		 * Requires `alertThresholdPercent` (and therefore `monthlyBudgetUsd`).
+		 */
+		alertConfigurationId: z.string().min(1).optional(),
 		sessionCostCapUsd: PositiveUsdSchema.optional(),
 	})
 	.superRefine((budget, ctx) => {
@@ -474,6 +479,13 @@ export const BudgetGuardrailConfigSchema = z
 				code: 'custom',
 				path: ['alertThresholdPercent'],
 				message: 'Set a monthly budget to use an alert threshold',
+			});
+		}
+		if (budget.alertConfigurationId !== undefined && budget.alertThresholdPercent === undefined) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['alertConfigurationId'],
+				message: 'Set an alert threshold to route the alert to a review',
 			});
 		}
 	});
@@ -605,15 +617,13 @@ export const TOOL_GUARDRAIL_STAGE_SCOPE: Record<
 	ReadonlyArray<'before' | 'after'>
 > = {
 	keywords: ['before', 'after'],
-	pii: ['before'],
-	secretKeys: ['before'],
-	urls: ['before'],
-	jailbreak: ['after'],
-	nsfw: ['after'],
+	pii: ['before', 'after'],
+	secretKeys: ['before', 'after'],
+	urls: ['before', 'after'],
+	jailbreak: ['before', 'after'],
+	nsfw: ['before', 'after'],
 	topicalAlignment: ['before', 'after'],
-	// Absent stage stays before-only. A saved workflow guardrail must not
-	// start checking tool results until the builder selects that event.
-	workflow: ['before'],
+	workflow: ['before', 'after'],
 };
 
 /**
@@ -887,10 +897,9 @@ export const AgentJsonConfigBaseSchema = z.object({
 	vectorStores: z
 		.array(AgentVectorStoreConfigSchema)
 		.max(20)
-		// The SDK's asTool() sanitizes '-' to '_' when deriving the search_<name>
-		// tool name, so uniqueness must be checked on the sanitized form.
+		// Two stores must not register the same search tool, so compare the derived tool names.
 		.refine(
-			(stores) => new Set(stores.map((s) => s.name.replace(/-/g, '_'))).size === stores.length,
+			(stores) => new Set(stores.map((s) => getVectorStoreToolName(s.name))).size === stores.length,
 			{ message: 'Vector store names must be unique within an agent' },
 		)
 		.optional(),
@@ -1165,6 +1174,36 @@ export interface ReservedToolNameCollision {
 	name: string;
 }
 
+/** Name the runtime gives a user tool: custom tools use their id, workflow and node tools a sanitized name. */
+function getAgentToolRuntimeName(tool: AgentJsonToolConfig): string {
+	switch (tool.type) {
+		case 'custom':
+			return tool.id;
+		case 'workflow':
+			return sanitizeAgentToolName(tool.name ?? tool.workflow);
+		case 'node':
+			return nodeNameToToolName(tool.name);
+	}
+}
+
+/** Flags enabled user tools whose runtime name satisfies `isReserved`. */
+export function findAgentToolNameCollisions(
+	config: Pick<AgentJsonConfig, 'tools'>,
+	isReserved: (name: string) => boolean,
+): ReservedToolNameCollision[] {
+	const collisions: ReservedToolNameCollision[] = [];
+	const tools = config.tools ?? [];
+	for (let index = 0; index < tools.length; index++) {
+		const tool = tools[index];
+		if (tool.enabled === false) continue;
+		const name = getAgentToolRuntimeName(tool);
+		if (isReserved(name)) {
+			collisions.push({ index, toolType: tool.type, name });
+		}
+	}
+	return collisions;
+}
+
 /**
  * Flags enabled user tools whose runtime name collides with a reserved tool
  * catalog name (`find_tools`, `call_tool`). Every user tool is deferred into
@@ -1173,22 +1212,12 @@ export interface ReservedToolNameCollision {
 export function findReservedToolCatalogNameCollisions(
 	config: Pick<AgentJsonConfig, 'tools'>,
 ): ReservedToolNameCollision[] {
-	const collisions: ReservedToolNameCollision[] = [];
-	const tools = config.tools ?? [];
-	for (let index = 0; index < tools.length; index++) {
-		const tool = tools[index];
-		if (tool.enabled === false) continue;
-		const name =
-			tool.type === 'custom'
-				? tool.id
-				: tool.type === 'workflow'
-					? sanitizeAgentToolName(tool.name ?? tool.workflow)
-					: nodeNameToToolName(tool.name);
-		if (RESERVED_TOOL_CATALOG_NAMES.has(name)) {
-			collisions.push({ index, toolType: tool.type, name });
-		}
-	}
-	return collisions;
+	return findAgentToolNameCollisions(config, (name) => RESERVED_TOOL_CATALOG_NAMES.has(name));
+}
+
+/** Name of the `search_<name>` tool a vector store registers at runtime, sanitized as the SDK does. */
+export function getVectorStoreToolName(storeName: string): string {
+	return nodeNameToToolName(`search_${storeName}`);
 }
 
 /**
@@ -1205,22 +1234,11 @@ export function findVectorStoreToolNameCollisions(
 	if (!config.vectorStores?.length) return [];
 
 	const toolNames = new Set(
-		(config.tools ?? [])
-			.filter((tool) => tool.enabled !== false)
-			.map((tool) => {
-				switch (tool.type) {
-					case 'custom':
-						return tool.id;
-					case 'workflow':
-						return tool.name ?? tool.workflow;
-					case 'node':
-						return tool.name;
-				}
-			}),
+		(config.tools ?? []).filter((tool) => tool.enabled !== false).map(getAgentToolRuntimeName),
 	);
 
 	return config.vectorStores
-		.map((store) => `search_${store.name.replace(/-/g, '_')}`)
+		.map((store) => getVectorStoreToolName(store.name))
 		.filter((toolName) => toolNames.has(toolName));
 }
 

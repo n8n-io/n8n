@@ -204,7 +204,7 @@ export class SnapshotManager {
 	}
 
 	private async prepareImage(): Promise<Image> {
-		const base = this.baseImage ?? 'daytonaio/sandbox:0.5.0';
+		const base = this.baseImage ?? 'daytonaio/sandbox:0.11.0';
 		const knowledgeBaseBundle = await this.knowledgeBaseBundle();
 		const cacheNamespace = this.n8nVersion ?? 'unversioned';
 		const sdkBundle = await loadWorkspaceSdkBundle(this.logger);

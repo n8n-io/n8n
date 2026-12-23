@@ -8,6 +8,7 @@ export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
 export type * from './service-accounts';
+export type * from './custom-fields';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
@@ -270,8 +271,11 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
 
@@ -608,6 +612,7 @@ export {
 	instanceAiAttachmentSchema,
 	instanceAiFileAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 	instanceAiElementAttachmentSchema,
 	base64EncodedSize,
 	exceedsAttachmentSizeLimit,
@@ -815,6 +820,7 @@ export type {
 	InstanceAiTargetResource,
 	InstanceAiFileAttachment,
 	InstanceAiNodesAttachment,
+	InstanceAiGatewayActionAttachment,
 	InstanceAiElementAttachment,
 	InstanceAiResourceAttachment,
 	InstanceAiWorkflowAttachment,
@@ -948,10 +954,14 @@ export type {
 	McpRegistryDiscoveryResponse,
 	McpRegistryServerStatus,
 	McpRegistryServerIconResponse,
+	McpRegistryServerProviderResponse,
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
-export { mcpRegistryDiscoveryRequestSchema } from './schemas/mcp-registry.schema';
+export {
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG,
+	mcpRegistryDiscoveryRequestSchema,
+} from './schemas/mcp-registry.schema';
 
 export {
 	createInitialState,
@@ -1128,7 +1138,12 @@ export {
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
+	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
+	modelComparisonTriggerSchema,
+	qualityCheckCadenceSchema,
+	QUALITY_CHECK_MAX_SPEND_CAP_USD,
+	SaveQualityCheckScheduleDto,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
@@ -1147,6 +1162,10 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	ModelComparisonTrigger,
+	QualityCheckCadence,
+	QualityCheckOutcome,
+	QualityCheckSchedule,
 } from './schemas/agent-model-comparison.schema';
 
 export {
@@ -1189,6 +1208,7 @@ export {
 	findCustomModelDefaults,
 	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
+	supportsInstanceAiNativeSearch,
 } from './constants/instance-ai-models';
 export {
 	BLOCK_ACCESS_ASSIGNMENT,
@@ -1283,9 +1303,15 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
+	TOOL_CALL_FALLBACK_REASONS,
+	toolCallFallbackReasonSchema,
 	toolCallSimulationSchema,
 	agentChatModeSchema,
 	type AgentChatMode,
@@ -1301,14 +1327,18 @@ export type {
 	ToolCallRoute,
 	ToolCallReason,
 	ToolCallEvidence,
+	ToolCallFallbackReason,
 	ToolCallSimulation,
 	ToolTestability,
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';

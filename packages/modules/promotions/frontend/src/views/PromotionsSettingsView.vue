@@ -32,7 +32,6 @@ import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue
 import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
-import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
@@ -41,7 +40,6 @@ import {
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
-	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE,
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironment,
@@ -57,8 +55,6 @@ const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const rbacStore = useRBACStore();
 const canManageSettings = rbacStore.hasScope('promotions:manageEnvironments');
-const showProjectAccess =
-	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 && canManageSettings;
 const showProjectEnvironments = computed(isProjectEnvironmentsAvailable);
 const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
@@ -250,13 +246,19 @@ async function onRemoved() {
 				</div>
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup>
-				<N8nSettingsRow
-					:title="i18n.baseText('settings.sourceControl.protected.bold')"
-					:description="i18n.baseText('settings.promotions.protected.description')"
-				>
+				<N8nSettingsRow>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.sourceControl.protected.bold') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.protected.description') }}
+						</N8nText>
+					</template>
 					<template #action>
 						<N8nSwitch
 							:model-value="isProtected"
+							size="large"
 							:disabled="protectionBusy"
 							:aria-label="i18n.baseText('settings.sourceControl.protected.bold')"
 							data-test-id="promotion-protected-instance-switch"
@@ -264,26 +266,32 @@ async function onRemoved() {
 						/>
 					</template>
 				</N8nSettingsRow>
-				<template v-if="showProjectEnvironments">
-					<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
-					<N8nSettingsRow
-						v-if="projectEnvironmentsEnabled"
-						clickable
-						:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-						:description="
-							i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
-						"
-						data-test-id="promotion-project-environments-row"
-						data-attr="promotion-project-environments-row"
-						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
-					>
-						<template #action>
-							<N8nSettingsRowConfigure
-								:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
-							/>
-						</template>
-					</N8nSettingsRow>
-				</template>
+			</N8nSettingsRowGroup>
+			<!-- Like publish reviews on the Security page: the switch, then the entry row while it is on. -->
+			<N8nSettingsRowGroup v-if="showProjectEnvironments">
+				<PromotionProjectEnvironmentsRow v-model:enabled="projectEnvironmentsEnabled" />
+				<N8nSettingsRow
+					v-if="projectEnvironmentsEnabled"
+					clickable
+					:title="i18n.baseText('settings.promotions.projectEnvironments.viewAll.title')"
+					data-test-id="promotion-project-environments-row"
+					data-attr="promotion-project-environments-row"
+					@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
+				>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.title') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.description') }}
+						</N8nText>
+					</template>
+					<template #action>
+						<N8nSettingsRowConfigure
+							:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
+						/>
+					</template>
+				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
 		</N8nSettingsSection>
 		<N8nSettingsSection
@@ -292,14 +300,6 @@ async function onRemoved() {
 			data-test-id="promotion-reviews-section"
 		>
 			<PromotionReviewsSection />
-		</N8nSettingsSection>
-		<N8nSettingsSection
-			v-if="showProjectAccess"
-			:title="i18n.baseText('settings.promotions.projectAccess.title')"
-			:description="i18n.baseText('settings.promotions.projectAccess.description')"
-			data-test-id="promotion-project-access-section"
-		>
-			<PromotionSettingsRows :settings="PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE" />
 		</N8nSettingsSection>
 		<N8nText
 			v-if="canSwitchBack"

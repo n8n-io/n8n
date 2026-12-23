@@ -15,6 +15,10 @@ import AgentTaskModal from '../components/AgentTaskModal.vue';
 import { formatScheduleDateTime, formatTimeOfDay } from '../utils/scheduleBuilder';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
+vi.mock('@tiptap/vue-3/menus', () => ({
+	BubbleMenu: { template: '<div><slot /></div>' },
+}));
+
 // Components use `data-testid`; the global setup configures `data-test-id`.
 configure({ testIdAttribute: 'data-testid' });
 
@@ -159,18 +163,29 @@ const stubs = {
 		template:
 			'<textarea v-bind="$attrs" :value="modelValue" :data-show-toolbar="showToolbar" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 	},
+	// N8nSelect2 and N8nCombobox take their choices from `items`, not from a
+	// slot. A select with no options ignores `fireEvent.update`, so the stub
+	// renders one option per item.
 	Select: {
-		props: ['modelValue'],
+		props: ['modelValue', 'items', 'size'],
 		emits: ['update:modelValue'],
 		template:
-			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items || []" :key="String(item.value)" :value="item.value">{{ item.label }}</option></select>',
+	},
+	Combobox: {
+		props: ['modelValue', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items || []" :key="String(item.value)" :value="item.value">{{ item.label }}</option></select>',
 	},
 	Option: { props: ['value', 'label'], template: '<option :value="value">{{ label }}</option>' },
 };
 
-function renderModal(dataOverrides: Record<string, unknown> = {}) {
+function renderModal(dataOverrides: Record<string, unknown> = {}, { realEditor = false } = {}) {
 	const onSaved = vi.fn();
-	const renderComponent = createComponentRenderer(AgentTaskModal, { global: { stubs } });
+	const renderComponent = createComponentRenderer(AgentTaskModal, {
+		global: { stubs: { ...stubs, MarkdownEditor: realEditor ? false : stubs.MarkdownEditor } },
+	});
 	const result = renderComponent({
 		props: {
 			modalName: MODAL_NAME,
@@ -386,6 +401,31 @@ describe('AgentTaskModal', () => {
 		);
 	});
 
+	it('saves an edited objective without changing identifiers or placeholders', async () => {
+		const objective =
+			'Call detect_anomalies(as_of) for github_* and custom:<metric_id> & report results';
+		updateAgentTaskSpy.mockResolvedValue({});
+		const { getByTestId } = renderModal({ task: makeTask({ objective }) }, { realEditor: true });
+		await waitFor(() => {
+			expect(getByTestId('agent-task-objective-input').querySelector('p')).toHaveTextContent(
+				objective,
+			);
+		});
+		const paragraph = getByTestId('agent-task-objective-input').querySelector('p')!;
+		paragraph.textContent = `${objective}.`;
+		await fireEvent.input(paragraph);
+		await fireEvent.click(getByTestId('agent-task-save'));
+
+		await waitFor(() => expect(updateAgentTaskSpy).toHaveBeenCalled());
+		expect(updateAgentTaskSpy).toHaveBeenCalledWith(
+			{},
+			'p1',
+			'a1',
+			'task-9',
+			expect.objectContaining({ objective: `${objective}.` }),
+		);
+	});
+
 	it('allows manual Preview of a deactivated schedule without a modal toggle', async () => {
 		const onPreview = vi.fn();
 		const { getByTestId, queryByTestId, getByText } = renderModal({
@@ -521,7 +561,7 @@ describe('AgentTaskModal', () => {
 			});
 
 			// Let the awaited timezone list land and re-render its options, so the
-			// stubbed <select> can actually take the value below. Fake timers rule out
+			// stubbed select can actually take the value below. Fake timers rule out
 			// `waitFor`, but the load is pure microtasks.
 			await Promise.resolve();
 			await nextTick();

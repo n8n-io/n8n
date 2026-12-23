@@ -149,6 +149,11 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		description:
 			'Allows setting and removing the instance execution limit, the default for new projects, and the limit of every project.',
 	},
+	'modelUsage:read': {
+		displayName: 'View Model Usage',
+		description:
+			'Allows viewing the AI model calls of the instance, with their tokens and estimated cost.',
+	},
 	'projectExecutionLimit:read': {
 		displayName: 'View Project Execution Limit',
 		description: 'Allows viewing the execution limit of the project.',
@@ -258,7 +263,7 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 	'promotions:manageEnvironments': {
 		displayName: 'Manage promotion environments',
 		description:
-			'Allows creating, updating and deleting promotion environments, connecting this instance to them, and adding and removing their projects. Adding a project to a Promote environment can commit the removal of the project to the repository of the instance Promote environment.',
+			'Allows creating, updating and deleting promotion environments. Deleting the last environment of a provider also deletes the provider and its credentials. Also allows connecting this instance to them, and adding and removing their projects. Adding a project to a Promote environment can commit the removal of the project to the repository of the instance Promote environment.',
 	},
 	'promotions:readEnvironments': {
 		displayName: 'Read promotion environments',
