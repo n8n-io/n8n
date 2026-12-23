@@ -244,8 +244,6 @@ function shareLabel(part: number): string {
 
 	dd {
 		margin: 0;
-		/** Monospace font is OK for UI if numeric values **/
-		font-family: var(--font-family--monospace);
 		font-variant-numeric: tabular-nums;
 		text-align: end;
 	}
