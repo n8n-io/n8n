@@ -233,7 +233,7 @@ function shareLabel(part: number): string {
 
 	dt,
 	dd {
-		height: var(--height--xs);
+		min-height: var(--height--xs);
 		line-height: var(--height--xs);
 		font-size: var(--font-size--sm);
 	}
