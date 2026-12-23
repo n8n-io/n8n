@@ -1,0 +1,20 @@
+packages/modules/code-sandbox/backend/package.json
+  h_8fb27e0cdf6d1e 36,53
+packages/modules/code-sandbox/backend/src/__tests__/task-builder.test.ts
+  h_8fb27e0cdf6d1e 2,118,123-192
+packages/modules/code-sandbox/backend/src/task-builder.ts
+  h_8fb27e0cdf6d1e 1,82-114,136-137,140
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 8209-8211,8246-8248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93654125fb7c3310083ebe5a64ca8b456d2b03a1",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
