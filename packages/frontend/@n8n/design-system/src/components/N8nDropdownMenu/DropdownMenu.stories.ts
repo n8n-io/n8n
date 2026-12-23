@@ -1342,6 +1342,11 @@ export const PagedAsyncSearchRoot: Story = {
 	},
 };
 
+/** Open the menu to see the previous results for one second. Clear loading to end the search. */
+export const SlowSearch: Story = {
+	args: { items: allUsers.slice(0, 3), searchable: true, loading: true },
+};
+
 export const LazyLoadingSubmenu: Story = {
 	render: () => ({
 		components: { DropdownMenu },
