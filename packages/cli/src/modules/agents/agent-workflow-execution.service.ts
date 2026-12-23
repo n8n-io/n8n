@@ -44,7 +44,10 @@ import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 
 import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import type { StartExecutionParams } from './agent-execution.service';
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
+import { AgentTurnGate } from './queue/agent-turn-gate.service';
+import { MAX_TURN_DEPTH, runsInParentPlace, turnDepth } from './queue/agent-turn-nesting';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type {
@@ -228,8 +231,8 @@ const WORKFLOW_AGENT_CLOSE_TIMEOUT_MS = 10_000;
 /**
  * Executes agents invoked from inside a workflow execution (the AI Agent node
  * or a "Message an Agent" tool call): non-streaming runs against isolated
- * compiles that never touch the shared runtime cache. The interactive chat /
- * scheduled-task paths live in `AgentExecutionOrchestratorService`.
+ * compiles. The interactive chat / scheduled-task paths live in
+ * `AgentExecutionOrchestratorService`.
  */
 @Service()
 export class AgentWorkflowExecutionService {
@@ -251,7 +254,49 @@ export class AgentWorkflowExecutionService {
 		private readonly backgroundJobs: AgentBackgroundJobRepository,
 		private readonly agentsConfig: AgentsConfig,
 		private readonly collectionTelemetry: AgentCollectionTelemetryService,
+		private readonly cluster: AgentClusterService,
+		private readonly gate: AgentTurnGate,
 	) {}
+
+	/**
+	 * Run an agent turn that a workflow starts, once the gate has room for it.
+	 * The turn holds its place until its execution starts or `turn` ends. A
+	 * turn inside another agent turn, such as a Message an Agent node in a
+	 * workflow tool, never waits: its parent already holds a place. A turn in
+	 * work that its parent does not wait for, such as a guardrail approval
+	 * workflow, waits for room of its own, but still counts toward the depth
+	 * limit, so a loop through it stops too. A worker runs workflows within its
+	 * own job limit, so the gate applies only on mains.
+	 */
+	private async runWorkflowTurn<T>(turn: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
+		abortSignal?.throwIfAborted();
+		const depth = turnDepth();
+		if (depth >= MAX_TURN_DEPTH) {
+			throw new UserError(
+				`Agents call each other more than ${MAX_TURN_DEPTH} levels deep. Remove the loop between the agent and its workflow tools or approval workflows.`,
+			);
+		}
+		if (this.cluster.isWorker) return await turn();
+		const turnClass = runsInParentPlace() ? 'nested' : 'background';
+		const admission = await this.gate.waitForRoom(
+			turnClass,
+			...(abortSignal ? [{ abortSignal }] : []),
+		);
+		if (!admission.admitted) {
+			abortSignal?.throwIfAborted();
+			if (admission.reason === 'left') {
+				throw new DOMException('Workflow execution stopped', 'AbortError');
+			}
+			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
+				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
+			});
+		}
+		if (abortSignal?.aborted) {
+			admission.claim.release();
+			abortSignal.throwIfAborted();
+		}
+		return await admission.claim.run(turn);
+	}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
 		const normalizedError = error instanceof Error ? error : new Error(String(error));
@@ -306,9 +351,8 @@ export class AgentWorkflowExecutionService {
 	}
 
 	/**
-	 * Compile an agent in isolation without writing to the shared runtime cache.
-	 * Used by executeForWorkflow so that concurrent Slack / chat executions
-	 * are not affected.
+	 * Compile an agent in isolation for `executeForWorkflow` so that concurrent
+	 * Slack / chat executions are not affected.
 	 */
 	async compileIsolated(
 		runSource: AgentRunSource,
@@ -342,9 +386,8 @@ export class AgentWorkflowExecutionService {
 			// execution (AI Agent node, or a "Message an Agent" tool call from
 			// another workflow) — there is no interactive n8n user, only a bare
 			// telemetry id (see `executeForWorkflow`'s `telemetryUserId`), and for
-			// webhook/trigger-fired executions even that can be absent. This
-			// runtime also isn't cached (see the docstring above), so there's no
-			// cache-key concern here either — just no per-user tool filtering.
+			// webhook/trigger-fired executions even that can be absent. No per-user
+			// tool filtering runs here.
 			const reconstructed = await this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 				runSource,
 				credentialProvider,
@@ -846,20 +889,24 @@ export class AgentWorkflowExecutionService {
 				'Message an Agent version 4 requires human review to be enabled. ' +
 					`Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} on this instance, or use version 3.1 of the node.`,
 			);
-		return await this.executeForWorkflowInternal({
-			agentId,
-			message,
-			executionId,
-			threadId,
-			projectId,
-			telemetryUserId,
-			useDraftVersion,
-			outputSchema,
-			workflowContext,
-			sandboxScope,
-			streamObserver,
-			prepareForEval,
-		});
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.executeForWorkflowInternal({
+					agentId,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					useDraftVersion,
+					outputSchema,
+					workflowContext,
+					sandboxScope,
+					streamObserver,
+					prepareForEval,
+				}),
+			workflowContext?.abortSignal,
+		);
 	}
 
 	/**
@@ -1293,9 +1340,40 @@ export class AgentWorkflowExecutionService {
 		runType: AgentRunTelemetryType = 'production',
 		outputSchema?: JSONSchema7,
 		workflowContext?: ExecuteAgentWorkflowContext,
-		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions = {},
+		options: WorkflowAgentRunOptions = {},
 	): Promise<ExecuteAgentData> {
 		await this.settingsService.assertEnabled();
+		// An inline agent records no execution, so its place counts until the run ends.
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.runInlineForWorkflow(
+					inlineAgent,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					runType,
+					outputSchema,
+					workflowContext,
+					options,
+				),
+			workflowContext?.abortSignal,
+		);
+	}
+
+	private async runInlineForWorkflow(
+		inlineAgent: InlineAgentPayload,
+		message: string,
+		executionId: string,
+		threadId: string,
+		projectId: string,
+		telemetryUserId: string | undefined,
+		runType: AgentRunTelemetryType,
+		outputSchema: JSONSchema7 | undefined,
+		workflowContext: ExecuteAgentWorkflowContext | undefined,
+		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions,
+	): Promise<ExecuteAgentData> {
 		const { runtimeConfig, skills, credentialProvider } = await this.prepareInlineRuntime(
 			inlineAgent,
 			projectId,

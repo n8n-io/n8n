@@ -37,6 +37,7 @@ export class AccessTokenRepository {
 		return result.affected ?? 0;
 	}
 
+	/** Deletes every access token a user holds for a client. */
 	async deleteByClientAndUser(
 		clientId: string,
 		userId: string,

@@ -86,7 +86,7 @@ describe('FavoritesService', () => {
 
 			const result = await service.getEnrichedFavorites(makeUser());
 
-			expect(repo.findByUser).toHaveBeenCalledWith('user1');
+			expect(repo.findByUser).toHaveBeenCalledWith('user1', {});
 			expect(result).toEqual([]);
 		});
 
@@ -459,10 +459,9 @@ describe('FavoritesService', () => {
 			const user = makeUser();
 			const favorite = mock<UserFavorite>();
 			allowWorkflowAccess();
-			repo.findOne.mockResolvedValue(null);
-			repo.count.mockResolvedValue(0);
-			repo.create.mockReturnValue(favorite);
-			repo.save.mockResolvedValue(favorite);
+			repo.findByUserAndResource.mockResolvedValue(null);
+			repo.countByUser.mockResolvedValue(0);
+			repo.createFavorite.mockResolvedValue(favorite);
 
 			const result = await service.addFavorite(user, 'res1', 'workflow');
 
@@ -472,24 +471,18 @@ describe('FavoritesService', () => {
 				'user1',
 				['project:viewer'],
 			);
-			expect(repo.create).toHaveBeenCalledWith({
-				userId: 'user1',
-				resourceId: 'res1',
-				resourceType: 'workflow',
-			});
-			expect(repo.save).toHaveBeenCalledWith(favorite);
+			expect(repo.createFavorite).toHaveBeenCalledWith('user1', 'res1', 'workflow', {});
 			expect(result).toBe(favorite);
 		});
 
 		it('should return existing favorite without saving if already exists and accessible', async () => {
 			const existing = mock<UserFavorite>();
 			allowWorkflowAccess();
-			repo.findOne.mockResolvedValue(existing);
+			repo.findByUserAndResource.mockResolvedValue(existing);
 
 			const result = await service.addFavorite(makeUser(), 'res1', 'workflow');
 
-			expect(repo.create).not.toHaveBeenCalled();
-			expect(repo.save).not.toHaveBeenCalled();
+			expect(repo.createFavorite).not.toHaveBeenCalled();
 			expect(result).toBe(existing);
 		});
 
@@ -501,34 +494,32 @@ describe('FavoritesService', () => {
 				NotFoundError,
 			);
 
-			expect(repo.findOne).not.toHaveBeenCalled();
-			expect(repo.save).not.toHaveBeenCalled();
+			expect(repo.findByUserAndResource).not.toHaveBeenCalled();
+			expect(repo.createFavorite).not.toHaveBeenCalled();
 		});
 
 		it('should throw BadRequestError when favorites limit is reached', async () => {
 			allowWorkflowAccess();
-			repo.findOne.mockResolvedValue(null);
-			repo.count.mockResolvedValue(200);
+			repo.findByUserAndResource.mockResolvedValue(null);
+			repo.countByUser.mockResolvedValue(200);
 
 			await expect(service.addFavorite(makeUser(), 'res1', 'workflow')).rejects.toThrow(
 				BadRequestError,
 			);
 
-			expect(repo.create).not.toHaveBeenCalled();
-			expect(repo.save).not.toHaveBeenCalled();
+			expect(repo.createFavorite).not.toHaveBeenCalled();
 		});
 
 		it('should allow adding when count is one below the limit', async () => {
 			const favorite = mock<UserFavorite>();
 			allowWorkflowAccess();
-			repo.findOne.mockResolvedValue(null);
-			repo.count.mockResolvedValue(199);
-			repo.create.mockReturnValue(favorite);
-			repo.save.mockResolvedValue(favorite);
+			repo.findByUserAndResource.mockResolvedValue(null);
+			repo.countByUser.mockResolvedValue(199);
+			repo.createFavorite.mockResolvedValue(favorite);
 
 			const result = await service.addFavorite(makeUser(), 'res1', 'workflow');
 
-			expect(repo.save).toHaveBeenCalled();
+			expect(repo.createFavorite).toHaveBeenCalled();
 			expect(result).toBe(favorite);
 		});
 
@@ -541,7 +532,7 @@ describe('FavoritesService', () => {
 					NotFoundError,
 				);
 
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 
 			it('should check workflow existence directly for users with global workflow:read', async () => {
@@ -549,10 +540,9 @@ describe('FavoritesService', () => {
 				const favorite = mock<UserFavorite>();
 				projectScopeService.getProjectRoleSlugs.mockResolvedValue(null);
 				workflowRepository.existsBy.mockResolvedValue(true);
-				repo.findOne.mockResolvedValue(null);
-				repo.count.mockResolvedValue(0);
-				repo.create.mockReturnValue(favorite);
-				repo.save.mockResolvedValue(favorite);
+				repo.findByUserAndResource.mockResolvedValue(null);
+				repo.countByUser.mockResolvedValue(0);
+				repo.createFavorite.mockResolvedValue(favorite);
 
 				const result = await service.addFavorite(admin, 'wf1', 'workflow');
 
@@ -569,7 +559,7 @@ describe('FavoritesService', () => {
 					NotFoundError,
 				);
 
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 		});
 
@@ -579,10 +569,9 @@ describe('FavoritesService', () => {
 				const favorite = mock<UserFavorite>();
 				projectScopeService.getProjectRoleSlugs.mockResolvedValue(['project:viewer']);
 				projectRepository.findOneWithUserRoles.mockResolvedValue(mock<Project>({ id: 'proj1' }));
-				repo.findOne.mockResolvedValue(null);
-				repo.count.mockResolvedValue(0);
-				repo.create.mockReturnValue(favorite);
-				repo.save.mockResolvedValue(favorite);
+				repo.findByUserAndResource.mockResolvedValue(null);
+				repo.countByUser.mockResolvedValue(0);
+				repo.createFavorite.mockResolvedValue(favorite);
 
 				const result = await service.addFavorite(user, 'proj1', 'project');
 
@@ -603,7 +592,7 @@ describe('FavoritesService', () => {
 					NotFoundError,
 				);
 
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 
 			it('should throw NotFoundError without querying repository when no project roles grant project:read', async () => {
@@ -614,7 +603,7 @@ describe('FavoritesService', () => {
 				);
 
 				expect(projectRepository.findOneWithUserRoles).not.toHaveBeenCalled();
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 
 			it('should allow global admin to favorite an existing project', async () => {
@@ -622,10 +611,9 @@ describe('FavoritesService', () => {
 				const favorite = mock<UserFavorite>();
 				projectScopeService.getProjectRoleSlugs.mockResolvedValue(null);
 				projectRepository.findOneWithUserRoles.mockResolvedValue(mock<Project>({ id: 'proj1' }));
-				repo.findOne.mockResolvedValue(null);
-				repo.count.mockResolvedValue(0);
-				repo.create.mockReturnValue(favorite);
-				repo.save.mockResolvedValue(favorite);
+				repo.findByUserAndResource.mockResolvedValue(null);
+				repo.countByUser.mockResolvedValue(0);
+				repo.createFavorite.mockResolvedValue(favorite);
 
 				const result = await service.addFavorite(admin, 'proj1', 'project');
 
@@ -645,10 +633,9 @@ describe('FavoritesService', () => {
 				folderFinderService.findFoldersByIdsForUser.mockResolvedValue([
 					mock<Folder>({ id: 'folder1', homeProject: mock<Project>({ id: 'proj1' }) }),
 				]);
-				repo.findOne.mockResolvedValue(null);
-				repo.count.mockResolvedValue(0);
-				repo.create.mockReturnValue(favorite);
-				repo.save.mockResolvedValue(favorite);
+				repo.findByUserAndResource.mockResolvedValue(null);
+				repo.countByUser.mockResolvedValue(0);
+				repo.createFavorite.mockResolvedValue(favorite);
 
 				const result = await service.addFavorite(user, 'folder1', 'folder');
 
@@ -667,7 +654,7 @@ describe('FavoritesService', () => {
 					NotFoundError,
 				);
 
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 
 			it('should throw NotFoundError when folder has no homeProject', async () => {
@@ -679,7 +666,7 @@ describe('FavoritesService', () => {
 					NotFoundError,
 				);
 
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 		});
 
@@ -694,10 +681,9 @@ describe('FavoritesService', () => {
 					new Map([['res1', { name: 'Res', projectId: 'proj1' }]]),
 				);
 				projectScopeService.hasScopes.mockResolvedValue(true);
-				repo.findOne.mockResolvedValue(null);
-				repo.count.mockResolvedValue(0);
-				repo.create.mockReturnValue(favorite);
-				repo.save.mockResolvedValue(favorite);
+				repo.findByUserAndResource.mockResolvedValue(null);
+				repo.countByUser.mockResolvedValue(0);
+				repo.createFavorite.mockResolvedValue(favorite);
 
 				const result = await service.addFavorite(user, 'res1', resourceType);
 
@@ -705,12 +691,7 @@ describe('FavoritesService', () => {
 				expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, 'proj1', [
 					resolver.globalReadScope,
 				]);
-				expect(repo.create).toHaveBeenCalledWith({
-					userId: 'user1',
-					resourceId: 'res1',
-					resourceType,
-				});
-				expect(repo.save).toHaveBeenCalledWith(favorite);
+				expect(repo.createFavorite).toHaveBeenCalledWith('user1', 'res1', resourceType, {});
 				expect(result).toBe(favorite);
 			});
 
@@ -723,7 +704,7 @@ describe('FavoritesService', () => {
 
 				expect(resolver.findMeta).toHaveBeenCalledWith(['res1']);
 				expect(projectScopeService.hasScopes).not.toHaveBeenCalled();
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 
 			it('should throw NotFoundError when user lacks read scope in the resource project', async () => {
@@ -740,7 +721,7 @@ describe('FavoritesService', () => {
 				expect(projectScopeService.hasScopes).toHaveBeenCalledWith(user, 'proj-other', [
 					resolver.globalReadScope,
 				]);
-				expect(repo.save).not.toHaveBeenCalled();
+				expect(repo.createFavorite).not.toHaveBeenCalled();
 			});
 		});
 
@@ -759,22 +740,22 @@ describe('FavoritesService', () => {
 			await expect(
 				serviceWithoutResolvers.addFavorite(makeUser(), 'res1', 'agent'),
 			).rejects.toThrow(NotFoundError);
-			expect(repo.save).not.toHaveBeenCalled();
+			expect(repo.createFavorite).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('removeFavorite', () => {
 		it('should remove an existing favorite', async () => {
 			const favorite = mock<UserFavorite>();
-			repo.findOne.mockResolvedValue(favorite);
+			repo.findByUserAndResource.mockResolvedValue(favorite);
 
 			await service.removeFavorite('user1', 'res1', 'workflow');
 
-			expect(repo.remove).toHaveBeenCalledWith(favorite);
+			expect(repo.removeFavorite).toHaveBeenCalledWith(favorite, {});
 		});
 
 		it('should throw NotFoundError when favorite does not exist', async () => {
-			repo.findOne.mockResolvedValue(null);
+			repo.findByUserAndResource.mockResolvedValue(null);
 
 			await expect(service.removeFavorite('user1', 'res1', 'workflow')).rejects.toThrow(
 				NotFoundError,
@@ -786,7 +767,7 @@ describe('FavoritesService', () => {
 		it('should delete all favorites for a resource', async () => {
 			await service.deleteByResource('res1', 'workflow');
 
-			expect(repo.deleteByResourceId).toHaveBeenCalledWith('res1', 'workflow');
+			expect(repo.deleteByResourceId).toHaveBeenCalledWith('res1', 'workflow', {});
 		});
 	});
 
@@ -794,7 +775,7 @@ describe('FavoritesService', () => {
 		it('should delete all favorites for multiple resources', async () => {
 			await service.deleteByResourceIds(['res1', 'res2'], 'dataTable');
 
-			expect(repo.deleteByResourceIds).toHaveBeenCalledWith(['res1', 'res2'], 'dataTable');
+			expect(repo.deleteByResourceIds).toHaveBeenCalledWith(['res1', 'res2'], 'dataTable', {});
 		});
 	});
 });

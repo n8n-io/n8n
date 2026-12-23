@@ -4654,6 +4654,7 @@ describe('LogStreamingEventRelay', () => {
 					user: reviewer,
 					projectId: 'project-1',
 					requiredByProject,
+					requiredByInstance: !requiredByProject,
 				});
 
 				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
@@ -4678,6 +4679,7 @@ describe('LogStreamingEventRelay', () => {
 			eventService.emit('project-workflow-review-required-by-instance-updated', {
 				user: reviewer,
 				projectId: 'project-1',
+				requiredByProject: !requiredByInstance,
 				requiredByInstance,
 			});
 

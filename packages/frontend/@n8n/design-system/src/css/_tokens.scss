@@ -385,19 +385,19 @@
 	--callout--icon-color--info: var(--color--text--tint-1);
 	--callout--border-color--success: var(--color--success--tint-2);
 	--callout--color--background--success: var(--color--success--tint-4);
-	--callout--color--text--success: var(--color--success);
+	--callout--color--text--success: var(--color--green-900);
 	--callout--icon-color--success: var(--color--success);
 	--callout--border-color--warning: var(--color--warning--tint-1);
 	--callout--color--background--warning: var(--color--warning--tint-2);
-	--callout--color--text--warning: var(--color--warning);
+	--callout--color--text--warning: var(--color--yellow-900);
 	--callout--icon-color--warning: var(--color--warning);
 	--callout--border-color--danger: var(--color--danger--tint-3);
 	--callout--color--background--danger: var(--color--danger--tint-4);
-	--callout--color--text--danger: var(--color--danger);
+	--callout--color--text--danger: var(--text-color--danger);
 	--callout--icon-color--danger: var(--color--danger);
 	--callout--border-color--secondary: var(--color--secondary--tint-1);
 	--callout--color--background--secondary: var(--color--secondary--tint-2);
-	--callout--color--text--secondary: var(--color--secondary);
+	--callout--color--text--secondary: var(--color--purple-900);
 	--callout--icon-color--secondary: var(--color--secondary);
 
 	// Dialogs and overlays
@@ -609,13 +609,13 @@
 	);
 
 	// Diff colors
-	--diff--color--new: #0eab54;
+	--diff--color--new: var(--color--green-800);
 	--diff--color--new--light: #b4efc4;
 	--diff--color--new--faint: #ddfbe7;
 	--diff--color--modified: #bf941f;
 	--diff--color--modified--light: #f3dca1;
 	--diff--color--modified--faint: var(--color--yellow-100);
-	--diff--color--deleted: #f51f32;
+	--diff--color--deleted: var(--color--red-700);
 	--diff--color--deleted--light: var(--color--red-200);
 	--diff--color--deleted--faint: var(--color--red-50);
 
@@ -1001,9 +1001,11 @@
 	--callout--border-color--success: var(--color--success);
 	--callout--color--background--success: var(--color--green-900);
 	--callout--color--text--success: var(--color--neutral-white);
+	--callout--icon-color--success: var(--color--green-200);
 	--callout--border-color--warning: var(--color--warning);
 	--callout--color--background--warning: var(--color--gold-800);
 	--callout--color--text--warning: var(--color--neutral-white);
+	--callout--icon-color--warning: var(--color--yellow-200);
 	--callout--border-color--danger: var(--color--red-800);
 	--callout--color--background--danger: var(--color--red-950);
 	--callout--color--text--danger: var(--color--neutral-white);
@@ -1216,13 +1218,13 @@
 	);
 
 	// Diff colors (dark theme overrides)
-	--diff--color--new: var(--color--green-500);
+	--diff--color--new: var(--color--green-300);
 	--diff--color--new--light: #43674f;
 	--diff--color--new--faint: #3a463e;
 	--diff--color--modified: #d6a625;
 	--diff--color--modified--light: #6a5c38;
 	--diff--color--modified--faint: #464236;
-	--diff--color--deleted: #fb887a;
+	--diff--color--deleted: var(--color--red-300);
 	--diff--color--deleted--light: #7a524e;
 	--diff--color--deleted--faint: #4d3e3d;
 

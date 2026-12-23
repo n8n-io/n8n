@@ -47,6 +47,7 @@ import type {
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
 import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
+import { createEvalWakeupTimerStore, type EvalWakeupTimerStore } from './eval-wakeup-timer.service';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
 /** Production attaches these on the turn. Eval generate options do not carry them. */
@@ -331,6 +332,7 @@ export class AgentEvaluationService {
 			skippedFeatures.push({ feature: 'knowledge', reason: knowledgeOffReason });
 		}
 		const detached = Object.assign(new Agent(), saved, { schema: pruned.config, integrations: [] });
+		const evalWakeupTimers = createEvalWakeupTimerStore();
 		return {
 			preparation: {
 				config: structuredClone(config),
@@ -343,6 +345,7 @@ export class AgentEvaluationService {
 						{ agent: detached, skillRefs: pruned.skillRefs },
 						skippedFeatures,
 						instrumentation,
+						evalWakeupTimers,
 						abortSignal,
 						runOptions.previewChat,
 					),
@@ -355,7 +358,11 @@ export class AgentEvaluationService {
 		projectId: string,
 		snapshot: { agent: ProjectAgent; skillRefs: AgentSkillRefs },
 		skippedFeatures: AgentEvaluationSkippedFeature[],
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
+		evalWakeupTimers: EvalWakeupTimerStore,
 		abortSignal?: AbortSignal,
 		previewChat?: boolean,
 	) {
@@ -372,7 +379,7 @@ export class AgentEvaluationService {
 				'test',
 				undefined,
 				user,
-				this.runtimeInstrumentation(instrumentation, skippedFeatures),
+				this.runtimeInstrumentation(instrumentation, skippedFeatures, evalWakeupTimers),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
 				{ abortSignal, previewChat },
@@ -384,11 +391,23 @@ export class AgentEvaluationService {
 	}
 
 	private runtimeInstrumentation(
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
 		skippedFeatures: AgentEvaluationSkippedFeature[],
+		evalWakeupTimers: EvalWakeupTimerStore,
 	): AgentRuntimeInstrumentation {
+		const pinnedNow = instrumentation.pinnedClock?.now;
+		const wakeupNow =
+			pinnedNow !== undefined ? () => new Date(pinnedNow) : instrumentation.memoryClock;
+
 		return {
 			...instrumentation,
+			wakeupTimers: {
+				service: evalWakeupTimers.service(wakeupNow),
+				...(wakeupNow !== undefined ? { now: wakeupNow } : {}),
+			},
 			transformDelegatedAgentConfig: (childConfig, context) => {
 				const child = pruneConfigForEval(childConfig);
 				skippedFeatures.push(

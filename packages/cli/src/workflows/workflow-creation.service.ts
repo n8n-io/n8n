@@ -35,6 +35,7 @@ import { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { FolderService } from '@/services/folder.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { TagService } from '@/services/tag.service';
@@ -44,7 +45,6 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { DeprecatedNodesValidationService } from './deprecated-nodes-validation.service';
 import { NodeGroupRulesFlagGate } from './node-group-rules-flag-gate';
 import { dropRedactionPolicy } from './utils';
-import { WorkflowCustomFieldsService } from './workflow-custom-fields.service';
 import { WorkflowEngineDefaults } from './workflow-engine-defaults';
 import { WorkflowFinderService } from './workflow-finder.service';
 import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
@@ -93,7 +93,7 @@ export class WorkflowCreationService {
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
 		private readonly workflowsConfig: WorkflowsConfig,
-		private readonly workflowCustomFields: WorkflowCustomFieldsService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -459,8 +459,8 @@ export class WorkflowCreationService {
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
 
 				if (customFields) {
-					await this.workflowCustomFields.write(workflow.id, customFields, trxCtx, {
-						isNewWorkflow: true,
+					await this.customFieldValues.write('workflow', workflow.id, customFields, trxCtx, {
+						isNew: true,
 					});
 				}
 

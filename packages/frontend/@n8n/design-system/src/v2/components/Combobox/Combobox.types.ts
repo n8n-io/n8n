@@ -31,6 +31,12 @@ export type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
 	 */
 	keywords?: string[];
 	/**
+	 * Keep this item in the menu while the search filters the other items.
+	 * Use it for actions such as Create or Manage.
+	 * @default false
+	 */
+	alwaysVisible?: boolean;
+	/**
 	 * Called when the item is chosen. Call `event.preventDefault()` to keep the
 	 * selection from updating (e.g. footer actions that open a modal).
 	 */
@@ -97,6 +103,8 @@ export type ComboboxProps = Omit<
 	placeholder?: string;
 	autoFocus?: boolean;
 	emptyText?: string;
+	/** Maximum number of characters allowed in the search input. */
+	maxlength?: number;
 	items?: ComboboxItem[];
 	contentClass?: string;
 	id?: string;
@@ -125,6 +133,8 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
 	 */
 	'update:searchTerm': [value: string];
+	/** Escape was pressed in the combobox input. */
+	escape: [];
 };
 
 export type ComboboxSizes = InputSize;

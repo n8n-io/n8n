@@ -15,7 +15,6 @@ import {
 	saveAgentDraftFenced,
 } from '@/modules/agents/utils/agent-draft.utils';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import { AgentValidationService } from '@/modules/agents/agent-validation.service';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
@@ -40,7 +39,6 @@ describe('Agent version history', () => {
 
 	beforeAll(async () => {
 		mockInstance(Telemetry);
-		mockInstance(AgentRuntimeCacheService);
 		mockInstance(AgentTaskService).requestReconcile.mockResolvedValue(undefined);
 		mockInstance(AgentValidationService).validateAgentHistoryConfiguration.mockResolvedValue({
 			status: 'valid',
