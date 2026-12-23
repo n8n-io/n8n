@@ -305,7 +305,8 @@ describe('PromotionPreviewView', () => {
 		},
 	);
 
-	it('explains blockers instead of asking to select a change when every Apply change is blocked', async () => {
+	// A variable that the branch needs is not on this instance, so it blocks both workflows.
+	function mockEveryApplyChangeBlocked() {
 		const preview = previewWithCheck(
 			check({ missingBindings: [{ ...variable, consumers: consumers('w1', 'w3') }] }),
 		);
@@ -317,18 +318,38 @@ describe('PromotionPreviewView', () => {
 			],
 			dependencies: [],
 		});
+	}
 
-		const { getByTestId, findByRole, queryByTestId, queryByText } = await renderApply();
+	it('explains blockers instead of asking to select a change when every Apply change is blocked', async () => {
+		mockEveryApplyChangeBlocked();
+
+		const { getByRole, getByTestId, findByRole, queryByText } = await renderApply();
 		const submit = getByTestId('promotion-preview-submit');
+		const reason = getByTestId('promotion-preview-submit-blocked');
+		expect(getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true');
 		expect(submit).toHaveAttribute('aria-disabled', 'true');
-		expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
+		// Users see the reason without the tooltip, and the button is described by it.
+		expect(reason).toHaveTextContent('Resolve the issues to apply the changes.');
+		expect(submit).toHaveAttribute('aria-describedby', reason.id);
+		expect(submit).toHaveAccessibleDescription(/^Resolve the issues to apply the changes\./);
 
 		await userEvent.hover(submit);
-		const tooltip = await findByRole('tooltip', { hidden: true });
-		expect(tooltip).toHaveTextContent('Resolve the blockers to apply the changes.');
-		expect(submit).toHaveAttribute('aria-describedby', tooltip.id);
-		expect(submit).toHaveAccessibleDescription('Resolve the blockers to apply the changes.');
+		expect(await findByRole('tooltip', { hidden: true })).toHaveTextContent(
+			'Resolve the issues to apply the changes.',
+		);
 		expect(queryByText('Select at least one change to apply.')).not.toBeInTheDocument();
+	});
+
+	it('opens the Issues tab from the marker on a card, and moves focus to the tab', async () => {
+		mockEveryApplyChangeBlocked();
+
+		const { getAllByTestId, getByRole } = await renderApply();
+		card(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-card-blocker').focus();
+		await userEvent.keyboard('{Enter}');
+
+		const issues = getByRole('tab', { name: /Issues/ });
+		expect(issues).toHaveAttribute('aria-selected', 'true');
+		await waitFor(() => expect(issues).toHaveFocus());
 	});
 
 	it('explains moved workflows instead of asking to select a change when every Promote change moved projects', async () => {
@@ -805,7 +826,7 @@ describe('PromotionPreviewView', () => {
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(billingPreview({ commitSha: null }));
 		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
 			promoted({
-				git: { branchName: 'promotion/p1', commitSha: COMMIT_SHA },
+				git: { branchName: 'main', commitSha: COMMIT_SHA },
 			}),
 		);
 
@@ -944,6 +965,53 @@ describe('PromotionPreviewView', () => {
 		expect(api.promoteProjectSelection).not.toHaveBeenCalled();
 	});
 
+	it('names the destination environment when promoting', async () => {
+		const preview = billingPreview();
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: false },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: 'release', commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: 'Promoted to Staging.',
+			type: 'success',
+		});
+	});
+
+	it('names the review branch when promoting without a merge request', async () => {
+		const preview = billingPreview();
+		const reviewBranch = 'n8n-promotion/2026-01-01T00-00-00-000Z';
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			source: { ...preview.source, branchName: 'release' },
+			environment: { ...preview.environment, name: 'Staging', createBranchOnPromotion: true },
+		});
+		vi.mocked(api.promoteProjectSelection).mockResolvedValue(
+			promoted({
+				git: { branchName: reviewBranch, commitSha: COMMIT_SHA },
+			}),
+		);
+
+		const { getByTestId } = await render();
+		await promote(getByTestId);
+
+		expect(showMessage).toHaveBeenCalledWith({
+			title: 'Changes promoted',
+			message: `Pushed to ${reviewBranch}.`,
+			type: 'success',
+		});
+	});
+
 	// LIGO-1667: selection dialog title and body use the approved copy without naming the branch.
 	it.each([
 		{
@@ -1040,7 +1108,7 @@ describe('PromotionPreviewView', () => {
 		);
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.getByText('No merge request was opened.')).toBeInTheDocument();
 	});
 
@@ -1057,7 +1125,7 @@ describe('PromotionPreviewView', () => {
 
 		const message = showMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
-		expect(toast.getByText('Promoted to Production.')).toBeInTheDocument();
+		expect(toast.getByText('Pushed to promotion/p1.')).toBeInTheDocument();
 		expect(toast.container).toHaveTextContent(
 			'The merge request was opened, but n8n could not record the review. Review it on GitLab.',
 		);
@@ -3362,7 +3430,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.hover(getByTestId('promotion-preview-submit'));
 
 			expect(
-				(await findAllByText('Resolve the blockers to apply the changes.')).length,
+				(await findAllByText('Resolve the issues to apply the changes.')).length,
 			).toBeGreaterThan(0);
 		});
 

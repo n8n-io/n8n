@@ -154,6 +154,8 @@ function budgetStopText(code: string | undefined): string | undefined {
 	return undefined;
 }
 
+const GUARDRAIL_USER_REPLY = "I can't respond to that.";
+
 export class AgentChatStreamConsumer {
 	constructor(private readonly options: AgentChatStreamConsumerOptions) {}
 
@@ -299,6 +301,7 @@ export class AgentChatStreamConsumer {
 		const responseState = createResponseState(options);
 		this.seedReplyFiles(options, responseState);
 		let budgetStop: string | undefined;
+		let guardrailReply: string | undefined;
 		let stopped = false;
 
 		const streamDelta = async (delta: string) => {
@@ -381,10 +384,15 @@ export class AgentChatStreamConsumer {
 							pendingText = '';
 						}
 						break;
-					case 'finish':
-						budgetStop ??= budgetStopText(chunk.guardrail?.code);
+					case 'finish': {
+						const budgetText = budgetStopText(chunk.guardrail?.code);
+						budgetStop ??= budgetText;
+						if (chunk.finishReason === 'guardrail' && budgetText === undefined) {
+							guardrailReply ??= GUARDRAIL_USER_REPLY;
+						}
 						stopped ||= chunk.finishReason === 'cancelled';
 						break;
+					}
 					default:
 						// Ignore non-user-visible chunks (reasoning, tool-input-*,
 						// start-step, finish-step, etc.)
@@ -396,6 +404,8 @@ export class AgentChatStreamConsumer {
 				await this.postBufferedText(thread, 'Session stopped', responseState);
 			} else if (budgetStop !== undefined) {
 				await this.postBudgetStop(thread, budgetStop, responseState, responseLifecycle);
+			} else if (guardrailReply !== undefined) {
+				await this.postBudgetStop(thread, guardrailReply, responseState, responseLifecycle);
 			} else {
 				await this.postFallbackIfNeeded(responseState, responseLifecycle, thread);
 			}
@@ -649,6 +659,7 @@ export class AgentChatStreamConsumer {
 			responseState.hasVisibleResponse = true;
 		};
 		let budgetStop: string | undefined;
+		let guardrailReply: string | undefined;
 		let stopped = false;
 
 		try {
@@ -709,10 +720,15 @@ export class AgentChatStreamConsumer {
 							buffer = '';
 						}
 						break;
-					case 'finish':
-						budgetStop ??= budgetStopText(chunk.guardrail?.code);
+					case 'finish': {
+						const budgetText = budgetStopText(chunk.guardrail?.code);
+						budgetStop ??= budgetText;
+						if (chunk.finishReason === 'guardrail' && budgetText === undefined) {
+							guardrailReply ??= GUARDRAIL_USER_REPLY;
+						}
 						stopped ||= chunk.finishReason === 'cancelled';
 						break;
+					}
 					default:
 						break;
 				}
@@ -737,6 +753,14 @@ export class AgentChatStreamConsumer {
 				await this.postBudgetStop(
 					thread,
 					budgetStop,
+					responseState,
+					responseLifecycle,
+					options.throwOnDeliveryError,
+				);
+			} else if (guardrailReply !== undefined) {
+				await this.postBudgetStop(
+					thread,
+					guardrailReply,
 					responseState,
 					responseLifecycle,
 					options.throwOnDeliveryError,

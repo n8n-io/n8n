@@ -4,6 +4,7 @@ import {
 	type McpServerToolCallSortDirection,
 	type McpServerToolCallsResponse,
 	type McpServerToolCallStatus,
+	type McpServerUrlTarget,
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
@@ -20,6 +21,7 @@ export interface McpServerToolCallFilterState {
 	toolName: string;
 	userId: string;
 	status: 'all' | McpServerToolCallStatus;
+	target: 'all' | McpServerUrlTarget;
 	/** Local datetime-local input value (`YYYY-MM-DDTHH:mm`), or empty. */
 	startDate: string;
 	/** Local datetime-local input value (`YYYY-MM-DDTHH:mm`), or empty. */
@@ -31,6 +33,7 @@ export function defaultToolCallFilters(): McpServerToolCallFilterState {
 		toolName: 'all',
 		userId: 'all',
 		status: 'all',
+		target: 'all',
 		startDate: '',
 		endDate: '',
 	};
@@ -71,7 +74,7 @@ export function useMcpServerToolCalls(
 	/** Counts in-flight loads, including silent polls, so auto-refresh ticks do not overlap. */
 	let activeRequests = 0;
 
-	const activeFilterCount = computed(() => {
+	const popoverFilterCount = computed(() => {
 		const f = filters.value;
 		return [
 			f.toolName !== 'all',
@@ -81,6 +84,10 @@ export function useMcpServerToolCalls(
 			Boolean(f.endDate),
 		].filter(Boolean).length;
 	});
+
+	const hasActiveFilters = computed(
+		() => filters.value.target !== 'all' || popoverFilterCount.value > 0,
+	);
 
 	async function load({ silent = false } = {}) {
 		const isLatest = latestFetch.next();
@@ -97,6 +104,7 @@ export function useMcpServerToolCalls(
 					toolName: f.toolName === 'all' ? undefined : f.toolName,
 					userId: f.userId === 'all' ? undefined : f.userId,
 					status: f.status === 'all' ? undefined : f.status,
+					target: f.target === 'all' ? undefined : f.target,
 					startedAfter: toIsoDate(f.startDate),
 					startedBefore: toIsoDate(f.endDate, { endOfMinute: true }),
 					sortBy: sortBy.value,
@@ -121,6 +129,10 @@ export function useMcpServerToolCalls(
 		filters.value = { ...next };
 		page.value = 0;
 		void load();
+	}
+
+	function resetPopoverFilters() {
+		setFilters({ ...defaultToolCallFilters(), target: filters.value.target });
 	}
 
 	function resetFilters() {
@@ -177,7 +189,8 @@ export function useMcpServerToolCalls(
 		loading,
 		loadFailed,
 		filters,
-		activeFilterCount,
+		popoverFilterCount,
+		hasActiveFilters,
 		sortBy,
 		sortDirection,
 		page,
@@ -185,6 +198,7 @@ export function useMcpServerToolCalls(
 		autoRefresh,
 		load,
 		setFilters,
+		resetPopoverFilters,
 		resetFilters,
 		setSort,
 		setPage,

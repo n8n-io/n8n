@@ -25,6 +25,7 @@ const agentTelemetry = useAgentTelemetry();
 	<HintPopover
 		:storage-key="N8N_CHAT_HINT_DISMISSED_STORAGE_KEYS[props.hint]"
 		:active="props.active"
+		dismiss-on-click-outside
 		:title="props.title"
 		:body="props.body"
 		:test-id="`n8n-chat-hint-${props.hint}`"

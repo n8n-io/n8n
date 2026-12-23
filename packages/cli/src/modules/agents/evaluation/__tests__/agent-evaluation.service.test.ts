@@ -42,20 +42,23 @@ const baseConfig: AgentJsonConfig = {
 
 function setup(config: AgentJsonConfig | null = baseConfig) {
 	const settings = mock<Dependencies[0]>();
-	const executions = mock<Dependencies[1]>({ mode: 'regular' });
-	const repository = mock<Dependencies[2]>();
+	const repository = mock<Dependencies[1]>();
 	const skillRefs = createAgentSkillRefsService();
-	const reconstruction = mock<Dependencies[4]>();
-	const credentials = mock<Dependencies[5]>();
-	const memoryReader = mock<Dependencies[6]>();
-	const threads = mock<Dependencies[7]>();
-	const txRunner = mock<Dependencies[8]>();
-	const backgroundJobs = mock<Dependencies[9]>();
-	const backgroundJobRepository = mock<Dependencies[10]>();
-	const chatAttachments = mock<Dependencies[11]>();
-	const executionLogs = mock<Dependencies[12]>();
+	const reconstruction = mock<Dependencies[3]>();
+	const credentials = mock<Dependencies[4]>();
+	const memoryReader = mock<Dependencies[5]>();
+	const threads = mock<Dependencies[6]>();
+	const txRunner = mock<Dependencies[7]>();
+	const backgroundJobs = mock<Dependencies[8]>();
+	const backgroundJobRepository = mock<Dependencies[9]>();
+	const chatAttachments = mock<Dependencies[10]>();
+	const executionLogs = mock<Dependencies[11]>();
+	const knowledgeStorageUsage = mock<Dependencies[12]>();
+	knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
+	const knowledgeAvailability = mock<Dependencies[13]>();
+	knowledgeAvailability.isModuleActive.mockReturnValue(true);
 	const txCtx = { transaction: mock() } as unknown as Parameters<
-		Parameters<Dependencies[8]['run']>[1]
+		Parameters<Dependencies[7]['run']>[1]
 	>[0];
 	txRunner.run.mockImplementation(async (_ctx, fn) => await fn(txCtx));
 	threads.findByParentThreadId.mockResolvedValue([]);
@@ -72,7 +75,6 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	return {
 		service: new AgentEvaluationService(
 			settings,
-			executions,
 			repository,
 			skillRefs,
 			reconstruction,
@@ -84,9 +86,12 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			backgroundJobRepository,
 			chatAttachments,
 			executionLogs,
+			knowledgeStorageUsage,
+			knowledgeAvailability,
 		),
+		knowledgeStorageUsage,
+		knowledgeAvailability,
 		settings,
-		executions,
 		repository,
 		skillRefs,
 		reconstruction,
@@ -109,15 +114,6 @@ describe('AgentEvaluationService', () => {
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 	});
 
-	it('rejects queue mode before loading an Agent', async () => {
-		const { service, executions, repository } = setup();
-		executions.mode = 'queue';
-		expect(await service.prepare(user, 'proj-1', 'agent-1')).toEqual({
-			error: expect.stringContaining('queue mode is not supported'),
-		});
-		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
-	});
-
 	it.each(['disabled', 'denied'])('checks access before reading a draft: %s', async (failure) => {
 		const { service, settings, repository } = setup();
 		if (failure === 'disabled') settings.getEnabled.mockResolvedValue(false);
@@ -128,6 +124,35 @@ describe('AgentEvaluationService', () => {
 			),
 		});
 		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
+	});
+
+	it('lists knowledge as skipped with the reason while the agent is over its storage limit', async () => {
+		const { service, knowledgeStorageUsage } = setup();
+		const reason = 'Knowledge is off: this agent is over its 1.5 GB storage limit.';
+		knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(reason);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledWith('agent-1', {});
+		expect(preparation?.skippedFeatures).toContainEqual({ feature: 'knowledge', reason });
+	});
+
+	it('does not list knowledge as skipped while the agent is within its storage limit', async () => {
+		const { service } = setup();
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
+	});
+
+	it('does not read the storage of the agent while the knowledge module is off', async () => {
+		const { service, knowledgeStorageUsage, knowledgeAvailability } = setup();
+		knowledgeAvailability.isModuleActive.mockReturnValue(false);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).not.toHaveBeenCalled();
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
 	});
 
 	it.each(['missing', 'configless'])('reports an unavailable draft: %s', async (failure) => {
@@ -407,13 +432,47 @@ describe('AgentEvaluationService', () => {
 		);
 	});
 
-	it.each(['queue', 'disabled', 'denied'])(
+	it('shares one eval wakeup timer store across turns and binds it to the pinned clock', async () => {
+		const { service, reconstruction } = setup();
+		const result = await service.prepare(user, 'proj-1', 'agent-1');
+		if (!result.preparation) throw new Error('Expected evaluation preparation');
+		reconstruction.reconstructFromAgentEntity.mockResolvedValue({
+			agent: mock(),
+			toolRegistry: new Map(),
+			mcpServerAttributions: new Map(),
+		});
+
+		const pinnedClock = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		const driftedMemoryClock = () => new Date('2027-09-13T09:00:25+02:00');
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
+		await result.preparation.buildRuntime({ pinnedClock, memoryClock: driftedMemoryClock });
+
+		const firstWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[0][5]?.wakeupTimers;
+		const secondWakeup = reconstruction.reconstructFromAgentEntity.mock.calls[1][5]?.wakeupTimers;
+		expect(firstWakeup?.now?.()).toEqual(new Date('2027-09-13T09:00:00+02:00'));
+
+		const scheduled = await firstWakeup!.service.scheduleWakeup({
+			threadId: 'eval-thread-1',
+			agentId: 'agent-1',
+			projectId: 'proj-1',
+			resourceId: 'eval-user-1',
+			principalHash: null,
+			executionId: null,
+			wakeAt: new Date('2027-09-13T09:00:30+02:00'),
+			reason: 'Follow up in 30 seconds',
+			mode: 'same_session',
+		});
+
+		const listed = await secondWakeup!.service.listPendingForThread('eval-thread-1');
+		expect(listed).toEqual([scheduled]);
+	});
+
+	it.each(['disabled', 'denied'])(
 		'rechecks access before runtime construction: %s',
 		async (failure) => {
-			const { service, executions, settings, reconstruction } = setup();
+			const { service, settings, reconstruction } = setup();
 			const result = await service.prepare(user, 'proj-1', 'agent-1');
 			if (!result.preparation) throw new Error('Expected evaluation preparation');
-			if (failure === 'queue') executions.mode = 'queue';
 			if (failure === 'disabled') settings.getEnabled.mockResolvedValue(false);
 			if (failure === 'denied') vi.mocked(userHasScopes).mockResolvedValue(false);
 			await expect(result.preparation.buildRuntime({})).rejects.toThrow();
@@ -675,6 +734,7 @@ describe('AgentEvaluationService', () => {
 			const state = await service.evalBackgroundJobs('thread-1');
 
 			expect(backgroundJobs.listForThread).toHaveBeenCalledWith('thread-1');
+			expect(backgroundJobRepository.findWakeableUnconsumed).toHaveBeenCalledWith('thread-1', {});
 			expect(state).toEqual({
 				running: 1,
 				awaitingApproval: 1,

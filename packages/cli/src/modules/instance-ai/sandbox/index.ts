@@ -1,5 +1,4 @@
 export {
-	getNoEgressNamePrefixError,
 	InstanceAiSandboxService,
 	type InstanceAiSandboxBackgroundTasks,
 	type InstanceAiSandboxProxy,

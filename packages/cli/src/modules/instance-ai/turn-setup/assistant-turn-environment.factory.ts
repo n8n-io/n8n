@@ -5,6 +5,7 @@ import {
 	getWorkspaceRoot,
 	PORTABLE_WORKSPACE_ROOT,
 } from '@n8n/agents/sandbox';
+import { enrichModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { applyBranchReadOnlyOverrides, buildProxyHeaders } from '@n8n/api-types';
 import { getN8nVersion, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { InstanceWriteAccessService, UrlService, TelemetryProxy } from '@n8n/backend-services';
@@ -12,8 +13,6 @@ import { GlobalConfig, type AiConfig, type InstanceAiConfig } from '@n8n/config'
 import { type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
-	assertInstanceAiPromptVersion,
-	CONCISE_PROMPT_VERSION,
 	createLazyRuntimeWorkspace,
 	resolvePromptProfile,
 	describePromptProfile,
@@ -71,25 +70,6 @@ import {
 /** Marks traces of instances that opted out, so the training pipeline can skip them. */
 const MODEL_TRAINING_OPT_OUT_TAG = 'model-training-opt-out';
 
-/**
- * Normalises `N8N_INSTANCE_AI_PROMPT_VERSION`. Blank and absent both mean "no
- * pin" and must become `undefined`: passing `''` on to `resolvePromptProfile`
- * would report a fallback from an empty version instead of a clean default
- * selection.
- *
- * An unknown version throws, so a typo fails the run loudly rather than
- * silently serving the default profile. Resolved at the point of use, not
- * cached at construction: a module `init()` that throws takes the whole n8n
- * process down with it, and an optional Instance AI pin must not cost the
- * instance its webhooks and executions.
- */
-export function resolveOperatorPromptVersion(configured: string | undefined): string | undefined {
-	const version = configured?.trim();
-	if (!version) return undefined;
-	assertInstanceAiPromptVersion(version);
-	return version;
-}
-
 /** What the shared turn setup returns for one run. */
 export interface AssistantTurnEnvironment {
 	context: InstanceAiContext;
@@ -121,6 +101,8 @@ export interface AssistantTurnEnvironmentParams {
 	instanceContextGates?: InstanceContextGates;
 	experimentGates?: InstanceAiFeatureFlags;
 	tracing?: InstanceAiTraceContext;
+	/** True when the chat shows the node version change list under the save step. */
+	nodeVersionChangesShownInChat?: boolean;
 }
 
 export type AssistantProxyRunConfig = Awaited<
@@ -285,6 +267,7 @@ export class AssistantTurnEnvironmentFactory {
 			instanceContextGates,
 			experimentGates,
 			tracing,
+			nodeVersionChangesShownInChat,
 		} = params;
 		const { memory } = runtime;
 		const thread = await memory.getThread(threadId);
@@ -298,8 +281,13 @@ export class AssistantTurnEnvironmentFactory {
 				`Instance AI thread "${threadId}" has no bound project; it must be created via POST /instance-ai/threads before a run can start`,
 			);
 		}
+		// The model calls of the run start after this point, so they all carry the project.
+		enrichModelCallContext({ projectId: boundProjectId });
 
-		const adminSettings = await this.settingsService.getAdminSettings();
+		// The native search check below resolves the model only for an opted-in instance.
+		const adminSettings = await this.settingsService.getAdminSettings({
+			includeSearchCapability: false,
+		});
 		const browserUseEnabledGlobally = adminSettings.browserUseEnabled;
 		const mcpConnectionsAvailable = this.areMcpConnectionsAvailable();
 
@@ -328,7 +316,6 @@ export class AssistantTurnEnvironmentFactory {
 			configEvalsEnabled,
 			conversationHistoryEnabled,
 			draftWorkflowPreviewEnabled,
-			conciseStyleEnabled,
 			setupPanelEnabled,
 			setupPanelVariant,
 			folderExplorationEnabled,
@@ -349,12 +336,16 @@ export class AssistantTurnEnvironmentFactory {
 			: undefined;
 		// The operator pin sits below the request pin and the thread's own selection,
 		// so evals and in-flight conversations keep the profile they started on.
+		const turnVersion = runtime.turnState.getPromptVersion();
 		const selectedPrompt = resolvePromptProfile({
-			version:
-				runtime.turnState.getPromptVersion() ??
-				resolveOperatorPromptVersion(this.instanceAiConfig.promptVersion) ??
-				(conciseStyleEnabled ? CONCISE_PROMPT_VERSION : undefined),
+			version: turnVersion ?? (this.instanceAiConfig.promptVersion?.trim() || undefined),
 		});
+		if (turnVersion === undefined && selectedPrompt.fallbackFrom) {
+			this.logger.warn('Unknown N8N_INSTANCE_AI_PROMPT_VERSION. Using the default prompt.', {
+				requestedVersion: selectedPrompt.fallbackFrom,
+				fallbackVersion: selectedPrompt.profile.version,
+			});
+		}
 		// Read per run so a settings change applies to the next message.
 		const allowSendingParameterValues = await this.aiUsageService.isParameterValueSharingAllowed();
 		// The frontend writes the exit to thread metadata when the agent calls `leave-onboarding` or
@@ -387,6 +378,7 @@ export class AssistantTurnEnvironmentFactory {
 			conversationHistory,
 			folderExplorationEnabled,
 			nodeVersionChangesEnabled,
+			nodeVersionChangesShownInChat,
 			onboardingThread,
 			assistantSkillsEnabled,
 			skillSourcesEnabled,
@@ -412,6 +404,9 @@ export class AssistantTurnEnvironmentFactory {
 		}
 
 		context.permissions = this.settingsService.getPermissions();
+		if (adminSettings.searchNative && !proxyBaseUrl) {
+			context.nativeWebSearch = await this.settingsService.isNativeSearchEnabled();
+		}
 		if (this.instanceWriteAccess.isReadOnly()) {
 			context.permissions = applyBranchReadOnlyOverrides(context.permissions);
 			context.branchReadOnly = true;

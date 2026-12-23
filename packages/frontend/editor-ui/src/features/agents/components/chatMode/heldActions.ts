@@ -40,14 +40,31 @@ const KNOWN_APP_NODE_TYPES: ReadonlyArray<{ pattern: RegExp; name: string; nodeT
 		name: 'Google Calendar',
 		nodeType: 'n8n-nodes-base.googleCalendar',
 	},
+	{
+		pattern: /\bgoogle ?drive\b/,
+		name: 'Google Drive',
+		nodeType: 'n8n-nodes-base.googleDrive',
+	},
 ];
 
-function inferKnownApp(toolName: string) {
-	const normalized = toolName
+function normalizeToolName(toolName: string): string {
+	return toolName
 		.replace(/([a-z])([A-Z])/g, '$1 $2')
 		.replace(/[_:-]+/g, ' ')
 		.toLowerCase();
+}
+
+function inferKnownApp(toolName: string) {
+	const normalized = normalizeToolName(toolName);
 	return KNOWN_APP_NODE_TYPES.find(({ pattern }) => pattern.test(normalized));
+}
+
+function isVerb(word: string): boolean {
+	return TITLE_VERBS.has(word.toLowerCase());
+}
+
+function startsWithVerb(label: string): boolean {
+	return isVerb(label.split(' ')[0] ?? '');
 }
 
 const TARGET_KEYS = [
@@ -109,7 +126,21 @@ const ACTION_VERBS: ReadonlySet<string> = new Set([
 	'set',
 ]);
 
-function inferAppAndAction(fullToolName: string): { appName: string; actionLabel: string } {
+/**
+ * The number of leading words that name a known app, such as 2 for `microsoft teams`.
+ * Returns the full count when the app pattern does not match a leading run of words.
+ */
+function knownAppWordCount(words: readonly string[], appPattern: RegExp): number {
+	for (let count = 1; count <= words.length; count++) {
+		if (appPattern.test(words.slice(0, count).join(' ').toLowerCase())) return count;
+	}
+	return words.length;
+}
+
+function inferAppAndAction(
+	fullToolName: string,
+	knownAppPattern?: RegExp,
+): { appName: string; actionLabel: string } {
 	// MCP tools carry an `mcp_` prefix before the server name. It is not the app.
 	const toolName = fullToolName.replace(/^mcp_+(?=[^_])/i, '');
 	// MCP or prefixed names: e.g. "linear__create_issue", "slack:post_message", "gmail_send_email"
@@ -126,6 +157,21 @@ function inferAppAndAction(fullToolName: string): { appName: string; actionLabel
 	// A name that starts with a verb, such as `edit_message`, has no app. Keep the verb.
 	if (parts.length >= 2 && ACTION_VERBS.has(parts[0].toLowerCase())) {
 		return { appName: titleCase(toolName), actionLabel: sentenceCase(toolName) };
+	}
+	// An app name can have more than one word, such as `microsoft_teams_send_message`.
+	// Every word before the first verb is the app, unless a known app covers fewer of them.
+	// The other words name the object, as in `hubspot_contact_create`: they go after the verb.
+	const verbIndex = parts.findIndex((part, index) => index > 0 && isVerb(part));
+	if (verbIndex > 0) {
+		const beforeVerb = parts.slice(0, verbIndex);
+		const appWordCount = knownAppPattern
+			? knownAppWordCount(beforeVerb, knownAppPattern)
+			: beforeVerb.length;
+		const [verb, ...afterVerb] = parts.slice(verbIndex);
+		return {
+			appName: titleCase(beforeVerb.slice(0, appWordCount).join(' ')),
+			actionLabel: sentenceCase([verb, ...beforeVerb.slice(appWordCount), ...afterVerb].join(' ')),
+		};
 	}
 	if (parts.length >= 2) {
 		const [app, ...rest] = parts;
@@ -212,8 +258,11 @@ export function isHeldWriteToolCall(toolCall: ToolCall): boolean {
 
 export function extractHeldActions(toolCalls: readonly ToolCall[]): AgentHeldAction[] {
 	return toolCalls.filter(isHeldWriteToolCall).map((toolCall) => {
-		const { appName: inferredAppName, actionLabel } = inferAppAndAction(toolCall.tool);
 		const knownApp = inferKnownApp(toolCall.tool);
+		const { appName: inferredAppName, actionLabel } = inferAppAndAction(
+			toolCall.tool,
+			knownApp?.pattern,
+		);
 		const appName = knownApp?.name ?? inferredAppName;
 		return {
 			actionId: toolCall.toolCallId,
@@ -237,6 +286,151 @@ export function heldActionRowLabel(action: AgentHeldAction): string {
 	return i18n.baseText('agents.testRun.holdReplay.actionRow', {
 		interpolate: { app: action.appName, action: action.actionLabel },
 	});
+}
+
+export type HeldActionTargetKind = 'issue' | 'channel' | 'recipient' | 'sheet';
+
+export interface HeldActionTarget {
+	kind: HeldActionTargetKind;
+	text: string;
+	/** The row of a sheet target, when the action names one. */
+	row?: string;
+}
+
+const TITLE_VERBS: ReadonlySet<string> = new Set([
+	...ACTION_VERBS,
+	'assign',
+	'cancel',
+	'close',
+	'comment',
+	'complete',
+	'invite',
+	'move',
+	'publish',
+	'reopen',
+	'schedule',
+	'share',
+	'submit',
+	'upload',
+]);
+
+const ISSUE_KEY_KEYS = ['issueKey', 'issueId', 'issue', 'identifier', 'key', 'ticket', 'ticketId'];
+// Not `number`: SMS and phone tools use it for a phone number.
+const ISSUE_NUMBER_KEYS = ['issueNumber'];
+const CHANNEL_KEYS = ['channel', 'channelName', 'channelId'];
+const RECIPIENT_KEYS = ['to', 'recipient', 'recipients', 'sendTo', 'toEmail'];
+const SHEET_KEYS = ['sheetName', 'sheet', 'tab', 'tableName', 'table'];
+const ROW_KEYS = ['rowNumber', 'row', 'rowIndex', 'rowId'];
+
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9]+-\d+$/;
+/**
+ * Slack channel names are lowercase and have a letter. Channel IDs, such as `C0123ABC`
+ * in Slack or `1234567890` in Discord, do not get a `#`.
+ */
+const CHANNEL_NAME_PATTERN = /^(?=[a-z0-9._-]*[a-z])[a-z0-9][a-z0-9._-]*$/;
+
+/** A plain value, or the shown value of a resource locator, such as `{ value, cachedResultName }`. */
+function readText(value: unknown): string | undefined {
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+	if (typeof value === 'string') return value.trim() || undefined;
+	if (isRecord(value)) {
+		return readText(value.cachedResultName) ?? readText(value.value);
+	}
+	return undefined;
+}
+
+function firstText(input: Record<string, unknown>, keys: readonly string[]): string | undefined {
+	for (const key of keys) {
+		const text = readText(input[key]);
+		if (text) return text;
+	}
+	return undefined;
+}
+
+function readRecipients(input: Record<string, unknown>): string | undefined {
+	for (const key of RECIPIENT_KEYS) {
+		const value = input[key];
+		const list = Array.isArray(value)
+			? value.map(readText).filter((item): item is string => Boolean(item))
+			: (readText(value)
+					?.split(',')
+					.map((item) => item.trim())
+					.filter(Boolean) ?? []);
+		if (list.length === 0) continue;
+		if (list.length === 1) return list[0];
+		return i18n.baseText('agents.testRun.holdReplay.targetMore', {
+			interpolate: { first: list[0], count: String(list.length - 1) },
+		});
+	}
+	return undefined;
+}
+
+/**
+ * The object that an action changes, from the tool arguments: an issue key, a channel,
+ * a recipient, or a sheet and row. Returns nothing when the arguments name none of these.
+ */
+export function heldActionTarget(input: unknown): HeldActionTarget | undefined {
+	if (!isRecord(input)) return undefined;
+
+	for (const key of ISSUE_KEY_KEYS) {
+		const text = readText(input[key]);
+		if (text && ISSUE_KEY_PATTERN.test(text)) return { kind: 'issue', text };
+	}
+	const issueNumber = firstText(input, ISSUE_NUMBER_KEYS);
+	if (issueNumber && /^\d+$/.test(issueNumber)) return { kind: 'issue', text: `#${issueNumber}` };
+
+	const channel = firstText(input, CHANNEL_KEYS);
+	if (channel) {
+		const text = CHANNEL_NAME_PATTERN.test(channel) ? `#${channel}` : channel;
+		return { kind: 'channel', text };
+	}
+
+	const recipients = readRecipients(input);
+	if (recipients) return { kind: 'recipient', text: recipients };
+
+	const sheet = firstText(input, SHEET_KEYS);
+	if (sheet) {
+		const row = firstText(input, ROW_KEYS);
+		return row ? { kind: 'sheet', text: sheet, row } : { kind: 'sheet', text: sheet };
+	}
+
+	return undefined;
+}
+
+/** The target that the title names. A title needs a verb to put the target after. */
+function titleTarget(action: AgentHeldAction): HeldActionTarget | undefined {
+	if (!startsWithVerb(action.actionLabel)) return undefined;
+	return heldActionTarget(action.input);
+}
+
+/** True when `heldActionTitle` names the target, so a caller need not show it again. */
+export function heldActionTitleNamesTarget(action: AgentHeldAction): boolean {
+	return titleTarget(action) !== undefined;
+}
+
+/**
+ * Names an action by its verb, object and target, such as `Update issue BILL-482`.
+ * Falls back to `heldActionRowLabel` when the action has no verb or no known target.
+ */
+export function heldActionTitle(action: AgentHeldAction): string {
+	const target = titleTarget(action);
+	if (!target) return heldActionRowLabel(action);
+
+	const interpolate = { action: action.actionLabel, target: target.text };
+	switch (target.kind) {
+		case 'issue':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.issue', { interpolate });
+		case 'channel':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.channel', { interpolate });
+		case 'recipient':
+			return i18n.baseText('agents.testRun.holdReplay.actionTitle.recipient', { interpolate });
+		case 'sheet':
+			return target.row
+				? i18n.baseText('agents.testRun.holdReplay.actionTitle.sheetRow', {
+						interpolate: { ...interpolate, row: target.row },
+					})
+				: i18n.baseText('agents.testRun.holdReplay.actionTitle.sheet', { interpolate });
+	}
 }
 
 export function formatPreviewEntries(input: unknown): Array<{ key: string; value: string }> {

@@ -12,6 +12,7 @@ const mockedWriteFileSync = vi.mocked(fs.writeFileSync);
 interface ExportFlags {
 	skillId?: string[];
 	includeSkills?: boolean;
+	includeSkillAvailability?: boolean;
 	agentId?: string[];
 	workflowId?: string[];
 	folderId?: string[];
@@ -572,6 +573,27 @@ it('exports selected Skills and includes the saved count', async () => {
 		expect.anything(),
 		expect.objectContaining({ skillIds: ['one', 'two'] }),
 	);
+});
+
+it.each([
+	{ selection: 'Skill', flags: { skillId: ['one'] } },
+	{ selection: 'project', flags: { projectId: ['project'], includeSkills: true } },
+])('passes include-skill-availability with a $selection selection', async ({ flags }) => {
+	const { command, exportPackage } = stubCommand({
+		...flags,
+		includeSkillAvailability: true,
+		output: '/tmp/skills.n8np',
+	});
+	await command.run();
+	expect(exportPackage).toHaveBeenCalledWith(
+		expect.objectContaining({ includeSkillAvailability: true }),
+	);
+});
+
+it('leaves out include-skill-availability when it is not set', async () => {
+	const { command, exportPackage } = stubCommand({ skillId: ['one'], output: '/tmp/skills.n8np' });
+	await command.run();
+	expect(exportPackage.mock.calls[0][0]).not.toHaveProperty('includeSkillAvailability');
 });
 
 it('requires project selection for include-skills', async () => {

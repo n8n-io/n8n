@@ -50,12 +50,48 @@ jobs:
       # Close first: marking a PR updates it, so a PR marked in this run is not
       # closed in the same run. Activity after the mark also updates the PR,
       # which delays the close.
+      #
+      # A PR with activity from a person (commit, force push, comment or review)
+      # after the mark is not closed. The label is removed instead, so the PR
+      # starts a new 14 + 7 day period. Bot activity does not count.
+      # If the mark is not in the last 100 timeline items, there was activity.
       - name: Close drafts marked stale 7+ days ago
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          QUERY: |
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) {
+                  timelineItems(last: 100, itemTypes: [LABELED_EVENT, PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, ISSUE_COMMENT, PULL_REQUEST_REVIEW]) {
+                    nodes {
+                      __typename
+                      ... on LabeledEvent { createdAt label { name } }
+                      ... on PullRequestCommit { commit { committedDate } }
+                      ... on HeadRefForcePushedEvent { createdAt actor { __typename } }
+                      ... on IssueComment { createdAt author { __typename } }
+                      ... on PullRequestReview { createdAt author { __typename } }
+                    }
+                  }
+                }
+              }
+            }
+          ACTIVE_JQ: |
+            .data.repository.pullRequest.timelineItems.nodes
+            | ([.[] | select(.__typename == "LabeledEvent" and .label.name == "stale:draft") | .createdAt] | max) as $marked
+            | $marked == null or any(.[];
+                (.commit.committedDate // .createdAt) > $marked
+                and .__typename != "LabeledEvent"
+                and ((.author // .actor // {}).__typename != "Bot"))
         run: |
           for pr in $(gh pr list --limit 1000 --json number,isCrossRepository --jq "$JQ" \
             --search "$FILTER label:stale:draft updated:<$(date -u -d '7 days ago' +%F)"); do
+            active=$(gh api graphql -f query="$QUERY" -F owner="${GH_REPO%/*}" \
+              -F name="${GH_REPO#*/}" -F number="$pr" --jq "$ACTIVE_JQ")
+            if [ "$active" = true ]; then
+              echo "Unmark #$pr (activity after the mark)"
+              [ "$DRY_RUN" = true ] || gh pr edit "$pr" --remove-label stale:draft
+              continue
+            fi
             echo "Close #$pr"
             [ "$DRY_RUN" = true ] || gh pr close "$pr" --comment \
               "Closing this draft PR because it had no activity for 3 weeks. The branch is not deleted. To continue, reopen the PR."

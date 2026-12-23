@@ -46,6 +46,22 @@ describe('WorkflowRepository', () => {
 			});
 		});
 
+		test('leaves archived workflows out when asked to', async () => {
+			await createWorkflow({ settings: {} });
+			await createWorkflow({ settings: { engineType: 'v2' } });
+			await createWorkflow({ settings: { engineType: 'v2' }, isArchived: true });
+			await createWorkflow({ settings: {}, isArchived: true });
+
+			expect(await repository.getCountByEngine()).toEqual({
+				total: { v1: 2, v2: 2 },
+				active: { v1: 0, v2: 0 },
+			});
+			expect(await repository.getCountByEngine({ excludeArchived: true })).toEqual({
+				total: { v1: 1, v2: 1 },
+				active: { v1: 0, v2: 0 },
+			});
+		});
+
 		test('returns zero counts on an empty instance', async () => {
 			const counts = await repository.getCountByEngine();
 

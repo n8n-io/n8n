@@ -69,7 +69,8 @@ type EndpointGroup =
 	| 'test-webhooks'
 	| 'type-availability-policies'
 	| 'execution-limits'
-	| 'mcp-servers';
+	| 'mcp-servers'
+	| 'custom-fields';
 
 type ModuleName =
 	| 'inbox'
@@ -98,7 +99,8 @@ type ModuleName =
 	| 'scim'
 	| 'skills'
 	| 'execution-ledger'
-	| 'execution-limits';
+	| 'execution-limits'
+	| 'custom-fields';
 
 export interface SetupProps {
 	endpointGroups?: EndpointGroup[];

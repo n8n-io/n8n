@@ -636,15 +636,23 @@ describe('N8nClient', () => {
 		});
 
 		describe('exportPackage', () => {
-			it.each([{ skillIds: ['skill-1'] }, { projectIds: ['project-1'], includeSkills: true }])(
-				'forwards the Skill export options %j',
-				async (fields) => {
-					fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-					await client.exportPackage(fields);
-					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-					expect(JSON.parse(init.body as string)).toEqual(fields);
-				},
-			);
+			it.each([
+				{ skillIds: ['skill-1'] },
+				{ projectIds: ['project-1'], includeSkills: true },
+				{ skillIds: ['skill-1'], includeSkillAvailability: true },
+			])('forwards the Skill export options %j', async (fields) => {
+				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+				await client.exportPackage(fields);
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(JSON.parse(init.body as string)).toEqual(fields);
+			});
+
+			it('leaves out includeSkillAvailability when it is false', async () => {
+				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+				await client.exportPackage({ skillIds: ['skill-1'], includeSkillAvailability: false });
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(JSON.parse(init.body as string)).toEqual({ skillIds: ['skill-1'] });
+			});
 
 			it('posts Agent and workflow IDs as JSON and returns the archive bytes', async () => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1, 2, 3])));

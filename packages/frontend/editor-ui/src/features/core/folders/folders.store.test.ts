@@ -4,6 +4,7 @@ import { faker } from '@faker-js/faker';
 
 import { useFoldersStore } from './folders.store';
 import * as foldersApi from './folders.api';
+import * as workflowsApi from '@/app/api/workflows';
 import * as workflowsEEApi from '@/app/api/workflows.ee';
 import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import type { ChangeLocationSearchResponseItem } from './folders.types';
@@ -238,6 +239,36 @@ describe('folders.store', () => {
 				folderId,
 			);
 		});
+	});
+
+	describe('fetchTotalWorkflowsAndFoldersCount', () => {
+		it.each([
+			{ page: 'shared page', onlySharedWithMe: true, includeFolders: undefined, sharedFlag: true },
+			{
+				page: 'project page',
+				onlySharedWithMe: false,
+				includeFolders: true,
+				sharedFlag: undefined,
+			},
+		])(
+			'sends only the flags that are on for the $page',
+			async ({ onlySharedWithMe, includeFolders, sharedFlag }) => {
+				vi.spyOn(workflowsApi, 'getWorkflowsAndFolders').mockResolvedValue({
+					count: 0,
+					data: [],
+				});
+
+				await foldersStore.fetchTotalWorkflowsAndFoldersCount('p1', undefined, onlySharedWithMe);
+
+				expect(workflowsApi.getWorkflowsAndFolders).toHaveBeenCalledWith(
+					rootStore.restApiContext,
+					{ projectId: 'p1', parentFolderId: undefined },
+					{ skip: 0, take: 1 },
+					includeFolders,
+					sharedFlag,
+				);
+			},
+		);
 	});
 
 	describe('moveFolderToProject', () => {

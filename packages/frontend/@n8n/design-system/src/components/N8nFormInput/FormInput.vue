@@ -145,7 +145,7 @@ const validationError = computed<{ message: string } | null>(() => {
 	if (error) {
 		if ('messageKey' in error) {
 			return {
-				message: t(error.messageKey, error.options),
+				message: t(error.messageKey, error.options, error.count),
 			};
 		} else {
 			return {

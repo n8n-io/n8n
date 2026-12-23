@@ -17,7 +17,14 @@ import {
 	KnowledgeFileStore,
 	type KnowledgeFileStorageReference,
 } from '../files/knowledge-file-store';
-import { KnowledgeFileService } from '../files/knowledge-file.service';
+import {
+	KnowledgeFileService,
+	toTextUpload,
+	type KnowledgeTextFile,
+	type KnowledgeUpload,
+} from '../files/knowledge-file.service';
+import { collectionStorageLimitError } from '../files/knowledge-storage-limit.error';
+import { KnowledgeStorageUsageService } from '../files/knowledge-storage-usage.service';
 import { KnowledgeUploadError } from '../files/knowledge-upload.error';
 import { cleanupUploadedTempFiles } from '../files/knowledge-upload.middleware';
 import {
@@ -40,6 +47,10 @@ import {
  */
 const MAX_FILE_SIZE_BYTES = MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES;
 
+function totalUploadSize(files: Pick<KnowledgeUpload, 'size'>[]): number {
+	return files.reduce((total, file) => total + file.size, 0);
+}
+
 /** A stored collection file with the telemetry hash of its original bytes. */
 export interface KnowledgeCollectionFileUploadResult {
 	file: KnowledgeCollectionFileDto;
@@ -59,6 +70,7 @@ export class KnowledgeCollectionFileService {
 		private readonly config: KnowledgeConfig,
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly storageUsage: KnowledgeStorageUsageService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -92,27 +104,98 @@ export class KnowledgeCollectionFileService {
 			await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
 			this.knowledgeFileService.validateUploadMetadata(files);
 			this.validateFileSizes(files);
-			const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
-			this.validateUploadBatch({ existingFiles, files });
 
-			const uploadedFiles: KnowledgeFile[] = [];
-			const results: KnowledgeCollectionFileUploadResult[] = [];
-			try {
-				for (const file of files) {
-					const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
-					const stored = await this.storeFile({ user, projectId, collectionId, file });
-					uploadedFiles.push(stored);
-					results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
-				}
-			} catch (error) {
-				await this.cleanupFailedUploadBatch(uploadedFiles);
-				throw error;
-			}
+			const uploads = files.map((file) => this.toMulterUpload(file));
 
-			return results;
+			return await this.storeUploads({
+				user,
+				projectId,
+				collectionId,
+				uploads,
+				hash: async (index) =>
+					await this.knowledgeFileService.hashUploadedFileForTelemetry(files[index]),
+			});
 		} finally {
 			await cleanupUploadedTempFiles(files);
 		}
+	}
+
+	/**
+	 * Stores text documents through the same checks and storage as an upload.
+	 * For callers without a multer request, such as the eval restore. Rejects a
+	 * `.pdf` name: a PDF is a binary file, and these callers pass plain text only.
+	 */
+	async uploadTextFiles({
+		user,
+		projectId,
+		collectionId,
+		files,
+	}: KnowledgeCollectionRef & {
+		user: User;
+		files: KnowledgeTextFile[];
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
+		await this.catalogService.getInProject(user, { projectId, collectionId }, 'agent:update');
+
+		const uploads = files.map(toTextUpload);
+		this.knowledgeFileService.validateTextUploads(uploads);
+		this.knowledgeFileService.validateUploadMetadata(uploads);
+		this.validateFileSizes(uploads);
+
+		return await this.storeUploads({
+			user,
+			projectId,
+			collectionId,
+			uploads,
+			// The hash exists only for telemetry, and a seed is not user content.
+			hash: async () => undefined,
+		});
+	}
+
+	/** The checks of the whole batch, then one stored file after the other. A failure removes the files already stored. */
+	private async storeUploads({
+		user,
+		projectId,
+		collectionId,
+		uploads,
+		hash,
+	}: KnowledgeCollectionRef & {
+		user: User;
+		uploads: KnowledgeUpload[];
+		hash: (index: number) => Promise<string | undefined>;
+	}): Promise<KnowledgeCollectionFileUploadResult[]> {
+		const existingFiles = await this.fileRepository.findByCollectionId(collectionId, {});
+		this.validateUploadBatch({ existingFiles, files: uploads });
+		await this.storageUsage.assertCollectionAgentsHaveRoom(
+			collectionId,
+			totalUploadSize(uploads),
+			{},
+		);
+
+		const uploadedFiles: KnowledgeFile[] = [];
+		const results: KnowledgeCollectionFileUploadResult[] = [];
+		try {
+			for (const [index, file] of uploads.entries()) {
+				const contentHash = await hash(index);
+				const stored = await this.storeFile({ user, projectId, collectionId, file });
+				uploadedFiles.push(stored);
+				results.push({ file: toKnowledgeCollectionFileDto(stored), contentHash });
+			}
+		} catch (error) {
+			await this.cleanupFailedUploadBatch(uploadedFiles);
+			throw error;
+		}
+
+		return results;
+	}
+
+	private toMulterUpload(file: Express.Multer.File): KnowledgeUpload {
+		return {
+			originalname: file.originalname,
+			mimetype: file.mimetype,
+			size: file.size,
+			readOriginal: () => [],
+			readContent: async () => await this.knowledgeFileService.prepareUploadContent(file),
+		};
 	}
 
 	/**
@@ -156,10 +239,22 @@ export class KnowledgeCollectionFileService {
 			const existingFiles = (await this.fileRepository.findByCollectionId(collectionId, {})).filter(
 				({ id }) => id !== fileId,
 			);
-			this.validateUploadBatch({ existingFiles, files: [file] });
+			this.assertUniqueNames({ existingFiles, files: [file] });
+			// A file of the same size or a smaller one makes room, like a delete, so no limit refuses it.
+			const addedBytes = file.size - replacedFile.fileSizeBytes;
+			if (addedBytes > 0) {
+				this.assertWithinCollectionLimit({ existingFiles, files: [file] });
+				await this.storageUsage.assertCollectionAgentsHaveRoom(collectionId, addedBytes, {});
+			}
 
 			const contentHash = await this.knowledgeFileService.hashUploadedFileForTelemetry(file);
-			const stored = await this.storeFile({ user, projectId, collectionId, file, replacedFile });
+			const stored = await this.storeFile({
+				user,
+				projectId,
+				collectionId,
+				file: this.toMulterUpload(file),
+				replacedFile,
+			});
 
 			return { file: toKnowledgeCollectionFileDto(stored), contentHash };
 		} finally {
@@ -202,7 +297,7 @@ export class KnowledgeCollectionFileService {
 	}
 
 	/** Rejects a file above the fixed limit. The configured file size limit has no upper bound. */
-	private validateFileSizes(files: Express.Multer.File[]) {
+	private validateFileSizes(files: Pick<KnowledgeUpload, 'originalname' | 'size'>[]) {
 		for (const file of files) {
 			if (file.size > MAX_FILE_SIZE_BYTES) {
 				throw new KnowledgeUploadError(
@@ -213,32 +308,44 @@ export class KnowledgeCollectionFileService {
 		}
 	}
 
-	/**
-	 * Rejects an upload that takes the collection above the total size limit, the
-	 * limit of the knowledge base of an agent. Then rejects a name that a file of
-	 * the collection or of the same upload has. The name check compares stored
-	 * names: a PDF is stored as text, so `a.pdf` and `a.txt` cannot both be in one
-	 * collection.
-	 */
-	private validateUploadBatch({
+	/** Rejects an upload that takes the collection over its size limit or repeats a file name. */
+	private validateUploadBatch(batch: {
+		existingFiles: KnowledgeFile[];
+		files: Pick<KnowledgeUpload, 'originalname' | 'size'>[];
+	}) {
+		this.assertWithinCollectionLimit(batch);
+		this.assertUniqueNames(batch);
+	}
+
+	/** The limit of the total size of a collection is the limit of the knowledge base of an agent. */
+	private assertWithinCollectionLimit({
 		existingFiles,
 		files,
 	}: {
 		existingFiles: KnowledgeFile[];
-		files: Express.Multer.File[];
+		files: Pick<KnowledgeUpload, 'size'>[];
 	}) {
 		const existingTotalSizeBytes = existingFiles.reduce(
 			(total, file) => total + file.fileSizeBytes,
 			0,
 		);
-		const uploadTotalSizeBytes = files.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > this.config.maxTotalSizeBytes) {
-			throw new KnowledgeUploadError(
-				`Collection limit reached. The total size can't be larger than ${formatMbOrGb(this.config.maxTotalSizeBytes)}.`,
-				'total_limit',
-			);
+		if (existingTotalSizeBytes + totalUploadSize(files) > this.config.maxTotalSizeBytes) {
+			throw collectionStorageLimitError(this.config.maxTotalSizeBytes);
 		}
+	}
 
+	/**
+	 * Rejects a name that a file of the collection or of the same upload has. The check
+	 * compares stored names: a PDF is stored as text, so `a.pdf` and `a.txt` cannot both
+	 * be in one collection.
+	 */
+	private assertUniqueNames({
+		existingFiles,
+		files,
+	}: {
+		existingFiles: KnowledgeFile[];
+		files: Pick<KnowledgeUpload, 'originalname'>[];
+	}) {
 		const contentFileNames = new Set(
 			existingFiles.map((file) => toKnowledgeContentFileName(file.name)),
 		);
@@ -269,11 +376,11 @@ export class KnowledgeCollectionFileService {
 		user: User;
 		projectId: string;
 		collectionId: string;
-		file: Express.Multer.File;
+		file: KnowledgeUpload;
 		replacedFile?: KnowledgeFile;
 	}): Promise<KnowledgeFile> {
 		const fileId = generateNanoId();
-		const content = await this.knowledgeFileService.prepareUploadContent(file);
+		const content = await file.readContent();
 
 		const storageReference = await this.fileStore.write({ collectionId, fileId }, content, {
 			fileName: toKnowledgeContentFileName(file.originalname),

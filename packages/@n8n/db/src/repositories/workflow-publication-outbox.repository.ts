@@ -1,6 +1,6 @@
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import { Brackets, DataSource, In } from '@n8n/typeorm';
+import { Brackets, DataSource, In, MoreThan } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
@@ -80,6 +80,15 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			records.push(...latest);
 		}
 		return records;
+	}
+
+	/** Whether a user publish, unpublish or archive was requested for the workflow after `record`. */
+	async hasLaterPublishRequest(record: WorkflowPublicationOutbox): Promise<boolean> {
+		return await this.existsBy({
+			workflowId: record.workflowId,
+			id: MoreThan(record.id),
+			reason: WorkflowPublicationReason.Publish,
+		});
 	}
 
 	/**

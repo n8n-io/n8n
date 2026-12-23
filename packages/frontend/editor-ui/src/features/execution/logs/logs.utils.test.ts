@@ -27,6 +27,7 @@ import {
 	createEmptyRunExecutionData,
 	createRunExecutionData,
 	NodeConnectionTypes,
+	NodeOperationError,
 } from 'n8n-workflow';
 import type { ExecutionError, ITaskData, ITaskStartedData, IRunExecutionData } from 'n8n-workflow';
 import {
@@ -1748,6 +1749,62 @@ describe(restoreChatHistory, () => {
 		).toEqual([
 			{ id: expect.any(String), sender: 'user', text: 'test input' },
 			{ id: 'test-exec-id', sender: 'bot', text: 'test output' },
+		]);
+	});
+
+	it('should return user input and formatted error bot message for an errored execution', () => {
+		const memoryNode = createTestNode({ name: 'Postgres Chat Memory' });
+		const agentNode = createTestNode({ name: 'AI Agent', type: AGENT_NODE_TYPE });
+
+		const result = restoreChatHistory({
+			id: 'test-exec-id',
+			workflowData: createTestWorkflow({
+				nodes: [
+					createTestNode({ name: 'Chat', type: CHAT_TRIGGER_NODE_TYPE }),
+					agentNode,
+					memoryNode,
+				],
+			}),
+			data: createRunExecutionData({
+				resultData: {
+					lastNodeExecuted: agentNode.name,
+					runData: {
+						Chat: [
+							createTestTaskData({
+								startTime: Date.parse('2025-04-20T00:00:01.000Z'),
+								data: {
+									[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Test the code tool' } }]],
+								},
+							}),
+						],
+						[agentNode.name]: [
+							createTestTaskData({
+								startTime: Date.parse('2025-04-20T00:00:02.000Z'),
+								executionStatus: 'error',
+								error: new NodeOperationError(
+									memoryNode,
+									'The service refused the connection - perhaps it is offline',
+								),
+							}),
+						],
+					},
+				},
+			}),
+			finished: true,
+			mode: 'manual',
+			status: 'error',
+			startedAt: '2025-04-20T00:00:00.000Z',
+			createdAt: '2025-04-20T00:00:00.000Z',
+		});
+
+		expect(result).toHaveLength(2);
+		expect(result).toEqual([
+			{ id: expect.any(String), sender: 'user', text: 'Test the code tool' },
+			{
+				id: 'test-exec-id',
+				sender: 'bot',
+				text: '[ERROR: The service refused the connection - perhaps it is offline]',
+			},
 		]);
 	});
 });

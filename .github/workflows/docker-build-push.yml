@@ -1,10 +1,5 @@
-# This workflow is used to build and push the Docker image for n8nio/n8n and n8nio/runners
-#
-# - Uses docker-config.mjs for context determination, this determines what needs to be built based on the trigger
-# - Uses docker-tags.mjs for tag generation, this generates the tags for the images
-
 name: 'Docker: Build and Push'
-run-name: "${{ github.event_name == 'workflow_dispatch' && format('Docker: Build and Push {0} (push={1}, arm64={2}, attest={3})', github.ref_name, inputs.push_enabled, inputs.include_arm64, inputs.create_attestations) || '' }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && format('Docker: Build and Push {0} (push={1}, arm64={2})', github.ref_name, inputs.push_enabled, inputs.include_arm64) || '' }}"
 
 env:
   NODE_OPTIONS: '--max-old-space-size=7168'
@@ -14,13 +9,22 @@ on:
     - cron: '0 0 * * *'
 
   workflow_call:
+    secrets:
+      DOCKER_USERNAME:
+        required: true
+      DOCKER_PASSWORD:
+        required: true
+      QBOT_SLACK_TOKEN:
+        required: false
+      SENTRY_AUTH_TOKEN:
+        required: false
     inputs:
       n8n_version:
         description: 'N8N version to build'
         required: true
         type: string
       release_type:
-        description: 'Release type (stable, nightly, dev)'
+        description: 'Release type (stable or rc)'
         required: false
         type: string
         default: 'stable'
@@ -30,15 +34,13 @@ on:
         type: boolean
         default: true
       ref:
-        description: 'Git ref (branch/tag/sha) to build from. Empty checks out the triggering ref.'
+        description: 'Must be empty. The release builder uses the triggering commit.'
         required: false
         type: string
         default: ''
-      date_tag:
-        description: 'Optional date suffix for an extra <version>-<date> tag (e.g. 20260625)'
-        required: false
+      smoke_channel:
         type: string
-        default: ''
+        default: stable
       create_attestations:
         description: 'Create release provenance, VEX, and SBOM attestations'
         required: false
@@ -101,11 +103,6 @@ on:
         description: 'URL to call after the build is successful'
         required: false
         type: string
-      create_attestations:
-        description: 'Rehearse the release attestation jobs (provenance, VEX, SBOM) against the pushed branch images'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -121,17 +118,42 @@ jobs:
       push_to_docker: ${{ steps.context.outputs.push_to_docker }}
       build_matrix: ${{ steps.context.outputs.build_matrix }}
       short_sha: ${{ steps.sha.outputs.short_sha }}
+      source_sha: ${{ steps.sha.outputs.source_sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Resolve built commit SHA
         id: sha
-        # From the checked-out working tree (honours `ref`), not GITHUB_SHA — which
-        # is the triggering ref (e.g. master) and would mislabel a ref-override build.
-        run: echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "short_sha=$(git rev-parse --short=7 HEAD)"
+            echo "source_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Authorize the release source
+        id: authorize
+        if: inputs.create_attestations || github.event_name == 'pull_request' || inputs.n8n_version != ''
+        env:
+          ACTION: ${{ github.event.action }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          CHECKOUT_SHA: ${{ steps.sha.outputs.source_sha }}
+          SOURCE_REF: ${{ inputs.ref }}
+          ATTEST: ${{ inputs.create_attestations }}
+          PUSH: ${{ inputs.push_enabled }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY" == n8n-io/n8n && "$GITHUB_EVENT_NAME" == pull_request ]] || exit 1
+          [[ "$ACTION" == closed && "$MERGED" == true && "$GITHUB_REF_PROTECTED" == true ]] || exit 1
+          [[ "$BASE" == release/?* && "$GITHUB_REF" == "refs/heads/$BASE" ]] || exit 1
+          [[ "$GITHUB_WORKFLOW_REF" == "n8n-io/n8n/.github/workflows/release-publish.yml@$GITHUB_REF" ]] || exit 1
+          [[ "$MERGE_SHA" == "$GITHUB_SHA" && "$CHECKOUT_SHA" == "$GITHUB_SHA" ]] || exit 1
+          [[ -z "$SOURCE_REF" && "$PUSH" == true && "$ATTEST" == true ]] || exit 1
 
       - name: Determine build context
         id: context
@@ -142,6 +164,10 @@ jobs:
           INCLUDE_ARM64: ${{ inputs.include_arm64 }}
           GITHUB_REF: ${{ github.ref_name }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$N8N_VERSION" = "$(jq -er .version package.json)"
+            [[ "$RELEASE_TYPE" == stable || "$RELEASE_TYPE" == rc ]]
+          fi
           node .github/scripts/docker/docker-config.mjs \
             --event "${{ github.event_name }}" \
             --pr "${{ github.event.pull_request.number }}" \
@@ -152,6 +178,9 @@ jobs:
             --include-arm64 "$INCLUDE_ARM64"
 
   build-app:
+    outputs:
+      context_id: ${{ steps.context_upload.outputs.artifact-id }}
+      context_sha: ${{ steps.archive.outputs.sha }}
     name: Build application for Docker images
     needs: determine-build-context
     runs-on: blacksmith-8vcpu-ubuntu-2204
@@ -160,9 +189,9 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.determine-build-context.outputs.source_sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -181,20 +210,29 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           build-command: pnpm build:n8n
         env:
+          TURBO_CACHE: ${{ inputs.create_attestations && 'local:rw' || 'local:rw,remote:rw' }}
           RELEASE: ${{ needs.determine-build-context.outputs.n8n_version }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
-      # Blacksmith routes actions/cache through its cache backend. The cache archive
-      # preserves pnpm symlinks and executable modes across the job boundary.
-      - name: Save Docker build context
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Archive the build context with file modes and symlinks
+        id: archive
+        shell: bash
+        run: |
+          tar -cf - compiled dist/task-runner-javascript | zstd -T0 -1 > "$RUNNER_TEMP/context.tar.zst"
+          echo "sha=$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: context_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          key: docker-build-context-v1-${{ github.run_id }}
-          path: |
-            compiled
-            dist/task-runner-javascript
+          name: docker-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/context.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
 
   build-and-push-docker:
+    outputs:
+      amd64: ${{ steps.digests.outputs.amd64 }}
+      arm64: ${{ steps.digests.outputs.arm64 }}
     name: Build and Push Docker Image (${{ matrix.platform }})
     needs: [determine-build-context, build-app]
     runs-on: ${{ matrix.runner }}
@@ -205,72 +243,24 @@ jobs:
       packages: write
     strategy:
       matrix: ${{ fromJSON(needs.determine-build-context.outputs.build_matrix) }}
-    outputs:
-      image_ref: ${{ steps.determine-tags.outputs.n8n_primary_tag }}
-      primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_primary_tag }}
-      n8n_pc_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_primary_tag }}
-      n8n_pc_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_sha_primary_tag }}
-      n8n_pc_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_date_primary_tag }}
-      n8n_debian_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_primary_tag }}
-      n8n_debian_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_sha_primary_tag }}
-      n8n_debian_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_date_primary_tag }}
-      runners_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_primary_tag }}
-      runners_distroless_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_primary_tag }}
-      n8n_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_sha_primary_tag }}
-      runners_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_sha_primary_tag }}
-      runners_distroless_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_sha_primary_tag }}
-      n8n_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_date_primary_tag }}
-      runners_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_date_primary_tag }}
-      runners_distroless_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_date_primary_tag }}
-      runners_debian_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_primary_tag }}
-      runners_debian_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_sha_primary_tag }}
-      runners_debian_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_date_primary_tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.determine-build-context.outputs.source_sha }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: useblacksmith/setup-docker-builder@a5256a73e30f09e37e3eceb8ca36043d17621d24 # v2.1.0
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
         with:
           # Blacksmith stores a separate Sticky Disk variant per architecture.
           cache-key: n8n-io/n8n
 
-      - name: Restore Docker build context
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          key: docker-build-context-v1-${{ github.run_id }}
-          path: |
-            compiled
-            dist/task-runner-javascript
-          fail-on-cache-miss: true
-
-      - name: Determine Docker tags for all images
-        id: determine-tags
-        env:
-          DATE_TAG: ${{ inputs.date_tag }}
-          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
-        run: |
-          # Build the optional --date flag in shell (not via a template expansion) so
-          # the caller-supplied input never expands directly into the command line.
-          DATE_ARGS=()
-          if [ -n "${DATE_TAG:-}" ]; then DATE_ARGS=(--date "$DATE_TAG"); fi
-
-          node .github/scripts/docker/docker-tags.mjs \
-            --all \
-            --version "${{ needs.determine-build-context.outputs.n8n_version }}" \
-            --platform "${{ matrix.docker_platform }}" \
-            --sha "$SHORT_SHA" \
-            "${DATE_ARGS[@]}" \
-            ${{ needs.determine-build-context.outputs.push_to_docker == 'true' && '--include-docker' || '' }}
-
-          echo "=== Generated Docker Tags ==="
-          grep "_tags=" "$GITHUB_OUTPUT" | while IFS='=' read -r key value; do
-            echo "${key}: ${value%%,*}..."  # Show first tag for brevity
-          done
+          artifact-ids: ${{ needs.build-app.outputs.context_id }}
+          path: ${{ runner.temp }}
 
       - name: Login to Docker registries
         if: needs.determine-build-context.outputs.push_enabled == 'true'
@@ -281,41 +271,35 @@ jobs:
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build and push Docker images
+      - name: Check the application archive and build images
+        shell: bash
         env:
+          EXPECTED: ${{ needs.build-app.outputs.context_sha }}
+          PUSH_ENABLED: ${{ needs.determine-build-context.outputs.push_enabled }}
           N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
           N8N_RELEASE_TYPE: ${{ needs.determine-build-context.outputs.release_type }}
           PLATFORMS: ${{ matrix.docker_platform }}
-          N8N_TAGS: ${{ steps.determine-tags.outputs.n8n_tags }}
-          N8N_PC_TAGS: ${{ steps.determine-tags.outputs.n8n_pc_tags }}
-          N8N_DEBIAN_TAGS: ${{ steps.determine-tags.outputs.n8n_debian_tags }}
-          RUNNERS_TAGS: ${{ steps.determine-tags.outputs.runners_tags }}
-          RUNNERS_DISTROLESS_TAGS: ${{ steps.determine-tags.outputs.runners_distroless_tags }}
-          RUNNERS_DEBIAN_TAGS: ${{ steps.determine-tags.outputs.runners_debian_tags }}
-          PUSH_ENABLED: ${{ needs.determine-build-context.outputs.push_enabled }}
+          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
+          PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
         run: |
-          TARGETS=(n8n runners runners-distroless)
-          if [ -n "$N8N_PC_TAGS" ] && [ "$PUSH_ENABLED" = 'true' ]; then
-            TARGETS+=(n8n-pc)
+          test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
+          tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
+          plan=(distroless)
+          if [[ "$PUSH_ENABLED" == true ]]; then
+            node .github/scripts/docker/docker-tags.mjs --bake > "$RUNNER_TEMP/tags.json"
+            plan=(-f "$RUNNER_TEMP/tags.json" release --set '*.output=type=image,oci-mediatypes=true,push=true')
           fi
-          if [ -n "$N8N_DEBIAN_TAGS" ] && [ "$PUSH_ENABLED" = 'true' ]; then
-            TARGETS+=(n8n-debian runners-debian)
-          fi
+          docker buildx bake -f docker/docker-bake.hcl "${plan[@]}" \
+            --provenance=false --sbom=false --metadata-file "$RUNNER_TEMP/bake-metadata.json"
 
-          # oci-mediatypes keeps the merged manifest an OCI image index. Older
-          # containerd cannot pull a Docker manifest list that has attestation
-          # manifests (#31997). create_multi_arch_manifest asserts the merged
-          # format before the release proceeds.
-          OUTPUT=()
-          if [ "$PUSH_ENABLED" = 'true' ]; then
-            OUTPUT=(--set '*.output=type=image,oci-mediatypes=true,push=true')
-          fi
-
-          docker buildx bake -f docker/docker-bake.hcl "${TARGETS[@]}" \
-            --provenance=false \
-            --sbom=false \
-            --metadata-file /tmp/bake-metadata.json \
-            "${OUTPUT[@]}"
+      - name: Keep only the digests for this architecture
+        id: digests
+        if: needs.determine-build-context.outputs.push_enabled == 'true'
+        env:
+          ARCH: ${{ matrix.platform }}
+        run: |
+          digests=$(jq -ce 'map_values(.["containerimage.digest"])' "$RUNNER_TEMP/bake-metadata.json")
+          echo "$ARCH=$digests" >> "$GITHUB_OUTPUT"
 
   create_multi_arch_manifest:
     name: Create Multi-Arch Manifest
@@ -328,6 +312,8 @@ jobs:
       needs.build-and-push-docker.result == 'success' &&
       needs.determine-build-context.outputs.push_enabled == 'true'
     outputs:
+      targets: ${{ steps.get-digests.outputs.targets }}
+      scans: ${{ steps.get-digests.outputs.scans }}
       n8n_digest: ${{ steps.get-digests.outputs.n8n_digest }}
       n8n_image: ${{ steps.get-digests.outputs.n8n_image }}
       n8n_pc_digest: ${{ steps.get-digests.outputs.n8n_pc_digest }}
@@ -347,6 +333,12 @@ jobs:
           sparse-checkout: .github
           persist-credentials: false
 
+      # The runner's Buildx does not support imagetools create --metadata-file.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver: docker
+          cache-binary: false
       - name: Login to Docker registries
         uses: ./.github/actions/docker-registry-login
         with:
@@ -355,202 +347,15 @@ jobs:
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Create GHCR multi-arch manifests
-        env:
-          BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
-          N8N_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag }}
-          N8N_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_sha_manifest_tag }}
-          N8N_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_date_manifest_tag }}
-          N8N_PC_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
-          N8N_PC_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_sha_manifest_tag }}
-          N8N_PC_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_date_manifest_tag }}
-          N8N_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
-          N8N_DEBIAN_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_sha_manifest_tag }}
-          N8N_DEBIAN_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_date_manifest_tag }}
-          RUNNERS_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
-          RUNNERS_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_sha_manifest_tag }}
-          RUNNERS_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_date_manifest_tag }}
-          RUNNERS_DISTROLESS_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_primary_ghcr_manifest_tag }}
-          RUNNERS_DISTROLESS_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_sha_manifest_tag }}
-          RUNNERS_DISTROLESS_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_date_manifest_tag }}
-          RUNNERS_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
-          RUNNERS_DEBIAN_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_sha_manifest_tag }}
-          RUNNERS_DEBIAN_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_date_manifest_tag }}
-        run: |
-          set -euo pipefail
-          HAS_ARM64="$(node -e "const matrix = JSON.parse(process.env.BUILD_MATRIX); process.stdout.write(String(matrix.platform.includes('arm64')))")"
-
-          create_manifest() {
-            local IMAGE_NAME="$1"
-            local SOURCE_TAG="$2"
-            shift 2
-
-            if [[ -z "$SOURCE_TAG" ]]; then
-              echo "Skipping $IMAGE_NAME - no SHA manifest tag"
-              return
-            fi
-
-            local TAG
-            local -a TAG_ARGS=()
-            for TAG in "$@" "$SOURCE_TAG"; do
-              if [[ -n "$TAG" ]]; then
-                TAG_ARGS+=(--tag "$TAG")
-              fi
-            done
-
-            local -a SOURCES=("${SOURCE_TAG}-amd64")
-            if [[ "$HAS_ARM64" == "true" ]]; then
-              SOURCES+=("${SOURCE_TAG}-arm64")
-            fi
-
-            echo "Creating GHCR manifests for $IMAGE_NAME"
-            docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
-          }
-
-          PIDS=()
-          create_manifest "n8n" "$N8N_SHA_MANIFEST_TAG" "$N8N_MANIFEST_TAG" "$N8N_DATE_MANIFEST_TAG" &
-          PIDS+=("$!")
-          create_manifest "n8n-pc" "$N8N_PC_SHA_MANIFEST_TAG" "$N8N_PC_MANIFEST_TAG" "$N8N_PC_DATE_MANIFEST_TAG" &
-          PIDS+=("$!")
-          create_manifest "n8n-debian" "$N8N_DEBIAN_SHA_MANIFEST_TAG" "$N8N_DEBIAN_MANIFEST_TAG" "$N8N_DEBIAN_DATE_MANIFEST_TAG" &
-          PIDS+=("$!")
-          create_manifest "runners" "$RUNNERS_SHA_MANIFEST_TAG" "$RUNNERS_MANIFEST_TAG" "$RUNNERS_DATE_MANIFEST_TAG" &
-          PIDS+=("$!")
-          create_manifest "runners-distroless" "$RUNNERS_DISTROLESS_SHA_MANIFEST_TAG" "$RUNNERS_DISTROLESS_MANIFEST_TAG" "$RUNNERS_DISTROLESS_DATE_MANIFEST_TAG" &
-          PIDS+=("$!")
-          if [[ -n "$RUNNERS_DEBIAN_MANIFEST_TAG" ]]; then
-            create_manifest "runners-debian" "$RUNNERS_DEBIAN_SHA_MANIFEST_TAG" "$RUNNERS_DEBIAN_MANIFEST_TAG" "$RUNNERS_DEBIAN_DATE_MANIFEST_TAG" &
-            PIDS+=("$!")
-          fi
-
-          FAILED=0
-          for PID in "${PIDS[@]}"; do
-            wait "$PID" || FAILED=1
-          done
-          exit "$FAILED"
-
-      # Gates the release on the format itself. 2.26.0 shipped as a Docker
-      # manifest list and every pull failed on older containerd (#31997). The
-      # exporter flags that keep this an OCI index live in the build job, but
-      # the merge happens here, so this is the only place the published shape
-      # can be asserted. Docker Hub merges separately below and is asserted there.
-      - name: Assert merged GHCR manifests are OCI image indexes
-        env:
-          BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
-          N8N_TAG: ${{ needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag }}
-          N8N_PC_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
-          N8N_DEBIAN_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
-          RUNNERS_TAG: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
-          RUNNERS_DISTROLESS_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_primary_ghcr_manifest_tag }}
-          RUNNERS_DEBIAN_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
-        run: |
-          set -euo pipefail
-          EXPECT="$(node -e "const matrix = JSON.parse(process.env.BUILD_MATRIX); process.stdout.write(String(matrix.platform.length))")"
-
-          for TAG in "$N8N_TAG" "$N8N_PC_TAG" "$N8N_DEBIAN_TAG" "$RUNNERS_TAG" "$RUNNERS_DISTROLESS_TAG" "$RUNNERS_DEBIAN_TAG"; do
-            [[ -n "$TAG" ]] || continue
-            node .github/scripts/docker/assert-manifest-format.mjs "$TAG" --expect-platforms "$EXPECT"
-          done
-
-      - name: Create Docker Hub manifests
-        if: needs.determine-build-context.outputs.push_to_docker == 'true'
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DATE_TAG: ${{ inputs.date_tag }}
-          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
-          N8N_PC_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
-          N8N_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
-          RUNNERS_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
-        run: |
-          set -euo pipefail
-          VERSION="${{ needs.determine-build-context.outputs.n8n_version }}"
-          DOCKER_BASE="$DOCKER_USERNAME"
-
-          # Create manifests for each image type
-          declare -A images=(
-            ["n8n"]="${VERSION}"
-            ["runners"]="${VERSION}"
-            ["runners-distroless"]="${VERSION}-distroless"
-          )
-          if [[ -n "$N8N_PC_MANIFEST_TAG" ]]; then
-            images["n8n-pc"]="${VERSION}-pc"
-          fi
-          if [[ -n "$N8N_DEBIAN_MANIFEST_TAG" ]]; then
-            images["n8n-debian"]="${VERSION}-debian"
-          fi
-          if [[ -n "$RUNNERS_DEBIAN_MANIFEST_TAG" ]]; then
-            images["runners-debian"]="${VERSION}-debian"
-          fi
-
-          create_docker_manifest() {
-            local IMAGE="$1"
-            local TAG_SUFFIX="$2"
-            local IMAGE_NAME="${IMAGE//-distroless/}"
-            IMAGE_NAME="${IMAGE_NAME//-pc/}"
-            IMAGE_NAME="${IMAGE_NAME//-debian/}"
-
-            local SHA_SUFFIX
-            if [[ "$IMAGE" == *"-distroless"* ]]; then
-              SHA_SUFFIX="${VERSION}-${SHORT_SHA}-distroless"
-            elif [[ "$IMAGE" == *"-pc"* ]]; then
-              SHA_SUFFIX="${VERSION}-${SHORT_SHA}-pc"
-            elif [[ "$IMAGE" == *"-debian"* ]]; then
-              SHA_SUFFIX="${VERSION}-${SHORT_SHA}-debian"
-            else
-              SHA_SUFFIX="${TAG_SUFFIX}-${SHORT_SHA}"
-            fi
-
-            local PRIMARY_TAG="${DOCKER_BASE}/${IMAGE_NAME}:${TAG_SUFFIX}"
-            local SHA_TAG="${DOCKER_BASE}/${IMAGE_NAME}:${SHA_SUFFIX}"
-            local -a TAG_ARGS=(--tag "$PRIMARY_TAG" --tag "$SHA_TAG")
-
-            if [[ -n "$DATE_TAG" ]]; then
-              local DATE_SUFFIX
-              if [[ "$IMAGE" == *"-distroless"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-distroless"
-              elif [[ "$IMAGE" == *"-pc"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-pc"
-              elif [[ "$IMAGE" == *"-debian"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-debian"
-              else
-                DATE_SUFFIX="${TAG_SUFFIX}-${DATE_TAG}"
-              fi
-              TAG_ARGS+=(--tag "${DOCKER_BASE}/${IMAGE_NAME}:${DATE_SUFFIX}")
-            fi
-
-            echo "Creating Docker Hub manifests for $IMAGE"
-            docker buildx imagetools create \
-              "${TAG_ARGS[@]}" \
-              "${SHA_TAG}-amd64" \
-              "${SHA_TAG}-arm64"
-
-            # Docker Hub merges independently from GHCR, so assert its published format.
-            node .github/scripts/docker/assert-manifest-format.mjs \
-              "$PRIMARY_TAG" --expect-platforms 2
-          }
-
-          PIDS=()
-          for IMAGE in "${!images[@]}"; do
-            create_docker_manifest "$IMAGE" "${images[$IMAGE]}" &
-            PIDS+=("$!")
-          done
-
-          FAILED=0
-          for PID in "${PIDS[@]}"; do
-            wait "$PID" || FAILED=1
-          done
-          exit "$FAILED"
-
-      - name: Get manifest digests for attestation
+      - name: Publish and check OCI indexes by digest
         id: get-digests
         env:
-          N8N_TAG: ${{ needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag }}
-          N8N_PC_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
-          N8N_DEBIAN_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
-          RUNNERS_TAG: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
-          DISTROLESS_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_primary_ghcr_manifest_tag }}
-          RUNNERS_DEBIAN_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
-        run: node .github/scripts/docker/get-manifest-digests.mjs
+          DIGESTS: ${{ toJSON(needs.build-and-push-docker.outputs) }}
+          BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
+          N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
+          SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
+          PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
+        run: node .github/scripts/docker/merge-manifests.mjs
 
   call-success-url:
     name: Call Success URL
@@ -573,282 +378,107 @@ jobs:
           curl -v "${{ env.SUCCESS_URL }}" || echo "Failed to call success URL"
         shell: bash
 
-  provenance-n8n:
-    name: SLSA Provenance (n8n)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.ref == '' &&
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.n8n_digest != ''
-    runs-on: ubuntu-latest
+  test-release-smoke:
+    name: Run release smoke tests
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
     permissions:
-      id-token: write # GitHub OIDC token for the Sigstore signing request
-      attestations: write # write the build provenance attestation
-      packages: write # push the attestation to GHCR next to the image
-      contents: read # read the linked artifact metadata
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/test-release-smoke.yml
+    with:
+      channel: ${{ inputs.smoke_channel }}
+      n8n_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_image, needs.create_multi_arch_manifest.outputs.n8n_digest) }}
+      n8n_pc_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_pc_image, needs.create_multi_arch_manifest.outputs.n8n_pc_digest) }}
+      runners_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_image, needs.create_multi_arch_manifest.outputs.runners_digest) }}
+      runners_distroless_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_distroless_image, needs.create_multi_arch_manifest.outputs.runners_distroless_digest) }}
+
+  provenance:
+    name: Sign index (${{ matrix.target.label }})
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
+    environment: release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.targets) }}
+    permissions:
+      id-token: write
+      attestations: write
+      packages: write
+      contents: read
     steps:
-      # push-to-registry needs registry credentials in the Docker config file.
       - name: Login to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Attest the multi-arch manifest digest, so one attestation covers every
-      # platform in the published index.
-      - name: Attest build provenance for n8n image
-        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+      - name: Sign the published OCI index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ needs.create_multi_arch_manifest.outputs.n8n_image }}
-          subject-digest: ${{ needs.create_multi_arch_manifest.outputs.n8n_digest }}
+          subject-name: ${{ matrix.target.image }}
+          subject-digest: ${{ matrix.target.digest }}
           push-to-registry: true
 
-  provenance-n8n-pc:
-    name: SLSA Provenance (n8n-pc)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.n8n_pc_digest != ''
-    permissions:
-      id-token: write
-      packages: write
-      actions: read
-    # SLSA L3 Provenance - Must use version tags (@vX.Y.Z), NOT SHAs
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
-    with:
-      image: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_image }}
-      digest: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_digest }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-  provenance-n8n-debian:
-    name: SLSA Provenance (n8n-debian)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.n8n_debian_digest != ''
-    permissions:
-      id-token: write
-      packages: write
-      actions: read
-    # SLSA L3 Provenance - Must use version tags (@vX.Y.Z), NOT SHAs: the
-    # generator verifies its own ref and rejects a SHA, so unpinned-uses is a
-    # known false positive here.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0 # zizmor: ignore[unpinned-uses]
-    with:
-      image: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_image }}
-      digest: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_digest }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-  provenance-runners:
-    name: SLSA Provenance (runners)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.runners_digest != ''
-    permissions:
-      id-token: write
-      packages: write
-      actions: read
-    # SLSA L3 Provenance - Must use version tags (@vX.Y.Z), NOT SHAs
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
-    with:
-      image: ${{ needs.create_multi_arch_manifest.outputs.runners_image }}
-      digest: ${{ needs.create_multi_arch_manifest.outputs.runners_digest }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-  provenance-runners-distroless:
-    name: SLSA Provenance (runners-distroless)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.runners_distroless_digest != ''
-    permissions:
-      id-token: write
-      packages: write
-      actions: read
-    # SLSA L3 Provenance - Must use version tags (@vX.Y.Z), NOT SHAs
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
-    with:
-      image: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_image }}
-      digest: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_digest }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-  # VEX Attestation - Documents which CVEs affect us (security/vex.openvex.json)
-  provenance-runners-debian:
-    name: SLSA Provenance (runners-debian)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      needs.create_multi_arch_manifest.outputs.runners_debian_digest != ''
-    permissions:
-      id-token: write
-      packages: write
-      actions: read
-    # SLSA L3 Provenance - Must use version tags (@vX.Y.Z), NOT SHAs: the
-    # generator verifies its own ref and rejects a SHA, so unpinned-uses is a
-    # known false positive here.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0 # zizmor: ignore[unpinned-uses]
-    with:
-      image: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_image }}
-      digest: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_digest }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
-
-  vex-attestation:
-    name: VEX Attestation
-    needs:
-      [
-        determine-build-context,
-        build-and-push-docker,
-        create_multi_arch_manifest,
-        provenance-n8n,
-        provenance-n8n-pc,
-        provenance-n8n-debian,
-        provenance-runners,
-        provenance-runners-distroless,
-        provenance-runners-debian,
-      ]
-    if: |
-      always() &&
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'rc' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       github.event_name == 'workflow_dispatch')
+  verify-provenance:
+    needs: [create_multi_arch_manifest, provenance]
+    if: ${{ !cancelled() && inputs.create_attestations }}
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
-      packages: write
+      packages: read
+      contents: read
+      attestations: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
-
-      # An empty document still gets signed and attached, and trivy still loads
-      # it — so a statement lost to a typo'd purl or a stale pin degrades to a
-      # silent no-op. Warn rather than fail: empty is a legitimate state when
-      # nothing is currently suppressed.
-      - name: Report VEX statement count
-        run: |
-          COUNT=$(node -e "process.stdout.write(String((require('./security/vex.openvex.json').statements ?? []).length))")
-          echo "VEX statements: $COUNT"
-          if [ "$COUNT" -eq 0 ]; then
-            echo "::warning::VEX document has no statements - every published image will carry an attestation that suppresses nothing."
-          fi
-
       - name: Login to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Attest VEX to n8n image
-        if: needs.create_multi_arch_manifest.outputs.n8n_digest != ''
-        run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            ${{ needs.create_multi_arch_manifest.outputs.n8n_image }}@${{ needs.create_multi_arch_manifest.outputs.n8n_digest }}
-
-      - name: Attest VEX to n8n-pc image
-        if: needs.create_multi_arch_manifest.outputs.n8n_pc_digest != ''
-        run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_image }}@${{ needs.create_multi_arch_manifest.outputs.n8n_pc_digest }}
-
-      - name: Attest VEX to n8n-debian image
-        if: needs.create_multi_arch_manifest.outputs.n8n_debian_digest != ''
+      - name: Verify all six indexes in GitHub and GHCR
         env:
-          IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_image }}
-          DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_digest }}
+          SIGN_RESULT: ${{ needs.provenance.result }}
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ needs.create_multi_arch_manifest.outputs.targets }}
+        shell: bash
         run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            "$IMAGE@$DIGEST"
+          test "$SIGN_RESULT" = success
+          jq -e 'length == 6' <<< "$TARGETS" > /dev/null
+          verify() {
+            local args=("oci://$1" --repo n8n-io/n8n --deny-self-hosted-runners
+              --signer-workflow n8n-io/n8n/.github/workflows/docker-build-push.yml
+              --signer-digest "$GITHUB_SHA" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+              --predicate-type https://slsa.dev/provenance/v1)
+            gh attestation verify "${args[@]}" && gh attestation verify "${args[@]}" --bundle-from-oci
+          }
+          pids=()
+          while read -r subject; do
+            verify "$subject" &
+            pids+=("$!")
+          done < <(jq -r '.[] | .image + "@" + .digest' <<< "$TARGETS")
+          test "${#pids[@]}" -eq 6
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
 
-      - name: Attest VEX to runners image
-        if: needs.create_multi_arch_manifest.outputs.runners_digest != ''
-        run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            ${{ needs.create_multi_arch_manifest.outputs.runners_image }}@${{ needs.create_multi_arch_manifest.outputs.runners_digest }}
-
-      - name: Attest VEX to runners-debian image
-        if: needs.create_multi_arch_manifest.outputs.runners_debian_digest != ''
-        env:
-          IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_image }}
-          DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_digest }}
-        run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            "$IMAGE@$DIGEST"
-
-      - name: Attest VEX to runners-distroless image
-        if: needs.create_multi_arch_manifest.outputs.runners_distroless_digest != ''
-        run: |
-          cosign attest --yes \
-            --type openvex \
-            --predicate security/vex.openvex.json \
-            ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_image }}@${{ needs.create_multi_arch_manifest.outputs.runners_distroless_digest }}
-
-  # SBOM Attestation - one enriched, license-gated CycloneDX SBOM per image.
-  # syft scans the image for OS and npm packages. enrich-sbom resolves first-party
-  # and override licenses. check-sbom-licenses gates the npm components. cosign then
-  # attests the result to the image digest, as it does for VEX and provenance.
-  # The build sets oci-mediatypes on the exporter to get the OCI index format,
-  # so BuildKit emits no SBOM. This job supplies the license data.
-  sbom-attestation:
-    name: SBOM Attestation
-    needs:
-      [
-        determine-build-context,
-        build-and-push-docker,
-        create_multi_arch_manifest,
-        provenance-n8n,
-        provenance-n8n-pc,
-        provenance-n8n-debian,
-        provenance-runners,
-        provenance-runners-distroless,
-        provenance-runners-debian,
-      ]
-    if: |
-      always() &&
-      inputs.create_attestations &&
-      needs.create_multi_arch_manifest.result == 'success' &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'rc' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       github.event_name == 'workflow_dispatch')
+  generate-sbom:
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
     runs-on: blacksmith-4vcpu-ubuntu-2204
     timeout-minutes: 30
     permissions:
-      id-token: write
-      packages: write
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.targets) }}
     steps:
       - name: Checkout
         uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
@@ -856,124 +486,66 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Nothing to install: syft replaced cdxgen, and the two license scripts have
-      # no dependencies. This step only pins the Node version.
-      - name: Setup Node.js
-        uses: ./.github/actions/setup-nodejs
+      - id: node
+        run: node .github/scripts/resolve-node-version.mjs
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
-          build-command: ''
-          install-command: ''
-          # Scope the cache key: the default is the root lockfile, which would
-          # restore the whole workspace pnpm store into a job that never runs pnpm.
-          cache-dependency-path: .github/scripts/pnpm-lock.yaml
-
-      # Pin the scanner, not just the action. cdxgen was pinned in a lockfile;
-      # syft's default version rides the action release, so a SHA bump would
-      # silently change what produces the signed SBOM. enrich-sbom.mjs depends
-      # on two syft specifics — the `syft:location:0:path` property name and the
-      # `UNKNOWN` version sentinel — so re-A/B against a real image when bumping.
-      - name: Install Syft
-        uses: anchore/sbom-action/download-syft@43a17d6e7add2b5535efe4dcae9952337c479a93 # v0.20.11
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          # Matches what this action SHA already defaults to, so pinning it
-          # records the current behaviour rather than changing it.
-          syft-version: v1.38.2
-
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
-
+          syft-version: v1.58.0
       - name: Login to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate, enrich, gate and attest SBOM per image
+      - name: Generate and validate the SBOM
+        id: scan
         env:
-          N8N_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_image }}
-          N8N_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_digest }}
-          N8N_PC_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_image }}
-          N8N_PC_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_pc_digest }}
-          N8N_DEBIAN_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_image }}
-          N8N_DEBIAN_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.n8n_debian_digest }}
-          RUNNERS_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_image }}
-          RUNNERS_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_digest }}
-          DISTROLESS_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_image }}
-          DISTROLESS_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_distroless_digest }}
-          RUNNERS_DEBIAN_IMAGE: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_image }}
-          RUNNERS_DEBIAN_DIGEST: ${{ needs.create_multi_arch_manifest.outputs.runners_debian_digest }}
-        run: node .github/scripts/attest-image-sbom.mjs
+          IMAGE_TARGET: ${{ toJSON(matrix.target) }}
+          LABEL: ${{ matrix.target.label }}
+          DIGEST: ${{ matrix.target.digest }}
+        run: |
+          node .github/scripts/attest-image-sbom.mjs --validate-only
+          echo "file=$RUNNER_TEMP/${DIGEST#sha256:}.cdx.json" >> "$GITHUB_OUTPUT"
+          mv "sbom-$LABEL.cdx.json" "$RUNNER_TEMP/${DIGEST#sha256:}.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.target.label }}
+          path: ${{ steps.scan.outputs.file }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  sbom-attestation:
+    needs: [create_multi_arch_manifest, generate-sbom, verify-provenance]
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/docker-evidence.yml
+    with:
+      targets: ${{ needs.create_multi_arch_manifest.outputs.targets }}
 
   security-scan:
-    name: Security Scan
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
+    name: Security Scan (${{ matrix.target.label }})
+    needs: [determine-build-context, create_multi_arch_manifest]
     if: |
-      success() &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       needs.determine-build-context.outputs.release_type == 'rc')
-    uses: ./.github/workflows/security-trivy-scan-callable.yml
-    with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.image_ref }}
-    secrets: inherit
-
-  security-scan-pc:
-    name: Security Scan (n8n-pc)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      success() &&
-      needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag != '' &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       needs.determine-build-context.outputs.release_type == 'rc')
-    uses: ./.github/workflows/security-trivy-scan-callable.yml
-    with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
-    secrets: inherit
-
-  security-scan-debian:
-    name: Security Scan (n8n-debian)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      success() &&
-      needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag != '' &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       needs.determine-build-context.outputs.release_type == 'rc')
+      needs.create_multi_arch_manifest.result == 'success' &&
+      contains(fromJSON('["stable", "nightly", "rc"]'), needs.determine-build-context.outputs.release_type)
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.create_multi_arch_manifest.outputs.scans) }}
     permissions:
       contents: read
     uses: ./.github/workflows/security-trivy-scan-callable.yml
     with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
-
-  security-scan-runners-debian:
-    name: Security Scan (runners-debian)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      success() &&
-      needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag != '' &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       needs.determine-build-context.outputs.release_type == 'rc')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/security-trivy-scan-callable.yml
-    with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
-
-  security-scan-runners:
-    name: Security Scan (runners)
-    needs: [determine-build-context, build-and-push-docker, create_multi_arch_manifest]
-    if: |
-      success() &&
-      (needs.determine-build-context.outputs.release_type == 'stable' ||
-       needs.determine-build-context.outputs.release_type == 'nightly' ||
-       needs.determine-build-context.outputs.release_type == 'rc')
-    uses: ./.github/workflows/security-trivy-scan-callable.yml
-    with:
-      image_ref: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
-    secrets: inherit
+      image_ref: ${{ format('{0}@{1}', matrix.target.image, matrix.target.digest) }}
+      artifact_suffix: ${{ matrix.target.label }}
 
   notify-on-failure:
     name: Notify Cats on nightly build failure
@@ -985,10 +557,7 @@ jobs:
         build-and-push-docker,
         create_multi_arch_manifest,
         security-scan,
-        security-scan-pc,
-        security-scan-debian,
-        security-scan-runners,
-        security-scan-runners-debian,
+        sbom-attestation,
       ]
     if: |
       always() && github.event_name == 'schedule' &&

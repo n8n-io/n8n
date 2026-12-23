@@ -397,7 +397,7 @@ describe('Durable channel approval lifecycle', () => {
 			await drain(first.stream);
 			expect(await checkpoints.load(first.runId, agent.id)).toMatchObject({ status: 'suspended' });
 			expect(send).not.toHaveBeenCalled();
-			expect(await jobs.findByParentThread(threadId)).toEqual([]);
+			expect(await jobs.findByParentThread(threadId, undefined, {})).toEqual([]);
 			const confirmed = await buildAgent().resume(
 				'stream',
 				{ approved: true },
@@ -414,7 +414,7 @@ describe('Durable channel approval lifecycle', () => {
 					? 'Requested by: Alex Example (U_REQUESTER)'
 					: 'save requested by Alex Example',
 			);
-			const [job] = await jobs.findByParentThread(threadId);
+			const [job] = await jobs.findByParentThread(threadId, undefined, {});
 			expect(job).toMatchObject({ kind: 'approval', status: 'running', parentRunId: first.runId });
 			const childId = job.childExecutionId!;
 			await expect(executions.hardDeleteById(childId)).rejects.toThrow('pending work');
@@ -480,7 +480,7 @@ describe('Durable channel approval lifecycle', () => {
 					project.id,
 					ownerId,
 				);
-				expect(await jobs.findWorkflowJobByExecutionId(childId)).toMatchObject({
+				expect(await jobs.findWorkflowJobByExecutionId(childId, {})).toMatchObject({
 					status: 'cancelled',
 					notifiedAt: expect.any(Date),
 				});
@@ -551,7 +551,7 @@ describe('Durable channel approval lifecycle', () => {
 			if (sequence) {
 				expect(handler).not.toHaveBeenCalled();
 				expect(send).toHaveBeenCalledTimes(2);
-				const secondJob = await jobs.findByParentThread(threadId);
+				const secondJob = await jobs.findByParentThread(threadId, undefined, {});
 				const nextJob = secondJob.find((entry) => entry.childExecutionId !== childId);
 				if (!nextJob?.childExecutionId) throw new Error('Expected the second review execution');
 				const secondEvent = mock<ActionEvent>({
@@ -590,7 +590,7 @@ describe('Durable channel approval lifecycle', () => {
 			await expect(
 				buildAgent().resume('stream', {}, { runId: first.runId, toolCallId: 'call' }),
 			).rejects.toThrow();
-			expect(await jobs.findWorkflowJobByExecutionId(childId)).toMatchObject({
+			expect(await jobs.findWorkflowJobByExecutionId(childId, {})).toMatchObject({
 				status: 'completed',
 				notifiedAt: expect.any(Date),
 			});

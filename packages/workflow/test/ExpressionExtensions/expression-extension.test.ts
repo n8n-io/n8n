@@ -190,6 +190,45 @@ describe('Expression Parser', () => {
 			expect(evaluate('={{ [1, 2, 3, 4]?.sum((undefined)?.test) }}')).toBe(10);
 		});
 
+		test('Optional chaining with computed property expressions', () => {
+			expect(extendTransform('$json.users?.[key]?.toLowerCase()')?.code).toContain(
+				'window.chainValue1[key]',
+			);
+			expect(
+				evaluate('={{ ((k) => $json.users?.[k]?.toSentenceCase())("alice") }}', [
+					{ users: { alice: 'ALICE' } },
+				]),
+			).toBe('Alice');
+			expect(
+				evaluate('={{ ((idx) => $json.items?.[idx]?.sum())(1) }}', [
+					{
+						items: [
+							[1, 2],
+							[3, 4],
+						],
+					},
+				]),
+			).toBe(7);
+			expect(
+				evaluate('={{ ((idx) => $json.items[idx]?.sum())(1) }}', [
+					{
+						items: [
+							[1, 2],
+							[3, 4],
+						],
+					},
+				]),
+			).toBe(7);
+			expect(
+				evaluate('={{ $json.users?.[$json.userId]?.toSentenceCase() }}', [
+					{ users: { alice: 'ALICE' }, userId: 'alice' },
+				]),
+			).toBe('Alice');
+			expect(
+				evaluate('={{ $json.missing?.[$json.userId]?.toSentenceCase() }}', [{ userId: 'alice' }]),
+			).toBeUndefined();
+		});
+
 		describe('Nullish coalescing with an && or || operand next to an optional chain', () => {
 			test.each([
 				['$json.a?.[0] ?? ($json.a.last() && 1)', { a: [5, 6] }, 5],

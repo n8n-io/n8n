@@ -159,6 +159,7 @@ describe('WorkflowHistoryService', () => {
 				workflowId,
 				autosaved: false,
 				settings: { engineType: 'v1' },
+				isDisposable: false,
 			});
 		});
 
@@ -184,6 +185,7 @@ describe('WorkflowHistoryService', () => {
 				workflowId,
 				autosaved: false,
 				settings: { engineType: 'v1' },
+				isDisposable: false,
 			});
 		});
 
@@ -208,6 +210,7 @@ describe('WorkflowHistoryService', () => {
 				workflowId,
 				autosaved: true,
 				settings: { engineType: 'v1' },
+				isDisposable: false,
 			});
 		});
 
@@ -232,6 +235,7 @@ describe('WorkflowHistoryService', () => {
 				workflowId,
 				autosaved: false,
 				settings: { engineType: 'v1' },
+				isDisposable: false,
 			});
 		});
 
@@ -303,6 +307,22 @@ describe('WorkflowHistoryService', () => {
 			// Assert
 			expect(workflowHistoryRepository.insert).toHaveBeenCalledWith(
 				expect.objectContaining({ authors: 'John Doe' }),
+			);
+		});
+
+		it.each([
+			['n8n-mcp', true],
+			['ui', false],
+			['n8n-ai', false],
+		] as const)('should store isDisposable for source %s as %s', async (source, isDisposable) => {
+			const workflow = getWorkflow({ addNodeWithoutCreds: true });
+			workflow.connections = {};
+			workflow.versionId = '456';
+
+			await workflowHistoryService.saveVersion(testPerson, workflow, '123', false, source);
+
+			expect(workflowHistoryRepository.insert).toHaveBeenCalledWith(
+				expect.objectContaining({ isDisposable }),
 			);
 		});
 
@@ -564,6 +584,55 @@ describe('WorkflowHistoryService', () => {
 			});
 			expect(workflowHistoryRepository.update).toHaveBeenCalledWith(
 				{ versionId, workflowId },
+				expect.objectContaining(updateData),
+			);
+		});
+
+		it.each([{ name: 'Release' }, { description: 'Ready' }])(
+			'should clear the disposable flag when a person updates %o',
+			async (updateData) => {
+				const workflow = getWorkflow({ addNodeWithoutCreds: true });
+				workflow.id = '123';
+				workflowFinderService.findWorkflowForUser.mockResolvedValueOnce(workflow);
+				workflowHistoryRepository.findOne.mockResolvedValueOnce(
+					getWorkflowHistory(workflow, { versionId: 'version1', workflowId: '123' }),
+				);
+				workflowHistoryRepository.update.mockResolvedValue(mockUpdateResult);
+
+				await workflowHistoryService.updateVersionForUser(
+					testPerson,
+					'123',
+					'version1',
+					updateData,
+				);
+
+				expect(workflowHistoryRepository.update).toHaveBeenCalledWith(
+					{ versionId: 'version1', workflowId: '123' },
+					{ ...updateData, isDisposable: false },
+				);
+			},
+		);
+
+		it('should keep the disposable flag when n8n-mcp names the version', async () => {
+			const updateData = { name: 'Release' };
+			const workflow = getWorkflow({ addNodeWithoutCreds: true });
+			workflow.id = '123';
+			workflowFinderService.findWorkflowForUser.mockResolvedValueOnce(workflow);
+			workflowHistoryRepository.findOne.mockResolvedValueOnce(
+				getWorkflowHistory(workflow, { versionId: 'version1', workflowId: '123' }),
+			);
+			workflowHistoryRepository.update.mockResolvedValue(mockUpdateResult);
+
+			await workflowHistoryService.updateVersionForUser(
+				testPerson,
+				'123',
+				'version1',
+				updateData,
+				'n8n-mcp',
+			);
+
+			expect(workflowHistoryRepository.update).toHaveBeenCalledWith(
+				{ versionId: 'version1', workflowId: '123' },
 				updateData,
 			);
 		});

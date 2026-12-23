@@ -89,6 +89,7 @@ describe('System agent turn abort', () => {
 	const provider: SystemAgentProvider = {
 		agentId: AGENT_ID,
 		name: 'Test System Agent',
+		visibility: 'user',
 		authorizeUser: async () => true,
 		authorize: async () => true,
 		async prepareTurn(turn: SystemAgentTurn) {

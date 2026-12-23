@@ -164,7 +164,11 @@ describe('Agent package import boundary', () => {
 		expect(Container.get(ModuleRegistry).isActive('agents')).toBe(false);
 		const exporter = Container.get(AgentSelectionExporter);
 		await expect(
-			exporter.export({ user: owner, writer: new CapturingWriter(), agentIds: ['selected-agent'] }),
+			exporter.prepare({
+				user: owner,
+				writer: new CapturingWriter(),
+				agentIds: ['selected-agent'],
+			}),
 		).rejects.toThrow('agents module is disabled');
 		const project = await createTeamProject('Available project', owner);
 		const workflow = await createWorkflow({ name: 'Available workflow', nodes: [] }, project);
@@ -173,17 +177,18 @@ describe('Agent package import boundary', () => {
 			{ projectIds: [project.id] },
 			{ projectIds: [project.id], projectWorkflowIds: [] },
 		]) {
-			const result = await exporter.export({
+			const result = await exporter.prepare({
 				user: owner,
 				writer: new CapturingWriter(),
 				...selection,
 			});
-			expect(result.agentEntries).toEqual([]);
+			expect(result.agents).toEqual([]);
 		}
 		const result = await service.exportPackageToWriter(
 			{ user: owner, projectIds: [project.id] },
 			new CapturingWriter(),
 		);
+		expect(result.manifest.packageFormatVersion).toBe('1');
 		expect(result.manifest.workflows?.map(({ id }) => id)).toEqual([workflow.id]);
 		expect(result.manifest.agents).toBeUndefined();
 	});
@@ -192,9 +197,11 @@ describe('Agent package import boundary', () => {
 		const fixture = projectAgentsFixture();
 		fixture.manifest.agents = [];
 		fixture.manifest.skills = [];
+		fixture.manifest.selectedSkillIds = [];
 		delete fixture.manifest.requirements;
 		for (const filePath of Object.keys(fixture.files)) {
-			if (filePath.includes('/agents/')) delete fixture.files[filePath];
+			if (filePath.includes('/agents/') || filePath.includes('/skills/'))
+				delete fixture.files[filePath];
 		}
 		expect(Container.get(ModuleRegistry).isActive('agents')).toBe(false);
 

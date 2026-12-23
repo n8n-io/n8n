@@ -71,6 +71,9 @@ const FOCUS_HANDOFF_ACTIONS = new Set<CanvasMenuAction>([
 	// Staging hands focus to the Instance AI composer; a focus restore here would
 	// steal it straight back to the canvas.
 	'add_nodes_to_chat',
+	// The node panel takes focus when it opens. Inside the execution preview
+	// dialog, focus on the menu trigger would also block Escape in the panel.
+	'open',
 ]);
 
 export function isFocusHandoffAction(action: CanvasMenuAction): boolean {

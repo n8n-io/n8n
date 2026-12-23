@@ -324,7 +324,7 @@ const useCommand = defineCommand({
 				`Give a name, or set a default with \`${RIG} license default <name>\`.`,
 			);
 		}
-		saveTopology(env.paths.envYaml, { ...env.topology, license: name });
+		saveTopology(env.paths.envYaml, { ...env.definition, license: name });
 		ui.success(`License of ${env.name}: ${name}`);
 		await offerRestart(env, ['shared'], args.restart);
 	},
@@ -339,7 +339,7 @@ const offCommand = defineCommand({
 			ui.info(`${env.name} uses no license.`);
 			return;
 		}
-		saveTopology(env.paths.envYaml, { ...env.topology, license: undefined });
+		saveTopology(env.paths.envYaml, { ...env.definition, license: undefined });
 		ui.success(`${env.name} uses no license now.`);
 		await offerRestart(env, ['shared'], args.restart);
 	},

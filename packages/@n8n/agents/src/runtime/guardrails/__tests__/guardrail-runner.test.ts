@@ -80,6 +80,24 @@ describe('GuardrailRunner', () => {
 		});
 	});
 
+	describe('hasBeforeModelHooks', () => {
+		it('is true when a hook checks the model input', () => {
+			expect(runnerFor([makeHook({ checksInput: true })]).hasBeforeModelHooks).toBe(true);
+		});
+
+		it('is false for a budget guardrail', () => {
+			const runner = runnerFor([
+				createBudgetGuardrail({
+					ledger: spendLedger(),
+					sessionId: 'session-1',
+					sessionCostCapUsd: 1,
+				}),
+			]);
+
+			expect(runner.hasBeforeModelHooks).toBe(false);
+		});
+	});
+
 	describe('modelCallContext()', () => {
 		it('mints a distinct callId for every call', () => {
 			const runner = runnerFor([makeHook()]);

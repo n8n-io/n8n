@@ -225,7 +225,7 @@ test.describe(
 		});
 
 		test.describe('the new credential type picker', () => {
-			test('should list a type blocked in the project last, disabled and explained', async ({
+			test('should hide a type blocked in the project until a search, then list it last, disabled and explained', async ({
 				api,
 				n8n,
 			}) => {
@@ -237,7 +237,17 @@ test.describe(
 
 				await n8n.navigate.toCredentials(projectId);
 				await n8n.credentials.addResource.credential();
+				await n8n.credentials.openCredentialTypeList();
+
+				await expect(n8n.credentials.getHiddenCredentialTypesNotice()).toHaveText(
+					'1 restricted type is hidden. Search to find one.',
+				);
+				await expect(
+					n8n.credentials.getCredentialTypeOption(SLACK_CREDENTIAL.displayName),
+				).toHaveCount(0);
+
 				await n8n.credentials.searchCredentialTypes('slack');
+				await expect(n8n.credentials.getHiddenCredentialTypesNotice()).toBeHidden();
 
 				// Slack OAuth2 matches the search too and stays allowed, so it must come first.
 				const options = n8n.credentials.getCredentialTypeOptions();
@@ -347,6 +357,33 @@ test.describe(
 					postgresCredential(otherProjectId),
 				);
 				expect(refused.status()).toBe(403);
+			});
+
+			test('should list the type without a search in a project that allows it', async ({
+				api,
+				n8n,
+			}) => {
+				await policies.setInstancePolicy({
+					rules: [rule('delegate', POSTGRES_CREDENTIAL)],
+					defaultAction: 'allow',
+				});
+				const { id: optedInProjectId } = await api.projects.createProject();
+				const { id: otherProjectId } = await api.projects.createProject();
+				await policies.setProjectPolicy(optedInProjectId, {
+					rules: [rule('allow', POSTGRES_CREDENTIAL)],
+					defaultAction: 'allow',
+				});
+
+				await n8n.navigate.toCredentials(optedInProjectId);
+				await n8n.credentials.addResource.credential();
+				await n8n.credentials.openCredentialTypeList();
+				await expect(n8n.credentials.getCredentialTypeOption('Postgres')).toBeVisible();
+
+				await n8n.navigate.toCredentials(otherProjectId);
+				await n8n.credentials.addResource.credential();
+				await n8n.credentials.openCredentialTypeList();
+				await expect(n8n.credentials.getHiddenCredentialTypesNotice()).toBeVisible();
+				await expect(n8n.credentials.getCredentialTypeOption('Postgres')).toHaveCount(0);
 			});
 		});
 	},

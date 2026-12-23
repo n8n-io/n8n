@@ -11,6 +11,7 @@ import type {
 	AgentSessionDetail,
 } from './agent-context.contracts';
 
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -62,7 +63,7 @@ const toSessionDetailSummary = (detail: ThreadDetail): AgentSessionSummary => {
 		0,
 	);
 	const latestStatus = detail.executions.at(-1)?.status;
-	const status = toSessionStatus(latestStatus);
+	const status = toSessionStatus(latestStatus, (detail.pendingWakeups?.length ?? 0) > 0);
 
 	return {
 		threadId: detail.thread.id,
@@ -97,6 +98,7 @@ export class AgentContextService {
 		private readonly agentConfigService: AgentConfigService,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	private async assertReadAccess(user: User, projectId: string): Promise<void> {
@@ -138,6 +140,7 @@ export class AgentContextService {
 		threadId: string,
 	): Promise<AgentSessionDetail | null> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) return null;
 		const detail = await this.agentExecutionService.getThreadDetail(
 			threadId,
 			projectId,
@@ -155,6 +158,9 @@ export class AgentContextService {
 		options: AgentSessionListOptions,
 	): Promise<AgentSessionList> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) {
+			return { sessions: [], nextCursor: null };
+		}
 		return await this.findSessions(user, projectId, agentId, options);
 	}
 
@@ -242,9 +248,10 @@ export class AgentContextService {
 			if (!input.queries) {
 				return { channels: await this.agentIntegrationService.listBuilderChatIntegrations(user) };
 			}
-			const mcpResults = (await this.mcpRegistryService.search(input.queries)).filter(
-				(result) => !result.isTemplated,
-			);
+			const includeGatewayActions = await this.gatewayActionsFlagGate.isEnabled(user);
+			const mcpResults = (
+				await this.mcpRegistryService.search(input.queries, { includeGatewayActions })
+			).filter((result) => !result.isTemplated);
 			if (mcpResults.length > 0) return { kind: 'mcp', results: mcpResults };
 			const nodeResults = await this.agentsToolsService.searchAgentToolNodes(input.queries);
 			return {

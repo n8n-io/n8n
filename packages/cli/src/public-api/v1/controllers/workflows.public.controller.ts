@@ -38,7 +38,13 @@ import {
 	workflowIdParamSchema,
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import {
+	EventService,
+	decodeCursor,
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@n8n/backend-services';
+import { LICENSE_FEATURES } from '@n8n/constants';
 import type {
 	AuthenticatedRequest,
 	Folder,
@@ -51,6 +57,7 @@ import type {
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -59,6 +66,7 @@ import {
 	Delete,
 	Deprecated,
 	Get,
+	Licensed,
 	Param,
 	Post,
 	ProjectScope,
@@ -78,11 +86,6 @@ import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflo
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
 import { toPublicProject } from '@/public-api/v1/shared/project.mapper';
-import {
-	decodeCursor,
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import { TagService } from '@/services/tag.service';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { createWorkflowEntityFromPayload } from '@/workflows/workflow-entity-mapper';
@@ -100,6 +103,7 @@ import type { WorkflowRequest } from '@/workflows/workflow.request';
 
 const ACTIVATE_DEACTIVATE_DEPRECATED_SINCE = new Date('2026-07-23T00:00:00Z');
 const OLD_VERSION_PATH_DEPRECATED_SINCE = new Date('2026-08-26T00:00:00Z');
+const WORKFLOW_RUN_DEPRECATED_SINCE = new Date('2026-12-14T00:00:00Z');
 
 const UPDATE_CONFLICT_DESCRIPTION =
 	'Conflict, e.g. re-publication blocked by an open workflow review (then `reason` and ' +
@@ -647,7 +651,7 @@ export class WorkflowsPublicController {
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
 	async transferWorkflow(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('workflowId', workflowIdParamSchema) workflowId: string,
 		@Body body: TransferWorkflowPublicDto,
@@ -656,6 +660,10 @@ export class WorkflowsPublicController {
 			req.user,
 			workflowId,
 			body.destinationProjectId,
+			undefined,
+			undefined,
+			{ publicApi: req.publicApiClient, source: 'api' },
+			req.ctx,
 		);
 	}
 
@@ -1035,6 +1043,9 @@ export class WorkflowsPublicController {
 	}
 
 	@Post('/:workflowId/run')
+	@Licensed(LICENSE_FEATURES.PUBLIC_API_WORKFLOW_RUN)
+	@ApiHidden()
+	@Deprecated({ since: WORKFLOW_RUN_DEPRECATED_SINCE })
 	@ApiKeyScope('workflow:execute')
 	@ProjectScope('workflow:execute')
 	@ApiSummary('Run a workflow with existing run data')
@@ -1052,7 +1063,7 @@ export class WorkflowsPublicController {
 	})
 	@ApiErrorResponse(403, {
 		description:
-			'The API key or the user does not have the required permission, or the instance is in read-only mode.',
+			'The API key or the user does not have the required permission, the instance is in read-only mode, or the licence does not include this feature.',
 	})
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409, { description: TRIGGER_EVENT_REQUIRED_MESSAGE })

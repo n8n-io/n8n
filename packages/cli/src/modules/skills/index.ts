@@ -44,6 +44,7 @@ export {
 	type McpSkillContent,
 	type McpSkillFile,
 	type McpSkillListItem,
+	type SkillAvailability,
 	type SkillFileReadOptions,
 	type SkillMoveOptions,
 	type SkillRef,

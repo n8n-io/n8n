@@ -3,11 +3,11 @@ import { join } from 'node:path';
 
 import { createAiGym, type Gym } from '../../index';
 import {
-	CONFORMANCE_MODES,
 	compareWithGolden,
 	type ConformanceDifference,
 	type ConformanceMode,
 	type GoldenFile,
+	modesOf,
 	type ProviderConformance,
 	type RecordedReply,
 	runConformance,
@@ -57,8 +57,9 @@ export function describeConformance(
 	describe(`${provider} conformance with ${golden.header.producedBy}`, () => {
 		it('runs the cases of the golden file, on the services of the golden file', () => {
 			expect(conformance.services).toEqual(golden.services);
-			for (const mode of CONFORMANCE_MODES) {
-				expect(golden.modes[mode].map((reply) => reply.name)).toEqual(
+			expect(Object.keys(golden.modes)).toEqual([...modesOf(conformance)]);
+			for (const mode of modesOf(conformance)) {
+				expect(golden.modes[mode]?.map((reply) => reply.name)).toEqual(
 					conformance.cases.map((call) => call.name),
 				);
 			}
@@ -67,8 +68,8 @@ export function describeConformance(
 		it('matches the golden file, except for the allowed differences', async () => {
 			const gym = await source.createGym();
 			try {
-				const replies = {} as Record<ConformanceMode, RecordedReply[]>;
-				for (const mode of CONFORMANCE_MODES) {
+				const replies: Partial<Record<ConformanceMode, RecordedReply[]>> = {};
+				for (const mode of modesOf(conformance)) {
 					replies[mode] = await runConformance(
 						gym,
 						conformance,

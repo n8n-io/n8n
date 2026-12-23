@@ -112,13 +112,25 @@ describe('AgentGoldCaseToggle', () => {
 		);
 	});
 
+	it('renders an icon-only button for the icon variant and a regular button for the pill variant', () => {
+		const iconWrapper = render({ state: 'gold', variant: 'icon' });
+		const pillWrapper = render({ state: 'gold', variant: 'pill' });
+
+		expect(
+			iconWrapper.get('[data-test-id="agent-gold-case-toggle"]').attributes('data-icon-only'),
+		).toBe('true');
+		expect(
+			pillWrapper.get('[data-test-id="agent-gold-case-toggle"]').attributes('data-icon-only'),
+		).toBeUndefined();
+	});
+
 	it('shows the medal in both variants', () => {
 		expect(render({ state: 'gold', variant: 'icon' }).find('svg').exists()).toBe(true);
 		expect(render({ state: 'gold', variant: 'pill' }).find('svg').exists()).toBe(true);
 	});
 
-	it('does not emit when it is disabled', async () => {
-		const wrapper = render({ state: 'empty', variant: 'pill', disabled: true });
+	it.each(['icon', 'pill'] as const)('does not emit when it is disabled (%s)', async (variant) => {
+		const wrapper = render({ state: 'empty', variant, disabled: true });
 
 		await wrapper.get('[data-test-id="agent-gold-case-toggle"]').trigger('click');
 

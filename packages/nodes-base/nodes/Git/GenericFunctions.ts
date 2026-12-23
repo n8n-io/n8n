@@ -75,7 +75,7 @@ export function findBlacklistedKeys(
 
 	for (const file of repositoryConfigFiles) {
 		for (const key of Object.keys(config.values[file] ?? {})) {
-			if (patterns.some((pattern) => pattern.test(key))) {
+			if (isBlacklistedConfigKey(key, patterns)) {
 				forbiddenKeys.add(key);
 			}
 		}
@@ -83,6 +83,9 @@ export function findBlacklistedKeys(
 
 	return Array.from(forbiddenKeys);
 }
+
+export const isBlacklistedConfigKey = (key: string, patterns: RegExp[] = KEY_BLACKLIST) =>
+	patterns.some((pattern) => pattern.test(key));
 
 /**
  * Shared safeguards for git references: block argument injection, path

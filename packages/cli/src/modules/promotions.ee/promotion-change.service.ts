@@ -6,6 +6,7 @@ import type {
 	PromotionResourceDetails,
 	PromotionResourceDetailsRequestDto,
 	PromotionResourceType,
+	SerializedCredential,
 } from '@n8n/api-types';
 import {
 	serializedCredentialSchema,
@@ -26,11 +27,10 @@ import { diffDataTableSchema } from '@/modules/n8n-packages/entities/data-table/
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { PACKAGE_ENTITY_LAYOUT, entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
-import { PACKAGE_SUBFOLDER } from './constants';
+import { NO_APPLY_PACKAGE_MESSAGE } from './constants';
+import type { DerivedPackage } from './derived-package';
 import {
 	blobsByPath,
 	indexSide,
@@ -38,7 +38,6 @@ import {
 	resourceKey,
 	type SideIndex,
 	parseBranchJson,
-	parsePackageManifest,
 	previewEnvironment,
 	previewSource,
 	scopeManifestToProject,
@@ -46,7 +45,11 @@ import {
 import { PromotionEnvironmentResolver } from './promotion-environment.resolver';
 import { ApplyPreviewService } from './apply-preview.service';
 import { PromotePreviewService } from './promote-preview.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import {
 	LocalPackageEntities,
@@ -54,6 +57,7 @@ import {
 	type LocalTag,
 } from './local-package-entities.service';
 import { PromotionsService } from './promotions.service';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 const PROMOTION_SCOPES = {
 	promote: 'promotions:promote',
@@ -99,9 +103,7 @@ export class PromotionChangeService {
 	private async getApplyPreview(user: User, projectId: string): Promise<PromotionPreview> {
 		const branch = await this.promotionsService.readBranchPackage(projectId, 'apply');
 		if (branch.commitSha === null) {
-			throw new BadRequestError(
-				'The remote branch has no exported package to import. Promote to it first.',
-			);
+			throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		}
 		const [files, instance] = await Promise.all([
 			this.promotionsService.readApplyPackageAtCommit(projectId, branch.commitSha),
@@ -162,14 +164,15 @@ export class PromotionChangeService {
 						commitSha,
 						paths,
 					);
-		const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 		// Promote lists the project's own credentials that the user can select. Details show no other.
 		const selectableCredentialIds =
 			direction === 'promote'
 				? await this.credentialSelection.findSelectableIds(user, projectId)
 				: [];
-		const [branchFiles, instance] = await Promise.all([
-			readBranch([manifestPath]),
+		const [branchPackage, instance] = await Promise.all([
+			commitSha === null
+				? null
+				: this.promotionsService.readBranchPackageAtCommit(projectId, direction, commitSha),
 			exportInstancePackage(this.packagesService, user, [projectId], {
 				// Keep the content of the requested resources only. Variables match by name, not by ID.
 				keepContent: (path) =>
@@ -180,7 +183,8 @@ export class PromotionChangeService {
 				credentialIds: selectableCredentialIds.filter((id) => requestedIds.has(id)),
 			}),
 		]);
-		const branchManifest = parseBranchManifest(branchFiles.get(manifestPath), projectId);
+		const branchManifest =
+			branchPackage && scopeManifestToProject(branchPackage.manifest, projectId);
 		const ownedCredentials = direction === 'promote';
 		const visibleCredentialIds = new Set(selectableCredentialIds);
 		const branchIndex = indexSide(
@@ -190,25 +194,29 @@ export class PromotionChangeService {
 		const instanceIndex = indexSide(
 			{
 				manifest: instance.manifest,
-				blobByPath: blobsByPath(instance.files),
+				// The same SHAs as the preview, so the detail of an unchanged resource has its revision.
+				blobByPath:
+					direction === 'apply' ? applyComparisonShas(instance) : blobsByPath(instance.files),
 				ownedCredentials,
 				visibleCredentialIds,
 			},
 			projectId,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
 			(key) => hiddenKeys.has(key) || (!branchIndex.has(key) && !instanceIndex.has(key)),
 		);
 
 		const details = await this.assembleDetails({
+			user,
 			keys: keys.filter((key) => !hiddenKeys.has(key)),
 			direction,
 			branchIndex,
 			instanceIndex,
 			instance,
 			readBranch,
+			branchCredentials: derivedCredentials(branchPackage),
 			canSeeVariableValues,
 			tableProjectId: projectId,
 		});
@@ -219,7 +227,8 @@ export class PromotionChangeService {
 	 * The file content of resources of the whole-instance Apply preview, like {@link getDetails}.
 	 * A deleted project also deletes what it owns that no workflow uses. That is not in the
 	 * export. Such a data table has its current content as the before side. Such a credential or
-	 * variable has nothing to show, so it counts as missing.
+	 * variable has nothing to show, so it counts as missing. A credential that the user cannot read
+	 * also counts as missing, as in {@link getDetails}.
 	 */
 	async getInstanceApplyDetails(
 		user: User,
@@ -234,10 +243,9 @@ export class PromotionChangeService {
 		const requestedIds = new Set(keys.map((key) => key.slice(key.indexOf(':') + 1)));
 		const readBranch = async (paths: readonly string[]) =>
 			await this.promotionsService.readInstanceApplyFilesAtCommit(environmentId, commitSha, paths);
-		const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
-		const [branchFiles, instance] = await Promise.all([
-			readBranch([manifestPath]),
+		const [branchPackage, instance] = await Promise.all([
+			this.promotionsService.readInstanceApplyPackageAtCommit(environmentId, commitSha),
 			exportInstancePackage(this.packagesService, user, teamProjectIds, {
 				// Keep the content of the requested resources only. Variables match by name, not by ID.
 				keepContent: (path) =>
@@ -245,7 +253,7 @@ export class PromotionChangeService {
 					path.includes(`/${PACKAGE_ENTITY_LAYOUT.variables.directory}/`),
 			}),
 		]);
-		const branchManifest = parsePackageManifest(branchFiles.get(manifestPath));
+		const branchManifest = branchPackage?.manifest ?? null;
 		const branchProjectIds = new Set(branchManifest?.projects?.map(({ id }) => id));
 		const projectIds = [...new Set([...teamProjectIds, ...branchProjectIds])];
 		const branchIndex = indexProjects(
@@ -253,21 +261,24 @@ export class PromotionChangeService {
 			projectIds,
 		);
 		const instanceIndex = indexProjects(
-			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
+			{ manifest: instance.manifest, blobByPath: applyComparisonShas(instance) },
 			projectIds,
 		);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
 		const unindexed = keys.filter((key) => !branchIndex.has(key) && !instanceIndex.has(key));
 		// A deleted project also deletes its data tables that no workflow uses. The preview shows
 		// their schema, so the detail holds their current content.
 		const tablePrefix = resourceKey('dataTable', '');
 		const [details, localTables] = await Promise.all([
 			this.assembleDetails({
-				keys,
+				user,
+				keys: keys.filter((key) => !hiddenKeys.has(key)),
 				direction: 'apply',
 				branchIndex,
 				instanceIndex,
 				instance,
 				readBranch,
+				branchCredentials: derivedCredentials(branchPackage),
 				canSeeVariableValues,
 				tableProjectId: null,
 			}),
@@ -292,33 +303,41 @@ export class PromotionChangeService {
 				}),
 			);
 		}
-		return { details, missingKeys: unindexed.filter((key) => !found.has(key)) };
+		const missingKeys = keys.filter(
+			(key) => hiddenKeys.has(key) || (unindexed.includes(key) && !found.has(key)),
+		);
+		return { details, missingKeys };
 	}
 
 	/** Reads both sides of each requested resource that an index holds. */
 	private async assembleDetails({
+		user,
 		keys,
 		direction,
 		branchIndex,
 		instanceIndex,
 		instance,
 		readBranch,
+		branchCredentials,
 		canSeeVariableValues,
 		tableProjectId,
 	}: {
+		user: User;
 		keys: readonly string[];
 		direction: PromotionDirection;
 		branchIndex: SideIndex;
 		instanceIndex: SideIndex;
 		instance: InstancePackage;
 		readBranch: (paths: readonly string[]) => Promise<Map<string, string>>;
+		branchCredentials: ReadonlyMap<string, SerializedCredential>;
 		canSeeVariableValues: boolean;
 		/** The project whose local data tables a project Apply reuses. `null` for the whole instance. */
 		tableProjectId: string | null;
 	}): Promise<PromotionResourceDetail[]> {
-		const branchContents = await readBranch(
-			keys.flatMap((key) => branchIndex.get(key)?.path ?? []),
-		);
+		const [branchContents, updatableIds] = await Promise.all([
+			readBranch(keys.flatMap((key) => branchIndex.get(key)?.path ?? [])),
+			this.credentialSelection.findUpdatableIds(user, keys, branchIndex, instanceIndex),
+		]);
 		// Apply reuses a data table that exists on this instance, even when no local workflow uses it.
 		const localTables =
 			direction === 'apply'
@@ -349,10 +368,13 @@ export class PromotionChangeService {
 			const branchContent = fromBranch && branchContents.get(fromBranch.path);
 			const localCopy =
 				fromBranch && (fromBranch.type === 'tag' ? localTags : localTables).get(fromBranch.id);
-			const branchSide: DetailSide =
-				branchContent === undefined
-					? { content: null, blobSha: null }
-					: { content: branchContent, blobSha: gitBlobSha(branchContent) };
+			const branchSide = branchDetailSide(
+				branchContent,
+				fromBranch?.type === 'credential' ? branchCredentials.get(fromBranch.id) : undefined,
+				direction === 'apply' && fromBranch
+					? (content) => applyComparisonSha(fromBranch.path, content)
+					: gitBlobSha,
+			);
 			const instanceSide: DetailSide = fromInstance
 				? {
 						content: instance.contents.get(fromInstance.path) ?? null,
@@ -370,6 +392,7 @@ export class PromotionChangeService {
 					before,
 					after,
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
+					includeCredentialValues: updatableIds.has(resource.id),
 				}),
 			];
 		});
@@ -394,11 +417,11 @@ export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
 	primaryIndex: SideIndex,
-	fallbackIndex?: SideIndex,
+	fallbackIndex: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
 	for (const key of keys) {
-		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
+		const resource = primaryIndex.get(key) ?? fallbackIndex.get(key);
 		if (resource?.type !== 'credential') continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
 			credentialId: resource.id,
@@ -412,10 +435,33 @@ export async function unreadableCredentialKeys(
 	return hidden;
 }
 
-/** Parses the branch manifest and keeps this project's part. `null` when the file is missing or invalid. */
-function parseBranchManifest(raw: string | undefined, projectId: string): PackageManifest | null {
-	const manifest = parsePackageManifest(raw);
-	return manifest && scopeManifestToProject(manifest, projectId);
+/** The credentials of a derived package by id. Its reader drops the values that do not travel. */
+export function derivedCredentials(
+	branchPackage: DerivedPackage | null,
+): Map<string, SerializedCredential> {
+	return new Map(
+		(branchPackage?.inventory.credentials ?? []).map(({ credential }) => [
+			credential.id,
+			credential,
+		]),
+	);
+}
+
+/**
+ * One side of a resource on the branch. A credential shows its copy in the derived package,
+ * without the values that Apply does not write. The revision stays the SHA of the file, which
+ * `sha` computes as the preview of the same direction does.
+ */
+export function branchDetailSide(
+	content: string | undefined,
+	derivedCredential: SerializedCredential | undefined,
+	sha: (content: string) => string = gitBlobSha,
+): DetailSide {
+	if (content === undefined) return { content: null, blobSha: null };
+	return {
+		content: derivedCredential ? JSON.stringify(derivedCredential) : content,
+		blobSha: sha(content),
+	};
 }
 
 /** Entity directories end with `-<id>`, and the entity file sits inside that directory. */
@@ -437,18 +483,24 @@ function parseContent<Schema extends z.ZodType>(
 	return parsed.success ? parsed.data : null;
 }
 
+const credentialMetadataSchema = serializedCredentialSchema
+	.pick({ id: true, name: true, type: true, description: true })
+	.strip();
+
 export function toDetail({
 	key,
 	type,
 	before,
 	after,
 	hideVariableValues,
+	includeCredentialValues = false,
 }: {
 	key: string;
 	type: PromotionResourceType;
 	before: DetailSide;
 	after: DetailSide;
 	hideVariableValues: boolean;
+	includeCredentialValues?: boolean;
 }): PromotionResourceDetail {
 	const parseSides = <Schema extends z.ZodType>(schema: Schema) => ({
 		key,
@@ -464,7 +516,12 @@ export function toDetail({
 		case 'workflow':
 			return { type, ...parseSides(serializedWorkflowSchema) };
 		case 'credential':
-			return { type, ...parseSides(serializedCredentialSchema) };
+			return {
+				type,
+				...parseSides(
+					includeCredentialValues ? serializedCredentialSchema : credentialMetadataSchema,
+				),
+			};
 		case 'tag':
 			return { type, ...parseSides(serializedTagSchema) };
 		case 'variable': {

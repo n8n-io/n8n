@@ -31,7 +31,7 @@ export class ExecutionLedgerReplayCommand extends BaseCommand<z.infer<typeof fla
 
 		if (!this.moduleRegistry.eligibleModules.includes('execution-ledger')) {
 			throw new UserError(
-				'The execution-ledger module is disabled. Enable it with N8N_ENABLED_MODULES=execution-ledger and run this command again.',
+				'The execution-ledger module is disabled. Remove it from N8N_DISABLED_MODULES and run this command again.',
 			);
 		}
 

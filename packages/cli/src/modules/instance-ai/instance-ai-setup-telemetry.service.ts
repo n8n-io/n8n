@@ -155,6 +155,12 @@ export class InstanceAiSetupTelemetryService {
 			};
 		}
 		if (source === 'env') {
+			if (response.searchDisabled) return { web_search_source: 'env', web_search_provider: null };
+			if (response.searchNative) return { web_search_source: 'env', web_search_provider: 'native' };
+			const selected = this.settingsService.environmentSearchProvider;
+			if (selected === 'brave' || selected === 'searxng') {
+				return { web_search_source: 'env', web_search_provider: selected };
+			}
 			const provider = this.config.braveSearchApiKey.trim()
 				? 'brave'
 				: this.config.searxngUrl.trim()
@@ -162,7 +168,10 @@ export class InstanceAiSetupTelemetryService {
 					: null;
 			return { web_search_source: 'env', web_search_provider: provider };
 		}
-		return { web_search_source: source, web_search_provider: null };
+		return {
+			web_search_source: source,
+			web_search_provider: source === 'native' ? 'native' : null,
+		};
 	}
 
 	/**
@@ -228,12 +237,19 @@ export class InstanceAiSetupTelemetryService {
 		next: AdminCredentialSelection,
 		connectionUpdated: boolean,
 	): Promise<void> {
-		const changed = connectionUpdated || previous.searchCredentialId !== next.searchCredentialId;
-		if (!changed || !next.searchCredentialId) return;
+		const changed =
+			connectionUpdated ||
+			previous.searchCredentialId !== next.searchCredentialId ||
+			previous.searchNative !== next.searchNative;
+		if (!changed || !(next.searchCredentialId || next.searchNative)) return;
 		const [provider, previousProvider] = await Promise.all([
-			this.searchProviderForCredential(next.searchCredentialId),
-			this.searchProviderForCredential(previous.searchCredentialId),
-		]);
+			next.searchNative
+				? Promise.resolve('native' as const)
+				: this.searchProviderForCredential(next.searchCredentialId),
+			previous.searchNative
+				? Promise.resolve('native' as const)
+				: this.searchProviderForCredential(previous.searchCredentialId),
+		] as const);
 		if (!provider) return;
 		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_CONFIGURED_AI_ASSISTANT_WEB_SEARCH, {
 			provider,

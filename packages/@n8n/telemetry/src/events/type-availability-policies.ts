@@ -33,6 +33,13 @@ const kind = z
 
 const projectId = z.string().optional().describe('Absent at instance scope');
 
+const actingAs = z
+	.enum(['instance_admin', 'project_admin'])
+	.optional()
+	.describe(
+		"'instance_admin' when the user has the instance-wide manage scope of this kind, else 'project_admin'. Absent for a write from environment configuration",
+	);
+
 /**
  * Where the editor showed a type restriction. The components that pass it type their prop with
  * `RestrictedTypeSurface`, so the prop and this schema share one list.
@@ -58,6 +65,7 @@ const RESTRICTED_TYPE_SURFACES = [
 	'credential_card',
 	'credential_edit',
 	'transfer_dialog',
+	'workflow_list',
 ] as const;
 export type RestrictedTypeSurface = (typeof RESTRICTED_TYPE_SURFACES)[number];
 
@@ -91,6 +99,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			scope,
 			project_id: projectId,
@@ -156,6 +165,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			project_id: z.string().describe('The project whose policy was deleted'),
 			default_action: z
@@ -171,6 +181,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			operation: z.enum(['created', 'updated', 'deleted']),
 			policy_id: z.string(),
@@ -185,6 +196,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: userId,
 			source,
+			acting_as: actingAs,
 			kind,
 			scope,
 			project_id: projectId,
@@ -282,7 +294,9 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 			source: surface,
 			restricted_type_count: z
 				.number()
-				.describe('How many restricted types the request names. More than 1 for a bulk request'),
+				.describe(
+					'How many restricted types the request names. More than 1 for a bulk request. 0 when the request names no type',
+				),
 		}),
 	},
 	USER_CLICKED_ADMIN_EMAIL: {
@@ -311,7 +325,7 @@ export const TYPE_AVAILABILITY_POLICIES_TELEMETRY = defineTelemetryEvents({
 	USER_CHANGED_WILL_NOT_EXECUTE_FILTER: {
 		name: 'User changed will not execute filter',
 		description:
-			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that a type availability policy stops from running. A filter that a URL or a saved state restores does not fire it.',
+			'The user changed the "Won\'t execute" filter of the workflows list. The filter shows the workflows that won\'t run: a type availability policy stops them, or they use a credential that no longer exists. A filter that a URL or a saved state restores does not fire it.',
 		properties: z.object({
 			selected_causes: z
 				.array(z.enum(WORKFLOW_EXECUTION_BLOCK_CAUSES))

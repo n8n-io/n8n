@@ -14,6 +14,7 @@ import N8nAiActivityStepGroup from './AiActivityStepGroup.vue';
 
 export default {
 	title: 'Areas/Assistant/AiActivityStep',
+	tags: ['visual'],
 	component: N8nAiActivityStepGroup,
 	parameters: {
 		docs: {
@@ -165,6 +166,30 @@ export const Default: StoryFn = () => ({
 						/>
 					</n8n-ai-activity-step>
 				</template>
+			</n8n-ai-activity-step-group>
+		</div>
+	`,
+});
+
+/** Settled work of an agent turn: the group draws no rail. Groups inside keep theirs. */
+export const HiddenRail: StoryFn = () => ({
+	components: { N8nAiActivityStepGroup, N8nAiActivityStep, ...storyComponents },
+	setup() {
+		return { steps };
+	},
+	template: `
+		<div style="${wrapperStyle}">
+			<n8n-ai-activity-step-group label="Worked for 55s" size="medium" rail="hidden">
+				<n8n-ai-activity-step label="Thought for 4s" :has-content="false" />
+				<n8n-ai-activity-step-group label="3 tool calls" size="medium">
+					<n8n-ai-activity-step
+						v-for="step in steps.slice(0, 3)"
+						:key="step.id"
+						:label="step.label"
+						:has-content="false"
+					/>
+				</n8n-ai-activity-step-group>
+				<n8n-ai-activity-step label="Thought for 1s" :has-content="false" />
 			</n8n-ai-activity-step-group>
 		</div>
 	`,

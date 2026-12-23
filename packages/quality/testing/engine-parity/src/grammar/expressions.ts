@@ -35,12 +35,17 @@ export interface ExprScope {
 	upstream: string[];
 	/** Names of nodes that did not run before the current node. */
 	elsewhere: string[];
+	/** Inside a Code node in "run once for all items" mode, `$json` is `item.json`. */
+	json?: string;
 }
 
 // Not fc.double: most doubles in [0, 1) are near 0, so almost every pick would select the trigger.
 const pick = fc.noBias(fc.integer({ min: 0, max: 999 })).map((n) => n / 1000);
 
-export function itemSourceArb(rules: ParityRules): fc.Arbitrary<ItemSource> {
+export function itemSourceArb(
+	rules: ParityRules,
+	allowBatchInput = true,
+): fc.Arbitrary<ItemSource> {
 	const ghostWeight = Math.round(rules.expressions.ghostRate * 100);
 	return fc.oneof(
 		{ arbitrary: fc.constant({ kind: 'json' as const }), weight: 50 },
@@ -49,7 +54,7 @@ export function itemSourceArb(rules: ParityRules): fc.Arbitrary<ItemSource> {
 				kind: fc.constant('input' as const),
 				accessor: fc.constantFrom('first' as const, 'last' as const),
 			}),
-			weight: 10,
+			weight: allowBatchInput ? 10 : 0,
 		},
 		{
 			arbitrary: fc.record({
@@ -80,23 +85,23 @@ const literalArb: fc.Arbitrary<ValueExpr> = fc.record({
 	),
 });
 
-export function fieldArb(rules: ParityRules): fc.Arbitrary<ValueExpr> {
+export function fieldArb(rules: ParityRules, allowBatchInput = true): fc.Arbitrary<ValueExpr> {
 	return fc.record({
 		kind: fc.constant('field' as const),
-		source: itemSourceArb(rules),
+		source: itemSourceArb(rules, allowBatchInput),
 		path: fc.constantFrom(...FIELD_PATHS),
 	});
 }
 
 /** A value expression. Most of them read upstream data. */
-export function valueExprArb(rules: ParityRules): fc.Arbitrary<ValueExpr> {
-	const field = fieldArb(rules);
+export function valueExprArb(rules: ParityRules, allowBatchInput = true): fc.Arbitrary<ValueExpr> {
+	const field = fieldArb(rules, allowBatchInput);
+	const nodeSource = fc.record({ kind: fc.constant('node' as const), pick });
 	const count: fc.Arbitrary<ValueExpr> = fc.record({
 		kind: fc.constant('count' as const),
-		source: fc.oneof(
-			fc.constant({ kind: 'input' as const }),
-			fc.record({ kind: fc.constant('node' as const), pick }),
-		),
+		source: allowBatchInput
+			? fc.oneof(fc.constant({ kind: 'input' as const }), nodeSource)
+			: nodeSource,
 	});
 	const meta: fc.Arbitrary<ValueExpr> = fc.record({
 		kind: fc.constant('meta' as const),
@@ -144,7 +149,7 @@ function renderPath(path: FieldPath): string {
 function renderSource(source: ItemSource, scope: ExprScope): string {
 	switch (source.kind) {
 		case 'json':
-			return '$json';
+			return scope.json ?? '$json';
 		case 'input':
 			return `$input.${source.accessor}().json`;
 		case 'node': {

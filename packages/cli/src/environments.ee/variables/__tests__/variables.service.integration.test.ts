@@ -1,4 +1,9 @@
-import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
+import {
+	createTeamProject,
+	getPersonalProject,
+	linkUserToProject,
+	testDb,
+} from '@n8n/backend-test-utils';
 import { UNLIMITED_LICENSE_QUOTA } from '@n8n/constants';
 import { ProjectRepository, VariablesRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -8,6 +13,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { CacheService, type EventService } from '@n8n/backend-services';
 import { ProjectService } from '@/services/project.service.ee';
+import { UserService } from '@/services/user.service';
 import { createAdmin, createMember } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 
@@ -209,6 +215,66 @@ describe('VariablesService', () => {
 		});
 	});
 
+	describe('personal project', () => {
+		it('lets a member create, list, read, update and delete a variable in their personal project', async () => {
+			// ARRANGE
+			const member = await createMember();
+			const personalProject = await getPersonalProject(member);
+
+			// ACT & ASSERT: create
+			const variable = await variablesService.create(member, {
+				key: 'VAR1',
+				type: 'string',
+				value: 'value1',
+				projectId: personalProject.id,
+			});
+			expect(variable).toMatchObject({ key: 'VAR1', projectId: personalProject.id });
+
+			// ACT & ASSERT: list, without and with the project filter, as the editor and the API do
+			await expect(variablesService.getAllForUser(member)).resolves.toEqual([
+				expect.objectContaining({ id: variable.id }),
+			]);
+			await expect(
+				variablesService.getAllForUser(member, { projectId: personalProject.id }),
+			).resolves.toEqual([expect.objectContaining({ id: variable.id })]);
+
+			// ACT & ASSERT: read
+			await expect(variablesService.getForUser(member, variable.id)).resolves.toMatchObject({
+				id: variable.id,
+				key: 'VAR1',
+			});
+
+			// ACT & ASSERT: update
+			await expect(
+				variablesService.update(member, variable.id, {
+					key: 'VAR1',
+					type: 'string',
+					value: 'value2',
+					projectId: personalProject.id,
+				}),
+			).resolves.toMatchObject({ id: variable.id, value: 'value2' });
+
+			// ACT & ASSERT: delete
+			await variablesService.deleteForUser(member, variable.id);
+			await expect(variablesService.getAllForUser(member)).resolves.toEqual([]);
+		});
+
+		it("does not list another member's personal variables", async () => {
+			// ARRANGE
+			const member = await createMember();
+			const otherMember = await createMember();
+			await variablesService.create(otherMember, {
+				key: 'OTHER',
+				type: 'string',
+				value: 'secret',
+				projectId: (await getPersonalProject(otherMember)).id,
+			});
+
+			// ACT & ASSERT
+			await expect(variablesService.getAllForUser(member)).resolves.toEqual([]);
+		});
+	});
+
 	describe('getAllCached', () => {
 		it('should get all cached variables', async () => {
 			// ARRANGE
@@ -271,6 +337,28 @@ describe('VariablesService', () => {
 			expect(await variablesService.getRemainingVariableQuota()).toEqual({
 				limit: 5,
 				remaining: 3,
+			});
+		});
+
+		it("frees the quota of a deleted member's personal variables", async () => {
+			// ARRANGE
+			licenseState.getMaxVariables.mockReturnValue(5);
+			const admin = await createAdmin();
+			const member = await createMember();
+			await variablesService.create(member, {
+				key: 'VAR1',
+				type: 'string',
+				value: 'value1',
+				projectId: (await getPersonalProject(member)).id,
+			});
+
+			// ACT
+			await Container.get(UserService).deleteUser(admin, member.id);
+
+			// ASSERT
+			expect(await variablesService.getRemainingVariableQuota()).toEqual({
+				limit: 5,
+				remaining: 5,
 			});
 		});
 

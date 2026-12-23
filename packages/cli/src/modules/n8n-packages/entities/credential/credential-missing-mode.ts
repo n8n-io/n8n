@@ -6,9 +6,17 @@ import type {
 	PackageRequirementConsumer,
 } from '../../spec/requirements.schema';
 
+/**
+ * Whether the import can create the credential that a `not_found` failure names. A credential
+ * that exists on the instance, and that the project cannot use, cannot be created again.
+ */
 export function canStubNotFoundFailure(failure: CredentialResolutionFailure): boolean {
 	return (
-		failure.kind === 'not_found' && failure.targetId === undefined && failure.type !== undefined
+		failure.kind === 'not_found' &&
+		failure.targetId === undefined &&
+		failure.type !== undefined &&
+		(failure.reason === undefined || failure.reason === 'not-on-instance') &&
+		failure.existsOnInstance !== true
 	);
 }
 

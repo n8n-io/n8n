@@ -4,6 +4,7 @@ import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import type {
 	BrokerMessage,
+	RequestExpiredReason,
 	RequesterMessage,
 	RunnerMessage,
 	TaskResultData,
@@ -67,6 +68,10 @@ export interface TaskRequest {
 	timeout?: NodeJS.Timeout;
 	acceptInProgress?: boolean;
 	timeoutRefreshes?: number;
+	/** Whether the last match ended with a launcher that deferred the task to start a runner. */
+	isAwaitingRunnerStart?: boolean;
+	/** Whether the last match ended because the runner did not acknowledge the task in time. */
+	hasMissedAcknowledgement?: boolean;
 }
 
 export type MessageCallback = (message: BrokerMessage.ToRunner.All) => Promise<void> | void;
@@ -188,6 +193,9 @@ export class TaskBroker {
 
 		const request = this.pendingTaskRequests[requestIndex];
 
+		// Classify first, because flagging a silent runner closes its connection.
+		const reason = this.toExpiryReason(request);
+
 		this.flagSilentRunners(request.taskType);
 
 		this.pendingTaskRequests.splice(requestIndex, 1);
@@ -198,8 +206,43 @@ export class TaskBroker {
 		void this.requesters.get(request.requesterId)?.({
 			type: 'broker:requestexpired',
 			requestId: request.requestId,
-			reason: 'timeout',
+			reason,
 		});
+	}
+
+	/** Reports only what the broker can observe when the request expires. */
+	private toExpiryReason(request: TaskRequest): RequestExpiredReason {
+		// Runners reject all tasks during the drain, so the shutdown is the cause also when the timeout was not capped.
+		if (this.isDraining || this.isCappedByShutdown(request)) return 'draining';
+
+		const runners = this.getReachableRunners(request.taskType);
+
+		if (runners.length === 0) {
+			return request.isAwaitingRunnerStart ? 'runner-not-started' : 'no-runner';
+		}
+
+		// A runner had a free slot for this task, so its other tasks are not the cause.
+		if (request.acceptInProgress || request.hasMissedAcknowledgement) return 'not-picked-up';
+
+		return runners.every(({ id }) => this.getInFlightTaskIds(id).length > 0)
+			? 'at-capacity'
+			: 'not-picked-up';
+	}
+
+	/** Whether the request expires at the shutdown deadline instead of after its own timeout. */
+	private isCappedByShutdown({ timeout }: TaskRequest) {
+		return (
+			timeout !== undefined &&
+			this.shutdownDeadline !== undefined &&
+			this.requestTimesOutAt.get(timeout) === this.shutdownDeadline
+		);
+	}
+
+	private getReachableRunners(taskType: string): TaskRunner[] {
+		return [...this.knownRunners.values()]
+			.filter(({ runner }) => runner.taskTypes.includes(taskType))
+			.filter(({ isRunnerReachable }) => isRunnerReachable())
+			.map(({ runner }) => runner);
 	}
 
 	private discardOffers(shouldDiscard: (offer: TaskOffer) => boolean) {
@@ -731,6 +774,8 @@ export class TaskBroker {
 			await acceptPromise;
 		} catch (e) {
 			request.acceptInProgress = false;
+			request.isAwaitingRunnerStart = e instanceof TaskDeferredError;
+			request.hasMissedAcknowledgement = e instanceof TaskRunnerAcceptTimeoutError;
 			if (e instanceof TaskRejectError) {
 				this.logger.info(`Task (${taskId}) rejected by Runner with reason "${e.reason}"`);
 				this.settleTasks();
@@ -887,30 +932,27 @@ export class TaskBroker {
 
 		const now = this.monotonicNowMs();
 
-		[...this.knownRunners.values()]
-			.filter(({ runner }) => runner.taskTypes.includes(taskType))
-			.filter(({ isRunnerReachable }) => isRunnerReachable())
-			.forEach(({ runner }) => {
-				if (!this.isSilent(runner.id)) {
-					this.silentRunnersSince.delete(runner.id);
-					return;
+		this.getReachableRunners(taskType).forEach(({ id }) => {
+			if (!this.isSilent(id)) {
+				this.silentRunnersSince.delete(id);
+				return;
+			}
+
+			const silentSince = this.silentRunnersSince.get(id);
+
+			if (silentSince === undefined) {
+				this.silentRunnersSince.set(id, now);
+			} else if (now - silentSince >= MIN_SILENCE_DURATION_MS) {
+				const reported = this.reportUnresponsive(
+					id,
+					'sent no task offers while task requests expired',
+				);
+
+				if (reported) {
+					this.silentRunnersSince.delete(id);
 				}
-
-				const silentSince = this.silentRunnersSince.get(runner.id);
-
-				if (silentSince === undefined) {
-					this.silentRunnersSince.set(runner.id, now);
-				} else if (now - silentSince >= MIN_SILENCE_DURATION_MS) {
-					const reported = this.reportUnresponsive(
-						runner.id,
-						'sent no task offers while task requests expired',
-					);
-
-					if (reported) {
-						this.silentRunnersSince.delete(runner.id);
-					}
-				}
-			});
+			}
+		});
 	}
 
 	/**

@@ -6,7 +6,7 @@ import type {
 	ResourceLocatorRequestDto,
 	ResourceMapperFieldsRequestDto,
 } from '@n8n/api-types';
-import type { INodeTranslationHeaders } from '@n8n/i18n';
+import type { INodeTranslationHeaders } from '@n8n/i18n/types';
 import { sleep } from '@n8n/utils/sleep';
 import axios from 'axios';
 import type {
@@ -35,8 +35,13 @@ async function fetchNodeTypesJsonWithRetry(url: string, retries = 5, delay = 500
 	throw new Error('Could not fetch node types');
 }
 
-export async function getNodeTypes(baseUrl: string) {
-	return await fetchNodeTypesJsonWithRetry(baseUrl + 'types/nodes.json');
+/**
+ * @param locale A language for which the instance serves translated node descriptions. Without
+ * it, the descriptions are English.
+ */
+export async function getNodeTypes(baseUrl: string, locale?: string) {
+	const fileName = locale ? `nodes.${locale}.json` : 'nodes.json';
+	return await fetchNodeTypesJsonWithRetry(`${baseUrl}types/${fileName}`);
 }
 
 export async function getNodeTypeVersions(baseUrl: string): Promise<string[]> {

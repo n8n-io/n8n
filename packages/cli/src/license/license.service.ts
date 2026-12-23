@@ -41,11 +41,12 @@ export class LicenseService {
 		});
 	}
 
-	async getLicenseData() {
+	async getLicenseData({ includeRenewalError = true }: { includeRenewalError?: boolean } = {}) {
 		const triggerCount = await this.workflowRepository.getActiveTriggerCount();
 		const workflowsWithEvaluationsCount =
 			await this.workflowRepository.getWorkflowsWithEvaluationCount();
 		const mainPlan = this.license.getMainPlan();
+		const renewalHealth = await this.license.getRenewalHealth();
 
 		return {
 			usage: {
@@ -63,6 +64,11 @@ export class LicenseService {
 			license: {
 				planId: mainPlan?.productId ?? '',
 				planName: this.license.getPlanName(),
+				expiresAt: renewalHealth.expiresAt,
+				lastRenewalAttemptAt: renewalHealth.lastRenewalAttemptAt,
+				lastRenewalSuccessAt: renewalHealth.lastRenewalSuccessAt,
+				lastRenewalError: includeRenewalError ? renewalHealth.lastRenewalError : null,
+				renewalFailingSince: renewalHealth.renewalFailingSince,
 			},
 		};
 	}

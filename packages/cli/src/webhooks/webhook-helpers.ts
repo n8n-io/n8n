@@ -1035,6 +1035,8 @@ async function prepareWebhookAdditionalData({
 		// token, for example the Chat trigger when another user is signed in.
 		if (admittedBy?.resource === resource && admittedBy.token === token) {
 			recordOAuthClientUse(res, admittedBy.context, token);
+			// Use the subject that the admission verified, not the one the node passes.
+			additionalData.triggerUserId = admittedBy.context.subject.id;
 		}
 
 		const runExecutionData = getRunExecutionData();
@@ -1395,6 +1397,7 @@ export async function executeWebhook(
 			projectType: project?.type,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
+			...(additionalData.triggerUserId ? { triggerUserId: additionalData.triggerUserId } : {}),
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
 			// A queue worker can finish before this handler registers the response mode.
 			forceFullExecutionData: useLastNodeForChatHistory,

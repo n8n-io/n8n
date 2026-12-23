@@ -5,7 +5,7 @@
  * This module is used by schema-validator.ts to pass helpers to factory functions.
  */
 
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 // Re-export zod
 export { z };
@@ -57,7 +57,7 @@ const resourceMapperFieldSchema = z
 		type: z.string().optional(),
 		canBeUsedToMatch: z.boolean().optional(),
 	})
-	.passthrough();
+	.loose();
 
 /**
  * Shared Resource Mapper fields.
@@ -67,7 +67,7 @@ const resourceMapperCommonSchema = z
 		matchingColumns: z.array(z.string()).optional(),
 		cachedResultName: z.string().optional(),
 	})
-	.passthrough();
+	.loose();
 
 /**
  * Resource Mapper Value schema (object format).

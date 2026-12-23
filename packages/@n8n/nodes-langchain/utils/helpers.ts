@@ -1,5 +1,6 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { type DynamicStructuredTool, type StructuredTool, Tool } from '@langchain/core/tools';
+import { isZodSchema } from '@n8n/ai-utilities/json-schema';
 import { assertHeaderByteStrings } from '@n8n/ai-utilities/model-discovery';
 import { UserError } from '@n8n/errors';
 import type { JSONSchema7 } from 'json-schema';
@@ -18,7 +19,6 @@ import {
 	NodeConnectionTypes,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { ZodType } from 'zod/v3';
 
 import { N8nTool } from './N8nTool';
 import { convertJsonSchemaToZod } from './schemaParsing';
@@ -226,8 +226,7 @@ const normalizeToolSchema = (tool: Tool | DynamicStructuredTool | StructuredTool
 	if (tool instanceof Tool) {
 		return tool;
 	}
-	const isZodObject = tool.schema instanceof ZodType;
-	if (tool.schema && !isZodObject) {
+	if (tool.schema && !isZodSchema(tool.schema)) {
 		tool.schema = convertJsonSchemaToZod(tool.schema as JSONSchema7);
 	}
 

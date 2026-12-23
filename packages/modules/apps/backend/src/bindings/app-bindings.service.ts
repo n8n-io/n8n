@@ -331,7 +331,7 @@ export class AppBindingsService {
 
 	private async requireApp(projectId: string, appId: string): Promise<App> {
 		const app = appSchema.shape.id.safeParse(appId).success
-			? await this.apps.findInProject(projectId, appId)
+			? await this.apps.findInProject(projectId, appId, {})
 			: null;
 		if (!app) throw new NotFoundError('App not found');
 		return app;

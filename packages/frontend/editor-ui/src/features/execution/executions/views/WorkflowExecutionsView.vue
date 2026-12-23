@@ -292,7 +292,7 @@ async function retryExecution(payload: { id: string; loadWorkflow: boolean }) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(payload.id, payload.loadWorkflow);
 
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);

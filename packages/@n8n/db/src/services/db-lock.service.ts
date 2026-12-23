@@ -28,6 +28,7 @@ export const enum DbLock {
 	EXECUTION_LEDGER_FOLD = 1011,
 	SKILL_NAMES = 1012,
 	EXECUTION_LIMITS = 1013,
+	TRUSTED_SOURCE_WRITE = 1014,
 	/** Reserved for integration tests — never use in production code */
 	TEST = 9999,
 }
@@ -177,9 +178,17 @@ export class DbLockService {
 	 * transaction. As a result, on SQLite `tryWithLock` does not see a lock taken here and
 	 * does not fail fast: do not use it with a lock ID that this method takes.
 	 *
+	 * @param options.timeoutMs - Maximum time in milliseconds to wait for the lock on Postgres.
+	 *   The limit applies only to this wait: the later statements of the transaction keep the
+	 *   `lock_timeout` they had before. If the wait times out, Postgres aborts the transaction.
 	 * @throws {UnexpectedError} if `ctx` has no transaction, or a read-only one
+	 * @throws {OperationalError} if the wait for the lock times out
 	 */
-	async lockInTransaction(lockId: DbLock, ctx: OperationContext): Promise<void> {
+	async lockInTransaction(
+		lockId: DbLock,
+		ctx: OperationContext,
+		options?: { timeoutMs?: number },
+	): Promise<void> {
 		if (!ctx.trx) {
 			throw new UnexpectedError('DbLockService.lockInTransaction requires an active transaction');
 		}
@@ -189,7 +198,19 @@ export class DbLockService {
 		const tx = entityManagerOf(ctx.trx);
 		if (this.databaseConfig.type !== 'postgresdb') return;
 
-		await this.acquirePostgresLock(tx, lockId);
+		if (options?.timeoutMs === undefined) {
+			await this.acquirePostgresLock(tx, lockId);
+			return;
+		}
+
+		const [{ lock_timeout: previous }]: Array<{ lock_timeout: string }> =
+			await tx.query('SHOW lock_timeout');
+		// SET doesn't support parameterized queries ($1) in Postgres.
+		// Number() coercion is safe here since timeoutMs is typed as number.
+		await tx.query(`SET LOCAL lock_timeout = '${Number(options.timeoutMs)}'`);
+		await this.acquirePostgresLock(tx, lockId, { timeoutMs: options.timeoutMs });
+		// The caller owns the transaction, so its later statements keep their own limit.
+		await tx.query("SELECT set_config('lock_timeout', $1, true)", [previous]);
 	}
 
 	async withLockContext<T>(

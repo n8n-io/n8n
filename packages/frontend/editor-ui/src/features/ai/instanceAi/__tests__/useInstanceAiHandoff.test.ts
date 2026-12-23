@@ -507,6 +507,7 @@ describe('useInstanceAiHandoff', () => {
 		expect(setPendingHandoff).toHaveBeenCalledWith({
 			workflowId: 'wf-1',
 			workflow: { id: 'wf-1', name: 'My Workflow' },
+			workflowSaved: false,
 		});
 		expect(mocks.sendMessage).not.toHaveBeenCalled();
 	});

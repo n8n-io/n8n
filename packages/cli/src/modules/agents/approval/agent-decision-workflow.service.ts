@@ -444,7 +444,7 @@ export class AgentDecisionWorkflowService {
 		}
 
 		let job = await this.expireIfPastDeadline(
-			await this.jobRepository.findWorkflowJobByExecutionId(executionId),
+			await this.jobRepository.findWorkflowJobByExecutionId(executionId, {}),
 			executionId,
 		);
 		if (job?.status === 'running') {
@@ -474,7 +474,7 @@ export class AgentDecisionWorkflowService {
 					settledAt: stoppedAtOf(execution),
 				});
 			}
-			job = await this.jobRepository.findWorkflowJobByExecutionId(executionId);
+			job = await this.jobRepository.findWorkflowJobByExecutionId(executionId, {});
 		}
 		job = await this.expireIfPastDeadline(job, executionId);
 		if (!job) throw new OperationalError('The approval job is unavailable');
@@ -550,7 +550,7 @@ export class AgentDecisionWorkflowService {
 		if (!job || !hasApprovalExpired(job)) return job;
 		if (job.status !== 'running') throw new OperationalError(APPROVAL_EXPIRED_ERROR);
 		await this.jobs.expireApprovalJob(job, { resumeAgent: false });
-		const current = await this.jobRepository.findWorkflowJobByExecutionId(executionId);
+		const current = await this.jobRepository.findWorkflowJobByExecutionId(executionId, {});
 		if (!current || hasApprovalExpired(current)) throw new OperationalError(APPROVAL_EXPIRED_ERROR);
 		return current;
 	}

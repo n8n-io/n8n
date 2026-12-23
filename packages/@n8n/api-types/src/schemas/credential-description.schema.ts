@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { z } from 'zod';
 
 /** Bounds the cost of sending a whole credential list to a model. */

@@ -129,7 +129,7 @@ export class LeaseSessionManager {
 	}
 
 	/** `finished` is true when `done` resolves first, false after one lease length or `giveUp`. */
-	private raceLease(done: Promise<void>): Pick<InsertInFlight, 'finished' | 'giveUp'> {
+	private raceLease(done: Promise<unknown>): Pick<InsertInFlight, 'finished' | 'giveUp'> {
 		let timer: NodeJS.Timeout | undefined;
 		let outOfTime: (finished: false) => void = () => {};
 		const finished = Promise.race([
@@ -167,8 +167,8 @@ export class LeaseSessionManager {
 		if (id !== undefined) this.deleteRow(id);
 
 		await this.waitForInserts();
-		await Promise.all(this.pendingDeletes);
-		await this.inFlightCount;
+		const deletesAndCount = Promise.all([...this.pendingDeletes, this.inFlightCount]);
+		await this.raceLease(deletesAndCount).finished;
 	}
 
 	private async waitForInserts(): Promise<void> {
@@ -176,7 +176,7 @@ export class LeaseSessionManager {
 		if (this.inFlightInsert !== undefined) inserts.push(settled(this.inFlightInsert.done));
 		if (inserts.length === 0) return;
 		// The manager deletes a row that lands after this wait; the row expires only if that delete fails.
-		await this.raceLease(Promise.all(inserts).then(() => {})).finished;
+		await this.raceLease(Promise.all(inserts)).finished;
 	}
 
 	private async insertSession(id: string): Promise<void> {
@@ -260,13 +260,16 @@ export class LeaseSessionManager {
 	}
 
 	private async renew(id: string): Promise<void> {
-		const { sessions, leaseSeconds } = this.deps;
+		const { kind, sessions, leaseSeconds, clock, metrics } = this.deps;
 		const sent = this.readClock();
+		const renewalSeconds = () => (clock.monotonicMs() - sent.mono) / 1000;
 
 		let renewed: boolean;
 		try {
 			renewed = await sessions.renewLive(id, leaseSeconds, {});
+			metrics.recordRenewal(kind, renewalSeconds(), false);
 		} catch (error) {
+			metrics.recordRenewal(kind, renewalSeconds(), true);
 			this.warn('Failed to renew lease session', { sessionId: id, error });
 			// The session stays; the watchdog loses it when the deadline passes.
 			return;

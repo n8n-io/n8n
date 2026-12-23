@@ -112,6 +112,9 @@ responses:
                   - type
                   - projectId
                   - projectName
+              transferTo:
+                type: string
+                nullable: true
               publishingError:
                 type: string
               publishingErrorDetails:
@@ -154,6 +157,11 @@ responses:
                           type: string
                         scope:
                           type: string
+                        managedBy:
+                          type: string
+                          enum:
+                            - n8n
+                            - admin
                         matchedRuleId:
                           type: string
                         projectId:
@@ -285,6 +293,9 @@ responses:
                   - type
                   - projectId
                   - projectName
+              transferTo:
+                type: string
+                nullable: true
               publishingError:
                 type: string
               publishingErrorDetails:
@@ -327,6 +338,11 @@ responses:
                           type: string
                         scope:
                           type: string
+                        managedBy:
+                          type: string
+                          enum:
+                            - n8n
+                            - admin
                         matchedRuleId:
                           type: string
                         projectId:

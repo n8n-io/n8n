@@ -8,6 +8,10 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import {
+	AgentExecutionInterruptedError,
+	INTERRUPTED_REPLY_TEXT,
+} from '../agent-execution-interrupted.error';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
@@ -26,6 +30,11 @@ import type { SystemAgentExecutionService } from '../system-agents/system-agent-
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { AgentQueueDispatch, QueuedIntegrationMessage } from '../types/agent-queued-message';
+import type { AgentClusterService } from '../agent-cluster.service';
+import { TURN_PRIORITY } from '../queue/agent-turn-gate.service';
+import type { AgentTurnClaim, AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
+import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
@@ -41,7 +50,12 @@ describe('AgentMessageQueueConsumer', () => {
 	const orchestrator = mock<AgentExecutionOrchestratorService>();
 	const sender = { send: vi.fn(), close: vi.fn(async () => {}) };
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
+	let placement: ReturnType<typeof mock<AgentTurnPlacement>>;
+	let gate: ReturnType<typeof mock<AgentTurnGate>>;
+	const turnQueue = mock<AgentTurnQueue>();
+	let cluster: ReturnType<typeof mock<AgentClusterService>>;
 	let systemAgents: SystemAgentRegistry;
+	let turnClaim: ReturnType<typeof mock<AgentTurnClaim>>;
 	let consumer: AgentMessageQueueConsumer;
 
 	function claim(threadId: string, integration = false): ClaimedAgentMessage {
@@ -116,6 +130,14 @@ describe('AgentMessageQueueConsumer', () => {
 			response: '',
 			executionId: 'execution-session',
 		});
+		placement = mock<AgentTurnPlacement>({ dispatchEnabled: false });
+		gate = mock<AgentTurnGate>({ hasHeldTurns: false });
+		turnClaim = mock<AgentTurnClaim>();
+		placement.claimQueued.mockResolvedValue(turnClaim);
+		placement.workersAvailable.mockResolvedValue(false);
+		gate.outsideClaims.mockImplementation(async (fn) => await fn());
+		turnQueue.enqueueDrain.mockResolvedValue();
+		cluster = mock<AgentClusterService>({ isLeader: true, isWorker: false, isMain: true });
 		consumer = new AgentMessageQueueConsumer(
 			queue,
 			repository,
@@ -130,10 +152,321 @@ describe('AgentMessageQueueConsumer', () => {
 			mockLogger(),
 			systemAgents,
 			systemAgentExecution,
+			placement,
+			turnQueue,
+			cluster,
+			gate,
 		);
 	});
 
 	afterEach(() => consumer.stop());
+
+	describe('agent queue mode', () => {
+		it('leaves a message pending when placement keeps it for a worker', async () => {
+			const item = claim('session');
+			placement.claimQueued.mockResolvedValue(undefined);
+			repository.findThreadIds.mockResolvedValue(['session']);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementation(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(accepted).toBe(false));
+			expect(chatExecutions.register).not.toHaveBeenCalled();
+		});
+
+		it('releases the place of a claimed message once its execution started', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext
+				.mockImplementationOnce(async (_threadId, canConsume) => {
+					expect(await canConsume(item.item, item.thread, {})).toBe(true);
+					expect(turnClaim.release).not.toHaveBeenCalled();
+					return item;
+				})
+				.mockResolvedValue(null);
+			testRuns.executePreparedDraftRun.mockImplementation(async () => {
+				// The running execution counts now, not the claim.
+				expect(turnClaim.release).toHaveBeenCalled();
+				return { status: 'completed', response: '', executionId: 'execution-session' };
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(testRuns.executePreparedDraftRun).toHaveBeenCalledOnce());
+		});
+
+		it('releases the place when the claim of the message fails', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				expect(await canConsume(item.item, item.thread, {})).toBe(true);
+				throw new Error('Commit failed');
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(turnClaim.release).toHaveBeenCalled());
+		});
+
+		it('takes no place for an integration message whose bridge is not available', async () => {
+			const item = claim('session', true);
+			repository.findThreadIds.mockResolvedValue(['session']);
+			repository.findPublishedConnection.mockResolvedValue(
+				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
+			);
+			integrations.acquireQueueBridge.mockReturnValue(undefined);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(accepted).toBe(false));
+			expect(placement.claimQueued).not.toHaveBeenCalled();
+		});
+
+		it('leaves a message of a main-only platform to a main without touching its connection on a worker', async () => {
+			Object.assign(cluster, { isWorker: true, isMain: false });
+			const item = claim('session', true);
+			item.item.message.origin = { source: 'discord' };
+			placement.claimQueued.mockResolvedValue(undefined);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+			expect(accepted).toBe(false);
+			expect(placement.claimQueued).toHaveBeenCalledWith(
+				'integration',
+				expect.anything(),
+				'discord',
+			);
+			expect(repository.findPublishedConnection).not.toHaveBeenCalled();
+			expect(integrations.warmBridge).not.toHaveBeenCalled();
+		});
+
+		it('scans the queue when a turn ends on a main that holds turns', async () => {
+			Object.assign(gate, { hasHeldTurns: true });
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue([]);
+			queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+			consumer.start();
+			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledOnce());
+
+			consumer.handleQueueAvailable({ threadId: 'session' });
+			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledTimes(2));
+		});
+
+		const startDispatchingMain = () => {
+			placement = mock<AgentTurnPlacement>({ dispatchEnabled: true });
+			placement.workersAvailable.mockResolvedValue(true);
+			placement.claimQueued.mockResolvedValue(undefined);
+			placement.isWorkerKind.mockImplementation(
+				(kind, platform) =>
+					kind === 'preview' ||
+					kind === 'n8n_chat' ||
+					(kind === 'integration' && platform === 'slack'),
+			);
+			consumer = new AgentMessageQueueConsumer(
+				queue,
+				repository,
+				executions,
+				streams,
+				testRuns,
+				users,
+				mock<CredentialsService>(),
+				chatExecutions,
+				integrations,
+				orchestrator,
+				mockLogger(),
+				systemAgents,
+				systemAgentExecution,
+				placement,
+				turnQueue,
+				cluster,
+				gate,
+			);
+			queue.claimNext.mockResolvedValue(null);
+			consumer.start();
+		};
+
+		it('sends no drain job for a thread whose next message only a main runs', async () => {
+			repository.findNextPending.mockImplementation(async (threadId) =>
+				threadId === 'chat'
+					? { kind: 'n8n_chat' }
+					: threadId === 'idle'
+						? null
+						: { kind: 'integration', platform: 'discord' },
+			);
+			repository.findDispatchableThreadIds.mockResolvedValue(['discord-missed', 'idle', 'chat']);
+			startDispatchingMain();
+			queue.onAvailable?.('discord');
+
+			await vi.waitFor(() =>
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('chat', TURN_PRIORITY.chat),
+			);
+			await vi.waitFor(() => expect(repository.findNextPending).toHaveBeenCalledWith('discord'));
+			expect(turnQueue.enqueueDrain).toHaveBeenCalledTimes(1);
+		});
+
+		it('sends a drain job for a message of a chat platform that workers run', async () => {
+			repository.findNextPending.mockImplementation(async (threadId) =>
+				threadId.startsWith('slack')
+					? { kind: 'integration', platform: 'slack' }
+					: { kind: 'integration', platform: 'discord' },
+			);
+			repository.findDispatchableThreadIds.mockResolvedValue(['slack-missed']);
+			startDispatchingMain();
+			queue.onAvailable?.('slack');
+			queue.onAvailable?.('discord');
+
+			await vi.waitFor(() => {
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('slack', TURN_PRIORITY.chat);
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('slack-missed', TURN_PRIORITY.chat);
+			});
+			await vi.waitFor(() => expect(repository.findNextPending).toHaveBeenCalledWith('discord'));
+			expect(turnQueue.enqueueDrain).not.toHaveBeenCalledWith('discord', expect.anything());
+			expect(placement.isWorkerKind).toHaveBeenCalledWith('integration', 'slack');
+		});
+
+		it('sends a drain job for new work when workers are registered', async () => {
+			repository.findNextPending.mockResolvedValue({ kind: 'preview' });
+			repository.findDispatchableThreadIds.mockResolvedValue(['missed']);
+			startDispatchingMain();
+			queue.onAvailable?.('session');
+
+			await vi.waitFor(() => {
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('session', TURN_PRIORITY.chat);
+				// The leader scan also sends jobs for missed notifications.
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('missed', TURN_PRIORITY.chat);
+			});
+		});
+
+		it('does not send drain jobs when no agent worker is registered', async () => {
+			queue.claimNext.mockResolvedValue(null);
+			consumer.start();
+			queue.onAvailable?.('session');
+			await vi.waitFor(() => expect(queue.claimNext).toHaveBeenCalled());
+			expect(turnQueue.enqueueDrain).not.toHaveBeenCalled();
+		});
+
+		it('runs the messages of a drain job on a worker', async () => {
+			const item = claim('session');
+			queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(repository.findThreadIds).not.toHaveBeenCalled();
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId);
+		});
+
+		it('puts work accepted on a worker back on the agent queue', () => {
+			consumer.startOnWorker();
+			queue.onAvailable?.('session');
+			expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('session', TURN_PRIORITY.chat);
+		});
+
+		it('runs an integration turn on a worker over a leased bridge', async () => {
+			const item = claim('session', true);
+			const bridge = mock<AgentChatBridge>();
+			const release = vi.fn();
+			const connection = mock<AgentIntegrationConfig>({
+				type: 'slack',
+				credentialId: 'credential',
+			});
+			repository.findPublishedConnection.mockResolvedValue(connection);
+			integrations.leaseBridge.mockReturnValue({ bridge, release });
+			queue.claimNext
+				.mockImplementationOnce(async (_threadId, canConsume) => {
+					expect(await canConsume(item.item, item.thread, {})).toBe(true);
+					return item;
+				})
+				.mockResolvedValue(null);
+
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(placement.claimQueued).toHaveBeenCalledWith('integration', expect.anything(), 'slack');
+			expect(integrations.leaseBridge).toHaveBeenCalledWith('agent', connection);
+			expect(integrations.warmBridge).not.toHaveBeenCalled();
+			await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+			expect(bridge.consumeQueuedMessage).toHaveBeenCalledWith(
+				item.payload,
+				item.thread.id,
+				item.admission,
+				expect.any(AbortSignal),
+				connection,
+			);
+		});
+
+		it('builds a cold send-only bridge outside the claim transaction, then claims again', async () => {
+			const item = claim('session', true);
+			const bridge = mock<AgentChatBridge>();
+			const release = vi.fn();
+			const connection = mock<AgentIntegrationConfig>({
+				type: 'slack',
+				credentialId: 'credential',
+			});
+			repository.findPublishedConnection.mockResolvedValue(connection);
+			let inClaim = false;
+			integrations.leaseBridge.mockReturnValueOnce(undefined).mockReturnValue({ bridge, release });
+			integrations.warmBridge.mockImplementation(async () => {
+				// Building calls the platform and the credential store: never while the claim holds the lock.
+				expect(inClaim).toBe(false);
+				return true;
+			});
+			const claimOnce = async (
+				_threadId: string,
+				canConsume: Parameters<AgentMessageQueueService['claimNext']>[1],
+			) => {
+				inClaim = true;
+				try {
+					return (await canConsume(item.item, item.thread, {})) ? item : null;
+				} finally {
+					inClaim = false;
+				}
+			};
+			queue.claimNext
+				.mockImplementationOnce(claimOnce)
+				.mockImplementationOnce(claimOnce)
+				.mockResolvedValue(null);
+
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(integrations.warmBridge).toHaveBeenCalledOnce();
+			expect(integrations.warmBridge).toHaveBeenCalledWith('agent', 'project', connection);
+			expect(integrations.leaseBridge).toHaveBeenCalledTimes(2);
+			await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+			expect(bridge.consumeQueuedMessage).toHaveBeenCalledOnce();
+		});
+
+		it('leaves the message pending when a cold send-only bridge cannot be built', async () => {
+			const item = claim('session', true);
+			repository.findPublishedConnection.mockResolvedValue(
+				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
+			);
+			integrations.leaseBridge.mockReturnValue(undefined);
+			integrations.warmBridge.mockResolvedValue(false);
+			queue.claimNext.mockImplementation(async (_threadId, canConsume) =>
+				(await canConsume(item.item, item.thread, {})) ? item : null,
+			);
+
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(queue.claimNext).toHaveBeenCalledOnce();
+			expect(integrations.warmBridge).toHaveBeenCalledOnce();
+			expect(queue.recordFailure).not.toHaveBeenCalled();
+		});
+
+		it('ignores drain jobs after shutdown starts', async () => {
+			consumer.startOnWorker();
+			consumer.stop();
+			await consumer.drainForJob('session');
+			expect(queue.claimNext).not.toHaveBeenCalled();
+		});
+	});
 
 	it('registers the claimed execution under the lock and releases it before preparation', async () => {
 		const item = claim('session');
@@ -526,6 +859,33 @@ describe('AgentMessageQueueConsumer', () => {
 		});
 	});
 
+	it('tells the n8n Chat user that this process interrupted the turn', async () => {
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const execution = new AbortController();
+		executions.getAbortSignal.mockReturnValue(execution.signal);
+		const item = claim('session');
+		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
+		item.item.payload = { kind: 'n8n_chat' };
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		// The runtime throws its own abort error, without the reason for the stop.
+		const runtimeAbort = new DOMException('This operation was aborted', 'AbortError');
+		// eslint-disable-next-line require-yield
+		orchestrator.executeForN8nChatPublished.mockImplementation(async function* () {
+			execution.abort(interrupted);
+			throw runtimeAbort;
+		});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(queue.recordFailure).toHaveBeenCalledWith(item, runtimeAbort, undefined);
+		expect(sender.send).toHaveBeenCalledWith({ type: 'error', message: INTERRUPTED_REPLY_TEXT });
+		expect(sender.send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'done' }));
+	});
+
 	it.each([
 		'missing owner',
 		'deleted owner',
@@ -634,9 +994,12 @@ describe('AgentMessageQueueConsumer', () => {
 			expect(repository.findPublishedConnection).not.toHaveBeenCalled();
 			item.item.message.origin = { source: 'slack' };
 			expect(await canConsume(item.item, item.thread, {})).toBe(false);
-			integrations.acquireQueueBridge.mockReturnValue({ bridge: mock<AgentChatBridge>(), release });
+			integrations.leaseBridge.mockReturnValue({ bridge: mock<AgentChatBridge>(), release });
 			expect(await canConsume(item.item, item.thread, {})).toBe(true);
-			expect(integrations.acquireQueueBridge).toHaveBeenCalledWith('agent', 'slack', 'credential');
+			expect(integrations.leaseBridge).toHaveBeenCalledWith(
+				'agent',
+				expect.objectContaining({ type: 'slack', credentialId: 'credential' }),
+			);
 			checked.resolve();
 			await resume.promise;
 			expect(await canConsume(item.item, item.thread, {})).toBe(false);
@@ -664,14 +1027,13 @@ describe('AgentMessageQueueConsumer', () => {
 			repository.findPublishedConnection.mockResolvedValue(
 				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
 			);
-			integrations.acquireQueueBridge.mockReturnValue({ bridge, release });
+			integrations.leaseBridge.mockReturnValue({ bridge, release });
 			bridge.consumeQueuedMessage.mockReturnValue(running.promise);
 			queue.claimNext
 				.mockImplementationOnce(async (_threadId, canConsume) => {
 					expect(await canConsume(item.item, item.thread, {})).toBe(true);
 					// Teardown now refuses new consumers. The admitted consumer keeps its bridge.
-					integrations.acquireQueueBridge.mockReturnValue(undefined);
-					integrations.getBridge.mockReturnValue(undefined);
+					integrations.leaseBridge.mockReturnValue(undefined);
 					if (outcome === 'claim fails') throw new Error('Commit failed');
 					return item;
 				})
@@ -730,6 +1092,7 @@ describe('AgentMessageQueueConsumer', () => {
 			const provider = {
 				agentId: 'agent',
 				name: 'System Agent',
+				visibility: 'internal',
 				authorizeUser: vi.fn(async () => true),
 				authorize: vi.fn(async () => authorized),
 				prepareTurn: vi.fn(),
@@ -756,7 +1119,7 @@ describe('AgentMessageQueueConsumer', () => {
 			);
 		}
 
-		it('routes a system message to the system-agent runtime after the floor check', async () => {
+		it('runs an internal system agent after the floor and provider checks', async () => {
 			const provider = registerSystemAgent();
 			const item = systemClaim('session');
 			systemAgentExecution.consume.mockImplementation(async (_claim, _user, _signal, send) => {

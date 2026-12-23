@@ -129,6 +129,7 @@ export const useNpsSurveyStore = defineStore('npsSurvey', () => {
 	}
 
 	return {
+		shouldShowNpsSurveyNext,
 		resetNpsSurveyOnLogOut,
 		showNpsSurveyIfPossible,
 		ignoreNpsSurvey,

@@ -11,8 +11,8 @@ import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { SafeTestingFlagGate } from '@/modules/agents/simulation/safe-testing-flag-gate';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
-import { guardMode } from '@/modules/mcp-guard/services';
 
 import {
 	MAX_MODELS,
@@ -41,6 +41,8 @@ export interface PlannedCase {
 	caseTitle: string;
 	goal: string;
 	userMessages: string[];
+	/** What the original session cost. `null` when it has no usage or a usage row has no price. */
+	originalCostUsd?: number | null;
 }
 
 export interface ComparisonPlan {
@@ -51,6 +53,11 @@ export interface ComparisonPlan {
 	skipped: SkippedCase[];
 	totalRuns: number;
 	estimatedCostUsd: number | null;
+	/**
+	 * The safe testing flag of the user, read one time when the plan is made. Every replay runs with
+	 * this value, so a later change of the flag cannot turn the MCP guard off.
+	 */
+	safeTestingEnabled: boolean;
 }
 
 type GoalOutcome = { goal: string } | { reason: string };
@@ -81,6 +88,7 @@ export class ModelComparisonPlanner {
 		private readonly globalConfig: GlobalConfig,
 		private readonly readableSessions: ReadableSessions,
 		private readonly budget: ComparisonBudget,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
 	async plan(
@@ -88,12 +96,14 @@ export class ModelComparisonPlanner {
 		projectId: string,
 		agentId: string,
 		input: StartModelComparisonDto,
-		options: { resolveGoals: boolean },
+		options: { resolveGoals: boolean; onlyCandidates?: boolean },
 	): Promise<ComparisonPlan> {
-		// A replay must never write to a real service, and the guard is what stops it.
-		if (guardMode() !== 'plan') {
+		// A replay must never write to a real service. The MCP guard stops it, and the safe testing
+		// flag of the user turns the guard on in the replays.
+		const safeTestingEnabled = await this.safeTestingFlagGate.isEnabled(user);
+		if (!safeTestingEnabled) {
 			throw new BadRequestError(
-				'Model comparisons need the MCP guard. Turn it on (MCP_GUARD_HYDRATION=plan) and restart the instance.',
+				'Model comparisons need safe testing, which keeps replays away from real services. Safe testing is not on for you.',
 			);
 		}
 		if (this.globalConfig.executions.mode === 'queue') {
@@ -153,7 +163,9 @@ export class ModelComparisonPlanner {
 				reason: UNREADABLE_SESSION_REASON,
 			}));
 		if (rows.length === 0) throw noCaseToReplay(unreadable);
-		const runsPerCase = (1 + candidates.length) * repeats;
+		// A replay runs the candidates again and keeps the baseline runs.
+		const modelsPerCase = options.onlyCandidates ? candidates.length : 1 + candidates.length;
+		const runsPerCase = modelsPerCase * repeats;
 		if (rows.length * runsPerCase > MAX_RUNS_PER_COMPARISON) {
 			throw new BadRequestError(
 				`This comparison needs ${rows.length * runsPerCase} runs. The limit is ${MAX_RUNS_PER_COMPARISON}. Pick fewer cases, models or repeats.`,
@@ -168,17 +180,19 @@ export class ModelComparisonPlanner {
 		const { cases } = resolved;
 		const skipped = [...unreadable, ...resolved.skipped];
 		if (cases.length === 0) throw noCaseToReplay(skipped);
-		const estimatedCostUsd = await this.estimateCost(cases, runsPerCase);
+		const costed = await this.withOriginalCosts(cases);
+		const estimatedCostUsd = estimateCost(costed, runsPerCase);
 		await this.assertWithinBudget(agentId, projectId, estimatedCostUsd);
 
 		return {
 			baseline,
 			candidates,
 			repeats,
-			cases,
+			cases: costed,
 			skipped,
 			totalRuns: cases.length * runsPerCase,
 			estimatedCostUsd,
+			safeTestingEnabled,
 		};
 	}
 
@@ -201,12 +215,28 @@ export class ModelComparisonPlanner {
 		}
 	}
 
-	private async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {
+	/** The model and credential that the agent runs now. A comparison replays them as the baseline. */
+	async baselineOf(agentId: string, projectId: string): Promise<ModelRef> {
 		const { model, credential } = await this.agentConfig.getConfig(agentId, projectId);
 		if (!model || !credential) {
 			throw new BadRequestError('The agent has no model and credential to compare against.');
 		}
 		return { model, credential };
+	}
+
+	/**
+	 * How many gold cases of the agent the user can replay. A check uses it to fit the run limit
+	 * before it plans, so it counts the same cases as `plan`.
+	 */
+	async countCases(user: User, projectId: string, agentId: string): Promise<number> {
+		const cases = await this.goldCaseSource.listForAgent(agentId);
+		const readable = await this.readableSessions.of(
+			user.id,
+			projectId,
+			agentId,
+			cases.map(({ threadId }) => threadId),
+		);
+		return cases.filter(({ threadId }) => readable.has(threadId)).length;
 	}
 
 	private async selectCases(agentId: string, ids: string[] | undefined): Promise<GoldCaseRow[]> {
@@ -221,6 +251,20 @@ export class ModelComparisonPlanner {
 		agentId: string,
 		candidates: ModelRef[],
 	): Promise<void> {
+		const usable = await this.usableCandidates(user, projectId, agentId, candidates);
+		const refused = candidates.find((candidate) => !usable.includes(candidate));
+		if (refused) {
+			throw new BadRequestError(`You cannot use the credential of the model "${refused.model}".`);
+		}
+	}
+
+	/** The candidates whose credential the user can use in this agent. */
+	async usableCandidates(
+		user: User,
+		projectId: string,
+		agentId: string,
+		candidates: ModelRef[],
+	): Promise<ModelRef[]> {
 		const provider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
@@ -228,11 +272,7 @@ export class ModelComparisonPlanner {
 			agentId,
 		);
 		const accessible = new Set((await provider.list()).map(({ id }) => id));
-		for (const { model, credential } of candidates) {
-			if (!accessible.has(credential)) {
-				throw new BadRequestError(`You cannot use the credential of the model "${model}".`);
-			}
-		}
+		return candidates.filter(({ credential }) => accessible.has(credential));
 	}
 
 	/** The goal is the stored one, or empty until `resolveGoals` finds it. */
@@ -306,17 +346,30 @@ export class ModelComparisonPlanner {
 		return { goal };
 	}
 
-	/**
-	 * The cost of the original sessions times the runs of each case. A rough number: other models cost
-	 * other prices. `null` when a session has no usage or a usage row has no price.
-	 */
-	private async estimateCost(cases: PlannedCase[], runsPerCase: number): Promise<number | null> {
-		let total = 0;
-		for (const { threadId } of cases) {
-			const usage = await this.executionRepository.findUsageByThreadId(threadId);
-			if (usage.length === 0 || usage.some(({ cost }) => cost === null)) return null;
-			total += usage.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+	/** Adds the cost of the original session to each case. */
+	private async withOriginalCosts(cases: PlannedCase[]): Promise<PlannedCase[]> {
+		const costed: PlannedCase[] = [];
+		for (const item of cases) {
+			const usage = await this.executionRepository.findUsageByThreadId(item.threadId);
+			const originalCostUsd =
+				usage.length === 0 || usage.some(({ cost }) => cost === null)
+					? null
+					: usage.reduce((sum, { cost }) => sum + (cost ?? 0), 0);
+			costed.push({ ...item, originalCostUsd });
 		}
-		return total * runsPerCase;
+		return costed;
 	}
+}
+
+/**
+ * The cost of the original sessions times the runs of each case. A rough number: other models cost
+ * other prices. `null` when a session has no usage or a usage row has no price.
+ */
+function estimateCost(cases: PlannedCase[], runsPerCase: number): number | null {
+	let total = 0;
+	for (const { originalCostUsd } of cases) {
+		if (originalCostUsd === null || originalCostUsd === undefined) return null;
+		total += originalCostUsd;
+	}
+	return total * runsPerCase;
 }

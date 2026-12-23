@@ -135,12 +135,30 @@ describe('custom role scope whitelists', () => {
 		expect(GLOBAL_CUSTOM_ROLE_SCOPES.has('user:create')).toBe(true);
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('user:create')).toBe(false);
 
-		// A project role acts only in its project. Setup and custom instance roles get no promotion scopes.
-		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:apply')).toBe(true);
+		// A project role acts only in its project. Custom instance roles get only the Environments
+		// setup scopes, through "Manage all settings", never promote, apply, or reviews.
+		for (const scope of [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+			'promotions:approveReviews',
+		] as const) {
+			expect(PROJECT_CUSTOM_ROLE_SCOPES.has(scope), scope).toBe(true);
+		}
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:manageEnvironments')).toBe(false);
+		const environmentsSetupScopes = [
+			'promotions:readProviders',
+			'promotions:readEnvironments',
+			'promotions:manageProviders',
+			'promotions:manageEnvironments',
+		];
 		expect(
-			[...GLOBAL_CUSTOM_ROLE_SCOPES].filter((scope) => scope.startsWith('promotions:')),
-		).toEqual([]);
+			new Set([...GLOBAL_CUSTOM_ROLE_SCOPES].filter((scope) => scope.startsWith('promotions:'))),
+		).toEqual(new Set(environmentsSetupScopes));
+		// "Manage all settings" opens and manages both Environments pages (classic and v2).
+		expect(GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS.settings?.Manage).toEqual(
+			expect.arrayContaining(['sourceControl:manage', ...environmentsSetupScopes]),
+		);
 	});
 
 	it('includes coupled hidden scopes in the project whitelist', () => {

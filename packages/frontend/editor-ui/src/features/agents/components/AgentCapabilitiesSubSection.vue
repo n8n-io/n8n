@@ -36,7 +36,8 @@ const i18n = useI18n();
 	<N8nItem
 		:title="props.title"
 		:description="props.description"
-		:orientation="props.itemCount > 0 ? 'vertical' : 'horizontal'"
+		:orientation="props.itemCount > 0 ? 'vertical' : 'auto'"
+		stack-below="compact"
 	>
 		<template #actions>
 			<AgentChipRow
@@ -81,5 +82,11 @@ const i18n = useI18n();
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--3xs);
+}
+
+@container n8n-item (width < 25rem) {
+	.emptyActions {
+		margin-inline-start: calc(-1 * var(--spacing--xs));
+	}
 }
 </style>
