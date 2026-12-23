@@ -102,6 +102,32 @@ export class DeletedCredentialAccessRepository {
 		}
 	}
 
+	/**
+	 * Makes `toProjectId` the owner of the deleted credentials that `fromProjectId`
+	 * owned, like `SharedCredentialsRepository.makeOwner` does for live credentials
+	 * when a project is deleted with a transfer. The other sharings of
+	 * `fromProjectId` go with the project.
+	 */
+	async moveOwnedToProject(
+		fromProjectId: string,
+		toProjectId: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		const owned = await manager.find(DeletedCredentialSharing, {
+			select: { credentialId: true },
+			where: { projectId: fromProjectId, role: 'credential:owner' },
+		});
+		const moved = owned.map((s) => ({
+			credentialId: s.credentialId,
+			projectId: toProjectId,
+			role: 'credential:owner' as const,
+		}));
+		for (const chunk of chunkIds(moved)) {
+			await manager.upsert(DeletedCredentialSharing, chunk, ['credentialId', 'projectId']);
+		}
+	}
+
 	/** The ids among `credentialIds` whose access was recorded when they were deleted. */
 	async findRecordedIds(credentialIds: string[], ctx: OperationContext = {}): Promise<Set<string>> {
 		const result = new Set<string>();

@@ -11,6 +11,7 @@ import {
 import {
 	type User,
 	FolderRepository,
+	DeletedCredentialAccessRepository,
 	Project,
 	TransactionRunner,
 	ProjectRelation,
@@ -107,6 +108,7 @@ export class ProjectService {
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly roleService: RoleService,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
+		private readonly deletedCredentialAccessRepository: DeletedCredentialAccessRepository,
 		private readonly folderRepository: FolderRepository,
 		private readonly licenseState: LicenseState,
 		private readonly moduleRegistry: ModuleRegistry,
@@ -276,6 +278,8 @@ export class ProjectService {
 				ownedCredentials.map((sc) => sc.credentialsId),
 				targetProject.id,
 			);
+			// Deleted credentials keep the access they had, so it moves the same way.
+			await this.deletedCredentialAccessRepository.moveOwnedToProject(project.id, targetProject.id);
 		} else {
 			for (const sharedCredential of ownedCredentials) {
 				await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
