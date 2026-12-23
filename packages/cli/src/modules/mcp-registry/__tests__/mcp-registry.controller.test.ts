@@ -5,7 +5,6 @@ import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import type { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import type { McpConnectionDiscoveryService } from '../mcp-connection-discovery.service';
 import { McpRegistryController } from '../mcp-registry.controller';
 import { pairAiGatewayServers } from '../registry/mcp-registry-ai-gateway';
@@ -23,16 +22,13 @@ import {
 describe('McpRegistryController', () => {
 	const service = mock<McpRegistryService>();
 	const discoveryService = mock<McpConnectionDiscoveryService>();
-	const gate = mock<GatewayActionsFlagGate>();
-	const req = mock<AuthenticatedRequest>({ user: mock<User>() });
-	const controller = new McpRegistryController(service, discoveryService, gate);
+	const controller = new McpRegistryController(service, discoveryService);
 	const routes = Container.get(ControllerRegistryMetadata).getControllerMetadata(
 		McpRegistryController as never,
 	).routes;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		gate.isEnabled.mockResolvedValue(false);
 	});
 
 	it.each(['listServers', 'discover'])(
@@ -47,12 +43,10 @@ describe('McpRegistryController', () => {
 
 	describe('listServers', () => {
 		it('returns active servers projected to the public response shape', async () => {
-			service.getDiscoverable.mockResolvedValue([notionMockServer, linearMockServer]);
+			service.getAll.mockResolvedValue([notionMockServer, linearMockServer]);
 
-			const result = await controller.listServers(req);
+			const result = await controller.listServers();
 
-			expect(gate.isEnabled).toHaveBeenCalledWith(req.user);
-			expect(service.getDiscoverable).toHaveBeenCalledWith({ includeGatewayActions: false });
 			expect(result).toHaveLength(2);
 
 			const notion = result.find((s) => s.slug === 'notion');
@@ -70,14 +64,14 @@ describe('McpRegistryController', () => {
 		});
 
 		it('lists Gateway credits on a paired server, hides its AI Gateway row, and keeps a gateway-only row', async () => {
-			service.getDiscoverable.mockResolvedValue(
+			service.getAll.mockResolvedValue(
 				pairAiGatewayServers(
 					[firecrawlMockServer, firecrawlAiGatewayMockServer, braveSearchAiGatewayMockServer],
 					() => true,
 				),
 			);
 
-			const result = await controller.listServers(req);
+			const result = await controller.listServers();
 
 			expect(result.map(({ slug, credentials }) => ({ slug, credentials }))).toEqual([
 				{
@@ -104,21 +98,16 @@ describe('McpRegistryController', () => {
 			]);
 		});
 
-		it('requests actions for the variant user', async () => {
-			gate.isEnabled.mockResolvedValue(true);
-			service.getDiscoverable.mockResolvedValue([readWebPageAiGatewayActionMockServer]);
+		it('lists Gateway credits actions, so that a saved action can always load', async () => {
+			service.getAll.mockResolvedValue([readWebPageAiGatewayActionMockServer]);
 
-			expect(await controller.listServers(req)).toMatchObject([{ aiGatewayKind: 'action' }]);
-			expect(service.getDiscoverable).toHaveBeenCalledWith({ includeGatewayActions: true });
+			expect(await controller.listServers()).toMatchObject([{ aiGatewayKind: 'action' }]);
 		});
 
 		it('marks a server whose URL is a template', async () => {
-			service.getDiscoverable.mockResolvedValue([
-				notionMockServer,
-				databricksGenieTemplatedMockServer,
-			]);
+			service.getAll.mockResolvedValue([notionMockServer, databricksGenieTemplatedMockServer]);
 
-			const result = await controller.listServers(req);
+			const result = await controller.listServers();
 
 			expect(result.map((s) => s.slug)).toEqual(['notion', 'databricks-genie']);
 			expect(result.find((server) => server.slug === 'notion')?.isTemplated).toBe(false);
@@ -126,9 +115,9 @@ describe('McpRegistryController', () => {
 		});
 
 		it('returns an empty array when the registry has no servers', async () => {
-			service.getDiscoverable.mockResolvedValue([]);
+			service.getAll.mockResolvedValue([]);
 
-			const result = await controller.listServers(req);
+			const result = await controller.listServers();
 
 			expect(result).toEqual([]);
 		});
