@@ -6,28 +6,28 @@ import type {
 	serializedAgentSchema,
 	SerializedAgentTool,
 } from '../../spec/serialized/agent.schema';
-import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
+import type { serializedVersionedSkillSchema } from '../../spec/serialized/skill-snapshot.schema';
 
 export interface AgentPackageFixture {
 	manifest: PackageManifest & { agents: ManifestEntry[]; skills: ManifestEntry[] };
 	files: Record<string, unknown>;
 }
 
-/** A project skill that one Agent uses, in the `skills/` directory next to its `agents/` directory. */
+/** A project Skill that one Agent uses. */
 function agentSkillFile(entry: ManifestEntry): {
 	entry: ManifestEntry;
 	files: Record<string, unknown>;
 } {
 	const id = `${entry.id}_skill`;
 	const name = `${entry.name} reference`;
-	const target = entry.target.replace(/agents\/[^/]+$/, `skills/${id}`);
+	const projectTarget = entry.target.replace(/agents\/[^/]+$/, '') || 'project/';
+	const target = `${projectTarget}skills/${id}`;
 	const versionId =
 		entry.id === 'support_source'
 			? '11111111-1111-4111-8111-111111111111'
 			: '22222222-2222-4222-8222-222222222222';
-	const skill: SerializedVersionedSkill = {
+	const skill: z.input<typeof serializedVersionedSkillSchema> = {
 		id,
-		scope: 'project',
 		currentVersionId: versionId,
 		snapshots: [
 			{
