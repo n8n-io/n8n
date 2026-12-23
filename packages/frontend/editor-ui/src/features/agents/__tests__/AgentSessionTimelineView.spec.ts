@@ -406,11 +406,19 @@ describe('AgentSessionTimelineView', () => {
 		);
 	});
 
-	it('reports a clipboard failure', async () => {
+	it('copies only the loaded session ID', async () => {
+		const wrapper = await renderTimeline();
+		wrapper.getComponent(AgentSessionTimelineHeader).vm.$emit('copy-id');
+		await flushPromises();
+		expect(clipboardCopy).toHaveBeenCalledExactlyOnceWith('thread-a');
+		expect(showMessage).toHaveBeenCalledWith({ title: 'Copied to clipboard', type: 'success' });
+	});
+
+	it.each(['copy-link', 'copy-id'])('reports a clipboard failure for %s', async (action) => {
 		const error = new Error('Clipboard unavailable');
 		clipboardCopy.mockRejectedValueOnce(error);
 		const wrapper = await renderTimeline();
-		wrapper.getComponent(AgentSessionTimelineHeader).vm.$emit('copy-link');
+		wrapper.getComponent(AgentSessionTimelineHeader).vm.$emit(action);
 		await flushPromises();
 		expect(showError).toHaveBeenCalledWith(error, expect.any(String));
 	});

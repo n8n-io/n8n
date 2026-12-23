@@ -96,6 +96,16 @@ async function copySessionLink() {
 	}
 }
 
+async function copySessionId() {
+	if (!hasLoadedThread.value) return;
+	try {
+		await clipboard.copy(threadId.value);
+		toast.showMessage({ title: i18n.baseText('generic.copiedToClipboard'), type: 'success' });
+	} catch (error) {
+		toast.showError(error, i18n.baseText('generic.error'));
+	}
+}
+
 async function deleteSession() {
 	if (!hasLoadedThread.value || !canDeleteSession.value || isDeletingSession.value) return;
 	const target = { projectId: projectId.value, agentId: agentId.value, threadId: threadId.value };
@@ -474,6 +484,7 @@ async function onIncreaseBudget(payload: {
 			:stop-loading="stoppingSessionIds.has(threadId)"
 			:gold-case-state="goldCaseState"
 			@copy-link="copySessionLink"
+			@copy-id="copySessionId"
 			@delete-session="deleteSession"
 			@breadcrumb-select="onBreadcrumbSelect"
 			@session-select="onSessionSelect"
