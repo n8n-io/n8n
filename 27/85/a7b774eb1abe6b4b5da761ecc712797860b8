@@ -1,0 +1,30 @@
+packages/modules/code-sandbox/backend/README.md
+  h_8fb27e0cdf6d1e 13-14
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  h_8fb27e0cdf6d1e 195,197-203
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  h_8fb27e0cdf6d1e 35-39,64,178,251,253,264
+packages/modules/code-sandbox/contract-tests/README.md
+  h_8fb27e0cdf6d1e 1-50
+packages/modules/code-sandbox/contract-tests/package.json
+  h_8fb27e0cdf6d1e 1-13
+packages/modules/code-sandbox/contract-tests/task-api-v1.test.ts
+  h_8fb27e0cdf6d1e 1-26
+patches/@n8n__sandbox-client@1.8.0.patch
+  h_8fb27e0cdf6d1e 1-30
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 376-377,1229,1394,5505,8193,8235-8246,14653-14654,14657-14663,18290-18292,18309-18319,18334-18336,18340-18345,18349-18351,18363-18365,25593-25595,25797-25799,26142-26144,26968-27008,27329-27333,31009,31016-31019,34608-34616,34637-34644,34658-34661,34666-34677,34682-34683,34725-34730,43869-43870,44126-44127,44664-44665,45518-45552,45919-45923
+pnpm-workspace.yaml
+  h_8fb27e0cdf6d1e 327,570-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2785a7b774eb1abe6b4b5da761ecc712797860b8",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
