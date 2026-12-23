@@ -14,6 +14,7 @@ import N8nText from '../N8nText';
 
 const meta = {
 	title: 'Core/Item',
+	tags: ['visual'],
 	component: N8nItem,
 	argTypes: {
 		orientation: { control: 'select', options: ['horizontal', 'vertical', 'auto'] },
@@ -117,6 +118,12 @@ export const WithControls: Story = {
 
 export const Interactive: Story = {
 	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[data-item-title]' },
+				{ name: 'focus', action: 'focus', selector: '[data-item-title] button' },
+			],
+		},
 		docs: {
 			description: {
 				story:
@@ -155,6 +162,9 @@ export const Interactive: Story = {
 
 export const ActionsOnHover: Story = {
 	name: 'Actions on hover',
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '[data-item-title]' }] },
+	},
 	render: () => ({
 		components: { N8nItem, N8nItemGroup, N8nButton },
 		template: frame(`

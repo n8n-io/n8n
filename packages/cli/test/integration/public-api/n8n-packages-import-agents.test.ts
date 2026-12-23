@@ -78,7 +78,7 @@ import {
 	toSkillContent,
 } from '@/modules/skills/testing';
 import { SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
-import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
+import { serializedVersionedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill-snapshot.schema';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { Telemetry } from '@/telemetry';
 import { createAgent } from '@test-integration/db/agents';
@@ -161,17 +161,20 @@ beforeEach(async () => {
 				subAgents: { agents: [{ agentId: fixture.manifest.agents[1 - index].id }] },
 			}),
 		});
-		const skill = serializedSkillSchema.parse(fixture.files[`skills/${entry.id}_skill/skill.json`]);
+		const {
+			id: skillId,
+			snapshots: [{ skill, frontmatter }],
+		} = serializedVersionedSkillSchema.parse(
+			fixture.files[`project/skills/${entry.id}_skill/skill.json`],
+		);
 		await createSkill({
-			id: skill.id,
+			id: skillId,
 			projectId: sourceProject.id,
 			source: 'agent',
 			createdById: owner.id,
-			content: toSkillContent(skill.skill, skill.frontmatter),
+			content: toSkillContent(skill, frontmatter),
 		});
-		await Container.get(AgentSkillRepository).replaceDependencies(agent.id, [
-			{ skillId: skill.id },
-		]);
+		await Container.get(AgentSkillRepository).replaceDependencies(agent.id, [{ skillId }]);
 		await tasks.save(
 			Object.entries(taskDefinitions).map(([id, task]) => ({ id, agentId: agent.id, ...task })),
 		);
@@ -337,8 +340,6 @@ it.each(['loose', 'project'] as const)(
 			const localId = result.bindings.agents[source.id];
 			expect(localId).toBe(source.id);
 			const savedSkills = await skillRefs.readDraft({ id: localId }, {});
-			// These Agents follow their Skills, so the package keeps format 1 and the result
-			// carries no Skill refs. Format 3 results add them.
 			expect(response.body.agents).toContainEqual({
 				sourceAgentId: source.id,
 				localId,
@@ -347,6 +348,7 @@ it.each(['loose', 'project'] as const)(
 				activeVersionId: null,
 				status: 'created',
 				publishing: { state: 'unchanged' },
+				skillRefs: [{ type: 'skill', id: Object.keys(savedSkills.skills)[0] }],
 				channels:
 					index === 0
 						? [
@@ -1004,19 +1006,29 @@ it.each([false, true])(
 			);
 		}
 		const writer = new TarPackageWriter();
+		const versionId = '44444444-4444-4444-8444-444444444444';
 		writer.writeFile(
 			'skills/selected/skill.json',
 			JSON.stringify({
 				id: 'selected',
-				scope: 'instance',
-				skill: { name: 'Selected', description: 'A guide', instructions: 'Use short sentences.' },
-				frontmatter: null,
+				currentVersionId: versionId,
+				snapshots: [
+					{
+						versionId,
+						skill: {
+							name: 'Selected',
+							description: 'A guide',
+							instructions: 'Use short sentences.',
+						},
+						frontmatter: null,
+					},
+				],
 			}),
 		);
 		writer.writeFile(
 			'manifest.json',
 			JSON.stringify({
-				packageFormatVersion: '2',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				skills: [{ id: 'selected', name: 'Selected', target: 'skills/selected' }],
@@ -1072,7 +1084,7 @@ it.each(['skill:import', 'workflow:import'] as const)(
 		writer.writeFile(
 			'manifest.json',
 			JSON.stringify({
-				packageFormatVersion: '2',
+				packageFormatVersion: '1',
 				sourceN8nVersion: '2.0.0',
 				sourceId: 'source',
 				skills: [],
@@ -1149,7 +1161,7 @@ it.each([
 			const parsed = await parseSkillSnapshotPackage(
 				new TarPackageReader(buffer, new PackageImportConfig()),
 			);
-			expect(parsed.manifest.packageFormatVersion).toBe('3');
+			expect(parsed.manifest.packageFormatVersion).toBe('1');
 			expect(parsed.skills).toEqual([
 				{
 					id,
@@ -1204,7 +1216,7 @@ it.each(['explicit', 'project'] as const)(
 			{ path: 'scripts/helper.py', content: 'print("hello")\n' },
 			{ path: 'assets/image.png', content: 'AAECAw==', isBinary: true as const },
 		];
-		const { id } = await createSkill({
+		const { id, versionId } = await createSkill({
 			projectId: sourceProject.id,
 			content: {
 				name: 'Selected files',
@@ -1220,17 +1232,22 @@ it.each(['explicit', 'project'] as const)(
 		);
 		const reader = new TarPackageReader(buffer, new PackageImportConfig());
 		const parser = Container.get(N8nPackageParser);
-		// Without Agent pins, a Skill selection keeps format 2, so older destinations can read it.
 		expect(await parser.getManifest(reader)).toMatchObject({
-			packageFormatVersion: '2',
+			packageFormatVersion: '1',
 			selectedSkillIds: expect.arrayContaining([id]),
 		});
 		expect(await parser.getSkills(reader)).toContainEqual(
 			expect.objectContaining({
 				id,
 				scope: 'project',
-				skill: expect.objectContaining({ references: expect.arrayContaining(references) }),
-				frontmatter: null,
+				currentVersionId: versionId,
+				snapshots: [
+					{
+						versionId,
+						skill: expect.objectContaining({ references: expect.arrayContaining(references) }),
+						frontmatter: null,
+					},
+				],
 			}),
 		);
 	},

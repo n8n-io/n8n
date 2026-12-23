@@ -14,11 +14,29 @@ import {
 	userIdFromProductionChatMemoryResourceId,
 	userIdFromSystemChatMemoryResourceId,
 } from '../utils/agent-memory-scope';
-import type { AgentWakeupTimerService } from './agent-wakeup-timer.service';
+import type { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
+import type { ScheduleWakeupParams } from './agent-wakeup-timer.service';
 
 export { WAKEUP_TIMERS_TOOL_NAME };
 
-function isSupportedWakeupResourceId(resourceId: string): boolean {
+export type WakeupTimerToolRecord = Pick<
+	AgentWakeupTimer,
+	'id' | 'wakeAt' | 'reason' | 'mode' | 'metadata'
+>;
+
+export interface WakeupTimersToolService {
+	listPendingForThread(threadId: string): Promise<WakeupTimerToolRecord[]>;
+	scheduleWakeup(params: ScheduleWakeupParams): Promise<WakeupTimerToolRecord>;
+	cancelWakeup(timerId: string, threadId: string): Promise<boolean>;
+	cancelAllForThread(
+		threadId: string,
+		scope?: { projectId: string; agentId: string },
+	): Promise<number>;
+}
+
+function isSupportedWakeupResourceId(resourceId: string, allowEvalResourceId = false): boolean {
+	if (allowEvalResourceId) return true;
+
 	return Boolean(
 		userIdFromDraftChatMemoryResourceId(resourceId) ??
 			userIdFromProductionChatMemoryResourceId(resourceId) ??
@@ -30,7 +48,11 @@ function isSupportedWakeupResourceId(resourceId: string): boolean {
 export interface WakeupTimerToolsOptions {
 	agentId: string;
 	projectId: string;
-	wakeupTimerService: AgentWakeupTimerService;
+	wakeupTimerService: WakeupTimersToolService;
+	/** Clock override for eval runs with a pinned date; defaults to real time. */
+	now?: () => Date;
+	/** Allows eval resource IDs during instrumented eval runs only. */
+	allowEvalResourceId?: boolean;
 }
 
 const wakeupDatetimeSchema = isoDateTime({ offset: true }).refine(
@@ -117,7 +139,7 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 				};
 			}
 
-			if (!isSupportedWakeupResourceId(resourceId)) {
+			if (!isSupportedWakeupResourceId(resourceId, options.allowEvalResourceId)) {
 				return {
 					status: 'rejected',
 					note: 'Wakeup timers are not available in this session type.',
@@ -188,7 +210,8 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 
 			let wakeAt: Date;
 			if (input.delaySeconds !== undefined) {
-				wakeAt = new Date(Date.now() + input.delaySeconds * 1000);
+				const nowMs = options.now ? options.now().getTime() : Date.now();
+				wakeAt = new Date(nowMs + input.delaySeconds * 1000);
 			} else if (input.wakeAt !== undefined) {
 				if (!wakeupDatetimeSchema.safeParse(input.wakeAt).success) {
 					return {

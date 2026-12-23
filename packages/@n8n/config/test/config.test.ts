@@ -854,6 +854,7 @@ describe('GlobalConfig', () => {
 			runOnWorkers: false,
 			workerConcurrency: 30,
 			mainMaxTurns: 20,
+			turnTimeoutSeconds: 0,
 		},
 	} satisfies GlobalConfigShape;
 
