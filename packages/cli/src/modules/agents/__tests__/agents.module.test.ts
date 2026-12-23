@@ -1,10 +1,17 @@
 import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig, setHumanReviewFlagResolver } from '@n8n/config';
+import { DbConnection } from '@n8n/db';
+import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
+import promClient from 'prom-client';
+import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 
+import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
+import { WebhookServer } from '@/webhooks/webhook-server';
 import { AiService } from '@/services/ai.service';
 import { FolderContentService } from '@/services/folder-content.service';
 import {
@@ -58,6 +65,10 @@ import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { testCluster } from './test-utils/cluster';
+
+vi.mock('../agent-metrics.service', () => {
+	throw new Error('Unexpected import of the Agent metrics collector');
+});
 
 /**
  * Stubs every dependency `AgentsModule.init()` resolves via `Container.get`,
@@ -169,6 +180,47 @@ describe('AgentsModule', () => {
 
 	afterEach(() => {
 		setHumanReviewFlagResolver(undefined);
+	});
+
+	describe('Prometheus metrics', () => {
+		beforeEach(() => {
+			mockInstance(DbConnection);
+			Container.get(ModuleMetadata).register('agents', { class: AgentsModule });
+			Container.get(GlobalConfig).endpoints.metrics.includeAgentMetrics = true;
+		});
+
+		afterEach(() => {
+			promClient.register.clear();
+		});
+
+		it('does not import the collector when Prometheus is off', async () => {
+			setUpContainerForInit();
+			Object.assign(Container.get(InstanceSettings), { instanceType: 'webhook' });
+			Container.get(GlobalConfig).endpoints.metrics.enable = false;
+			vi.spyOn(Container.get(AgentsModule), 'settings').mockResolvedValue(mock());
+			await Container.get(ModuleRegistry).initModules('webhook', ['agents']);
+			const server = new WebhookServer();
+
+			await server.configure();
+
+			await request(server.app).get('/metrics').expect(404);
+		});
+
+		it('does not import the collector when Agents is inactive', async () => {
+			Object.assign(Container.get(InstanceSettings), { instanceType: 'webhook' });
+			mockInstance(DatabaseMetricQueryService).activeWorkflowCount.mockReturnValue(mock());
+			const metrics = Container.get(GlobalConfig).endpoints.metrics;
+			metrics.enable = true;
+			metrics.includeDefaultMetrics = false;
+			await Container.get(ModuleRegistry).initModules('webhook', []);
+			const server = new WebhookServer();
+
+			await server.configure();
+
+			const { text } = await request(server.app).get('/metrics').expect(200);
+			expect(text).toContain('version_info{');
+			expect(text).not.toContain('agent_executions_total');
+		});
 	});
 
 	describe('systemTasks()', () => {
