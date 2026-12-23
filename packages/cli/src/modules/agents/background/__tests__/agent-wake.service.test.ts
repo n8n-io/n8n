@@ -128,7 +128,9 @@ function setup(options: { worker?: boolean; followerWithWorkers?: boolean } = {}
 		: mock<AgentTurnPlacement>({ dispatchEnabled: false });
 	const cluster = options.followerWithWorkers
 		? testCluster({ queue: true, multipleMains: true, isLeader: false })
-		: testCluster();
+		: options.worker
+			? testCluster({ queue: true, instanceType: 'worker', isLeader: false })
+			: testCluster();
 	const turns = testTurns({ cluster, placement });
 	const service = new AgentWakeService(
 		cancellations,
@@ -473,6 +475,55 @@ describe('AgentWakeService', () => {
 			payload: { threadId: 'thread-1' },
 		});
 		expect(lockService.withLease).not.toHaveBeenCalled();
+	});
+
+	it('routes follow-up wakes through pubsub after a worker delivers results', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, publisher, lockService, orchestrator } = setup({ worker: true });
+			orchestrator.executeForWake.mockResolvedValue(undefined);
+
+			await service.attemptWake('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+			expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+				command: 'wake-agent-background-job',
+				payload: { threadId: 'thread-1' },
+			});
+			expect(lockService.withLease).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('routes follow-up wakes through pubsub after a worker delivers an approval', async () => {
+		vi.useFakeTimers();
+		try {
+			const { service, publisher, lockService, jobRepository, backgroundJobService } = setup({
+				worker: true,
+			});
+			jobRepository.findWakeableUnconsumed.mockResolvedValue([
+				makeJob({ id: 'waiting', status: 'suspended', settledAt: null }),
+			]);
+			backgroundJobService.getOpenSuspension.mockResolvedValue(
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+					kind: 'approval',
+					runId: 'child-run',
+					serializedState: 'checkpoint',
+				}),
+			);
+
+			await service.attemptWake('thread-1');
+			await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+			expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+				command: 'wake-agent-background-job',
+				payload: { threadId: 'thread-1' },
+			});
+			expect(lockService.withLease).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('schedules a wake when a main instance receives the pubsub request', async () => {

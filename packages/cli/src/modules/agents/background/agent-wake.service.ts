@@ -208,6 +208,20 @@ export class AgentWakeService {
 	}
 
 	/**
+	 * Ask for a follow-up wake for results that arrived during a delivery or belong
+	 * to another author. A worker sends the request to the mains so it enters the
+	 * worker queue instead of running outside the worker concurrency limit.
+	 */
+	private async requestFollowUpWake(threadId: string): Promise<void> {
+		try {
+			await this.requestWake(threadId);
+		} catch (error) {
+			// The interrupted-execution sweep still finds any remaining results later.
+			this.logger.warn('Failed to request a follow-up background job wake', { threadId, error });
+		}
+	}
+
+	/**
 	 * Debounce a wake of the thread in this process. `forwardToLeader` is for a
 	 * wake that only this process knows of: a follower main that leaves it to
 	 * the leader sends it there.
@@ -405,7 +419,7 @@ export class AgentWakeService {
 			this.failures.delete(threadId);
 
 			// Check for results that arrived during this reply; an empty queue stops further checks.
-			this.scheduleLocal(threadId);
+			await this.requestFollowUpWake(threadId);
 		} catch (error) {
 			if (signal.aborted) {
 				// The agent did not run. Release the claim so a later wake delivers these results.
@@ -538,7 +552,7 @@ export class AgentWakeService {
 				{},
 			);
 			this.failures.delete(job.parentThreadId);
-			this.scheduleLocal(job.parentThreadId);
+			await this.requestFollowUpWake(job.parentThreadId);
 		} catch {
 			if (!signal.aborted) {
 				this.logger.warn('Failed to deliver a background approval', { jobId: job.id });

@@ -833,7 +833,7 @@ describe('AppAgentAdapter', () => {
 		})();
 
 		await vi.waitFor(() => expect(stopping).toBe(true));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await new Promise<void>((resolve) => setImmediate(resolve));
 		// The controller frees the slot when the events end: not while the turn still runs.
 		expect(ended).toBe(false);
 
