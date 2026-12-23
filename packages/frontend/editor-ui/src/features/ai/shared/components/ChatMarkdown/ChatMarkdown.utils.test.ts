@@ -82,6 +82,12 @@ describe('decorateRestrictedTypeMentions', () => {
 	};
 	const link = (text: string) =>
 		`[${text}](n8n-resource://restricted-type/nodeType%3An8n-nodes-base.gmailTrigger)`;
+	const gmail = {
+		name: 'Gmail',
+		violation: { ...gmailTrigger.violation, subject: 'n8n-nodes-base.gmail' },
+	};
+	const gmailLink = (text: string) =>
+		`[${text}](n8n-resource://restricted-type/nodeType%3An8n-nodes-base.gmail)`;
 
 	it('puts the marker after "restricted" in the sentence that names the type', () => {
 		expect(
@@ -112,11 +118,25 @@ describe('decorateRestrictedTypeMentions', () => {
 	});
 
 	it.each([
-		['a code span', '`Gmail Trigger` is restricted'],
-		['a code block', '```\nGmail Trigger is restricted\n```'],
-		['another word', 'Gmail Triggers are restricted'],
-	])('does not mark the name inside %s', (_, content) => {
-		expect(decorateRestrictedTypeMentions(content, [gmailTrigger])).toBe(content);
+		['Gmail Trigger is restricted.', `Gmail Trigger is ${link('restricted')}.`],
+		[
+			'Gmail Trigger is restricted. Gmail is restricted too.',
+			`Gmail Trigger is ${link('restricted')}. Gmail is ${gmailLink('restricted')} too.`,
+		],
+	])('does not mark a shorter name inside a longer restricted name: %s', (content, expected) => {
+		expect(decorateRestrictedTypeMentions(content, [gmail, gmailTrigger])).toBe(expected);
+	});
+
+	it.each([
+		['a code span', '`Gmail Trigger` is restricted', [gmailTrigger]],
+		['a code block', '```\nGmail Trigger is restricted\n```', [gmailTrigger]],
+		['a code block with tilde fences', '~~~\nGmail Trigger is restricted\n~~~', [gmailTrigger]],
+		['a bare URL', 'See https://example.org/Gmail, which is restricted.', [gmail]],
+		['a bare URL in a sentence without "restricted"', 'See https://example.org/Gmail.', [gmail]],
+		['a bare URL that starts with www', 'See www.example.org/Gmail for help.', [gmail]],
+		['another word', 'Gmail Triggers are restricted', [gmailTrigger]],
+	])('does not mark the name inside %s', (_, content, restrictedTypes) => {
+		expect(decorateRestrictedTypeMentions(content, restrictedTypes)).toBe(content);
 	});
 
 	it('changes nothing without restricted types', () => {
