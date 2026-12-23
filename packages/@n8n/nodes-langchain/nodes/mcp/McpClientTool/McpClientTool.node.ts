@@ -12,7 +12,12 @@ import {
 import { getTools } from './loadOptions';
 import type { McpToolIncludeMode } from './types';
 import { credentials, transportSelect } from '../shared/descriptions';
-import { buildMcpToolkit, executeMcpTool, type ResolvedMcpConfig } from '../shared/runtime';
+import {
+	buildMcpToolkit,
+	executeMcpTool,
+	type McpRuntimeOptions,
+	type ResolvedMcpConfig,
+} from '../shared/runtime';
 import type { McpAuthenticationOption, McpServerTransport } from '../shared/types';
 
 function resolveConfigFromNodeParameters(
@@ -47,6 +52,11 @@ function resolveConfigFromNodeParameters(
 			excludeTools: ctx.getNodeParameter('excludeTools', itemIndex, []) as string[],
 		},
 	};
+}
+
+function getRuntimeOptions(ctx: ISupplyDataFunctions | IExecuteFunctions): McpRuntimeOptions {
+	// v1.4+ reuses one MCP session across tool calls within an execution.
+	return { enableSessionCache: ctx.getNode().typeVersion >= 1.4 };
 }
 
 export class McpClientTool implements INodeType {
@@ -297,15 +307,19 @@ export class McpClientTool implements INodeType {
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
-		return await buildMcpToolkit(this, itemIndex, resolveConfigFromNodeParameters(this, itemIndex));
+		return await buildMcpToolkit(
+			this,
+			itemIndex,
+			resolveConfigFromNodeParameters(this, itemIndex),
+			getRuntimeOptions(this),
+		);
 	}
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		return await executeMcpTool(
 			this,
 			(itemIndex) => resolveConfigFromNodeParameters(this, itemIndex),
-			// v1.4+ reuses one MCP session across tool calls within an execution.
-			{ enableSessionCache: this.getNode().typeVersion >= 1.4 },
+			getRuntimeOptions(this),
 		);
 	}
 }

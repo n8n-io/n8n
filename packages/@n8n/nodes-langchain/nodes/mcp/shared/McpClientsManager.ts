@@ -1,8 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpClientConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-
-import type { McpTool } from './types';
+import { OperationalError } from '@n8n/errors';
 
 const EVICTION_INTERVAL_MS = 30_000;
 
@@ -13,18 +12,45 @@ export interface McpCacheLogger {
 
 interface CachedClient {
 	client: Client;
-	mcpTools: McpTool[];
 	lastUsedAt: number;
 	/** Guards late-firing handlers against acting on a replacement under the same key. */
 	epoch: number;
 	detachLifecycle: () => void;
 }
 
-interface GetOrConnectOpts {
+export interface McpCacheLifecycle {
 	logger?: McpCacheLogger;
 	/** Lifecycle callbacks are registered on connect and on cache hits; concurrent waiters' opts are ignored. */
 	onExecutionCancellation?: (handler: () => void) => void;
 	onExecutionFinish?: (handler: () => void) => void;
+	/**
+	 * Identifies the current run of the execution, for example its cancel signal.
+	 * A resumed execution has a new run. With a run, cleanup is registered once
+	 * for each entry and run, not on every cache hit.
+	 */
+	run?: object;
+}
+
+/**
+ * Remembers which cache entries already have cleanup handlers in a run.
+ * Agent V3 reads the caches before each model call and each tool call, so
+ * registering on every hit would add handlers until the execution ends.
+ */
+export class LifecycleRegistrations {
+	private readonly idsByRun = new WeakMap<object, Set<string>>();
+
+	/** Return `true` the first time `id` is claimed in `run`. Without a run, always `true`. */
+	claim(run: object | undefined, id: string): boolean {
+		if (!run) return true;
+		let ids = this.idsByRun.get(run);
+		if (!ids) {
+			ids = new Set();
+			this.idsByRun.set(run, ids);
+		}
+		if (ids.has(id)) return false;
+		ids.add(id);
+		return true;
+	}
 }
 
 /**
@@ -43,14 +69,13 @@ interface GetOrConnectOpts {
 export class McpClientsManager {
 	private readonly activeClients = new Map<string, CachedClient>();
 
-	private readonly pendingConnections = new Map<
-		string,
-		Promise<{ client: Client; mcpTools: McpTool[] }>
-	>();
+	private readonly pendingConnections = new Map<string, Promise<Client>>();
 
 	private readonly cleanupTimer: NodeJS.Timeout;
 
 	private connectionEpoch = 0;
+
+	private readonly registrations = new LifecycleRegistrations();
 
 	private readonly exitHandler = () => this.shutdown();
 
@@ -72,15 +97,15 @@ export class McpClientsManager {
 
 	async getOrConnect(
 		key: string,
-		factory: () => Promise<{ client: Client; mcpTools: McpTool[] }>,
-		opts: GetOrConnectOpts = {},
-	): Promise<{ client: Client; mcpTools: McpTool[] }> {
+		factory: () => Promise<Client>,
+		opts: McpCacheLifecycle = {},
+	): Promise<Client> {
 		const cached = this.activeClients.get(key);
 		if (cached) {
 			opts.logger?.debug('McpClientsManager: cache hit', { cacheKey: key });
 			cached.lastUsedAt = Date.now();
 			this.registerLifecycleCleanup(key, cached.epoch, opts);
-			return { client: cached.client, mcpTools: cached.mcpTools };
+			return cached.client;
 		}
 
 		const inFlight = this.pendingConnections.get(key);
@@ -90,21 +115,37 @@ export class McpClientsManager {
 		}
 
 		opts.logger?.debug('McpClientsManager: cache miss, connecting', { cacheKey: key });
-		const pending = factory();
-		this.pendingConnections.set(key, pending);
-		try {
-			const result = await pending;
-			const epoch = ++this.connectionEpoch;
+		const epoch = ++this.connectionEpoch;
+		let executionEnded = false;
+		// Register before the connection opens: the execution can end while it is
+		// still connecting, and a late client must not stay open until the TTL sweep.
+		this.registerLifecycleCleanup(key, epoch, opts, () => {
+			executionEnded = true;
+		});
+
+		const pending = (async () => {
+			const client = await factory();
+			if (executionEnded) {
+				void client.close().catch((error: unknown) => {
+					opts.logger?.warn('McpClientsManager: failed to close late client', {
+						cacheKey: key,
+						error,
+					});
+				});
+				throw new OperationalError('The execution ended before the MCP connection was ready');
+			}
 			this.activeClients.set(key, {
-				client: result.client,
-				mcpTools: result.mcpTools,
+				client,
 				lastUsedAt: Date.now(),
 				epoch,
-				detachLifecycle: this.attachTransportLifecycle(result.client, key, epoch, opts.logger),
+				detachLifecycle: this.attachTransportLifecycle(client, key, epoch, opts.logger),
 			});
 			this.enforceMaxSize();
-			this.registerLifecycleCleanup(key, epoch, opts);
-			return result;
+			return client;
+		})();
+		this.pendingConnections.set(key, pending);
+		try {
+			return await pending;
 		} finally {
 			this.pendingConnections.delete(key);
 		}
@@ -133,11 +174,19 @@ export class McpClientsManager {
 	 * cache hits too: a resumed (previously waiting) execution gets fresh
 	 * lifecycle hooks, and the finish handler registered by the run that
 	 * connected intentionally skipped the `waiting` transition and never fires
-	 * again. Duplicate registrations within one run are harmless — the handler
-	 * is epoch-guarded and `remove` is idempotent.
+	 * again. Within one run, an entry is registered only once.
 	 */
-	private registerLifecycleCleanup(key: string, epoch: number, opts: GetOrConnectOpts): void {
-		const closeIfCurrent = () => this.removeIfCurrent(key, epoch, opts.logger);
+	private registerLifecycleCleanup(
+		key: string,
+		epoch: number,
+		opts: McpCacheLifecycle,
+		onEnd?: () => void,
+	): void {
+		if (!this.registrations.claim(opts.run, `${key}:${epoch}`)) return;
+		const closeIfCurrent = () => {
+			onEnd?.();
+			this.removeIfCurrent(key, epoch, opts.logger);
+		};
 		opts.onExecutionCancellation?.(closeIfCurrent);
 		opts.onExecutionFinish?.(closeIfCurrent);
 	}

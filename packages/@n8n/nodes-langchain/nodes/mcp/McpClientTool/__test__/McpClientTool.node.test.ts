@@ -19,6 +19,7 @@ import type { MockedFunction } from 'vitest';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
 import { McpClientsManager } from '../../shared/McpClientsManager';
+import { McpToolListCache } from '../../shared/McpToolListCache';
 import { getTools } from '../loadOptions';
 import { McpClientTool } from '../McpClientTool.node';
 import { buildMcpToolName } from '../utils';
@@ -2148,6 +2149,7 @@ describe('McpClientTool', () => {
 
 	describe('execute: session cache version gating', () => {
 		let manager: McpClientsManager;
+		let toolListCache: McpToolListCache;
 
 		function createCtx(typeVersion: number) {
 			const mockNode = mock<INode>({ typeVersion, type: 'mcpClientTool', name: 'MCP Client' });
@@ -2191,15 +2193,16 @@ describe('McpClientTool', () => {
 				],
 			});
 			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
-			manager = new McpClientsManager({
-				cacheTtl: 300_000,
-				cacheMaxSize: 500,
-			} as never);
-			vi.mocked(Container.get).mockReturnValue(manager as never);
+			const cacheConfig = { cacheTtl: 300_000, cacheMaxSize: 500 } as never;
+			manager = new McpClientsManager(cacheConfig);
+			toolListCache = new McpToolListCache(cacheConfig);
+			vi.mocked(Container.get).mockImplementation(((cls: unknown) =>
+				cls === McpToolListCache ? toolListCache : manager) as never);
 		});
 
 		afterEach(() => {
 			manager.shutdown();
+			toolListCache.shutdown();
 		});
 
 		it('reuses one MCP session across tool calls for v1.4 nodes', async () => {
@@ -2219,6 +2222,21 @@ describe('McpClientTool', () => {
 
 			expect(Client.prototype.connect).toHaveBeenCalledTimes(2);
 			expect(Client.prototype.close).toHaveBeenCalledTimes(2);
+			expect(manager.size).toBe(0);
+		});
+
+		it('keeps the toolkit client open for the whole execution for v1.4 nodes', async () => {
+			const result = await new McpClientTool().supplyData.call(createCtx(1.4), 0);
+
+			expect(result.closeFunction).toBeUndefined();
+			expect(manager.size).toBe(1);
+		});
+
+		it('closes the toolkit client at the end of each agent run for v1.3 nodes', async () => {
+			const result = await new McpClientTool().supplyData.call(createCtx(1.3), 0);
+			await result.closeFunction?.();
+
+			expect(Client.prototype.close).toHaveBeenCalledTimes(1);
 			expect(manager.size).toBe(0);
 		});
 	});

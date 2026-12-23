@@ -185,6 +185,23 @@ describe('McpRegistryClientTool', () => {
 	});
 
 	describe('supplyData', () => {
+		it.each([
+			[1, false],
+			[1.1, true],
+		])('sets enableSessionCache for v%s nodes to %s', async (typeVersion, enableSessionCache) => {
+			const ctx = createSupplyDataCtx(
+				{ include: 'all', includeTools: [], excludeTools: [] },
+				{ typeVersion },
+			);
+			buildMcpToolkitMock.mockResolvedValue({ response: {} } as never);
+
+			await createRegisteredNode('https://mcp.notion.com/mcp').supplyData.call(ctx, 0);
+
+			expect(buildMcpToolkitMock).toHaveBeenCalledWith(ctx, 0, expect.anything(), {
+				enableSessionCache,
+			});
+		});
+
 		it('builds a ResolvedMcpConfig from params and delegates to buildMcpToolkit', async () => {
 			const ctx = createSupplyDataCtx({
 				serverTransport: 'httpStreamable',
@@ -215,6 +232,7 @@ describe('McpRegistryClientTool', () => {
 				ctx,
 				0,
 				expect.objectContaining(expectedConfig),
+				expect.anything(),
 			);
 			expect(result).toBe(expectedToolkit);
 		});
@@ -237,6 +255,7 @@ describe('McpRegistryClientTool', () => {
 					timeout: 60000,
 					toolFilter: { mode: 'all', includeTools: [], excludeTools: [] },
 				}),
+				expect.anything(),
 			);
 		});
 
@@ -295,6 +314,7 @@ describe('McpRegistryClientTool', () => {
 						credentialType: 'githubEnterpriseOAuth2Api',
 					}),
 				}),
+				expect.anything(),
 			);
 		});
 
@@ -327,6 +347,7 @@ describe('McpRegistryClientTool', () => {
 					endpointUrl: 'https://trusted.example/mcp',
 					transport: 'httpStreamable',
 				}),
+				expect.anything(),
 			);
 		});
 	});
