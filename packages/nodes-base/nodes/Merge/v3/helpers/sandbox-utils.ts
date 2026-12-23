@@ -1,5 +1,6 @@
 import { NodesConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import { withOwnViewBytes } from '@n8n/utils/view-bytes';
 import type IsolatedVM from 'isolated-vm';
 import type { IDataObject } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
@@ -179,7 +180,8 @@ async function executeAlaSql(
 	`;
 
 	return await withSandboxContext(async (context) => {
-		const resultJson = (await context.evalClosure(script, [tableData, dbId, query, parameters], {
+		const args = [withOwnViewBytes(tableData), dbId, query, withOwnViewBytes(parameters)];
+		const resultJson = (await context.evalClosure(script, args, {
 			arguments: { copy: true },
 			result: { copy: true },
 			timeout: 30000,

@@ -48,6 +48,7 @@ const permissions = vi.hoisted(() => ({
 	canUpdate: true,
 	canCreateWorkflow: true,
 	canCreateAgent: true,
+	canAddWorkflows: true,
 	canAddAgents: true,
 }));
 vi.mock('../mcp-servers.permissions', () => ({
@@ -382,6 +383,7 @@ beforeEach(() => {
 	permissions.canUpdate = true;
 	permissions.canCreateWorkflow = true;
 	permissions.canCreateAgent = true;
+	permissions.canAddWorkflows = true;
 	permissions.canAddAgents = true;
 	settings.isAgentsEnabled = true;
 	settings.isSkillsEnabled = true;
@@ -3534,6 +3536,73 @@ describe('McpServerContentsTab', () => {
 
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
 				'The agent is not published. It works on the test URL. Publish it before you publish the server.',
+			);
+		});
+	});
+
+	describe('workflow permissions', () => {
+		it('shows the workflow tools in the Workflows row, and hides "Add workflow" without the workflow permissions', async () => {
+			permissions.canAddWorkflows = false;
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId, queryByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-workflows');
+			expect(row).toHaveTextContent('Workflows');
+			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('get_campaign_numbers');
+			expect(queryByTestId('mcp-server-add-workflow')).not.toBeInTheDocument();
+		});
+
+		it('hides Generate on a workflow tool without the workflow permissions', async () => {
+			permissions.canAddWorkflows = false;
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render({ path: '/?tool=get_campaign_numbers' });
+			await findByTestId('mcp-server-row-workflows');
+
+			expect(await screen.findByTestId('mcp-tool-dialog-description-input')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
+		});
+
+		it('allows saving description edits without workflow permissions when a stored fixed input is invalid', async () => {
+			permissions.canAddWorkflows = false;
+			const workflowTool = tool();
+			api.getMcpServer.mockResolvedValue(server([workflowTool]));
+			api.getToolDetail.mockResolvedValue({
+				...workflowTool,
+				sourceName: 'Campaign numbers',
+				inputs: [
+					{
+						name: 'limit',
+						type: 'number',
+						mode: 'fixed',
+						value: 'not-a-number',
+						description: '',
+						required: true,
+					},
+				],
+				outputs: null,
+			});
+			api.updateTool.mockResolvedValue({
+				...workflowTool,
+				description: 'Updated description',
+			});
+
+			const { findByTestId } = await render({ path: '/?tool=get_campaign_numbers' });
+			await findByTestId('mcp-server-row-workflows');
+
+			const description = await screen.findByTestId('mcp-tool-dialog-description-input');
+			await userEvent.clear(description);
+			await userEvent.type(description, 'Updated description');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			expect(api.updateTool).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				server([workflowTool]).id,
+				workflowTool.id,
+				{
+					description: 'Updated description',
+				},
 			);
 		});
 	});
