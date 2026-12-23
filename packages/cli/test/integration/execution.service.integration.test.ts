@@ -503,7 +503,8 @@ describe('ExecutionService', () => {
 
 			const [firstId, secondId] = await executionRepository.getAllIds();
 
-			const executionMetadataRepository = Container.get(DataSource).getRepository(ExecutionMetadata);
+			const executionMetadataRepository =
+				Container.get(DataSource).getRepository(ExecutionMetadata);
 
 			await executionMetadataRepository.save({
 				key: 'key1',
