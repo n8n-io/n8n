@@ -35,7 +35,9 @@ If there are no tests, write why. A bug fix needs a test that fails without the 
 <!--
 Include links to **Linear ticket** or Github issue or Community forum post.
 Important in order to close *automatically* and provide context to reviewers.
+Fixes [TICKET-ID]
 https://linear.app/n8n/issue/[TICKET-ID]
+Write "Fixes [TICKET-ID]" only if this PR completes the ticket. Otherwise write "Part of [TICKET-ID]".
 -->
 <!-- Use "closes #<issue-number>", "fixes #<issue-number>", or "resolves #<issue-number>" to automatically close issues when the PR is merged. -->
 <!-- If the change has docs, link the n8n-docs PR or the docs follow-up ticket. -->

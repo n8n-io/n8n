@@ -94,7 +94,10 @@ comma and a space: `fix(core, editor): ...`.
    creating the PR:
    - **Summary**: what the PR does and why, plus any surprises (see PR Body Guidelines below)
    - **How to test**: the steps that a person follows in the product to see the change work, and the command that runs the tests
-   - **Related tickets**: add the Linear ticket URL (`https://linear.app/n8n/issue/[TICKET-ID]`), any GitHub issue links, and the docs link if there is one
+   - **Related tickets**: write `Fixes <TICKET-ID>` for each Linear ticket
+     that the PR completes, then the Linear ticket URL
+     (`https://linear.app/n8n/issue/[TICKET-ID]`). Add any GitHub issue links
+     and the docs link if there is one (see Related Links Section below)
 
    Before you create the PR, proofread the Summary against the Summary
    Section rules. Delete each sentence that restates the diff, or that is not
@@ -208,7 +211,14 @@ For UI changes, add screenshots or videos in a `| Before | After |` table.
   needs tests
 
 ### Related Links Section
-- Link to Linear ticket: `https://linear.app/n8n/issue/[TICKET-ID]`
+- For each Linear ticket that the PR completes, write `Fixes <TICKET-ID>` on
+  a line of its own, for example `Fixes CE-4453`. Linear links the PR to the
+  ticket and closes the ticket when the PR merges
+- If the PR does not complete the ticket, write `Part of <TICKET-ID>` or only
+  the URL. Do not write `Fixes`
+- After the `Fixes` line, link to the Linear ticket:
+  `https://linear.app/n8n/issue/[TICKET-ID]`. For a security fix, write only
+  the `Fixes <TICKET-ID>` line (see Security Fixes below)
 - Link to GitHub issues using keywords to auto-close:
   - `closes #123` / `fixes #123` / `resolves #123`
 - Link to Community forum posts if applicable
