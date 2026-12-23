@@ -897,6 +897,17 @@ describe('JobProcessor', () => {
 			expect(sent).toMatchObject({ httpCode: '400' });
 		});
 
+		it('should finish the job when the HTTP code is an object', async () => {
+			const thrown = {
+				message: 'Request failed',
+				httpCode: { toString: 'unknown' },
+			} as unknown as ExecutionError;
+
+			const { error: sent } = await processFailedRun(thrown);
+
+			expect(sent).toEqual({ message: 'Request failed' });
+		});
+
 		it('should finish the job when a node threw a value without a message', async () => {
 			const thrown = { statusCode: 500 } as unknown as ExecutionError;
 

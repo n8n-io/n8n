@@ -6,7 +6,9 @@ import type { JobFinishedError } from './scaling.types';
 const MAX_TEXT_LENGTH = 10_000;
 
 const limitText = (value: unknown) =>
-	typeof value === 'string' ? truncate(value, MAX_TEXT_LENGTH) : undefined;
+	typeof value === 'string' || typeof value === 'number'
+		? truncate(String(value), MAX_TEXT_LENGTH)
+		: undefined;
 
 /** Keeps large error data, e.g. a request body, out of Redis. */
 export function toJobFinishedError(error: ExecutionError): JobFinishedError {
@@ -16,7 +18,7 @@ export function toJobFinishedError(error: ExecutionError): JobFinishedError {
 		name: limitText(error.name),
 		message: limitText(error.message) ?? '',
 		stack: limitText(error.stack),
-		httpCode: 'httpCode' in error && error.httpCode ? limitText(String(error.httpCode)) : undefined,
+		httpCode: 'httpCode' in error ? limitText(error.httpCode) : undefined,
 		node: node && { name: node.name, type: node.type },
 	};
 }
