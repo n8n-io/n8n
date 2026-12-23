@@ -149,6 +149,7 @@ runs:
         key: node-toolcache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.node-version.outputs.version }}
 
     - name: Setup Node.js
+      id: setup-node
       uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
       with:
         node-version: ${{ steps.node-version.outputs.version }}
@@ -350,6 +351,13 @@ runs:
         fi
         exit "$rc"
       shell: bash
+
+    # The pnpm store cache is write-once. Include the other Linux targets before
+    # the first full install saves it, not on each Docker build.
+    - name: Cache Linux bindings for Docker
+      if: runner.os == 'Linux' && steps.setup-node.outputs.cache-hit != 'true' && inputs.install-command == 'pnpm install --frozen-lockfile'
+      shell: bash
+      run: pnpm build:linux-bindings --trust-lockfile
 
     # Persist the full combined log + diagnostics so the real cause survives even
     # when the runner truncates the live console stream. Scoped to the install
