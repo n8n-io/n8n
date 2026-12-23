@@ -37,6 +37,12 @@ export function parseHookLine(line: string): HookLogLine | undefined {
 	return { at: Date.parse(iso), event, point, detail };
 }
 
+export const hitCount = (log: string, point: string): number =>
+	log
+		.split('\n')
+		.map(parseHookLine)
+		.filter((line) => line?.event === 'hit' && line.point === point).length;
+
 export interface HookHit {
 	container: Container;
 	detail: Record<string, unknown>;

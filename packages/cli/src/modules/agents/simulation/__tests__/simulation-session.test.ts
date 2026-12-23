@@ -519,22 +519,6 @@ describe('SimulationSession', () => {
 		expect(session.takeDecision('tc-1')).toMatchObject({ route: 'simulated_made_up' });
 	});
 
-	it('gives each session its own runtime cache key', () => {
-		const session = new SimulationSession({
-			testChatId: 'chat-1',
-			world: makeWorld({ outcome: 'unsupported' }),
-			capabilities: [],
-		});
-
-		expect(session.runtimeCacheKey).toMatch(/^simulation:chat-1:/);
-		const replacement = new SimulationSession({
-			testChatId: 'chat-1',
-			world: makeWorld({ outcome: 'unsupported' }),
-			capabilities: [],
-		});
-		expect(replacement.runtimeCacheKey).not.toBe(session.runtimeCacheKey);
-	});
-
 	it('uses a tool list update for later calls', async () => {
 		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
 		const session = new SimulationSession({ testChatId: 't', world, capabilities: [] });

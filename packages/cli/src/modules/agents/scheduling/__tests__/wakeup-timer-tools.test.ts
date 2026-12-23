@@ -271,6 +271,69 @@ describe('createWakeupTimersTool', () => {
 		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
 	});
 
+	it('allows plain and eval resourceIds and computes delaySeconds from the injected clock when enabled', async () => {
+		const pinnedNow = new Date('2027-09-13T09:00:00.000Z');
+		const expectedWakeAt = new Date('2027-09-13T09:30:00.000Z');
+		wakeupTimerService.scheduleWakeup.mockResolvedValue({
+			id: 'eval-timer-1',
+			wakeAt: expectedWakeAt,
+			reason: 'Poll build status',
+			mode: 'same_session',
+		} as AgentWakeupTimer);
+
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+			now: () => pinnedNow,
+			allowEvalResourceId: true,
+		});
+
+		const evalResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 1800, reason: 'Poll build status' },
+			makeCtx({ threadId: 'eval-thread-1', resourceId: 'eval-user-abc' }),
+		);
+
+		expect(evalResult).toEqual({
+			status: 'scheduled',
+			timerId: 'eval-timer-1',
+			wakeAt: '2027-09-13T09:30:00.000Z',
+			reason: 'Poll build status',
+			mode: 'same_session',
+		});
+		expect(wakeupTimerService.scheduleWakeup).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'eval-thread-1',
+				resourceId: 'eval-user-abc',
+				wakeAt: expectedWakeAt,
+			}),
+		);
+
+		const plainResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 1800, reason: 'Poll build status' },
+			makeCtx({ threadId: 'eval-thread-2', resourceId: 'user-a' }),
+		);
+		expect(plainResult).toEqual({
+			status: 'scheduled',
+			timerId: 'eval-timer-1',
+			wakeAt: '2027-09-13T09:30:00.000Z',
+			reason: 'Poll build status',
+			mode: 'same_session',
+		});
+
+		const taskResult = await invoke(
+			tool,
+			{ action: 'schedule', delaySeconds: 600, reason: 'Check back' },
+			makeCtx({ threadId: 'task-thread-1', resourceId: 'task:task-1' }),
+		);
+		expect(taskResult).toEqual({
+			status: 'rejected',
+			note: 'Wakeup timers are not available inside scheduled task sessions.',
+		});
+	});
+
 	it('rejects schedule when the run abort signal is already aborted', async () => {
 		const tool = createWakeupTimersTool({
 			agentId: 'agent-1',

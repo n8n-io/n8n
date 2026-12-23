@@ -40,6 +40,7 @@ import express from 'express';
 import {
 	BinaryDataService,
 	ErrorReporter,
+	establishExecutionContext,
 	ExecutionContextService,
 	getHtmlSandboxCSP,
 	isWebhookHtmlSandboxingDisabled,
@@ -2393,6 +2394,142 @@ describe('executeWebhook establishTriggerIdentity', () => {
 		expect(additionalData.encryptedRunnerIdentity).toBe('registration-context');
 		expect(runData.encryptedRunnerIdentity).toBe('registration-context');
 	});
+});
+
+// A trigger that establishes the caller's identity from inside `webhook()` gets its
+// context before it produces items. The runner's establishment call must then run the
+// context hooks against the real items, for both the replace and the merge paths.
+describe('executeWebhook context hooks for an identity-establishing trigger', () => {
+	const RESOURCE_URL = 'https://n8n.test/webhook/abc?method=POST';
+	const resource: ProtectedResource = {
+		id: `workflow-webhook:${WORKFLOW_ID}:abc`,
+		surface: 'trigger',
+		getResourceUrl: () => RESOURCE_URL,
+		getAudiences: () => [RESOURCE_URL],
+		scopes: [],
+		authorize: async () => true,
+		getGrant: () => ({ audiences: [RESOURCE_URL], executeAccessWorkflowId: WORKFLOW_ID }),
+	};
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		vi.clearAllMocks();
+
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+		activeExecutions.getPostExecutePromise.mockReturnValue(new Promise(() => {}));
+		resourceRegistry.getByResourceUrl.mockResolvedValue(resource);
+		executionContextService.buildTriggerIdentityCredentials.mockResolvedValue('sealed-context');
+		executionContextService.maybeBindExecutionId.mockImplementation(async (context) => context);
+		// Behaves like the sensitive-field hook: it clears `headers.user-agent` from the items
+		// it gets and stores a secure artifact when it found one.
+		executionContextService.augmentExecutionContextWithHooks.mockImplementation(
+			async (_workflow, startItem, context) => {
+				const items = startItem.data.main[0];
+				if (!items) return { context, triggerItems: [] };
+				let found = false;
+				for (const item of items) {
+					const headers = item.json.headers as Record<string, unknown> | undefined;
+					if (headers?.['user-agent'] !== undefined) {
+						found = true;
+						headers['user-agent'] = undefined;
+					}
+				}
+				return {
+					context: found ? { ...context, secureArtifacts: 'encrypted-artifacts' } : context,
+					triggerItems: items,
+				};
+			},
+		);
+	});
+
+	it.each([
+		['Webhook with n8nOAuth2 (replace)', WEBHOOK_NODE_TYPE, { authentication: 'n8nOAuth2' }],
+		['MCP Trigger (merge)', MCP_TRIGGER_NODE_TYPE, { authentication: 'n8nOAuth2' }],
+		['Chat Trigger (merge)', CHAT_TRIGGER_NODE_TYPE, {}],
+	])(
+		'should apply the context hooks to the real trigger items for %s',
+		async (_label, type, parameters) => {
+			const additionalData = {
+				webhookWaitingBaseUrl: 'https://n8n.test/webhook-waiting',
+				formWaitingBaseUrl: 'https://n8n.test/form-waiting',
+			} as unknown as IWorkflowExecuteAdditionalData;
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
+
+			webhookService.runWebhook.mockImplementation(async (_workflow, _webhookData, _node, data) => {
+				await data.establishTriggerIdentity!('caller-token', RESOURCE_URL);
+				return {
+					workflowData: [[{ json: { headers: { 'user-agent': 'raw-agent', host: 'n8n.test' } } }]],
+				};
+			});
+
+			const workflowStartNode = mock<INode>({ name: 'Trigger', type, typeVersion: 2, parameters });
+			const workflow = mock<Workflow>({
+				id: WORKFLOW_ID,
+				name: 'Test Workflow',
+				connectionsBySourceNode: {},
+				connectionsByDestinationNode: {},
+				nodeTypes: {
+					getByNameAndVersion: vi
+						.fn()
+						.mockReturnValue(mock<INodeType>({ description: { name: 'trigger' } })),
+				},
+				expression: {
+					getSimpleParameterValue: vi.fn().mockReturnValue('onReceived'),
+					getComplexParameterValue: vi.fn().mockReturnValue('firstEntryJson'),
+				},
+			});
+
+			await executeWebhook(
+				workflow,
+				{
+					webhookDescription: { name: 'default' },
+					workflowId: WORKFLOW_ID,
+				} as unknown as IWebhookData,
+				mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+				workflowStartNode,
+				'webhook',
+				undefined,
+				undefined,
+				undefined,
+				mock<WebhookRequest>({ method: 'POST', contentType: undefined }),
+				mock<express.Response>({ headersSent: false }),
+				vi.fn(),
+			);
+
+			expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+			const [runData] = workflowRunner.run.mock.calls[0];
+			const runExecutionData = runData.executionData!;
+			const startItem = () => runExecutionData.executionData!.nodeExecutionStack[0];
+
+			// The identity was established against the placeholder, so the real items still
+			// carry the field and the context waits for them.
+			expect(runExecutionData.executionData!.runtimeData?.triggerItemHooksPending).toBe(true);
+			expect(startItem().data.main[0]?.[0].json.headers).toMatchObject({
+				'user-agent': 'raw-agent',
+			});
+
+			// What WorkflowRunner.run does before it persists the execution.
+			await establishExecutionContext(
+				workflow,
+				runExecutionData,
+				{ encryptedRunnerIdentity: runData.encryptedRunnerIdentity },
+				runData.executionMode,
+			);
+
+			const context = runExecutionData.executionData!.runtimeData!;
+			expect(startItem().data.main[0]).toHaveLength(1);
+			expect(startItem().data.main[0]?.[0].json.headers).toEqual({
+				'user-agent': undefined,
+				host: 'n8n.test',
+			});
+			expect(context.secureArtifacts).toBe('encrypted-artifacts');
+			expect(context.credentials).toBe('sealed-context');
+			expect(context.triggerItemHooksPending).toBeUndefined();
+		},
+	);
 });
 
 describe('executeWebhook additional data', () => {

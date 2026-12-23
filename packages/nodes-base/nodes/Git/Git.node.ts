@@ -12,10 +12,12 @@ import {
 	NodeOperationError,
 	assertParamIsBoolean,
 	assertParamIsString,
+	assertUrlAllowed,
+	getCredentialAllowedDomains,
 } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, opendir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, opendir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'path';
 import type { ConfigListSummary, LogOptions, SimpleGit, SimpleGitOptions } from 'simple-git';
@@ -40,6 +42,7 @@ import {
 	getConfiguredRemoteRepositories,
 	getGitRepositoryLayout,
 	findBlacklistedKeys,
+	isBlacklistedConfigKey,
 	PROMISOR_CONFIG_KEY_PATTERNS,
 	getRepositoryTypeForRemoteConfigKey,
 	isWithinPath,
@@ -188,6 +191,18 @@ const COMMAND_CONFIG_KEYS: ReadonlyArray<
 	['gpg.program', 'gpg', 'allowUnsafeGpgProgram'],
 	['init.templateDir', '', 'allowUnsafeTemplateDir'],
 ];
+
+const MAX_NESTED_REPOSITORY_DEPTH = 10;
+const MAX_MODULE_NAME_DEPTH = 32;
+
+// One set for each kind of path: a gitfile can name another gitlink's work tree, and symlinks
+// can lead to one `modules` directory through many paths.
+type CheckedPaths = { gitDirs: Set<string>; workTrees: Set<string>; moduleDirs: Set<string> };
+const newCheckedPaths = (): CheckedPaths => ({
+	gitDirs: new Set(),
+	workTrees: new Set(),
+	moduleDirs: new Set(),
+});
 
 export class Git implements INodeType {
 	description: INodeTypeDescription = {
@@ -405,6 +420,22 @@ export class Git implements INodeType {
 				const gitCredentials = await this.getCredentials('gitPassword');
 
 				const url = new URL(repositoryPath);
+				// Only HTTP(S) transports read the username and password from the URL.
+				if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+					throw new NodeOperationError(
+						this.getNode(),
+						'Git password authentication supports only HTTP(S) repository URLs',
+					);
+				}
+				assertUrlAllowed({
+					url: url.href,
+					allowedDomains: getCredentialAllowedDomains({
+						node: this.getNode(),
+						credentialData: gitCredentials,
+						surface: 'Git',
+					}),
+					node: this.getNode(),
+				});
 				url.username = gitCredentials.username as string;
 				url.password = gitCredentials.password as string;
 
@@ -437,24 +468,25 @@ export class Git implements INodeType {
 			} = options;
 
 			validateGitReference(branchName, this.getNode());
+			// git reads a start point that starts with a hyphen as an option.
+			if (startPoint?.startsWith('-')) {
+				throw new NodeOperationError(
+					this.getNode(),
+					'Invalid start point. Start point cannot start with a hyphen',
+				);
+			}
 			if (setUpstream) {
 				validateGitRemoteName(remoteName, this.getNode());
 			}
 
+			// Use -q: the local-changes report runs status in every gitlink of the new index, and the
+			// node does not use it.
 			try {
-				if (force) {
-					await git.checkout(['-f', branchName]);
-				} else {
-					await git.checkout(branchName);
-				}
+				await git.checkout(['-q', ...(force ? ['-f'] : []), branchName]);
 			} catch (error) {
 				if (createBranch) {
 					// Try to create the branch when checkout fails
-					if (startPoint) {
-						await git.checkoutBranch(branchName, startPoint);
-					} else {
-						await git.checkoutLocalBranch(branchName);
-					}
+					await git.checkout(['-q', '-b', branchName, ...(startPoint ? [startPoint] : [])]);
 					// If we reach here, branch creation succeeded
 				} else {
 					// Don't create branch, throw original error
@@ -642,16 +674,27 @@ export class Git implements INodeType {
 		const isFileNotFoundError = (error: unknown) =>
 			error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
-		const lstatIfExists = async (path: string) => {
-			try {
-				return await lstat(path);
-			} catch (error) {
-				if (isFileNotFoundError(error)) {
-					return undefined;
-				}
-				throw error;
+		// ENOTDIR means a parent of the path is a file, so the path does not exist either.
+		const isMissingPathError = (error: unknown) =>
+			isFileNotFoundError(error) ||
+			(error instanceof Error && 'code' in error && error.code === 'ENOTDIR');
+
+		const undefinedIfMissing = (error: unknown) => {
+			if (isMissingPathError(error)) {
+				return undefined;
 			}
+			throw error;
 		};
+
+		const lstatIfExists = async (path: string) => await lstat(path).catch(undefinedIfMissing);
+
+		// git cannot follow a symlink loop either.
+		const statIfExists = async (path: string) =>
+			await stat(path).catch((error: unknown) =>
+				error instanceof Error && 'code' in error && error.code === 'ELOOP'
+					? undefined
+					: undefinedIfMissing(error),
+			);
 
 		const assertGitRepositoryDataAllowed = async (
 			commonDir: ResolvedFilePath,
@@ -838,6 +881,16 @@ export class Git implements INodeType {
 						gitConfig.push(`${key}=${value}`);
 						unsafe[unsafeFlag] = true;
 					}
+					gitConfig.push(
+						'submodule.recurse=false',
+						'fetch.recurseSubmodules=false',
+						'push.recurseSubmodules=no',
+						// The nested check runs before pull and cannot see the index that pull writes.
+						// `pull.autoStash` overrides the other two when set; older git reads only those.
+						'pull.autoStash=false',
+						'merge.autoStash=false',
+						'rebase.autoStash=false',
+					);
 				}
 				if (!enableHooks) {
 					unsafe.allowUnsafeHooksPath = true;
@@ -892,7 +945,156 @@ export class Git implements INodeType {
 						);
 					}
 
+					await validateNestedRepositories();
 					return repositoryConfig;
+				};
+
+				// A branch switch replaces the index, and with it the nested repositories.
+				const validateNestedConfigAfterSwitch = async () => {
+					if (!securityConfig.enableGitNodeAllConfigKeys) {
+						await validateNestedRepositories();
+					}
+				};
+
+				const nestedReadError = (error: unknown, path: string) =>
+					error instanceof NodeOperationError
+						? error
+						: new NodeOperationError(this.getNode(), error as Error, {
+								message: 'Could not read the nested git repository',
+								description: path,
+							});
+
+				const validateNestedRepositories = async () => {
+					try {
+						await validateNestedRepositoriesConfig(
+							git,
+							resolvedRepositoryPath,
+							0,
+							newCheckedPaths(),
+						);
+					} catch (error) {
+						throw nestedReadError(error, resolvedRepositoryPath);
+					}
+				};
+
+				const tooDeep = (path: string) =>
+					new NodeOperationError(this.getNode(), 'Too many nested git repositories', {
+						description: path,
+					});
+
+				const validateGitDirConfig = async (gitDir: string, checked: Set<string>) => {
+					if (checked.has(gitDir)) {
+						return;
+					}
+					checked.add(gitDir);
+					for (const name of ['config', 'config.worktree']) {
+						const file = join(gitDir, name);
+						if ((await statIfExists(file)) === undefined) {
+							continue;
+						}
+						const keys = await git.raw([
+							'config',
+							'--file',
+							file,
+							'--null',
+							'--name-only',
+							'--list',
+						]);
+						// Use the full list: git before 2.44 can still fetch inside a nested repository.
+						const blacklistedKey = keys.split('\0').find((key) => isBlacklistedConfigKey(key));
+						if (blacklistedKey !== undefined) {
+							throw new NodeOperationError(
+								this.getNode(),
+								`Repository Git config key '${blacklistedKey}' is not allowed`,
+								{ description: `Found in ${file}` },
+							);
+						}
+					}
+				};
+
+				// Submodule git directories live under `modules/<name>`, where the name can contain
+				// slashes, and each one can hold its own `modules`. Follow symlinks as git does.
+				const validateModulesConfig = async (
+					modulesDir: string,
+					depth: number,
+					checked: CheckedPaths,
+					nameDepth = 0,
+				): Promise<void> => {
+					if (!(await statIfExists(modulesDir))?.isDirectory()) {
+						return;
+					}
+					if (depth >= MAX_NESTED_REPOSITORY_DEPTH || nameDepth >= MAX_MODULE_NAME_DEPTH) {
+						throw tooDeep(modulesDir);
+					}
+					const realModulesDir = await realpath(modulesDir);
+					if (checked.moduleDirs.has(realModulesDir)) {
+						return;
+					}
+					checked.moduleDirs.add(realModulesDir);
+					for (const name of await readdir(modulesDir)) {
+						const path = join(modulesDir, name);
+						if (!(await statIfExists(path))?.isDirectory()) {
+							continue;
+						}
+						if ((await statIfExists(join(path, 'HEAD')))?.isFile()) {
+							await validateGitDirConfig(path, checked.gitDirs);
+							await validateModulesConfig(join(path, 'modules'), depth + 1, checked);
+						} else {
+							await validateModulesConfig(path, depth, checked, nameDepth + 1);
+						}
+					}
+				};
+
+				const validateNestedRepositoriesConfig = async (
+					repository: SimpleGit,
+					cwd: string,
+					depth: number,
+					checked: CheckedPaths,
+				): Promise<void> => {
+					const layout = await getGitRepositoryLayout(repository);
+					const gitDirs = new Set([resolve(cwd, layout.gitDir), resolve(cwd, layout.commonDir)]);
+					for (const gitDir of gitDirs) {
+						// `validateGitConfig` already checked the config of the outer repository.
+						if (depth > 0) {
+							await validateGitDirConfig(gitDir, checked.gitDirs);
+						}
+						await validateModulesConfig(join(gitDir, 'modules'), depth, checked);
+					}
+
+					if (layout.topLevel === undefined) {
+						return;
+					}
+					const index = await repository.raw([
+						'ls-files',
+						'--stage',
+						'-z',
+						'--full-name',
+						'--',
+						':/',
+					]);
+					for (const entry of index.split('\0')) {
+						if (!entry.startsWith('160000 ')) {
+							continue;
+						}
+						const nestedPath = join(layout.topLevel, entry.slice(entry.indexOf('\t') + 1));
+						// git enters only a populated gitlink.
+						if (
+							checked.workTrees.has(nestedPath) ||
+							!(await lstatIfExists(join(nestedPath, '.git')))
+						) {
+							continue;
+						}
+						checked.workTrees.add(nestedPath);
+						if (depth >= MAX_NESTED_REPOSITORY_DEPTH) {
+							throw tooDeep(nestedPath);
+						}
+						const nested = simpleGit({ ...gitOptions, baseDir: nestedPath }).env(cleanEnv);
+						try {
+							await validateNestedRepositoriesConfig(nested, nestedPath, depth + 1, checked);
+						} catch (error) {
+							throw nestedReadError(error, nestedPath);
+						}
+					}
 				};
 
 				if (operation === 'add') {
@@ -1012,6 +1214,7 @@ export class Git implements INodeType {
 							branchName: branch,
 							setUpstream: true,
 						});
+						await validateNestedConfigAfterSwitch();
 					}
 
 					let pathsToAdd: string[] | undefined = undefined;
@@ -1110,6 +1313,7 @@ export class Git implements INodeType {
 							createBranch: false,
 							setUpstream: true,
 						});
+						await validateNestedConfigAfterSwitch();
 					}
 
 					if (options.repository) {

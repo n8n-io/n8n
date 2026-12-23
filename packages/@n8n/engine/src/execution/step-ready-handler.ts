@@ -5,7 +5,6 @@ import type {
 	SubExecutionDeclaration,
 	StepExecutionContext,
 	StepExecutionRequest,
-	StepExecutionResult,
 	StepInputSources,
 } from '../dependencies';
 import {
@@ -49,7 +48,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { StepJournalStore } from './step-journal-store';
+import type { JournalRef, StepJournalStore } from './step-journal-store';
 import type {
 	GraphStepRecord,
 	SpawnedStepOutcome,
@@ -87,11 +86,17 @@ type Dispatch =
 type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
 	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
 
+/** What a run produced. `journalRef` is absent when the run wrote no journal entries. */
 type StepRun =
-	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
-	| { kind: 'wait'; wait: ExecutorWaitDeclaration }
-	| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
-	| { kind: 'actions'; actions: ActionsDeclaration }
+	| {
+			kind: 'outputs';
+			outputs: StepSlots;
+			outputSources: StepOutputSources | null;
+			journalRef?: JournalRef;
+	  }
+	| { kind: 'wait'; wait: ExecutorWaitDeclaration; journalRef?: JournalRef }
+	| { kind: 'subExecution'; subExecution: SubExecutionDeclaration; journalRef?: JournalRef }
+	| { kind: 'actions'; actions: ActionsDeclaration; journalRef?: JournalRef }
 	| { kind: 'error'; error: StepError };
 
 /**
@@ -159,17 +164,10 @@ export class StepReadyHandler {
 			return;
 		}
 
-		// This worker won the claim, so it is the one that announces the start.
-		// The engine announces no `step:waiting` for a wait on a round or on a
-		// sub-execution. So it announces no new `step:started` when such a wait ends.
-		const resumedFrom = step.resumeCause?.kind;
-		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
-			this.lifecycleEventPublisherFactory
-				.create(execution)
-				.publish({ type: 'step:started', ...stepEventFields(step, node) });
-		}
+		// Taken before the inputs load, so the start time includes the load.
+		const startedFields = stepEventFields(step, node);
 
-		// Decided outside the `try` in runDispatch on purpose. Its errors are
+		// Decided outside the `try` in runStep on purpose. Its errors are
 		// the engine's own bookkeeping, not the node's, so they leave the step
 		// `running` instead of recording it failed. The reconciliation sweeper
 		// then fails the step after the running threshold. For an idempotent
@@ -179,12 +177,26 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		const run = await this.runDispatch(step, execution, node, dispatch);
+		// This worker won the claim, so it is the one that announces the start.
+		// A wait on a round is announced as `step:round-recorded`, and a wait on a
+		// sub-execution is not announced. So the engine announces no new
+		// `step:started` when such a wait ends.
+		const resumedFrom = step.resumeCause?.kind;
+		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
+			const actionContext = dispatch.kind === 'run' ? dispatch.actionContext : undefined;
+			this.lifecycleEventPublisherFactory.create(execution).publish({
+				type: 'step:started',
+				...startedFields,
+				...(actionContext !== undefined ? { actionContext } : {}),
+			});
+		}
+
+		const run = await this.runStep(step, execution, node, dispatch);
 
 		await this.handleRun(event, step, execution, node, run);
 	}
 
-	private async runDispatch(
+	private async runStep(
 		step: StepRecord,
 		execution: ExecutionRecord,
 		node: GraphNode,
@@ -193,25 +205,15 @@ export class StepReadyHandler {
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
 		try {
-			if (dispatch.kind === 'batch') {
-				return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
-			}
-			if (dispatch.kind === 'replay') {
-				return {
-					kind: 'outputs',
-					outputs: recordedOutputs(step, dispatch.cause),
-					outputSources: null,
-				};
-			}
-			const result = await this.runStep(step, execution, node, dispatch);
-			if (result.wait) {
-				return { kind: 'wait', wait: result.wait };
-			} else if (result.subExecution) {
-				return { kind: 'subExecution', subExecution: result.subExecution };
-			} else if (result.actions) {
-				return { kind: 'actions', actions: result.actions };
-			} else {
-				return { kind: 'outputs', outputs: result.outputs, outputSources: null };
+			switch (dispatch.kind) {
+				case 'batch':
+					return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+				case 'replay': {
+					const outputs = recordedOutputs(step, dispatch.cause);
+					return { kind: 'outputs', outputs, outputSources: null };
+				}
+				case 'run':
+					return await this.runExecutor(step, execution, node, dispatch);
 			}
 		} catch (error) {
 			return { kind: 'error', error: toStepError(error) };
@@ -244,8 +246,16 @@ export class StepReadyHandler {
 		}
 
 		if (run.kind === 'actions') {
-			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			if (recorded) {
+			const round = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			if (round !== null) {
+				// Before `round:recorded`, so the event comes before the events of the
+				// spawned steps of the round.
+				lifecycleEventPublisher.publish({
+					type: 'step:round-recorded',
+					...stepEventFields(step, node),
+					round,
+					journalRef: run.journalRef,
+				});
 				await this.orchestrationQueue.publish({
 					type: 'round:recorded',
 					executionId: event.executionId,
@@ -256,7 +266,7 @@ export class StepReadyHandler {
 		}
 
 		if (run.kind === 'subExecution') {
-			const { subExecution } = run;
+			const { subExecution, journalRef } = run;
 			if (subExecution.awaited) {
 				await this.handleAwaitedSubExecution(event, step, execution, subExecution);
 				return;
@@ -265,7 +275,7 @@ export class StepReadyHandler {
 			run =
 				started.kind === 'error'
 					? { kind: 'error', error: toStepError(started.error) }
-					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null };
+					: { kind: 'outputs', outputs: subExecution.outputs, outputSources: null, journalRef };
 		}
 
 		let recorded: boolean;
@@ -294,7 +304,11 @@ export class StepReadyHandler {
 
 		// A wait is no outcome: nothing settled, so no planning follows.
 		if (run.kind === 'wait') {
-			lifecycleEventPublisher.publish({ type: 'step:waiting', ...stepEventFields(step, node) });
+			lifecycleEventPublisher.publish({
+				type: 'step:waiting',
+				...stepEventFields(step, node),
+				journalRef: run.journalRef,
+			});
 			// Nudge first, so the sweeper's re-arm read runs beside the status
 			// write rather than after it. Either order is correct.
 			this.onStepSuspended();
@@ -315,6 +329,7 @@ export class StepReadyHandler {
 				type: 'step:completed',
 				...stepEventFields(step, node),
 				outputs: run.outputs,
+				journalRef: run.journalRef,
 			});
 		}
 
@@ -476,7 +491,7 @@ export class StepReadyHandler {
 		}));
 	}
 
-	private async runStep(
+	private async runExecutor(
 		step: StepRecord,
 		execution: ExecutionRecord,
 		node: GraphNode,
@@ -489,7 +504,8 @@ export class StepReadyHandler {
 			declaringNodeId,
 			actionContext,
 		}: Extract<Dispatch, { kind: 'run' }>,
-	): Promise<StepExecutionResult> {
+	): Promise<StepRun> {
+		let journalRef: JournalRef | undefined;
 		// The slots are stored without inspection: which ones fired is the
 		// settlement handler's concern. A declaration is not opaque in the same
 		// way. The engine reads three of its fields to suspend and resume the
@@ -515,13 +531,26 @@ export class StepReadyHandler {
 				...(actionContext !== undefined ? { actionContext } : {}),
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
-			appendToJournal: async (payloads) =>
-				await this.stepJournalStore.appendEntries(execution.id, step.id, step.attempt, payloads),
+			appendToJournal: async (payloads) => {
+				const written = await this.stepJournalStore.appendEntries(
+					execution.id,
+					step.id,
+					step.attempt,
+					payloads,
+				);
+				if (written) journalRef = written;
+			},
 		});
 
-		if (result.wait) validateWaitDeclaration(step.id, result.wait);
-
-		return result;
+		if (result.wait) {
+			validateWaitDeclaration(step.id, result.wait);
+			return { kind: 'wait', wait: result.wait, journalRef };
+		}
+		if (result.subExecution) {
+			return { kind: 'subExecution', subExecution: result.subExecution, journalRef };
+		}
+		if (result.actions) return { kind: 'actions', actions: result.actions, journalRef };
+		return { kind: 'outputs', outputs: result.outputs, outputSources: null, journalRef };
 	}
 
 	/** Runs one pass of a batch node, in place of an executor. */

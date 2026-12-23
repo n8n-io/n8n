@@ -345,4 +345,49 @@ describe('node API compatibility at startup', () => {
 			'n8n-nodes-legacy',
 		]);
 	});
+
+	describe('when community packages are not loaded', () => {
+		let config: CommunityPackagesConfig;
+		let originalSettings: InstanceSettings;
+
+		beforeEach(() => {
+			config = Container.get(CommunityPackagesConfig);
+			originalSettings = Container.get(InstanceSettings);
+			mockInstance(InstanceSettings, { nodesDownloadDir: downloadDir });
+			vi.mocked(Container.get(Logger).warn).mockClear();
+		});
+
+		afterEach(() => {
+			config.enabled = true;
+			config.preventLoading = false;
+			Container.set(InstanceSettings, originalSettings);
+		});
+
+		test.each([
+			['N8N_COMMUNITY_PACKAGES_ENABLED', { enabled: false }],
+			['N8N_COMMUNITY_PACKAGES_PREVENT_LOADING', { preventLoading: true }],
+		])(
+			'registers no loaders and logs the installed packages when %s is set',
+			async (setting, overrides) => {
+				writePackage('n8n-nodes-good');
+				Object.assign(config, overrides);
+
+				const loaders = await Container.get(CommunityPackagesModule).nodeLoaders();
+
+				expect(loaders).toEqual([]);
+				expect(Container.get(Logger).warn).toHaveBeenCalledWith(
+					expect.stringMatching(new RegExp(`${setting}.*n8n-nodes-good`)),
+				);
+			},
+		);
+
+		test('logs nothing when no packages are installed', async () => {
+			config.enabled = false;
+
+			const loaders = await Container.get(CommunityPackagesModule).nodeLoaders();
+
+			expect(loaders).toEqual([]);
+			expect(Container.get(Logger).warn).not.toHaveBeenCalled();
+		});
+	});
 });

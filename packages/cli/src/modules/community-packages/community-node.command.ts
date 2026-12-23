@@ -148,9 +148,7 @@ export class CommunityNode extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async deleteCommunityNode(node: InstalledNodes) {
-		return await Container.get(InstalledNodesRepository).delete({
-			type: node.type,
-		});
+		await Container.get(InstalledNodesRepository).deleteByType(node.type, {});
 	}
 
 	async removeCommunityPackage(packageName: string, communityPackage: InstalledPackages) {

@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import type { IHttpRequestOptions } from 'n8n-workflow';
 
 import type { CacheService } from '@n8n/backend-services';
+import type { InstanceSettings } from 'n8n-core';
 
 import { IdentifierValidationError } from '../identifier-interface';
 import { OAuth2TokenIntrospectionIdentifier } from '../oauth2-introspection-identifier';
@@ -16,6 +17,7 @@ describe('OAuth2TokenIntrospectionIdentifier', () => {
 	const request = vi.fn();
 	const outboundHttp = mock<OutboundHttp>();
 	let identifier: OAuth2TokenIntrospectionIdentifier;
+	const instanceSettings = mock<InstanceSettings>({ hmacSignatureSecret: 'instance-secret' });
 
 	const validOptions = {
 		metadataUri: 'https://auth.example.com/.well-known/oauth-authorization-server',
@@ -60,7 +62,12 @@ describe('OAuth2TokenIntrospectionIdentifier', () => {
 		vi.clearAllMocks();
 		outboundHttp.requests.mockReturnValue(mock<HttpRequestClient>({ request }));
 		const httpClient = new OAuth2MetadataHttpClient(logger, cache, outboundHttp);
-		identifier = new OAuth2TokenIntrospectionIdentifier(logger, cache, httpClient);
+		identifier = new OAuth2TokenIntrospectionIdentifier(
+			logger,
+			cache,
+			httpClient,
+			instanceSettings,
+		);
 		cache.get.mockResolvedValue(undefined);
 		cache.set.mockResolvedValue();
 	});
@@ -290,6 +297,138 @@ describe('OAuth2TokenIntrospectionIdentifier', () => {
 
 			const secondKey = cache.set.mock.calls.find((call) => call[0].includes(':subject:'))![0];
 			expect(secondKey).not.toBe(firstKey);
+		});
+	});
+
+	describe('Subject cache shared between resolvers', () => {
+		const rejectIntrospection = (metadata: unknown) => {
+			request.mockImplementation(async (options: IHttpRequestOptions) =>
+				options.method === 'POST'
+					? { statusCode: 401, body: { error: 'invalid_client' } }
+					: { statusCode: 200, body: metadata },
+			);
+		};
+
+		let store: Map<string, unknown>;
+
+		/** Drops cached metadata, so the next call reads the metadata document again. */
+		const expireMetadata = () => {
+			for (const key of store.keys()) {
+				if (key.includes(':metadata:')) store.delete(key);
+			}
+		};
+
+		beforeEach(() => {
+			store = new Map<string, unknown>();
+			cache.get.mockImplementation(async (key: string) => store.get(key) as never);
+			cache.set.mockImplementation(async (key: string, value: unknown) => {
+				store.set(key, value);
+			});
+		});
+
+		test('should serve a cached subject to the same configuration without introspecting', async () => {
+			stubFlow(validMetadata, validIntrospectionResponse);
+			await identifier.resolve(mockContext, validOptions);
+			request.mockClear();
+
+			await expect(identifier.resolve(mockContext, validOptions)).resolves.toBe('user-123');
+			expect(request).not.toHaveBeenCalled();
+		});
+
+		test.each([
+			{
+				change: 'client ID',
+				options: { ...validOptions, clientId: 'other-client' },
+				metadata: validMetadata,
+			},
+			{
+				change: 'client secret',
+				options: { ...validOptions, clientSecret: 'wrong-secret' },
+				metadata: validMetadata,
+			},
+			{
+				// Same issuer and endpoint, but this metadata selects a different client
+				// authentication method, which the IdP can reject.
+				change: 'metadata URL',
+				options: {
+					...validOptions,
+					metadataUri: 'https://auth.example.com/tenant-b/.well-known/oauth-authorization-server',
+				},
+				metadata: {
+					...validMetadata,
+					introspection_endpoint_auth_methods_supported: ['client_secret_post'],
+				},
+			},
+			{
+				change: 'introspection endpoint',
+				options: validOptions,
+				metadata: {
+					...validMetadata,
+					introspection_endpoint: 'https://auth.example.com/tenant-b/oauth/introspect',
+				},
+			},
+		])('should introspect again when the $change differs', async ({ options, metadata }) => {
+			stubFlow(validMetadata, validIntrospectionResponse);
+			await identifier.resolve(mockContext, validOptions);
+
+			expireMetadata();
+			rejectIntrospection(metadata);
+
+			await expect(identifier.resolve(mockContext, options)).rejects.toThrow(
+				'Token introspection failed',
+			);
+		});
+
+		test('should not serve a subject cached under another subject claim', async () => {
+			stubFlow(validMetadata, { active: true, sub: 'user-123', email: 'user@example.com' });
+			await identifier.resolve(mockContext, validOptions);
+
+			await expect(
+				identifier.resolve(mockContext, { ...validOptions, subjectClaim: 'email' }),
+			).resolves.toBe('user@example.com');
+		});
+
+		test('should key cached subjects with the instance secret', async () => {
+			// The key covers the client secret. Without an instance secret, a reader of the
+			// cache could test guesses of the client secret against the key offline.
+			stubFlow(validMetadata, validIntrospectionResponse);
+			const otherInstance = new OAuth2TokenIntrospectionIdentifier(
+				logger,
+				cache,
+				new OAuth2MetadataHttpClient(logger, cache, outboundHttp),
+				mock<InstanceSettings>({ hmacSignatureSecret: 'other-instance-secret' }),
+			);
+
+			await identifier.resolve(mockContext, validOptions);
+			await otherInstance.resolve(mockContext, validOptions);
+
+			const subjectKeys = [...store.keys()].filter((key) => key.includes(':subject:'));
+			expect(subjectKeys).toHaveLength(2);
+		});
+
+		test('should keep subject claim and audience apart in the cache key', async () => {
+			// Joined with a separator, both configurations produce the input "org:sub:aud".
+			stubFlow(validMetadata, {
+				active: true,
+				'org:sub': 'admin-principal',
+				org: 'acme',
+				aud: 'aud',
+			});
+			await expect(
+				identifier.resolve(mockContext, {
+					...validOptions,
+					subjectClaim: 'org:sub',
+					expectedAudience: 'aud',
+				}),
+			).resolves.toBe('admin-principal');
+
+			await expect(
+				identifier.resolve(mockContext, {
+					...validOptions,
+					subjectClaim: 'org',
+					expectedAudience: 'sub:aud',
+				}),
+			).rejects.toThrow('Token was not issued for the expected audience');
 		});
 	});
 

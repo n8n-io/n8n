@@ -1,11 +1,6 @@
 name: 'Prepare n8n Docker (reusable)'
 
-# Reusable workflow that ensures the n8n + runners CI test images for the
-# current commit SHA are present in the GHA cache. Cache-aware: if another
-# job in the same run already populated `n8n-docker-image-<sha>`, this
-# becomes a no-op.
-#
-# Downstream jobs restore the same SHA-keyed cache via load-n8n-docker.
+# Cache the app by commit and runners by build inputs.
 
 on:
   workflow_call:
@@ -40,7 +35,10 @@ permissions: {}
 
 jobs:
   prepare:
-    name: 'Build & publish image'
+    name: Build & publish ${{ matrix.target }}
+    strategy:
+      matrix:
+        target: [n8n, runners]
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: read
@@ -51,9 +49,17 @@ jobs:
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 1
 
+      # Shards already have pnpm. The runners builder needs it before the cache lookup.
+      - name: Set up pnpm for the workspace graph
+        if: matrix.target == 'runners'
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+
       - name: Build and publish image
         uses: ./.github/actions/build-n8n-docker
         with:
+          target: ${{ matrix.target }}
           build-variant: ${{ inputs.build-variant }}
         env:
           QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}

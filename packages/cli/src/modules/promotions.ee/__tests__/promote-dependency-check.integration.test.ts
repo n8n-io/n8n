@@ -762,14 +762,15 @@ describe('Missing dependencies of an instance Promote', () => {
 		const written = jsonParse<{ nodes: INode[] }>(
 			await branchFile(remoteUrl, `n8n/${target}/workflow.json`),
 		);
-		// The branch holds the workflow with both references as the author wrote them. The export
-		// keeps only the id of a credential reference.
+		// The branch holds the workflow with both references as the author wrote them.
 		expect(
 			written.nodes.map(({ parameters, credentials }) => ({ parameters, credentials })),
 		).toEqual([
 			{
 				parameters: headerAuthNode(personalCredential).parameters,
-				credentials: { httpHeaderAuth: { id: personalCredential.id } },
+				credentials: {
+					httpHeaderAuth: { id: personalCredential.id, name: personalCredential.name },
+				},
 			},
 			{ parameters: executeWorkflowNode(personalSubWorkflow.id).parameters },
 		]);

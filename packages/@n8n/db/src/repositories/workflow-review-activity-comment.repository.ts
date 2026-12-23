@@ -5,10 +5,18 @@ import { BaseRepository } from './base-repository';
 import { WorkflowReviewActivityComment } from '../entities/workflow-review-activity-comment.ee';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
-@Service()
-export class WorkflowReviewActivityCommentRepository extends BaseRepository<WorkflowReviewActivityComment> {
+class WorkflowReviewActivityCommentTable extends BaseRepository<WorkflowReviewActivityComment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewActivityComment, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewActivityCommentRepository {
+	private readonly table: WorkflowReviewActivityCommentTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewActivityCommentTable(dataSource, transactionRunner);
 	}
 
 	async createComment(
@@ -19,7 +27,7 @@ export class WorkflowReviewActivityCommentRepository extends BaseRepository<Work
 		},
 		ctx: OperationContext,
 	): Promise<WorkflowReviewActivityComment> {
-		const entity = this.create(input);
-		return await this.managerFor(ctx).save(WorkflowReviewActivityComment, entity);
+		const entity = this.table.create(input);
+		return await this.table.managerFor(ctx).save(WorkflowReviewActivityComment, entity);
 	}
 }
