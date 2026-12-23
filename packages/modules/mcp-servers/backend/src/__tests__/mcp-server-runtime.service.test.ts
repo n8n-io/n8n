@@ -1,5 +1,9 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
+import type {
+	EventService,
+	InstanceWriteAccessService,
+	ProjectScopeService,
+} from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -64,6 +68,7 @@ function setup() {
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
 	const instanceWriteAccess = mock<InstanceWriteAccessService>();
+	const projectScope = mock<ProjectScopeService>();
 	const ports = mockMcpServerPorts();
 
 	instanceWriteAccess.isReadOnly.mockReturnValue(false);
@@ -71,6 +76,7 @@ function setup() {
 	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
 	tools.listByVersionAndKind.mockResolvedValue([]);
+	projectScope.hasScopes.mockResolvedValue(true);
 
 	const service = new McpServerRuntimeService(
 		resources,
@@ -88,19 +94,25 @@ function setup() {
 		ports.clientUsage,
 		ports.files,
 		instanceWriteAccess,
+		projectScope,
 	);
-	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess };
+	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess, projectScope };
+}
+
+function makeCaller(userId: string, clientId?: string, subject = mock<Principal>({ id: userId })) {
+	return { userId, subject, clientId };
 }
 
 async function callViaServer(
 	service: McpServerRuntimeService,
 	server: McpServerRecord,
-	caller: { userId: string; clientId?: string },
+	caller: { userId: string; subject?: Principal; clientId?: string },
 	toolName: string,
 	args: Record<string, unknown> = {},
 	target: 'published' | 'preview' = 'published',
 ) {
-	const mcp = await service.createServer({ server, target }, caller);
+	const resolvedCaller = makeCaller(caller.userId, caller.clientId, caller.subject);
+	const mcp = await service.createServer({ server, target }, resolvedCaller);
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
@@ -152,19 +164,15 @@ describe('McpServerRuntimeService telemetry', () => {
 		const { service, events } = setup();
 		const server = makeServer();
 
-		await service.trackInitialize(
-			server,
-			{ userId: 'creator-1', clientId: 'client-1' },
-			{
-				jsonrpc: '2.0',
-				id: 1,
-				method: 'initialize',
-				params: {
-					protocolVersion: '2025-06-18',
-					capabilities: { roots: { listChanged: true } },
-				},
+		await service.trackInitialize(server, makeCaller('creator-1', 'client-1'), {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'initialize',
+			params: {
+				protocolVersion: '2025-06-18',
+				capabilities: { roots: { listChanged: true } },
 			},
-		);
+		});
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-client-initialized', {
 			serverId: SERVER_ID,
@@ -581,7 +589,7 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		const onUnknownTool = vi.fn();
 		const mcp = await service.createServer(
 			{ server: makeServer(), target: 'published' },
-			{ userId: 'creator-1', clientId: 'c1' },
+			makeCaller('creator-1', 'c1'),
 			{ onUnknownTool },
 		);
 		const handlers = (
@@ -662,5 +670,97 @@ describe('McpServerRuntimeService.recordClientUse', () => {
 		service.recordClientUse({ server: makeServer(), target: 'published' }, request(), contextOf());
 
 		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService workflow execution permissions', () => {
+	it('carries the security context subject on callerOf', () => {
+		const { service } = setup();
+		const subject = mock<Principal>({ id: 'user-1' });
+
+		const caller = service.callerOf({
+			subject,
+			authMethod: 'oauth-access-token',
+			clientId: 'client-1',
+		});
+
+		expect(caller).toEqual({ userId: 'user-1', subject, clientId: 'client-1' });
+	});
+
+	it('refuses a workflow tool call before running when caller lacks workflow:execute in the server project', async () => {
+		const { service, tools, toolCalls, runCap, events, ports, projectScope } = setup();
+		const server = makeServer({ projectId: 'project-1' });
+		const subject = mock<Principal>({ id: 'viewer-1' });
+		const tool = makeTool({
+			toolData: { inputs: { count: { mode: 'fixed', value: 1 } } },
+		});
+		tools.findByName.mockResolvedValue(tool);
+		projectScope.hasScopes.mockResolvedValue(false);
+
+		const result = await callViaServer(
+			service,
+			server,
+			{ userId: 'viewer-1', subject, clientId: 'c1' },
+			'run_report',
+		);
+
+		expect(projectScope.hasScopes).toHaveBeenCalledWith(subject, 'project-1', ['workflow:execute']);
+		expect(ports.workflows.describe).not.toHaveBeenCalled();
+		expect(runCap.tryAcquire).not.toHaveBeenCalled();
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'You do not have permission to execute workflows in this project. Ask a project admin for workflow execute permission.',
+				},
+			],
+		});
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				userId: 'viewer-1',
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining('permission to execute workflows'),
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				userId: 'viewer-1',
+				toolId: TOOL_ID,
+				toolKind: 'workflow',
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_authorized',
+			}),
+		);
+	});
+
+	it('allows an agent tool call when caller lacks workflow:execute', async () => {
+		const { service, tools, ports, projectScope } = setup();
+		tools.findByName.mockResolvedValue(
+			makeTool({ kind: 'agent', targetId: 'agent-1', toolName: 'ask_agent' }),
+		);
+		projectScope.hasScopes.mockResolvedValue(false);
+		ports.agents.run.mockResolvedValue({
+			status: 'success',
+			text: 'Done',
+			sessionId: 'sess-1',
+			finished: Promise.resolve(),
+		});
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'viewer-1', clientId: 'c1' },
+			'ask_agent',
+			{ message: 'Hi' },
+		);
+
+		expect(projectScope.hasScopes).not.toHaveBeenCalled();
+		expect(ports.agents.run).toHaveBeenCalledOnce();
+		expect(result).not.toHaveProperty('isError', true);
 	});
 });

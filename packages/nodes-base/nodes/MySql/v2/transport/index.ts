@@ -23,6 +23,8 @@ export async function createPool(
 		user: credentials.user,
 		password: credentials.password,
 		multipleStatements: true,
+		// Write values in a form that every SQL mode reads the same way
+		noBackslashEscapes: true,
 		supportBigNumbers: true,
 		decimalNumbers: false,
 	};
