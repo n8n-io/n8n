@@ -25,8 +25,7 @@ export const skillMetadataSchema = z
 	.object({
 		id: skillIdSchema,
 		currentVersionId: snapshotVersionIdSchema.optional(),
-		// Only an export with `includeSkillAvailability` writes these. Without them, an import
-		// keeps the destination values.
+		// If the switches are absent, import keeps the destination values.
 		availableToAssistant: z.boolean().optional(),
 		availableToMCP: z.boolean().optional(),
 	})

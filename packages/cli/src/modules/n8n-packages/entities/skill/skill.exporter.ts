@@ -9,6 +9,7 @@ import {
 	type SkillTarget,
 } from '@/modules/skills';
 
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import {
 	LOOSE_PROJECT_SKILLS,
 	projectScopedDirectory,
@@ -31,8 +32,6 @@ export interface SkillExportRequest {
 	skillIds?: string[];
 	/** Project package targets. Without them, project Skills go to `project/skills/`. */
 	projectTargetsById?: Map<string, string>;
-	/** Writes the n8n Assistant and MCP client availability of each Skill. */
-	includeAvailability?: boolean;
 }
 
 type SelectedSkill = {
@@ -57,7 +56,7 @@ export class SkillExporter {
 		];
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
-		const includeAvailability = request.includeAvailability === true;
+		const includeAvailability = isAgentSkillPromotionsEnabled();
 		if (refs.length === 0) return { entries, snapshotIds };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],

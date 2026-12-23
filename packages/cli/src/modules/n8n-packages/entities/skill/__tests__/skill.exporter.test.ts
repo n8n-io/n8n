@@ -1,4 +1,5 @@
 import type { User } from '@n8n/db';
+import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { SkillAccessService, SkillService } from '@/modules/skills';
@@ -128,8 +129,10 @@ it('refuses an explicitly selected Skill outside the exported projects', async (
 });
 
 it.each([true, false])(
-	'writes the availability of a selected Skill only when asked (%s)',
-	async (includeAvailability) => {
+	'writes the availability of a selected Skill only during preview (%s)',
+	async (preview) => {
+		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', String(preview));
+		onTestFinished(() => vi.unstubAllEnvs());
 		const skills = mock<SkillService>();
 		const access = mock<SkillAccessService>();
 		access.accessCheck.mockResolvedValue(() => true);
@@ -143,7 +146,6 @@ it.each([true, false])(
 			writer,
 			agents: [],
 			skillIds: ['guide'],
-			includeAvailability,
 		});
 		const written = JSON.parse(writer.files[0].content) as Record<string, unknown>;
 		expect(written).toEqual({ snapshots: [{ versionId, skill: saved.skill, frontmatter: null }] });
@@ -151,17 +153,16 @@ it.each([true, false])(
 		expect(JSON.parse(writer.files[1].content)).toEqual({
 			id: 'guide',
 			currentVersionId: versionId,
-			...(includeAvailability ? { availableToAssistant: true, availableToMCP: false } : {}),
+			...(preview ? { availableToAssistant: true, availableToMCP: false } : {}),
 		});
 	},
 );
 
-it('exports no entries when asked for availability without Skills', async () => {
+it('exports no entries without Skills', async () => {
 	const result = await new SkillExporter(mock<SkillService>(), mock<SkillAccessService>()).export({
 		user: mock<User>(),
 		writer: new CapturingWriter(),
 		agents: [],
-		includeAvailability: true,
 	});
 	expect(result.entries).toEqual([]);
 });
