@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Promote a moved workflow - prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+  /* ---------- theme: wireframe. Change only if the flow needs it. ---------- */
+  :root {
+    --ink: #2b2b2b; --ink-soft: #6f6f6f; --ink-faint: #a8a8a8;
+    --paper: #fbfbf9; --panel: #ffffff;
+    --line: #2b2b2b; --line-soft: #c9c9c9; --wash: #f0efeb;
+    --red: #c43c2a; --green: #2e7d4f;
+    --font: 'Kalam', 'Segoe Print', 'Comic Sans MS', cursive;
+    --t-title: 16px; --t-head: 14px; --t-body: 12px; --t-meta: 11px;
+    padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --ink: #ececea; --ink-soft: #a9a9a6; --ink-faint: #6f6f6c;
+    --paper: #1c1c1b; --panel: #252524; --line: #ececea; --line-soft: #4a4a48; --wash: #30302e;
+    --red: #ff7a68; --green: #5fc48a; color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --ink: #ececea; --ink-soft: #a9a9a6; --ink-faint: #6f6f6c;
+    --paper: #1c1c1b; --panel: #252524; --line: #ececea; --line-soft: #4a4a48; --wash: #30302e;
+    --red: #ff7a68; --green: #5fc48a; color-scheme: dark; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); font-size: var(--t-body); font-weight: 300; background: var(--paper); color: var(--ink);
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 20px 40px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+  /* ---------- prototype chrome: not part of the UI, keep it light ---------- */
+  .controls { display: flex; align-items: center; gap: 7px; margin-bottom: 28px; flex-wrap: wrap; justify-content: center; }
+  .pill { font-size: var(--t-body); border: 1.5px solid var(--line-soft); border-radius: 999px; color: var(--ink-soft); padding: 3px 12px; }
+  .pill:hover { background: var(--wash); }
+  .pill.active { background: var(--ink-soft); border-color: var(--ink-soft); color: var(--paper); font-weight: 400; }
+
+  /* ---------- modal ---------- */
+  .modal { width: 584px; max-width: 100%; background: var(--panel); border: 2px solid var(--line); border-radius: 14px;
+    box-shadow: 5px 5px 0 var(--wash); display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  .m-head { padding: 15px 18px 0; display: flex; align-items: center; gap: 10px; }
+  .m-title { font-size: var(--t-title); font-weight: 400; flex: 1; }
+  .x-btn { font-size: 15px; line-height: 1; padding: 4px 6px; border-radius: 6px; }
+  .x-btn:hover { background: var(--wash); }
+  .m-body { padding: 10px 18px 14px; }
+  .m-foot { border-top: 1.5px solid var(--line); padding: 10px 18px; display: flex; justify-content: flex-end; gap: 10px; }
+  .foot-spacer { flex: 1; }
+
+  /* ---------- form ---------- */
+  label.f { display: block; font-size: var(--t-body); font-weight: 400; margin: 12px 0 5px; }
+  .field { border: 1.5px solid var(--line-soft); border-radius: 7px; padding: 6px 10px; display: flex; align-items: center; min-height: 32px; background: var(--panel); }
+  .field:focus-within { border-color: var(--line); }
+  .field input { flex: 1; border: 0; outline: 0; background: transparent; min-width: 0; }
+  .field input::placeholder { color: var(--ink-faint); font-weight: 300; }
+  .sel { border: 1.5px solid var(--line-soft); border-radius: 7px; padding: 6px 10px; display: flex; align-items: center; gap: 10px;
+    min-height: 32px; background: var(--panel); width: 100%; text-align: left; }
+  .sel:hover { border-color: var(--line); }
+  .sel .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel::after { content: '⌄'; color: var(--ink-soft); }
+  .sel[disabled] { background: var(--wash); color: var(--ink-soft); cursor: default; }
+  .inline-row { display: flex; align-items: center; gap: 10px; }
+  .inline-row .sel { flex: 1; width: auto; min-width: 0; }
+  .fhint { font-size: var(--t-meta); color: var(--ink-soft); margin-top: 4px; }
+  .ferr { font-size: var(--t-meta); color: var(--red); margin-top: 5px; }
+  .fok { font-size: var(--t-meta); color: var(--green); margin-top: 5px; }
+  .sect-label { font-size: var(--t-head); font-weight: 400; margin: 20px 0 8px; }
+  .sect-note { font-size: var(--t-meta); color: var(--ink-soft); margin: -6px 0 10px; }
+  .group { border: 1.5px solid var(--line-soft); border-radius: 7px; padding: 10px 12px; margin-bottom: 10px; }
+  .group.dim { opacity: .45; pointer-events: none; }
+
+  /* ---------- buttons ---------- */
+  .btn { font-size: var(--t-body); border: 1.5px solid var(--line); border-radius: 7px; background: var(--panel); padding: 6px 12px;
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .btn:hover { background: var(--wash); }
+  .btn.primary { background: var(--ink); color: var(--paper); font-weight: 400; }
+  .btn.primary:hover { filter: brightness(.85); }
+  .btn.primary[disabled] { background: var(--line-soft); border-color: var(--line-soft); color: var(--panel); cursor: default; filter: none; }
+  .btn-text { font-size: var(--t-body); padding: 6px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-text:hover { background: var(--wash); }
+  .spin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; border-top-color: transparent; animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  /* ---------- menu, sheet, toast ---------- */
+  .menu { position: absolute; z-index: 30; background: var(--panel); border: 2px solid var(--line); border-radius: 8px; padding: 4px; min-width: 170px; display: none; }
+  .menu.open { display: block; }
+  .menu button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; }
+  .menu button:hover { background: var(--wash); }
+  .overlay { position: absolute; inset: 0; z-index: 40; background: rgba(43,43,43,.32); display: flex; align-items: center; justify-content: center; padding: 26px; }
+  .sheet { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 16px; width: 100%; max-width: 380px; }
+  .sheet h3 { font-size: var(--t-head); font-weight: 400; }
+  .sheet p { color: var(--ink-soft); margin-top: 6px; line-height: 1.5; }
+  .sheet .r { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--line);
+    border-radius: 10px; padding: 8px 14px; display: none; box-shadow: 4px 4px 0 var(--wash); z-index: 60; }
+  .toast.show { display: block; }
+
+  /* ---------- this prototype ---------- */
+  body { padding-top: 16px; }
+  .bar { width: 100%; max-width: 1120px; border-bottom: 1.5px dashed var(--line-soft); padding-bottom: 12px; margin-bottom: 14px; }
+  .controls { justify-content: flex-start; margin-bottom: 7px; }
+  .controls .lab { width: 92px; color: var(--ink-soft); font-size: var(--t-meta); }
+  .chk { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); margin-right: 8px; }
+  .chk.off { opacity: .4; }
+  .note { font-size: var(--t-body); color: var(--ink-soft); line-height: 1.5; max-width: 900px; margin-top: 8px; }
+  .note b, b { font-weight: 400; color: var(--ink); }
+  .layout { width: 100%; max-width: 1120px; display: grid; grid-template-columns: minmax(0,1fr) 270px; gap: 20px; align-items: start; }
+  .layout.wide { grid-template-columns: minmax(0,1fr); }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0,1fr); } .cols, .panes { grid-template-columns: minmax(0,1fr) !important; } }
+  .screen { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; box-shadow: 5px 5px 0 var(--wash); min-height: 440px; padding: 16px 18px; }
+  .state { background: transparent; border: 1.5px dashed var(--line-soft); border-radius: 10px; padding: 12px; line-height: 1.5; }
+  .state h3 { font-size: var(--t-body); font-weight: 400; margin: 12px 0 3px; }
+  .state h3:first-child { margin-top: 0; }
+  .state p { color: var(--ink-soft); }
+  .bad { color: var(--red) !important; } .good { color: var(--green) !important; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .card { border: 1.5px solid var(--line-soft); border-radius: 8px; padding: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .wf { border-top: 1.5px solid var(--line-soft); padding: 9px 0; }
+  .meta { font-size: var(--t-meta); color: var(--ink-soft); line-height: 1.45; }
+  .tag { font-size: var(--t-meta); border: 1.5px solid var(--line-soft); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+  h1 { font-size: var(--t-title); font-weight: 400; }
+  h2 { font-size: var(--t-head); font-weight: 400; }
+  .panes { display: grid; grid-template-columns: 215px minmax(0,1fr); gap: 16px; border-top: 1.5px solid var(--line-soft); margin-top: 12px; padding-top: 12px; }
+  .tree .row { padding: 5px 0; align-items: flex-start; }
+  .tree input, .card input { accent-color: var(--ink); margin-top: 3px; }
+  .muted { color: var(--ink-faint); }
+  .chg { margin-bottom: 10px; }
+  .chg p { margin-top: 6px; line-height: 1.5; }
+  .callout { border: 1.5px solid var(--line-soft); background: var(--wash); border-radius: 7px; padding: 8px 11px; line-height: 1.5; margin: 10px 0; }
+  .empty { text-align: center; padding: 70px 20px; }
+  .empty p { color: var(--ink-soft); margin: 6px auto 14px; max-width: 380px; line-height: 1.5; }
+  .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(43,43,43,.32); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .scrim .modal { overflow: visible; width: 500px; }
+  .opts { border: 2px solid var(--line); border-radius: 8px; padding: 4px; margin-top: 4px; }
+  .opts button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; }
+  .opts button:hover:not([disabled]) { background: var(--wash); }
+  .opts button[disabled] { color: var(--ink-faint); cursor: default; }
+  .btn[disabled] { color: var(--ink-faint); border-color: var(--line-soft); cursor: default; }
+  .lnk { text-decoration: underline; text-underline-offset: 2px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 860px; line-height: 1.5; margin-top: 12px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-top: 1.5px solid var(--line-soft); font-weight: 300; }
+  th { font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="layout" id="layout"><main class="screen" id="screen"></main><aside class="state" id="state" aria-label="Where the workflow is"></aside></div>
+<div id="dialog"></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+
+/* State
+   C.opt:  'today' | 'o1' | 'r2' | 'o2' | 'o4' | 'o5'
+   C.env:  'shared' | 'mixed' | 'separate'
+   C.step: 'dev' | 'fin' | 'cs' | 'move' | 'review' | 'overview'
+   C.edited, C.noRights, C.openReview, C.record, C.hard, C.twoProds: reviewer switches (boolean)
+   S.br:      which project folder on the branch(es) holds the workflow
+   S.events:  merged effects on the workflow, in order: 'del' | 'add' | 'xfer'
+   S.reviews: { from: 'fin' | 'cs' | 'move', items, state: 'open' | 'merged' | 'closed' }
+   S.dlg:     null | 'move' | 'promote' | 'approve' | 'remove' */
+const W = 'Invoice reminder', P = { fin: 'Finance', cs: 'Customer Success' };
+const OPTS = { today: 'Today', o1: 'Option 1 · as specified', r2: 'Option 3 · R2', o2: 'Option 2 · one change', o4: 'Option 4 · move operation', o5: 'Option 5 · boundaries' };
+const ENVS = { shared: 'Shared', mixed: 'Mixed', separate: 'Separate' };
+const C = { opt: 'today', env: 'shared', step: 'dev', edited: false, noRights: false, openReview: false, record: false, hard: false, twoProds: false };
+let S, token = 0, toastTimer;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const shared = () => C.env === 'shared';
+const envOf = p => p === 'cs' ? (shared() ? 'Production' : 'CS Production') : C.env === 'separate' ? 'Finance Production' : 'Production';
+const other = p => p === 'fin' ? 'cs' : 'fin';
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const canMove = () => !(C.opt === 'o5' && (!shared() || C.hard));
+
+function fresh() {
+  S = { moved: false, br: { fin: true, cs: false }, content: false, done: {}, off: new Set(), removeOk: false, events: [], reviews: [], count: 0, dlg: null, pick: null, list: false, busy: false, msg: '', share: true };
+  if (C.openReview) S.reviews.push({ from: 'cs', items: [others('cs')], state: 'open', by: 'Leo Martins', pre: true });
+}
+const others = p => p === 'fin' ? { key: 'close', name: 'Month-end close', label: 'Modified', act: 'other', text: 'Changes 2 nodes.' } : { key: 'churn', name: 'Churn alerts', label: 'Modified', act: 'other', text: 'Changes 1 node.' };
+const openReview = from => S.reviews.find(r => r.from === from && r.state === 'open');
+const inReview = act => S.reviews.some(r => r.state === 'open' && r.items.some(i => i.key === 'w' && (!act || i.act === act)));
+
+function movedRow(p) {
+  const row = x => ({ key: 'w', name: W, ...x });
+  const o = P[other(p)], fin = p === 'fin';
+  const diff = `${P.fin} promotes to ${envOf('fin')}, and ${P.cs} promotes to ${envOf('cs')}.`;
+  const mod = C.edited ? ' and modified' : '';
+  const isToday = C.opt === 'today' || C.opt === 'o5';
+  if (isToday) {
+    if (fin) return row({ label: 'Deleted', lock: true, warn: true, text: `This workflow moved to ${o} on this instance. Promote can't move a workflow between projects. Move it back, then promote again.` });
+    if (shared()) return row({ label: 'New', lock: true, warn: true, text: `The branch holds this workflow in ${o}. Promote can't move a workflow between projects. Move it back to ${o}, then promote again.` });
+    return row({ label: 'New', act: 'add', text: 'Adds this workflow.' });
+  }
+  if (C.opt === 'o1') return fin ? row({ label: 'Deleted', act: 'del', text: 'Removes this workflow.' }) : row({ label: 'New', act: 'add', text: 'Adds this workflow.' });
+  if (C.opt === 'r2') {
+    if (shared()) return fin
+      ? row({ label: `Moved to ${o}`, lock: true, text: C.noRights ? `It stays in ${P.fin} on ${envOf('fin')} until someone promotes ${o}. Ask Priya Nair, admin of ${o}.` : `It stays in ${P.fin} on ${envOf('fin')} until you promote ${o}.`, go: C.noRights ? null : ['cs', `Go to ${o}`] })
+      : row({ label: `Moved from ${o}${mod}`, act: 'xfer', text: `Moves this workflow out of ${o} on ${envOf('cs')}. It keeps its history.` });
+    if (fin) return S.removeOk ? row({ label: 'Deleted', act: 'del', bad: true, text: `Deletes this workflow and its history from ${envOf('fin')}.` })
+      : row({ label: `Moved to ${o}`, lock: true, warn: true, text: `${diff} No promotion can carry this move, so the workflow stays in ${P.fin} on ${envOf('fin')} until you remove it.`, remove: true });
+    return row({ label: 'New', act: 'add', text: `Adds a new workflow without the history. ${o} on ${envOf('fin')} keeps its own until someone removes it.` });
+  }
+  if (C.opt === 'o2') {
+    const l = { label: fin ? `Moved to ${o}${mod}` : `Moved from ${o}${mod}` };
+    if (!shared()) return row({ ...l, lock: true, warn: true, text: `Promote can't carry this move. ${diff}` });
+    if (inReview()) return row({ ...l, lock: true, text: 'This move is in an open review.' });
+    if (C.noRights) return row({ ...l, lock: true, warn: true, text: `This move also changes ${P.cs}, and you can't promote that project. Ask Priya Nair, admin of both projects.` });
+    if (fin && openReview('cs')) return row({ ...l, lock: true, warn: true, text: `${P.cs} has an open review. You can promote this move when the review is merged or closed. Your other changes can go now.` });
+    return row({ ...l, act: 'xfer', also: other(p), text: `Moves this workflow from ${P.fin} to ${P.cs} on Production. It keeps its history.${C.edited ? ' Your edits to it are included.' : ''}` });
+  }
+  if (inReview()) return row({ label: fin ? `Moved to ${o}` : `Moved from ${o}`, lock: true, text: 'The move is in an open review. It leaves this list when the review is merged.', go: ['review', 'Open the review'] });
+  return row({ label: fin ? `Moved to ${o}` : `Moved from ${o}`, lock: true, warn: !shared(), text: shared() ? `Promote the move first.${C.edited && !fin ? ' You can promote your edits after that.' : ''}` : `This move can't be promoted. ${diff}`, go: ['move', shared() ? 'Review the move' : 'See why'] });
+}
+
+function rowsFor(p) {
+  const rows = [];
+  if (S.moved && (p === 'fin' ? S.br.fin : !S.br.cs)) rows.push(movedRow(p));
+  if (p === 'cs' && S.br.cs && C.edited && !S.content) rows.push({ key: 'w', name: W, label: 'Modified', act: 'mod', text: 'Changes 1 node.' });
+  if (!S.moved && C.edited && p === 'fin' && !S.content) rows.push({ key: 'w', name: W, label: 'Modified', act: 'mod', text: 'Changes 1 node.' });
+  if (!S.done[others(p).key]) rows.push(others(p));
+  return rows;
+}
+const chosen = p => rowsFor(p).filter(r => !r.lock && !S.off.has(p + r.key));
+
+function production() {
+  const st = { fin: { run: true, hist: true }, cs: null, conflict: false };
+  const one = shared() || !C.twoProds;
+  for (const e of S.events) {
+    if (e === 'del') { st.fin = null; if (st.conflict) { st.cs = { run: false, hist: false }; st.conflict = false; } }
+    if (e === 'add') { if (one && st.fin) st.conflict = true; else st.cs = { run: false, hist: false }; }
+    if (e === 'xfer') { st.cs = st.fin; st.fin = null; }
+  }
+  return st;
+}
+
+const NOTES = {
+  today: () => shared() ? 'Both projects refuse the moved workflow. Other changes can still go.' : 'Finance refuses the moved workflow. Customer Success lists it as a plain new workflow and says nothing about the move, because its own branch never held it.',
+  o1: () => 'Finance shows the move as a deletion, and Customer Success shows it as a new workflow. Neither screen says it is a move. Try both orders and watch the production panel.',
+  r2: () => shared() ? 'Finance never deletes the workflow. It waits there until Customer Success is promoted.' : 'Promoting Customer Success writes to another branch, so the workflow would wait in Finance with no end. Proposed way out: a confirmed removal.',
+  o2: () => shared() ? 'You can promote the move from either project. The preview, the dialog and the review all name the second project.' : 'One change can’t cover two environments, so both projects refuse the move and say why.',
+  o4: () => shared() ? 'Project promotions never carry the move. It has its own page and its own review, and carries no edits.' : 'The move page lists the move, but can’t promote it across two environments.',
+  o5: () => !shared() ? 'The move dialog refuses the move, so Promote never sees it.' : C.hard ? 'Strict form: a promoted workflow can’t leave its project.' : 'Soft form: the move dialog warns, then Promote behaves as it does today.',
+};
+
+function renderBar() {
+  const pills = (o, k) => Object.entries(o).map(([v, l]) => `<button class="pill ${C[k] === v && C.step !== 'overview' ? 'active' : ''}" aria-pressed="${C[k] === v}" data-set="${k}:${v}">${l}</button>`).join('');
+  const chk = (k, l, on = true) => `<label class="chk ${on ? '' : 'off'}"><input type="checkbox" data-chk="${k}" ${C[k] ? 'checked' : ''} ${on ? '' : 'disabled'}>${l}</label>`;
+  const steps = { dev: '1 Move', fin: '2a Promote Finance', cs: '2b Promote Customer Success', ...(C.opt === 'o4' ? { move: '2c Promote move' } : {}), review: '3 Review' };
+  $('#bar').innerHTML = `
+    <div class="controls"><span class="lab">Variation</span>${pills(OPTS, 'opt')}<button class="pill ${C.step === 'overview' ? 'active' : ''}" data-step="overview">Compare all</button></div>
+    <div class="controls"><span class="lab">Environments</span>${pills(ENVS, 'env')}<span class="meta">${shared() ? 'Both projects promote to Production' : `Finance → ${envOf('fin')}, Customer Success → ${envOf('cs')}`}</span></div>
+    <div class="controls"><span class="lab">Situation</span>${chk('edited', 'Workflow also edited')}${chk('noRights', 'No rights on Customer Success')}${chk('openReview', 'Customer Success has an open review')}${C.opt === 'r2' ? chk('record', 'Add a move record (R3)') : ''}${C.opt === 'o5' ? chk('hard', 'Strict form', shared()) : ''}${shared() ? '' : chk('twoProds', 'Two production instances')}</div>
+    <div class="controls"><span class="lab">Step</span>${Object.entries(steps).map(([v, l]) => `<button class="pill ${C.step === v ? 'active' : ''}" data-step="${v}">${l}</button>`).join('')}<button class="btn-text" data-act="restart">↺ Restart</button></div>
+    ${C.step === 'overview' ? '' : `<p class="note"><b>${OPTS[C.opt]}${C.opt === 'today' ? '' : ' (proposal)'}.</b> ${NOTES[C.opt]()}</p>`}`;
+}
+
+function renderState() {
+  const st = production(), one = shared() || !C.twoProds, applied = S.events.length > 0;
+  const desc = (x, p) => `<p>In ${P[p]}. ${x.run ? 'Published' : '<span class="bad">Not published</span>'}, ${x.hist ? 'history kept' : '<span class="bad">no history</span>'}.</p>`;
+  let prod = '';
+  const gone = '<p class="bad">Deleted, with its executions and versions. Calls to it fail.</p>';
+  if (one) {
+    prod = `<h3>Production${applied ? ', once applied' : ''}</h3>` + (st.fin ? desc(st.fin, 'fin') : '') + (st.cs ? desc(st.cs, 'cs') : '') + (!st.fin && !st.cs ? gone : '') + (st.conflict ? `<p class="bad">Apply of ${P.cs} is blocked: ${P.fin} already holds this workflow ID.</p>` : '');
+  } else {
+    prod = `<h3>${envOf('fin')}${applied ? ', once applied' : ''}</h3>${st.fin ? desc(st.fin, 'fin') : gone}<h3>${envOf('cs')}${applied ? ', once applied' : ''}</h3>${st.cs ? desc(st.cs, 'cs') : '<p>Not there.</p>'}${st.cs && st.fin ? '<p class="bad">The workflow now exists on both instances.</p>' : ''}`;
+  }
+  const old = C.edited && !S.content && S.events.includes('xfer') ? '<p>Still has the content from before your edits.</p>' : '';
+  const rec = C.opt === 'r2' && C.record && S.finOut ? '<p>Move record: “moved to Customer Success”. Information only.</p>' : '';
+  const held = [S.br.fin && P.fin, S.br.cs && P.cs].filter(Boolean);
+  const branch = shared() ? `<h3>Branch</h3><p>${held.length ? 'In ' + held.join(' and ') : '<span class="bad">Nowhere</span>'}.</p>${rec}`
+    : `<h3>Branch of ${envOf('fin')}</h3><p>${S.br.fin ? 'In Finance.' : 'Not there.'}</p>${rec}<h3>Branch of ${envOf('cs')}</h3><p>${S.br.cs ? 'In Customer Success.' : 'Not there.'}</p>`;
+  $('#state').innerHTML = `<h2>Where is “${W}”?</h2><h3>Dev</h3><p>In ${S.moved ? P.cs : P.fin}${C.edited ? ', edited' : ''}.</p>${branch}${prod}${old}
+    <h3>Effort so far</h3><p>${plural(S.count, 'promotion')}, ${plural(S.reviews.filter(r => r.state === 'merged' && !r.pre).length, 'review')} merged.</p>
+    <p class="meta" style="margin-top:12px">Production is the expected result from the findings. Apply screens come later.</p>`;
+}
+
+function devScreen() {
+  const list = p => {
+    const wfs = [others(p).name, p === 'fin' ? 'Expense approval' : 'Onboarding emails'];
+    const hasW = (p === 'cs') === S.moved, n = rowsFor(p).filter(r => !r.lock).length;
+    return `<section class="card"><div class="row"><h2 class="grow">${P[p]}</h2><span class="tag">→ ${envOf(p)}</span></div>
+      <div style="margin:9px 0"><button class="btn" data-step="${p}">Promote <span class="tag">${n}</span></button></div>
+      ${hasW ? `<div class="wf row"><span class="grow"><b>${W}</b><br><span class="meta">Published${C.edited ? ' · edited since the last Promote' : ''}</span></span>${S.moved ? '' : '<button class="btn" data-act="open-move">Move</button>'}</div>` : ''}
+      ${wfs.map(w => `<div class="wf">${w}<br><span class="meta">Published</span></div>`).join('')}</section>`;
+  };
+  return `<h1>Projects on the dev instance</h1>
+    ${S.moved ? `<div class="callout" role="status">✓ <b>${W}</b> has been moved to <b>${P.cs}</b>.${C.opt === 'o4' ? ` ${shared() ? 'Production still has it in Finance. <button class="lnk" data-step="move">Promote this move</button>' : 'The two projects promote to different environments, so this move can’t be promoted. <button class="lnk" data-step="move">See why</button>'}` : ''}</div>` : ''}
+    <div class="cols">${list('fin')}${list('cs')}</div>`;
+}
+
+const empty = (h, p, b = '') => `<div class="empty"><h2>${h}</h2><p>${p}</p>${b}</div>`;
+
+function promoteScreen(p) {
+  const head = btn => `<button class="btn-text" data-step="dev">← Back to ${P[p]}</button><div class="row" style="margin-top:6px"><h1 class="grow">Promote ${P[p]} changes to ${envOf(p)}</h1>${btn}</div>`;
+  if (p === 'cs' && C.noRights) return head('') + empty('You can’t promote this project', `Ask Priya Nair, admin of ${P.cs}, to promote it.`);
+  if (openReview(p)) return head('') + empty('A review is open', 'The changes of this project are in an open review. You can promote again when the review is merged or closed.', '<button class="btn" data-step="review">Open the Inbox</button>');
+  const rows = rowsFor(p), sel = chosen(p);
+  if (!rows.length) return head('') + empty('Nothing to promote', 'Refresh if the project or the branch has changed.');
+  const also = sel.find(r => r.also);
+  const box = r => `<input type="checkbox" data-row="${p + r.key}" aria-label="Select ${r.name}" ${sel.some(x => x.key === r.key) ? 'checked' : ''} ${r.lock || S.busy ? 'disabled' : ''}>`;
+  return head(`<button class="btn primary" data-act="ask-promote" ${sel.length && !S.busy ? '' : 'disabled'}>${S.busy ? '<span class="spin" aria-hidden="true"></span> Promoting' : 'Promote ' + plural(sel.length, 'change')}</button>`) + `
+    ${also ? `<div class="callout">This promotion also changes <b>${P[also.also]}</b>: it ${p === 'fin' ? 'adds' : 'removes'} 1 workflow ${p === 'fin' ? 'to' : 'from'} that project.</div>` : ''}
+    <div class="panes"><div class="tree"><b>Workflows (${rows.length})</b>
+      ${rows.map(r => `<div class="row">${box(r)}<span class="grow ${r.lock ? 'muted' : ''}">${r.name}<br><span class="meta">${r.label}</span></span>${r.warn ? '<span role="img" aria-label="Needs attention">⚠</span>' : ''}</div>`).join('')}</div>
+    <div>${rows.map(r => `<article class="card chg"><div class="row">${box(r)}<b>${r.name}</b><span class="tag">${r.label}</span></div><p class="${r.bad ? 'bad' : ''}">${r.warn ? '⚠ ' : ''}${r.text}</p>
+      ${r.go ? `<p><button class="btn" data-step="${r.go[0]}">${r.go[1]}</button></p>` : ''}${r.remove ? `<p><button class="btn" data-act="ask-remove">Remove from ${envOf('fin')}</button></p>` : ''}</article>`).join('')}</div></div>`;
+}
+
+function moveScreen() {
+  const head = `<button class="btn-text" data-step="dev">← Back to projects</button><h1 style="margin-top:6px">Promote moves between projects</h1><p class="meta">This changes only where a workflow lives. It doesn’t promote edits.</p>`;
+  if (openReview('move')) return head + empty('This move is in review', 'It reaches Production when the review is merged and applied. Other changes to both projects can still be promoted.', '<button class="btn" data-step="review">Open the Inbox</button>');
+  if (!S.moved || S.br.cs) return head + empty('No moves to promote', 'Every workflow is in the same project here and on the branch.');
+  const why = !shared() ? `Finance promotes to ${envOf('fin')}, and Customer Success promotes to ${envOf('cs')}. A move can only be promoted when both projects use the same environment. Move the workflow back to Finance to keep it in promotion.`
+    : C.noRights ? `You need permission to move workflows out of ${P.fin} and create them in ${P.cs}. Ask Priya Nair, admin of both projects.` : '';
+  return head + `<article class="card" style="margin-top:14px"><div class="row"><b class="grow">${W}</b><span class="tag">Workflow</span></div>
+    <div class="cols"><div><span class="meta">From</span><br>${P.fin}<br><span class="meta">${envOf('fin')}</span></div><div><span class="meta">To</span><br>${P.cs}<br><span class="meta">${envOf('cs')}</span></div></div>
+    <div class="callout">Uses 1 credential from Finance: “Billing API token”. It must be shared with Customer Success on ${envOf('cs')}.</div>
+    ${C.edited ? `<div class="callout">This workflow also has edits. They stay out of this promotion. Promote them from Customer Success after the move is merged.</div>` : ''}
+    ${why ? `<div class="ferr" role="alert">⚠ ${why}</div>` : ''}</article>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" data-act="ask-promote" ${why || S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin" aria-hidden="true"></span> Promoting' : 'Promote move'}</button></div>`;
+}
+
+function reviewScreen() {
+  const r = S.reviews.filter(x => x.state === 'open').at(-1), last = S.reviews.at(-1);
+  if (!r) return `<h1>Inbox</h1>` + (last ? empty(last.state === 'merged' ? 'Review merged' : 'Review closed', last.state === 'merged' ? 'The panel on the side shows what production gets once this is applied.' : 'The merge request stays open on GitLab.', '<button class="btn" data-step="dev">Back to projects</button>') : empty('No open reviews', 'Promote a project to open a review.', '<button class="btn" data-step="fin">Promote Finance</button>'));
+  const x = r.items.find(i => i.act === 'xfer'), both = r.from === 'move' || (x && x.also);
+  const title = r.from === 'move' ? `Move ${W} to ${P.cs}` : `Promote ${P[r.from]} changes`;
+  const removes = x && !both && r.from === 'cs';
+  return `<p class="meta">You see this as Priya Nair, reviewer</p><div class="row" style="margin-top:4px"><h1 class="grow">${title}</h1><span class="tag">Open</span></div>
+    <p class="meta" style="margin-top:6px">Promote to <b>${envOf(r.from === 'move' ? 'fin' : r.from)}</b> · Requested by <b>${r.by}</b> · ${both ? 'Projects' : 'Project'} <b>${both ? `${P.fin}, ${P.cs}` : P[r.from]}</b></p>
+    <div class="row" style="justify-content:flex-end;margin:12px 0"><button class="btn" data-act="close-review">Close review</button><button class="btn primary" data-act="ask-approve">Approve and merge</button></div>
+    ${both ? `<div class="callout">This review changes two projects. <b>Open question:</b> who must approve it: Finance, Customer Success, or both?</div>` : ''}
+    ${removes ? `<div class="callout">This review also takes <b>${W}</b> out of <b>${P.fin}</b>.</div>` : ''}
+    ${r.items.map(i => `<article class="card chg"><div class="row"><b>${i.name}</b><span class="tag">${i.label}</span></div><p>${i.text}</p></article>`).join('')}`;
+}
+
+const MATRIX = [
+  ['today', 'Refused', 'Refused', 'Not possible', 'Unchanged. The move never arrives.', 'Finance refuses. Customer Success promotes it as new, with no hint of the move.'],
+  ['o1', '“Deleted”', '“New”', '2, and the order matters', 'Finance first: deleted, then recreated unpublished with no history. Customer Success first: Apply is blocked.', 'Same screens. The history is always lost.'],
+  ['r2', '“Moved to Customer Success”, waits', '“Moved from Finance”', '1, from Customer Success only', 'Stays in Finance, then moves with its history.', 'Waits with no end. Needs a confirmed removal.'],
+  ['o2', '“Moved to Customer Success”, plus a notice about that project', '“Moved from Finance”, plus a notice about that project', '1, from either project', 'Moves with its history.', 'Both projects refuse, with the reason.'],
+  ['o4', 'Links to the move page', 'Links to the move page', '1 for the move, 1 more if the workflow was edited', 'Moves with its history. Edits arrive later.', 'The move page refuses, with the reason.'],
+  ['o5', 'Soft: refused as today. Strict: nothing to show.', 'Same', 'Not possible', 'Unchanged', 'The move dialog refuses, with the reason.'],
+];
+const overview = () => `<h1>Compare all variations</h1><p class="meta">Select a variation to try it. The first columns are for projects that share an environment.</p><div class="tablewrap"><table>
+  <thead><tr><th>Variation</th><th>Promote Finance shows</th><th>Promote Customer Success shows</th><th>Promotions to finish the move</th><th>Production, once applied</th><th>Mixed or separate environments</th></tr></thead>
+  <tbody>${MATRIX.map(([k, ...c]) => `<tr><th scope="row"><button class="lnk" style="text-align:left" data-set="opt:${k}">${OPTS[k]}</button></th>${c.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+function dialog() {
+  const wrap = (title, body, no, yes, act, off) => `<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dT"><div class="m-head"><div class="m-title" id="dT">${title}</div><button class="x-btn" data-act="dlg-close" aria-label="Close">✕</button></div><div class="m-body">${body}</div><div class="m-foot"><button class="btn" data-act="dlg-close">${no}</button><button class="btn primary" data-act="${act}" ${off ? 'disabled' : ''}>${yes}</button></div></div></div>`;
+  if (S.dlg === 'move') {
+    const refuse = !canMove() ? (!shared() ? `You can't move this workflow here, because the two projects promote to different environments.` : `This workflow was already promoted, so it must stay in ${P.fin}.`) : '';
+    return wrap(`Move workflow ${W}`, `<label class="f">Project or user</label><button class="sel" data-act="list" aria-expanded="${S.list}"><span class="v">${S.pick ? P.cs : '<span class="muted">Select a project or user</span>'}</span></button>
+      ${S.list ? `<div class="opts"><button data-act="pick" ${refuse ? 'disabled' : ''}>${P.cs} <span class="meta">→ ${envOf('cs')}</span>${refuse ? `<br><span class="meta">${refuse}</span>` : ''}</button>${C.opt === 'o5' ? `<button disabled>Sam Okoro (you)<br><span class="meta">Personal projects can't be promoted, so a promoted workflow can't move here.</span></button>` : ''}</div>` : ''}
+      ${S.pick ? `<label class="chk" style="margin-top:12px"><input type="checkbox" data-share ${S.share ? 'checked' : ''}>Also share the 1 credential used by this workflow to ensure it will continue to run correctly</label>` : ''}
+      ${S.pick && C.opt === 'o5' ? `<div class="callout">If this workflow was already promoted, Promote refuses it until you move it back.</div>` : ''}`, 'Cancel', 'Move workflow', 'do-move', !S.pick);
+  }
+  if (S.dlg === 'promote') {
+    const mv = C.step === 'move', p = mv ? 'fin' : C.step, sel = mv ? [] : chosen(p), also = sel.find(r => r.also);
+    return wrap(mv ? `Promote this move to ${envOf(p)}?` : `Promote ${plural(sel.length, 'change')} to ${envOf(p)}?`, `<p>This opens a merge request in GitLab. The ${mv ? 'move reaches' : 'changes reach'} ${envOf(p)} when it is merged.</p>
+      ${also ? `<div class="callout">Changes two projects:<br><b>${P[p]}</b>: ${plural(sel.length, 'change')}<br><b>${P[also.also]}</b>: ${W} moves ${p === 'fin' ? 'in' : 'out'}. None of its other changes are included.</div>` : ''}
+      <label class="f" for="msg">Commit message</label><div class="field"><input id="msg" value="${esc(S.msg)}" placeholder="Describe your changes" autocomplete="off"></div>`, 'Cancel', 'Promote', 'do-promote');
+  }
+  if (S.dlg === 'approve') return wrap('Approve and merge this promotion?', '<p>n8n approves the merge request on GitLab, merges it, and deletes its branch. You can’t undo this.</p>', 'Cancel', 'Approve and merge', 'do-approve');
+  if (S.dlg === 'remove') return wrap(`Remove ${W} from ${envOf('fin')}?`, `<p>The next promotion of ${P.fin} deletes this workflow from ${envOf('fin')}, with its executions and versions. ${P.cs} doesn’t get them.</p>`, 'Keep workflow', 'Remove workflow', 'do-remove');
+  return '';
+}
+
+function render() {
+  renderBar();
+  const wide = C.step === 'overview';
+  $('#layout').classList.toggle('wide', wide); $('#state').hidden = wide;
+  $('#screen').innerHTML = wide ? overview() : C.step === 'dev' ? devScreen() : C.step === 'move' ? moveScreen() : C.step === 'review' ? reviewScreen() : promoteScreen(C.step);
+  if (!wide) renderState();
+  $('#dialog').innerHTML = dialog();
+  history.replaceState(null, '', '#' + new URLSearchParams(Object.entries(C).filter(([, v]) => v !== false)).toString());
+  wire();
+}
+
+function go(step) {
+  if (step !== 'dev' && step !== 'overview' && !S.moved && canMove()) S.moved = true;
+  S.dlg = null; C.step = step; render();
+}
+function restart(step) {
+  token++;
+  if (step === 'review' || (step === 'move' && C.opt !== 'o4')) step = 'fin';
+  fresh(); go(step);
+}
+
+async function promote() {
+  const t = ++token, from = C.step;
+  const items = from === 'move' ? [{ key: 'w', name: W, label: `Moved from ${P.fin} to ${P.cs}`, act: 'xfer', only: true, text: 'Changes the project only. The content stays the same.' }] : chosen(from);
+  S.dlg = null; S.busy = true; render();
+  await new Promise(r => setTimeout(r, 900));
+  if (t !== token) return;
+  S.busy = false; S.count++; S.msg = '';
+  S.reviews.push({ from, items, state: 'open', by: 'Sam Okoro' });
+  render(); toast('Changes promoted. A merge request was opened.');
+}
+function approve() {
+  const r = S.reviews.filter(x => x.state === 'open').at(-1);
+  r.state = 'merged';
+  if (r.from === 'fin' && S.moved && S.br.fin) S.finOut = true;
+  for (const i of r.items) {
+    if (i.act === 'other') S.done[i.key] = true;
+    if (i.act === 'mod') S.content = true;
+    if (['del', 'add', 'xfer'].includes(i.act)) S.events.push(i.act);
+    if (i.act === 'del') S.br.fin = false;
+    if (i.act === 'add') { S.br.cs = true; S.content = true; if (shared()) S.br.fin = false; }
+    if (i.act === 'xfer') { S.br = { fin: false, cs: true }; if (!i.only) S.content = true; }
+  }
+  if (S.br.cs) S.finOut = false;
+  S.dlg = null; render(); toast('Merge request merged');
+}
+
+const ACTS = {
+  restart: () => restart('dev'),
+  'open-move': () => { S.dlg = 'move'; S.pick = null; S.list = false; render(); },
+  list: () => { S.list = !S.list; render(); },
+  pick: () => { S.pick = 'cs'; S.list = false; render(); },
+  'do-move': () => { S.moved = true; S.dlg = null; render(); toast('Successfully moved workflow'); },
+  'dlg-close': () => { S.dlg = null; render(); },
+  'ask-promote': () => { S.dlg = 'promote'; render(); $('#msg').focus(); },
+  'do-promote': promote,
+  'ask-approve': () => { S.dlg = 'approve'; render(); },
+  'do-approve': approve,
+  'close-review': () => { S.reviews.filter(x => x.state === 'open').at(-1).state = 'closed'; render(); toast('Review closed'); },
+  'ask-remove': () => { S.dlg = 'remove'; render(); },
+  'do-remove': () => { S.removeOk = true; S.dlg = null; render(); },
+};
+
+function wire() {
+  const on = (s, e, f) => document.querySelectorAll(s).forEach(x => x.addEventListener(e, () => f(x)));
+  on('[data-act]', 'click', x => ACTS[x.dataset.act]());
+  on('[data-step]', 'click', x => go(x.dataset.step));
+  on('[data-set]', 'click', x => { const [k, v] = x.dataset.set.split(':'); C[k] = v; restart(C.step === 'overview' ? 'dev' : C.step); });
+  on('[data-chk]', 'change', x => { C[x.dataset.chk] = x.checked; restart(C.step); });
+  on('[data-row]', 'change', x => { const k = x.dataset.row; if (x.checked) S.off.delete(k); else S.off.add(k); render(); });
+  on('[data-share]', 'change', x => { S.share = x.checked; });
+  on('#msg', 'input', x => { S.msg = x.value; });
+}
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.dlg) { S.dlg = null; render(); } });
+
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
+  if (typeof C[k] === 'boolean') C[k] = v === 'true';
+  else if ((k === 'opt' && OPTS[v]) || (k === 'env' && ENVS[v]) || (k === 'step' && ['dev', 'fin', 'cs', 'move', 'review', 'overview'].includes(v))) C[k] = v;
+}
+restart(C.step);
+</script>
+</body>
+</html>
