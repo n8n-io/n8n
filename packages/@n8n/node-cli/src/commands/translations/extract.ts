@@ -1,7 +1,7 @@
 import { cancel, intro, log, outro, spinner } from '@clack/prompts';
 import { Command } from '@oclif/core';
 
-import { extractTranslations, type ExtractResult } from '../../translations/extract-translations';
+import type { ExtractResult } from '../../translations/extract-translations';
 import { ENGLISH, toDisplayPath, TRANSLATIONS_DIR } from '../../translations/translation-files';
 import { ensureN8nPackage, getCommandHeader } from '../../utils/prompts';
 import { runTscBuild } from '../build';
@@ -32,6 +32,8 @@ export default class TranslationsExtract extends Command {
 
 		let result: ExtractResult;
 		try {
+			// n8n-workflow is slow to load, and the other commands do not need it.
+			const { extractTranslations } = await import('../../translations/extract-translations.js');
 			result = await extractTranslations(process.cwd());
 		} catch (error) {
 			cancel(error instanceof Error ? error.message : String(error));
