@@ -18,16 +18,18 @@ const childTables = [
  * its agent, so access checks can find it through its project, as for a
  * shared collection.
  *
- * Before this migration, the owner check forbids a project on a private
- * collection, and no code writes a private collection. Thus no row should have
- * a NULL `projectId`. If a row has one, `up` deletes it with a warning, so the
- * NOT NULL cannot stop the start.
+ * The previous owner check forbids a project on a private collection. Thus `down`
+ * sets `projectId` to NULL and keeps the collection, its files and its owner row
+ * in `shared_knowledge_collection`. `up` restores `projectId` from that owner
+ * row. It deletes a collection without an owner row with a warning, so the NOT
+ * NULL cannot stop the start.
  */
 export class RequireProjectOnKnowledgeCollection1797867134159 implements ReversibleMigration {
 	async up(context: MigrationContext) {
 		const { kind, agentId, isGlobal, falseValue } = this.names(context);
 
 		await this.dropOwnerCheck(context);
+		await this.restoreProjectFromOwnerRow(context);
 		await this.deleteCollectionsWithoutProject(context);
 		await context.schemaBuilder.addNotNull(table, 'projectId', { recreatesOnSqlite: true });
 		await this.createOwnerCheck(
@@ -41,12 +43,15 @@ export class RequireProjectOnKnowledgeCollection1797867134159 implements Reversi
 	}
 
 	async down(context: MigrationContext) {
+		const { runQuery, escape, schemaBuilder } = context;
 		const { kind, agentId, projectId, isGlobal, falseValue } = this.names(context);
 
 		await this.dropOwnerCheck(context);
+		await schemaBuilder.dropNotNull(table, 'projectId', { recreatesOnSqlite: true });
 		// The old check forbids a project on a private collection.
-		await this.deleteCollections(context, `${kind} = 'agent'`);
-		await context.schemaBuilder.dropNotNull(table, 'projectId', { recreatesOnSqlite: true });
+		await runQuery(
+			`UPDATE ${escape.tableName(table)} SET ${projectId} = NULL WHERE ${kind} = 'agent'`,
+		);
 		await this.createOwnerCheck(
 			context,
 			`((${agentId} IS NULL) <> (${projectId} IS NULL)) AND ((${kind} = 'agent') = (${agentId} IS NOT NULL)) AND (${agentId} IS NULL OR ${isGlobal} = ${falseValue})`,
@@ -67,9 +72,19 @@ export class RequireProjectOnKnowledgeCollection1797867134159 implements Reversi
 		};
 	}
 
+	/** The owner row has the same project as the collection, and `down` keeps it. */
+	private async restoreProjectFromOwnerRow({ runQuery, escape }: MigrationContext) {
+		const collection = escape.tableName(table);
+		const share = escape.tableName('shared_knowledge_collection');
+		const projectId = escape.columnName('projectId');
+		await runQuery(
+			`UPDATE ${collection} SET ${projectId} = (SELECT ${share}.${projectId} FROM ${share} WHERE ${share}.${escape.columnName('knowledgeCollectionId')} = ${collection}.${escape.columnName('id')} AND ${share}.${escape.columnName('role')} = 'knowledgeCollection:owner') WHERE ${projectId} IS NULL`,
+		);
+	}
+
 	/**
-	 * Only a private collection can have a NULL project. No code reads such a
-	 * collection, so `up` deletes it.
+	 * On SQLite the foreign keys are off, so no cascade runs: the rows that refer
+	 * to a collection go first.
 	 */
 	private async deleteCollectionsWithoutProject(context: MigrationContext) {
 		const { runQuery, escape, logger, migrationName } = context;
@@ -84,16 +99,7 @@ export class RequireProjectOnKnowledgeCollection1797867134159 implements Reversi
 		logger.warn(
 			`[${migrationName}] Deleting ${count} private knowledge collection(s) without a project`,
 		);
-		await this.deleteCollections(context, condition);
-	}
-
-	/**
-	 * On SQLite the foreign keys are off, so no cascade runs: the rows that refer
-	 * to a collection go first.
-	 */
-	private async deleteCollections({ runQuery, escape }: MigrationContext, condition: string) {
 		const ids = `SELECT ${escape.columnName('id')} FROM ${escape.tableName(table)} WHERE ${condition}`;
-
 		for (const childTable of childTables) {
 			await runQuery(
 				`DELETE FROM ${escape.tableName(childTable)} WHERE ${escape.columnName('knowledgeCollectionId')} IN (${ids})`,
