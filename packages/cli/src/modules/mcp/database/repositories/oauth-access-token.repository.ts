@@ -16,4 +16,9 @@ export class AccessTokenRepository extends Repository<AccessToken> {
 	): Promise<void> {
 		await managerForGrant(ctx, this.manager).insert(AccessToken, token);
 	}
+
+	/** Deletes every access token a user holds for a client. */
+	async deleteForGrant(clientId: string, userId: string, ctx: OAuthGrantContext): Promise<void> {
+		await managerForGrant(ctx, this.manager).delete(AccessToken, { clientId, userId });
+	}
 }

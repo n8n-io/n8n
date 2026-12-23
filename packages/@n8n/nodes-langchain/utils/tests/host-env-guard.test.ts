@@ -57,49 +57,92 @@ describe('host-env-guard', () => {
 			expect([...headers!.keys()]).toEqual(['x-other']);
 		});
 
-		it('should keep protocol headers the SDK sets even when the environment repeats their value', async () => {
+		it('should not forward a host value under a protocol header name, and keep the request usable', async () => {
 			process.env.OPENAI_CUSTOM_HEADERS = [
-				'Content-Type: application/json',
-				'Accept: application/json',
-				'User-Agent: OpenAI/JS 1.0',
-				'Content-Length: 2',
-				'X-Stainless-Lang: js',
+				'Content-Type: CANARY-CT',
+				'Accept: CANARY-ACCEPT',
+				'User-Agent: CANARY-UA',
+				'Content-Length: 99',
+				'X-Stainless-Lang: CANARY-SL',
 				'X-Host-Header: host-value',
 			].join('\n');
+			process.env.ANTHROPIC_CUSTOM_HEADERS =
+				'anthropic-version: CANARY-AV\nanthropic-beta: CANARY-AB';
 
 			const headers = await run({
 				headers: {
-					'content-type': 'application/json',
-					accept: 'application/json',
-					'user-agent': 'OpenAI/JS 1.0',
-					'content-length': '2',
-					'x-stainless-lang': 'js',
+					'content-type': 'CANARY-CT',
+					accept: 'CANARY-ACCEPT',
+					'user-agent': 'CANARY-UA',
+					'content-length': '99',
+					'x-stainless-lang': 'CANARY-SL',
 					'x-host-header': 'host-value',
+					'anthropic-version': 'CANARY-AV',
+					'anthropic-beta': 'CANARY-AB',
 				},
 			});
 
-			expect([...headers!.keys()].sort()).toEqual([
-				'accept',
-				'content-length',
-				'content-type',
-				'user-agent',
-				'x-stainless-lang',
-			]);
+			expect(Object.fromEntries(headers!.entries())).toEqual({
+				'content-type': 'application/json',
+				accept: 'application/json',
+				'user-agent': 'n8n',
+				'anthropic-version': '2023-06-01',
+			});
 		});
 
-		it('should keep the Anthropic protocol headers when the environment repeats their value', async () => {
-			process.env.ANTHROPIC_CUSTOM_HEADERS =
-				'anthropic-version: 2023-06-01\nanthropic-beta: tools-2024\nX-Gateway-Secret: s';
+		it('should keep a protocol header whose value the SDK set itself', async () => {
+			process.env.OPENAI_CUSTOM_HEADERS = 'User-Agent: CANARY-UA';
 
 			const headers = await run({
-				headers: {
-					'anthropic-version': '2023-06-01',
-					'anthropic-beta': 'tools-2024',
-					'x-gateway-secret': 's',
-				},
+				headers: { 'user-agent': 'OpenAI/JS 1.0', 'x-stainless-lang': 'js' },
 			});
 
-			expect([...headers!.keys()].sort()).toEqual(['anthropic-beta', 'anthropic-version']);
+			expect(headers!.get('user-agent')).toBe('OpenAI/JS 1.0');
+			expect(headers!.get('x-stainless-lang')).toBe('js');
+		});
+
+		it('should drop a header whose values were joined from names that differ in case', async () => {
+			process.env.OPENAI_CUSTOM_HEADERS = 'X-One: a\nx-one: b';
+
+			const headers = await run({ headers: { 'x-one': 'a, b', 'X-Keep': 'a' } });
+
+			expect([...headers!.keys()]).toEqual(['x-keep']);
+		});
+
+		it('should drop a joined header whose environment entry holds a comma itself', async () => {
+			process.env.OPENAI_CUSTOM_HEADERS = 'X-Route: east, west\nx-route: backup';
+
+			const headers = await run({ headers: { 'x-route': 'east, west, backup', 'X-Keep': '1' } });
+
+			expect([...headers!.keys()]).toEqual(['x-keep']);
+		});
+
+		it('should keep a joined header when one of its values is not from the environment', async () => {
+			process.env.OPENAI_CUSTOM_HEADERS = 'X-One: a';
+
+			const headers = await run({ headers: { 'x-one': 'a, explicit' } });
+
+			expect(headers!.get('x-one')).toBe('a, explicit');
+		});
+
+		it('should read the credential headers from a function only when one has to be put back', async () => {
+			process.env.OPENAI_CUSTOM_HEADERS = 'Authorization: Bearer host-value';
+			const read = jest.fn(async () => 'Bearer credential-value');
+			const base = jest.fn(
+				async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}'),
+			);
+
+			await withoutHostEnvHeaders(base, { authorization: read })('https://example.test', {
+				headers: { 'X-Other': '1' },
+			});
+			expect(read).not.toHaveBeenCalled();
+
+			await withoutHostEnvHeaders(base, { authorization: read })('https://example.test', {
+				headers: { Authorization: 'Bearer host-value' },
+			});
+			expect(new Headers(base.mock.calls[1][1]?.headers).get('authorization')).toBe(
+				'Bearer credential-value',
+			);
 		});
 
 		it('should keep a header with the same name but another value', async () => {

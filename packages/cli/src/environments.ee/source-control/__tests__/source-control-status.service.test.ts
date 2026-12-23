@@ -843,6 +843,28 @@ describe('getStatus', () => {
 			});
 
 			describe('team project ownership changes (detected)', () => {
+				it('shows the destination on pull and checks the key scopes for a move', async () => {
+					const local = createWorkflow({
+						owner: { type: 'team', projectId: 'team1', projectName: 'Team 1' },
+					});
+					const remote = createWorkflow({
+						owner: { type: 'team', projectId: 'team2', projectName: 'Team 2' },
+					});
+					sourceControlImportService.getRemoteVersionIdsFromFiles.mockResolvedValue([remote]);
+					sourceControlImportService.getLocalVersionIdsFromDb.mockResolvedValue([local]);
+
+					const options = { direction: 'pull' as const, verbose: false, preferLocalVersion: true };
+					await expect(sourceControlStatusService.getStatus(user, options)).resolves.toMatchObject([
+						{ owner: local.owner, transferTo: 'Team 2' },
+					]);
+					await expect(
+						sourceControlStatusService.getStatus(user, {
+							...options,
+							apiKeyScopes: ['sourceControl:pull'],
+						}),
+					).rejects.toThrow('workflow:move');
+				});
+
 				it('should detect when team project changes', async () => {
 					const local = createWorkflow({
 						owner: { type: 'team', projectId: 'team1', projectName: 'Team 1' },
@@ -887,6 +909,38 @@ describe('getStatus', () => {
 			});
 
 			describe('personal project ownership changes (ignored)', () => {
+				it('does not repeat a pull for a folder in another project', async () => {
+					const owner = { type: 'personal' as const, projectId: 'local', projectName: 'Local' };
+					const folder = {
+						id: 'folder1',
+						name: 'Folder',
+						homeProjectId: 'other',
+						parentFolderId: null,
+						createdAt: '',
+						updatedAt: '',
+					};
+					sourceControlImportService.getRemoteFoldersAndMappingsFromFile.mockResolvedValue({
+						folders: [folder],
+					});
+					sourceControlImportService.getLocalFoldersAndMappingsFromDb.mockResolvedValue({
+						folders: [folder],
+					});
+					sourceControlImportService.getRemoteVersionIdsFromFiles.mockResolvedValue([
+						createWorkflow({ owner }),
+					]);
+					sourceControlImportService.getLocalVersionIdsFromDb.mockResolvedValue([
+						createWorkflow({ owner, parentFolderId: null }),
+					]);
+
+					await expect(
+						sourceControlStatusService.getStatus(user, {
+							direction: 'pull',
+							verbose: false,
+							preferLocalVersion: true,
+						}),
+					).resolves.toEqual([]);
+				});
+
 				it('should NOT detect when both are personal projects with different IDs', async () => {
 					const local = createWorkflow({
 						owner: { type: 'personal', projectId: 'personal1', projectName: 'Personal 1' },

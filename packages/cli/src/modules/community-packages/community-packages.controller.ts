@@ -89,6 +89,7 @@ export class CommunityPackagesController {
 		_res: unknown,
 		@Body body: CommunityPackageRequestDto,
 	) {
+		this.communityPackagesService.assertPackageChangesAllowed();
 		const { name } = body;
 
 		if (body.version && !valid(body.version)) {
@@ -291,6 +292,7 @@ export class CommunityPackagesController {
 		_res: unknown,
 		@Body body: CommunityPackageRequestDto,
 	) {
+		this.communityPackagesService.assertPackageChangesAllowed();
 		const { name } = body;
 
 		if (body.version && !valid(body.version)) {

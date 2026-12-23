@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 
 import { processUsers } from '@/ldap.ee/helpers.ee';
+import type { JwtService } from '@/services/jwt.service';
 import { UserDeactivationHooks } from '@/services/user-deactivation-hooks.service';
 import { UserLifecycleTransactionService } from '@/services/user-lifecycle-transaction.service';
 import { createManyUsers, createUser } from '@test-integration/db/users';
@@ -34,6 +35,7 @@ import { McpOAuthAuthorizationCodeService } from '../mcp-oauth-authorization-cod
 import { McpOAuthConsentService } from '../mcp-oauth-consent.service';
 import { McpOAuthService } from '../mcp-oauth-service';
 import { McpOAuthTokenService } from '../mcp-oauth-token.service';
+import { McpOAuthConfig } from '../mcp-oauth.config';
 import { OAuthGrantService } from '../oauth-grant.service';
 import type { OAuthSessionService } from '../oauth-session.service';
 
@@ -58,6 +60,7 @@ const postgresTest = process.env.DB_TYPE === 'postgresdb' ? it : it.skip;
 const legacySqliteTest =
 	// eslint-disable-next-line n8n-local-rules/no-skipped-tests
 	process.env.DB_TYPE === 'sqlite' && process.env.DB_SQLITE_POOL_SIZE === '0' ? it : it.skip;
+const config = Container.get(McpOAuthConfig);
 const grantEntities = [AccessToken, RefreshToken, AuthorizationCode, UserConsent];
 
 beforeAll(async () => {
@@ -80,11 +83,13 @@ beforeAll(async () => {
 	gate = Container.get(OAuthGrantService);
 	tokens = new McpOAuthTokenService(
 		mock<Logger>(),
-		mock(),
+		// Short values fit the token columns on every database.
+		mock<JwtService>({ sign: () => randomUUID() }),
 		Container.get(UserRepository),
 		Container.get(AccessTokenRepository),
 		Container.get(RefreshTokenRepository),
 		gate,
+		config,
 	);
 	consentService = new McpOAuthConsentService(
 		mock<Logger>(),
@@ -126,6 +131,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	jest.restoreAllMocks();
+	config.refreshTokenReuseRevocationEnabled = true;
+	config.refreshTokenReuseGraceSeconds = 30;
 	await testDb.truncate(['OAuthClient', 'AuthIdentity']);
 });
 afterAll(async () => {
@@ -143,6 +150,7 @@ async function seedGrant(userId: string) {
 		clientId,
 		userId,
 		expiresAt: Date.now() + 60_000,
+		familyId: randomUUID(),
 	});
 	await Container.get(AuthorizationCodeRepository).insert({
 		code: `code-${userId}`,
@@ -363,6 +371,109 @@ it('clears disabled-user grants across batches while keeping active-user grants'
 	await expectGrantCounts(otherUser.id, 1);
 });
 
+describe('refresh token families', () => {
+	const refreshTokenOf = async (token: string) =>
+		await dataSource.manager.findOneByOrFail(RefreshToken, { token });
+
+	it('keeps a rotated refresh token as consumed, in the same family as its successor', async () => {
+		const original = await refreshTokenOf(`refresh-${user.id}`);
+
+		const rotated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		const consumed = await refreshTokenOf(`refresh-${user.id}`);
+		const successor = await refreshTokenOf(rotated.refresh_token!);
+		expect(consumed.consumedAt).toEqual(expect.any(Number));
+		expect(successor).toMatchObject({ familyId: original.familyId, consumedAt: null });
+	});
+
+	it('returns the current refresh token and a new access token when a consumed refresh token is presented again within the grace period', async () => {
+		const rotated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		const repeated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		expect(repeated.refresh_token).toBe(rotated.refresh_token);
+		expect(repeated.access_token).not.toBe(rotated.access_token);
+		expect(
+			await dataSource.manager.findOneBy(AccessToken, { token: repeated.access_token }),
+		).toMatchObject({ clientId, userId: user.id });
+		// The successor stays usable.
+		await expect(
+			tokens.validateAndRotateRefreshToken(rotated.refresh_token!, clientId),
+		).resolves.toMatchObject({ refresh_token: expect.any(String) });
+	});
+
+	it('revokes the family when a rotated refresh token is presented again after the grace period', async () => {
+		config.refreshTokenReuseGraceSeconds = 0;
+		const rotated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		await expect(
+			tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId),
+		).rejects.toBeInstanceOf(InvalidGrantError);
+
+		await expect(
+			tokens.validateAndRotateRefreshToken(rotated.refresh_token!, clientId),
+		).rejects.toBeInstanceOf(InvalidGrantError);
+		expect(await dataSource.manager.countBy(RefreshToken, { clientId, userId: user.id })).toBe(0);
+		expect(await dataSource.manager.countBy(AccessToken, { clientId, userId: user.id })).toBe(0);
+		await expectGrantCounts(otherUser.id, 1);
+	});
+
+	it('keeps the family after the grace period when revocation is turned off', async () => {
+		config.refreshTokenReuseGraceSeconds = 0;
+		config.refreshTokenReuseRevocationEnabled = false;
+		const rotated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		await expect(
+			tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId),
+		).rejects.toBeInstanceOf(InvalidGrantError);
+
+		await expect(
+			tokens.validateAndRotateRefreshToken(rotated.refresh_token!, clientId),
+		).resolves.toMatchObject({ refresh_token: expect.any(String) });
+	});
+
+	it('revokes the whole family when a consumed refresh token is revoked', async () => {
+		const rotated = await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		await expect(tokens.revokeRefreshToken(`refresh-${user.id}`, clientId)).resolves.toBe(true);
+
+		await expect(
+			tokens.validateAndRotateRefreshToken(rotated.refresh_token!, clientId),
+		).rejects.toBeInstanceOf(InvalidGrantError);
+		expect(await dataSource.manager.countBy(RefreshToken, { clientId, userId: user.id })).toBe(0);
+		expect(await dataSource.manager.countBy(AccessToken, { clientId, userId: user.id })).toBe(0);
+		await expectGrantCounts(otherUser.id, 1);
+	});
+
+	it('removes expired refresh tokens of the grant on rotation', async () => {
+		await dataSource.getRepository(RefreshToken).insert([
+			{
+				token: `expired-${user.id}`,
+				clientId,
+				userId: user.id,
+				expiresAt: Date.now() - 1000,
+				familyId: randomUUID(),
+			},
+			{
+				token: `expired-${otherUser.id}`,
+				clientId,
+				userId: otherUser.id,
+				expiresAt: Date.now() - 1000,
+				familyId: randomUUID(),
+			},
+		]);
+
+		await tokens.validateAndRotateRefreshToken(`refresh-${user.id}`, clientId);
+
+		expect(
+			await dataSource.manager.findOneBy(RefreshToken, { token: `expired-${user.id}` }),
+		).toBeNull();
+		expect(
+			await dataSource.manager.findOneBy(RefreshToken, { token: `expired-${otherUser.id}` }),
+		).not.toBeNull();
+	});
+});
+
 legacySqliteTest(
 	'finishes rotation before LDAP deactivation starts on the shared connection',
 	async () => {
@@ -372,9 +483,9 @@ legacySqliteTest(
 		jest.spyOn(grants, 'lockUserForGrant').mockImplementationOnce(async (userId, ctx) => {
 			const found = await originalLock(userId, ctx);
 			const manager = managerForGrant(ctx, dataSource.manager);
-			const originalDelete = manager.delete.bind(manager);
-			jest.spyOn(manager, 'delete').mockImplementationOnce(async (...args) => {
-				const result = await originalDelete(...args);
+			const originalUpdate = manager.update.bind(manager);
+			jest.spyOn(manager, 'update').mockImplementationOnce(async (...args) => {
+				const result = await originalUpdate(...args);
 				consumed.resolve();
 				await release.promise;
 				return result;

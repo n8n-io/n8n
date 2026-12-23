@@ -174,14 +174,16 @@ export class PublicApiKeyService {
 		return apiKeyScopes.every((scope) => scopesForRole.includes(scope));
 	}
 
-	async apiKeyHasValidScopes(apiKey: string, endpointScope: ApiKeyScope) {
+	async getApiKeyScopes(apiKey: string) {
 		const apiKeyData = await this.apiKeyRepository.findOne({
 			where: { apiKey, audience: API_KEY_AUDIENCE },
 			select: { scopes: true },
 		});
-		if (!apiKeyData) return false;
+		return apiKeyData?.scopes ?? [];
+	}
 
-		return apiKeyData.scopes.includes(endpointScope);
+	async apiKeyHasValidScopes(apiKey: string, endpointScope: ApiKeyScope) {
+		return (await this.getApiKeyScopes(apiKey)).includes(endpointScope);
 	}
 
 	getApiKeyScopeMiddleware(endpointScope: ApiKeyScope) {

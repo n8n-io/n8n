@@ -21,12 +21,32 @@ import {
 import { SourceControlImportService } from './source-control-import.service.ee';
 import { SourceControlPreferencesService } from './source-control-preferences.service.ee';
 import type { StatusExportableCredential } from './types/exportable-credential';
-import type { ExportableFolder } from './types/exportable-folders';
+import type { ExportableFolder, ExportedFolders } from './types/exportable-folders';
 import type { ExportableProjectWithFileName } from './types/exportable-project';
 import { ExportableVariable } from './types/exportable-variable';
+import type { StatusResourceOwner } from './types/resource-owner';
 import { SourceControlContext } from './types/source-control-context';
 import type { SourceControlGetStatus } from './types/source-control-get-status';
 import type { SourceControlWorkflowVersionId } from './types/source-control-workflow-version-id';
+
+function pullTransfer(
+	user: User,
+	options: SourceControlGetStatus,
+	type: 'workflow' | 'credential',
+	local: StatusResourceOwner | undefined,
+	remote: StatusResourceOwner | undefined,
+) {
+	if (options.direction !== 'pull' || !local || !hasOwnerChanged(remote, local)) return {};
+	for (const scope of [`${type}:move`, `${type}:create`] as const) {
+		if (
+			!hasGlobalScope(user, scope) ||
+			(options.apiKeyScopes && !options.apiKeyScopes.includes(scope))
+		) {
+			throw new ForbiddenError(`Pull requires ${scope} to move a ${type} to another project`);
+		}
+	}
+	return { transferTo: remote?.type === 'team' ? remote.projectName : null };
+}
 
 @Service()
 export class SourceControlStatusService {
@@ -67,13 +87,24 @@ export class SourceControlStatusService {
 		// fetch and reset hard first
 		await this.resetWorkfolder();
 
+		const foldersMappingsRemote =
+			await this.sourceControlImportService.getRemoteFoldersAndMappingsFromFile(context);
+		const foldersMappingsLocal =
+			await this.sourceControlImportService.getLocalFoldersAndMappingsFromDb(context);
+
 		const {
 			wfRemoteVersionIds,
 			wfLocalVersionIds,
 			wfMissingInLocal,
 			wfMissingInRemote,
 			wfModifiedInEither,
-		} = await this.getStatusWorkflows(options, context, sourceControlledFiles);
+		} = await this.getStatusWorkflows(
+			options,
+			context,
+			sourceControlledFiles,
+			foldersMappingsLocal,
+			foldersMappingsRemote,
+		);
 
 		const { credMissingInLocal, credMissingInRemote, credModifiedInEither } =
 			await this.getStatusCredentials(options, context, sourceControlledFiles);
@@ -90,7 +121,12 @@ export class SourceControlStatusService {
 		} = await this.getStatusTagsMappings(options, context, sourceControlledFiles);
 
 		const { foldersMissingInLocal, foldersMissingInRemote, foldersModifiedInEither } =
-			await this.getStatusFoldersMapping(options, context, sourceControlledFiles);
+			await this.getStatusFoldersMapping(
+				options,
+				foldersMappingsLocal,
+				foldersMappingsRemote,
+				sourceControlledFiles,
+			);
 
 		const {
 			projectsRemote,
@@ -168,6 +204,8 @@ export class SourceControlStatusService {
 		options: SourceControlGetStatus,
 		context: SourceControlContext,
 		sourceControlledFiles: SourceControlledFile[],
+		localFolders: ExportedFolders,
+		remoteFolders: ExportedFolders,
 	) {
 		// TODO: We need to check the case where it exists in the DB (out of scope) but is in GIT
 		const wfRemoteVersionIds =
@@ -199,15 +237,34 @@ export class SourceControlStatusService {
 			(local) => wfRemoteVersionIds.findIndex((remote) => remote.id === local.id) === -1,
 		);
 
-		const wfModifiedInEither: SourceControlWorkflowVersionId[] = [];
+		const wfModifiedInEither: Array<
+			SourceControlWorkflowVersionId & Pick<SourceControlledFile, 'transferTo'>
+		> = [];
 
+		const localProjects = new Map(localFolders.folders.map((f) => [f.id, f.homeProjectId]));
+		const remoteProjects = new Map(remoteFolders.folders.map((f) => [f.id, f.homeProjectId]));
 		wfLocalVersionIds.forEach((localWorkflow) => {
-			const remoteWorkflowWithSameId = wfRemoteVersionIds.find(
+			let remoteWorkflowWithSameId = wfRemoteVersionIds.find(
 				(removeWorkflow) => removeWorkflow.id === localWorkflow.id,
 			);
 
 			if (!remoteWorkflowWithSameId) {
 				return;
+			}
+
+			// Import keeps the workflow at the root if the folder belongs to another project.
+			const { parentFolderId, owner } = remoteWorkflowWithSameId;
+			const localOwner = localWorkflow.owner;
+			if (
+				options.direction === 'pull' &&
+				parentFolderId &&
+				localOwner &&
+				!hasOwnerChanged(owner, localOwner) &&
+				localProjects.has(parentFolderId) &&
+				localProjects.get(parentFolderId) !== localOwner.projectId &&
+				remoteProjects.get(parentFolderId) !== localOwner.projectId
+			) {
+				remoteWorkflowWithSameId = { ...remoteWorkflowWithSameId, parentFolderId: null };
 			}
 
 			if (isWorkflowModified(localWorkflow, remoteWorkflowWithSameId)) {
@@ -227,6 +284,13 @@ export class SourceControlStatusService {
 
 				wfModifiedInEither.push({
 					...localWorkflow,
+					...pullTransfer(
+						context.user,
+						options,
+						'workflow',
+						localWorkflow.owner,
+						remoteWorkflowWithSameId.owner,
+					),
 					name,
 					versionId: options.preferLocalVersion
 						? localWorkflow.versionId
@@ -276,6 +340,7 @@ export class SourceControlStatusService {
 				file: item.filename,
 				updatedAt: item.updatedAt ?? new Date().toISOString(),
 				owner: item.owner,
+				transferTo: item.transferTo,
 			});
 		});
 
@@ -305,7 +370,9 @@ export class SourceControlStatusService {
 			(local) => credRemoteIds.findIndex((remote) => remote.id === local.id) === -1,
 		);
 
-		const credModifiedInEither: StatusExportableCredential[] = [];
+		const credModifiedInEither: Array<
+			StatusExportableCredential & Pick<SourceControlledFile, 'transferTo'>
+		> = [];
 		credLocalIds.forEach((local) => {
 			// Compare name, type, owner and isGlobal since those are the synced properties for credentials
 			const mismatchingCreds = credRemoteIds.find((remote) => {
@@ -321,6 +388,13 @@ export class SourceControlStatusService {
 			if (mismatchingCreds) {
 				credModifiedInEither.push({
 					...local,
+					...pullTransfer(
+						context.user,
+						options,
+						'credential',
+						local.ownedBy,
+						mismatchingCreds.ownedBy,
+					),
 					name: options?.preferLocalVersion ? local.name : mismatchingCreds.name,
 				});
 			}
@@ -365,6 +439,7 @@ export class SourceControlStatusService {
 				file: item.filename,
 				updatedAt: new Date().toISOString(),
 				owner: item.ownedBy,
+				transferTo: item.transferTo,
 			});
 		});
 
@@ -550,7 +625,8 @@ export class SourceControlStatusService {
 
 	private async getStatusFoldersMapping(
 		options: SourceControlGetStatus,
-		context: SourceControlContext,
+		foldersMappingsLocal: ExportedFolders,
+		foldersMappingsRemote: ExportedFolders,
 		sourceControlledFiles: SourceControlledFile[],
 	) {
 		const lastUpdatedFolder = await this.folderRepository.find({
@@ -560,11 +636,6 @@ export class SourceControlStatusService {
 		});
 
 		const lastUpdatedDate = lastUpdatedFolder[0]?.updatedAt ?? new Date();
-
-		const foldersMappingsRemote =
-			await this.sourceControlImportService.getRemoteFoldersAndMappingsFromFile(context);
-		const foldersMappingsLocal =
-			await this.sourceControlImportService.getLocalFoldersAndMappingsFromDb(context);
 
 		const foldersMissingInLocal = foldersMappingsRemote.folders.filter(
 			(remote) => foldersMappingsLocal.folders.findIndex((local) => local.id === remote.id) === -1,

@@ -19,8 +19,6 @@ const GIT_NEW_REPO_RE = /^[\\/]git[\\/]new-repo$/;
 // Mock simple-git
 const mockGit = {
 	checkout: jest.fn(),
-	checkoutBranch: jest.fn(),
-	checkoutLocalBranch: jest.fn(),
 	add: jest.fn(),
 	commit: jest.fn(),
 	push: jest.fn(),
@@ -467,7 +465,7 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature']);
 			expect(mockGit.commit).toHaveBeenCalledWith('test commit');
 		});
 
@@ -486,7 +484,7 @@ describe('Git Node', () => {
 
 			const result = await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature-branch']);
 			// Uses -- separator to prevent argument injection
 			expect(mockGit.commit).toHaveBeenCalledWith('Add specific files', [
 				'--',
@@ -509,8 +507,8 @@ describe('Git Node', () => {
 
 			await expect(gitNode.execute.call(mockExecuteFunctions)).rejects.toThrow('Branch not found');
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('non-existent-branch');
-			expect(mockGit.checkoutLocalBranch).not.toHaveBeenCalled();
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'non-existent-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledTimes(1);
 			expect(mockGit.push).not.toHaveBeenCalled();
 		});
 
@@ -525,8 +523,8 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature-branch');
-			expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('feature-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-b', 'feature-branch']);
 			expect(mockGit.addConfig).toHaveBeenCalledWith('branch.feature-branch.remote', 'origin');
 			expect(mockGit.addConfig).toHaveBeenCalledWith(
 				'branch.feature-branch.merge',
@@ -547,8 +545,8 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('existing-branch');
-			expect(mockGit.checkoutLocalBranch).not.toHaveBeenCalled();
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'existing-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledTimes(1);
 			expect(mockGit.addConfig).toHaveBeenCalledWith('branch.existing-branch.remote', 'origin');
 			expect(mockGit.addConfig).toHaveBeenCalledWith(
 				'branch.existing-branch.merge',
@@ -573,7 +571,7 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature-branch']);
 			expect(mockGit.push).toHaveBeenCalledWith('https://github.com/example/repo.git');
 		});
 
@@ -861,7 +859,7 @@ describe('Git Node', () => {
 
 			const result = await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('existing-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'existing-branch']);
 			expect(result[0]).toEqual([
 				{ json: { success: true, branch: 'existing-branch' }, pairedItem: { item: 0 } },
 			]);
@@ -878,8 +876,8 @@ describe('Git Node', () => {
 
 			const result = await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('new-branch');
-			expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('new-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'new-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-b', 'new-branch']);
 			expect(result[0]).toEqual([
 				{ json: { success: true, branch: 'new-branch' }, pairedItem: { item: 0 } },
 			]);
@@ -896,8 +894,8 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature-branch');
-			expect(mockGit.checkoutBranch).toHaveBeenCalledWith('feature-branch', 'main');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-b', 'feature-branch', 'main']);
 		});
 
 		it('should force checkout when force option is enabled', async () => {
@@ -909,7 +907,7 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith(['-f', 'force-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-f', 'force-branch']);
 		});
 
 		it('should throw error when createBranch is false and branch does not exist', async () => {
@@ -940,8 +938,8 @@ describe('Git Node', () => {
 
 			await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkout).toHaveBeenCalledWith('feature-branch');
-			expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('feature-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', 'feature-branch']);
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-b', 'feature-branch']);
 			expect(mockGit.addConfig).toHaveBeenCalledWith('branch.feature-branch.remote', 'origin');
 			expect(mockGit.addConfig).toHaveBeenCalledWith(
 				'branch.feature-branch.merge',
@@ -983,7 +981,7 @@ describe('Git Node', () => {
 
 			const result = await gitNode.execute.call(mockExecuteFunctions);
 
-			expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('feature-branch');
+			expect(mockGit.checkout).toHaveBeenCalledWith(['-q', '-b', 'feature-branch']);
 			expect(result[0]).toEqual([
 				{
 					json: { success: true, branch: 'feature-branch' },
@@ -1551,6 +1549,25 @@ describe('Git Node', () => {
 			expect(mockGit.clone).not.toHaveBeenCalled();
 		});
 
+		it('should disable fetching missing objects for every git process of a local clone', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('clone')
+				.mockReturnValueOnce('/git/new-repo')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce('/git/source-repo');
+
+			await gitNode.execute.call(mockExecuteFunctions);
+
+			expect(mockSimpleGit.mock.calls.length).toBeGreaterThan(1);
+			for (const [options] of mockSimpleGit.mock.calls) {
+				expect(options?.allowEnvironment).toContain('GIT_NO_LAZY_FETCH');
+			}
+			expect(mockGit.env).toHaveBeenCalledTimes(mockSimpleGit.mock.calls.length);
+			for (const [env] of mockGit.env.mock.calls) {
+				expect(env).toMatchObject({ GIT_NO_LAZY_FETCH: '1' });
+			}
+		});
+
 		it('should check file URL source repository paths', async () => {
 			const sourcePath = resolve(sep, 'tmp', 'source-repo');
 			const sourceRepository = pathToFileURL(sourcePath).href;
@@ -1687,6 +1704,20 @@ describe('Git Node', () => {
 
 			const envArg = mockGit.env.mock.calls[0][0] as Record<string, string>;
 			expect(envArg.GIT_ALLOW_PROTOCOL).toBe('file:git:http:https:ssh');
+		});
+
+		it('should disable fetching missing objects via the environment', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('clone')
+				.mockReturnValueOnce('/git/new-repo')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce('https://github.com/test/repo.git');
+
+			await gitNode.execute.call(mockExecuteFunctions);
+
+			const envArg = mockGit.env.mock.calls[0][0] as Record<string, string>;
+			expect(envArg.GIT_NO_LAZY_FETCH).toBe('1');
+			expect(mockSimpleGit.mock.calls[0][0]?.allowEnvironment).toContain('GIT_NO_LAZY_FETCH');
 		});
 
 		it.each(['push', 'pushTags'])(
@@ -1932,8 +1963,9 @@ describe('Git Node', () => {
 				.mockReturnValueOnce('test');
 
 			mockExecuteFunctions.continueOnFail.mockReturnValueOnce(true);
-			mockGit.checkout.mockRejectedValueOnce(new Error('Branch error'));
-			mockGit.checkoutLocalBranch.mockRejectedValueOnce(new Error('Create error'));
+			mockGit.checkout
+				.mockRejectedValueOnce(new Error('Branch error'))
+				.mockRejectedValueOnce(new Error('Create error'));
 
 			const result = await gitNode.execute.call(mockExecuteFunctions);
 
@@ -2079,6 +2111,183 @@ describe('Git Node', () => {
 			// The guard reads the merged config, then returns before the denylist check, so it
 			// never looks up the repository-local scope.
 			expect(mockGit.listConfig).not.toHaveBeenCalledWith('local');
+		});
+	});
+
+	describe('credential domain restrictions', () => {
+		const credential = (restrictions: Record<string, unknown> = {}) => ({
+			username: 'user',
+			password: 'secret-token',
+			...restrictions,
+		});
+
+		const runClone = async (
+			sourceRepository: string,
+			restrictions: Record<string, unknown> = {},
+		) => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('clone')
+				.mockReturnValueOnce('/git/new-repo')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce(sourceRepository)
+				.mockReturnValueOnce('gitPassword');
+			mockExecuteFunctions.getCredentials.mockResolvedValue(credential(restrictions));
+
+			return await gitNode.execute.call(mockExecuteFunctions);
+		};
+
+		it('should clone when the credential has no domain restriction fields', async () => {
+			await runClone('https://github.com/test/repo.git');
+
+			expect(mockGit.clone).toHaveBeenCalledTimes(1);
+		});
+
+		it('should clone when the credential allows all domains', async () => {
+			await runClone('https://github.com/test/repo.git', { allowedHttpRequestDomains: 'all' });
+
+			expect(mockGit.clone).toHaveBeenCalledTimes(1);
+		});
+
+		it('should clone from a host in the allowed domains', async () => {
+			await runClone('https://github.com/test/repo.git', {
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: 'github.com',
+			});
+
+			expect(mockGit.clone.mock.calls[0][0]).toBe(
+				'https://user:secret-token@github.com/test/repo.git',
+			);
+		});
+
+		it('should clone from a subdomain that matches a wildcard', async () => {
+			await runClone('https://git.example.com/test/repo.git', {
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: '*.example.com',
+			});
+
+			expect(mockGit.clone).toHaveBeenCalledTimes(1);
+		});
+
+		it('should reject a host that is not in the allowed domains', async () => {
+			await expect(
+				runClone('https://other.example.com/test/repo.git', {
+					allowedHttpRequestDomains: 'domains',
+					allowedDomains: 'github.com',
+				}),
+			).rejects.toThrow('Domain not allowed');
+
+			expect(mockGit.clone).not.toHaveBeenCalled();
+		});
+
+		it('should apply the allowed domains to a host with user info in it', async () => {
+			await expect(
+				runClone('https://github.com@other.example.com/test/repo.git', {
+					allowedHttpRequestDomains: 'domains',
+					allowedDomains: 'github.com',
+				}),
+			).rejects.toThrow('Domain not allowed');
+
+			expect(mockGit.clone).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			'ssh://github.com?@other.example.com/test/repo.git',
+			'ssh://github.com/test/repo.git',
+			'git://github.com/test/repo.git',
+		])('should reject the non-HTTP(S) repository URL %s', async (sourceRepository) => {
+			await expect(
+				runClone(sourceRepository, {
+					allowedHttpRequestDomains: 'domains',
+					allowedDomains: 'github.com',
+				}),
+			).rejects.toThrow('Git password authentication supports only HTTP(S) repository URLs');
+
+			expect(mockGit.clone).not.toHaveBeenCalled();
+		});
+
+		it('should accept an upper-case HTTPS scheme', async () => {
+			await runClone('HTTPS://github.com/test/repo.git', {
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: 'github.com',
+			});
+
+			expect(mockGit.clone).toHaveBeenCalledTimes(1);
+		});
+
+		it('should not put the credential in the error message', async () => {
+			const error = await runClone('https://other.example.com/test/repo.git', {
+				allowedHttpRequestDomains: 'domains',
+				allowedDomains: 'github.com',
+			}).catch((e: unknown) => e);
+
+			expect(JSON.stringify(error)).not.toContain('secret-token');
+		});
+
+		it('should reject the request when the credential blocks all domains', async () => {
+			await expect(
+				runClone('https://github.com/test/repo.git', { allowedHttpRequestDomains: 'none' }),
+			).rejects.toThrow('This credential is configured to prevent use');
+
+			expect(mockGit.clone).not.toHaveBeenCalled();
+		});
+
+		it('should not check the domains when the node does not use the credential', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('clone')
+				.mockReturnValueOnce('/git/new-repo')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce('https://other.example.com/test/repo.git')
+				.mockReturnValueOnce('none');
+
+			await gitNode.execute.call(mockExecuteFunctions);
+
+			expect(mockExecuteFunctions.getCredentials).not.toHaveBeenCalled();
+			expect(mockGit.clone).toHaveBeenCalledTimes(1);
+		});
+
+		it('should reject a push to a custom target outside the allowed domains', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('push')
+				.mockReturnValueOnce('/repo')
+				.mockReturnValueOnce({
+					repository: true,
+					targetRepository: 'https://other.example.com/test/repo.git',
+				})
+				.mockReturnValueOnce('gitPassword');
+			mockExecuteFunctions.getCredentials.mockResolvedValue(
+				credential({ allowedHttpRequestDomains: 'domains', allowedDomains: 'github.com' }),
+			);
+
+			await expect(gitNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'Domain not allowed',
+			);
+
+			expect(mockGit.push).not.toHaveBeenCalled();
+		});
+
+		it('should reject a push to a configured remote outside the allowed domains', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('push')
+				.mockReturnValueOnce('/repo')
+				.mockReturnValueOnce({})
+				// The node reads the authentication type twice on this path
+				.mockReturnValueOnce('gitPassword')
+				.mockReturnValueOnce('gitPassword');
+			mockExecuteFunctions.getCredentials.mockResolvedValue(
+				credential({ allowedHttpRequestDomains: 'domains', allowedDomains: 'github.com' }),
+			);
+			mockGit.listConfig.mockResolvedValueOnce({
+				files: ['.git/config'],
+				values: {
+					'.git/config': { 'remote.origin.url': 'https://other.example.com/test/repo.git' },
+				},
+			} as any);
+
+			await expect(gitNode.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'Domain not allowed',
+			);
+
+			expect(mockGit.push).not.toHaveBeenCalled();
 		});
 	});
 });

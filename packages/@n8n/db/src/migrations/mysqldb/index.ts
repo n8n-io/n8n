@@ -122,6 +122,7 @@ import { CreateWorkflowPublishHistoryTable1764167920585 } from '../common/176416
 import { BackfillMissingWorkflowHistoryRecords1765448186933 } from '../common/1765448186933-BackfillMissingWorkflowHistoryRecords';
 import { AddInsightsRawTimestampIdIndex1784000000004 } from '../common/1784000000004-AddInsightsRawTimestampIdIndex';
 import { AddResumeAttemptsToExecutionEntity1793553583760 } from '../common/1793553583760-AddResumeAttemptsToExecutionEntity';
+import { TrackOAuthRefreshTokenRotation1796373669700 } from '../common/1796373669700-TrackOAuthRefreshTokenRotation';
 import type { Migration } from '../migration-types';
 
 export const mysqlMigrations: Migration[] = [
@@ -249,4 +250,5 @@ export const mysqlMigrations: Migration[] = [
 	BackfillMissingWorkflowHistoryRecords1765448186933,
 	AddInsightsRawTimestampIdIndex1784000000004,
 	AddResumeAttemptsToExecutionEntity1793553583760,
+	TrackOAuthRefreshTokenRotation1796373669700,
 ];

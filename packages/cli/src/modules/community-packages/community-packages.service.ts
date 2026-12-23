@@ -514,7 +514,7 @@ export class CommunityPackagesService {
 		}
 	}
 
-	private assertPackageChangesAllowed() {
+	assertPackageChangesAllowed() {
 		if (!this.config.enabled) {
 			throw new UserError('Community packages are disabled on this instance');
 		}

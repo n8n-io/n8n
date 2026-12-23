@@ -92,23 +92,84 @@ class HttpsProxyManager extends https.Agent {
 	}
 }
 
-const SOCKET_PATH_KEYS = ['socketPath', 'path'] as const;
+/** The connection and pool options that a caller can set. */
+const CONNECTION_OPTION_KEYS = [
+	'keepAlive',
+	'keepAliveMsecs',
+	'keepAliveInitialDelay',
+	'maxSockets',
+	'maxTotalSockets',
+	'maxFreeSockets',
+	'scheduling',
+	'timeout',
+	'noDelay',
+	'family',
+	'hints',
+	'localAddress',
+	'localPort',
+	'lookup',
+	'autoSelectFamily',
+	'autoSelectFamilyAttemptTimeout',
+] as const satisfies ReadonlyArray<keyof https.AgentOptions>;
 
-function throwIfSocketPath(options?: http.AgentOptions): void {
-	if (!options) return;
-	for (const key of SOCKET_PATH_KEYS) {
-		if (key in options && (options as Record<string, unknown>)[key]) {
-			throw new UserError(`\`${key}\` is not supported. Remove it from the agent options.`);
+/**
+ * The client TLS options for the target that a caller can set. Each one holds data for
+ * the TLS session only: certificates and keys, the trust settings, the protocol and
+ * cipher limits, and the peer check.
+ */
+const TARGET_TLS_OPTION_KEYS = [
+	'ca',
+	'cert',
+	'key',
+	'passphrase',
+	'pfx',
+	'crl',
+	'servername',
+	'rejectUnauthorized',
+	'checkServerIdentity',
+	'minVersion',
+	'maxVersion',
+	'secureProtocol',
+	'secureOptions',
+	'ciphers',
+	'sigalgs',
+	'ecdhCurve',
+	'dhparam',
+	'minDHSize',
+	'honorCipherOrder',
+	'sessionTimeout',
+	'ALPNProtocols',
+] as const satisfies ReadonlyArray<keyof https.AgentOptions>;
+
+const SUPPORTED_AGENT_OPTION_KEYS: ReadonlySet<string> = new Set([
+	...CONNECTION_OPTION_KEYS,
+	...TARGET_TLS_OPTION_KEYS,
+]);
+
+/**
+ * Copies the supported keys of the agent options into a new object.
+ * Throws on a key outside {@link SUPPORTED_AGENT_OPTION_KEYS} that has a value.
+ */
+function pickSupportedAgentOptions(options: https.AgentOptions = {}): https.AgentOptions {
+	const supported: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(options)) {
+		if (value === undefined) continue;
+		if (!SUPPORTED_AGENT_OPTION_KEYS.has(key)) {
+			throw new UserError(
+				`\`agentOptions.${key}\` is not supported. Remove it from \`agentOptions\`.`,
+			);
 		}
+		supported[key] = value;
 	}
+	return supported;
 }
 
 export function createHttpProxyAgent(
 	customProxyUrl: string | null = null,
 	targetUrl: string,
-	options?: http.AgentOptions,
+	agentOptions?: http.AgentOptions,
 ): http.Agent {
-	throwIfSocketPath(options);
+	const options = pickSupportedAgentOptions(agentOptions);
 	const proxyUrl = customProxyUrl ?? proxyFromEnv.getProxyForUrl(targetUrl);
 
 	if (proxyUrl) {
@@ -121,9 +182,9 @@ export function createHttpProxyAgent(
 export function createHttpsProxyAgent(
 	customProxyUrl: string | null = null,
 	targetUrl: string,
-	options?: https.AgentOptions,
+	agentOptions?: https.AgentOptions,
 ): https.Agent {
-	throwIfSocketPath(options);
+	const options = pickSupportedAgentOptions(agentOptions);
 	const proxyUrl = customProxyUrl ?? proxyFromEnv.getProxyForUrl(targetUrl);
 
 	if (proxyUrl) {

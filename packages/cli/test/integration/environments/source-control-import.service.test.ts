@@ -1102,6 +1102,34 @@ describe('SourceControlImportService', () => {
 	});
 
 	describe('importCredentialsFromWorkFolder()', () => {
+		it('keeps the existing personal project on a later pull', async () => {
+			cipher.encrypt.mockReturnValue('some-encrypted-data');
+			const user = await getGlobalOwner();
+			const member = await createMember();
+			const project = await getPersonalProject(member);
+			const credential = await saveCredential(randomCredentialPayload(), {
+				project,
+				role: 'credential:owner',
+			});
+			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			jest.spyOn(utils, 'jsonParse').mockReturnValue({
+				id: credential.id,
+				name: 'Updated credential',
+				type: credential.type,
+				data: {},
+				ownedBy: user.email,
+			});
+
+			await service.importCredentialsFromWorkFolder(
+				[mock<SourceControlledFile>({ id: credential.id })],
+				user.id,
+			);
+
+			await expect(
+				sharedCredentialsRepository.findBy({ credentialsId: credential.id }),
+			).resolves.toMatchObject([{ projectId: project.id, role: 'credential:owner' }]);
+		});
+
 		describe('if user email specified by `ownedBy` exists at target instance', () => {
 			it('should assign credential ownership to original user', async () => {
 				const [importingUser, member] = await Promise.all([getGlobalOwner(), createMember()]);

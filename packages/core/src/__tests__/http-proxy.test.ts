@@ -259,24 +259,117 @@ describe('HTTP Proxy Tests', () => {
 });
 
 describe('agent factories', () => {
-	it.each(['socketPath', 'path'])('refuses %s', (key) => {
-		const options = { [key]: '/var/run/docker.sock' } as never;
-
-		expect(() => createHttpProxyAgent(null, 'http://example.com', options)).toThrow(
-			`\`${key}\` is not supported`,
-		);
-		expect(() => createHttpProxyAgent('http://proxy:8080', 'http://example.com', options)).toThrow(
-			`\`${key}\` is not supported`,
-		);
-		expect(() => createHttpsProxyAgent(null, 'https://example.com', options)).toThrow(
-			`\`${key}\` is not supported`,
-		);
-		expect(() =>
-			createHttpsProxyAgent('http://proxy:8080', 'https://example.com', options),
-		).toThrow(`\`${key}\` is not supported`);
+	beforeEach(() => {
+		delete process.env.HTTP_PROXY;
+		delete process.env.HTTPS_PROXY;
+		delete process.env.ALL_PROXY;
 	});
 
-	it.each(['socketPath', 'path'])('creates an agent when %s is empty', (key) => {
-		expect(createHttpProxyAgent(null, 'http://example.com', { [key]: '' } as never)).toBeDefined();
+	const factories: Array<[string, (options: https.AgentOptions) => http.Agent]> = [
+		['http, direct', (options) => createHttpProxyAgent(null, 'http://example.com', options)],
+		[
+			'http, proxy',
+			(options) => createHttpProxyAgent('http://proxy:8080', 'http://example.com', options),
+		],
+		['https, direct', (options) => createHttpsProxyAgent(null, 'https://example.com', options)],
+		[
+			'https, proxy',
+			(options) => createHttpsProxyAgent('http://proxy:8080', 'https://example.com', options),
+		],
+	];
+
+	// Searches the agent and the objects it holds (for example a proxy's connect options)
+	// for an own property with the given name.
+	function agentHasOption(agent: http.Agent, name: string): boolean {
+		const seen = new Set<object>();
+		const search = (value: unknown, depth: number): boolean => {
+			if (typeof value !== 'object' || value === null || seen.has(value) || depth > 4) return false;
+			seen.add(value);
+			if (Object.hasOwn(value, name)) return true;
+			return Object.values(value).some((child) => search(child, depth + 1));
+		};
+		return search(agent, 0);
+	}
+
+	it.each(factories)('refuses socketPath and path (%s)', (_label, create) => {
+		for (const key of ['socketPath', 'path']) {
+			expect(() => create({ [key]: '/var/run/docker.sock' } as never)).toThrow(
+				`\`agentOptions.${key}\` is not supported`,
+			);
+		}
+	});
+
+	const unsupportedOptions = [
+		'enableTrace',
+		'proxyEnv',
+		'privateKeyEngine',
+		'privateKeyIdentifier',
+		'clientCertEngine',
+		'secureContext',
+	];
+
+	it.each(
+		factories.flatMap(([label, create]) =>
+			unsupportedOptions.map((key) => [key, label, create] as const),
+		),
+	)('throws on %s, an option outside the supported set (%s)', (key, _label, create) => {
+		expect(() => create({ [key]: 'value' } as never)).toThrow(
+			`\`agentOptions.${key}\` is not supported`,
+		);
+	});
+
+	it.each(factories)('accepts the connection and TLS options n8n sets (%s)', (_label, create) => {
+		expect(() =>
+			create({
+				keepAlive: true,
+				maxSockets: 50,
+				lookup: () => undefined,
+				timeout: 5_000,
+				ca: 'CA',
+				cert: 'CERT',
+				key: 'KEY',
+				passphrase: 'PASSPHRASE',
+				servername: 'target.example.com',
+				rejectUnauthorized: false,
+				secureOptions: 4,
+			}),
+		).not.toThrow();
+	});
+
+	it.each(factories)('accepts the TLS options community nodes set (%s)', (_label, create) => {
+		expect(() =>
+			create({
+				pfx: Buffer.from('PFX'),
+				checkServerIdentity: () => undefined,
+				minVersion: 'TLSv1.2',
+				ciphers: 'DEFAULT',
+				crl: 'CRL',
+			}),
+		).not.toThrow();
+	});
+
+	it.each(factories)('gives the agent only the values it checked (%s)', (_label, create) => {
+		let reads = 0;
+		const options: https.AgentOptions = { keepAlive: true };
+		Object.defineProperty(options, 'enableTrace', {
+			enumerable: true,
+			get: () => (++reads === 1 ? undefined : true),
+		});
+
+		expect(agentHasOption(create(options), 'enableTrace')).toBe(false);
+	});
+
+	it.each(factories)('gives the agent no inherited option (%s)', (_label, create) => {
+		const options = Object.assign(Object.create({ enableTrace: true }) as object, {
+			keepAlive: true,
+		}) as https.AgentOptions;
+
+		expect(agentHasOption(create(options), 'enableTrace')).toBe(false);
+	});
+
+	it('ignores an unsupported option that is undefined', () => {
+		expect(
+			createHttpsProxyAgent(null, 'https://example.com', { enableTrace: undefined }),
+		).toBeDefined();
 	});
 });

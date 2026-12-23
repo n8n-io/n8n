@@ -21,5 +21,7 @@ post:
             $ref: '../schemas/importResult.yml'
     '400':
       $ref: '../../../../shared/spec/responses/badRequest.yml'
+    '403':
+      $ref: '../../../../shared/spec/responses/forbidden.yml'
     '409':
       $ref: '../../../../shared/spec/responses/conflict.yml'
