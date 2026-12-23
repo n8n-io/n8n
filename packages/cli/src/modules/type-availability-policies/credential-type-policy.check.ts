@@ -21,7 +21,11 @@ import { NodeTypes } from '@/node-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
-import { CREDENTIAL_TYPE_CHECK_ID, CREDENTIAL_TYPE_SUBJECT, toTypeViolation } from './type-violation';
+import {
+	CREDENTIAL_TYPE_CHECK_ID,
+	CREDENTIAL_TYPE_SUBJECT,
+	toTypeViolation,
+} from './type-violation';
 
 const NO_VIOLATIONS: PolicyCheckResult = { violations: [] };
 
