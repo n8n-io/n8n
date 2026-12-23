@@ -527,21 +527,25 @@ export class AgentTestRunService {
 		const { user } = execution;
 		return {
 			resolve: async (threadId: string) => {
+				const chat = {
+					user,
+					agentId: execution.agentId,
+					projectId: execution.projectId,
+					testChatId: threadId,
+				};
+				const open = async () =>
+					await this.simulationSessions.openForDraftRun({ ...chat, message, testRunRequested });
 				// A Run of held actions on another main must not save the world during the turn.
-				hold ??= await this.simulationSessions.holdTestChat({
-					user,
-					agentId: execution.agentId,
-					projectId: execution.projectId,
-					testChatId: threadId,
-				});
-				resolved = await this.simulationSessions.openForDraftRun({
-					user,
-					agentId: execution.agentId,
-					projectId: execution.projectId,
-					testChatId: threadId,
-					message,
-					testRunRequested,
-				});
+				if (await this.simulationSessions.needsTestChatLock({ ...chat, testRunRequested })) {
+					hold ??= await this.simulationSessions.holdTestChat(chat);
+				}
+				resolved = await open();
+				// The chat became a test chat after the check. Open it again under the lock, because a
+				// Run could save the world between the first open and the lock.
+				if (resolved && !hold) {
+					hold = await this.simulationSessions.holdTestChat(chat);
+					resolved = await open();
+				}
 				// A chat keeps its session, so earlier turns are already in the count.
 				admittedBefore = resolved?.admittedTurns() ?? 0;
 				return resolved;

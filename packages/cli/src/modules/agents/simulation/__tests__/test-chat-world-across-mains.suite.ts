@@ -1638,6 +1638,21 @@ export function describeTestChatAcrossMains(
 				expect(countOf(read.output)).toBe(2);
 			});
 
+			it('locks a turn only when it asks for a test run or its chat is a test chat', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const needsLock = async (main: Main, testRunRequested: boolean) =>
+					await main.sessions.needsTestChatLock({ testChatId, testRunRequested });
+
+				await expect(needsLock(mainB, false)).resolves.toBe(false);
+				await expect(needsLock(mainB, true)).resolves.toBe(true);
+
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+
+				// Main B did not see the chat before. The thread in the database marks it.
+				await expect(needsLock(mainB, false)).resolves.toBe(true);
+			});
+
 			it('fails a Run with a clear error when a turn holds the chat past the wait limit', async () => {
 				const mainA = startMain('main-a');
 				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });

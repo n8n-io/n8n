@@ -237,6 +237,19 @@ export class SimulationSessionService {
 	}
 
 	/**
+	 * True when a turn must hold the lock of its chat. A live chat has no saved world, so it takes
+	 * no lock. The marker of a test chat is in the database, so each main sees it. Without a store
+	 * a hold does nothing, so the thread is not read.
+	 */
+	async needsTestChatLock({
+		testChatId,
+		testRunRequested,
+	}: Pick<OpenSimulationInput, 'testChatId' | 'testRunRequested'>): Promise<boolean> {
+		if (testRunRequested || !this.worldStore) return true;
+		return (await this.threadRepository.findTestChatState(testChatId))?.testChat === true;
+	}
+
+	/**
 	 * Holds the lock of the test chat for a turn or a Run of held actions, so that only one of
 	 * them works on the saved world at a time. Without a store each main keeps its worlds to
 	 * itself, so it needs no lock.
