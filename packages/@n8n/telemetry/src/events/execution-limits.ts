@@ -54,4 +54,16 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 			...publicApiFields.shape,
 		}),
 	},
+	USER_OPENED_EXECUTION_LIMIT_POLICIES_PAGE: {
+		name: 'User opened execution limit policies page',
+		description:
+			'A user opened the Workflow limits page and the list of shared execution limit policies loaded. Fires once per visit, after the first page loads. Does not fire when the list does not load, or when the project policies UI is off. Never carries policy names.',
+		properties: z.object({
+			policy_count: z
+				.number()
+				.describe(
+					'Shared policies in the first page, not the total. A page has at most 100 policies',
+				),
+		}),
+	},
 });
