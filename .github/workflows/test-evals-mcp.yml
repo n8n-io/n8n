@@ -159,7 +159,7 @@ jobs:
       # lane's published port on the host.
       - name: Install Claude Code CLI
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code@2.1.353
           command -v claude || { echo "::error::claude CLI not on PATH after install"; exit 1; }
           # Force-trust MCP so `claude -p` runs headless (mirrors the official
           # claude-code-action's enableAllProjectMcpServers). The eval CLI stages a

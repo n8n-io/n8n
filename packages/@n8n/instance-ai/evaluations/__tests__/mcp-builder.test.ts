@@ -428,6 +428,37 @@ describe('buildWorkflowViaMcp', () => {
 		]);
 	});
 
+	it('does not grade a temporary workflow that the builder archived', async () => {
+		const createCall = (id: string) =>
+			assistantEvent({
+				type: 'tool_use',
+				id,
+				name: 'mcp__n8n-local__create_workflow_from_code',
+				input: { code: 'workflow()' },
+			});
+		spawnReturning(() =>
+			emitting([
+				initEvent('sess-1'),
+				createCall('tu-1'),
+				toolResultEvent('tu-1', JSON.stringify({ workflowId: 'wfMain' })),
+				createCall('tu-2'),
+				toolResultEvent('tu-2', JSON.stringify({ workflowId: 'wfTemp' })),
+				assistantEvent({
+					type: 'tool_use',
+					id: 'tu-3',
+					name: 'mcp__n8n-local__archive_workflow',
+					input: { workflowId: 'wfTemp' },
+				}),
+				toolResultEvent('tu-3', JSON.stringify({ archived: true, workflowId: 'wfTemp' })),
+				resultEvent({ result: 'Done.', session_id: 'sess-1' }),
+			]),
+		);
+
+		const result = await buildWorkflowViaMcp(buildOpts());
+
+		expect(result.workflowId).toBe('wfMain');
+	});
+
 	it('treats an Agent from create_agent as a build, without retrying', async () => {
 		spawnReturning(() =>
 			emitting([

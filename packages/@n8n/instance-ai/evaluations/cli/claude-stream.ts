@@ -53,6 +53,7 @@ const toolResultBlockSchema = z.object({
 const CREATE_WORKFLOW_TOOL = 'create_workflow_from_code';
 const CREATE_AGENT_TOOL = 'create_agent';
 const UPDATE_WORKFLOW_TOOL = 'update_workflow';
+const ARCHIVE_WORKFLOW_TOOL = 'archive_workflow';
 const MUTATE_AGENT_TOOL = 'mutate_agent';
 
 const createAgentResultSchema = z.object({
@@ -80,6 +81,8 @@ export interface ClaudeTurnCapture {
 	createdAgents: CreatedAgent[];
 	/** Existing workflows changed by successful `update_workflow` calls, in order. */
 	updatedWorkflowIds: string[];
+	/** Workflows archived by successful `archive_workflow` calls, in order. */
+	archivedWorkflowIds: string[];
 	/** Existing Agents changed by successful `mutate_agent` calls, in order. */
 	updatedAgentIds: string[];
 }
@@ -132,6 +135,7 @@ export function parseClaudeStream(
 		createdWorkflowIds: [],
 		createdAgents: [],
 		updatedWorkflowIds: [],
+		archivedWorkflowIds: [],
 		updatedAgentIds: [],
 	};
 	const textParts: string[] = [];
@@ -208,6 +212,9 @@ export function parseClaudeStream(
 					!appliedNothing
 				) {
 					capture.updatedWorkflowIds.push(step.args.workflowId);
+				}
+				if (step.toolName === ARCHIVE_WORKFLOW_TOOL && typeof step.args?.workflowId === 'string') {
+					capture.archivedWorkflowIds.push(step.args.workflowId);
 				}
 				if (step.toolName === MUTATE_AGENT_TOOL && typeof step.args?.agentId === 'string') {
 					capture.updatedAgentIds.push(step.args.agentId);

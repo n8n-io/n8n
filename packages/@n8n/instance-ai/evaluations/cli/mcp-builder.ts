@@ -357,6 +357,7 @@ function emptyCapture(): ClaudeTurnCapture {
 		createdWorkflowIds: [],
 		createdAgents: [],
 		updatedWorkflowIds: [],
+		archivedWorkflowIds: [],
 		updatedAgentIds: [],
 	};
 }
@@ -628,6 +629,7 @@ async function runConversationAttempt(opts: {
 	};
 	const createdWorkflowIds: string[] = [];
 	const updatedWorkflowIds: string[] = [];
+	const archivedWorkflowIds = new Set<string>();
 	const updatedAgentIds: string[] = [];
 	let trailerWorkflowId: string | null = null;
 	let sessionId: string | undefined;
@@ -656,6 +658,7 @@ async function runConversationAttempt(opts: {
 		attempt.lastSession = capture.session;
 		createdWorkflowIds.push(...capture.createdWorkflowIds);
 		updatedWorkflowIds.push(...capture.updatedWorkflowIds);
+		for (const id of capture.archivedWorkflowIds) archivedWorkflowIds.add(id);
 		updatedAgentIds.push(...capture.updatedAgentIds);
 		attempt.agent = capture.createdAgents.at(-1) ?? attempt.agent;
 		trailerWorkflowId =
@@ -697,10 +700,13 @@ async function runConversationAttempt(opts: {
 	const finished = !attempt.mcpConnectionFailed && attempt.lastSession?.subtype === 'success';
 	const agentId = updatedAgentIds.at(-1) ?? (finished ? opts.seededAgentIds?.[0] : undefined);
 	attempt.agent ??= agentId === undefined ? undefined : { id: agentId };
+	// The builder can make a temporary workflow, for example to delete test rows, and
+	// archive it when done. An archived workflow is not the build result.
+	const isKept = (id: string) => !archivedWorkflowIds.has(id);
 	attempt.workflowId =
-		createdWorkflowIds.at(-1) ??
+		createdWorkflowIds.filter(isKept).at(-1) ??
 		trailerWorkflowId ??
-		updatedWorkflowIds.at(-1) ??
+		updatedWorkflowIds.filter(isKept).at(-1) ??
 		(finished ? (opts.seededWorkflowIds?.[0] ?? null) : null);
 	return attempt;
 }
