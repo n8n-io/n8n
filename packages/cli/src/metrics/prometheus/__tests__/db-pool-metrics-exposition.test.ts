@@ -41,7 +41,6 @@ import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metric
 import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
-import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
 import type { PrometheusVersionMetricsService } from '../version-metrics.service';
 import type { PrometheusWebhookAndFormMetricsService } from '../webhook-and-form-metrics.service';
 import type { PrometheusWorkflowEngineMetricsService } from '../workflow-engine-metrics.service';
@@ -73,7 +72,6 @@ describe('database pool metrics exposition', () => {
 		pss: mock<PrometheusPssMetricsService>({ enabled: false }),
 		version: mock<PrometheusVersionMetricsService>({ enabled: false }),
 		defaultMetrics: mock<PrometheusDefaultMetricsService>({ enabled: false }),
-		tokenExchange: mock<PrometheusTokenExchangeMetricsService>({ enabled: false }),
 		ssrf: mock<PrometheusSsrfMetricsService>({ enabled: false }),
 		dnsCache: mock<PrometheusDnsCacheMetricsService>({ enabled: false }),
 		webhook: mock<PrometheusWebhookAndFormMetricsService>({ enabled: false }),
@@ -155,7 +153,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.pss,
 			disabledCollectors.version,
 			disabledCollectors.defaultMetrics,
-			disabledCollectors.tokenExchange,
 			disabledCollectors.ssrf,
 			disabledCollectors.dnsCache,
 			disabledCollectors.webhook,

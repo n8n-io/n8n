@@ -34,7 +34,6 @@ import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
 import { PrometheusSsoLoginMetricsService } from './sso-login-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
 import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
-import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
 import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
@@ -64,7 +63,6 @@ export class PrometheusMetricsService {
 		pss: PrometheusPssMetricsService,
 		version: PrometheusVersionMetricsService,
 		defaultMetrics: PrometheusDefaultMetricsService,
-		tokenExchange: PrometheusTokenExchangeMetricsService,
 		ssrf: PrometheusSsrfMetricsService,
 		dnsCache: PrometheusDnsCacheMetricsService,
 		webhook: PrometheusWebhookAndFormMetricsService,
@@ -104,7 +102,6 @@ export class PrometheusMetricsService {
 			pss,
 			version,
 			defaultMetrics,
-			tokenExchange,
 			ssrf,
 			dnsCache,
 			webhook,
