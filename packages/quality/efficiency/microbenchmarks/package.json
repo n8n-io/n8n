@@ -6,7 +6,7 @@
   "scripts": {
     "format": "biome format --write .",
     "format:check": "biome ci .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "bench": "vitest bench --run",
     "bench:baseline": "vitest bench --run --reporter=default --reporter=json --outputFile.json=./profiles/benchmark-results.json && node -e \"require('fs').copyFileSync('profiles/benchmark-results.json', 'profiles/baseline.json')\"",
     "bench:compare": "vitest bench --run --reporter=default --reporter=json --outputFile.json=./profiles/benchmark-results.json && node scripts/check-regression.mjs"
@@ -20,7 +20,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "n8n-workflow": "workspace:*",
-    "typescript": "catalog:typescript"
+    "tsrs": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

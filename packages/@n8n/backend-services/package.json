@@ -4,14 +4,14 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run --passWithNoTests",
     "test:unit": "vitest run --passWithNoTests",
     "test:dev": "vitest --silent=false"
@@ -77,7 +77,7 @@
     "ioredis-mock": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",
     "zod": "catalog:"

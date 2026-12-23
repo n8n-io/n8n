@@ -30,7 +30,7 @@
     }
   },
   "scripts": {
-    "build:lint-config": "tsc",
+    "build:lint-config": "tsrs --fast",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
@@ -38,8 +38,8 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest",
-    "typecheck": "tsc --noEmit",
-    "watch": "tsc --watch"
+    "typecheck": "tsrs --fast --noEmit",
+    "watch": "tsrs --fast --watch"
   },
   "devDependencies": {
     "@eslint/js": "^9.29.0",
@@ -51,7 +51,6 @@
     "@typescript-eslint/parser": "catalog:",
     "@typescript-eslint/rule-tester": "catalog:",
     "@typescript-eslint/utils": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
     "eslint-config-prettier": "^10.1.5",
     "eslint-import-resolver-typescript": "^4.4.3",
     "eslint-plugin-import": "^2.32.0",
@@ -61,6 +60,7 @@
     "eslint-plugin-unused-imports": "^4.1.4",
     "eslint-plugin-vue": "^10.2.0",
     "globals": "^16.2.0",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "typescript-eslint": "catalog:",
     "vite": "catalog:",

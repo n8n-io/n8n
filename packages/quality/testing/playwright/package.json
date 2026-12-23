@@ -63,7 +63,7 @@
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
     "lint:verify-config": "node scripts/verify-lint-config.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "janitor": "tsx ../janitor/src/cli.ts",
     "janitor:fix": "tsx ../janitor/src/cli.ts --fix --write"
   },
@@ -114,7 +114,7 @@
 		"oxlint-tsgolint": "catalog:",
     "ts-morph": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "zod": "catalog:",
     "vitest": "catalog:"
   },

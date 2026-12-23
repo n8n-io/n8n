@@ -6,8 +6,8 @@
   "type": "module",
   "bin": "dist/cli.js",
   "scripts": {
-    "build": "tsc --project tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "tsrs --fast --project tsconfig.build.json",
+    "typecheck": "tsrs --fast --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest"
@@ -33,7 +33,7 @@
     "@types/node": "catalog:",
     "@types/semver": "catalog:",
     "@types/tmp": "0.2.6",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

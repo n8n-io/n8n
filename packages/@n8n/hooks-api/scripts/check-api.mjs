@@ -29,9 +29,10 @@ const outDir = mkdtempSync(join(tmpdir(), 'hooks-api-'));
 const failures = [];
 
 try {
-	const tsc = spawnSync(
-		'tsc',
+	const tsrs = spawnSync(
+		'tsrs',
 		[
+			'--fast',
 			'-p',
 			'tsconfig.build.json',
 			'--composite',
@@ -49,13 +50,13 @@ try {
 		],
 		{ cwd: packageDir, stdio: 'inherit', shell: process.platform === 'win32' },
 	);
-	if (tsc.error) {
+	if (tsrs.error) {
 		console.error(
-			`Could not run tsc: ${tsc.error.message}. Run this script with \`pnpm check:api\`.`,
+			`Could not run tsrs: ${tsrs.error.message}. Run this script with \`pnpm check:api\`.`,
 		);
 		process.exit(1);
 	}
-	if (tsc.status !== 0) process.exit(tsc.status ?? 1);
+	if (tsrs.status !== 0) process.exit(tsrs.status ?? 1);
 
 	const versions = readdirSync(srcDir)
 		.filter((name) => VERSION_DIR.test(name))

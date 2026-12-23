@@ -11,14 +11,14 @@
     "clean": "rimraf dist .turbo",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "format": "biome format --write src",
     "format:check": "biome ci src",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest --silent=false"
@@ -50,7 +50,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"

@@ -2,6 +2,11 @@ import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
 
 const require = createRequire(import.meta.url);
+
+// Oxlint uses `tsrs-lint` for type-aware rules when `tsrs` is installed. Keep
+// `oxlint-tsgolint` until the packages pass with `tsrs-lint`, then remove this.
+process.env.OXLINT_TSGOLINT_PATH ??= require.resolve('oxlint-tsgolint/bin/tsgolint.js');
+
 const localRulesPlugin = {
 	name: 'n8n-local-rules',
 	specifier: require.resolve('@n8n/eslint-config/plugin'),

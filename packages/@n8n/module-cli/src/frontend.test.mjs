@@ -167,14 +167,14 @@ describe('createFrontend', () => {
 			expect(existsSync(join(packageDir, 'eslint.config.mjs'))).toBe(false);
 		});
 
-		it('type-checks with tsc and the Vize content mapper, and not with vue-tsc', () => {
+		it('type-checks with tsrs and the Vize content mapper, and not with vue-tsc', () => {
 			scaffold(root);
 			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
 			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
 
 			// The second step checks `vite.config.ts`, which `tsconfig.json` does not include.
 			expect(manifest.scripts.typecheck).toBe(
-				'tsc --runExternalCode --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.vite.json',
+				'tsrs --fast --runExternalCode --noEmit -p tsconfig.json && tsrs --fast --noEmit -p tsconfig.vite.json',
 			);
 			expect(Object.keys(manifest.devDependencies)).not.toContain('vue-tsc');
 			expect(existsSync(join(packageDir, 'vize-check.config.mjs'))).toBe(false);
