@@ -119,6 +119,14 @@ export class AgentToolAdapter extends AgentToolPort {
 		return await userHasScopes(user, ['agent:list', 'agent:execute'], false, { projectId });
 	}
 
+	async canRead(user: User, agentId: string): Promise<boolean> {
+		if (!this.moduleRegistry.isActive('agents')) return false;
+		const { agents } = await agentServices();
+		const agent = await agents.findById(agentId);
+		if (!agent) return false;
+		return await userHasScopes(user, ['agent:read'], false, { projectId: agent.projectId });
+	}
+
 	async list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]> {
 		if (!this.agentsEnabled()) return [];
 		const { agents, runRequiresApproval } = await agentServices();

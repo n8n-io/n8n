@@ -2140,3 +2140,30 @@ describe('McpServerToolsService.liveDependencies', () => {
 		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });
+
+describe('McpServerToolsService.canReadTarget', () => {
+	it.each([
+		['workflow', 'workflows'],
+		['agent', 'agents'],
+		['skill', 'skills'],
+	] as const)('asks the port of a %s', async (kind, portName) => {
+		const ports = mockMcpServerPorts();
+		const user = mock<User>();
+		ports[portName].canRead.mockResolvedValue(true);
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			mock<McpServerToolRepository>(),
+			ports.workflows,
+			ports.textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			ports.agents,
+			ports.nodes,
+			ports.skills,
+			fakeMcpServerDrafts(),
+		);
+
+		await expect(service.canReadTarget(user, kind, 'target-1')).resolves.toBe(true);
+		expect(ports[portName].canRead).toHaveBeenCalledWith(user, 'target-1');
+	});
+});

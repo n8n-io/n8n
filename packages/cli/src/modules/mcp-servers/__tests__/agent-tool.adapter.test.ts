@@ -132,6 +132,39 @@ describe('AgentToolAdapter', () => {
 		});
 	});
 
+	describe('canRead', () => {
+		it('reads an agent with agent:read in the project of the agent', async () => {
+			const { adapter, agents } = setup();
+			const user = mock<User>();
+			agents.findById.mockResolvedValue(agent({ projectId: 'project-2' }));
+			vi.mocked(userHasScopes).mockResolvedValue(true);
+
+			await expect(adapter.canRead(user, 'agent-1')).resolves.toBe(true);
+			expect(agents.findById).toHaveBeenCalledWith('agent-1');
+			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:read'], false, {
+				projectId: 'project-2',
+			});
+		});
+
+		it('cannot read an agent without agent:read, a missing agent, or any agent while Agents is inactive', async () => {
+			const user = mock<User>();
+			const withoutScope = setup();
+			withoutScope.agents.findById.mockResolvedValue(agent());
+			vi.mocked(userHasScopes).mockResolvedValue(false);
+			await expect(withoutScope.adapter.canRead(user, 'agent-1')).resolves.toBe(false);
+
+			Container.reset();
+			const missing = setup();
+			missing.agents.findById.mockResolvedValue(null);
+			await expect(missing.adapter.canRead(user, 'agent-1')).resolves.toBe(false);
+
+			Container.reset();
+			const inactive = setup({ active: false });
+			await expect(inactive.adapter.canRead(user, 'agent-1')).resolves.toBe(false);
+			expect(inactive.agents.findById).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('list', () => {
 		it('lists the agents that are not archived, with the reason for each', async () => {
 			const { adapter, agents } = setup();

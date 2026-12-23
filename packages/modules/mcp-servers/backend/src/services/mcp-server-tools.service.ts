@@ -16,6 +16,7 @@ import {
 	type McpServerToolDraftResponse,
 	type McpServerToolKind,
 	type McpServerToolResponse,
+	type McpServerUsageKind,
 	type McpServerWorkflowToolDraftResponse,
 	type McpServerWorkflowUnavailableReason,
 	type UpdateMcpServerToolDto,
@@ -259,6 +260,18 @@ export class McpServerToolsService {
 	/** Whether the n8n Assistant can write tool drafts for the user. */
 	async draftsAvailable(user: User): Promise<boolean> {
 		return await this.textDrafts.isAvailable(user);
+	}
+
+	/** Whether `user` can read the workflow, agent, or skill, in any project. */
+	async canReadTarget(user: User, kind: McpServerUsageKind, targetId: string): Promise<boolean> {
+		switch (kind) {
+			case 'workflow':
+				return await this.workflows.canRead(user, targetId);
+			case 'agent':
+				return await this.agents.canRead(user, targetId);
+			case 'skill':
+				return await this.skills.canRead(user, targetId);
+		}
 	}
 
 	/**

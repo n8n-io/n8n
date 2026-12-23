@@ -10,6 +10,7 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useMessage } from '@/app/composables/useMessage';
+import { useWorkflowArchiveConfirm } from '@/app/composables/useWorkflowArchiveConfirm';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { IWorkflowDb } from '@/Interface';
@@ -64,6 +65,7 @@ const route = useRoute();
 
 const locale = useI18n();
 const message = useMessage();
+const confirmWorkflowArchive = useWorkflowArchiveConfirm();
 const toast = useToast();
 const documentTitle = useDocumentTitle();
 const workflowId = useInjectWorkflowId();
@@ -144,26 +146,13 @@ function onNameSubmit(name: string) {
 }
 
 async function handleArchiveWorkflow() {
-	if (workflowDocumentStore?.value?.active) {
-		const archiveConfirmed = await message.confirm(
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.message', {
-				interpolate: { workflowName: props.name },
-			}),
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.headline'),
-			{
-				type: 'warning',
-				confirmButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.confirmButtonText',
-				),
-				cancelButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.cancelButtonText',
-				),
-			},
-		);
-
-		if (archiveConfirmed !== MODAL_CONFIRM) {
-			return;
-		}
+	const confirmed = await confirmWorkflowArchive({
+		id: props.id,
+		name: props.name,
+		active: Boolean(workflowDocumentStore?.value?.active),
+	});
+	if (!confirmed) {
+		return;
 	}
 
 	try {

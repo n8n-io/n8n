@@ -9,6 +9,7 @@ import {
 	getMcpServerPublicShare,
 	getMcpServerShare,
 	getMcpServersSettings,
+	getMcpServerUsage,
 	getToolDetail,
 	listMcpServerToolCalls,
 	publishMcpServer,
@@ -33,6 +34,17 @@ describe('share page requests', () => {
 		await request(context, '../../some-route');
 
 		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', path);
+	});
+});
+
+describe('getMcpServerUsage', () => {
+	it('asks which servers use one workflow, agent, or skill', async () => {
+		await getMcpServerUsage(context, 'skill', 'skill-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/mcp-servers/used-by', {
+			kind: 'skill',
+			targetId: 'skill-1',
+		});
 	});
 });
 
