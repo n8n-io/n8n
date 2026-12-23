@@ -152,8 +152,11 @@ export function encodeOnce(
 	}
 	if (!walk.done.has(value)) {
 		walk.open.add(value);
-		walk.done.set(value, encodeObject(value));
-		walk.open.delete(value);
+		try {
+			walk.done.set(value, encodeObject(value));
+		} finally {
+			walk.open.delete(value);
+		}
 	}
 	return walk.done.get(value);
 }
