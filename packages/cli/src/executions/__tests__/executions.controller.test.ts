@@ -3,10 +3,12 @@ import type { AuthenticatedRequest, ExecutionSummaries, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
+import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import type { ExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionService } from '@/executions/execution.service';
 import type { ExecutionRequest } from '@/executions/execution.types';
+import type { IExecutionFlattedResponse } from '@/interfaces';
 import { ExecutionsController } from '@/executions/executions.controller';
 import type { WorkflowSharingService } from '@n8n/backend-services';
 
@@ -16,6 +18,7 @@ describe('ExecutionsController', () => {
 	const executionService = mock<ExecutionService>();
 	const executionListService = mock<ExecutionListService>();
 	const workflowSharingService = mock<WorkflowSharingService>();
+	const engineV2ExecutionReader = mock<EngineV2ExecutionReader>();
 
 	const executionsController = new ExecutionsController(
 		executionService,
@@ -23,6 +26,7 @@ describe('ExecutionsController', () => {
 		workflowSharingService,
 		mock(),
 		executionListService,
+		engineV2ExecutionReader,
 	);
 
 	beforeEach(() => {
@@ -43,6 +47,82 @@ describe('ExecutionsController', () => {
 			await executionsController.getOne(req);
 
 			expect(executionService.findOne).toHaveBeenCalledWith(req, ['wf-1']);
+		});
+
+		it('names who started the execution, as the lists do, so the header needs no list entry', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const execution = mock<IExecutionFlattedResponse>({ id: '1', startedById: 'person-1' });
+			executionService.findOne.mockResolvedValue(execution);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '1' } });
+
+			await expect(executionsController.getOne(req)).resolves.toBe(execution);
+
+			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
+		});
+
+		it('sends runBy null when no account started the execution', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			executionService.findOne.mockResolvedValue({ id: '1' } as IExecutionFlattedResponse);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '1' } });
+
+			await expect(executionsController.getOne(req)).resolves.toMatchObject({ runBy: null });
+		});
+	});
+
+	describe('getProgress', () => {
+		it('should return the progress of an engine v2 execution that the user can read', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const progress = {
+				id: V2_EXECUTION_ID,
+				workflowId: 'wf-1',
+				status: 'running' as const,
+				runsByNodeId: {},
+			};
+			engineV2ExecutionReader.findProgress.mockResolvedValue(progress);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } });
+
+			await expect(executionsController.getProgress(req)).resolves.toBe(progress);
+
+			expect(workflowSharingService.getSharedWorkflowIds).toHaveBeenCalledWith(req.user, {
+				scopes: ['execution:read'],
+			});
+			expect(engineV2ExecutionReader.findProgress).toHaveBeenCalledWith(V2_EXECUTION_ID, ['wf-1']);
+		});
+
+		/** The answer is the same 404 for each reason, so none reveals another. */
+		async function expectNotFound(req: ExecutionRequest.GetOne) {
+			const error: unknown = await executionsController.getProgress(req).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(NotFoundError);
+			expect(error).toHaveProperty('message', 'Execution not found');
+		}
+
+		it('should 404 when the reader reports no execution', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			engineV2ExecutionReader.findProgress.mockResolvedValue(undefined);
+
+			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
+		});
+
+		it('should 404 without a read when the user can read the executions of no workflow', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue([]);
+
+			await expectNotFound(mock<ExecutionRequest.GetOne>({ params: { id: V2_EXECUTION_ID } }));
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
+		});
+
+		it('should 501 for an engine v1 id, without a read', async () => {
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' } });
+
+			await expect(executionsController.getProgress(req)).rejects.toThrow(NotImplementedError);
+			expect(workflowSharingService.getSharedWorkflowIds).not.toHaveBeenCalled();
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
+		});
+
+		it('should 400 when the id is neither a positive integer nor a uuid', async () => {
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: 'test' } });
+
+			await expect(executionsController.getProgress(req)).rejects.toThrow(BadRequestError);
+			expect(engineV2ExecutionReader.findProgress).not.toHaveBeenCalled();
 		});
 	});
 
@@ -67,6 +147,22 @@ describe('ExecutionsController', () => {
 
 			await expect(executionsController.update(req)).rejects.toThrow(NotFoundError);
 			expect(executionService.annotate).not.toHaveBeenCalled();
+		});
+
+		it('names who started the execution it returns, so the header keeps the name', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const execution = mock<IExecutionFlattedResponse>({ id: '1', startedById: 'person-1' });
+			executionService.findOne.mockResolvedValue(execution);
+			// A plain object: a deep mock would give `body.tags` a value, and validation rejects it.
+			const req = {
+				params: { id: '1' },
+				body: { vote: 'up' },
+				user: mock<User>(),
+			} as unknown as ExecutionRequest.Update;
+
+			await expect(executionsController.update(req)).resolves.toBe(execution);
+
+			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
 		});
 	});
 

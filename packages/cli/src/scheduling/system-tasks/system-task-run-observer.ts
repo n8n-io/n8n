@@ -61,13 +61,8 @@ export async function observeSystemTaskRun(
 			[SYSTEM_TASK_ATTRIBUTES.mode]: mode,
 		},
 	};
-	// A durable run parents under `scheduler.handoff`. Any other run fires from
-	// a timer callback, whose async context still carries whatever span was
-	// active when the timer was armed, so it needs a fresh trace.
-	const startSpan =
-		mode === 'durable' ? tracing.startSpan.bind(tracing) : tracing.startNewTraceSpan.bind(tracing);
-
-	return await startSpan(spanOptions, async (span: Span) => {
+	// A run has no parent span of its own, so each run needs a fresh trace.
+	return await tracing.startNewTraceSpan(spanOptions, async (span: Span) => {
 		const startedAt = performance.now();
 		emitSystemTaskMetric(eventService, 'system-task-run-started', { name, mode });
 		const outcome = await startRun(task, runSignal).then(

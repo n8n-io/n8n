@@ -3,7 +3,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { HumanMessage } from '@langchain/core/messages';
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import type { RunnableConfig } from '@langchain/core/runnables';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildSupervisorPrompt } from '@/prompts';
 

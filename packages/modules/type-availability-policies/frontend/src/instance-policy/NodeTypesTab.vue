@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, useTemplateRef } from 'vue';
 
 import { useInstancePolicy } from './useInstancePolicy';
@@ -12,7 +11,6 @@ import { useTypeDecorations } from '../policy-access/useTypeDecorations';
 
 const emit = defineEmits<{ open: [name: string]; openProjects: [name: string, label: string] }>();
 
-const i18n = useI18n();
 const instancePolicy = useInstancePolicy();
 const theme = useAppliedTheme();
 const { canManageProjectPolicies } = instancePolicy;
@@ -74,10 +72,9 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
+		kind="node"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
-		:search-placeholder="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.search.node')"
-		:no-match-text="i18n.baseText('typeAvailabilityPolicies.instancePolicy.table.noMatch.node')"
 		show-source
 		:show-project-policies="canManageProjectPolicies"
 		:project-count="instancePolicy.projectCountOf('node')"

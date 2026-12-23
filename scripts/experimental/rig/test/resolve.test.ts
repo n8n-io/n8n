@@ -84,6 +84,24 @@ describe('resolveProcessEnv', () => {
 		expect(env.N8N_PORT).toBeUndefined();
 	});
 
+	it('should give a webhook process its port, queue mode, and its role and component layers', () => {
+		const { ctx, byName } = setup(PRESETS['queue-webhook'].topology);
+		layer('webhook', 'A=role\nB=role\n');
+		layer('webhook-1', 'B=component\n');
+		const { env } = resolveProcessEnv(ctx, byName('webhook-1'));
+		expect(env).toMatchObject({
+			N8N_PORT: '5888',
+			EXECUTIONS_MODE: 'queue',
+			QUEUE_BULL_REDIS_PORT: '6379',
+			DB_TYPE: 'postgresdb',
+			N8N_USER_FOLDER: paths.userFolder('webhook-1'),
+			A: 'role',
+			B: 'component',
+		});
+		expect(env.QUEUE_HEALTH_CHECK_PORT).toBeUndefined();
+		expect(resolveProcessEnv(ctx, byName('main-1')).env.A).toBeUndefined();
+	});
+
 	it('should keep engine-v2 when a layer sets other modules', () => {
 		const { ctx, byName } = setup(PRESETS['enginev2-local'].topology);
 		layer('shared', 'N8N_ENABLED_MODULES=instance-ai\n');
@@ -121,6 +139,25 @@ describe('resolveProcessEnv', () => {
 		const { env } = resolveProcessEnv(ctx, byName('main-1'));
 		expect(env.N8N_ENGINE_AUTH_SECRET).toBeUndefined();
 		expect(env.N8N_ENCRYPTION_KEY).toBe('k');
+	});
+
+	it('should keep the owner credentials of rig away from the components in every layer', () => {
+		const { ctx, byName, topology } = setup(PRESETS.sqlite.topology);
+		writeFileSync(paths.secrets, 'N8N_ENCRYPTION_KEY=k\nRIG_OWNER_PASSWORD=Secret123\n');
+		layer('shared', 'RIG_OWNER_EMAIL=me@n8n.io\n');
+		layer('main', 'RIG_OWNER_FIRST_NAME=Me\n');
+		layer('runner-js', 'RIG_OWNER_LAST_NAME=Mine\n');
+		const main = byName('main-1');
+		const [launcher] = launcherComponents(topology, [main], () => false);
+		const owner = (env: Record<string, string>) =>
+			Object.keys(env).filter((key) => key.startsWith('RIG_OWNER_'));
+
+		expect(
+			owner(resolveProcessEnv({ ...ctx, oneOff: { RIG_OWNER_EMAIL: 'x' } }, main).env),
+		).toEqual([]);
+		expect(owner(resolveLauncherEnv(ctx, launcher).env)).toEqual([]);
+		expect(owner(resolveRunnerEnv(ctx, 'main-1', 'runner-js').env)).toEqual([]);
+		expect(resolveProcessEnv(ctx, main).env.N8N_ENCRYPTION_KEY).toBe('k');
 	});
 
 	it('should pass only safe parent shell keys unless inheritEnv is set', () => {

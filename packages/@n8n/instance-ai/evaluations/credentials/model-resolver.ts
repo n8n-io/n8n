@@ -41,7 +41,7 @@ import {
 	type ModelTier,
 } from './model-tiers';
 import { hasRealCredentialKey } from './seeder';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { agentUnderTestIndex, isDirectAgentRun } from '../harness/agent-run-schema';
 import type { TestCaseCredential, WorkflowTestCase } from '../types';
 

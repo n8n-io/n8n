@@ -288,10 +288,9 @@ describe('PreferencesTable', () => {
 	});
 
 	it('selects the row without opening it when its checkbox is clicked', async () => {
-		const { getAllByRole, emitted } = render([preference({ scopes: WRITABLE })]);
+		const { getByRole, emitted } = render([preference({ scopes: WRITABLE })]);
 
-		// The first checkbox is the header one; the second belongs to the row.
-		await userEvent.click(getAllByRole('checkbox')[1]);
+		await userEvent.click(getByRole('checkbox', { name: 'Select Keep replies short.' }));
 
 		expect(emitted().edit).toBeUndefined();
 		expect(emitted()['update:selection']).toEqual([[['p1']]]);

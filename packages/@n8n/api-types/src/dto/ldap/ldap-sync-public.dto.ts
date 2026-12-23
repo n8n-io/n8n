@@ -1,6 +1,5 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
@@ -11,19 +10,19 @@ import {
 } from './ldap-sync-public.openapi';
 
 const ldapSyncHistoryFields = {
-	id: z.number().int().openapi(ldapSyncHistoryFieldDocs.id),
-	runMode: z.enum(['dry', 'live']).openapi(ldapSyncHistoryFieldDocs.runMode),
-	status: z.string().openapi(ldapSyncHistoryFieldDocs.status),
-	startedAt: z.string().datetime().openapi(ldapSyncHistoryFieldDocs.startedAt),
-	endedAt: z.string().datetime().openapi(ldapSyncHistoryFieldDocs.endedAt),
-	scanned: z.number().int().openapi(ldapSyncHistoryFieldDocs.scanned),
-	created: z.number().int().openapi(ldapSyncHistoryFieldDocs.created),
-	updated: z.number().int().openapi(ldapSyncHistoryFieldDocs.updated),
-	disabled: z.number().int().openapi(ldapSyncHistoryFieldDocs.disabled),
-	error: z.string().openapi(ldapSyncHistoryFieldDocs.error),
+	id: z.number().int().meta(ldapSyncHistoryFieldDocs.id),
+	runMode: z.enum(['dry', 'live']).meta(ldapSyncHistoryFieldDocs.runMode),
+	status: z.string().meta(ldapSyncHistoryFieldDocs.status),
+	startedAt: isoDateTime().meta(ldapSyncHistoryFieldDocs.startedAt),
+	endedAt: isoDateTime().meta(ldapSyncHistoryFieldDocs.endedAt),
+	scanned: z.number().int().meta(ldapSyncHistoryFieldDocs.scanned),
+	created: z.number().int().meta(ldapSyncHistoryFieldDocs.created),
+	updated: z.number().int().meta(ldapSyncHistoryFieldDocs.updated),
+	disabled: z.number().int().meta(ldapSyncHistoryFieldDocs.disabled),
+	error: z.string().meta(ldapSyncHistoryFieldDocs.error),
 };
 
-const ldapSyncHistoryPublicSchema = z.object(ldapSyncHistoryFields).openapi({
+const ldapSyncHistoryPublicSchema = z.object(ldapSyncHistoryFields).meta({
 	description: 'LDAP synchronization history record.',
 	additionalProperties: false,
 });
@@ -34,7 +33,7 @@ export class LdapSyncHistoryPublicDto extends Z.class(ldapSyncHistoryPublicSchem
 
 const ldapSyncHistoryListPublicSchema = z.object({
 	data: z.array(ldapSyncHistoryPublicSchema),
-	nextCursor: z.string().nullable().openapi(ldapSyncHistoryListFieldDocs.nextCursor),
+	nextCursor: z.string().nullable().meta(ldapSyncHistoryListFieldDocs.nextCursor),
 });
 
 export class LdapSyncHistoryListPublicDto extends Z.class(ldapSyncHistoryListPublicSchema.shape) {
@@ -43,10 +42,10 @@ export class LdapSyncHistoryListPublicDto extends Z.class(ldapSyncHistoryListPub
 
 const runLdapSyncPublicSchema = z
 	.object({
-		type: z.enum(['live', 'dry']).openapi(ldapSyncFieldDocs.type),
+		type: z.enum(['live', 'dry']).meta(ldapSyncFieldDocs.type),
 	})
 	.strict()
-	.openapi({
+	.meta({
 		description: 'Request body for triggering an LDAP synchronization.',
 		additionalProperties: false,
 	});

@@ -20,9 +20,9 @@ export class EmbeddingsHuggingFaceInference implements INodeType {
 		icon: 'file:huggingface.svg',
 		group: ['transform'],
 		version: 1,
-		description: 'Use HuggingFace Inference Embeddings',
+		description: 'Use Hugging Face Inference Embeddings',
 		defaults: {
-			name: 'Embeddings HuggingFace Inference',
+			name: 'Embeddings Hugging Face Inference',
 		},
 		credentials: [
 			{

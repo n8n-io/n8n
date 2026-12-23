@@ -9,7 +9,7 @@
 			"system": [
 				{
 					"type": "text",
-					"text": "<built_in_rules>\n- Earlier parts of this conversation can be replaced by an observation log. When you need an exact detail the log left out (an id, a value, a tool result), call read_history instead of guessing.\n</built_in_rules>\n\nYou are a concise assistant. Acknowledge durable facts briefly."
+					"text": "<built_in_rules>\n- Earlier parts of this conversation can be replaced by an observation log. Use read_history to recover missing details. If compacted history lists a call reference, pass it as toolCallRef to recover that result.\n</built_in_rules>\n\nYou are a concise assistant. Acknowledge durable facts briefly."
 				}
 			],
 			"messages": [
@@ -26,10 +26,26 @@
 			"tools": [
 				{
 					"name": "read_history",
-					"description": "Read earlier messages of this conversation, including ones replaced by the observation log. Search by text or page back by time.",
+					"description": "Read earlier messages of this conversation, including ones replaced by the observation log. Look up a tool result by call ID or reference, search by text, or page back by time.",
 					"input_schema": {
 						"type": "object",
 						"properties": {
+							"toolCallId": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4096,
+								"description": "Return one stored tool result by exact call ID. Ignores text search and paging."
+							},
+							"toolCallRef": {
+								"type": "string",
+								"pattern": "^[a-zA-Z0-9_-]{43}$",
+								"description": "Return the stored result for a reference listed in compacted history."
+							},
+							"offset": {
+								"type": "integer",
+								"minimum": 0,
+								"description": "Character offset for a call ID or reference lookup. If truncated, add the returned text length to offset and call again."
+							},
 							"query": {
 								"type": "string",
 								"description": "Case-insensitive text to find. Omit to read the latest messages."

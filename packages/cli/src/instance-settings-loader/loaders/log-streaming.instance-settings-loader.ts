@@ -29,7 +29,7 @@ import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
 const envWebhookSchema = MessageEventBusDestinationWebhookOptionsSchema.omit({ __type: true })
 	.extend({
 		type: z.literal('webhook'),
-		id: z.string().uuid().optional(),
+		id: z.guid().optional(),
 		url: storedDestinationHostSchemas.url,
 	})
 	.strict();
@@ -37,7 +37,7 @@ const envWebhookSchema = MessageEventBusDestinationWebhookOptionsSchema.omit({ _
 const envSyslogSchema = MessageEventBusDestinationSyslogOptionsSchema.omit({ __type: true })
 	.extend({
 		type: z.literal('syslog'),
-		id: z.string().uuid().optional(),
+		id: z.guid().optional(),
 		host: storedDestinationHostSchemas.host,
 	})
 	.strict();
@@ -45,7 +45,7 @@ const envSyslogSchema = MessageEventBusDestinationSyslogOptionsSchema.omit({ __t
 const envSentrySchema = MessageEventBusDestinationSentryOptionsSchema.omit({ __type: true })
 	.extend({
 		type: z.literal('sentry'),
-		id: z.string().uuid().optional(),
+		id: z.guid().optional(),
 		dsn: storedDestinationHostSchemas.url,
 	})
 	.strict();

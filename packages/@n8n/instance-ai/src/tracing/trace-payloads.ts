@@ -285,11 +285,12 @@ function redactTelemetryJsonValue(
 	}
 
 	if (isRecord(value)) {
-		const redacted: Record<string, unknown> = {};
-		for (const [key, entryValue] of Object.entries(value)) {
-			redacted[key] = redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth, redactDates);
-		}
-		return redacted;
+		return Object.fromEntries(
+			Object.entries(value).map(([key, entryValue]) => [
+				key,
+				redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth, redactDates),
+			]),
+		);
 	}
 
 	return sanitizeTraceValue(value);
@@ -1408,10 +1409,9 @@ export function sanitizeTraceValue(value: unknown, depth = 0): unknown {
 		}
 
 		const entries = Object.entries(value).slice(0, MAX_TRACE_OBJECT_KEYS);
-		const sanitized: Record<string, unknown> = {};
-		for (const [key, entryValue] of entries) {
-			sanitized[key] = sanitizeTraceValue(entryValue, depth + 1);
-		}
+		const sanitized: Record<string, unknown> = Object.fromEntries(
+			entries.map(([key, entryValue]) => [key, sanitizeTraceValue(entryValue, depth + 1)]),
+		);
 		if (Object.keys(value).length > entries.length) {
 			sanitized.__truncatedKeys = Object.keys(value).length - entries.length;
 		}
@@ -1463,16 +1463,16 @@ export function sanitizeTracePayload(
 	options: SanitizeTracePayloadOptions = {},
 ): Record<string, unknown> {
 	if (isRecord(value)) {
-		const sanitized: Record<string, unknown> = {};
-		for (const [key, entryValue] of Object.entries(value)) {
-			sanitized[key] =
+		return Object.fromEntries(
+			Object.entries(value).map(([key, entryValue]) => [
+				key,
 				options.conversationText &&
 				TRACE_CONVERSATION_TEXT_KEYS.has(key) &&
 				typeof entryValue === 'string'
 					? capConversationText(entryValue)
-					: sanitizeTraceValue(entryValue);
-		}
-		return sanitized;
+					: sanitizeTraceValue(entryValue),
+			]),
+		);
 	}
 
 	if (value === undefined) {

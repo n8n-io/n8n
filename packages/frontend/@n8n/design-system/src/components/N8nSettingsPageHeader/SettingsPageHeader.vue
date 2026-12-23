@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useSlots, watchEffect } from 'vue';
+import { computed, watchEffect } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import N8nExternalLink from '../N8nExternalLink';
@@ -39,10 +39,28 @@ const props = withDefaults(defineProps<SettingsPageHeaderProps>(), {
 	headingTag: 'h1',
 });
 
-const slots = useSlots();
+export interface SettingsPageHeaderSlots {
+	/** Content before the title and the description, for example an avatar or an icon. */
+	leading?: () => unknown;
+	/** Content after the title, on the same row, for example a status badge. */
+	titleTrailing?: () => unknown;
+	/** Custom description markup. Replaces the `description` prop. */
+	description?: () => unknown;
+	/** Controls at the end of the header, for example a menu of page actions. */
+	actions?: () => unknown;
+}
+
+const slots = defineSlots<SettingsPageHeaderSlots>();
 const { t } = useI18n();
 
 const hasDescription = computed(() => Boolean(props.description || slots.description));
+const showDescriptionRow = computed(() => hasDescription.value || props.showDocsLink);
+/**
+ * With a leading or an actions slot, the header is a grid with these in the side columns. The
+ * title and the description stay direct children of the header in both layouts, because some
+ * pages select them with `header > p`.
+ */
+const hasSideContent = computed(() => Boolean(slots.leading || slots.actions));
 
 // `??` rather than `||`: an explicit empty leading text is a valid way to drop the lead-in.
 const resolvedDocsLabel = computed(() => props.docsLabel ?? t('settingsPageHeader.docsLabel'));
@@ -67,7 +85,16 @@ if (import.meta.env.DEV) {
 </script>
 
 <template>
-	<header :class="$style.header">
+	<header
+		:class="[
+			$style.header,
+			hasSideContent && $style.withSideContent,
+			hasSideContent && showDescriptionRow && $style.twoRows,
+		]"
+	>
+		<div v-if="slots.leading" :class="$style.leading" data-test-id="settings-page-header-leading">
+			<slot name="leading" />
+		</div>
 		<div v-if="slots.titleTrailing" :class="$style.titleRow">
 			<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 				{{ title }}
@@ -77,7 +104,7 @@ if (import.meta.env.DEV) {
 		<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 			{{ title }}
 		</N8nText>
-		<p v-if="hasDescription || showDocsLink" :class="$style.description">
+		<p v-if="showDescriptionRow" :class="$style.description">
 			<slot name="description">
 				<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
 			</slot>
@@ -101,6 +128,9 @@ if (import.meta.env.DEV) {
 				></template
 			>
 		</p>
+		<div v-if="slots.actions" :class="$style.actions" data-test-id="settings-page-header-actions">
+			<slot name="actions" />
+		</div>
 	</header>
 </template>
 
@@ -117,6 +147,40 @@ if (import.meta.env.DEV) {
 	 * (`.content > header + *`), not by an external margin here, so it stays deterministic
 	 * and never relies on margin-collapsing.
 	 */
+}
+
+.withSideContent {
+	display: grid;
+	grid-template-rows: auto;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--spacing--sm);
+	row-gap: var(--spacing--2xs);
+
+	/* The title and the description use the middle column. */
+	> * {
+		grid-column: 2;
+	}
+
+	/* The side columns span all rows, so they center on the title and the description. */
+	> .leading {
+		grid-row: 1 / -1;
+		grid-column: 1;
+	}
+
+	> .actions {
+		grid-row: 1 / -1;
+		grid-column: 3;
+	}
+}
+
+.twoRows {
+	grid-template-rows: auto auto;
+}
+
+.leading,
+.actions {
+	display: flex;
 }
 
 .title {

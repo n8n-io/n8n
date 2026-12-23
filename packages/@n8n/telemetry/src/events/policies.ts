@@ -1,3 +1,4 @@
+import { projectTypeSchema } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
@@ -12,6 +13,9 @@ const blockedViolation = z.object({
 		.nullable()
 		.describe('The blocked type name. Null for a subject type that is not a type name'),
 	scope: z.string().nullable().describe("Which level objected, usually 'instance' or 'project'"),
+	managed_by: z
+		.enum(['n8n', 'admin'])
+		.describe("Who sets the policy: 'n8n' for a policy of n8n itself, 'admin' for an admin policy"),
 	matched_rule: z
 		.boolean()
 		.describe(
@@ -62,6 +66,12 @@ export const POLICIES_TELEMETRY = defineTelemetryEvents({
 				.optional()
 				.describe('The node that asked to decrypt the credential'),
 			project_id: z.string().nullable(),
+			project_type: z
+				.enum(projectTypeSchema.options)
+				.optional()
+				.describe(
+					'The type of the project that owns the run. Only at executionAdmission, and absent when the run does not know it',
+				),
 		}),
 	},
 	USER_JUMPED_TO_POLICY_VIOLATION: {

@@ -8,7 +8,9 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { stringify } from 'flatted';
 import type { AnnotationVote, ExecutionStatus, IWorkflowBase } from 'n8n-workflow';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
 import { Telemetry } from '@/telemetry';
@@ -49,6 +51,7 @@ export async function createExecution(
 		binaryDataSizeBytes,
 		workflowVersionId,
 		tracingContext,
+		startedById,
 	} = attributes;
 
 	const execution = await Container.get(ExecutionRepository).save({
@@ -65,6 +68,7 @@ export async function createExecution(
 		...(binaryDataSizeBytes !== undefined && { binaryDataSizeBytes }),
 		...(workflowVersionId !== undefined && { workflowVersionId }),
 		...(tracingContext !== undefined && { tracingContext }),
+		...(startedById !== undefined && { startedById }),
 	});
 
 	if (metadata?.length) {
@@ -80,7 +84,7 @@ export async function createExecution(
 	await Container.get(DataSource)
 		.getRepository(ExecutionData)
 		.save({
-			data: data ?? '[]',
+			data: data ?? stringify(createEmptyRunExecutionData()),
 			workflowData: workflow ?? {},
 			executionId: execution.id,
 		});

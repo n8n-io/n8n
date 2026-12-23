@@ -6,8 +6,10 @@ import type { PromptTemplate } from '@langchain/core/prompts';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 
-import type { N8nStructuredOutputParser } from './N8nStructuredOutputParser';
 import { logAiEvent } from '@n8n/ai-utilities';
+
+import type { N8nStructuredOutputParser } from './N8nStructuredOutputParser';
+import { toParserInputText } from './parserInput';
 
 export class N8nOutputFixingParser extends BaseOutputParser {
 	lc_namespace = ['langchain', 'output_parsers', 'fix'];
@@ -62,9 +64,12 @@ export class N8nOutputFixingParser extends BaseOutputParser {
 					completion,
 					error: error.message,
 					instructions: this.getFormatInstructions(),
-				})) as AIMessage;
+				})) as string | AIMessage;
 
-				const resultText = result.content.toString();
+				const resultText =
+					typeof result === 'string' || typeof result.text === 'string'
+						? toParserInputText(result)
+						: result.content.toString();
 				const parsed = await this.outputParser.parse(resultText, callbacks);
 
 				// Add the successfully parsed output to the context

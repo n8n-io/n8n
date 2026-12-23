@@ -5,6 +5,17 @@ import {
 } from '../credential-field-mapping';
 
 describe('mapCredentialForProvider', () => {
+	it('maps the Ollama server URL and optional proxy key', () => {
+		expect(
+			mapCredentialForProvider('ollama', { apiKey: '', baseUrl: 'http://localhost:11434' }),
+		).toEqual({ apiKey: '', baseURL: 'http://localhost:11434' });
+		expect(
+			mapCredentialForProvider('ollama', {
+				apiKey: 'proxy-key',
+				baseUrl: 'https://models.example.com',
+			}),
+		).toEqual({ apiKey: 'proxy-key', baseURL: 'https://models.example.com' });
+	});
 	it.each([
 		'https://ai-gateway.vercel.sh/v4/ai',
 		'https://gateway.example.com/v4/ai',
@@ -157,6 +168,23 @@ describe('mapCredentialForProvider', () => {
 				oauthClientSecret: 'client-secret',
 				oauthAccessTokenUrl: 'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
 				oauthTokenData: { access_token: 'stored-token' },
+			});
+		});
+
+		it('maps an Entra credential that has no stored token yet', () => {
+			expect(
+				mapCredentialForProvider('azure-openai', {
+					apiVersion: '2024-02-01',
+					endpointType: 'foundry',
+					foundryEndpoint: 'https://my-resource.services.ai.azure.com/openai/v1',
+					clientId: 'client-id',
+					clientSecret: 'client-secret',
+					accessTokenUrl: 'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
+				}),
+			).toMatchObject({
+				oauthClientId: 'client-id',
+				oauthClientSecret: 'client-secret',
+				oauthAccessTokenUrl: 'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
 			});
 		});
 

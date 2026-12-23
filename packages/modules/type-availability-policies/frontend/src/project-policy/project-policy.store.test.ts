@@ -51,6 +51,7 @@ const slack = (
 	matchedRuleId: null,
 	optInAvailable: false,
 	blockedAllow: false,
+	instanceAccess: access === 'deny' && scope === 'instance' ? 'deny' : 'allow',
 });
 
 const accessResponse = (
@@ -340,7 +341,7 @@ describe('useProjectPolicyStore', () => {
 		])('%s', async (_name, availabilityProject, reloads) => {
 			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
 			const availability = useTypeAvailabilityPoliciesStore();
-			availability.requestedProjectId = availabilityProject;
+			availability.requestedSource = { projectId: availabilityProject };
 			const store = openStore();
 			await store.load(['node']);
 
@@ -380,6 +381,90 @@ describe('useProjectPolicyStore', () => {
 
 			expect(result).toEqual({ status: 'notEditable', sent: true });
 			expect(store.notEditable.node).toBe(true);
+		});
+
+		it('takes the policy of a scope added again, at a lower version, when a save finds a conflict', async () => {
+			const addedAgain = { ...policy(1), scopeId: 'scope-2' };
+			mocks.fetchProjectPolicy.mockResolvedValueOnce(policy(3)).mockResolvedValue(addedAgain);
+			mocks.setProjectTypeAccess
+				.mockRejectedValueOnce(conflict())
+				.mockResolvedValue({ ...written(2, [DENY_SLACK]), scopeId: 'scope-2' });
+			const store = openStore();
+			await store.load(['node']);
+
+			const result = await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(result.status).toBe('changed');
+			expect(store.policies.node).toMatchObject({ scopeId: 'scope-2', version: 1 });
+
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(mocks.setProjectTypeAccess).toHaveBeenLastCalledWith(
+				expect.anything(),
+				'node',
+				'project-1',
+				{ changes: DENY_SLACK_CHANGE, version: 1 },
+			);
+		});
+
+		it('keeps the access that a save returns for a scope added again, when the access read failed', async () => {
+			mocks.fetchProjectPolicy
+				.mockResolvedValueOnce(policy(3))
+				.mockResolvedValue({ ...policy(1), scopeId: 'scope-2' });
+			mocks.fetchProjectAccess.mockResolvedValueOnce(accessResponse(3));
+			mocks.setProjectTypeAccess
+				.mockRejectedValueOnce(conflict())
+				.mockResolvedValue({ ...written(2, [DENY_SLACK]), scopeId: 'scope-2' });
+			const store = openStore();
+			await store.load(['node']);
+			mocks.fetchProjectAccess.mockRejectedValueOnce(new Error('Could not read the access'));
+
+			const first = await store.setAccess('node', DENY_SLACK_CHANGE);
+			const second = await store.setAccess('node', DENY_SLACK_CHANGE);
+
+			expect(first).toMatchObject({ status: 'changed', accessError: expect.any(Error) });
+			expect(second.status).toBe('saved');
+			expect(store.typeAccess.node?.version).toBe(2);
+			expect(store.typeAccess.node?.types.get(SLACK)).toMatchObject({
+				access: 'deny',
+				scope: 'project',
+			});
+			expect(store.isCurrent('node')).toBe(true);
+		});
+
+		it('makes the policy editable and reloads the availability when the policy of a new scope arrives at a lower version', async () => {
+			mocks.fetchProjectPolicy
+				.mockResolvedValueOnce(policy(3))
+				.mockResolvedValueOnce(policy(3))
+				.mockResolvedValue({ ...policy(1), scopeId: 'scope-2' });
+			mocks.setProjectTypeAccess.mockRejectedValue(conflict());
+			const availability = useTypeAvailabilityPoliciesStore();
+			availability.requestedSource = { projectId: 'project-1' };
+			const store = openStore();
+			await store.load(['node']);
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+			expect(store.notEditable.node).toBe(true);
+			expect(availability.reload).not.toHaveBeenCalled();
+
+			await store.load(['node']);
+
+			expect(store.notEditable.node).toBe(false);
+			expect(availability.reload).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps the saved policy when a read of a project with no policy ends late', async () => {
+			const late = createDeferredPromise<ProjectPolicy<'node'>>();
+			mocks.fetchProjectPolicy.mockReturnValueOnce(late.promise);
+			mocks.setProjectTypeAccess.mockResolvedValue(written(2, [DENY_SLACK]));
+			const store = openStore();
+			store.policies.node = policy(1);
+
+			const load = store.load(['node']);
+			await store.setAccess('node', DENY_SLACK_CHANGE);
+			late.resolve({ ...policy(0), scopeId: null });
+			await load;
+
+			expect(store.policies.node?.version).toBe(2);
 		});
 	});
 

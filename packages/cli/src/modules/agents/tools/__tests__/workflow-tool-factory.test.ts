@@ -29,6 +29,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import { runNested, runsInParentPlace, turnDepth } from '../../queue/agent-turn-nesting';
 import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
@@ -99,6 +100,29 @@ describe('executeWorkflow → execution classification', () => {
 			expect(
 				runData.executionData?.executionData?.nodeExecutionStack[0].data.main[0]?.[0]?.json,
 			).toEqual({ value: 1 });
+		},
+	);
+
+	it.each([
+		{ detached: false, inParentPlace: true },
+		{ detached: true, inParentPlace: false },
+	])(
+		'runs the sub-workflow one level deeper, in the place of its parent: $inParentPlace, when detached is $detached',
+		async ({ detached, inParentPlace }) => {
+			let inRun: { depth: number; inParentPlace: boolean } | undefined;
+			const run = vi.fn().mockImplementation(async () => {
+				inRun = { depth: turnDepth(), inParentPlace: runsInParentPlace() };
+				return 'exec-1';
+			});
+
+			// The caller already runs in a workflow tool of an agent turn.
+			await runNested(
+				async () =>
+					await executeWorkflow(workflow, triggerNode, {}, { ...buildContext(run), detached }),
+			);
+
+			// A detached run still counts toward the depth, so a loop through it stops.
+			expect(inRun).toEqual({ depth: 2, inParentPlace });
 		},
 	);
 
@@ -1153,6 +1177,27 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
 		expect(runData.executionData?.parentAgentRun?.agentServiceAccountId).toBe('sa-1');
 		expect(runData.userId).toBeUndefined();
+	});
+
+	it('checks workflow credentials as the acting user', async () => {
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Lookup workflow' }, {
+			...buildContext(run, {
+				workflowLoader,
+				agentId: 'agent-1',
+				userId: 'asker-1',
+				actingUserId: 'publisher-1',
+			}),
+			projectId: 'project-1',
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+		await tool.handler?.({}, agentCtx as never);
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.userId).toBe('publisher-1');
+		expect(runData.executionData?.parentAgentRun?.userId).toBe('asker-1');
 	});
 
 	it('omits the integration type for a run with no chat platform', async () => {

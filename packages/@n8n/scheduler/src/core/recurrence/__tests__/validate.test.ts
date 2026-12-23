@@ -62,6 +62,49 @@ describe('validateSchedule', () => {
 				}),
 			).toThrow(InvalidScheduleError);
 		});
+
+		it('accepts a valid cron expression of exactly 1024 characters', () => {
+			const expression = `${' '.repeat(1012)}0 0 12 * * *`;
+			expect(expression.length).toBe(1024);
+
+			expect(() =>
+				validateSchedule({
+					kind: 'cron',
+					cronExpression: expression as unknown as CronExpression,
+					timezone: 'UTC',
+				}),
+			).not.toThrow();
+		});
+
+		it.each([
+			{
+				label: '1025 characters',
+				expression: '0'.repeat(1025),
+				expectedLength: 1025,
+			},
+			{
+				label: '2,000,000 characters',
+				expression: `${'* '.repeat(4)}${'*,'.repeat(999_996)}`,
+				expectedLength: 2_000_000,
+			},
+		])(
+			'rejects a cron expression of $label with InvalidScheduleError',
+			({ expression, expectedLength }) => {
+				expect(expression.length).toBe(expectedLength);
+
+				const validate = () =>
+					validateSchedule({
+						kind: 'cron',
+						cronExpression: expression as unknown as CronExpression,
+						timezone: 'UTC',
+					});
+
+				expect(validate).toThrow(InvalidScheduleError);
+				expect(validate).toThrow(
+					`Cron expression exceeds maximum length of 1024 characters (got ${expectedLength})`,
+				);
+			},
+		);
 	});
 
 	describe('recurring_cron', () => {

@@ -9,7 +9,7 @@ import { AGENT_APPROVAL_MODULE, LEGACY_AGENT_APPROVAL_MODULE } from '@n8n/consta
 import type { ModuleInterface, SystemTaskClass } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
+import { BinaryDataConfig, InstanceSettings } from 'n8n-core';
 
 @BackendModule({ name: 'agents' })
 export class AgentsModule implements ModuleInterface {
@@ -46,6 +46,12 @@ export class AgentsModule implements ModuleInterface {
 		);
 		registerGymSimulationBackend();
 
+		// In queue mode and multi-main, the mains share the worlds of test chats through Redis.
+		const { shareTestChatWorldsInScaling } = await import(
+			'./simulation/redis-simulation-world-store.js'
+		);
+		shareTestChatWorldsInScaling();
+
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
@@ -53,6 +59,7 @@ export class AgentsModule implements ModuleInterface {
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');
+		await import('./agent-wakeups.controller.js');
 		await import('./agents.controller.js');
 		await import('./agents-settings.controller.js');
 		await import('./agents-config.controller.js');
@@ -85,6 +92,16 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentExecutionService } = await import('./agent-execution.service.js');
 		Container.get(AgentExecutionService);
 
+		// Loaded for its shutdown hook. Turns can run on every instance type.
+		await import('./agent-shutdown-drain.service.js');
+
+		// Registers itself with the execution service, so chat platform users
+		// learn when their turn is interrupted.
+		const { AgentInterruptedReplyNotifier } = await import(
+			'./integrations/agent-interrupted-reply-notifier.service.js'
+		);
+		Container.get(AgentInterruptedReplyNotifier);
+
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
 
@@ -115,11 +132,16 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
 
+		// Model usage shows agent names through this lookup: system agents too, archived agents too.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map((await agentRepository.findNamesByIds(agentIds)).map(({ id, name }) => [id, name])),
+		});
+
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
-
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		Container.get(AgentRuntimeCacheService);
 
 		const { AgentHistoryRepository } = await import('./repositories/agent-history.repository.js');
 		Container.get(AgentHistoryRepository);
@@ -192,13 +214,24 @@ export class AgentsModule implements ModuleInterface {
 		const taskService = Container.get(AgentTaskService);
 		const logger = Container.get(Logger);
 		const instanceSettings = Container.get(InstanceSettings);
+
+		const { AgentClusterService } = await import('./agent-cluster.service.js');
+		const { warnIfAgentFilesAreLocal } = await import('./agent-storage-check.js');
+		warnIfAgentFilesAreLocal(
+			Container.get(AgentClusterService),
+			Container.get(BinaryDataConfig),
+			logger,
+		);
+
 		if (instanceSettings.instanceType === 'main') {
 			const { AgentMessageQueueConsumer } = await import(
 				'./agent-message-queue-consumer.service.js'
 			);
 			Container.get(AgentMessageQueueConsumer).start();
 			// Loaded for its pubsub decorator
-			await import('./background/agent-background-job.service.js');
+			const { AgentBackgroundJobService } = await import(
+				'./background/agent-background-job.service.js'
+			);
 			await import('./background/agent-wake.service.js');
 
 			const { AgentInterruptedExecutionSweeper } = await import(
@@ -209,14 +242,25 @@ export class AgentsModule implements ModuleInterface {
 				.catch((error: unknown) => {
 					logger.error('[Agents] Interrupted execution sweep failed', { error });
 				});
+
+			// A browser session and its captured secrets live in the memory of one process. A browser
+			// task that waited for the user before this start cannot continue, so it fails now and
+			// does not wait until it expires.
+			const { needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
+				'./cloud-browser/cloud-browser.constants.js'
+			);
+			void Container.get(AgentBackgroundJobService)
+				.failSuspensionsOfEndedTools(needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR)
+				.catch((error: unknown) => {
+					logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
+				});
 		}
 
-		// Workers never receive inbound platform events: no webhook route, no polling
-		// loop. Holding channels there would connect adapters nothing reads and, now
-		// that startups are reported, publish status rows for a process that cannot
-		// serve the channel either way. Webhook instances do serve the agent webhook
-		// route, so they keep their channels.
-		if (instanceSettings.instanceType !== 'worker') {
+		// Only mains receive inbound platform events. The agent webhook route lives on
+		// an agents controller, and webhook processes do not mount controllers, so
+		// neither workers nor webhook processes can serve a channel. Holding channels
+		// there would connect adapters nothing reads and publish misleading status rows.
+		if (instanceSettings.instanceType === 'main') {
 			channelReconciler.init();
 		}
 
@@ -243,14 +287,26 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentTaskJobRegistrar } = await import('./scheduling/agent-task-job-registrar.js');
 			const registrar = Container.get(AgentTaskJobRegistrar);
 
+			const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
+			const durableScheduler = Container.get(DurableScheduler);
+
+			if (durableScheduler.isActive()) {
+				const { AgentWakeupTimerTaskHandler } = await import(
+					'./scheduling/agent-wakeup-timer-task-handler.js'
+				);
+				const wakeupTimerHandler = Container.get(AgentWakeupTimerTaskHandler);
+				durableScheduler.registerTaskHandler(wakeupTimerHandler.taskType, wakeupTimerHandler);
+			} else {
+				const { AgentWakeupTimerService } = await import(
+					'./scheduling/agent-wakeup-timer.service.js'
+				);
+				void Container.get(AgentWakeupTimerService).rearmPendingLocalTimers();
+			}
+
 			if (registrar.isEnabled()) {
 				const { AgentTaskTaskHandler } = await import('./scheduling/agent-task-task-handler.js');
-				const { DurableScheduler } = await import('@/scheduling/durable-scheduler.js');
 				const agentTaskHandler = Container.get(AgentTaskTaskHandler);
-				Container.get(DurableScheduler).registerTaskHandler(
-					agentTaskHandler.taskType,
-					agentTaskHandler,
-				);
+				durableScheduler.registerTaskHandler(agentTaskHandler.taskType, agentTaskHandler);
 			}
 
 			try {
@@ -350,6 +406,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -402,6 +459,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

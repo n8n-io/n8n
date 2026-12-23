@@ -43,6 +43,18 @@ describe('N8nEmptyState', () => {
 		expect(wrapper.html()).toMatchSnapshot();
 	});
 
+	describe('border', () => {
+		it('should show the border by default', () => {
+			const wrapper = render(N8nEmptyState, { props: { heading: 'Headline' } });
+			expect(wrapper.getByTestId('empty-state')).not.toHaveClass('hideBorder');
+		});
+
+		it('should hide the border when hideBorder is true', () => {
+			const wrapper = render(N8nEmptyState, { props: { heading: 'Headline', hideBorder: true } });
+			expect(wrapper.getByTestId('empty-state')).toHaveClass('hideBorder');
+		});
+	});
+
 	describe('small size', () => {
 		// The tooltip stays real: its stub drops the button that it wraps.
 		const stubs = ['N8nText', 'N8nButton', 'N8nCallout', 'N8nIcon'];

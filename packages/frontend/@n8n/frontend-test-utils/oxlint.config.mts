@@ -1,4 +1,4 @@
-import { frontendConfig } from '@n8n/oxlint-config/frontend';
+import { frontendConfig, tournamentRootImport } from '@n8n/oxlint-config/frontend';
 import { defineConfig } from 'oxlint';
 
 export default defineConfig({
@@ -14,6 +14,7 @@ export default defineConfig({
 		'no-restricted-imports': [
 			'error',
 			{
+				paths: [tournamentRootImport],
 				patterns: [
 					{
 						// `**`, not `*`: a `*` never crosses a `/`, so `'@/*'` would miss

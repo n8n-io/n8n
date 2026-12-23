@@ -1,0 +1,34 @@
+operationId: deleteExecutionLimitScopePolicy
+tags:
+  - ExecutionLimits
+summary: 'Preview: Remove the execution limit policy of a scope'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Removes the named policy of the scope. When you remove the policy of the `newProjects` scope, new team projects get no policy, and existing team projects keep their policy. When you remove the policy of the `personalProjects` scope, personal projects have no limit of their own. When the scope has no policy, returns 204 and changes nothing. Supported scopes are `newProjects` and `personalProjects`. Another scope returns 400.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+      enum:
+        - newProjects
+        - personalProjects
+    required: true
+    description: The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.
+    name: scope
+    in: path
+responses:
+  '204':
+    description: Operation successful.
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

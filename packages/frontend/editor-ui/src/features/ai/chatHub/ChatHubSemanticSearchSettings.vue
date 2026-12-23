@@ -10,8 +10,7 @@ import {
 	type ChatHubSemanticSearchSettings,
 	type ChatHubVectorStoreProvider,
 } from '@n8n/api-types';
-import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nSelect2, N8nText, N8nTooltip, type SelectValue } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, ref, watch } from 'vue';
@@ -62,6 +61,32 @@ const vectorStoreCredentialType = computed(() => {
 const embeddingProviderOptions = computed(() =>
 	chatHubLLMProviderSchema.options.filter((provider) => provider in EMBEDDINGS_NODE_TYPE_MAP),
 );
+
+const vectorStoreItems = computed(() =>
+	chatHubVectorStoreProviderSchema.options.map((option) => ({
+		value: option,
+		label: vectorStoreProviderDisplayNames[option],
+	})),
+);
+
+const embeddingItems = computed(() =>
+	embeddingProviderOptions.value.map((option) => ({
+		value: option,
+		label: providerDisplayNames[option],
+	})),
+);
+
+function onVectorStoreSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	if (!(chatHubVectorStoreProviderSchema.options as readonly string[]).includes(value)) return;
+	void onVectorStoreProviderChange(value as ChatHubVectorStoreProvider);
+}
+
+function onEmbeddingSelect(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	if (!(embeddingProviderOptions.value as readonly string[]).includes(value)) return;
+	void onEmbeddingModelProviderChange(value as ChatHubLLMProvider);
+}
 
 const vectorStoreTooltip = computed(() => {
 	const issue = semanticSearchReadiness.value.vectorStoreIssue;
@@ -242,20 +267,15 @@ watch(
 						<N8nText size="small" color="text-light" tag="span" :class="$style.controlLabel">
 							{{ i18n.baseText('settings.chatHub.label.provider') }}
 						</N8nText>
-						<N8nSelect
+						<N8nSelect2
 							:model-value="
 								settings.vectorStore.provider ?? chatHubVectorStoreProviderSchema.options[0]
 							"
+							:items="vectorStoreItems"
 							size="small"
-							@update:model-value="onVectorStoreProviderChange"
-						>
-							<N8nOption
-								v-for="option in chatHubVectorStoreProviderSchema.options"
-								:key="option"
-								:value="option"
-								:label="vectorStoreProviderDisplayNames[option]"
-							/>
-						</N8nSelect>
+							:class="$style.typeSelect"
+							@update:model-value="onVectorStoreSelect"
+						/>
 					</div>
 					<div :class="$style.labeledControl">
 						<N8nText size="small" color="text-light" tag="span" :class="$style.controlLabel">
@@ -293,19 +313,13 @@ watch(
 						<N8nText size="small" color="text-light" tag="span" :class="$style.controlLabel">
 							{{ i18n.baseText('settings.chatHub.label.provider') }}
 						</N8nText>
-						<N8nSelect
+						<N8nSelect2
 							:model-value="settings.embeddingModel.provider ?? embeddingProviderOptions[0]"
+							:items="embeddingItems"
 							size="small"
 							:class="$style.typeSelect"
-							@update:model-value="onEmbeddingModelProviderChange"
-						>
-							<N8nOption
-								v-for="option in embeddingProviderOptions"
-								:key="option"
-								:value="option"
-								:label="providerDisplayNames[option]"
-							/>
-						</N8nSelect>
+							@update:model-value="onEmbeddingSelect"
+						/>
 					</div>
 					<div :class="$style.labeledControl">
 						<N8nText size="small" color="text-light" tag="span" :class="$style.controlLabel">
@@ -399,6 +413,10 @@ watch(
 
 .credentialPicker {
 	width: 300px;
+}
+
+.typeSelect {
+	width: 200px;
 }
 
 .iconReady {

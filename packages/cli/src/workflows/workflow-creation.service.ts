@@ -1,6 +1,12 @@
-import { isSafeObjectKey, type RedactionFloor } from '@n8n/api-types';
+import {
+	isGeneratedWorkflowId,
+	isValidSourceWorkflowId,
+	type CustomFieldValuesInput,
+	type RedactionFloor,
+} from '@n8n/api-types';
 import { LicenseState, Logger } from '@n8n/backend-common';
-import { EventService, CredentialsFinderService, loginIdOf } from '@n8n/backend-services';
+import { EventService, CredentialsFinderService, loginOf } from '@n8n/backend-services';
+import { WorkflowsConfig } from '@n8n/config';
 import type { EntityManager, User, Project, Folder, OperationContext } from '@n8n/db';
 import {
 	ProjectRepository,
@@ -29,6 +35,7 @@ import { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { FolderService } from '@/services/folder.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { TagService } from '@/services/tag.service';
@@ -85,6 +92,8 @@ export class WorkflowCreationService {
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
 		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 		private readonly workflowEngineDefaults: WorkflowEngineDefaults,
+		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	/**
@@ -103,12 +112,13 @@ export class WorkflowCreationService {
 					credentialIds,
 					user,
 					scopes,
-					{ ignoreGlobalOverride: true },
+					{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 				)
 			: await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
 					credentialIds,
 					user,
 					scopes,
+					{ excludeSeeOnlyRoles: true },
 				);
 	}
 
@@ -187,6 +197,20 @@ export class WorkflowCreationService {
 		};
 	}
 
+	private assertPresetIdAllowed(id: string, source: WorkflowActionSource) {
+		// A package import keeps the id of the source instance, which can be a legacy or UUID id.
+		if (source === 'import' || this.workflowsConfig.allowCustomIds) {
+			if (!isValidSourceWorkflowId(id)) throw new BadRequestError('Invalid workflow id');
+			return;
+		}
+
+		if (!isGeneratedWorkflowId(id)) {
+			throw new BadRequestError(
+				'Custom workflow ids are disabled. Remove the id, or set N8N_WORKFLOWS_ALLOW_CUSTOM_IDS=true.',
+			);
+		}
+	}
+
 	async createWorkflow(
 		user: User,
 		newWorkflow: WorkflowEntity,
@@ -201,7 +225,10 @@ export class WorkflowCreationService {
 			source?: WorkflowActionSource;
 			versionName?: string;
 			versionDescription?: string;
+			/** For a caller that fills the workflow in a following update, which writes the first real version. */
+			skipHistoryVersion?: boolean;
 			batchContext?: WorkflowCreateBatchContext;
+			customFields?: CustomFieldValuesInput;
 		} = {},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity> {
@@ -216,13 +243,12 @@ export class WorkflowCreationService {
 			source = 'ui',
 			versionName,
 			versionDescription,
+			skipHistoryVersion = false,
 			batchContext,
+			customFields,
 		} = options;
 
-		// Callers can preset the id, so every create path applies the REST workflow id rule.
-		if (newWorkflow.id && !isSafeObjectKey(newWorkflow.id)) {
-			throw new BadRequestError('Invalid workflow id');
-		}
+		if (newWorkflow.id) this.assertPresetIdAllowed(newWorkflow.id, source);
 
 		// Ensure workflow is created as inactive
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -432,17 +458,25 @@ export class WorkflowCreationService {
 
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
 
-				await this.workflowHistoryService.saveVersion(
-					user,
-					workflow,
-					workflow.id,
-					autosaved,
-					source,
-					transactionManager,
-					versionName || versionDescription
-						? { name: versionName, description: versionDescription }
-						: undefined,
-				);
+				if (customFields) {
+					await this.customFieldValues.write('workflow', workflow.id, customFields, trxCtx, {
+						isNew: true,
+					});
+				}
+
+				if (!skipHistoryVersion) {
+					await this.workflowHistoryService.saveVersion(
+						user,
+						workflow,
+						workflow.id,
+						autosaved,
+						source,
+						transactionManager,
+						versionName || versionDescription
+							? { name: versionName, description: versionDescription }
+							: undefined,
+					);
+				}
 
 				return await this.workflowFinderService.findWorkflowForUser(
 					workflow.id,
@@ -482,7 +516,7 @@ export class WorkflowCreationService {
 			projectType: project.type,
 			uiContext,
 			source,
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		return savedWorkflow;

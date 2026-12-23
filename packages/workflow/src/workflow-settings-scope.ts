@@ -1,5 +1,5 @@
 import isEqual from 'lodash/isEqual';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { WORKFLOW_ENGINE_TYPES } from './constants';
 import type { IWorkflowSettings } from './interfaces';

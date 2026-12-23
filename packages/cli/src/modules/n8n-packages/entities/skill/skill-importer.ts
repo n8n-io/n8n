@@ -45,12 +45,6 @@ type SkillDecision =
 	| { kind: 'keep'; id: string; name: string }
 	| { kind: 'issue'; message: string };
 
-/** The skill that the import compares and writes, with its latest destination version. */
-interface DestinationSkill {
-	skill: SerializedSkill;
-	row: LatestSkill | undefined;
-}
-
 /**
  * Plans and writes the skills that imported Agents reference. Every write goes through
  * `SkillService`, with the permission checks of the skills UI.
@@ -426,20 +420,34 @@ export class SkillImporter {
 	 * the skill that had the package ID. Returns nothing when other scopes own the package
 	 * ID and the ID of the copy.
 	 */
-	private async destinationSkill(
-		packaged: SerializedSkill,
+	async destinationSkill<T extends { id: string }>(
+		packaged: T,
 		target: SkillTarget,
 		row: LatestSkill | undefined,
-	): Promise<DestinationSkill | undefined> {
+	): Promise<{ skill: T; row: LatestSkill | undefined } | undefined> {
 		if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
-		const id = copyIdOf(packaged.id, target);
-		const copy = (await this.skillService.findLatest([id])).get(id);
-		if (copy && isSameSkillTarget(copy.target, target)) {
-			return { skill: { ...packaged, id }, row: copy };
-		}
-		if (!row) return { skill: packaged, row: undefined };
-		if (copy) return undefined;
-		return { skill: { ...packaged, id }, row: undefined };
+		const copyId = copyIdOf(packaged.id, target);
+		const copy = (await this.skillService.findLatest([copyId])).get(copyId);
+		return resolveDestinationSkill(packaged, target, row, copy);
+	}
+
+	/** Match snapshot dependencies with one lookup for source and prior-copy identities. */
+	async destinationSkills<T extends { id: string }>(
+		selections: Array<{ skill: T; target: SkillTarget }>,
+	) {
+		if (!selections.length) return [];
+		const ids = [
+			...new Set(selections.flatMap(({ skill, target }) => [skill.id, copyIdOf(skill.id, target)])),
+		];
+		const existing = await this.skillService.findLatest(ids);
+		return selections.map(({ skill, target }) =>
+			resolveDestinationSkill(
+				skill,
+				target,
+				existing.get(skill.id),
+				existing.get(copyIdOf(skill.id, target)),
+			),
+		);
 	}
 
 	private async createNameProblem(
@@ -646,4 +654,19 @@ function nameClashIssues(
 		const message = `Skill name "${name}" is hard to tell apart from another skill name of this Agent. Rename one of the skills.`;
 		return [skillIssue(item.sourceAgentId, id, message)];
 	});
+}
+
+function resolveDestinationSkill<T extends { id: string }>(
+	packaged: T,
+	target: SkillTarget,
+	row: LatestSkill | undefined,
+	copy: LatestSkill | undefined,
+): { skill: T; row: LatestSkill | undefined } | undefined {
+	if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
+	const id = copyIdOf(packaged.id, target);
+	if (copy && isSameSkillTarget(copy.target, target))
+		return { skill: { ...packaged, id }, row: copy };
+	if (!row) return { skill: packaged, row: undefined };
+	if (copy) return undefined;
+	return { skill: { ...packaged, id }, row: undefined };
 }

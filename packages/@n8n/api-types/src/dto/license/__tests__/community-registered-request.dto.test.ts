@@ -8,7 +8,10 @@ describe('CommunityRegisteredRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.error?.issues[0]).toEqual(
-			expect.objectContaining({ message: 'Required', path: ['email'] }),
+			expect.objectContaining({
+				message: 'Invalid input: expected string, received undefined',
+				path: ['email'],
+			}),
 		);
 	});
 
@@ -21,7 +24,7 @@ describe('CommunityRegisteredRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		expect(result.error?.issues[0]).toEqual(
-			expect.objectContaining({ message: 'Invalid email', path: ['email'] }),
+			expect.objectContaining({ message: 'Invalid email address', path: ['email'] }),
 		);
 	});
 });

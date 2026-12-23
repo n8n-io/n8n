@@ -10,7 +10,7 @@ import {
 	type CodeBuilderGetToolOptions,
 	type NodeRequest,
 } from '@n8n/ai-utilities/node-catalog';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Create the simplified node get tool for code builder.

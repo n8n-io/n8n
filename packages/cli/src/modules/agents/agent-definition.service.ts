@@ -112,9 +112,16 @@ export class AgentDefinitionService {
 		};
 	}
 
-	async readVersion(version: AgentHistory, ctx: OperationContext = {}): Promise<AgentDefinition> {
+	async readVersion(
+		version: AgentHistory,
+		ctx: OperationContext = {},
+		options: { skills?: 'content' | 'references' } = {},
+	): Promise<AgentDefinition> {
 		const tasks = await this.taskSnapshotRepository.findByVersionId(version.versionId, ctx);
-		const { skillRefs, skills } = await this.agentSkillRefs.readVersion(version, ctx);
+		const { skillRefs, skills } =
+			options.skills === 'references'
+				? { skillRefs: await this.agentSkillRefs.pinnedRefsForVersion(version, ctx), skills: {} }
+				: await this.agentSkillRefs.readVersion(version, ctx);
 		return {
 			...getAgentDefinitionContent(version, skillRefs, skills),
 			tasks: new Map(tasks.map((task) => [task.taskId, getAgentTaskBody(task)])),

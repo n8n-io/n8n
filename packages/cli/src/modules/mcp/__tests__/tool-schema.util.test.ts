@@ -1,12 +1,11 @@
-import { zodToDraft202012 } from '@n8n/ai-utilities/json-schema';
 import { z } from 'zod';
 
 import { shapeToStandardSchema } from '../tool-schema.util';
 
 // Pass through to the real conversion, so the tests can count the calls.
-vi.mock('@n8n/ai-utilities/json-schema', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/ai-utilities/json-schema')>();
-	return { ...actual, zodToDraft202012: vi.fn(actual.zodToDraft202012) };
+vi.mock('zod', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('zod')>();
+	return { ...actual, z: { ...actual.z, toJSONSchema: vi.fn(actual.z.toJSONSchema) } };
 });
 
 describe('shapeToStandardSchema', () => {
@@ -29,6 +28,21 @@ describe('shapeToStandardSchema', () => {
 			},
 			required: ['limit'],
 		});
+	});
+
+	// zod 4.6 rejects a missing key for `z.custom()` and `z.unknown()` unless it is optional, so
+	// clients must be told the key is required.
+	it('requires a key exactly when validation rejects it missing', () => {
+		const withCustom = shapeToStandardSchema({
+			payload: z.custom<object>(() => true),
+			note: z.unknown().optional(),
+		});
+
+		const json = withCustom['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
+
+		expect(json.required).toEqual(['payload']);
+		expect(withCustom['~standard'].validate({})).toHaveProperty('issues');
+		expect(withCustom['~standard'].validate({ payload: {} })).toEqual({ value: { payload: {} } });
 	});
 
 	it('advertises tuples with the 2020-12 keywords', () => {
@@ -136,7 +150,7 @@ describe('shapeToStandardSchema', () => {
 		const options = { target: 'draft-2020-12' } as const;
 
 		beforeEach(() => {
-			vi.mocked(zodToDraft202012).mockClear();
+			vi.mocked(z.toJSONSchema).mockClear();
 		});
 
 		it('does not convert the shape until the JSON Schema is read', async () => {
@@ -144,11 +158,11 @@ describe('shapeToStandardSchema', () => {
 
 			expect(await bridged['~standard'].validate({ limit: 2 })).toEqual({ value: { limit: 2 } });
 			expect(await bridged['~standard'].validate({ limit: 0 })).toHaveProperty('issues');
-			expect(zodToDraft202012).not.toHaveBeenCalled();
+			expect(z.toJSONSchema).not.toHaveBeenCalled();
 
 			bridged['~standard'].jsonSchema.input(options);
 
-			expect(zodToDraft202012).toHaveBeenCalledTimes(1);
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(1);
 		});
 
 		it('converts a shape once when each request bridges it again', () => {
@@ -161,7 +175,7 @@ describe('shapeToStandardSchema', () => {
 			expect(first.output(options)).toBe(json);
 			expect(second.input(options)).toBe(json);
 			expect(second.output(options)).toBe(json);
-			expect(zodToDraft202012).toHaveBeenCalledTimes(1);
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(1);
 		});
 
 		it('converts different shape objects separately', () => {
@@ -169,7 +183,7 @@ describe('shapeToStandardSchema', () => {
 			const second = shapeToStandardSchema({ query: z.string() })['~standard'].jsonSchema;
 
 			expect(second.input(options)).not.toBe(first.input(options));
-			expect(zodToDraft202012).toHaveBeenCalledTimes(2);
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(2);
 		});
 	});
 });

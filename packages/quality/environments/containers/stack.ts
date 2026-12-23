@@ -12,7 +12,7 @@ import {
 	pollContainerHttpEndpoint,
 	waitForContainerLogMessages,
 } from './helpers/utils';
-import { waitForNetworkQuiet } from './network-stabilization';
+import { observeNetwork } from './network-stabilization';
 import { ResourceTracker, type CleanupReport } from './resource-tracker';
 import {
 	assertEngineSupported,
@@ -51,11 +51,19 @@ import type {
 	StackConfig,
 	StartContext,
 } from './services/types';
+import { findStackTemplate } from './stack-template';
 import { StartupDeadline } from './startup-deadline';
 import { recordStartupFailure } from './startup-diagnostics';
 import { createTelemetryRecorder } from './telemetry';
 
 const SERVICE_REGISTRY: Record<ServiceName, Service> = services;
+const LIGHTWEIGHT_SERVICES = new Set<ServiceName>([
+	'postgres',
+	'redis',
+	'taskRunner',
+	'loadBalancer',
+	'mailpit',
+]);
 
 export type N8NConfig = StackConfig;
 
@@ -515,11 +523,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			registerPath: (path) => resources.trackPath(path),
 		};
 
-		// Step 1: Start services sequentially within each dependency level.
-		// Sequential is intentional: parallel start on 2-vCPU CI runners thrashes CPU during
-		// each container's JIT/init spike and pushes services past their startup timeouts.
-		// Local benchmarks showed individual containers booting 2-4× faster sequentially under
-		// contention, with only modest wall-clock cost on uncontended hardware.
+		// Step 1: Resolve dependencies before starting local services.
 		const allServiceNames = Object.keys(SERVICE_REGISTRY) as ServiceName[];
 		const requestedServices = allServiceNames.filter((name) =>
 			shouldServiceStart(name, SERVICE_REGISTRY[name], ctx),
@@ -557,13 +561,11 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		const startService = async (name: ServiceName) => {
 			const service = SERVICE_REGISTRY[name];
 			const options = service.getOptions?.(ctx);
-			const serviceStart = performance.now();
-			telemetry.startStage(`service:${name}`);
+			const finish = telemetry.startService(name);
 			const endAcquisition = resources.beginAcquisition();
 			try {
 				startupDeadline.throwIfAborted();
 				const result = await service.start(network, uniqueProjectName, options, ctx);
-				startupDeadline.throwIfAborted();
 				const serviceContainers =
 					'containers' in result && Array.isArray(result.containers)
 						? (result.containers as StartedTestContainer[])
@@ -571,12 +573,11 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 				for (const container of serviceContainers) {
 					registerContainer(container);
 				}
-				telemetry.recordService(name, Math.round(performance.now() - serviceStart));
-				telemetry.finishStage();
+				startupDeadline.throwIfAborted();
+				finish('success');
 				return { name, service, result };
 			} catch (error) {
-				telemetry.recordService(name, Math.round(performance.now() - serviceStart));
-				telemetry.finishStage('failure', error);
+				finish('failure', error);
 				const message = error instanceof Error ? error.message : String(error);
 				throw new Error(`Service "${service.description}" (${name}) failed to start: ${message}`);
 			} finally {
@@ -587,12 +588,21 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		for (const level of dependencyLevels) {
 			const levelNames = level.map((name) => SERVICE_REGISTRY[name].description).join(', ');
 
-			const results: Array<Awaited<ReturnType<typeof startService>>> = [];
+			// Overlap small services with initdb. Keep CPU-heavy services (e.g. Kafka
+			// and Keycloak) sequential on 2-vCPU runners. Merge env in registry order.
+			const parallel = level.filter((name) => LIGHTWEIGHT_SERVICES.has(name));
+			const ready = new Map<ServiceName, Awaited<ReturnType<typeof startService>>>();
+			const outcomes = await Promise.allSettled(parallel.map(startService));
+			for (const outcome of outcomes) {
+				if (outcome.status === 'rejected') throw outcome.reason;
+				ready.set(outcome.value.name, outcome.value);
+			}
 			for (const name of level) {
-				results.push(await startService(name));
+				if (!ready.has(name)) ready.set(name, await startService(name));
 			}
 
-			for (const { name, service, result } of results) {
+			for (const name of level) {
+				const { service, result } = ready.get(name)!;
 				serviceResults[name] = result;
 
 				if (service.env) {
@@ -612,20 +622,17 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		let tlsProxyResult: TlsProxyResult | undefined;
 		const tlsProxyOptions = resolveTlsProxyOptions(tlsProxyConfig);
 		if (tlsProxyOptions) {
-			const tlsProxyStart = performance.now();
-			telemetry.startStage('service:tlsProxy');
+			const finish = telemetry.startService('tlsProxy');
 			const endTlsProxyAcquisition = resources.beginAcquisition();
 			try {
 				startupDeadline.throwIfAborted();
 				tlsProxyResult = await startTlsProxy(network, uniqueProjectName, tlsProxyOptions, ctx);
 				startupDeadline.throwIfAborted();
 				registerContainer(tlsProxyResult.container);
-				telemetry.recordService('tlsProxy', Math.round(performance.now() - tlsProxyStart));
-				telemetry.finishStage();
+				finish('success');
 				log(`Private-CA TLS proxy ready: ${tlsProxyResult.meta.internalUrl}`);
 			} catch (error) {
-				telemetry.recordService('tlsProxy', Math.round(performance.now() - tlsProxyStart));
-				telemetry.finishStage('failure', error);
+				finish('failure', error);
 				const message = error instanceof Error ? error.message : String(error);
 				throw new Error(`Service "Private-CA TLS proxy" (tlsProxy) failed to start: ${message}`);
 			} finally {
@@ -633,7 +640,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			}
 		}
 
-		// Step 2: Start n8n (main 1 first for DB setup, then rest in parallel)
+		// Step 2: Start n8n. The first main initializes the database.
 		const n8nProtocol = resolveN8nNativeHttps({ ...environment, ...env }, unsetEnv).protocol;
 		const lbResult = serviceResults.loadBalancer as LoadBalancerResult | undefined;
 		const baseUrl =
@@ -674,6 +681,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			if (binaryDataHostDir) storageContainers.add(container);
 		};
 
+		using networkMonitor = observeNetwork();
 		// Earliest log line the readiness gate below may accept
 		const n8nStartedAtSeconds = Math.floor(Date.now() / 1000);
 		const n8nStartupStart = performance.now();
@@ -683,6 +691,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		try {
 			n8nResult = await createN8NInstances({
 				attemptId: telemetry.attemptId,
+				sqliteTemplate: usePostgres ? undefined : await findStackTemplate(config, 'sqlite'),
 				mains,
 				workers,
 				webhooks,
@@ -844,7 +853,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 
 		telemetry.startStage('network-quiet');
 		try {
-			await waitForNetworkQuiet(1000, startupDeadline.remainingMs, startupDeadline.signal);
+			await networkMonitor?.waitForQuiet(1000, startupDeadline.signal);
 			startupDeadline.throwIfAborted();
 			telemetry.finishStage();
 		} catch (error) {

@@ -12,6 +12,11 @@ interface AgentRunTracingMetadataBase {
 	threadId: string;
 	userId?: string;
 	modelId?: string;
+	/**
+	 * Set to false to keep inputs and outputs out of the spans, whatever the
+	 * record settings say. A true value does not override those settings.
+	 */
+	recordContent?: boolean;
 }
 
 interface WorkflowAgentRunTracingMetadata extends AgentRunTracingMetadataBase {
@@ -69,6 +74,7 @@ export class AgentRunTracingService {
 	 */
 	async build(metadata: AgentRunTracingMetadata): Promise<BuiltTelemetry | undefined> {
 		if (!this.agentsConfig.tracingEnabled) return undefined;
+		const recordContent = metadata.recordContent !== false;
 
 		const attributes: Record<string, AttributeValue> = {
 			agent_id: metadata.agentId,
@@ -87,8 +93,8 @@ export class AgentRunTracingService {
 		const built = await new Telemetry()
 			.tracer(trace.getTracer(AGENTS_TRACER_NAME))
 			.metadata(attributes)
-			.recordInputs(this.agentsConfig.tracingRecordInputs)
-			.recordOutputs(this.agentsConfig.tracingRecordOutputs)
+			.recordInputs(recordContent && this.agentsConfig.tracingRecordInputs)
+			.recordOutputs(recordContent && this.agentsConfig.tracingRecordOutputs)
 			.build();
 
 		// Workflow-invoked runs nest under the calling node's OTel span (see

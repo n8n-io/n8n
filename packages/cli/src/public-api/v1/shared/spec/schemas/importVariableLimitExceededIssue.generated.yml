@@ -1,0 +1,33 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-limit-exceeded
+  limit:
+    type: integer
+    description: The instance variable quota.
+  remaining:
+    type: integer
+    description: Variable rows still available under the quota. The import is blocked because `requested` exceeds this, not because it exceeds `limit`.
+  requested:
+    type: integer
+    description: Number of new variable rows the import would create (destination-deduplicated).
+  names:
+    type: array
+    items:
+      type: string
+    description: The unique variable names the import would create.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+    description: Package consumers that reference any of the listed variables.
+required:
+  - type
+  - limit
+  - remaining
+  - requested
+  - names
+  - usedBy
+description: Creating the package's variables under `create-stub` or `create-with-value` would exceed the instance variable quota (`quota:maxVariables`). Reported once for the whole import; nothing is created.

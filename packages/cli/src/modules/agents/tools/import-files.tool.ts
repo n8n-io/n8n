@@ -1,11 +1,10 @@
 import type { Workspace } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
-
-export const IMPORT_FILES_TOOL_NAME = 'import_files';
+import { IMPORT_FILES_TOOL_NAME } from './built-in-tool-names';
 
 const DESCRIPTION =
 	'Copy conversation files, such as user uploads or files from tool results, into inputs/ of your workspace. ' +

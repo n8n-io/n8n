@@ -7,6 +7,7 @@
 
 export const AGENT_NODE_TYPE = '@n8n/n8n-nodes-langchain.agent';
 export const TEXT_CLASSIFIER_NODE_TYPE = '@n8n/n8n-nodes-langchain.textClassifier';
+const CUSTOM_MODEL_ENDPOINT_NODE_TYPE = '@n8n/n8n-nodes-langchain.customModelEndpoint';
 
 /**
  * Vendor API nodes (OpenAI, Anthropic, …): AI roots for detection purposes,
@@ -34,6 +35,8 @@ const AI_ROOT_NODE_TYPES = new Set<string>([
 	'@n8n/n8n-nodes-langchain.sentimentAnalysis',
 	// AI Agent 2.2 plus MLflow trace export: same `{ output }` envelope as the Agent.
 	'@n8n/n8n-nodes-langchain.databricksAiAgent',
+	// Wraps the answer in `text`, so it is not a raw vendor response.
+	CUSTOM_MODEL_ENDPOINT_NODE_TYPE,
 	...VENDOR_AI_ROOT_NODE_TYPES,
 ]);
 
@@ -46,14 +49,13 @@ export interface AiRootShapeOptions {
 }
 
 /**
- * Per-root-type pinned item shape for the roots whose shape can't live in a
- * `__schema__` file at all: textClassifier passes its input through, adding a
- * `classification` object only when its options ask for one, and vendor nodes
- * emit their API response. Every other root's shape (including the
- * parser-conditional Agent/ChainLlm variants) ships as
- * `__schema__/v<X>/output[.with-parser].json` in nodes-langchain — the prompt
- * embeds those via the schema lookup and only falls back to this prose when
- * no schema resolves (missing/stale package build).
+ * Per-root-type pinned item shape. textClassifier passes its input through,
+ * adding a `classification` object only when its options ask for one, and
+ * vendor nodes emit their API response, so neither shape can live in a
+ * `__schema__` file. Every other root's shape (including the parser-conditional
+ * Agent/ChainLlm variants) ships as `__schema__/v<X>/output[.with-parser].json`
+ * in nodes-langchain — the prompt embeds those via the schema lookup and only
+ * falls back to this prose when no schema resolves (missing/stale package build).
  */
 export function describeAiRootShape(nodeType: string, options?: AiRootShapeOptions): string {
 	switch (nodeType) {
@@ -61,6 +63,8 @@ export function describeAiRootShape(nodeType: string, options?: AiRootShapeOptio
 			return options?.classifierReportsConfidence
 				? 'the INPUT item passed through unchanged, plus a `classification` object holding `category` (the branch name), `confidence` (0-1), and `scores` (0-1 for every category) — the node routes items and adds only that one key.'
 				: 'the INPUT item passed through UNCHANGED (this node routes items to a category branch without reshaping them) — emit a plausible input item, no classification wrapper key.';
+		case CUSTOM_MODEL_ENDPOINT_NODE_TYPE:
+			return '`{ "json": { "text": "<answer text>", "finishReason": "<why the model stopped>", "response": { <the raw API response> } } }` — in the Responses API format, `status` replaces `finishReason`.';
 		default:
 			if (VENDOR_AI_ROOT_NODE_TYPES.has(nodeType)) {
 				return "a plausible vendor API response for the node's configured resource and operation — there is NO `output` wrapper key; mirror the vendor's response fields.";
@@ -110,6 +114,7 @@ export function buildAiRootPlaceholder(
 		case '@n8n/n8n-nodes-langchain.informationExtractor':
 			return { output: filler };
 		case '@n8n/n8n-nodes-langchain.chainLlm':
+		case CUSTOM_MODEL_ENDPOINT_NODE_TYPE:
 			return { text: filler };
 		case '@n8n/n8n-nodes-langchain.chainRetrievalQa':
 			return { response: filler };

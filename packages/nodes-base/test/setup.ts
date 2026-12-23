@@ -1,5 +1,9 @@
 import 'reflect-metadata';
+import { Tournament } from '@n8n/tournament';
+import { Expression } from 'n8n-workflow';
 import nock from 'nock';
+
+Expression.registerLegacyEvaluator(Tournament);
 
 process.env.N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS = 'false';
 process.env.N8N_VERSION = '0.0.0-test';

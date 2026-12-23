@@ -14,7 +14,7 @@ import {
 	buildArtifactsFromRegistry,
 	DECORATOR_ROOT_FILENAME,
 	getGeneratedArtifacts,
-	registerSharedSchemas,
+	nameSharedSchemas,
 	type OpenApiDocument,
 } from '../generate';
 import { buildBinarySuccessResponse } from '../decorator-routes';
@@ -168,7 +168,7 @@ describe('assembleSpec', () => {
 describe('shared schema registry', () => {
 	it('emits a reused schema once and references it by file path from each operation', () => {
 		const registry = new OpenAPIRegistry();
-		const widget = registry.register('Widget', z.object({ id: z.string(), label: z.string() }));
+		const widget = z.object({ id: z.string(), label: z.string() }).meta({ id: 'Widget' });
 
 		const responses = {
 			200: { description: 'ok', content: { 'application/json': { schema: widget } } },
@@ -211,10 +211,7 @@ describe('shared schema registry', () => {
 
 	it('strips the untyped nullable an unknown array item generates, leaving items: {}', () => {
 		const registry = new OpenAPIRegistry();
-		const widget = registry.register(
-			'Widget',
-			z.object({ id: z.string(), nodes: z.array(z.unknown()) }),
-		);
+		const widget = z.object({ id: z.string(), nodes: z.array(z.unknown()) }).meta({ id: 'Widget' });
 
 		registry.registerPath({
 			method: 'get',
@@ -264,6 +261,93 @@ describe('shared schema registry', () => {
 		expect(artifact.content).not.toContain('$ref');
 	});
 
+	describe('discriminated unions', () => {
+		const target = {
+			outputPath: 'handlers/destinations/spec/paths/createDestination.generated.yml',
+			pathKey: '/destinations',
+			method: 'post' as const,
+		};
+
+		function buildWithBody(body: z.ZodTypeAny) {
+			const registry = new OpenAPIRegistry();
+			registry.registerPath({
+				method: 'post',
+				path: '/destinations',
+				request: { body: { content: { 'application/json': { schema: body } } } },
+				responses: { 200: { description: 'ok' } },
+			});
+			return buildArtifactsFromRegistry(registry, [target]);
+		}
+
+		it('writes the discriminator mapping of named variants as file paths', () => {
+			const artifacts = buildWithBody(
+				z.discriminatedUnion('type', [
+					z
+						.object({ type: z.literal('webhook'), url: z.string() })
+						.meta({ id: 'WebhookDestination' }),
+					z
+						.object({ type: z.literal('sentry'), dsn: z.string() })
+						.meta({ id: 'SentryDestination' }),
+				]),
+			);
+
+			const operation = artifacts.find((a) => a.outputPath === target.outputPath);
+			assert(operation, 'expected an artifact for the operation');
+			expect(parse(operation.content).requestBody.content['application/json'].schema).toEqual({
+				type: 'object',
+				oneOf: [
+					{ $ref: '../../../../shared/spec/schemas/webhookDestination.generated.yml' },
+					{ $ref: '../../../../shared/spec/schemas/sentryDestination.generated.yml' },
+				],
+				discriminator: {
+					propertyName: 'type',
+					mapping: {
+						webhook: '../../../../shared/spec/schemas/webhookDestination.generated.yml',
+						sentry: '../../../../shared/spec/schemas/sentryDestination.generated.yml',
+					},
+				},
+			});
+			expect(artifacts.map((a) => a.outputPath)).toEqual(
+				expect.arrayContaining([
+					'shared/spec/schemas/webhookDestination.generated.yml',
+					'shared/spec/schemas/sentryDestination.generated.yml',
+				]),
+			);
+		});
+
+		it('throws when a variant of a discriminated union has no name', () => {
+			const body = z.discriminatedUnion('type', [
+				z
+					.object({ type: z.literal('webhook'), url: z.string() })
+					.meta({ id: 'WebhookDestination' }),
+				z.object({ type: z.literal('sentry'), dsn: z.string() }),
+			]);
+
+			expect(() => buildWithBody(body)).toThrow(/a variant has no name/);
+		});
+
+		it('throws when two variants have the same name', () => {
+			const body = z.object({
+				destinations: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('webhook'), url: z.string() }).meta({ id: 'Destination' }),
+					z
+						.object({ type: z.literal('syslog'), host: z.string() })
+						.meta({ id: 'SyslogDestination' }),
+				]),
+				backups: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('sentry'), dsn: z.string() }).meta({ id: 'Destination' }),
+					z
+						.object({ type: z.literal('syslog'), host: z.string() })
+						.meta({ id: 'SyslogDestination' }),
+				]),
+			});
+
+			expect(() => buildWithBody(body)).toThrow(
+				/`sentry` maps to .*Two variants have the same name/,
+			);
+		});
+	});
+
 	it('throws if two different shared DTOs are both named the same', () => {
 		const dtoA = makeNamedResponseDto('Widget', { id: z.string() });
 		const dtoB = makeNamedResponseDto('Widget', { label: z.string() });
@@ -273,7 +357,7 @@ describe('shared schema registry', () => {
 			[dtoB, dtoB.schema],
 		]);
 
-		expect(() => registerSharedSchemas(new OpenAPIRegistry(), sharedResponseSchemas)).toThrow(
+		expect(() => nameSharedSchemas(sharedResponseSchemas)).toThrow(
 			/Two different shared response DTOs are both named 'Widget'/,
 		);
 	});
@@ -287,7 +371,7 @@ describe('shared schema registry', () => {
 			[dtoB, dtoB.schema],
 		]);
 
-		const registered = registerSharedSchemas(new OpenAPIRegistry(), sharedResponseSchemas);
+		const registered = nameSharedSchemas(sharedResponseSchemas);
 
 		expect(registered.get(dtoA)).toBeDefined();
 		expect(registered.get(dtoB)).toBeDefined();

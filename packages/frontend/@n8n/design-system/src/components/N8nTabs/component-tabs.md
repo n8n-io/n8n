@@ -41,13 +41,6 @@ interface TabOptions<Value extends string | number> {
    * @default false
    */
   notification?: boolean;
-  /** Shows the text in a badge after the label. */
-  tag?: string;
-  /**
-   * Shows a preview badge after the label.
-   * @default false
-   */
-  preview?: boolean;
 }
 
 interface TabsProps<Value extends string | number = string | number> {
@@ -100,9 +93,54 @@ interface TabsSlots<Value extends string | number> {
   default?: () => unknown;
   /** Content of the selected tab, in a panel with ARIA links to its tab. */
   content?: (props: { value: Value }) => unknown;
+  /** Content before each tab's icon and label. */
+  leading?: (props: { option: TabOptions<Value> }) => unknown;
+  /** Content after each tab's label and icon, before its notification dot. */
+  trailing?: (props: { option: TabOptions<Value> }) => unknown;
   /** Actions or external links in the tab bar, after the tab list. */
   suffix?: () => unknown;
 }
+```
+
+Use `leading` and `trailing` to add content to each tab. Both slots receive the current `option`. Use `N8nCount` for numeric tab counts. Set `--n8n-tabs--height` and `--n8n-tabs--tab--gap` on the consumer when counts need more room.
+
+```vue
+<N8nTabs
+  :options="tabs"
+  style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs);"
+>
+  <template #trailing="{ option }">
+    <N8nCount v-if="counts[option.value] !== undefined" :count="counts[option.value]" />
+  </template>
+</N8nTabs>
+```
+
+## CSS variables
+
+Set these variables on `N8nTabs` to customize its styles. The component keeps its current defaults when you do not set them.
+
+| Variable | Default |
+| --- | --- |
+| `--n8n-tabs--height` | `--height--sm`, `--height--md`, or `--height--lg` for each size |
+| `--n8n-tabs--tab--padding` | `0 var(--spacing--xs)`, `0 var(--spacing--sm)`, or `0 var(--spacing--md)` for each size |
+| `--n8n-tabs--tab--gap` | `var(--spacing--4xs)` |
+| `--n8n-tabs--font-size` | `var(--font-size--2xs)`, `var(--font-size--sm)`, or `var(--font-size--md)` for each size |
+| `--n8n-tabs--tab--color` | `var(--text-color--subtle)` |
+| `--n8n-tabs--tab--color--hover` | `var(--color--primary)` for `underline`; `var(--text-color)` for `filled` |
+| `--n8n-tabs--tab--color--active` | `var(--color--primary)` for `underline`; `var(--text-color)` for `filled` |
+| `--n8n-tabs--indicator--width` | `2px` |
+| `--n8n-tabs--indicator--duration` | `var(--duration--snappy)` |
+| `--n8n-tabs--indicator--easing` | `var(--easing--ease-in-out)` |
+| `--n8n-tabs--arrow-buttons--color` | `transparent` |
+| `--n8n-tabs--notification--color` | `var(--background--brand)` |
+
+For example, set custom spacing and active text color:
+
+```vue
+<N8nTabs
+  :options="options"
+  style="--n8n-tabs--tab--gap: var(--spacing--2xs); --n8n-tabs--tab--color--active: var(--color--secondary);"
+/>
 ```
 
 ## Behaviour

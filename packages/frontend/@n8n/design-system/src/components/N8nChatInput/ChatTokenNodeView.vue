@@ -8,16 +8,22 @@ import N8nChatToken from '../N8nChatToken/ChatToken.vue';
 const props = defineProps(nodeViewProps);
 
 const label = computed(() => String(props.node.attrs.label));
-const icon = computed(() => {
-	// Tiptap types the options of a node view's extension as `any`.
-	const options: ChatTokenNodeOptions = props.extension.options;
-	return options.icon?.(String(props.node.attrs.href));
-});
+const href = computed(() => String(props.node.attrs.href));
+// Tiptap types the options of a node view's extension as `any`.
+const options = computed<ChatTokenNodeOptions>(() => props.extension.options);
+const icon = computed(() => options.value.icon?.(href.value));
+const iconUrl = computed(() => options.value.iconUrl?.(href.value));
 </script>
 
 <template>
 	<NodeViewWrapper as="span" :class="$style.wrapper" contenteditable="false">
-		<N8nChatToken :label="label" :icon="icon" :selected="selected" />
+		<N8nChatToken
+			:label="label"
+			:thumbnail="props.node.attrs.thumbnail ?? undefined"
+			:icon="icon"
+			:icon-url="iconUrl"
+			:selected="props.selected"
+		/>
 	</NodeViewWrapper>
 </template>
 

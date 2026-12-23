@@ -1,10 +1,19 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService } from '@n8n/backend-services';
-import type { ResourceAdmission } from '@n8n/inbound-auth';
+import type {
+	EventService,
+	InstanceWriteAccessService,
+	ProjectScopeService,
+} from '@n8n/backend-services';
+import {
+	SYSTEM_TRUSTED_SOURCE_ID,
+	type ProtectedResource,
+	type ResourceAdmission,
+} from '@n8n/inbound-auth';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
@@ -12,6 +21,7 @@ import type { McpServerRunCap } from '../services/mcp-server-run-cap.service';
 import {
 	McpServerRuntimeService,
 	parseInitializeParams,
+	PREVIEW_READ_ONLY_MESSAGE,
 } from '../services/mcp-server-runtime.service';
 import type { WorkflowToolDescription } from '../ports/workflow-tool.port';
 import { mockMcpServerPorts } from './test-utils/ports';
@@ -19,9 +29,13 @@ import { mockMcpServerPorts } from './test-utils/ports';
 const SERVER_ID = '0190a8d6-4a2e-7000-8000-000000000001';
 const TOOL_ID = '0190a8d6-4a2e-7000-8000-0000000000a1';
 
-function makeServer(overrides: Partial<McpServer> = {}): McpServer {
-	return mock<McpServer>({
+const PUBLISHED_VERSION_ID = '0198a7a4-0000-7000-8000-0000000000b1';
+
+function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
+	return mock<McpServerRecord>({
 		id: SERVER_ID,
+		versionId: PUBLISHED_VERSION_ID,
+		versionNumber: 3,
 		projectId: 'project-1',
 		name: 'Sales tools',
 		slug: 'sales-tools',
@@ -34,6 +48,7 @@ function makeServer(overrides: Partial<McpServer> = {}): McpServer {
 function makeTool(overrides: Partial<McpServerTool> = {}): McpServerTool {
 	return mock<McpServerTool>({
 		id: TOOL_ID,
+		key: TOOL_ID,
 		serverId: SERVER_ID,
 		kind: 'workflow',
 		targetId: 'wf-1',
@@ -52,11 +67,16 @@ function setup() {
 	const runCap = mock<McpServerRunCap>();
 	const events = mock<EventService>();
 	const logger = mock<Logger>();
+	const instanceWriteAccess = mock<InstanceWriteAccessService>();
+	const projectScope = mock<ProjectScopeService>();
 	const ports = mockMcpServerPorts();
 
+	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
+	resources.forServer.mockReturnValue(mock<ProtectedResource>());
 	ports.clients.getName.mockResolvedValue('Claude Code');
-	tools.listByServerAndKind.mockResolvedValue([]);
+	tools.listByVersionAndKind.mockResolvedValue([]);
+	projectScope.hasScopes.mockResolvedValue(true);
 
 	const service = new McpServerRuntimeService(
 		resources,
@@ -71,18 +91,28 @@ function setup() {
 		ports.nodes,
 		ports.skills,
 		logger,
+		ports.clientUsage,
+		ports.files,
+		instanceWriteAccess,
+		projectScope,
 	);
-	return { service, tools, toolCalls, runCap, events, ports };
+	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess, projectScope };
+}
+
+function makeCaller(userId: string, clientId?: string, subject = mock<Principal>({ id: userId })) {
+	return { userId, subject, clientId };
 }
 
 async function callViaServer(
 	service: McpServerRuntimeService,
-	server: McpServer,
-	caller: { userId: string; clientId?: string },
+	server: McpServerRecord,
+	caller: { userId: string; subject?: Principal; clientId?: string },
 	toolName: string,
 	args: Record<string, unknown> = {},
+	target: 'published' | 'preview' = 'published',
 ) {
-	const mcp = await service.createServer(server, caller);
+	const resolvedCaller = makeCaller(caller.userId, caller.clientId, caller.subject);
+	const mcp = await service.createServer({ server, target }, resolvedCaller);
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
@@ -134,19 +164,15 @@ describe('McpServerRuntimeService telemetry', () => {
 		const { service, events } = setup();
 		const server = makeServer();
 
-		await service.trackInitialize(
-			server,
-			{ userId: 'creator-1', clientId: 'client-1' },
-			{
-				jsonrpc: '2.0',
-				id: 1,
-				method: 'initialize',
-				params: {
-					protocolVersion: '2025-06-18',
-					capabilities: { roots: { listChanged: true } },
-				},
+		await service.trackInitialize(server, makeCaller('creator-1', 'client-1'), {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'initialize',
+			params: {
+				protocolVersion: '2025-06-18',
+				capabilities: { roots: { listChanged: true } },
 			},
-		);
+		});
 
 		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-server-client-initialized', {
 			serverId: SERVER_ID,
@@ -156,6 +182,44 @@ describe('McpServerRuntimeService telemetry', () => {
 			capabilities: ['roots'],
 			extensions: [],
 		});
+	});
+
+	it('refuses a Test URL call on a protected instance without a run', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+			{},
+			'preview',
+		);
+
+		expect(result).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: PREVIEW_READ_ONLY_MESSAGE }],
+		});
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+	});
+
+	it('runs a Production URL call on a protected instance', async () => {
+		const { service, tools, ports, instanceWriteAccess } = setup();
+		instanceWriteAccess.isReadOnly.mockReturnValue(true);
+		tools.findByName.mockResolvedValue(makeTool());
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			trigger: 'executeWorkflow',
+			output: [{ count: 42 }],
+			finished: Promise.resolve(),
+		});
+
+		await callViaServer(service, makeServer(), { userId: 'creator-1' }, 'run_report');
+
+		expect(ports.workflows.run).toHaveBeenCalledOnce();
 	});
 
 	it('tracks successful workflow call with toolId, isCreator, resultBytes, and no errorReason', async () => {
@@ -191,11 +255,27 @@ describe('McpServerRuntimeService telemetry', () => {
 			status: 'success',
 			durationMs: expect.any(Number),
 			resultBytes: textBytes,
+			versionNumber: 3,
+			isPreview: false,
 		});
 		const payload = events.emit.mock.calls[0][1] as Record<string, unknown>;
 		expect(payload.errorReason).toBeUndefined();
 		expect(payload.refusalReason).toBeUndefined();
 		expect(payload.resultBytes).toBeGreaterThan(0);
+	});
+
+	it('looks up the called tool in the served version of the server', async () => {
+		const { service, tools } = setup();
+		tools.findByName.mockResolvedValue(null);
+
+		await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'creator-1', clientId: 'c1' },
+			'run_report',
+		).catch(() => undefined);
+
+		expect(tools.findByName).toHaveBeenCalledWith(PUBLISHED_VERSION_ID, 'run_report');
 	});
 
 	it('maps workflow refusal to errorReason: refused with refusalReason', async () => {
@@ -508,8 +588,8 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		tools.findByName.mockResolvedValue(null);
 		const onUnknownTool = vi.fn();
 		const mcp = await service.createServer(
-			makeServer(),
-			{ userId: 'creator-1', clientId: 'c1' },
+			{ server: makeServer(), target: 'published' },
+			makeCaller('creator-1', 'c1'),
 			{ onUnknownTool },
 		);
 		const handlers = (
@@ -526,5 +606,161 @@ describe('McpServerRuntimeService JSON-RPC error signals', () => {
 		).rejects.toThrow('Unknown tool');
 
 		expect(onUnknownTool).toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService.recordClientUse', () => {
+	const request = (authorization?: string) => ({
+		method: 'POST',
+		originalUrl: '/mcp-servers/sales-tools',
+		headers: authorization === undefined ? {} : { authorization },
+	});
+
+	const contextOf = (overrides: Partial<SecurityContext> = {}): SecurityContext => ({
+		subject: mock<Principal>({ id: 'user-1' }),
+		authMethod: 'oauth-access-token',
+		subjectClaim: { sourceId: SYSTEM_TRUSTED_SOURCE_ID, issuer: 'n8n', subject: 'user-1' },
+		clientId: 'client-1',
+		...overrides,
+	});
+
+	it('records the use of a token from the n8n sign-in', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			{ server: makeServer(), target: 'published' },
+			request('Bearer the-token'),
+			contextOf(),
+		);
+
+		expect(ports.clientUsage.recordUse).toHaveBeenCalledWith({
+			userId: 'user-1',
+			clientId: 'client-1',
+			accessToken: 'the-token',
+		});
+	});
+
+	it('skips a token from an external trusted source', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			{ server: makeServer(), target: 'published' },
+			request('Bearer the-token'),
+			contextOf({ subjectClaim: { sourceId: 'external', issuer: 'idp', subject: 'user-1' } }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a caller without an OAuth client', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse(
+			{ server: makeServer(), target: 'published' },
+			request('Bearer the-token'),
+			contextOf({ clientId: undefined }),
+		);
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+
+	it('skips a request without a bearer token', () => {
+		const { service, ports } = setup();
+
+		service.recordClientUse({ server: makeServer(), target: 'published' }, request(), contextOf());
+
+		expect(ports.clientUsage.recordUse).not.toHaveBeenCalled();
+	});
+});
+
+describe('McpServerRuntimeService workflow execution permissions', () => {
+	it('carries the security context subject on callerOf', () => {
+		const { service } = setup();
+		const subject = mock<Principal>({ id: 'user-1' });
+
+		const caller = service.callerOf({
+			subject,
+			authMethod: 'oauth-access-token',
+			clientId: 'client-1',
+		});
+
+		expect(caller).toEqual({ userId: 'user-1', subject, clientId: 'client-1' });
+	});
+
+	it('refuses a workflow tool call before running when caller lacks workflow:execute in the server project', async () => {
+		const { service, tools, toolCalls, runCap, events, ports, projectScope } = setup();
+		const server = makeServer({ projectId: 'project-1' });
+		const subject = mock<Principal>({ id: 'viewer-1' });
+		const tool = makeTool({
+			toolData: { inputs: { count: { mode: 'fixed', value: 1 } } },
+		});
+		tools.findByName.mockResolvedValue(tool);
+		projectScope.hasScopes.mockResolvedValue(false);
+
+		const result = await callViaServer(
+			service,
+			server,
+			{ userId: 'viewer-1', subject, clientId: 'c1' },
+			'run_report',
+		);
+
+		expect(projectScope.hasScopes).toHaveBeenCalledWith(subject, 'project-1', ['workflow:execute']);
+		expect(ports.workflows.describe).not.toHaveBeenCalled();
+		expect(runCap.tryAcquire).not.toHaveBeenCalled();
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'You do not have permission to execute workflows in this project. Ask a project admin for workflow execute permission.',
+				},
+			],
+		});
+		expect(toolCalls.insert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				userId: 'viewer-1',
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining('permission to execute workflows'),
+			}),
+		);
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				userId: 'viewer-1',
+				toolId: TOOL_ID,
+				toolKind: 'workflow',
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_authorized',
+			}),
+		);
+	});
+
+	it('allows an agent tool call when caller lacks workflow:execute', async () => {
+		const { service, tools, ports, projectScope } = setup();
+		tools.findByName.mockResolvedValue(
+			makeTool({ kind: 'agent', targetId: 'agent-1', toolName: 'ask_agent' }),
+		);
+		projectScope.hasScopes.mockResolvedValue(false);
+		ports.agents.run.mockResolvedValue({
+			status: 'success',
+			text: 'Done',
+			sessionId: 'sess-1',
+			finished: Promise.resolve(),
+		});
+
+		const result = await callViaServer(
+			service,
+			makeServer(),
+			{ userId: 'viewer-1', clientId: 'c1' },
+			'ask_agent',
+			{ message: 'Hi' },
+		);
+
+		expect(projectScope.hasScopes).not.toHaveBeenCalled();
+		expect(ports.agents.run).toHaveBeenCalledOnce();
+		expect(result).not.toHaveProperty('isError', true);
 	});
 });

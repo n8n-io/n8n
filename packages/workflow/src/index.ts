@@ -13,6 +13,7 @@ export * from './execution-context';
 export * from './execution-context-establishment-hooks';
 export * from './execution-cancellation';
 export * from './redaction-channels';
+export * from './credential-data';
 export * from './dynamic-credentials-helpers';
 export * from './safe-regex';
 export * from './global-state';

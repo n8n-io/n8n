@@ -1,0 +1,24 @@
+type: object
+properties:
+  type:
+    type: string
+    description: Channel type, for example `slack`.
+  status:
+    type: string
+    enum:
+      - setup-required
+    description: The import saved the channel settings without a connection. Set up the channel in the destination before the Agent can be published.
+  reason:
+    type: string
+    enum:
+      - new-channel
+      - destination-draft
+    description: '`new-channel`: the destination Agent had no connection for this channel. `destination-draft`: the destination Agent has this channel, but its setup is not complete.'
+  setupUrl:
+    type: string
+    description: Link to the destination Agent, where you can set up the channel.
+required:
+  - type
+  - status
+  - reason
+  - setupUrl

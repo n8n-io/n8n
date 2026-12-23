@@ -1,6 +1,6 @@
 import { raceWithAbort, throwIfAborted } from '@n8n/agents';
 import { fetchProviderCatalog, type ModelInfo, type ProviderCatalog } from '@n8n/agents/catalog';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { SearchModelsInput, SearchModelsResult } from './schemas';
 

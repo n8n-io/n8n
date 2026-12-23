@@ -56,7 +56,7 @@ test.describe(
 		}) => {
 			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
 
-			await n8n.navigate.toDatatables('home');
+			await n8n.navigate.toDatatables();
 
 			await n8n.dataTable.clickAddDataTableAction();
 

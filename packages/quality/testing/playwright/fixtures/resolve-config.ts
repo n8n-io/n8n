@@ -13,9 +13,7 @@ function parseGlobalTestEnv(raw: string | undefined): Record<string, string> {
 }
 
 /**
- * The stack configuration for a worker: the project's `containerConfig`, then
- * the spec's `capability`, then the global `N8N_TEST_ENV`. The result does not
- * depend on the SUT source.
+ * Project settings override N8N_TEST_ENV. The spec's capability takes precedence.
  */
 export function resolveConfig(
 	base: N8NConfig,

@@ -19,7 +19,7 @@ import type {
 	ExecutionTracingContext,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type { OperationContext } from '../services/transaction';
 import type { CredentialUsageScope, CredentialsEntity } from './credentials-entity';
@@ -77,6 +77,7 @@ export interface IExecutionBase {
 	resumeAttempts?: number; // see `ExecutionEntity.resumeAttempts`
 	workflowVersionId?: string | null; // see `ExecutionEntity.workflowVersionId`
 	usedPrivateCredentials?: boolean; // see `ExecutionEntity.usedPrivateCredentials`
+	startedById?: string | null; // see `ExecutionEntity.startedById`
 }
 
 // Required by PublicUser

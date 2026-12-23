@@ -1,12 +1,12 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`CanvasControlButtons > should render correctly 1`] = `
-"<div class="vue-flow__panel bottom left vue-flow__controls" style="pointer-events: all;">
-  <!---->
-  <!----><button type="button" class="vue-flow__controls-button vue-flow__controls-interactive"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 32">
-      <path d="M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 0 0 0 13.714v15.238A3.056 3.056 0 0 0 3.048 32h18.285a3.056 3.056 0 0 0 3.048-3.048V13.714a3.056 3.056 0 0 0-3.048-3.047zM12.19 24.533a3.056 3.056 0 0 1-3.047-3.047 3.056 3.056 0 0 1 3.047-3.048 3.056 3.056 0 0 1 3.048 3.048 3.056 3.056 0 0 1-3.048 3.047z"></path>
+"<div class="vue-flow__panel bottom left vertical vue-flow__controls" aria-label="Control Panel" style="pointer-events: all;">
+  <!--v-if-->
+  <!--v-if--><button type="button" class="vue-flow__controls-button vue-flow__controls-interactive" aria-label="Toggle Interactivity" title="Toggle Interactivity"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 32" aria-hidden="true">
+      <path d="M21.333 10.667H19.81V7.619C19.81 3.429 16.38 0 12.19 0c-4.114 1.828-1.37 2.133.305 2.438 1.676.305 4.42 2.59 4.42 5.181v3.048H3.047A3.056 3.056 0 000 13.714v15.238A3.056 3.056 0 003.048 32h18.285a3.056 3.056 0 003.048-3.048V13.714a3.056 3.056 0 00-3.048-3.047zM12.19 24.533a3.056 3.056 0 01-3.047-3.047 3.056 3.056 0 013.047-3.048 3.056 3.056 0 013.048 3.048 3.056 3.056 0 01-3.048 3.047z"></path>
     </svg>
-    <!---->
+    <!--v-if-->
   </button>
   <div class="root horizontal toolbar container" role="group"><span class="" data-state="closed" data-grace-area-trigger=""><n8n-icon-button-stub variant="ghost" icon="corners" size="large" loading="false" icononly="true" disabled="false" focusablewhendisabled="false" class="" aria-label="Zoom to Fit" data-test-id="zoom-to-fit"></n8n-icon-button-stub></span>
     <!--v-if--><span class="" data-state="closed" data-grace-area-trigger=""><n8n-icon-button-stub variant="ghost" icon="zoom-in" size="large" loading="false" icononly="true" disabled="false" focusablewhendisabled="false" class="" aria-label="Zoom In" data-test-id="zoom-in-button"></n8n-icon-button-stub></span>

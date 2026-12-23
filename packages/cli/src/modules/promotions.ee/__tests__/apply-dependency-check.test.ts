@@ -5,14 +5,11 @@ import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import {
 	callerPolicyAllows,
-	idsMissingOnSource,
 	missingWorkflowDependencies,
 	sortDependencies,
-	toSourceWarning,
 	type ApplyDependencyFacts,
 	type ReferencedWorkflowState,
 } from '../apply-dependency-check';
@@ -43,7 +40,8 @@ const workflow = (
 		path: `projects/${projectId}/workflows/${id}/workflow.json`,
 		projectId,
 		id,
-		name: `Workflow ${id}`,
+		// The name is the id, so an entry names a workflow alike with or without a branch file.
+		name: id,
 		content: {
 			name: `Workflow ${id}`,
 			nodes: calls.map(callNode),
@@ -55,7 +53,7 @@ const workflow = (
 
 const consumer = (project: typeof ALPHA, ...ids: string[]) => ({
 	project,
-	workflows: ids.map((id) => ({ id, name: `Workflow ${id}` })),
+	workflows: ids.map((id) => ({ id, name: id })),
 });
 
 const onInstance = (
@@ -71,12 +69,8 @@ function check(
 	workflows: InventoryWorkflow[],
 	{
 		applied = workflows.map(({ id }) => id),
-		rows = [],
 		...facts
-	}: Partial<ApplyDependencyFacts> & {
-		applied?: string[];
-		rows?: Array<{ id: string; name?: string }>;
-	} = {},
+	}: Partial<ApplyDependencyFacts> & { applied?: string[] } = {},
 ) {
 	const inventory = { workflows } as PackageDirectoryInventory;
 	const appliedWorkflowIds = new Set(applied);
@@ -86,12 +80,11 @@ function check(
 			workflows: workflows.filter(({ id }) => appliedWorkflowIds.has(id)),
 		}),
 		inventory,
-		manifest: {
-			requirements: { workflows: rows.map((row) => ({ ...row, usedBy: [] })) },
-		} as unknown as PackageManifest,
 		facts: {
 			credentialProjectIds: new Set(),
 			unusableCredentials: new Map(),
+			credentialNames: new Map(),
+			workflowNames: new Map(),
 			appliedWorkflowIds,
 			removedWorkflowIds: new Set(),
 			selectableWorkflowIds: new Set(),
@@ -258,14 +251,21 @@ describe('missingWorkflowDependencies', () => {
 		]);
 	});
 
-	it('uses the name of the requirement row, and the id for a row without a name', () => {
-		const caller = workflow('caller', ALPHA.id, { calls: ['named', 'unnamed'] });
+	it('uses the name on the branch, then the readable name on this instance, then the id', () => {
+		const caller = workflow('caller', ALPHA.id, { calls: ['named', 'local', 'unnamed'] });
+		// The branch holds an archived copy, so the caller cannot use it after the Apply.
+		const named = { ...workflow('named', BETA.id, { isArchived: true }), name: 'Notify' };
 
-		const names = check([caller], {
-			rows: [{ id: 'named', name: 'Notify' }, { id: 'unnamed' }],
+		const names = check([caller, named], {
+			applied: ['caller', 'named'],
+			workflowNames: new Map([
+				['named', 'Old name'],
+				['local', 'Helper'],
+			]),
 		}).map(({ id, name }) => [id, name]);
 
 		expect(names).toEqual([
+			['local', 'Helper'],
 			['named', 'Notify'],
 			['unnamed', 'unnamed'],
 		]);
@@ -640,42 +640,6 @@ describe('missingWorkflowDependencies: the preview of a project, before the sele
 			entry('own', 'caller-policy', 'target-selected', 'own'),
 		]);
 		expect(preview([own])).toEqual([entry('own', 'caller-policy', 'target-selected', 'own')]);
-	});
-});
-
-describe('references that Promote marked as broken on the source instance', () => {
-	it('reads only the rows with the reason `missing-on-source`', () => {
-		expect([
-			...idsMissingOnSource([
-				{ id: 'broken', reason: 'missing-on-source' },
-				{ id: 'confirmed', reason: 'confirmed-missing' },
-				{ id: 'unmarked' },
-			]),
-		]).toEqual(['broken']);
-		expect(idsMissingOnSource(undefined).size).toBe(0);
-	});
-
-	it('turns an entry into a warning that keeps the id, the name and the workflows only', () => {
-		const consumers = [consumer(ALPHA, 'caller')];
-
-		expect(
-			toSourceWarning({
-				kind: 'workflow',
-				id: 'sub',
-				name: 'Helper',
-				group: 'outside-access',
-				reason: 'not-on-instance',
-				accessible: false,
-				blocking: false,
-				consumers,
-			}),
-		).toEqual({
-			kind: 'workflow',
-			code: 'missing-on-source',
-			id: 'sub',
-			name: 'Helper',
-			consumers,
-		});
 	});
 });
 

@@ -30,8 +30,7 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
+    "build:lint-config": "tsc",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
@@ -58,7 +57,7 @@
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-import-x": "^4.15.2",
     "eslint-plugin-lodash": "^8.0.0",
-    "eslint-plugin-unicorn": "^59.0.1",
+    "eslint-plugin-unicorn": "^60.0.0",
     "eslint-plugin-unused-imports": "^4.1.4",
     "eslint-plugin-vue": "^10.2.0",
     "globals": "^16.2.0",

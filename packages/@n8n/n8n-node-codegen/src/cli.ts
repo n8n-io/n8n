@@ -1,8 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { findOutOfDate, listOf } from './check';
+import { findOutOfDate, listGeneratedFiles, listOf } from './check';
 import { findBreakingChanges, loadProperties } from './contract';
 import { generate } from './generate';
 import { N8N_NODE_CONFIG } from './n8n-node.config';
@@ -20,7 +20,7 @@ async function main() {
 		fail(['--base works only with --check.']);
 		return;
 	}
-	const { report, errors, properties, content } = await generate(N8N_NODE_CONFIG);
+	const { report, errors, properties, files } = await generate(N8N_NODE_CONFIG);
 	console.log(report);
 	if (errors.length > 0) {
 		fail(listOf('The node cannot be generated:', errors));
@@ -40,9 +40,10 @@ async function main() {
 	}
 
 	const file = N8N_NODE_CONFIG.outputFile;
-	const name = path.relative(process.cwd(), file);
+	const dir = path.dirname(file);
+	const name = path.relative(process.cwd(), dir);
 	if (check) {
-		const outOfDate = await findOutOfDate(file, content, properties);
+		const outOfDate = await findOutOfDate(file, files, properties);
 		if (outOfDate.length > 0) {
 			fail(outOfDate);
 		} else {
@@ -51,13 +52,14 @@ async function main() {
 		return;
 	}
 
-	const committed = await readFile(file, 'utf8').catch(() => undefined);
-	if (committed === content) {
-		console.log(`\n${name} is up to date.`);
-	} else {
-		await writeFile(file, content);
-		console.log(`\nWrote ${name}.`);
-	}
+	const stale = (await listGeneratedFiles(dir)).filter((old) => old !== path.basename(file));
+	await Promise.all(stale.map(async (old) => await rm(path.join(dir, old))));
+	await Promise.all(
+		[...files].map(
+			async ([generated, content]) => await writeFile(path.join(dir, generated), content),
+		),
+	);
+	console.log(`\nWrote ${files.size} files in ${name}.`);
 }
 
 main().catch((error: unknown) => {

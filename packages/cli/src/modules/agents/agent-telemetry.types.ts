@@ -38,6 +38,7 @@ export interface IAgentConfigurationTelemetryProperties {
 	tool_count: number;
 	num_skills: number;
 	memory_type: AgentTelemetryMemoryType;
+	collection_count?: number;
 }
 
 export interface IAgentTurnFinishedTrackProperties extends ITelemetryTrackProperties {

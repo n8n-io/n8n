@@ -15,6 +15,7 @@
 	},
 	"devDependencies": {
 		"@n8n/oxlint-config": "workspace:*",
+		"@n8n/typescript-config": "workspace:*",
 		"@playwright/test": "catalog:e2e",
 		"n8n-playwright": "workspace:*",
 		"oxlint": "catalog:",

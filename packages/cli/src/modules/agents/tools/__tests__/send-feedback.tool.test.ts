@@ -1,6 +1,7 @@
 import type { ToolContext } from '@n8n/agents';
 
-import { createSendFeedbackTool, SEND_FEEDBACK_TOOL_NAME } from '../send-feedback.tool';
+import { SEND_FEEDBACK_TOOL_NAME } from '../built-in-tool-names';
+import { createSendFeedbackTool } from '../send-feedback.tool';
 
 const input = {
 	category: 'missing_capability' as const,

@@ -1,3 +1,4 @@
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { workflow, trigger, node } from '@n8n/workflow-sdk';
 import { expect } from '@playwright/test';
 import type { IWorkflowBase } from 'n8n-workflow';
@@ -36,7 +37,7 @@ function buildJourneyWorkflow(name: string): Partial<IWorkflowBase> {
 			},
 		},
 	});
-	const wf = workflow(nanoid(), name).add(manualTrigger.to(noop));
+	const wf = workflow(generateNanoId(), name).add(manualTrigger.to(noop));
 	const json = wf.toJSON() as IWorkflowBase;
 	json.settings = { executionOrder: 'v1' };
 	return json;

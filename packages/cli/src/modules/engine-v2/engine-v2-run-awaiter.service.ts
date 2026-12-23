@@ -27,8 +27,15 @@ export type EngineV2RunOutcome =
 	| { kind: 'timeout' }
 	| { kind: 'aborted' };
 
-/** `timeoutMs` is required, because the end event can be lost. */
-export type EngineV2RunWaitOptions = { timeoutMs: number; abortSignal?: AbortSignal };
+/**
+ * `timeoutMs` is required, because the end event can be lost. `onStarted` gets
+ * the execution id as soon as the run has started, before the wait.
+ */
+export type EngineV2RunWaitOptions = {
+	timeoutMs: number;
+	abortSignal?: AbortSignal;
+	onStarted?: (executionId: ExecutionIdV2) => void;
+};
 
 const FINISHED_STATUS: Partial<Record<LifecycleEvent['type'], TerminalExecutionStatus>> = {
 	'execution:completed': 'success',
@@ -127,6 +134,11 @@ export class EngineV2RunAwaiter {
 			}
 
 			deadline = Date.now() + options.timeoutMs;
+			try {
+				options.onStarted?.(executionId);
+			} catch {
+				// The run has started, so an error in the callback must not end the wait.
+			}
 			return { executionId, outcome: await waitForEnd(ended.promise, options) };
 		} finally {
 			removeListener();

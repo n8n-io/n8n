@@ -15,7 +15,7 @@ import fs from 'fs';
 import type { IWorkflowBase, WorkflowId } from 'n8n-workflow';
 import { jsonParse } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { UM_FIX_INSTRUCTION } from '@/constants';
 import type { IWorkflowToImport, IWorkflowWithVersionMetadata } from '@/interfaces';
@@ -162,7 +162,7 @@ export class ImportWorkflowsCommand extends BaseCommand<z.infer<typeof flagsSche
 
 		this.logger.info(`Importing ${workflows.length} workflows...`);
 
-		const { violations } = await Container.get(ImportService).importWorkflows(
+		const { violations, imported } = await Container.get(ImportService).importWorkflows(
 			workflows,
 			project.id,
 			userId,
@@ -179,6 +179,8 @@ export class ImportWorkflowsCommand extends BaseCommand<z.infer<typeof flagsSche
 			activeState: flags.activeState,
 			workflowCount: importedCount,
 			separate: flags.separate,
+			userId,
+			workflows: imported,
 		});
 	}
 

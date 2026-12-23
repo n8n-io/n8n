@@ -171,9 +171,8 @@ describe('ScimProvisioningSection', () => {
 		const { getByTestId } = renderComponent({ props: { ssoEnabled: true } });
 		await waitFor(() => expect(getByTestId('sso-scim-enabled-select')).toBeInTheDocument());
 
-		await userEvent.click(within(getByTestId('sso-scim-enabled-select')).getByRole('combobox'));
-		const options = await screen.findAllByTestId('sso-scim-enabled-option');
-		await userEvent.click(options.find((option) => option.textContent?.includes('Enabled'))!);
+		await userEvent.click(getByTestId('sso-scim-enabled-select'));
+		await userEvent.click(await screen.findByRole('option', { name: 'Enabled' }));
 
 		// The SSO page saves SCIM with its save bar.
 		expect(setScimEnabled).not.toHaveBeenCalled();
@@ -183,7 +182,7 @@ describe('ScimProvisioningSection', () => {
 		const { getByTestId } = renderComponent({ props: { ssoEnabled: false } });
 		await waitFor(() => expect(getByTestId('sso-scim-enabled-select')).toBeInTheDocument());
 
-		expect(within(getByTestId('sso-scim-enabled-select')).getByRole('combobox')).toBeDisabled();
+		expect(getByTestId('sso-scim-enabled-select')).toHaveAttribute('data-disabled');
 
 		await userEvent.hover(getByTestId('sso-scim-enabled-select-wrapper'));
 		expect(

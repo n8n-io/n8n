@@ -1,6 +1,6 @@
 import { WorkflowExecuteModeList } from 'n8n-workflow';
 import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Body of `POST /internal/credentials/resolve`: the data plane asks the control

@@ -2,7 +2,7 @@ import { Container } from '@n8n/di';
 
 import { currentChatId } from './chat-scope';
 import type { HydrationModel } from './hydration-llm';
-import { GUARD_PROFILES, guardMode } from './services';
+import { GUARD_PROFILES } from './services';
 
 type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -11,7 +11,8 @@ const GUARDED_HOSTS: ReadonlySet<string> = new Set(GUARD_PROFILES.map((p) => p.h
 const OAUTH_PATHS: ReadonlySet<string> = new Set(['/authorize', '/token', '/register']);
 
 /**
- * The Builder preview chat sends Linear and Notion MCP calls to the guard when it is on. Manual and chat
+ * The Builder preview chat sends Linear and Notion MCP calls to the guard when the safe testing flag
+ * of the user is on. This is the same flag that shows safe testing in the editor. Manual and chat
  * workflow runs also have `runType` 'test', but they have no chat scope. An evaluation run has its own
  * MCP fetch and never uses the guard.
  */
@@ -19,8 +20,12 @@ export const isMcpGuardActive = (
 	runType: string | undefined,
 	hasInstrumentedFetch: boolean,
 	previewChat: boolean | undefined,
+	safeTestingEnabled: boolean | undefined,
 ) =>
-	runType === 'test' && previewChat === true && !hasInstrumentedFetch && guardMode() !== undefined;
+	runType === 'test' &&
+	previewChat === true &&
+	!hasInstrumentedFetch &&
+	safeTestingEnabled === true;
 
 /** How long a guarded tool call may take. A call can wait for a hydration, which can need several model turns. */
 export const GUARDED_CALL_TIMEOUT_MS = 5 * 60 * 1000;

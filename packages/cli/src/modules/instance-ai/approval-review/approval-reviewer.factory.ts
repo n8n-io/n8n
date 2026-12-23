@@ -3,6 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
+	ApprovalJudgeError,
 	conversationForApprovalJudge,
 	emitApprovalReviewTraceEvent,
 	judgeApproval,
@@ -10,6 +11,7 @@ import {
 	modelIdTraceMetadata,
 	orchestratorAgentId,
 	tokenUsageToBuilderUsageItems,
+	type ApprovalJudgeFailure,
 	type ApprovalJudgeMessage,
 	type ApprovalJudgeResult,
 	type ApprovalReviewOutcome,
@@ -107,14 +109,15 @@ export class InstanceAiApprovalReviewerFactory {
 					new Error(
 						params.abortSignal.aborted ? 'The run was stopped' : 'The approval review timed out',
 					);
-				const fail = (error: string): never => {
+				const fail = (error: string, failure: ApprovalJudgeFailure): never => {
 					this.logger.warn('Approval judge failed, showing the approval card', {
 						threadId: params.threadId,
 						runId: params.runId,
 						toolName: approval.toolName,
 						error,
+						failureReason: failure.reason,
 					});
-					throw new Error(error);
+					throw new ApprovalJudgeError(error, failure);
 				};
 
 				let model: ModelConfig;
@@ -144,7 +147,8 @@ export class InstanceAiApprovalReviewerFactory {
 						metadata: modelIdTraceMetadata(model),
 					});
 				} catch (error) {
-					return fail(getErrorMessage(error));
+					const endedBy = params.abortSignal.aborted ? 'stopped' : 'timeout';
+					return fail(getErrorMessage(error), { reason: signal.aborted ? endedBy : 'unknown' });
 				}
 
 				const result = await judgeApproval(
@@ -160,7 +164,7 @@ export class InstanceAiApprovalReviewerFactory {
 				review.judgeRun = result;
 				const modelName = result.model ?? modelConfigId(model);
 				if (modelName) this.claimJudgeUsage(params, approval, modelName, result.usage);
-				if (!result.ok) return fail(result.error);
+				if (!result.ok) return fail(result.error, result.failure);
 				return { decision: result.verdict.decision, reason: result.verdict.reason };
 			},
 
@@ -235,6 +239,10 @@ export class InstanceAiApprovalReviewerFactory {
 			decision: outcome.decision,
 			decided_by: outcome.decidedBy,
 			judge_failed: outcome.judgeFailed === true,
+			...(outcome.judgeFailure ? { judge_failure_reason: outcome.judgeFailure.reason } : {}),
+			...(outcome.judgeFailure?.httpStatus !== undefined
+				? { judge_http_status: outcome.judgeFailure.httpStatus }
+				: {}),
 			...(judgeRun ? { judge_duration_ms: judgeRun.durationMs } : {}),
 			// The review ends when this runs, so the duration includes model setup and the thread read.
 			...(review ? { review_duration_ms: Date.now() - review.startedAt } : {}),

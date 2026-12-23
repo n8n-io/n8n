@@ -11,3 +11,6 @@ export interface IUserListAction {
 	value: string;
 	guard?: (user: IUser) => boolean;
 }
+
+/** An action in the menu of a service account in the list. */
+export type ServiceAccountAction = 'open' | 'disable' | 'enable' | 'delete';
