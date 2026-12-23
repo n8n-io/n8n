@@ -236,6 +236,7 @@ const tree = computed(() =>
 				},
 				// Promote lists every dependency that it cannot carry, not only those of the selection.
 				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+				preview.value.warnings ?? [],
 			)
 		: [],
 );

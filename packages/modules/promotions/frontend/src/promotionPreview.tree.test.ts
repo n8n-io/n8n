@@ -1,4 +1,5 @@
 import {
+	deletedWorkflowWarning,
 	otherProjectCredential,
 	outsideAccessWorkflow,
 	personalCredential,
@@ -79,6 +80,18 @@ describe('promotion preview tree', () => {
 			group: 'outside-access',
 			accessible: false,
 		});
+	});
+
+	it('should not show a deleted sub-workflow as a workflow of another project', () => {
+		const withDeleted = buildPreviewTree(
+			billingPreview(),
+			labels,
+			[],
+			[{ ...deletedWorkflowWarning, id: 'w9' }],
+		);
+
+		expect(withDeleted.find((item) => item.id === 'section:workflowDependencies')).toBeUndefined();
+		expect(outline(withDeleted)).not.toContainEqual(expect.stringContaining('workflow:w9'));
 	});
 
 	it('should place a sub-workflow that the branch holds under its project, without a lock', () => {

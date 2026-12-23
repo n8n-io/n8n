@@ -87,15 +87,17 @@ const scope = computed(() =>
 const outsideWorkflow = computed(
 	() => props.direction === 'promote' && isOutsideWorkflow(props.resource),
 );
-const ownerProject = computed(() => {
+// The project name comes from users, so the template isolates it in a `<bdi>`.
+const ownerProject = computed((): { keypath: BaseTextKey; project?: string } | undefined => {
 	if (!outsideWorkflow.value) return undefined;
 	if (props.resource.ownerProject) {
-		return i18n.baseText('promotions.preview.card.ownerProject', {
-			interpolate: { project: props.resource.ownerProject.name },
-		});
+		return {
+			keypath: 'promotions.preview.card.ownerProject',
+			project: props.resource.ownerProject.name,
+		};
 	}
 	return props.resource.ownPersonalProject
-		? i18n.baseText('promotions.preview.card.ownPersonalProject')
+		? { keypath: 'promotions.preview.card.ownPersonalProject' }
 		: undefined;
 });
 
@@ -316,8 +318,13 @@ const tagNote = computed(() => {
 						step="2xs"
 						color="text-light"
 						data-test-id="promotion-preview-card-owner-project"
-						>{{ ownerProject }}</N8nText
 					>
+						<I18nT :keypath="ownerProject.keypath" scope="global">
+							<template #project>
+								<bdi>{{ ownerProject.project }}</bdi>
+							</template>
+						</I18nT>
+					</N8nText>
 					<N8nText
 						v-if="footer"
 						step="2xs"

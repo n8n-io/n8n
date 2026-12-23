@@ -1,4 +1,5 @@
 import type {
+	PromotionDependencyWarning,
 	PromotionMissingDependency,
 	PromotionPreview,
 	PromotionResource,
@@ -294,7 +295,14 @@ export function buildPreviewTree(
 		group: (group: PreviewTreeGroup) => string;
 	},
 	dependencies: readonly PromotionMissingDependency[] = [],
+	/** The dependencies that listed workflows use and that no longer exist on the source. */
+	warnings: readonly PromotionDependencyWarning[] = [],
 ): PreviewTreeItem[] {
+	// A deleted sub-workflow has no project. The Issues tab lists it, so the tree does not show it
+	// as a workflow of another project.
+	const deleted = new Set(
+		warnings.flatMap(({ kind, id }) => (kind === 'workflow' && id ? [`workflow:${id}`] : [])),
+	);
 	const hierarchy: PromotionResource[] = [];
 	const outsideResources: PromotionResource[] = [];
 	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
@@ -303,8 +311,9 @@ export function buildPreviewTree(
 		// Every workflow of another project goes to "Workflow dependencies": the missing ones and
 		// those that the branch already holds, so users see all that the workflows use. A workflow
 		// that users can select keeps its checkbox, so it stays with the workflows.
-		if (isOutsideWorkflow(resource) && !resource.selectable) outsideResources.push(resource);
-		else if (group === null) hierarchy.push(resource);
+		if (isOutsideWorkflow(resource) && !resource.selectable) {
+			if (!deleted.has(resource.key)) outsideResources.push(resource);
+		} else if (group === null) hierarchy.push(resource);
 		else {
 			const members = groups.get(group) ?? [];
 			members.push(resource);
