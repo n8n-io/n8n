@@ -96,8 +96,7 @@ export class RunningStepRepair implements Repair<Kind> {
 		node: GraphNode,
 	): NoRetryReason | undefined {
 		if (node.idempotent !== true) return 'not-idempotent';
-		// `attempt` also counts the runs that a retry gave the step (see
-		// `StepStore.scheduleRetry`), so retries use up this budget too.
+		// NOTE: this shares the attempt budget with retries.
 		if (step.attempt >= this.maxAttempts) return 'no-attempt-left';
 		// No worker runs a step of an ended execution: `claimStep` refuses it.
 		if (!isLiveExecutionStatus(execution.status)) return 'execution-ended';
