@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-base",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "description": "Base nodes of n8n",
   "main": "index.js",
   "typesVersions": {
@@ -235,6 +235,7 @@
       "dist/credentials/Ldap.credentials.js",
       "dist/credentials/LemlistApi.credentials.js",
       "dist/credentials/LinearApi.credentials.js",
+      "dist/credentials/LinearClientCredentialsOAuth2Api.credentials.js",
       "dist/credentials/LinearOAuth2Api.credentials.js",
       "dist/credentials/LineNotifyOAuth2Api.credentials.js",
       "dist/credentials/LingvaNexApi.credentials.js",

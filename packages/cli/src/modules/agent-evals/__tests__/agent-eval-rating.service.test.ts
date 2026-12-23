@@ -157,13 +157,16 @@ describe('AgentEvalRatingService', () => {
 		it('persists an upvote with no correction, attributed to the rater', async () => {
 			await service.rateResult(user, AGENT_ID, PROJECT_ID, 'res-1', { vote: 'up' });
 
-			expect(ratingRepository.createRating).toHaveBeenCalledWith({
-				resultId: 'res-1',
-				vote: 'up',
-				comment: null,
-				correction: null,
-				ratedById: 'user-1',
-			});
+			expect(ratingRepository.createRating).toHaveBeenCalledWith(
+				{
+					resultId: 'res-1',
+					vote: 'up',
+					comment: null,
+					correction: null,
+					ratedById: 'user-1',
+				},
+				{},
+			);
 		});
 
 		it('persists a downvote with a comment and the edited answer', async () => {
@@ -173,13 +176,16 @@ describe('AgentEvalRatingService', () => {
 				correction: { finalText: 'Refunds are processed within 14 days.' },
 			});
 
-			expect(ratingRepository.createRating).toHaveBeenCalledWith({
-				resultId: 'res-1',
-				vote: 'down',
-				comment: 'missed the refund policy',
-				correction: { finalText: 'Refunds are processed within 14 days.' },
-				ratedById: 'user-1',
-			});
+			expect(ratingRepository.createRating).toHaveBeenCalledWith(
+				{
+					resultId: 'res-1',
+					vote: 'down',
+					comment: 'missed the refund policy',
+					correction: { finalText: 'Refunds are processed within 14 days.' },
+					ratedById: 'user-1',
+				},
+				{},
+			);
 		});
 
 		// Field-by-field, so a new entity column can't leak onto the wire.
@@ -222,6 +228,7 @@ describe('AgentEvalRatingService', () => {
 
 				expect(ratingRepository.createRating).toHaveBeenCalledWith(
 					expect.objectContaining({ vote: 'down' }),
+					{},
 				);
 			},
 		);
@@ -233,6 +240,7 @@ describe('AgentEvalRatingService', () => {
 			expect(ratingRepository.createRating).toHaveBeenCalledTimes(2);
 			expect(ratingRepository.createRating).toHaveBeenLastCalledWith(
 				expect.objectContaining({ resultId: 'res-1', vote: 'up' }),
+				{},
 			);
 		});
 
@@ -296,6 +304,7 @@ describe('AgentEvalRatingService', () => {
 
 			expect(ratingRepository.createRating).toHaveBeenCalledWith(
 				expect.objectContaining({ correction }),
+				{},
 			);
 		});
 	});
@@ -307,7 +316,7 @@ describe('AgentEvalRatingService', () => {
 			await expect(service.listRatingsForResult(AGENT_ID, PROJECT_ID, 'res-1')).resolves.toEqual([
 				expect.objectContaining({ id: 'rating-2', resultId: 'res-1' }),
 			]);
-			expect(ratingRepository.findByResultId).toHaveBeenCalledWith('res-1');
+			expect(ratingRepository.findByResultId).toHaveBeenCalledWith('res-1', {});
 		});
 	});
 
@@ -318,7 +327,7 @@ describe('AgentEvalRatingService', () => {
 			await expect(service.listLatestRatingsForRun(AGENT_ID, PROJECT_ID, 'run-1')).resolves.toEqual(
 				[expect.objectContaining({ id: 'rating-3' })],
 			);
-			expect(ratingRepository.findLatestByRunId).toHaveBeenCalledWith('run-1');
+			expect(ratingRepository.findLatestByRunId).toHaveBeenCalledWith('run-1', {});
 		});
 	});
 });

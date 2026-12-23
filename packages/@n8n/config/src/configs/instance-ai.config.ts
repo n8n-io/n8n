@@ -9,6 +9,7 @@ const observationLogPlacementSchema = z.enum(['system', 'message']);
 const observationFailurePolicySchema = z.enum(['disableForRun', 'retry']);
 const observationReflectionModeSchema = z.enum(['background', 'afterObserve']);
 const modelApiFormatSchema = z.enum(['auto', 'responses', 'chat']);
+const searchProviderSchema = z.enum(['native', 'brave', 'searxng', 'disabled']);
 
 @Config
 export class InstanceAiConfig {
@@ -267,10 +268,11 @@ export class InstanceAiConfig {
 
 	/**
 	 * Whether the n8n Assistant can run browser tasks in a cloud browser. When set, it overrides
-	 * the choice in Settings > Assistant, and admins can't change it there.
+	 * the choice in Settings > Assistant, and admins can't change it there. Off by default on the
+	 * Enterprise plan.
 	 */
 	@Env('N8N_INSTANCE_AI_CLOUD_BROWSER_ENABLED')
-	cloudBrowserEnabled: boolean = true;
+	cloudBrowserEnabled?: boolean;
 
 	/**
 	 * Whether the n8n Assistant can run shell commands and code in a sandbox. When set, it
@@ -394,7 +396,15 @@ export class InstanceAiConfig {
 	@Env('N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS')
 	builderSandboxTtlMs: number = 15 * Time.minutes.toMilliseconds;
 
-	/** Brave Search API key for web search. No key = search + research agent disabled. */
+	/**
+	 * Web search provider for self-hosted Assistant: `native`, `brave`, `searxng`, or `disabled`.
+	 * `native` uses a supported model provider and sets `webSearch` to `always_allow` unless you set it in `N8N_INSTANCE_AI_PERMISSIONS` or Settings > Assistant.
+	 * When unset, n8n uses the Brave key or SearXNG URL from the environment, then the saved search settings.
+	 */
+	@Env('N8N_INSTANCE_AI_SEARCH_PROVIDER', searchProviderSchema)
+	searchProvider?: z.infer<typeof searchProviderSchema>;
+
+	/** API key for Brave Search. Set this when you select `brave` in `N8N_INSTANCE_AI_SEARCH_PROVIDER`. */
 	@Env('INSTANCE_AI_BRAVE_SEARCH_API_KEY')
 	braveSearchApiKey: string = '';
 

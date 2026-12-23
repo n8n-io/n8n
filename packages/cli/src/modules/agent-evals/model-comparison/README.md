@@ -37,6 +37,10 @@ sequenceDiagram
     API-->>UI: report built from the rows
 ```
 
+The runner stores the session of a run when the run starts. The editor reads that session while the run
+goes on and shows its steps. The report adds the goal of each case and the reason of each verdict. It
+leaves both out for a session that the user cannot read, as it does for the case title.
+
 ## What each part does
 
 | Part | Job |
@@ -56,6 +60,7 @@ sequenceDiagram
 | `agent_model_comparison` | One request: the baseline, the candidate models, the repeats and the status. |
 | `agent_model_comparison_run` | One replay of one case on one model. Its session, verdict, cost, tokens, latency and deviations. |
 | `agent_model_comparison_recording` | The reads that the first baseline run of a case recorded. Deleted with the comparison. |
+| `agent_quality_check_schedule` | One row for each agent with scheduled checks: the cadence, the spend cap, the user the checks run as and the outcome of the last check. |
 
 A run keeps the original session and a title of the case, so the report stays readable after the user
 removes a gold case. The replayed sessions stay when a comparison is deleted.
@@ -73,6 +78,9 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
 | `POST model-comparisons` (answers `202`) | `agent:execute` |
 | `GET model-comparisons`, `GET model-comparisons/:id` | `agent:read` |
 | `POST model-comparisons/:id/cancel`, `DELETE model-comparisons/:id` | `agent:update` |
+| `GET quality-check-schedule` | `agent:read` |
+| `PUT quality-check-schedule` | `agent:update` (the service also checks `agent:execute`, because the checks run as the user who saves) |
+| `DELETE quality-check-schedule` | `agent:update` |
 
 ## Rules
 
@@ -96,14 +104,50 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   is refused.
 - The achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
   runs and the other failed runs (the simulated user or the replay failed) are not in it, and the report
-  shows them apart. Means use completed runs only. The mean latency leaves out the first baseline run of
-  each case: it reads from the real services, and the other runs read from the gym. A cost that has no
-  price is shown as n/a with the number of runs it covers.
+  shows them apart. Means use completed runs only. The latency of a run is the time of the model: the time of
+  each execution of the session, without the time inside its tool calls. A tool can be slow for reasons
+  that have nothing to do with the model, such as the first baseline run of a case, which reads from the
+  real services. So every completed run counts. A cost that has no price is shown as n/a with the number
+  of runs it covers.
 - Every run of a case is graded against the goal of the original session. The goal check does not look
   for the goal again in the replay, so the simulated user cannot change it.
 - A user only sees and replays the gold cases whose original session they can open. The other cases are
   skipped with a reason and no title. The report also leaves out the title of a case whose session the
   reader cannot open.
+
+## Scheduled checks
+
+`../quality-check/` runs a comparison on a schedule (TRUST-1600). A user saves `weekly`, `monthly` or
+`disabled`, with a spend cap of more than 0 and at most 100 USD.
+
+- A check reads the tried models when it starts: the newest completed comparison of each model against
+  the model of now. A manual comparison counts when it has one model. A completed scheduled check
+  counts for each of its models. So a model that the user tries later is in the next check, with no
+  new save. The checks run as the user who saves. A `weekly` or `monthly` save is refused when the
+  agent is not published, no model was tried, the check of the models of now cannot fit the run limit,
+  the cost cannot be estimated, the estimate is above the cap, or the durable scheduler is off. A
+  `disabled` save is always accepted.
+- A check holds every tried model, so it can be larger than each comparison that tried them. It is
+  fitted to the limits: at most 10 models (the newest), then fewer repeats, then fewer models. When one
+  model on one repeat is still above 200 runs, the save is refused and a due check is skipped.
+- The job has the owner type `agent-quality-check`. Its time comes from the agent id, so checks of many
+  agents do not start at the same moment. Missed checks (n8n was down) run once, late.
+- When a check is due, the handler skips it, with a reason on the schedule, when the agent is not
+  published, the user is gone, disabled or cannot run the agent, the flag is off for the user, no tried
+  model is left, the estimate is above the cap, or the comparison cannot start. It drops a model whose
+  credential the user cannot use.
+- A check is one comparison with all the tried models, marked `trigger: 'schedule'`. It starts no run
+  after its runs cost the cap. A run with no price counts at the cost of the original session of its
+  case. A run that was cancelled before it started counts nothing. Up to 3 runs that are in flight can go above the cap. A comparison that the cap stopped is
+  `completed`, with the reason in `error`.
+- When a check ends `completed`, an older scheduled comparison of the agent is deleted, with its
+  replay sessions, only when the new check has a finished run of each of its models. So a model that
+  the new check left out (its credential went away, or the run limit dropped it) or that the cap
+  stopped before it ran keeps its older result. A comparison that a replay claimed is not deleted, and
+  a session that a gold case reads is kept. A failed or cancelled check deletes nothing. Manual
+  comparisons stay.
+- A replay sets `replayedAt` on the comparison. The list says `replaying` while it runs, so the
+  Quality tab does not take a replay of a scheduled check for a new check.
 
 ## Limits
 

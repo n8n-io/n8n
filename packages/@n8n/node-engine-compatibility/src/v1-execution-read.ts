@@ -63,6 +63,23 @@ const TASK_STATUS_V1 = new Map<StepStatus, ExecutionStatus>([
 	['waiting', 'waiting'],
 ]);
 
+/**
+ * The v1 status of the task of a step. A step that waits only for the actions
+ * of its round, such as an agent while its tools run, still runs. As `waiting`,
+ * the editor takes it for a parked Wait node and stops its spinner.
+ *
+ * A step that completed with an error is one the engine went on past. v1 marks
+ * such a node `error`, and keeps the data that it passed through.
+ */
+function toTaskStatus(
+	step: Pick<StepProgressDetail, 'status' | 'awaitsActions'>,
+	hasError = false,
+): ExecutionStatus | undefined {
+	if (step.status === 'waiting' && step.awaitsActions) return 'running';
+	if (step.status === 'completed' && hasError) return 'error';
+	return TASK_STATUS_V1.get(step.status);
+}
+
 interface StepRun {
 	step: StepDetail;
 	nodeName: string;
@@ -106,7 +123,7 @@ export function toV1RunExecutionData(
 	const subNodeRuns = toSubNodeRuns(
 		steps,
 		journal,
-		(step) => TASK_STATUS_V1.get(step.status),
+		toTaskStatus,
 		(step) => runsByStepId.get(step.id)?.nodeName,
 	);
 	noteLinks(graph, [...runs, ...toolRuns(subNodeRuns)], links);
@@ -157,7 +174,7 @@ export interface ExecutionProgressRead {
 export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
 	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
-		const executionStatus = taskStatusV1(step.status, step.hasError === true);
+		const executionStatus = toTaskStatus(step, step.hasError === true);
 		if (executionStatus === undefined) continue;
 
 		runs.push({
@@ -228,7 +245,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 
 	const runs: StepRun[] = [];
 	for (const step of steps) {
-		const executionStatus = taskStatusV1(step.status, step.error !== null);
+		const executionStatus = toTaskStatus(step, step.error !== null);
 		if (executionStatus === undefined) continue;
 
 		const nodeName = lineage.namesById.get(step.nodeId);
@@ -274,15 +291,6 @@ function toLineage(graph: WorkflowGraph, steps: StepDetail[]): SourceLineage {
 	return toSourceLineage(graph, lastIterationByNodeId, (nodeId, iteration) =>
 		completedOutputs.get(nodeId)?.get(iteration),
 	);
-}
-
-/**
- * A step that completed with an error is one the engine went on past. v1 marks
- * such a node `error`, and keeps the data that it passed through.
- */
-function taskStatusV1(status: StepStatus, hasError: boolean): ExecutionStatus | undefined {
-	if (status === 'completed' && hasError) return 'error';
-	return TASK_STATUS_V1.get(status);
 }
 
 function toTaskData(

@@ -1,7 +1,6 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import { TransactionRunner } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
 import type { EventService } from '@n8n/backend-services';
-import { Container } from '@n8n/di';
 import type { ToolDescriptor } from '@n8n/agents';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
@@ -11,7 +10,6 @@ import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentCustomToolsService } from '../agent-custom-tools.service';
 import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -59,12 +57,10 @@ function makeAgent(overrides: AgentFixtureOverrides = {}): ProjectAgent {
 
 function makeService() {
 	const agentRepository = mock<AgentRepository>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const modificationTelemetry = mock<AgentModificationTelemetryService>();
 	const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
 	agentRepository.saveDraftFenced.mockResolvedValue(true);
 
-	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	const service = new AgentCustomToolsService(
 		mockLogger(),
 		agentRepository,
@@ -82,7 +78,6 @@ function makeService() {
 	return {
 		service,
 		agentRepository,
-		runtimeCacheService,
 		modificationTelemetry,
 		agentUpdateBroadcaster,
 	};
@@ -91,11 +86,10 @@ function makeService() {
 describe('AgentCustomToolsService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		Container.reset();
 	});
 
-	it('builds and stores a custom tool, marks the draft dirty, and clears runtime cache', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+	it('builds and stores a custom tool and marks the draft dirty', async () => {
+		const { service, agentRepository } = makeService();
 		const agent = makeAgent();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
 
@@ -115,43 +109,35 @@ describe('AgentCustomToolsService', () => {
 		});
 		expect(agent.tools[result.id]).toEqual({ code: 'return 1;', descriptor });
 		expect(agent.versionId).not.toBe(agent.activeVersionId);
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, {}, undefined, {
 			allowArchivedUpdate: false,
 		});
 	});
 
 	it('keeps save effects silent when a custom tool loses the revision fence', async () => {
-		const {
-			service,
-			agentRepository,
-			runtimeCacheService,
-			modificationTelemetry,
-			agentUpdateBroadcaster,
-		} = makeService();
+		const { service, agentRepository, modificationTelemetry, agentUpdateBroadcaster } =
+			makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
 		agentRepository.saveDraftFenced.mockResolvedValue(false);
 
 		await expect(
 			service.buildCustomTool(agentId, projectId, 'return 1;', descriptor, telemetryContext),
 		).rejects.toThrow(ConflictError);
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 		expect(agentUpdateBroadcaster.notify).not.toHaveBeenCalled();
 		expect(modificationTelemetry.record).not.toHaveBeenCalled();
 	});
 
 	it('throws when building a tool for a missing agent', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(null);
 
 		await expect(
 			service.buildCustomTool(agentId, projectId, 'return 1;', descriptor, telemetryContext),
 		).rejects.toThrow(NotFoundError);
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('reports an unchanged custom tool without writing the draft', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const agent = makeAgent({ tools: { lookup_customer: { code: 'return 1;', descriptor } } });
 		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
 
@@ -165,11 +151,10 @@ describe('AgentCustomToolsService', () => {
 
 		expect(result.changed).toBe(false);
 		expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('deletes a custom tool and removes its config reference', async () => {
-		const { service, agentRepository, runtimeCacheService } = makeService();
+		const { service, agentRepository } = makeService();
 		const agent = makeAgent({
 			tools: {
 				tool_keep: { code: 'return 2;', descriptor },
@@ -213,7 +198,6 @@ describe('AgentCustomToolsService', () => {
 			},
 		]);
 		expect(agent.versionId).not.toBe(agent.activeVersionId);
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(agentRepository.saveDraftFenced).toHaveBeenCalledWith(agent, {}, undefined, {
 			allowArchivedUpdate: false,
 		});

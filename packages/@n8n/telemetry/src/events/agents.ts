@@ -464,10 +464,11 @@ const knowledgeUploadClientFailureReason = z.enum([
 	'total_limit',
 ]);
 
-/** A collection also checks names before it sends the files. */
+/** A collection also checks names, and the storage left of the agents that use it, before it sends the files. */
 const knowledgeCollectionUploadClientFailureReason = z.enum([
 	...knowledgeUploadClientFailureReason.options,
 	'duplicate_name',
+	'agent_total_limit',
 ]);
 
 /** Upload checks that the server makes. `unknown` covers every other error. */
@@ -476,6 +477,7 @@ const knowledgeUploadServerFailureReason = z.enum([
 	'file_size',
 	'too_many_files',
 	'total_limit',
+	'agent_total_limit',
 	'duplicate_name',
 	'pdf_no_text',
 	'invalid_file_name',
@@ -911,6 +913,12 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			run_type: agentRunType,
 			turn_status: z.enum(['succeeded', 'failed']),
 			...agentSessionMetrics,
+			worker_turn_count: z
+				.number()
+				.optional()
+				.describe(
+					'Turns of turn_count that ran on an agent worker in queue mode. The rest ran on a main instance. Absent when no turn ran on a worker',
+				),
 			counts_by_source: z
 				.record(agentRunSource, z.object(agentSessionMetrics))
 				.optional()
@@ -1465,7 +1473,11 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		description:
 			'The user started adding an available tool manually by connecting it or creating a workflow.',
 		properties: z.object({
-			tool_type: z.enum(['custom', 'workflow', 'node']),
+			tool_type: z
+				.enum(['custom', 'workflow', 'node', 'gateway_action'])
+				.describe(
+					'Kind of tool. `gateway_action` is a Gateway credits action, such as Read web page. Other MCP servers send no event',
+				),
 			source: z.literal('manual'),
 			agent_id: optionalAgentId,
 		}),
@@ -1527,6 +1539,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'hitl-response',
 					'background-task-signal',
 					'background-task',
+					'wakeup',
 				])
 				.describe('Selected timeline item kind. Does not include item content.'),
 			push_ref: pushRef,

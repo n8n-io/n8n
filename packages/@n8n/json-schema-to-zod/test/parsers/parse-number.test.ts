@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseNumber } from '../../src/parsers/parse-number';
 
@@ -8,21 +8,21 @@ describe('parseNumber', () => {
 			parseNumber({
 				type: 'integer',
 			}),
-		).toMatchZod(z.number().int());
+		).toMatchZod(z.number().refine(Number.isInteger, 'Expected integer').meta({ type: 'integer' }));
 
 		expect(
 			parseNumber({
 				type: 'integer',
 				multipleOf: 1,
 			}),
-		).toMatchZod(z.number().int());
+		).toMatchZod(z.number().refine(Number.isInteger, 'Expected integer').meta({ type: 'integer' }));
 
 		expect(
 			parseNumber({
 				type: 'number',
 				multipleOf: 1,
 			}),
-		).toMatchZod(z.number().int());
+		).toMatchZod(z.number().refine(Number.isInteger, 'Expected integer').meta({ type: 'integer' }));
 	});
 
 	test('should handle maximum with exclusiveMinimum', () => {
@@ -78,6 +78,15 @@ describe('parseNumber', () => {
 					maximum: 'nuts',
 				},
 			}),
-		).toMatchZod(z.number().int('ayy').multipleOf(2, 'lmao').gt(0, 'deez').lte(2, 'nuts'));
+		).toMatchZod(
+			z
+				.number()
+				.refine(Number.isInteger, 'ayy')
+				.meta({ type: 'integer' })
+				.refine(() => true, 'lmao')
+				.meta({ multipleOf: 2 })
+				.gt(0, 'deez')
+				.lte(2, 'nuts'),
+		);
 	});
 });

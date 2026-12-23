@@ -275,8 +275,8 @@ export function appendHostEventSources(
 /**
  * Sorts host events into the slots of an assistant message, in arrival order.
  * `transient` events are kept only when `options.showTransient` is true.
- * `thinking` events go to `start` when the message has no thinking block, so
- * they still show. `tool-call` events go to `start` when their call is not in
+ * `thinking` events show as the first steps of the activity trace.
+ * `tool-call` events go to `start` when their call is not in
  * `options.stepToolCallIds`, the calls that the message shows as steps.
  * Unhandled events are dropped.
  */
@@ -285,7 +285,6 @@ export function getHostEventItems(
 	extensions: readonly AgentsChatInteractionExtension[],
 	options: {
 		showTransient: boolean;
-		hasThinkingBlock: boolean;
 		stepToolCallIds?: ReadonlySet<string>;
 	},
 ): AgentsChatHostEventItems {
@@ -306,10 +305,7 @@ export function getHostEventItems(
 			]);
 			continue;
 		}
-		if (
-			placement === HOST_EVENT_PLACEMENT.TOOL_CALL ||
-			(placement === HOST_EVENT_PLACEMENT.THINKING && !options.hasThinkingBlock)
-		) {
+		if (placement === HOST_EVENT_PLACEMENT.TOOL_CALL) {
 			placement = HOST_EVENT_PLACEMENT.START;
 		}
 		items[placement].push({ ...source, component, placement });

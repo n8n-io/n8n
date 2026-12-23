@@ -48,6 +48,9 @@ import { AgentTaskRepository } from './repositories/agent-task.repository';
 import { markAgentDraftDirty, saveAgentDraftFenced } from './utils/agent-draft.utils';
 import { taskRunMemoryResourceId } from './utils/agent-memory-scope';
 import { generateAgentResourceId } from './utils/agent-resource-id';
+import { AgentTurnDispatcher } from './queue/agent-turn-dispatcher.service';
+import { AgentTurnHandlers } from './queue/agent-turn-handlers.service';
+import type { AgentTaskRunRequest } from './queue/agent-turn-request.types';
 
 const TASK_RUN_LOCK_TTL_MS = 5 * 60 * 1000;
 const TASK_RUN_LOCK_RENEW_MS = 60 * 1000;
@@ -89,7 +92,14 @@ export class AgentTaskService {
 		private readonly transactionRunner: TransactionRunner,
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly definitionService: AgentDefinitionService,
-	) {}
+		private readonly dispatcher: AgentTurnDispatcher,
+		handlers: AgentTurnHandlers,
+	) {
+		handlers.handle('task-run', {
+			mode: 'detached',
+			run: async (request) => await this.runSentTask(request),
+		});
+	}
 
 	// ── CRUD ──────────────────────────────────────────────────────────────
 
@@ -408,6 +418,7 @@ export class AgentTaskService {
 
 		const snapshots = await this.taskSnapshotRepository.findEnabledByVersionId(
 			agent.activeVersionId,
+			{},
 		);
 		const enabledIds = new Set(snapshots.map((snapshot) => snapshot.taskId));
 
@@ -494,7 +505,7 @@ export class AgentTaskService {
 		// reflect publish time rather than live draft edits.
 		const agent = await this.agentRepository.findOne({ where: { id: agentId } });
 		const snapshot = agent?.activeVersionId
-			? await this.taskSnapshotRepository.findByVersionAndTaskId(agent.activeVersionId, taskId)
+			? await this.taskSnapshotRepository.findByVersionAndTaskId(agent.activeVersionId, taskId, {})
 			: null;
 		if (!agent?.activeVersionId || !snapshot?.enabled || !isProjectAgent(agent)) {
 			this.logger.warn('[AgentTaskService] Task fired but is no longer published and enabled', {
@@ -523,8 +534,73 @@ export class AgentTaskService {
 			return 'skipped-active';
 		}
 
-		void this.runScheduledTask(agent, snapshot, lock);
+		// An agent worker runs the task when one is up, else this process. A run
+		// that n8n rejects frees the lock, so the next scheduled run can start.
+		void this.dispatcher
+			.detached(
+				{
+					kind: 'task-run',
+					agentId: lock.agentId,
+					taskId: lock.taskId,
+					holderId: lock.holderId,
+					heldUntil: lock.heldUntil.toISOString(),
+				},
+				{ workerCapable: true, onRejected: async () => await this.releaseLock(lock) },
+			)
+			.catch(async (error: unknown) => {
+				this.logger.error('[AgentTaskService] Failed to start a scheduled task run', {
+					taskId,
+					agentId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				await this.releaseLock(lock);
+			});
 		return 'started';
+	}
+
+	/** Run a locked task run. A main locks the run, then this process or an agent worker runs it. */
+	private async runSentTask(request: AgentTaskRunRequest): Promise<void> {
+		const lock: AgentTaskRunLockHandle = {
+			agentId: request.agentId,
+			taskId: request.taskId,
+			holderId: request.holderId,
+			heldUntil: new Date(request.heldUntil),
+		};
+		// The run may have waited for room longer than the lock lasts, and a later
+		// tick may have taken the lock since. Renew it first, and run only while
+		// it is still ours. The renewal only matches this holder, so it fails
+		// once another run holds the lock.
+		if (!(await this.taskRunLockRepository.renew(lock, TASK_RUN_LOCK_TTL_MS, {}))) {
+			this.logger.warn('[AgentTaskService] Skipping a task run whose lock another run took', {
+				taskId: lock.taskId,
+				agentId: lock.agentId,
+			});
+			return;
+		}
+		// The agent can change between the lock and the claim. Read it again.
+		const agent = await this.agentRepository.findOne({ where: { id: request.agentId } });
+		const snapshot = agent?.activeVersionId
+			? await this.taskSnapshotRepository.findByVersionAndTaskId(
+					agent.activeVersionId,
+					request.taskId,
+					{},
+				)
+			: null;
+		if (!agent?.activeVersionId || !snapshot?.enabled || !isProjectAgent(agent)) {
+			await this.releaseLock(lock);
+			return;
+		}
+		await this.runScheduledTask(agent, snapshot, lock);
+	}
+
+	private async releaseLock(lock: AgentTaskRunLockHandle): Promise<void> {
+		await this.taskRunLockRepository.release(lock, {}).catch((error) => {
+			this.logger.warn('[AgentTaskService] Failed to release task run lock', {
+				taskId: lock.taskId,
+				agentId: lock.agentId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	}
 
 	private startTaskRunLockRenewal(lock: AgentTaskRunLockHandle): ReturnType<typeof setInterval> {
@@ -795,13 +871,7 @@ export class AgentTaskService {
 			});
 		} finally {
 			clearInterval(renewInterval);
-			await this.taskRunLockRepository.release(lock, {}).catch((error) => {
-				this.logger.warn('[AgentTaskService] Failed to release task run lock', {
-					taskId,
-					agentId,
-					error: error instanceof Error ? error.message : String(error),
-				});
-			});
+			await this.releaseLock(lock);
 		}
 	}
 }

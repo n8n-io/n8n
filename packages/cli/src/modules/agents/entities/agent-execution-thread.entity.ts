@@ -34,12 +34,28 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	})
 	testChat: boolean;
 
+	/** A session that a model comparison replayed. The Sessions list can leave it out. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True for a session that a model comparison replayed.',
+	})
+	isReplay: boolean;
+
 	/** Saved when a test chat starts. Later turns use it, also when the flag changes. */
 	@JsonColumn({
 		nullable: true,
 		comment: 'Simulator of a test chat and its AI Gym providers, set when the test chat starts',
 	})
 	testChatSimulator: TestChatSimulatorChoice | null;
+
+	/** Set when a test chat first has a simulated world. Only such a chat can lose its world. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True after a test chat had a simulated world. Only such a chat can lose its world.',
+	})
+	testChatHadWorld: boolean;
 
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
 	@JoinColumn({ name: 'ownerId', foreignKeyConstraintName: 'FK_agent_execution_threads_owner' })

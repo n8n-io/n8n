@@ -1,5 +1,6 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { IExecuteFunctions, IDataObject, INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { decodePathValue, NodeOperationError } from 'n8n-workflow';
 import { buildODataQuery } from './QueryBuilder';
 import type { IODataQueryOptions } from '../types';
 import {
@@ -11,19 +12,25 @@ import {
 	isSingleKeyLiteral,
 	isUnquotedKeyLiteral,
 	validateEntitySetName,
+	validateJsonInput,
 	validateEntityKey,
+	buildSecureUrl,
 } from './SecurityUtils';
+import { resolveServicePath } from './ServicePathResolver';
 import {
 	convertDataTypes,
+	convertToSapV2Typed,
 	convertTyped,
 	hasNumericStrings,
 	hasSapDateOrTimeStrings,
 	removeMetadata,
+	UnsafeInt64Error,
 	unwrapNavigationProperties,
 } from './TypeConverter';
 import type { IODataSchema } from './MetadataSchema';
 import { lookupKeyProperties, lookupProperty, resolveStructuredType } from './MetadataSchema';
 import { getSapCredentialInfo } from './CredentialResolver';
+import { unwrapV4Value } from './ODataVersionHelper';
 import { resolveSchema } from '../transport/MetadataLoader';
 
 interface IResourceLocatorValue {
@@ -36,6 +43,10 @@ export interface IEntityUrlParts {
 	entitySet: string;
 	entityKey?: string;
 	origin: string;
+	/** Path in front of the last segment: host path prefix and service */
+	servicePath: string;
+	/** Every non-empty sap-client value of the query, whatever the case of the name */
+	sapClients: string[];
 }
 
 /** Index of the first occurrence of `char` outside single quotes */
@@ -50,8 +61,9 @@ function indexOutsideQuotes(text: string, char: string): number {
 
 /**
  * Entity set name and key from an OData entity URL, for the resource
- * locators' "By URL" modes. The URL is only a source for the names: the
- * request still goes to the credential host and the configured service path.
+ * locators' "By URL" modes. The request still goes to the credential host
+ * and the configured service path; checkUrlTarget refuses a URL that names
+ * another service or SAP client.
  * The last path segment is decoded exactly once, so a key written as
  * 'ZZ%3F%26' becomes 'ZZ?&' and is encoded again by validateAndFormatKey;
  * query string and fragment are ignored.
@@ -82,9 +94,23 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	} catch {
 		throw new NodeOperationError(node, 'Entity URL contains invalid percent-encoding');
 	}
+	// A key in front of the last segment is a navigation path, not an entity URL
+	if (segments.slice(0, -1).some((part) => part.endsWith(')'))) {
+		throw new NodeOperationError(node, 'Entity URL with a navigation path is not supported', {
+			description: "Enter the URL of the entity set or entity, e.g. .../EntitySet('KEY')",
+		});
+	}
+	const common = {
+		origin: parsed.origin,
+		servicePath: '/' + segments.slice(0, -1).join('/'),
+		sapClients: [...parsed.searchParams]
+			.filter(([name]) => name.toLowerCase() === 'sap-client')
+			.map(([, value]) => value.trim())
+			.filter((value) => value !== ''),
+	};
 	const open = indexOutsideQuotes(segment, '(');
 	if (open === -1) {
-		return { entitySet: segment, origin: parsed.origin };
+		return { entitySet: segment, ...common };
 	}
 	if (!segment.endsWith(')') || open === segment.length - 2) {
 		throw new NodeOperationError(node, 'Entity URL has an incomplete key', {
@@ -94,23 +120,99 @@ export function parseEntityUrl(url: string, node: INode): IEntityUrlParts {
 	return {
 		entitySet: segment.slice(0, open),
 		entityKey: segment.slice(open + 1, -1),
-		origin: parsed.origin,
+		...common,
 	};
 }
 
-/** The URL is a source for names only; a different host is worth a warning, not a redirect */
-async function warnOnForeignOrigin(context: IExecuteFunctions, origin: string): Promise<void> {
-	try {
-		const { credentials } = await getSapCredentialInfo(context);
-		const credentialOrigin = new URL(String(credentials.host)).origin;
-		if (credentialOrigin !== origin) {
-			context.logger?.warn(
-				`SAP OData: entity URL host ${origin} differs from the credential host ${credentialOrigin}; the request goes to the credential host and the configured service path`,
+/**
+ * Segments decoded once; ICF paths ignore case, so the comparison does too.
+ * Version 1 is the default (`;v=0001` = no version).
+ */
+function normalizePath(path: string): string {
+	return path
+		.split('/')
+		.filter((segment) => segment.length > 0)
+		.map((segment) => decodePathValue(segment).toLowerCase())
+		.map((segment) => segment.replace(/;v=0*(\d+)/, ';v=$1').replace(/;v=1(?=;|$)/, ''))
+		.join('/');
+}
+
+/**
+ * The URL is a source for names only: the request goes to the credential
+ * host, the selected service and the credential client. So a URL that names
+ * another service or client would address another record with the same key,
+ * and stops the item. A different host only logs for a read (a proxy can
+ * name the same system), and stops a write.
+ */
+async function checkUrlTarget(
+	context: IExecuteFunctions,
+	parts: IEntityUrlParts,
+	itemIndex: number,
+	write: boolean,
+): Promise<void> {
+	const node = context.getNode();
+	const { credentials } = await getSapCredentialInfo(context, itemIndex);
+	const selected = resolveServicePath(context, undefined, itemIndex);
+	// Where the request goes: the credential host with its path, and the service
+	const target = new URL(buildSecureUrl(credentials.host, selected, '', node));
+
+	const sameHost = target.origin === parts.origin;
+	if (!sameHost) {
+		if (write) {
+			throw new NodeOperationError(
+				node,
+				`The entity URL names host ${parts.origin}, but the credential host is ${target.origin}`,
+				{
+					description:
+						'A write goes to the credential host only. Use a URL of the credential host, or choose the entity By ID.',
+				},
 			);
 		}
-	} catch {
-		// No credentials in this context; nothing to compare
+		context.logger?.warn(
+			`SAP OData: entity URL host ${parts.origin} differs from the credential host ${target.origin}; the request goes to the credential host and the configured service path`,
+		);
 	}
+
+	// The path must be the one the request goes to. Another host (a read
+	// only) can add a proxy prefix, so there the path must only end with it.
+	const urlPath = normalizePath(parts.servicePath);
+	const expected = normalizePath(target.pathname);
+	const matches =
+		urlPath === expected ||
+		(!sameHost && expected !== '' && `/${urlPath}`.endsWith(`/${expected}`));
+	if (!matches) {
+		throw new NodeOperationError(
+			node,
+			`The entity URL names service ${parts.servicePath}, but the request goes to ${target.pathname}`,
+			{
+				description:
+					'Make Service and the credential host path match the URL, or choose the entity By ID.',
+			},
+		);
+	}
+
+	if (parts.sapClients.length === 0) return;
+	const credentialClient = String(credentials.sapClient ?? '').trim();
+	const foreign = parts.sapClients.find((client) => client !== credentialClient);
+	if (foreign === undefined) return;
+	if (credentialClient) {
+		throw new NodeOperationError(
+			node,
+			`The entity URL names SAP client ${foreign}, but the credential uses client ${credentialClient}`,
+			{ description: 'Use a URL of the credential client, or choose the entity By ID.' },
+		);
+	}
+	// Without a client in the credential, SAP uses the system default client
+	if (write) {
+		throw new NodeOperationError(
+			node,
+			`The entity URL names SAP client ${foreign}, but the credential sets no client`,
+			{ description: 'Set SAP Client in the credential, or choose the entity By ID.' },
+		);
+	}
+	context.logger?.warn(
+		`SAP OData: entity URL names SAP client ${foreign}; the credential sets no client, so the request goes to the default client`,
+	);
 }
 
 const isAbsoluteUrl = (value: string): boolean => /^https?:\/\//i.test(value.trim());
@@ -123,7 +225,11 @@ const isAbsoluteUrl = (value: string): boolean => /^https?:\/\//i.test(value.tri
 const isExactKeyNumber = (value: number): boolean =>
 	Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
 
-export async function getEntitySet(context: IExecuteFunctions, itemIndex: number): Promise<string> {
+export async function getEntitySet(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	write = false,
+): Promise<string> {
 	const entitySetParam = context.getNodeParameter('entitySet', itemIndex) as
 		| string
 		| IResourceLocatorValue;
@@ -134,7 +240,7 @@ export async function getEntitySet(context: IExecuteFunctions, itemIndex: number
 		// "By URL": extract the name; an already extracted value passes through
 		if (entitySetParam.mode === 'url' && isAbsoluteUrl(entitySet)) {
 			const parts = parseEntityUrl(entitySet, context.getNode());
-			await warnOnForeignOrigin(context, parts.origin);
+			await checkUrlTarget(context, parts, itemIndex, write);
 			entitySet = parts.entitySet;
 		}
 	} else {
@@ -144,8 +250,16 @@ export async function getEntitySet(context: IExecuteFunctions, itemIndex: number
 	return validateEntitySetName(entitySet, context.getNode());
 }
 
-/** Raw entity key from the resource locator; "By URL" takes the key from the URL */
-export async function getEntityKey(context: IExecuteFunctions, itemIndex: number): Promise<string> {
+/**
+ * Raw entity key from the resource locator; "By URL" takes the key from the
+ * URL and checks that it names the record the request goes to (checkUrlTarget).
+ */
+export async function getEntityKey(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	entitySet: string,
+	write = false,
+): Promise<string> {
 	const param = context.getNodeParameter('entityKey', itemIndex) as string | IResourceLocatorValue;
 	if (typeof param === 'string') return param;
 	const value = param?.value ?? '';
@@ -172,7 +286,6 @@ export async function getEntityKey(context: IExecuteFunctions, itemIndex: number
 	}
 	// The key alone would address a record of the Entity Set field, not the
 	// one the URL names
-	const entitySet = await getEntitySet(context, itemIndex);
 	if (parts.entitySet !== entitySet) {
 		throw new NodeOperationError(
 			context.getNode(),
@@ -180,8 +293,34 @@ export async function getEntityKey(context: IExecuteFunctions, itemIndex: number
 			{ description: 'Set Entity Set to the entity set of the URL, or choose the entity By ID.' },
 		);
 	}
-	await warnOnForeignOrigin(context, parts.origin);
+	await checkUrlTarget(context, parts, itemIndex, write);
 	return parts.entityKey;
+}
+
+/**
+ * The JSON object of a Data or Parameters field, given as text or as an
+ * object from an expression. Both pass the same size, nesting and property
+ * name checks, and a failed check throws. An array is rejected: the request
+ * takes one object.
+ */
+export function validateAndParseJson(
+	input: string | IDataObject | IDataObject[],
+	fieldName: string,
+	node: INode,
+): IDataObject {
+	const isText = typeof input === 'string';
+	if (!input || (isText && input.trim() === '')) {
+		throw new NodeOperationError(node, `${fieldName} cannot be empty`);
+	}
+
+	const parsed = validateJsonInput(isText ? input : JSON.stringify(input), fieldName, node);
+	if (Array.isArray(parsed)) {
+		throw new NodeOperationError(
+			node,
+			`${fieldName} must be a JSON object such as {"Name": "Value"}, not an array`,
+		);
+	}
+	return parsed as IDataObject;
 }
 
 /**
@@ -470,6 +609,9 @@ export function validateAndFormatKey(
 /** Where a response came from; selects its declared type */
 export interface ITypeTarget {
 	entitySet?: string;
+	functionName?: string;
+	/** Declared return type of a bound operation */
+	returnTypeRef?: string;
 }
 
 async function resolveTypeRef(
@@ -479,8 +621,30 @@ async function resolveTypeRef(
 ): Promise<{ schema: IODataSchema; typeRef: string } | null> {
 	const schema = await resolveSchema(context, itemIndex);
 	if (!schema) return null;
-	const typeRef = target.entitySet ? schema.entitySets[target.entitySet] : undefined;
+	const typeRef =
+		target.returnTypeRef ??
+		(target.entitySet
+			? schema.entitySets[target.entitySet]
+			: target.functionName
+				? schema.returnTypes[target.functionName]
+				: undefined);
 	return typeRef ? { schema, typeRef } : null;
+}
+
+function convertWithType(result: unknown, typeRef: string, schema: IODataSchema): unknown {
+	// A scalar operation result still wrapped in V4 { value } beside other
+	// properties; callResultItems unwraps the V2 { <Name> } wrapper before this
+	if (
+		typeRef.startsWith('Edm.') &&
+		result &&
+		typeof result === 'object' &&
+		!Array.isArray(result)
+	) {
+		const wrapped = { ...(result as Record<string, unknown>) };
+		if ('value' in wrapped) wrapped.value = convertTyped(wrapped.value, typeRef, schema);
+		return wrapped;
+	}
+	return convertTyped(result, typeRef, schema);
 }
 
 /**
@@ -511,12 +675,48 @@ export async function applyTypeConversion(
 				typed = null;
 			}
 		}
-		result = typed ? convertTyped(result, typed.typeRef, typed.schema) : convertDataTypes(result);
+		result = typed
+			? convertWithType(result, typed.typeRef, typed.schema)
+			: convertDataTypes(result);
 	}
 	if (opts.removeMetadata !== false) {
 		result = removeMetadata(result);
 	}
 	return unwrapNavigationProperties(result);
+}
+
+/**
+ * Prepare a V2 Create or Update body by the declared types of the entity
+ * type: ISO datetimes and HH:MM:SS times convert only for Edm.DateTime,
+ * Edm.DateTimeOffset and Edm.Time, numbers become strings for Edm.Decimal
+ * and Edm.Int64; text stays text. Every V2 write reads the schema, because a
+ * number does not show its declared type. Without a schema, or when the
+ * entity set has no resolvable type, the body is sent as given: its shape
+ * does not tell the version, and a V4 service must not get V2 literals.
+ * Independent of the Convert SAP Data Types output option.
+ */
+export async function prepareV2WriteData(
+	data: IDataObject,
+	context: IExecuteFunctions,
+	itemIndex: number,
+	entitySet: string,
+): Promise<IDataObject> {
+	const schema = await resolveSchema(context, itemIndex);
+	const typeRef = schema?.entitySets[entitySet];
+	if (schema && typeRef && resolveStructuredType(schema, typeRef)) {
+		try {
+			return convertToSapV2Typed(data, typeRef, schema) as IDataObject;
+		} catch (error) {
+			if (!(error instanceof UnsafeInt64Error)) throw error;
+			throw new NodeOperationError(context.getNode(), error.message, {
+				itemIndex,
+				description:
+					'Integers above 9007199254740991 lose digits in JavaScript before they are sent. Pass the value as a string.',
+			});
+		}
+	}
+	context.logger?.debug(`SAP OData: no $metadata type for ${entitySet}, the body is sent as given`);
+	return data;
 }
 
 export function buildResourcePath(entitySet: string, entityKey?: string): string {
@@ -525,6 +725,24 @@ export function buildResourcePath(entitySet: string, entityKey?: string): string
 		path += `(${entityKey})`;
 	}
 	return path;
+}
+
+/**
+ * The result of a write or call answer: the V4 value, the V2 d (or its
+ * results), else the answer as it is. Any value comes back as it is when it
+ * is no object, so the result is unknown.
+ */
+export function extractResult(response: unknown): unknown {
+	if (!isRecord(response)) return response;
+
+	if ('value' in response) return unwrapV4Value(response);
+
+	const { d } = response;
+	if (d && typeof d === 'object') {
+		return isRecord(d) && d.results ? d.results : d;
+	}
+
+	return response;
 }
 
 export function getQueryOptions(context: IExecuteFunctions, itemIndex: number): IDataObject {

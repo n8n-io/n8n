@@ -1,4 +1,9 @@
-import type { IExecuteFunctions, IHttpRequestOptions, ILoadOptionsFunctions } from 'n8n-workflow';
+import type {
+	IExecuteFunctions,
+	IHttpRequestOptions,
+	ILoadOptionsFunctions,
+	INodeExecutionData,
+} from 'n8n-workflow';
 import { SapOData } from '../SapOData.node';
 import { sapODataListSearch } from '../methods/listSearch';
 import { sapODataProperties } from '../resources';
@@ -9,7 +14,9 @@ vi.mock('@n8n/utils/sleep', () => ({
 	sleep: vi.fn().mockResolvedValue(undefined),
 }));
 
-// One SAP host with two V2 services. Every $metadata fetch is counted so the
+// One SAP host with two V2 services. The gateway keeps a current CSRF token
+// per service; an SAP-side session reset rotates it, after which the token
+// the node cached is rejected. Every $metadata fetch is counted so the
 // dropdowns can be checked for one fetch per connection.
 const HOST = 'https://sap.example.test';
 const A = '/sap/opu/odata/sap/ZA_SRV';
@@ -32,6 +39,7 @@ interface Reply {
 function gateway() {
 	const state = {
 		requests: [] as Recorded[],
+		tokens: { [A]: 'TOK-A1', [B]: 'TOK-B1' } as Record<string, string>,
 		metadataStatus: 200,
 		/** When set, $metadata replies report their arrival and wait to be opened (overlap tests) */
 		metadataGate: null as { arrived: () => void; wait: Promise<void> } | null,
@@ -62,11 +70,32 @@ function gateway() {
 				body: metadataFor(root === A ? 'ZA' : 'ZB'),
 			};
 		}
+		if (rest === '/' && headers['x-csrf-token'] === 'Fetch') {
+			return {
+				status: 200,
+				headers: {
+					'x-csrf-token': state.tokens[root],
+					'set-cookie': [
+						`SAP_SESSIONID_${root === A ? 'A' : 'B'}=${state.tokens[root]}; path=/; HttpOnly`,
+					],
+				},
+				body: {},
+			};
+		}
 		if (method === 'GET' && /^\/Customers\('(\w+)'\)$/.test(rest)) {
 			const id = rest.match(/'(\w+)'/)![1];
 			return id === 'MISSING'
 				? { status: 404, body: { error: { message: { value: 'not found' } } } }
 				: { status: 200, body: { d: { ID: id } } };
+		}
+		if (method === 'POST' && rest === '/Customers') {
+			return headers['x-csrf-token'] === state.tokens[root]
+				? { status: 201, body: { d: { ID: `NEW-${root === A ? 'A' : 'B'}` } } }
+				: {
+						status: 403,
+						headers: { 'x-csrf-token': 'Required' },
+						body: { error: { code: 'CSRF', message: 'CSRF token validation failed' } },
+					};
 		}
 		return { status: 404, body: { error: { message: { value: 'no such resource' } } } };
 	};
@@ -128,6 +157,7 @@ function context(
 		options: {},
 		returnAll: false,
 		limit: 5,
+		data: '{"ID":"X"}',
 		advancedOptions: { convertDataTypes: false },
 		authentication: 'sapODataApi',
 		servicePath: `${A}/`,
@@ -189,6 +219,8 @@ function editor(
 }
 
 const run = async (ctx: IExecuteFunctions) => await new SapOData().execute.call(ctx);
+const posts = (sap: Gateway) =>
+	sap.state.requests.filter((r) => r.method === 'POST').map((r) => r.headers['x-csrf-token']);
 const locator = (path: string) => ({ mode: 'path', value: `${path}/` });
 /** Hold the $metadata reply until the test opens the gate */
 function gate(sap: Gateway) {
@@ -210,9 +242,92 @@ beforeEach(() => {
 	MetadataSchemaCache.clear();
 });
 
+describe('Clear Cache per connection', () => {
+	it('fetches a new CSRF token after an SAP-side session reset instead of replaying the cached one', async () => {
+		const sap = gateway();
+		const data = store();
+		const [first] = await run(context(sap, [{}], { operation: 'create' }, data));
+		expect(first[0].json.ID).toBe('NEW-A');
+		expect(posts(sap)).toEqual(['TOK-A1']);
+
+		// SAP drops the session: the cached token is no longer valid
+		sap.state.tokens[A] = 'TOK-A2';
+		sap.state.requests.length = 0;
+		const [second] = await run(
+			context(sap, [{}], { operation: 'create', advancedOptions: { clearCache: true } }, data),
+		);
+
+		expect(second[0].json.ID).toBe('NEW-A');
+		// No rejected write and no CSRF retry: the token was fetched before the first write
+		expect(posts(sap)).toEqual(['TOK-A2']);
+		const order = sap.state.requests.map(
+			(r) => `${r.method} ${r.path}${r.headers['x-csrf-token'] === 'Fetch' ? ' (fetch)' : ''}`,
+		);
+		expect(order).toEqual([`GET ${A}/$metadata`, `GET ${A}/ (fetch)`, `POST ${A}/Customers`]);
+	});
+
+	it('fetches one token per connection within an execution and reuses it', async () => {
+		const sap = gateway();
+		await run(
+			context(sap, [{ servicePath: `${A}/` }, { servicePath: `${B}/` }, { servicePath: `${A}/` }], {
+				operation: 'create',
+			}),
+		);
+		expect(posts(sap)).toEqual(['TOK-A1', 'TOK-B1', 'TOK-A1']);
+		expect(
+			sap.state.requests.filter((r) => r.headers['x-csrf-token'] === 'Fetch').map((r) => r.path),
+		).toEqual([`${A}/`, `${B}/`]);
+	});
+
+	it('starts the next execution without a session and fetches the token again', async () => {
+		const sap = gateway();
+		const data = store();
+		await run(context(sap, [{ servicePath: `${A}/` }], { operation: 'create' }, data));
+		sap.state.requests.length = 0;
+		await run(context(sap, [{ servicePath: `${A}/` }], { operation: 'create' }, data));
+		expect(
+			sap.state.requests.filter((r) => r.headers['x-csrf-token'] === 'Fetch').map((r) => r.path),
+		).toEqual([`${A}/`]);
+		expect(posts(sap)).toEqual(['TOK-A1']);
+	});
+
+	it('reports an item without a service path through Continue on Fail and still runs the others', async () => {
+		const sap = gateway();
+		const [items] = await run(
+			context(
+				sap,
+				[
+					{ servicePath: '', entityKey: "'A1'" },
+					{ servicePath: `${A}/`, entityKey: "'A2'" },
+				],
+				{ continueOnFail: true, advancedOptions: { clearCache: true } },
+			),
+		);
+
+		expect(items.map((i: INodeExecutionData) => [i.json.ID, typeof i.json.error])).toEqual([
+			[undefined, 'string'],
+			['A2', 'undefined'],
+		]);
+		expect(String(items[0].json.error)).toMatch(/No service selected/);
+	});
+});
+
 describe('process-wide dropdown metadata', () => {
 	const listNames = async (ctx: ILoadOptionsFunctions) =>
 		(await sapODataListSearch.entitySetSearch.call(ctx)).results.map((r) => r.name);
+
+	it('serves the dropdowns of one connection from a single $metadata fetch', async () => {
+		const sap = gateway();
+		const params = { servicePath: locator(A), authentication: 'sapODataApi' };
+
+		expect(await listNames(editor(sap, params))).toEqual(['Customers', 'Orders']);
+		expect(
+			(await sapODataListSearch.functionImportSearch.call(editor(sap, params))).results.map(
+				(r) => r.value,
+			),
+		).toEqual(['FunctionImport::Ping']);
+		expect(sap.metadataFetches()).toBe(1);
+	});
 
 	it('keeps services, users and OAuth2 clients apart', async () => {
 		const sap = gateway();

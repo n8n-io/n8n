@@ -5,7 +5,6 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { CredentialTypes } from '@/credential-types';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { SkillService, type SkillAvailability, type SkillTarget } from '@/modules/skills';
@@ -27,7 +26,6 @@ import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportConflictPolicy } from '../n8n-packages.types';
 
 mockInstance(TelemetryProxy);
-mockInstance(AgentRuntimeCacheService);
 mockInstance(AgentUpdateBroadcaster);
 mockInstance(CredentialTypes).recognizes.mockReturnValue(true);
 const license = new LicenseMocker();
@@ -114,13 +112,14 @@ it('writes the switches only when the export asks for them', async () => {
 	const { id } = await skillWith({ availableToAssistant: true, availableToMCP: false });
 
 	const plain = await readPackage(await exportSkill(id));
-	expect(plain.manifest.packageFormatVersion).toBe('2');
+	expect(plain.manifest.packageFormatVersion).toBe('1');
+	expect(plain.skills[0]).toMatchObject({ id, snapshots: [{ skill: content }] });
 	expect(plain.skills[0]).not.toHaveProperty('availableToAssistant');
 	expect(plain.skills[0]).not.toHaveProperty('availableToMCP');
 
 	const withAvailability = await readPackage(await exportSkill(id, true));
 	expect(withAvailability.manifest).toMatchObject({
-		packageFormatVersion: '3',
+		packageFormatVersion: '1',
 		selectedSkillIds: [id],
 	});
 	expect(withAvailability.skills[0]).toMatchObject({
@@ -226,7 +225,7 @@ describe('while the preview flag is off', () => {
 			'includeSkillAvailability is not available on this instance.',
 		);
 		const plain = await readPackage(await exportSkill(id));
-		expect(plain.manifest.packageFormatVersion).toBe('2');
+		expect(plain.manifest.packageFormatVersion).toBe('1');
 	});
 
 	it('refuses a package with Skill availability', async () => {

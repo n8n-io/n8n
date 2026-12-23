@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { isPromotionGitHostType } from '@n8n/api-types';
-import { useToast } from '@n8n/composables/useToast';
 import { N8nAlertDialog, N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -11,7 +10,6 @@ import { computed, ref } from 'vue';
 import { isOpenReviewsError } from '../promotionErrors';
 import {
 	deletePromotionEnvironment,
-	deleteProviderIfUnused,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
 import PromotionOpenInboxButton from './PromotionOpenInboxButton.vue';
@@ -28,7 +26,6 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const toast = useToast();
 const rootStore = useRootStore();
 
 const isSubmitting = ref(false);
@@ -74,22 +71,14 @@ async function remove() {
 	if (isSubmitting.value) return;
 	isSubmitting.value = true;
 	requestError.value = undefined;
-	const context = rootStore.publicApiContext;
 	try {
-		try {
-			await deletePromotionEnvironment(context, props.environment.id);
-		} catch (error) {
-			if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
-				removalFailed.value = true;
-				requestError.value = getErrorMessage(error);
-				reviewsBlock.value = isOpenReviewsError(error);
-				return;
-			}
-		}
-		try {
-			await deleteProviderIfUnused(context, props.environment.provider.id);
-		} catch (error) {
-			toast.showError(error, i18n.baseText('settings.promotions.provider.toast.error.delete'));
+		await deletePromotionEnvironment(rootStore.publicApiContext, props.environment.id);
+	} catch (error) {
+		if (!(error instanceof ResponseError && error.httpStatusCode === 404)) {
+			removalFailed.value = true;
+			requestError.value = getErrorMessage(error);
+			reviewsBlock.value = isOpenReviewsError(error);
+			return;
 		}
 	} finally {
 		isSubmitting.value = false;

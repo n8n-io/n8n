@@ -117,6 +117,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		super(Agent, dataSource.manager, transactions);
 	}
 
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	async removeAfterApprovalCleanup(
 		id: string,
 		projectId: string,
@@ -152,6 +162,34 @@ export class AgentRepository extends BaseRepository<Agent> {
 			// The row lock also serializes new job references with the final delete.
 			await manager.remove(agent);
 		});
+	}
+
+	/**
+	 * Mark the cached runtimes of an agent stale on every process. The bump is
+	 * not an edit of the agent, so it keeps `updatedAt`.
+	 */
+	async bumpRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<void> {
+		const manager = this.managerFor(ctx);
+		const updatedAt = manager.connection.driver.escape('updatedAt');
+		const runtimeRevision = manager.connection.driver.escape('runtimeRevision');
+		await manager
+			.createQueryBuilder()
+			.update(Agent)
+			.set({
+				runtimeRevision: () => `${runtimeRevision} + 1`,
+				updatedAt: () => updatedAt,
+			})
+			.where({ id: agentId })
+			.execute();
+	}
+
+	/** The runtime revision of an agent, or null when the agent is gone. */
+	async findRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<number | null> {
+		const row = await this.managerFor(ctx).findOne(Agent, {
+			select: { id: true, runtimeRevision: true },
+			where: { id: agentId },
+		});
+		return row?.runtimeRevision ?? null;
 	}
 
 	/**

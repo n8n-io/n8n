@@ -850,10 +850,15 @@ describe('MigrationRules', () => {
 			renderComponent();
 
 			await waitFor(() => {
-				const progressBar = screen.getByTestId('migration-report-progress');
-				expect(progressBar).toHaveAttribute('aria-valuenow', '50');
-				expect(progressBar).toHaveAttribute('aria-label', '5 of 10 compatible');
+				expect(screen.getByTestId('migration-report-progress')).toHaveAttribute(
+					'aria-valuenow',
+					'50',
+				);
 			});
+			expect(screen.getByTestId('migration-report-progress')).toHaveAttribute(
+				'aria-label',
+				'5 of 10 compatible',
+			);
 			expect(screen.getByText('5 of 10 compatible')).toBeInTheDocument();
 		});
 

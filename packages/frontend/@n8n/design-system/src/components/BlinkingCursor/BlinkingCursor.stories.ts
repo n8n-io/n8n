@@ -4,6 +4,7 @@ import BlinkingCursor from './BlinkingCursor.vue';
 
 export default {
 	title: 'Areas/Assistant/BlinkingCursor',
+	tags: ['visual'],
 	component: BlinkingCursor,
 	argTypes: {},
 };
