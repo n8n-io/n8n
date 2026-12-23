@@ -12,6 +12,7 @@ import { MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 
 import AgentRegistryMcpConfigForm from '../components/AgentRegistryMcpConfigForm.vue';
 import AgentApprovalRouteSelect from '../components/AgentApprovalRouteSelect.vue';
+import McpConnectionStatusCallout from '@/features/shared/toolsConnection/McpConnectionStatusCallout.vue';
 import McpToolPermissionsEditor from '@/features/shared/toolsConnection/McpToolPermissionsEditor.vue';
 import type { AgentRegistryMcpModalData } from '../composables/useAgentRegistryMcpConfig';
 
@@ -64,7 +65,8 @@ vi.mock('@n8n/design-system', () => ({
 			</div>
 		`,
 	}),
-	N8nSpinner: defineComponent({ template: '<span />' }),
+	N8nCallout: defineComponent({ template: '<div><slot /></div>' }),
+	N8nSpinner: defineComponent({ template: '<span data-testid="spinner" />' }),
 	N8nText: defineComponent({
 		props: { tag: { type: String, default: 'span' } },
 		template: '<component :is="tag"><slot /></component>',
@@ -99,6 +101,8 @@ function mountForm({
 	isNew = false,
 	onRemove,
 	itemAvailable = true,
+	loadFailure = null,
+	reload = vi.fn(),
 	withApprovalContext = false,
 }: {
 	approvalRoute?: AgentApprovalRoute;
@@ -107,10 +111,14 @@ function mountForm({
 	isNew?: boolean;
 	onRemove?: () => void;
 	itemAvailable?: boolean;
+	loadFailure?: 'unavailable' | 'request-failed' | null;
+	reload?: () => void;
 	withApprovalContext?: boolean;
 } = {}) {
 	useAgentRegistryMcpConfigMock.mockReturnValue({
 		item: ref(itemAvailable ? makeItem(status, connectionTimeoutMs) : null),
+		loadFailure: ref(loadFailure),
+		reload,
 		title: ref('github'),
 		save: saveMock,
 		changeTitle: vi.fn(),
@@ -283,6 +291,26 @@ describe('AgentRegistryMcpConfigForm', () => {
 		const wrapper = mountForm({ itemAvailable: false });
 
 		expect((wrapper.vm as unknown as { saveDisabled: boolean }).saveDisabled).toBe(true);
+	});
+
+	it('tells the user that a saved tool is no longer available, and still lets them remove it', async () => {
+		confirmRemove.mockResolvedValue(MODAL_CONFIRM);
+		const onRemove = vi.fn();
+		const wrapper = mountForm({ itemAvailable: false, loadFailure: 'unavailable', onRemove });
+
+		expect(wrapper.text()).toContain('agents.toolConfig.mcp.unavailable');
+		expect(wrapper.find('[data-testid="spinner"]').exists()).toBe(false);
+		await expect(remove(wrapper)).resolves.toBe(true);
+		expect(onRemove).toHaveBeenCalledOnce();
+	});
+
+	it('offers a retry when the catalog request fails', () => {
+		const reload = vi.fn();
+		const wrapper = mountForm({ itemAvailable: false, loadFailure: 'request-failed', reload });
+
+		expect(wrapper.find('[data-testid="spinner"]').exists()).toBe(false);
+		wrapper.getComponent(McpConnectionStatusCallout).vm.$emit('retry');
+		expect(reload).toHaveBeenCalledOnce();
 	});
 
 	it('keeps the server when removal is cancelled', async () => {

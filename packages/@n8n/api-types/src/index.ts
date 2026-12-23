@@ -275,6 +275,7 @@ export {
 	POLICY_VIOLATION_KIND,
 	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
 
@@ -953,6 +954,7 @@ export type {
 	McpRegistryDiscoveryResponse,
 	McpRegistryServerStatus,
 	McpRegistryServerIconResponse,
+	McpRegistryServerProviderResponse,
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
@@ -1331,6 +1333,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

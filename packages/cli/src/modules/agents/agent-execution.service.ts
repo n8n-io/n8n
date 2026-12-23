@@ -16,6 +16,7 @@ import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import chunk from 'lodash/chunk';
 import groupBy from 'lodash/groupBy';
 import { ErrorReporter, StorageConfig } from 'n8n-core';
@@ -37,9 +38,15 @@ import {
 	type AgentMetricsSubject,
 	type FinishedAgentExecutionStatus,
 } from './agent-execution-metrics';
-import { AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS } from './agent-execution-liveness';
+import {
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+} from './agent-execution-liveness';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
+import { AgentExecutionInterruptedError } from './agent-execution-interrupted.error';
+import { AgentInstanceShuttingDownError } from './agent-instance-shutting-down.error';
 import { getBackgroundApproval } from './approval/decision-continuation';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
@@ -60,7 +67,13 @@ import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
 } from './entities/agent-execution-thread.entity';
-import { AgentExecution, type AgentExecutionHitlStatus } from './entities/agent-execution.entity';
+import {
+	AgentExecution,
+	type AgentExecutionHitlStatus,
+	type AgentExecutionStopRequest,
+} from './entities/agent-execution.entity';
+import { AgentClusterService } from './agent-cluster.service';
+import { AgentQueueMetrics, type AgentTurnLocation } from './queue/agent-queue-metrics';
 import { isProjectAgent } from './entities/agent.entity';
 import type { MessageRecord, TimelineEvent } from './execution-recorder';
 import {
@@ -91,6 +104,7 @@ import {
 	AgentExecutionRepository,
 	type AgentExecutionLinks,
 	type RunningAgentExecution,
+	type RunningRowGuard,
 } from './repositories/agent-execution.repository';
 import {
 	computeExecutionFailureSummary,
@@ -188,12 +202,63 @@ export interface ThreadListItem
 
 const TIMELINE_SNAPSHOT_RETRY_DELAY_MS = 1_000;
 
+/**
+ * Shown to users as-is. The cause can be a restart, a shutdown, a crash or a
+ * process that lost its database, so do not name one of them.
+ */
+export const INTERRUPTED_EXECUTION_ERROR =
+	'Agent execution stopped before it finished, because the n8n process that ran it shut down or stopped responding.';
+
+/** A running turn that this process marked as interrupted. */
+export interface InterruptedExecution {
+	executionId: string;
+	agentId: string;
+	threadId: string;
+	/** Where the turn came from, e.g. 'chat' or 'slack'. */
+	source: string | null;
+	/**
+	 * The turn ran in this process. Its reply path is still live and reports
+	 * the stop itself, so a listener must not report it again.
+	 */
+	local: boolean;
+}
+
+/** A stop request that the heartbeat found on the row of a local turn. */
+export interface DurableStopRequest {
+	executionId: string;
+	agentId: string;
+	threadId: string;
+	stopRequest: AgentExecutionStopRequest;
+}
+
 @Service()
 export class AgentExecutionService {
 	/** Batch size mirrors ExecutionPersistence.bulkDeletionBatchSize. */
 	private static readonly logDeletionBatchSize = 500;
 
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
+
+	/** Thread of each turn that runs in this process, for durable stop requests. */
+	private readonly activeExecutions = new Map<string, { agentId: string; threadId: string }>();
+
+	private stopRequestHandler?: (request: DurableStopRequest) => void;
+
+	private interruptedHandler?: (execution: InterruptedExecution) => Promise<void>;
+
+	/** Interrupt notices in flight. Shutdown waits for them before channels close. */
+	private readonly interruptNotices = new Set<Promise<void>>();
+
+	/**
+	 * Turns that this process aborted because their heartbeat could not reach the
+	 * database, so their row may still be running. Their reply path already
+	 * reported the stop, so a later sweep in this process counts them as local.
+	 * An entry leaves when the turn's own final write or the sweep settles the row.
+	 */
+	private readonly abortedLocally = new Set<string>();
+
+	/** Set when this process shuts down. It refuses new turns from then on. */
+	private shuttingDown = false;
+
 	private readonly executionControllers = new Map<string, AbortController>();
 
 	private readonly pendingTimelineSnapshots = new Map<
@@ -242,8 +307,34 @@ export class AgentExecutionService {
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly traceCollection: AgentTraceCollectionService,
 		private readonly eventService: EventService,
+		private readonly cluster: AgentClusterService,
+		private readonly queueMetrics: AgentQueueMetrics,
 		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
-	) {}
+	) {
+		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
+	}
+
+	private get turnLocation(): AgentTurnLocation {
+		return this.cluster.isWorker ? 'worker' : 'main';
+	}
+
+	/**
+	 * The heartbeat calls this handler when it finds a stop request on the row
+	 * of a local turn. The stop service registers it, because it owns the
+	 * logic for each stop scope.
+	 */
+	onDurableStopRequest(handler: (request: DurableStopRequest) => void): void {
+		this.stopRequestHandler = handler;
+	}
+
+	/**
+	 * Called after this process marks a turn as interrupted, for example to tell
+	 * a chat platform user that the reply will not come. The chat integration
+	 * service registers it, because it owns the platform connections.
+	 */
+	onExecutionInterrupted(handler: (execution: InterruptedExecution) => Promise<void>): void {
+		this.interruptedHandler = handler;
+	}
 
 	async startExecutionRecording(
 		params: StartExecutionParams,
@@ -267,6 +358,8 @@ export class AgentExecutionService {
 		ctx: OperationContext,
 		lockedQueueThread?: AgentExecutionThread,
 	): Promise<AgentExecutionReservation> {
+		// A turn that starts now cannot finish before the process exits.
+		if (this.shuttingDown) throw new AgentInstanceShuttingDownError();
 		return await this.projectDeletion.withWritableProject(
 			params.projectId,
 			async (ctx) => await this.reserveWritableExecution(params, startedAt, ctx, lockedQueueThread),
@@ -311,6 +404,8 @@ export class AgentExecutionService {
 			hitlStatus: null,
 			source: params.source ?? null,
 			attachments: null,
+			ownerKey: this.cluster.instanceKey,
+			stopRequest: null,
 		});
 		const inserted = await this.agentExecutionRepository.saveInContext(execution, ctx);
 
@@ -450,8 +545,19 @@ export class AgentExecutionService {
 		params: StartExecutionParams,
 	): void {
 		this.executionControllers.set(execution.id, new AbortController());
+		this.activeExecutions.set(execution.id, {
+			agentId: params.agentId,
+			threadId: params.threadId,
+		});
 		this.startHeartbeat(execution.id);
 		this.metrics.started(execution.id, metricsSubjectOf(params));
+		this.queueMetrics.record({ type: 'turn-started', location: this.turnLocation });
+		if (this.shuttingDown) {
+			// The reservation passed the shutdown check just before shutdown began,
+			// and the drain may already be done. The turn cannot finish before the
+			// process exits, so interrupt it as the drain would.
+			void this.interruptExecutions([execution.id]);
+		}
 		this.executionUpdateBroadcaster.notify({
 			projectId: params.projectId,
 			agentId: params.agentId,
@@ -544,6 +650,7 @@ export class AgentExecutionService {
 
 		try {
 			await this.writeTerminalExecution(executionId, settled, status, stoppedAt, failureSummary);
+			this.abortedLocally.delete(executionId);
 			// Report as soon as the outcome is stored. A failed write leaves the row
 			// running, and the sweep counts it as interrupted.
 			this.reportFinishedExecution(settled, status);
@@ -598,9 +705,9 @@ export class AgentExecutionService {
 	/** Settle a running execution whose process died, for example in a restart. */
 	async finalizeInterruptedExecution(
 		execution: RunningAgentExecution,
-		staleBefore: Date,
+		guard: RunningRowGuard,
 	): Promise<boolean> {
-		return await this.finalizeAbandonedExecution(execution, 'interrupted', staleBefore);
+		return await this.finalizeAbandonedExecution(execution, 'interrupted', guard);
 	}
 
 	/**
@@ -611,7 +718,7 @@ export class AgentExecutionService {
 		execution: RunningAgentExecution,
 		staleBefore?: Date,
 	): Promise<boolean> {
-		return await this.finalizeAbandonedExecution(execution, 'cancelled', staleBefore);
+		return await this.finalizeAbandonedExecution(execution, 'cancelled', { staleBefore });
 	}
 
 	/** Whether a run in this process owns the execution. */
@@ -622,28 +729,87 @@ export class AgentExecutionService {
 	private async finalizeAbandonedExecution(
 		execution: RunningAgentExecution,
 		status: AbandonedExecutionStatus,
-		staleBefore: Date | undefined,
+		guard: RunningRowGuard,
 	): Promise<boolean> {
 		const values = abandonedExecutionValues(execution, status, new Date());
 		const finalized = await this.txRunner.run({}, async (ctx) => {
 			if (!(await this.agentExecutionThreadRepository.lockById(execution.threadId, ctx)))
 				return false;
-			return await this.agentExecutionRepository.updateIfRunning(
-				execution.id,
-				values,
-				staleBefore,
-				ctx,
-			);
+			return await this.agentExecutionRepository.updateIfRunning(execution.id, values, guard, ctx);
 		});
 		if (finalized) {
 			this.eventService.emit('agent-run-ended', { threadId: execution.threadId });
-			void this.notifyAbandonedExecution(execution);
+			// `delete` is true when this process aborted the turn earlier.
+			const local =
+				this.heartbeatTimers.has(execution.id) || this.abortedLocally.delete(execution.id);
+			const notice = this.notifyAbandonedExecution(execution, status, local).finally(() =>
+				this.interruptNotices.delete(notice),
+			);
+			this.interruptNotices.add(notice);
 		}
 		return finalized;
 	}
 
+	/** Refuse new turns. Turns that already run continue. */
+	beginShutdown(): void {
+		this.shuttingDown = true;
+	}
+
+	/**
+	 * Mark the turns that still run in this process as interrupted, then stop
+	 * them. The process is about to exit, so the turns cannot finish. Returns
+	 * the number of rows that this call marked.
+	 */
+	async interruptLocalExecutions(): Promise<number> {
+		const executionIds = this.localExecutionIds();
+		if (executionIds.length === 0) return 0;
+		return await this.interruptExecutions(executionIds);
+	}
+
+	private async interruptExecutions(executionIds: string[]): Promise<number> {
+		const ownerKey = this.cluster.instanceKey ?? undefined;
+		const shutdownReason = 'Agent execution stopped because n8n shut down';
+		const aborted = new Set<string>();
+		let interrupted = 0;
+
+		try {
+			const running = await this.agentExecutionRepository.findRunningByIds(executionIds);
+			for (const execution of running) {
+				try {
+					// Write the outcome first. The aborted turn then finds its row already final.
+					if (await this.finalizeInterruptedExecution(execution, { ownerKey })) interrupted++;
+				} catch (error) {
+					this.logger.warn('Failed to mark an agent execution as interrupted on shutdown', {
+						executionId: execution.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				} finally {
+					// Stop this turn right after its write commits, before another process can
+					// claim the next queued message on the same thread.
+					this.abortLostExecution(execution.id, shutdownReason);
+					aborted.add(execution.id);
+				}
+			}
+		} catch (error) {
+			// The sweeper on another process interrupts these rows when this owner is gone.
+			this.logger.warn('Failed to read running agent executions on shutdown', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+
+		for (const executionId of executionIds) {
+			if (!aborted.has(executionId)) this.abortLostExecution(executionId, shutdownReason);
+		}
+		await Promise.allSettled([...this.interruptNotices]);
+		return interrupted;
+	}
+
 	/** The process that ran the execution is gone, so metrics count it as interrupted. */
-	private async notifyAbandonedExecution(execution: RunningAgentExecution): Promise<void> {
+	private async notifyAbandonedExecution(
+		execution: RunningAgentExecution,
+		status: AbandonedExecutionStatus,
+		local: boolean,
+	): Promise<void> {
 		try {
 			const thread = await this.agentExecutionThreadRepository.findOneBy({
 				id: execution.threadId,
@@ -656,6 +822,15 @@ export class AgentExecutionService {
 				threadId: execution.threadId,
 				executionId: execution.id,
 			});
+			// A cancelled turn was stopped on purpose. Only an interrupted one needs a notice.
+			if (status !== 'interrupted') return;
+			await this.interruptedHandler?.({
+				executionId: execution.id,
+				agentId: thread.agentId,
+				threadId: execution.threadId,
+				source: execution.source ?? null,
+				local,
+			});
 		} catch (error) {
 			this.logger.warn('Failed to resolve an abandoned agent execution update', {
 				executionId: execution.id,
@@ -665,28 +840,82 @@ export class AgentExecutionService {
 		}
 	}
 
+	/**
+	 * Refresh the row's liveness time every heartbeat. When a heartbeat fails
+	 * or times out and none has reached the database for
+	 * `AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS`, the turn aborts itself
+	 * ("fail closed"). That happens by `AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS`,
+	 * before any sweeper grace lets another process settle the row.
+	 */
 	private startHeartbeat(executionId: string): void {
+		const ownerKey = this.cluster.instanceKey;
+		// Start time of the last heartbeat that reached the database. Its write is not older.
+		let lastSuccess = Date.now();
+		let stopApplied = false;
+		// False once the turn ended or a heartbeat aborted it. Late answers are ignored then.
+		const isCurrent = () => this.heartbeatTimers.get(executionId) === timer;
 		const timer = setInterval(() => {
-			void this.agentExecutionRepository
-				.touchRunning(executionId)
-				.then((owned) => {
-					if (!owned) this.abortLostExecution(executionId);
+			const startedAt = Date.now();
+			void withTimeout(
+				this.agentExecutionRepository.touchRunning(executionId, ownerKey),
+				AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
+				() => new OperationalError('Agent execution heartbeat timed out'),
+			)
+				.then((heartbeat) => {
+					if (!isCurrent()) return;
+					lastSuccess = Math.max(lastSuccess, startedAt);
+					if (!heartbeat.owned) {
+						this.abortLostExecution(executionId, 'Agent execution ownership was lost');
+						return;
+					}
+					if (heartbeat.stopRequest && !stopApplied) {
+						stopApplied = true;
+						this.applyDurableStop(executionId, heartbeat.stopRequest);
+					}
 				})
 				.catch((error: unknown) => {
+					if (!isCurrent()) return;
+					const failingForMs = Date.now() - lastSuccess;
 					this.logger.warn('Failed to heartbeat a running agent execution', {
 						executionId,
+						failingForMs,
 						error: error instanceof Error ? error.message : String(error),
 					});
+					// Fail closed: the sweeper will soon treat this turn as abandoned.
+					if (failingForMs >= AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS) {
+						// The row stays running if the turn's final write fails too.
+						this.abortedLocally.add(executionId);
+						this.abortLostExecution(
+							executionId,
+							'Agent execution stopped because n8n could not reach the database',
+						);
+					}
 				});
 		}, AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
 		timer.unref();
 		this.heartbeatTimers.set(executionId, timer);
 	}
 
-	private abortLostExecution(executionId: string): void {
-		this.executionControllers
-			.get(executionId)
-			?.abort(new OperationalError('Agent execution ownership was lost'));
+	private applyDurableStop(executionId: string, stopRequest: AgentExecutionStopRequest): void {
+		const active = this.activeExecutions.get(executionId);
+		if (!active) return;
+		this.logger.info('Applying a durable stop request to a running agent execution', {
+			executionId,
+			stopRequest,
+		});
+		try {
+			if (this.stopRequestHandler) {
+				this.stopRequestHandler({ executionId, stopRequest, ...active });
+			} else {
+				this.stopExecution(executionId);
+			}
+		} catch (error) {
+			this.errorReporter.error(error);
+		}
+	}
+
+	private abortLostExecution(executionId: string, reason: string): void {
+		this.executionControllers.get(executionId)?.abort(new AgentExecutionInterruptedError(reason));
 		this.stopHeartbeat(executionId);
 	}
 
@@ -711,7 +940,13 @@ export class AgentExecutionService {
 		if (timer) clearInterval(timer);
 		this.heartbeatTimers.delete(executionId);
 		this.executionControllers.delete(executionId);
+		this.activeExecutions.delete(executionId);
 		this.metrics.stopped(executionId);
+	}
+
+	/** Ids of the turns that run in this process. */
+	localExecutionIds(): string[] {
+		return [...this.heartbeatTimers.keys()];
 	}
 
 	private ensureTimelineSnapshotWrite(executionId: string): void {
@@ -1579,7 +1814,7 @@ export class AgentExecutionService {
 					const updated = await this.agentExecutionRepository.updateIfRunning(
 						executionId,
 						terminalValues,
-						undefined,
+						{ ownerKey: this.cluster.instanceKey ?? undefined },
 						ctx,
 						record.totalCost ?? undefined,
 					);
@@ -1842,9 +2077,6 @@ function cleanUserMessage(message: string | null, agentName: string): string | n
 }
 
 type AbandonedExecutionStatus = Extract<AgentExecutionStatus, 'interrupted' | 'cancelled'>;
-
-const INTERRUPTED_EXECUTION_ERROR =
-	'Agent execution stopped because n8n restarted, for example after a crash or an update.';
 
 /** Terminal values for a running execution that no process finishes. */
 function abandonedExecutionValues(

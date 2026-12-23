@@ -12,6 +12,7 @@ import { AbstractServer } from '@/abstract-server';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { PrometheusActiveWorkflowMetricsService } from '../active-workflow-metrics.service';
+import type { PrometheusAgentQueueMetricsService } from '../agent-queue-metrics.service';
 import type { PrometheusCacheMetricsService } from '../cache-metrics.service';
 import { CachedMetricQueryFactory } from '../cached-metric-query';
 import { DatabaseMetricQueryService } from '../database-metric-query.service';
@@ -94,6 +95,7 @@ describe('database pool metrics exposition', () => {
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
 		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
 		codeSandbox: mock<PrometheusCodeSandboxMetricsService>({ enabled: false }),
+		agentQueue: mock<PrometheusAgentQueueMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -177,6 +179,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.ssoLogin,
 			disabledCollectors.modelUsage,
 			disabledCollectors.codeSandbox,
+			disabledCollectors.agentQueue,
 			Container.get(DatabaseIndependentRoutes),
 			Container.get(ModuleRegistry),
 		);

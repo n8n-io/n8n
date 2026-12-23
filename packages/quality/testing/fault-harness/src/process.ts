@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 import { sleep } from '@n8n/utils/sleep';
 import type { N8NStack } from 'n8n-containers/stack';
 
+import { poll } from './poll';
+
 export type Container = N8NStack['containers'][number];
 export type Signal = 'SIGTERM' | 'SIGKILL';
 
@@ -22,12 +24,9 @@ export async function until(
 	timeoutMs: number,
 	intervalMs = 200,
 ): Promise<number> {
-	const deadline = Date.now() + timeoutMs;
-	for (;;) {
-		if (await check()) return Date.now();
-		if (Date.now() > deadline) throw new Error(`${label} not reached in ${timeoutMs}ms`);
-		await sleep(intervalMs);
-	}
+	const reached = await poll(check, (ok) => ok, timeoutMs, intervalMs);
+	if (!reached) throw new Error(`${label} not reached in ${timeoutMs}ms`);
+	return Date.now();
 }
 
 /** Sends a signal to the container's PID 1 and returns the host time it was sent. */

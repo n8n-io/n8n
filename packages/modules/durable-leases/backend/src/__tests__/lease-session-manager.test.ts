@@ -560,6 +560,35 @@ describe('LeaseSessionManager', () => {
 		expect(stopped).toBe(true);
 	});
 
+	describe('with a delete of its session row that never finishes', () => {
+		let finishDelete: () => void = () => {};
+
+		afterEach(() => {
+			finishDelete();
+		});
+
+		it('stops after the lease length', async () => {
+			await session.start();
+			sessions.deleteSession.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finishDelete = resolve;
+					}),
+			);
+			let stopped = false;
+			const stopping = session.stop().then(() => {
+				stopped = true;
+			});
+
+			await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000 - 1);
+			expect(stopped).toBe(false);
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(stopped).toBe(true);
+			await stopping;
+		});
+	});
+
 	it('arms no timers and inserts no session when started after stop', async () => {
 		await session.stop();
 
@@ -1022,6 +1051,27 @@ describe('LeaseSessionManager', () => {
 			await stopping;
 			expect(stopped).toBe(true);
 			expect(metrics.setLiveSessions).not.toHaveBeenCalled();
+		});
+
+		it('stops after the lease length when the pending count never finishes', async () => {
+			sessions.countUnexpired.mockImplementationOnce(
+				async () => await new Promise<number>(() => {}),
+			);
+			await session.start();
+			await vi.advanceTimersByTimeAsync(RENEW_SECONDS * 1000);
+			expect(sessions.countUnexpired).toHaveBeenCalledTimes(1);
+
+			let stopped = false;
+			const stopping = session.stop().then(() => {
+				stopped = true;
+			});
+
+			await vi.advanceTimersByTimeAsync(LEASE_SECONDS * 1000 - 1);
+			expect(stopped).toBe(false);
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(stopped).toBe(true);
+			await stopping;
 		});
 
 		it('counts once more after a pending count when renewals succeed during it', async () => {

@@ -49,6 +49,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentAttentionFlags } from '@/features/agents/composables/useAgentAttentionFlags';
+import { useShownTestChat } from '@/features/agents/composables/useTestWorldNodeParameterLists';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -135,6 +136,7 @@ import {
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -361,6 +363,21 @@ function clearPendingAssistantHandoff() {
 	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
 	pendingAssistantHandoff.value = null;
 }
+function readPendingBudgetFocusFromHistory(): boolean {
+	const state: unknown = history.state;
+	return isRecord(state) && state[PENDING_BUDGET_FOCUS_STATE] === true;
+}
+/** Focus request nonce: 0 is off, each request mints a new value so repeats re-focus. */
+const pendingBudgetFocus = ref(readPendingBudgetFocusFromHistory() ? Date.now() : 0);
+if (pendingBudgetFocus.value) {
+	// One-shot marker: clear it so a later back/forward does not focus again.
+	const routerHistory = router.options.history;
+	routerHistory.replace(routerHistory.location, { [PENDING_BUDGET_FOCUS_STATE]: null });
+}
+function onBudgetFocusRequested(event: { agentId: string }) {
+	if (event.agentId === agentId.value) pendingBudgetFocus.value = Date.now();
+}
+agentsEventBus.on('budgetFocusRequested', onBudgetFocusRequested);
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
 const pendingStarterMessage = ref<PendingFirstMessage | null>(null);
@@ -1142,6 +1159,16 @@ const heldActionsState = useAgentHeldActions({
 	agentId,
 	sessionId: effectiveSessionId,
 });
+// While a test chat shows, the node setting lists of the node tools come from its test world.
+useShownTestChat(() =>
+	panelChatMode.value === 'test' && isPreviewActive.value && projectId.value && agentId.value
+		? {
+				projectId: projectId.value,
+				agentId: agentId.value,
+				testChatId: effectiveSessionId.value,
+			}
+		: null,
+);
 
 const previewDock = useTemplateRef<InstanceType<typeof AgentTestDock>>('previewDock');
 const executionsCount = computed(() => sessionsStore.threads.length);
@@ -3479,6 +3506,7 @@ onBeforeUnmount(async () => {
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
 	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
+	agentsEventBus.off('budgetFocusRequested', onBudgetFocusRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);
@@ -4021,6 +4049,7 @@ useKeybindings({
 					:is-preview-open="isPreviewDockOpen"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
+					:focus-budget="pendingBudgetFocus"
 					:publish-ready="isPublishReady"
 					:preview-disabled-reason="previewDisabledReason"
 					@update:config="onConfigFieldUpdate"

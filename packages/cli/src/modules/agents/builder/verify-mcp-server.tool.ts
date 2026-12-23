@@ -1,9 +1,12 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type { BuiltTool, CredentialProvider, McpClient, ToolContext } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
-import { classifyMcpTool } from '@n8n/ai-utilities/agent-config';
+import { classifyMcpTool, findUnmatchedMcpToolKeys } from '@n8n/ai-utilities/agent-config';
 import {
+	AI_GATEWAY_MANAGED_TAG,
 	type AgentJsonConfig,
+	type AgentJsonMcpServerConfig,
+	mcpToolPermissionsSchema,
 	McpAuthenticationSchemaTypes,
 	McpOAuth2CredentialTypeSchema,
 	getLegacyBuilderToolNames,
@@ -23,6 +26,27 @@ export type McpCredentialApplyResult =
 	| { applied: false }
 	| { applied: true; config: AgentJsonConfig; configHash: string };
 
+/** The endpoint a verification connected to. A credential may only be saved on an entry that matches it. */
+export interface VerifiedMcpEndpoint {
+	url: string;
+	transport: AgentJsonMcpServerConfig['transport'];
+	authentication: AgentJsonMcpServerConfig['authentication'];
+	nodeTypeName?: string;
+}
+
+/** Whether a stored entry points to the verified endpoint, so the credential goes where it was checked. */
+export function isVerifiedMcpEndpoint(
+	server: AgentJsonMcpServerConfig,
+	verified: VerifiedMcpEndpoint,
+): boolean {
+	return (
+		server.url === verified.url &&
+		server.transport === verified.transport &&
+		server.authentication === verified.authentication &&
+		(server.metadata?.nodeTypeName ?? undefined) === (verified.nodeTypeName ?? undefined)
+	);
+}
+
 export interface VerifyMcpServerDeps {
 	agentId?: string;
 	credentialProvider: CredentialProvider;
@@ -37,6 +61,7 @@ export interface VerifyMcpServerDeps {
 	applyCredentialToMcpServer?: (
 		serverName: string,
 		credentialId: string,
+		verified: VerifiedMcpEndpoint,
 	) => Promise<McpCredentialApplyResult>;
 }
 
@@ -116,6 +141,11 @@ const verifyMcpServerInputSchema = z.object({
 		.max(120_000)
 		.optional()
 		.describe('Timeout for connect and list tools. Defaults to 10000'),
+	toolPermissions: mcpToolPermissionsSchema
+		.optional()
+		.describe(
+			'toolPermissions planned for this server entry. Verification fails when a toolPermissions.tools key matches no tool of the server. Keys are the raw tool names of the result.',
+		),
 });
 
 type VerifyMcpServerInput = z.infer<typeof verifyMcpServerInputSchema>;
@@ -177,6 +207,19 @@ export function buildVerifyMcpServerTool(deps: VerifyMcpServerDeps): BuiltTool {
 							.join('; '),
 					};
 				}
+				const unmatchedKeys = input.toolPermissions
+					? findUnmatchedMcpToolKeys(
+							[input.toolPermissions],
+							tools.map((t) => ({ name: t.mcpToolName ?? t.name })),
+							{ serverName: input.name },
+						)
+					: [];
+				if (unmatchedKeys.length > 0) {
+					return {
+						ok: false,
+						error: `toolPermissions.tools keys match no tool of the server: ${unmatchedKeys.join(', ')}. Valid tool names: ${tools.map((t) => t.mcpToolName ?? t.name).join(', ')}.`,
+					};
+				}
 				const mappedTools = tools.map((t) => ({
 					name: t.mcpToolName ?? t.name,
 					description: t.description ?? '',
@@ -186,9 +229,24 @@ export function buildVerifyMcpServerTool(deps: VerifyMcpServerDeps): BuiltTool {
 					}),
 				}));
 
-				if (input.credential && deps.applyCredentialToMcpServer) {
+				// Registry entries use the Gateway marker even when authentication is "none".
+				if (
+					input.credential &&
+					(input.authentication !== 'none' ||
+						(input.credential === AI_GATEWAY_MANAGED_TAG && input.metadata?.nodeTypeName)) &&
+					deps.applyCredentialToMcpServer
+				) {
 					try {
-						const applyResult = await deps.applyCredentialToMcpServer(input.name, input.credential);
+						const applyResult = await deps.applyCredentialToMcpServer(
+							input.name,
+							input.credential,
+							{
+								url: input.url,
+								transport: input.transport,
+								authentication: input.authentication,
+								nodeTypeName: input.metadata?.nodeTypeName,
+							},
+						);
 						if (applyResult.applied && deps.agentId) {
 							return {
 								ok: true,

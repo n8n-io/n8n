@@ -12,9 +12,19 @@ import type { AgentChatAttachmentService } from '../agent-chat-attachment.servic
 import type { AgentExecutionMetrics } from '../agent-execution-metrics';
 import {
 	AgentExecutionService,
+	INTERRUPTED_EXECUTION_ERROR,
 	toSessionStatus,
 	type RecordMessageParams,
 } from '../agent-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
+import { AgentInstanceShuttingDownError } from '../agent-instance-shutting-down.error';
+import {
+	AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS,
+	AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS,
+	AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS,
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
+} from '../agent-execution-liveness';
 import type { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import type { AgentWakeupTimerRepository } from '../repositories/agent-wakeup-timer.repository';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
@@ -41,6 +51,8 @@ import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { EventService } from '@n8n/backend-services';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { testCluster } from './test-utils/cluster';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
 
@@ -145,7 +157,7 @@ describe('AgentExecutionService', () => {
 
 		agentExecutionRepository = mock<AgentExecutionRepository>();
 		agentExecutionRepository.findRunningByThread.mockResolvedValue([]);
-		agentExecutionRepository.touchRunning.mockResolvedValue(true);
+		agentExecutionRepository.touchRunning.mockResolvedValue({ owned: true, stopRequest: null });
 		queueRepository.findActive.mockResolvedValue(null);
 		queueRepository.findHead.mockResolvedValue(null);
 		checkpointStorage.findSuspendedForThread.mockResolvedValue(null);
@@ -190,6 +202,8 @@ describe('AgentExecutionService', () => {
 			goalBasedTelemetry,
 			traceCollection,
 			eventService,
+			testCluster({ instanceKey: 'instance-a' }),
+			new AgentQueueMetrics(),
 		);
 	});
 
@@ -264,8 +278,10 @@ describe('AgentExecutionService', () => {
 				startedAt: new Date(0),
 				updatedAt: new Date(0),
 				timeline: null,
+				source: null,
+				ownerKey: null,
 			},
-			new Date(),
+			{ staleBefore: new Date() },
 		);
 
 		expect(eventService.emit.mock.calls).toEqual(events);
@@ -565,7 +581,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				id,
 				expect.objectContaining({ timeline: initialTimeline }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -652,7 +668,7 @@ describe('AgentExecutionService', () => {
 				agentExecutionRepository.saveInContext.mockResolvedValue({
 					id: 'execution-1',
 				} as AgentExecution);
-				agentExecutionRepository.touchRunning.mockResolvedValue(true);
+				agentExecutionRepository.touchRunning.mockResolvedValue({ owned: true, stopRequest: null });
 				agentExecutionRepository.updateIfRunning.mockImplementation(async () => {
 					terminalWriteStarted.resolve();
 					return await terminalWrite.promise;
@@ -672,7 +688,10 @@ describe('AgentExecutionService', () => {
 				);
 				const { executionId } = await recording;
 				await vi.advanceTimersByTimeAsync(30_000);
-				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith('execution-1');
+				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+					'execution-1',
+					'instance-a',
+				);
 
 				expect(executionUpdateBroadcaster.notify).toHaveBeenCalledWith({
 					projectId: 'project-1',
@@ -683,7 +702,10 @@ describe('AgentExecutionService', () => {
 				expect(agentExecutionRepository.create).toHaveBeenCalledWith(
 					expect.objectContaining({ status: 'running' }),
 				);
-				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(executionId);
+				expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+					executionId,
+					'instance-a',
+				);
 
 				const finalization = service.finalizeExecution(executionId, {
 					threadId: 'thread-1',
@@ -747,8 +769,8 @@ describe('AgentExecutionService', () => {
 			const signal = service.getAbortSignal('execution-1');
 			agentExecutionRepository.touchRunning
 				.mockRejectedValueOnce(new Error('temporarily unavailable'))
-				.mockResolvedValueOnce(true)
-				.mockResolvedValue(false);
+				.mockResolvedValueOnce({ owned: true, stopRequest: null })
+				.mockResolvedValue({ owned: false });
 			await vi.advanceTimersByTimeAsync(30_000);
 			expect(signal.aborted).toBe(false);
 
@@ -776,6 +798,358 @@ describe('AgentExecutionService', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('records this process as the owner and heartbeats with its key', async () => {
+		vi.useFakeTimers();
+		try {
+			agentExecutionRepository.create.mockImplementation((data) => data as AgentExecution);
+			await startSnapshotExecution();
+			expect(agentExecutionRepository.create).toHaveBeenCalledWith(
+				expect.objectContaining({ ownerKey: 'instance-a', stopRequest: null }),
+			);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(agentExecutionRepository.touchRunning).toHaveBeenCalledWith(
+				'execution-1',
+				'instance-a',
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe('fail closed', () => {
+		beforeEach(() => vi.useFakeTimers());
+		afterEach(() => vi.useRealTimers());
+
+		it('aborts the turn at the failure limit, before the sweeper may settle its row', async () => {
+			// The row was written when the turn started. No heartbeat reaches the database after that.
+			const lastWrite = Date.now();
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('could not reach the database');
+			// No sweeper grace has passed yet, so no other process can have settled the row.
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+
+			// The aborted turn stops heartbeating.
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS * 2);
+			expect(agentExecutionRepository.touchRunning).toHaveBeenCalledTimes(2);
+		});
+
+		it('treats a hanging heartbeat as failed and still aborts before any sweeper grace', async () => {
+			const lastWrite = Date.now();
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning.mockReturnValue(new Promise(() => {}));
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_FAIL_CLOSED_DEADLINE_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('could not reach the database');
+			const rowAge = Date.now() - lastWrite;
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_OWNER_GONE_GRACE_MS);
+			expect(rowAge).toBeLessThan(AGENT_EXECUTION_LIVENESS_GRACE_MS);
+		});
+
+		it('counts a turn it aborted as local when its own sweep settles the row later', async () => {
+			const running = {
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(),
+				updatedAt: new Date(),
+				timeline: null,
+				ownerKey: 'instance-a',
+				source: 'slack',
+			};
+			const listener = vi.fn().mockResolvedValue(undefined);
+			service.onExecutionInterrupted(listener);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+			await startSnapshotExecution();
+			agentExecutionRepository.touchRunning.mockRejectedValue(new Error('database down'));
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS);
+			expect(service.localExecutionIds()).toEqual([]);
+
+			// The turn's final write failed too, so the sweep in this process settles the row.
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: true }));
+
+			// The sweep used the entry up, so the set does not grow.
+			listener.mockClear();
+			await service.finalizeInterruptedExecution(running, { staleBefore: new Date() });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(listener).toHaveBeenCalledWith(expect.objectContaining({ local: false }));
+		});
+
+		it('tolerates one failed heartbeat when the next one gets through', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValue({ owned: true, stopRequest: null });
+
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_LIVENESS_GRACE_MS * 2);
+			expect(signal.aborted).toBe(false);
+		});
+
+		it('counts the limit from the last heartbeat that reached the database', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.touchRunning
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValueOnce({ owned: true, stopRequest: null })
+				.mockRejectedValue(new Error('database down'));
+
+			// Heartbeats at 30 s (fails) and 60 s (succeeds).
+			await vi.advanceTimersByTimeAsync(2 * AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
+			await vi.advanceTimersByTimeAsync(AGENT_EXECUTION_HEARTBEAT_FAILURE_LIMIT_MS - 1);
+			expect(signal.aborted).toBe(false);
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+		});
+	});
+
+	it('applies a durable stop request once through the registered handler', async () => {
+		vi.useFakeTimers();
+		try {
+			const handler = vi.fn();
+			service.onDurableStopRequest(handler);
+			await startSnapshotExecution();
+			agentExecutionRepository.touchRunning.mockResolvedValue({
+				owned: true,
+				stopRequest: 'session',
+			});
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(handler).toHaveBeenCalledTimes(1);
+			expect(handler).toHaveBeenCalledWith({
+				executionId: 'execution-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				stopRequest: 'session',
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	describe('shutdown', () => {
+		it('refuses new turns after shutdown begins', async () => {
+			service.beginShutdown();
+
+			await expect(startSnapshotExecution()).rejects.toThrow(AgentInstanceShuttingDownError);
+			expect(agentExecutionRepository.saveInContext).not.toHaveBeenCalled();
+		});
+
+		it('interrupts a turn whose reservation passed the check just before shutdown began', async () => {
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: new Date(),
+					updatedAt: new Date(),
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			// Shutdown begins while the reservation transaction runs, so the drain finds no local turn.
+			agentExecutionRepository.saveInContext.mockImplementation(async () => {
+				service.beginShutdown();
+				expect(await service.interruptLocalExecutions()).toBe(0);
+				return mock<AgentExecution>({ id: 'execution-1' });
+			});
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
+				thread: makeThread(),
+				created: false,
+			});
+
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+				},
+				new Date(),
+			);
+			const signal = service.getAbortSignal('execution-1');
+
+			await vi.waitFor(() => expect(signal.aborted).toBe(true));
+			expect(signal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+				'execution-1',
+				expect.objectContaining({ status: 'interrupted' }),
+				{ ownerKey: 'instance-a' },
+				expect.any(Object),
+			);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('marks local turns interrupted as their owner, then stops them', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			const running = {
+				id: 'execution-1',
+				threadId: 'thread-1',
+				startedAt: new Date(),
+				updatedAt: new Date(),
+				timeline: null,
+				ownerKey: 'instance-a',
+				source: null,
+			};
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([running]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+			expect(await service.interruptLocalExecutions()).toBe(1);
+
+			expect(agentExecutionRepository.findRunningByIds).toHaveBeenCalledWith(['execution-1']);
+			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+				'execution-1',
+				expect.objectContaining({ status: 'interrupted' }),
+				{ ownerKey: 'instance-a' },
+				expect.any(Object),
+			);
+			expect(signal.aborted).toBe(true);
+			expect(String(signal.reason)).toContain('n8n shut down');
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('tells the interrupted listener about each turn before it returns', async () => {
+			await startSnapshotExecution();
+			const listener = vi.fn().mockResolvedValue(undefined);
+			service.onExecutionInterrupted(listener);
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: new Date(),
+					updatedAt: new Date(),
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: 'slack',
+				},
+			]);
+			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+			agentExecutionThreadRepository.findOneBy.mockResolvedValue(makeThread());
+
+			await service.interruptLocalExecutions();
+
+			expect(listener).toHaveBeenCalledWith({
+				executionId: 'execution-1',
+				agentId: makeThread().agentId,
+				threadId: 'thread-1',
+				source: 'slack',
+				local: true,
+			});
+		});
+
+		it('stops local turns with an interrupted error', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([]);
+
+			await service.interruptLocalExecutions();
+
+			expect(signal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+		});
+
+		it('still stops local turns when the database is unreachable', async () => {
+			await startSnapshotExecution();
+			const signal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockRejectedValue(new Error('database down'));
+
+			expect(await service.interruptLocalExecutions()).toBe(0);
+
+			expect(signal.aborted).toBe(true);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
+
+		it('aborts each interrupted turn before writing the next turn on shutdown', async () => {
+			await startSnapshotExecution();
+			agentExecutionRepository.saveInContext.mockResolvedValueOnce(
+				mock<AgentExecution>({ id: 'execution-2' }),
+			);
+			agentExecutionThreadRepository.findOrCreate.mockResolvedValueOnce({
+				thread: makeThread({ id: 'thread-2' }),
+				created: false,
+			});
+			await service.startExecutionRecording(
+				{
+					access: previewAccess,
+					resourceId: 'user-1',
+					threadId: 'thread-2',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run 2',
+				},
+				new Date(),
+			);
+
+			const firstSignal = service.getAbortSignal('execution-1');
+			const secondSignal = service.getAbortSignal('execution-2');
+			const secondWrite = createDeferredPromise<boolean>();
+			const now = new Date();
+
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([
+				{
+					id: 'execution-1',
+					threadId: 'thread-1',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+				{
+					id: 'execution-2',
+					threadId: 'thread-2',
+					startedAt: now,
+					updatedAt: now,
+					timeline: null,
+					ownerKey: 'instance-a',
+					source: null,
+				},
+			]);
+			agentExecutionRepository.updateIfRunning
+				.mockResolvedValueOnce(true)
+				.mockImplementationOnce(async () => await secondWrite.promise);
+
+			const interruptPromise = service.interruptLocalExecutions();
+
+			await vi.waitFor(() =>
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledTimes(2),
+			);
+
+			expect(firstSignal.aborted).toBe(true);
+			expect(firstSignal.reason).toBeInstanceOf(AgentExecutionInterruptedError);
+			expect(secondSignal.aborted).toBe(false);
+
+			secondWrite.resolve(true);
+
+			expect(await interruptPromise).toBe(2);
+			expect(secondSignal.aborted).toBe(true);
+			expect(service.localExecutionIds()).toEqual([]);
+		});
 	});
 
 	it.each([false, true])(
@@ -969,7 +1343,7 @@ describe('AgentExecutionService', () => {
 		expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 			'execution-1',
 			expect.objectContaining({ finishReason: 'guardrail', guardrailCode: 'budget.monthly' }),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -1043,7 +1417,7 @@ describe('AgentExecutionService', () => {
 		expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 			'execution-1',
 			expect.objectContaining({ status: 'success', totalTokens: 5, model: 'mock' }),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -1073,7 +1447,7 @@ describe('AgentExecutionService', () => {
 				cacheReadTokens: 8,
 				cacheWriteTokens: 2,
 			}),
-			undefined,
+			{ ownerKey: 'instance-a' },
 			expect.any(Object),
 			undefined,
 		);
@@ -1150,6 +1524,8 @@ describe('AgentExecutionService', () => {
 				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
 				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 			);
 
 			const record = makeMessageRecord({
@@ -1201,7 +1577,7 @@ describe('AgentExecutionService', () => {
 						},
 					},
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1263,6 +1639,8 @@ describe('AgentExecutionService', () => {
 					mock<AgentGoalBasedTelemetryService>(),
 					traceCollection,
 					eventService,
+					testCluster({ instanceKey: 'instance-a' }),
+					new AgentQueueMetrics(),
 				);
 
 				const record = makeMessageRecord({
@@ -1318,7 +1696,7 @@ describe('AgentExecutionService', () => {
 						storedAt: 'db',
 						failureSummary: null,
 					}),
-					undefined,
+					{ ownerKey: 'instance-a' },
 					expect.any(Object),
 					undefined,
 				);
@@ -1694,7 +2072,7 @@ describe('AgentExecutionService', () => {
 					status: 'error',
 					error: MAX_ITERATIONS_STOPPED_MESSAGE,
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1817,8 +2195,10 @@ describe('AgentExecutionService', () => {
 						startedAt: new Date(0),
 						updatedAt: new Date(0),
 						timeline: null,
+						source: null,
+						ownerKey: null,
 					},
-					new Date(),
+					{ staleBefore: new Date() },
 				);
 
 				expect(finalized).toBe(true);
@@ -1860,7 +2240,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({ status: 'awaiting' }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1884,7 +2264,7 @@ describe('AgentExecutionService', () => {
 			expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
 				'execution-1',
 				expect.objectContaining({ status: 'success' }),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -1925,7 +2305,7 @@ describe('AgentExecutionService', () => {
 					storedAt: 'db',
 					failureSummary: null,
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -2057,6 +2437,8 @@ describe('AgentExecutionService', () => {
 				mock<AgentGoalBasedTelemetryService>(),
 				traceCollection,
 				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -2070,7 +2452,7 @@ describe('AgentExecutionService', () => {
 					timeline: [...partial],
 					thread: makeThread(),
 				} as AgentExecution,
-				new Date(Date.now() - 120_000),
+				{ staleBefore: new Date(Date.now() - 120_000) },
 			);
 
 			await vi.waitFor(() =>
@@ -2087,18 +2469,18 @@ describe('AgentExecutionService', () => {
 					status: 'interrupted',
 					timeline: partial,
 					storedAt: 'db',
-					error: expect.stringContaining('n8n restarted'),
+					error: INTERRUPTED_EXECUTION_ERROR,
 					failureSummary: {
 						count: 1,
 						latest: {
 							kind: 'execution',
 							name: null,
-							message: expect.stringContaining('n8n restarted'),
+							message: INTERRUPTED_EXECUTION_ERROR,
 							occurredAt: expect.any(Number),
 						},
 					},
 				}),
-				expect.any(Date),
+				{ staleBefore: expect.any(Date) },
 				{},
 			);
 			expect(agentExecutionLogStore.write).not.toHaveBeenCalled();
@@ -2145,7 +2527,7 @@ describe('AgentExecutionService', () => {
 						},
 					},
 				}),
-				undefined,
+				{ ownerKey: 'instance-a' },
 				expect.any(Object),
 				undefined,
 			);
@@ -3379,6 +3761,8 @@ describe('AgentExecutionService', () => {
 				goalBasedTelemetry,
 				traceCollection,
 				eventService,
+				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 				wakeupTimerRepository,
 			);
 

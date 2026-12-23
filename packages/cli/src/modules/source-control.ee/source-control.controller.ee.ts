@@ -257,6 +257,7 @@ export class SourceControlController {
 			res.statusCode = result.statusCode;
 			return result.statusResult;
 		} catch (error) {
+			if (error instanceof ForbiddenError) throw error;
 			throw new BadRequestError((error as { message: string }).message);
 		}
 	}

@@ -910,6 +910,68 @@ export class CredentialsService {
 		return await this.credentialsRepository.findAllCredentialsForProject(projectId);
 	}
 
+	/**
+	 * Find one credential that an agent in this project can use, without loading
+	 * every credential. Every agent turn resolves its model credential, and the
+	 * full lists grow with the instance.
+	 *
+	 * The credential belongs to the project or is global, and needs no end-user
+	 * identity. With a request user, the user must also be able to read it.
+	 * Otherwise the personal route applies: the request user's own credential, or
+	 * without a request user the acting user's (the publisher of a published run),
+	 * in a project that user belongs to.
+	 *
+	 * For one ID this gives the same result as `getCredentialsAUserCanUseInAWorkflow`
+	 * (with `excludeResolvable`) for a request user, and as the project and global
+	 * lists followed by `findPersonalRouteCredentials` without one. One exception:
+	 * without a request user, the project and global lists keep credentials that
+	 * still wait for OAuth authorization. They have no token yet, so this drops them.
+	 */
+	async findCredentialAnAgentCanUse(
+		credentialId: string,
+		projectId: string,
+		user?: User,
+		actingUserId?: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
+		const inProject = await this.findProjectCredentialAnAgentCanUse(credentialId, projectId, user);
+		if (inProject) return inProject;
+		const personalRouteUserId = user?.id ?? actingUserId;
+		if (!personalRouteUserId) return null;
+		const [personal] = await this.findPersonalRouteCredentials(personalRouteUserId, projectId, [
+			credentialId,
+		]);
+		return personal ?? null;
+	}
+
+	/** A project or global credential that an agent can use, and the user can read when given. */
+	private async findProjectCredentialAnAgentCanUse(
+		credentialId: string,
+		projectId: string,
+		user?: User,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
+		const personalOwner = await this.userRepository.findPersonalOwnerForProject(projectId);
+		const credential = await this.credentialsRepository.findCredentialUsableInProject(
+			credentialId,
+			projectId,
+			{
+				anyPersonalCredential:
+					personalOwner !== null && hasGlobalScope(personalOwner, 'credential:use'),
+			},
+		);
+		if (!credential || credential.isResolvable) return null;
+
+		if (user) {
+			const readable = await this.credentialsFinderService.findCredentialForUser(
+				credentialId,
+				user,
+				['credential:read'],
+			);
+			if (!readable) return null;
+		}
+
+		return { id: credential.id, name: credential.name, type: credential.type };
+	}
+
 	private applyDataMerge(
 		incomingData: ICredentialDataDecryptedObject,
 		decryptedData: ICredentialDataDecryptedObject,

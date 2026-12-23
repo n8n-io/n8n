@@ -2,6 +2,7 @@ import {
 	EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,
+	executionLimitPolicyIdParamSchema,
 	executionLimitPolicyScopeParamSchema,
 } from '@n8n/api-types';
 import { BadRequestError } from '@n8n/errors';
@@ -21,6 +22,14 @@ export function toValidPolicyScope(scope: string): AssignablePolicyScope {
 	const result = executionLimitPolicyScopeParamSchema.safeParse(scope);
 	if (!result.success) {
 		throw new BadRequestError(`request/params/scope ${result.error.issues[0].message}`);
+	}
+	return result.data;
+}
+
+export function toValidPolicyId(policyId: string): string {
+	const result = executionLimitPolicyIdParamSchema.safeParse(policyId);
+	if (!result.success) {
+		throw new BadRequestError(`request/params/policyId ${result.error.issues[0].message}`);
 	}
 	return result.data;
 }

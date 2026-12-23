@@ -57,6 +57,7 @@ import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-clie
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
 import { UserConsentRepository } from '@/modules/oauth-server/database/repositories/oauth-user-consent.repository';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -304,6 +305,78 @@ describe('Custom MCP server runtime with a real MCP client', () => {
 				errorMessage: null,
 			}),
 		]);
+		await client.close();
+	});
+
+	it('refuses a workflow tool call for a viewer without workflow:execute', async () => {
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run');
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const client = await connect(await tokenFor(viewer, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'get_pipeline_summary',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			isError: true,
+			content: [
+				{
+					type: 'text',
+					text: 'You do not have permission to execute workflows in this project. Ask a project admin for workflow execute permission.',
+				},
+			],
+		});
+		expect(emit).toHaveBeenCalledWith(
+			'mcp-server-tool-called',
+			expect.objectContaining({
+				userId: viewer.id,
+				toolKind: 'workflow',
+				status: 'error',
+				errorReason: 'refused',
+				refusalReason: 'not_authorized',
+			}),
+		);
+		expect(await findMcpServerToolCalls(serverId)).toEqual([
+			expect.objectContaining({
+				serverId,
+				toolName: 'get_pipeline_summary',
+				toolKind: 'workflow',
+				userId: viewer.id,
+				status: 'error',
+				executionId: null,
+				errorMessage: expect.stringContaining('permission to execute workflows'),
+			}),
+		]);
+		await client.close();
+	});
+
+	it('allows a workflow tool call for a custom project role with mcpServer:connect and workflow:execute', async () => {
+		const customRole = await createCustomRoleWithScopeSlugs(
+			['mcpServer:connect', 'workflow:execute'],
+			{ roleType: 'project' },
+		);
+		const executor = await createMember();
+		await linkUserToProject(executor, project, customRole.slug);
+		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
+			status: 'success',
+			executionId: '2',
+			finished: Promise.resolve(),
+			trigger: 'executeWorkflow',
+			output: [{ ok: true }],
+		});
+		const client = await connect(await tokenFor(executor, resourceUrl(serverSlug)));
+
+		const result = await client.callTool({
+			name: 'get_pipeline_summary',
+			arguments: { owner_email: 'maya@example.com' },
+		});
+
+		expect(run).toHaveBeenCalledOnce();
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"ok":true}]' }],
+		});
 		await client.close();
 	});
 

@@ -662,10 +662,10 @@ function toTagSafeJson(value: unknown): string {
 }
 
 const GATEWAY_ACTIONS_HEADER =
-	'The user chose these Gateway credits actions to add to the Agent of this conversation (the one built or changed last):';
+	'The user chose these Gateway credits actions for an Agent. The message can name an action inline, as `[@title](n8n-resource://gateway-action/<slug>)`, or leave out its name. Do not treat a message that leaves it out as cut off:';
 
 const GATEWAY_ACTIONS_GUIDANCE =
-	'Find each chosen action by its slug and add it to the Agent as an MCP server on Gateway credits. Then update the Agent instructions so that the Agent uses each new tool for the tasks it fits. Then test the Agent with a message like the last test, and show the result. When there is no earlier test, use a representative message. When the conversation has no Agent yet, ask the user which Agent to add the actions to before you build anything.';
+	'First find out which Agent gets the actions. When the user asks for a new Agent, build it with these actions. When the user names or mentions an Agent, use that Agent. In all other cases, use the Agent of this conversation (the one built or changed last). When the conversation has no Agent yet, ask the user which Agent to add the actions to, or if they want a new one, before you build anything. Find each chosen action by its slug and add it to the Agent as an MCP server on Gateway credits. Then update the Agent instructions so that the Agent uses each new tool for the tasks it fits. Then test the Agent with a message like the last test, and show the result. When there is no earlier test, use a representative message.';
 
 function buildGatewayActionAttachmentLine(attachment: InstanceAiGatewayActionAttachment): string {
 	// The client sends the attachment, so all values are quoted as JSON strings.
