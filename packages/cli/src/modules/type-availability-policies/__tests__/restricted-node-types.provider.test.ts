@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 
 import { NodeTypePolicyRestrictedTypesProvider } from '../restricted-node-types.provider';
+import { SaveTypeRestrictions } from '../save-type-restrictions';
 import type {
 	ComposedTypeVerdict,
 	TypeAvailabilityPolicyService,
@@ -28,9 +29,7 @@ describe('NodeTypePolicyRestrictedTypesProvider', () => {
 	const licenseState = mock<LicenseState>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const provider = new NodeTypePolicyRestrictedTypesProvider(
-		service,
-		licenseState,
-		policyEnforcementService,
+		new SaveTypeRestrictions(service, licenseState, policyEnforcementService),
 	);
 
 	beforeEach(() => {

@@ -21,7 +21,11 @@ import { NodeTypes } from '@/node-types';
 
 import { CREDENTIAL_TYPES_KIND } from './constants';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
-import { CREDENTIAL_TYPE_SUBJECT, toTypeViolation } from './type-violation';
+import {
+	CREDENTIAL_TYPE_CHECK_ID,
+	CREDENTIAL_TYPE_SUBJECT,
+	toTypeViolation,
+} from './type-violation';
 
 const NO_VIOLATIONS: PolicyCheckResult = { violations: [] };
 
@@ -41,7 +45,7 @@ const NOTHING_GRANDFATHERED: ReadonlySet<string> = new Set();
  */
 @PolicyCheck()
 export class CredentialTypePolicyCheck implements RegisteredPolicyCheck {
-	readonly id = 'credential-type-availability';
+	readonly id = CREDENTIAL_TYPE_CHECK_ID;
 
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,

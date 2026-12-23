@@ -2016,6 +2016,7 @@ import {
 	type RoleService,
 	AiPreferenceScopeFullError,
 	type AiPreferenceService,
+	CredentialRestrictionsProviderProxy,
 	ExecutionRedactionServiceProxy,
 	RestrictedNodeTypesProviderProxy,
 	WorkflowPublishGuardProxy,
@@ -10637,6 +10638,70 @@ describe('createContext: aiPreferenceService', () => {
 });
 
 describe('createCredentialAdapter', () => {
+	describe('getCredentialTypeRestrictions', () => {
+		const violation = {
+			kind: 'credential-type-unavailable',
+			checkId: 'credential-type-availability',
+			message: 'Credential type "gmailOAuth2" is blocked by an instance policy',
+			subject: 'gmailOAuth2',
+			subjectType: 'credentialType',
+			scope: 'instance',
+			projectId: 'project-1',
+			optInAvailable: false,
+		};
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		const spyOnRead = () =>
+			vi.spyOn(Container.get(CredentialRestrictionsProviderProxy), 'getCredentialTypeRestrictions');
+
+		const credentialServiceFor = (projectId?: string) => {
+			const { service, mockUser } = createNodeAdapterServiceForTests([]);
+			return service.createContext(mockUser, projectId ? { projectId } : undefined)
+				.credentialService;
+		};
+
+		it('reads the policy of the thread project for the distinct types', async () => {
+			const read = spyOnRead().mockResolvedValue(new Map([['gmailOAuth2', violation]]));
+
+			const restrictions = await credentialServiceFor('project-1').getCredentialTypeRestrictions?.([
+				'gmailOAuth2',
+				'slackApi',
+				'gmailOAuth2',
+			]);
+
+			expect(read).toHaveBeenCalledWith('project-1', ['gmailOAuth2', 'slackApi']);
+			expect(restrictions).toEqual(new Map([['gmailOAuth2', violation]]));
+		});
+
+		it('reads the shared policy outside a project', async () => {
+			const read = spyOnRead().mockResolvedValue(new Map());
+
+			await credentialServiceFor().getCredentialTypeRestrictions?.(['gmailOAuth2']);
+
+			expect(read).toHaveBeenCalledWith(null, ['gmailOAuth2']);
+		});
+
+		it('reads nothing for no types', async () => {
+			const read = spyOnRead();
+
+			expect(await credentialServiceFor('project-1').getCredentialTypeRestrictions?.([])).toEqual(
+				new Map(),
+			);
+			expect(read).not.toHaveBeenCalled();
+		});
+
+		it('marks nothing when the policy read fails', async () => {
+			spyOnRead().mockRejectedValue(new Error('policy read failed'));
+
+			expect(
+				await credentialServiceFor('project-1').getCredentialTypeRestrictions?.(['gmailOAuth2']),
+			).toEqual(new Map());
+		});
+	});
+
 	describe('test', () => {
 		const storedCredential = { id: 'cred-1', name: 'Slack account', type: 'slackApi' };
 

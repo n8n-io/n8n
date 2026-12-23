@@ -10,6 +10,7 @@ import {
 	AI_GATEWAY_MANAGED_TAG,
 	TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE,
 	type InstanceAiCredentialSetupHint,
+	type PolicyViolation,
 } from '@n8n/api-types';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
@@ -18,7 +19,9 @@ import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type {
 	CredentialDetail,
 	CredentialSummary,
+	CredentialTypeSearchResult,
 	InstanceAiContext,
+	RestrictedCredentialTypeMatch,
 	SetupItemsEmitter,
 } from '../types';
 import {
@@ -38,6 +41,12 @@ import {
 	isSelectionVerified,
 	verifySelectedCredential,
 } from './credential-verification';
+import {
+	RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP,
+	RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
+	RESTRICTED_GATEWAY_CREDENTIAL_TYPES_NEXT_STEP,
+	UNAVAILABLE_CREDENTIALS_NEXT_STEP,
+} from './shared/policy-refusal';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
 import {
 	GENERIC_AUTH_CREDENTIAL_TYPES,
@@ -316,24 +325,99 @@ function deriveTypeSuggestionQueries(credentialType: string): string[] {
 
 const MAX_TYPE_SUGGESTIONS = 5;
 
+/** The given types that a policy blocks in the thread project, with the violation of each. */
+async function readCredentialTypeRestrictions(
+	context: InstanceAiContext,
+	types: readonly string[],
+): Promise<ReadonlyMap<string, PolicyViolation>> {
+	return (await context.credentialService.getCredentialTypeRestrictions?.(types)) ?? new Map();
+}
+
+function splitRestrictedTypes(
+	results: CredentialTypeSearchResult[],
+	restrictions: ReadonlyMap<string, PolicyViolation>,
+): {
+	allowed: CredentialTypeSearchResult[];
+	restricted: RestrictedCredentialTypeMatch[];
+	violations: PolicyViolation[];
+} {
+	const allowed: CredentialTypeSearchResult[] = [];
+	const restricted: RestrictedCredentialTypeMatch[] = [];
+	const violations: PolicyViolation[] = [];
+	for (const result of results) {
+		const violation = restrictions.get(result.type);
+		if (violation) {
+			restricted.push({
+				type: result.type,
+				displayName: result.displayName,
+				reason: violation.message,
+			});
+			violations.push(violation);
+		} else allowed.push(result);
+	}
+	return { allowed, restricted, violations };
+}
+
+/**
+ * Marks each credential whose type a policy blocks. The model still sees it, but must not use it.
+ * When the list is filtered by a blocked type, it also reports that type. Without a stored
+ * credential of the type there is nothing to mark, and the model would build with the type.
+ */
+async function markUnavailableCredentials<T extends { type: string }>(
+	context: InstanceAiContext,
+	credentials: T[],
+	filterType?: string,
+) {
+	const restrictions = await readCredentialTypeRestrictions(context, [
+		...credentials.map(({ type }) => type),
+		...(filterType ? [filterType] : []),
+	]);
+	if (restrictions.size === 0) return { credentials };
+	const filterViolation = filterType ? restrictions.get(filterType) : undefined;
+	return {
+		credentials: credentials.map((credential) => {
+			const violation = restrictions.get(credential.type);
+			return violation ? { ...credential, unavailable: violation.message } : credential;
+		}),
+		// The read asked only for the listed types and `filterType`, so these are the violations of
+		// the marked credentials and of the filter, one for each type.
+		violations: [...restrictions.values()],
+		...(filterType && filterViolation
+			? {
+					restrictedType: { type: filterType, reason: filterViolation.message },
+					nextStep: RESTRICTED_CREDENTIAL_TYPE_NEXT_STEP,
+				}
+			: { nextStep: UNAVAILABLE_CREDENTIALS_NEXT_STEP }),
+	};
+}
+
+/**
+ * Stops at the first query with matches, also when a policy restricts all of them. A broader
+ * query finds types of other services, and the model would use one without asking the user.
+ */
 async function suggestCredentialTypes(
 	context: InstanceAiContext,
 	credentialType: string,
-): Promise<Array<{ type: string; displayName: string }>> {
+): Promise<ReturnType<typeof splitRestrictedTypes>> {
 	const service = context.credentialService;
-	if (!service.searchCredentialTypes) return [];
-
-	for (const query of deriveTypeSuggestionQueries(credentialType)) {
-		try {
-			const results = (await service.searchCredentialTypes(query)).filter(
-				(result) => !GENERIC_AUTH_CREDENTIAL_TYPES.has(result.type),
-			);
-			if (results.length > 0) return results.slice(0, MAX_TYPE_SUGGESTIONS);
-		} catch {
-			// Try the next, broader query.
+	if (service.searchCredentialTypes) {
+		for (const query of deriveTypeSuggestionQueries(credentialType)) {
+			try {
+				const matches = (await service.searchCredentialTypes(query))
+					.filter((result) => !GENERIC_AUTH_CREDENTIAL_TYPES.has(result.type))
+					.slice(0, MAX_TYPE_SUGGESTIONS);
+				if (matches.length === 0) continue;
+				const restrictions = await readCredentialTypeRestrictions(
+					context,
+					matches.map(({ type }) => type),
+				);
+				return splitRestrictedTypes(matches, restrictions);
+			} catch {
+				// Try the next, broader query.
+			}
 		}
 	}
-	return [];
+	return { allowed: [], restricted: [], violations: [] };
 }
 
 // ── Input schemas ──────────────────────────────────────────────────────────
@@ -560,7 +644,18 @@ async function handleList(context: InstanceAiContext, input: ListInput) {
 	) {
 		try {
 			const allStored = await context.credentialService.list({});
-			chatModelProviderHint = buildChatModelProviderHint(input.type, allStored);
+			const providers = allStored.filter(({ type }) => isChatModelProviderCredentialType(type));
+			const restrictions = await readCredentialTypeRestrictions(context, [
+				input.type,
+				...providers.map(({ type }) => type),
+			]);
+			// A restricted type gets `restrictedType` and a next step that asks the user, not a substitute.
+			if (!restrictions.has(input.type)) {
+				chatModelProviderHint = buildChatModelProviderHint(
+					input.type,
+					providers.filter(({ type }) => !restrictions.has(type)),
+				);
+			}
 		} catch {
 			// Soft signal — the primary (empty) listing still returns.
 		}
@@ -611,13 +706,17 @@ async function handleList(context: InstanceAiContext, input: ListInput) {
 			: undefined);
 
 	return {
-		credentials: page.map((c) => ({
-			id: c.id,
-			name: c.name,
-			type: c.type,
-			description: getCredentialDescriptionPreview(c.description),
-			...(c.id === AI_GATEWAY_MANAGED_TAG ? { __aiGatewayManaged: true } : {}),
-		})),
+		...(await markUnavailableCredentials(
+			context,
+			page.map((c) => ({
+				id: c.id,
+				name: c.name,
+				type: c.type,
+				description: getCredentialDescriptionPreview(c.description),
+				...(c.id === AI_GATEWAY_MANAGED_TAG ? { __aiGatewayManaged: true } : {}),
+			})),
+			input.type,
+		)),
 		total,
 		hasMore,
 		...(hint ? { hint } : {}),
@@ -632,7 +731,10 @@ async function readCredentials(context: InstanceAiContext, ids: string[]) {
 		result.status === 'fulfilled' ? [toCredentialDetail(result.value)] : [],
 	);
 	const notFound = ids.filter((_, index) => results[index].status === 'rejected');
-	return { credentials, ...(notFound.length > 0 ? { notFound } : {}) };
+	return {
+		...(await markUnavailableCredentials(context, credentials)),
+		...(notFound.length > 0 ? { notFound } : {}),
+	};
 }
 
 function toCredentialDetail(credential: CredentialDetail) {
@@ -678,11 +780,40 @@ async function handleDelete(
 	return { success: true };
 }
 
+/**
+ * Existing credentials by type, so callers see which auth variant is already connected
+ * without a separate lookup per type.
+ */
+async function readExistingCredentialsByType(context: InstanceAiContext) {
+	const existingByType = new Map<string, Array<{ id: string; name: string }>>();
+	try {
+		const stored = await context.credentialService.list(
+			context.projectId ? { projectId: context.projectId } : undefined,
+		);
+		for (const credential of stored) {
+			const group = existingByType.get(credential.type);
+			const entry = { id: credential.id, name: credential.name };
+			if (group) group.push(entry);
+			else existingByType.set(credential.type, [entry]);
+		}
+	} catch {
+		// Soft signal — return the matching types even if listing existing credentials fails.
+	}
+	return existingByType;
+}
+
 async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesInput) {
 	// Enumerate n8n Connect–supported types regardless of query.
 	if (input.gatewayCreditsOnly) {
 		const types = (await context.credentialService.listAiGatewayCredentialTypes?.()) ?? [];
-		return { results: types.map((type) => ({ type, gatewayCredits: true })) };
+		const restrictions = await readCredentialTypeRestrictions(context, types);
+		const results = types
+			.filter((type) => !restrictions.has(type))
+			.map((type) => ({ type, gatewayCredits: true }));
+		const violations = types.flatMap((type) => restrictions.get(type) ?? []);
+		return violations.length > 0
+			? { results, violations, nextStep: RESTRICTED_GATEWAY_CREDENTIAL_TYPES_NEXT_STEP }
+			: { results };
 	}
 
 	if (!context.credentialService.searchCredentialTypes) {
@@ -699,31 +830,34 @@ async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesI
 	const allResults = await context.credentialService.searchCredentialTypes(input.query);
 
 	// Filter out generic auth types — the AI should use dedicated types
-	const results = allResults.filter((r) => !GENERIC_AUTH_CREDENTIAL_TYPES.has(r.type));
+	const matches = allResults.filter((r) => !GENERIC_AUTH_CREDENTIAL_TYPES.has(r.type));
 
-	if (results.length === 0) {
+	if (matches.length === 0) {
 		return {
-			results,
+			results: matches,
 			guidance: `No credential type matched this query. Search once more with only the service name or the API host. If that also finds nothing and the service's auth fits header/query/body values, use "${TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE}" and provide a credentialHints recipe during setup (see the workflow-builder skill). This includes bearer tokens: when the provider documents \`Authorization: Bearer <token>\`, do NOT use httpBearerAuth — template it as {"headers":{"Authorization":"Bearer {{api_key}}"}}. Fall back to other generic types for what a template cannot express (basic auth's base64 pair, digest, OAuth flows) — or when the user explicitly asks for a specific plain type: an explicit user choice wins (setup accepts it with allowPlainGenericAuth: true).`,
 		};
 	}
 
-	// Surface existing credentials on each matching type so callers see which
-	// auth variant is already connected without a separate lookup per type.
-	const existingByType = new Map<string, Array<{ id: string; name: string }>>();
-	try {
-		const stored = await context.credentialService.list(
-			context.projectId ? { projectId: context.projectId } : undefined,
-		);
-		for (const credential of stored) {
-			const group = existingByType.get(credential.type);
-			const entry = { id: credential.id, name: credential.name };
-			if (group) group.push(entry);
-			else existingByType.set(credential.type, [entry]);
-		}
-	} catch {
-		// Soft signal — return the matching types even if listing existing credentials fails.
-	}
+	const [restrictions, existingByType] = await Promise.all([
+		readCredentialTypeRestrictions(
+			context,
+			matches.map(({ type }) => type),
+		),
+		readExistingCredentialsByType(context),
+	]);
+	const {
+		allowed: results,
+		restricted: restrictedMatches,
+		violations,
+	} = splitRestrictedTypes(matches, restrictions);
+	const restrictedFields =
+		restrictedMatches.length > 0
+			? { restrictedMatches, violations, nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP }
+			: {};
+
+	// Every match is restricted: no generic-auth fallback, which would work around the policy.
+	if (results.length === 0) return { results, ...restrictedFields };
 
 	const enrichedResults = results.map((result) => {
 		const existing = existingByType.get(result.type);
@@ -735,7 +869,9 @@ async function handleSearchTypes(context: InstanceAiContext, input: SearchTypesI
 
 	return {
 		results: enrichedResults,
-		...(typesWithExisting.length === 1
+		...restrictedFields,
+		// With restricted matches, reuse of another type is a substitute: `nextStep` asks the user first.
+		...(typesWithExisting.length === 1 && restrictedMatches.length === 0
 			? {
 					guidance: `Existing credentials already exist for ${typesWithExisting[0]}. Unless the user explicitly asked for a new credential or named another auth type, prefer ${typesWithExisting[0]} and omit requireUserSelection so setup can reuse it.`,
 				}
@@ -834,10 +970,14 @@ async function validateSetupRequests(context: InstanceAiContext, requests: Setup
 		requests.map((req) => req.credentialType),
 	);
 	if (unknownTypes.length > 0) {
-		const suggestions: Record<string, Array<{ type: string; displayName: string }>> = {};
+		const suggestions: Record<string, CredentialTypeSearchResult[]> = {};
+		const restrictedMatches: Record<string, RestrictedCredentialTypeMatch[]> = {};
+		const violations: PolicyViolation[] = [];
 		for (const credentialType of unknownTypes) {
 			const matches = await suggestCredentialTypes(context, credentialType);
-			if (matches.length > 0) suggestions[credentialType] = matches;
+			if (matches.allowed.length > 0) suggestions[credentialType] = matches.allowed;
+			if (matches.restricted.length > 0) restrictedMatches[credentialType] = matches.restricted;
+			violations.push(...matches.violations);
 		}
 		return {
 			error: 'unknown_credential_type',
@@ -847,6 +987,9 @@ async function validateSetupRequests(context: InstanceAiContext, requests: Setup
 					', ',
 				)} is registered on this instance. Type names can differ from credential class names. Pick the exact type from the suggestions, or find it by running search_credential_types through call_tool, then retry.`,
 			...(Object.keys(suggestions).length > 0 ? { suggestions } : {}),
+			...(violations.length > 0
+				? { restrictedMatches, violations, nextStep: RESTRICTED_CREDENTIAL_MATCHES_NEXT_STEP }
+				: {}),
 		};
 	}
 

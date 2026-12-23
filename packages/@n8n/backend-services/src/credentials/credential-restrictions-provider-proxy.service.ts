@@ -1,4 +1,4 @@
-import type { CredentialRestriction } from '@n8n/api-types';
+import type { CredentialRestriction, PolicyViolation } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
 export type CredentialToJudge = {
@@ -13,6 +13,15 @@ export type CredentialToJudge = {
 
 export interface CredentialRestrictionsProvider {
 	findRestrictions(credentials: CredentialToJudge[]): Promise<Array<CredentialRestriction | null>>;
+	/**
+	 * The types that a credential type policy blocks in the project, each with the violation that the
+	 * save would report. These are the types that the workflow save refuses. `null` applies the
+	 * policies that every project without its own policy shares.
+	 */
+	getCredentialTypeRestrictions(
+		projectId: string | null,
+		types: readonly string[],
+	): Promise<ReadonlyMap<string, PolicyViolation>>;
 }
 
 @Service()
@@ -29,5 +38,12 @@ export class CredentialRestrictionsProviderProxy implements CredentialRestrictio
 		if (!this.provider) return credentials.map(() => null);
 
 		return await this.provider.findRestrictions(credentials);
+	}
+
+	async getCredentialTypeRestrictions(
+		projectId: string | null,
+		types: readonly string[],
+	): Promise<ReadonlyMap<string, PolicyViolation>> {
+		return (await this.provider?.getCredentialTypeRestrictions(projectId, types)) ?? new Map();
 	}
 }

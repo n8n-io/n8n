@@ -35,6 +35,7 @@ import {
 	FolderFinderService,
 	InstanceWriteAccessService,
 	AiPreferenceService,
+	CredentialRestrictionsProviderProxy,
 	NodeTypesProxy,
 	PostHogClient,
 	RestrictedNodeTypesProviderProxy,
@@ -3489,8 +3490,28 @@ export class InstanceAiAdapterService {
 		} = this;
 		const getGatewayConfig = async () => await this.getGatewayConfigOrNull();
 		const { assertCredentialInBoundProject } = this.createProjectScopeHelpers(user, boundProjectId);
+		// Discovery uses the thread project, like node search. Save checks the workflow owner's project.
+		const getCredentialTypeRestrictions = async (
+			types: readonly string[],
+		): Promise<ReadonlyMap<string, PolicyViolation>> => {
+			const distinct = [...new Set(types)];
+			if (distinct.length === 0) return new Map();
+			try {
+				return await Container.get(
+					CredentialRestrictionsProviderProxy,
+				).getCredentialTypeRestrictions(boundProjectId ?? null, distinct);
+			} catch (error) {
+				// Save still enforces the policy, so a failed read must not break credential discovery.
+				this.logger.warn('Failed to read credential type policies; credential types are unmarked', {
+					error: ensureError(error).message,
+				});
+				return new Map();
+			}
+		};
 
 		const adapter: InstanceAiCredentialService = {
+			getCredentialTypeRestrictions,
+
 			async list(options) {
 				// In a project-bound thread the credential list is always the bound
 				// project's usable set, narrowed to the user's own access. `preventTampering`
