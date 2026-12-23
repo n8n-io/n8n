@@ -311,7 +311,7 @@ export class KnowledgeFileService {
 	/** Refreshes the sandbox mirror in the background after a write. */
 	scheduleMirrorSync(scope: KnowledgeConsumerScope, writeFence: KnowledgeWriteRunner): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.syncMirrorInBackground(
+		void this.mirrorService.syncMirrorInBackground(
 			scope,
 			async () => await writeFence(async () => {}),
 			// An agent over its storage limit is not pre-warmed. Each search syncs the mirror anyway.

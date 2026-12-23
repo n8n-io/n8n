@@ -182,8 +182,8 @@ describe('KnowledgeMirrorService', () => {
 		const assertWritable = vi.fn().mockRejectedValue(new Error('project is being deleted'));
 		const logger = mock<Logger>();
 		const service = makeService({ sandboxProviderProxy, logger });
-		service.syncMirrorInBackground(scope, assertWritable);
-		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+		await service.syncMirrorInBackground(scope, assertWritable);
+		expect(logger.warn).toHaveBeenCalled();
 		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
 	});
 
@@ -191,8 +191,8 @@ describe('KnowledgeMirrorService', () => {
 		const shouldSync = vi.fn().mockResolvedValue(false);
 		const logger = mock<Logger>();
 		const service = makeService({ sandboxProviderProxy, logger });
-		service.syncMirrorInBackground(scope, async () => {}, shouldSync);
-		await vi.waitFor(() => expect(shouldSync).toHaveBeenCalled());
+		await service.syncMirrorInBackground(scope, async () => {}, shouldSync);
+		expect(shouldSync).toHaveBeenCalled();
 		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
 		expect(logger.warn).not.toHaveBeenCalled();
 	});
@@ -200,14 +200,14 @@ describe('KnowledgeMirrorService', () => {
 	it('logs and does not fail when shouldSync rejects', async () => {
 		const logger = mock<Logger>();
 		const service = makeService({ sandboxProviderProxy, logger });
-		service.syncMirrorInBackground(
+		await service.syncMirrorInBackground(
 			scope,
 			async () => {},
 			async () => {
 				throw new Error('usage query failed');
 			},
 		);
-		await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+		expect(logger.warn).toHaveBeenCalled();
 		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
 	});
 
@@ -219,8 +219,8 @@ describe('KnowledgeMirrorService', () => {
 		const ownFiles = makeOwnFiles();
 		ownFiles.listAgentReferences.mockResolvedValue([makeAgentFile()]);
 		const service = makeService({ sandboxProviderProxy, ownFiles });
-		service.syncMirrorInBackground(scope, assertWritable);
-		await vi.waitFor(() => expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope));
+		await service.syncMirrorInBackground(scope, assertWritable);
+		expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope);
 		expect(assertWritable).toHaveBeenCalledTimes(2);
 		const syncIndex = sandbox.executeCommand.mock.calls.findIndex(([command]) =>
 			isMirrorSyncCommand(command),
@@ -234,8 +234,8 @@ describe('KnowledgeMirrorService', () => {
 	it('does not start a sandbox when the scope has no file to mirror', async () => {
 		const ownFiles = makeOwnFiles();
 		const service = makeService({ sandboxProviderProxy, ownFiles });
-		service.syncMirrorInBackground(scope, async () => {});
-		await vi.waitFor(() => expect(ownFiles.listAgentReferences).toHaveBeenCalled());
+		await service.syncMirrorInBackground(scope, async () => {});
+		expect(ownFiles.listAgentReferences).toHaveBeenCalled();
 		expect(sandboxProviderProxy.acquire).not.toHaveBeenCalled();
 		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
 	});
@@ -244,8 +244,8 @@ describe('KnowledgeMirrorService', () => {
 		const ownFiles = makeOwnFiles();
 		ownFiles.listAgentReferences.mockResolvedValueOnce([makeAgentFile()]).mockResolvedValueOnce([]);
 		const service = makeService({ sandboxProviderProxy, ownFiles });
-		service.syncMirrorInBackground(scope, async () => {});
-		await vi.waitFor(() => expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope));
+		await service.syncMirrorInBackground(scope, async () => {});
+		expect(sandboxProviderProxy.destroy).toHaveBeenCalledWith(scope);
 		expect(sandboxProviderProxy.acquire).toHaveBeenCalledOnce();
 	});
 
@@ -732,7 +732,7 @@ describe('KnowledgeMirrorService', () => {
 				const onPreparationWait = vi.fn();
 				const service = makeWaitService();
 
-				service.syncMirrorInBackground(scope, async () => {});
+				void service.syncMirrorInBackground(scope, async () => {});
 				await vi.waitFor(() => expect(sandbox.executeCommand).toHaveBeenCalledOnce());
 				// The background copy has run for a while before the search starts.
 				now += 400;

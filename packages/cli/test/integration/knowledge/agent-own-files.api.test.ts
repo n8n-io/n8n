@@ -52,7 +52,7 @@ describe('agent own file routes', () => {
 		Container.get(KnowledgeConfig).collectionsEnabled = true;
 		// The file routes need an Agent sandbox. No test here searches the files.
 		vi.spyOn(Container.get(SandboxSettingsService), 'isAgentSandboxEnabled').mockReturnValue(true);
-		vi.spyOn(Container.get(KnowledgeMirrorService), 'syncMirrorInBackground').mockReturnValue();
+		vi.spyOn(Container.get(KnowledgeMirrorService), 'syncMirrorInBackground').mockResolvedValue();
 
 		project = await createTeamProject('Docs', await createOwner());
 		editor = await createMember();

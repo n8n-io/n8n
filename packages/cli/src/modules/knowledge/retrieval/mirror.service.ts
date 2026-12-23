@@ -241,13 +241,14 @@ export class KnowledgeMirrorService {
 	 * `assertWritable` rejects when the consumer no longer accepts knowledge
 	 * writes, for example while the agents module deletes the project.
 	 * `shouldSync` returns false to skip the pre-warm.
+	 * It logs an error and never rejects, so a caller does not have to await it.
 	 */
-	syncMirrorInBackground(
+	async syncMirrorInBackground(
 		scope: KnowledgeConsumerScope,
 		assertWritable: () => Promise<void>,
 		shouldSync: () => Promise<boolean> = async () => true,
-	): void {
-		void (async () => {
+	): Promise<void> {
+		try {
 			await assertWritable();
 			if (!(await shouldSync())) {
 				return;
@@ -280,13 +281,13 @@ export class KnowledgeMirrorService {
 					await this.sandboxProviderProxy.destroy(scope);
 				}
 			}
-		})().catch((error) => {
+		} catch (error) {
 			this.logger.warn('Agent knowledge mirror pre-warm failed', {
 				projectId: scope.projectId,
 				agentId: scope.agentId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-		});
+		}
 	}
 
 	private async executeKnowledgeOperation(
