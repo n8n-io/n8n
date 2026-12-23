@@ -1,0 +1,13 @@
+{
+  "name": "@n8n/code-sandbox-contract-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:contract": "vitest run"
+  },
+  "devDependencies": {
+    "@n8n/sandbox-client": "catalog:",
+    "@n8n/sandbox-contract-tests": "https://github.com/n8n-io/n8n-sandbox-service/releases/download/contract-tests/v2.0.0/n8n-sandbox-contract-tests-2.0.0.tgz",
+    "vitest": "4.1.12"
+  }
+}
