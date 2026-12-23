@@ -10,6 +10,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +23,6 @@ const RUN_LABEL = `n8n.visual-tests.run=${randomUUID()}`;
 const SERVER_PORT = 3000;
 /** `vitest.visual.config.ts` reads the browser server address from this variable. */
 const WS_ENDPOINT_ENV = 'N8N_VISUAL_TESTS_WS_ENDPOINT';
-/** The first run downloads the `playwright` package in the container. */
 const SERVER_START_TIMEOUT_MS = 180_000;
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,27 +35,26 @@ function fail(message: string): never {
 	throw new VisualTestsError(message);
 }
 
-function installedPlaywrightVersion(): string {
-	const manifest: unknown = JSON.parse(
-		readFileSync(path.join(packageDir, 'node_modules/playwright/package.json'), 'utf8'),
-	);
+// Resolve core from Playwright itself: pnpm need not expose it to Storybook.
+const playwrightManifest = createRequire(import.meta.url).resolve('playwright/package.json');
+const coreManifest = createRequire(playwrightManifest).resolve('playwright-core/package.json');
+
+function checkImageVersion(manifestPath: string) {
+	const packageName = path.basename(path.dirname(manifestPath));
+	const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
 	if (
 		typeof manifest !== 'object' ||
 		manifest === null ||
 		!('version' in manifest) ||
 		typeof manifest.version !== 'string'
 	) {
-		fail('Cannot read the version of the installed `playwright` package.');
+		fail(`Cannot read the version of the installed \`${packageName}\` package.`);
 	}
-	return manifest.version;
-}
 
-function checkImageVersion() {
 	const imageVersion = /:v(\d+\.\d+\.\d+)-/.exec(PLAYWRIGHT_IMAGE)?.[1];
-	const installedVersion = installedPlaywrightVersion();
-	if (imageVersion !== installedVersion) {
+	if (imageVersion !== manifest.version) {
 		fail(
-			`The Playwright image is ${imageVersion ?? 'unknown'}, but the installed \`playwright\` package is ${installedVersion}. ` +
+			`The Playwright image is ${imageVersion ?? 'unknown'}, but the installed \`${packageName}\` package is ${manifest.version}. ` +
 				'Set PLAYWRIGHT_IMAGE in scripts/run-visual-tests.ts to the same version, then run `test:visual -u`.',
 		);
 	}
@@ -110,10 +109,12 @@ async function startBrowserServer(): Promise<string> {
 		RUN_LABEL,
 		'--publish',
 		`127.0.0.1::${SERVER_PORT}`,
+		// Only the server code comes from this checkout. The image supplies Chromium and fonts.
+		'--mount',
+		`type=bind,src=${path.dirname(coreManifest)},dst=/playwright-core,readonly`,
 		PLAYWRIGHT_IMAGE,
-		'npx',
-		'-y',
-		`playwright@${installedPlaywrightVersion()}`,
+		'node',
+		'/playwright-core/cli.js',
 		'run-server',
 		'--port',
 		String(SERVER_PORT),
@@ -190,7 +191,8 @@ const args = process.argv.slice(2);
 if (args[0] === '--') args.shift();
 
 try {
-	checkImageVersion();
+	checkImageVersion(playwrightManifest);
+	checkImageVersion(coreManifest);
 	checkDocker();
 	const wsEndpoint = await startBrowserServer();
 	process.exitCode = await runVitest(wsEndpoint, args);
