@@ -153,10 +153,11 @@ export class EngineLifecycleEventPushRelay {
 		const run = session.openRun(Date.parse(at));
 
 		this.messages.sendNodeExecuteBefore(session, executionId, trigger.nodeName, run);
-		this.sendReport(executionId, trigger.nodeName, run, session, {
+		const taskData = this.toTaskData(run, {
 			executionTime: 0,
 			report: { status: 'success', outputs: trigger.outputs },
 		});
+		this.messages.sendNodeExecuteAfter(session, executionId, trigger.nodeName, taskData);
 	}
 
 	/**
@@ -194,10 +195,11 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled) return;
 
 		const run = this.runFor(update, session);
-		this.sendReport(update.executionId, update.nodeName, run, session, {
+		const taskData = this.toTaskData(run, {
 			executionTime: this.executionTimeOf(update, run),
 			report: outcome,
 		});
+		this.messages.sendNodeExecuteAfter(session, update.executionId, update.nodeName, taskData);
 
 		run.settled = true;
 	}
@@ -211,10 +213,11 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled || started?.waiting) return;
 
 		const run = this.runFor(update, session);
-		this.sendReport(update.executionId, update.nodeName, run, session, {
+		const taskData = this.toTaskData(run, {
 			executionTime: this.executionTimeOf(update, run),
 			report: { status: 'waiting' },
 		});
+		this.messages.sendNodeExecuteAfter(session, update.executionId, update.nodeName, taskData);
 
 		run.waiting = true;
 	}
@@ -245,18 +248,15 @@ export class EngineLifecycleEventPushRelay {
 		this.registry.release(executionId);
 	}
 
-	/** Reports the outcome or the wait of a run as v1 task data. */
-	private sendReport(
-		executionId: string,
-		nodeName: string,
+	/** Builds the v1 task data for the outcome or the wait of a run. */
+	private toTaskData(
 		run: EngineV2StepRun,
-		session: EngineV2PushSession,
 		result: { executionTime: number; report: StepReport },
-	): void {
+	): ITaskData {
 		const { executionTime, report } = result;
 		const outputs = report.status === 'success' ? report.outputs : undefined;
 
-		const taskData: ITaskData = {
+		return {
 			startTime: run.startTime,
 			executionIndex: run.executionIndex,
 			source: run.source,
@@ -276,7 +276,5 @@ export class EngineLifecycleEventPushRelay {
 					}
 				: {}),
 		};
-
-		this.messages.sendNodeExecuteAfter(session, executionId, nodeName, taskData);
 	}
 }
