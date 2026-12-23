@@ -1,0 +1,44 @@
+name: 'Experiment: Native vs Docker visual tests'
+
+# Temporary benchmark only. Do not merge.
+on:
+  push:
+    branches: [ci-exp-visual-native-48655]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: ${{ matrix.mode }} / ${{ matrix.rep }}
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [native, docker]
+        rep: [1, 2, 3]
+    env:
+      VISUAL_BENCH_MODE: ${{ matrix.mode }}
+      REP: ${{ matrix.rep }}
+      # Keep garbage collection identical for both variants (see #48644).
+      VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB: '1000000'
+      VITEST_CHROMIUM_GC_FORCE: '1'
+      TURBO_CACHE: local:rw,remote:r
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+      - name: Measure baseline and repeat comparison
+        run: python3 .github/scripts/visual/exp-visual-native.py
+      - name: Save metrics and PNG hashes only
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: timing-${{ matrix.mode }}-${{ matrix.rep }}
+          path: ${{ runner.temp }}/metrics
+          retention-days: 3
+          if-no-files-found: warn

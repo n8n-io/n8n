@@ -38,7 +38,8 @@ if (!path.isAbsolute(referenceDir)) {
 }
 
 const wsEndpoint = process.env.N8N_VISUAL_TESTS_WS_ENDPOINT;
-if (!wsEndpoint) {
+const native = process.env.VISUAL_BENCH_MODE === 'native';
+if (!native && !wsEndpoint) {
 	throw new Error(
 		'Run the visual tests with `pnpm --filter @n8n/storybook test:visual`. It starts the browser in Docker.',
 	);
@@ -128,9 +129,9 @@ export default mergeConfig(
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright({
+						provider: native ? playwright() : playwright({
 							// `<loopback>` lets the browser in the container load the Vite server on this computer.
-							connectOptions: { wsEndpoint, exposeNetwork: '<loopback>' },
+							connectOptions: { wsEndpoint: wsEndpoint!, exposeNetwork: '<loopback>' },
 						}),
 						instances: [{ browser: 'chromium' }],
 						viewport: { width: 1200, height: 900 },
