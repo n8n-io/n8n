@@ -133,12 +133,9 @@ function shareLabel(part: number): string {
 				<N8nTooltip as-child :content="tokenCount(segment.value)" placement="left">
 					<dd
 						:class="[$style.share, isDimmed(segment.key) && $style.dimmed]"
-						tabindex="0"
 						:aria-label="`${shareLabel(segment.value)}, ${tokenCount(segment.value)}`"
 						@mouseenter="onHover(segment)"
 						@mouseleave="hoveredKey = undefined"
-						@focus="onHover(segment)"
-						@blur="hoveredKey = undefined"
 					>
 						{{ shareLabel(segment.value) }}
 					</dd>
