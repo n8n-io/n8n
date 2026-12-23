@@ -14,9 +14,9 @@ import type { StepSummary } from './step-store';
  * 1. Every step the execution creates eventually settles: completed, failed,
  *    skipped, or cancelled. Every status but `failed` is decided, and does not
  *    change again. A `failed` step can get another run, so planning treats it
- *    as undecided until its handler decides. The execution is finished
- *    exactly when every step it owes has finished, which `completion.ts`
- *    counts.
+ *    as undecided until its handler decides. The execution completes when
+ *    every graph step it owes is completed or skipped
+ *    (`FINISHED_STEP_STATUSES`).
  * 2. An edge is live iff its source completed and filled the edge's output
  *    slot; it is dead if the source was decided any other way, or left the
  *    slot null. An edge whose source is undecided is neither yet.
