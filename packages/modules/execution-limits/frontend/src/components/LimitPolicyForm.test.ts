@@ -131,6 +131,149 @@ describe('LimitPolicyForm', () => {
 		},
 	);
 
+	describe('hard limit input', () => {
+		const MINIMUM = 'Adjusted to the minimum.';
+		const MAXIMUM = 'Adjusted to the maximum.';
+		const ROUNDED = 'Rounded down to a whole number.';
+
+		async function enterLimit(text: string, { paste = false } = {}) {
+			const view = render();
+			const input = view.getByRole('spinbutton', { name: 'Hard limit' });
+			await userEvent.clear(input);
+			if (paste) await userEvent.paste(text);
+			else await userEvent.keyboard(text);
+			return { ...view, input };
+		}
+
+		it.each([
+			{ entry: 'type', text: '0', field: '1', note: MINIMUM },
+			{ entry: 'type', text: '05', field: '15', note: undefined },
+			{ entry: 'paste', text: '30,000,000,000,000', field: '2,147,483,647', note: MAXIMUM },
+		])(
+			'shows $field and note "$note" after the $entry $text',
+			async ({ entry, text, field, note }) => {
+				const { input, submit } = await enterLimit(text, { paste: entry === 'paste' });
+
+				expect(input).toHaveValue(field);
+				if (note) expect(input).toHaveAccessibleDescription(note);
+				else expect(input).not.toHaveAccessibleDescription();
+				expect(input).toHaveFocus();
+				expect(submit).not.toHaveBeenCalled();
+			},
+		);
+
+		it('keeps the note on blur and clears it on discard', async () => {
+			const { input, getByRole, submit } = await enterLimit('0');
+
+			await userEvent.tab();
+			expect(input).toHaveValue('1');
+			expect(input).toHaveAccessibleDescription(MINIMUM);
+			expect(input).not.toHaveAttribute('aria-invalid');
+
+			await userEvent.click(getByRole('button', { name: 'Discard' }));
+			expect(input).toHaveValue('300');
+			expect(input).not.toHaveAccessibleDescription();
+			expect(submit).not.toHaveBeenCalled();
+		});
+
+		it('clears the note when the period changes', async () => {
+			const { input, getByRole } = await enterLimit('0');
+
+			await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+
+			expect(input).not.toHaveAccessibleDescription();
+		});
+
+		it('shows the note again when a new entry reaches the same maximum', async () => {
+			const { input } = await enterLimit('30000000000000', { paste: true });
+
+			await userEvent.clear(input);
+			await userEvent.keyboard('2000000000');
+			expect(input).not.toHaveAccessibleDescription();
+			await userEvent.keyboard('0');
+
+			expect(input).toHaveValue('2,147,483,647');
+			expect(input).toHaveAccessibleDescription(MAXIMUM);
+		});
+
+		it.each(['click', 'shortcut'])(
+			'saves an adjusted value only on an explicit %s',
+			async (action) => {
+				const { input, getByRole, submit, rerender } = await enterLimit('30,000,000,000,000', {
+					paste: true,
+				});
+				expect(getByRole('region', { name: 'Review the limit' })).toBeVisible();
+				expect(submit).not.toHaveBeenCalled();
+
+				if (action === 'click') await userEvent.click(getByRole('button', { name: 'Save limits' }));
+				else await userEvent.keyboard('{Meta>}s{/Meta}');
+
+				const value = { periodUnit: 'month', maxExecutions: 2_147_483_647 };
+				expect(submit).toHaveBeenCalledExactlyOnceWith(value);
+				await rerender({ value });
+				expect(input).not.toHaveAccessibleDescription();
+			},
+		);
+
+		it('keeps the note after Enter and saves only on an explicit save', async () => {
+			const { input, getByRole, submit } = await enterLimit('1.5{Enter}');
+
+			expect(input).toHaveValue('1');
+			expect(input).toHaveAccessibleDescription(ROUNDED);
+			expect(submit).not.toHaveBeenCalled();
+
+			await userEvent.click(getByRole('button', { name: 'Save limits' }));
+			expect(submit).toHaveBeenCalledExactlyOnceWith({ ...monthlyLimit, maxExecutions: 1 });
+		});
+
+		it.each(['Save limits', 'Discard'])(
+			'shows the save bar when the adjustment gives back the saved limit, and %s closes it',
+			async (button) => {
+				const { input, getByRole, queryByTestId, submit } = await enterLimit('300.9');
+				expect(input).toHaveValue('300');
+				expect(input).toHaveAccessibleDescription(ROUNDED);
+				expect(getByRole('region', { name: 'Review the limit' })).toBeVisible();
+
+				await userEvent.click(getByRole('button', { name: button }));
+
+				expect(input).toHaveValue('300');
+				expect(input).not.toHaveAccessibleDescription();
+				await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+				expect(submit).not.toHaveBeenCalled();
+			},
+		);
+
+		it('does not save incomplete input as no limit, even after a period change', async () => {
+			const { input, getByRole, submit } = await enterLimit('-');
+
+			await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+			await userEvent.click(getByRole('button', { name: 'Save limits' }));
+			expect(submit).not.toHaveBeenCalled();
+			expect(input).toHaveFocus();
+			expect(input).toHaveAttribute('aria-invalid', 'true');
+			expect(input).toHaveAccessibleDescription('Enter a whole number of 1 or more');
+			expect(input).not.toHaveAttribute('placeholder', 'No limit');
+
+			await userEvent.type(input, '250');
+			expect(input).not.toHaveAttribute('aria-invalid');
+			await userEvent.click(getByRole('button', { name: 'Save limits' }));
+			expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'week', maxExecutions: 250 });
+		});
+	});
+
+	it('clears the adjustment when the user removes a limit during an edit', async () => {
+		const { getByRole, queryByTestId } = render({
+			value: { ...monthlyLimit, maxExecutions: null },
+		});
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.type(input, '0');
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+		await userEvent.tab();
+		expect(input).toHaveValue('');
+		expect(input).not.toHaveAccessibleDescription();
+		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+	});
+
 	it('converts from the saved limit after a save', async () => {
 		const { getByRole, rerender } = render({ value: { periodUnit: 'month', maxExecutions: 1 } });
 

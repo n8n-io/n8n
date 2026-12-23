@@ -72,6 +72,10 @@ export type TriggerFailureHandler = (opts: {
 	isCurrentRegistration: () => boolean;
 }) => void;
 
+export type TriggerRunWorkflow = (
+	...args: Parameters<WorkflowExecutionService['runWorkflow']>
+) => Promise<string | undefined>;
+
 /** A poll run by a claimed occurrence: the fence of its writes, and the timeout of the occurrence. */
 export interface LeasedPoll {
 	fence: PollLeaseFence;
@@ -193,7 +197,10 @@ export class TriggerExecutionContextFactory {
 		// so the commit/discard that follows registration consumes the rules this
 		// attempt collected, never a concurrent attempt's.
 		scheduleCollectionSession: ScheduleTriggerCollectionSession,
+		runWorkflow?: TriggerRunWorkflow,
 	): IGetExecuteTriggerFunctions {
+		const run: TriggerRunWorkflow =
+			runWorkflow ?? (async (...args) => await this.workflowExecutionService.runWorkflow(...args));
 		return (
 			workflow: Workflow,
 			node: INode,
@@ -222,7 +229,7 @@ export class TriggerExecutionContextFactory {
 							this.engineV2ActiveTriggers.assertSupported({ responsePromise, donePromise }, data);
 						}
 
-						return await this.workflowExecutionService.runWorkflow(
+						return await run(
 							freshWorkflowData,
 							node,
 							data,

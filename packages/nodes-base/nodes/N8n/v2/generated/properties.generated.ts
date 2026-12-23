@@ -53,6 +53,10 @@ export const properties: INodeProperties[] = [
 				value: "credential"
 			},
 			{
+				name: "Data Table",
+				value: "dataTable"
+			},
+			{
 				name: "Evaluation",
 				value: "evaluation"
 			},

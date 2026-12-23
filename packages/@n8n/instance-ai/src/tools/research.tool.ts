@@ -334,7 +334,8 @@ function sliceEnd(content: string, offset: number, maxContentLength: number) {
 export function createResearchTool(context: InstanceAiContext) {
 	return new Tool('research')
 		.description(
-			'Search the web or fetch page content for external (non-n8n) documentation. ' +
+			(context.nativeWebSearch ? 'Fetch page content' : 'Search the web or fetch page content') +
+				' for external (non-n8n) documentation. ' +
 				'For n8n-specific questions — product behavior, node setup, credentials, hosting, ' +
 				'or feature docs, including which OAuth scopes a provider app needs — prefer the ' +
 				'sandbox knowledge base and `n8n-docs`, which is always loaded and takes one ' +
@@ -342,7 +343,7 @@ export function createResearchTool(context: InstanceAiContext) {
 				'sources and node type definitions are insufficient, or when researching a ' +
 				'third-party API/service.',
 		)
-		.input(inputSchema)
+		.input(context.nativeWebSearch ? sanitizeInputSchema(fetchUrlAction) : inputSchema)
 		.suspend(domainGatingSuspendSchema)
 		.resume(domainGatingResumeSchema)
 		.handler(async (input: Input, ctx) => {

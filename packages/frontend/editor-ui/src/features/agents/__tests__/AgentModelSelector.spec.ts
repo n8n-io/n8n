@@ -11,6 +11,8 @@ import type {
 	AgentCredentialsByProvider,
 	AgentModelOption,
 	AgentModelsByProvider,
+	InstalledChatModelGroup,
+	InstalledChatModelSelection,
 } from '../model-providers';
 
 type Credential = { id: string; name: string; type: string; isManaged?: boolean };
@@ -72,6 +74,8 @@ const baseText = vi.hoisted(() =>
 				'agents.modelSelector.connected': 'Connected',
 				'agents.modelSelector.defaultLabel': 'Choose model',
 				'agents.modelSelector.includedInN8n': 'Included in n8n',
+				'agents.modelSelector.installedNodes': 'Installed nodes',
+				'agents.modelSelector.modelsUnavailable': 'Could not load models',
 				'agents.modelSelector.configureCredentials': 'Create credential',
 				'agents.modelSelector.connectTo': 'Connect to {provider}',
 				'agents.modelSelector.models': 'Models',
@@ -275,6 +279,8 @@ async function mountSelector(
 		requireBoundManagedCredential?: boolean;
 		selectedModel?: AgentModelOption | null;
 		modelsByProvider?: AgentModelsByProvider;
+		installedChatModels?: InstalledChatModelGroup[];
+		selectedInstalledModel?: InstalledChatModelSelection | null;
 	} = {},
 ) {
 	const { default: AgentModelSelector } = await import('../components/AgentModelSelector.vue');
@@ -1173,5 +1179,242 @@ describe('AgentModelSelector', () => {
 		expect(wrapper.emitted('change')).toEqual([
 			[{ provider: 'openai', model: 'gpt-5-mini' }, 'auto'],
 		]);
+	});
+
+	describe('installed chat model nodes', () => {
+		const gatewayGroup: InstalledChatModelGroup = {
+			nodeType: 'CUSTOM.gatewayChatModel',
+			displayName: 'Gateway Chat Model',
+			credentialTypes: ['gatewayApi'],
+			credentialId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+			models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
+			isLoading: false,
+			unavailable: false,
+		};
+		const groupId = 'installed:CUSTOM.gatewayChatModel';
+
+		beforeEach(() => {
+			credentialsByType.value = {
+				gatewayApi: [
+					{ id: 'gateway-cred', name: 'Gateway', type: 'gatewayApi' },
+					// The agent cannot use it, so the group of the node does not list it.
+					{ id: 'personal-cred', name: 'Personal', type: 'gatewayApi' },
+				],
+			};
+		});
+
+		function getItems(wrapper: VueWrapper) {
+			return getDropdown(wrapper).props('items') as TestMenuItem[];
+		}
+
+		it('lists each node after the built-in providers, with its credentials and models', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			const items = getItems(wrapper);
+			expect(items.at(-2)).toMatchObject({ label: 'Installed nodes', header: true, divided: true });
+			expect(items.at(-1)).toMatchObject({
+				id: groupId,
+				label: 'Gateway Chat Model',
+				data: { credentialType: 'gatewayApi' },
+			});
+			expect(
+				items.at(-1)?.children?.map(({ id, label, checked }) => ({ id, label, checked })),
+			).toEqual([
+				{
+					id: `${groupId}::header::connect`,
+					label: 'Connect to Gateway Chat Model',
+					checked: undefined,
+				},
+				{ id: `${groupId}::select::gateway-cred`, label: 'Gateway', checked: true },
+				{ id: `${groupId}::configure::gatewayApi`, label: 'Create credential', checked: undefined },
+				{ id: `${groupId}::header::models`, label: 'Models', checked: undefined },
+				{ id: `${groupId}::model::mistral-small-4`, label: 'Mistral Small 4', checked: false },
+			]);
+		});
+
+		it('disables a node whose credential type is restricted in the project', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'project' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			const item = getItems(wrapper).at(-1);
+			expect(item).toMatchObject({
+				id: groupId,
+				disabled: true,
+				data: {
+					restrictedLabel: 'Restricted in this project',
+					restriction: { name: 'gatewayApi', available: false, scope: 'project' },
+				},
+			});
+			expect(item?.children).toBeUndefined();
+		});
+
+		it('lists restricted nodes after the usable ones', async () => {
+			restrictedCredentialTypes.value = { lockedApi: 'instance' };
+			const lockedGroup: InstalledChatModelGroup = {
+				...gatewayGroup,
+				nodeType: 'CUSTOM.lockedChatModel',
+				displayName: 'Locked Chat Model',
+				credentialTypes: ['lockedApi'],
+				credentialId: null,
+				credentials: [],
+				models: [],
+			};
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [lockedGroup, gatewayGroup] },
+			);
+
+			expect(
+				getItems(wrapper)
+					.slice(-2)
+					.map(({ id }) => id),
+			).toEqual([groupId, 'installed:CUSTOM.lockedChatModel']);
+		});
+
+		it('shows the restricted badge when the selected node has a restricted credential type', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'instance' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props('restrictedLabel')).toBe('Restricted');
+		});
+
+		it('flags credentials missing for a saved node model whose credential is gone', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					boundCredentialId: 'deleted-cred',
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: null,
+						model: 'mistral-small-4',
+						credentialId: 'deleted-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props()).toMatchObject({
+				credentialsMissing: true,
+				selectedLabel: 'mistral-small-4',
+			});
+		});
+
+		it('emits the node, the model and the credential when a model is picked', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::model::mistral-small-4`);
+
+			expect(wrapper.emitted('changeInstalled')).toEqual([
+				[
+					{
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				],
+			]);
+			expect(wrapper.emitted('change')).toBeUndefined();
+		});
+
+		it('emits the credential that the user picks for a node', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::select::gateway-cred`);
+
+			expect(wrapper.emitted('selectInstalledCredential')).toEqual([
+				['CUSTOM.gatewayChatModel', 'gateway-cred'],
+			]);
+			expect(wrapper.emitted('selectCredential')).toBeUndefined();
+		});
+
+		it('selects a created credential for the node', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::configure::gatewayApi`);
+			const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
+			await onCredentialCreated?.({ id: 'new-gateway-cred' });
+
+			expect(openNewCredential.mock.calls[0]?.[0]).toBe('gatewayApi');
+			expect(wrapper.emitted('selectInstalledCredential')).toEqual([
+				['CUSTOM.gatewayChatModel', 'new-gateway-cred'],
+			]);
+		});
+
+		it('pins the node of the selected model to the top and shows the model on the trigger', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props()).toMatchObject({
+				selectedLabel: 'Mistral Small 4',
+				selectedCredentialName: 'Gateway',
+			});
+			const items = getItems(wrapper);
+			expect(getMenuItemByLabel(items, 'Installed nodes')).toBeUndefined();
+			const group = items[0];
+			expect(group?.id).toBe(groupId);
+			expect(group?.data?.connectedLabel).toBe('Connected');
+			expect(getMenuItemByLabel(group?.children ?? [], 'Mistral Small 4')?.checked).toBe(true);
+		});
+
+		it('says when a node could not list its models', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [{ ...gatewayGroup, models: [], unavailable: true }],
+				},
+			);
+
+			expect(getItems(wrapper).at(-1)?.children?.at(-1)).toMatchObject({
+				label: 'Could not load models',
+				disabled: true,
+			});
+		});
+
+		it('adds no section when no chat model node is installed', async () => {
+			const wrapper = await mountSelector({ anthropic: null }, { selectedModel: null });
+
+			expect(getMenuItemByLabel(getItems(wrapper), 'Installed nodes')).toBeUndefined();
+		});
 	});
 });

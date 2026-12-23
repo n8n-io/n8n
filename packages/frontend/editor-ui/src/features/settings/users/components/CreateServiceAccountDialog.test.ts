@@ -90,6 +90,7 @@ describe('CreateServiceAccountDialog', () => {
 			expect(router.push).toHaveBeenCalledWith({
 				name: 'ServiceAccountSettings',
 				params: { serviceAccountId: 'sa-1' },
+				query: { tab: 'secrets' },
 			}),
 		);
 		expect(api.createServiceAccount).toHaveBeenCalledWith(expect.anything(), {

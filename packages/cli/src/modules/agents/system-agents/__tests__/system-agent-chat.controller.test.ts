@@ -859,7 +859,7 @@ describe('SystemAgentChatController', () => {
 					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
 						note: 'Use the work account.',
 					}),
-				).resolves.toEqual({ userInControl: false });
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
 				expect(systemAgents.resumeBackgroundJob).toHaveBeenCalledWith({
 					user,
 					thread,
@@ -871,6 +871,77 @@ describe('SystemAgentChatController', () => {
 				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledExactlyOnceWith(
 					'child-thread-1',
 				);
+				// The user did not ask to save the login, and saw no offer to save it.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+			});
+
+			it('reports that the user skipped the offer to save the login, while they still have control', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{
+						shouldSaveLogin: false,
+					},
+				);
+
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+				// The session can tell whether the user could save the login only while they have control.
+				expect(
+					cloudBrowserSessions.reportLoginSaveDeclined.mock.invocationCallOrder[0],
+				).toBeLessThan(cloudBrowserSessions.returnControlToAgent.mock.invocationCallOrder[0]);
+			});
+
+			it.each([
+				['saves the login', true],
+				['tells the user that the login is not saved when the session cannot save it', false],
+			])(
+				'%s when the user asks for it, marked before the job continues',
+				async (_, sessionCanSave) => {
+					const { controller, systemAgents, backgroundJobService, cloudBrowserSessions } = setup();
+					backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+					backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+					cloudBrowserSessions.markLoginToSave.mockResolvedValue(sessionCanSave);
+
+					await expect(
+						controller.returnBackgroundJobCloudBrowserControl(
+							request(jobParams),
+							mock<Response>(),
+							{
+								shouldSaveLogin: true,
+							},
+						),
+					).resolves.toEqual({ userInControl: false, loginWillBeSaved: sessionCanSave });
+					expect(cloudBrowserSessions.markLoginToSave).toHaveBeenCalledWith(
+						'child-thread-1',
+						'user-1',
+					);
+					expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+					// The session can save the login only while the user has control.
+					expect(cloudBrowserSessions.markLoginToSave.mock.invocationCallOrder[0]).toBeLessThan(
+						systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],
+					);
+				},
+			);
+
+			it('saves no login for a job that has no thread yet', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ childThreadId: null }));
+
+				await expect(
+					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
+						shouldSaveLogin: true,
+					}),
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
 			});
 
 			it.each([
@@ -891,7 +962,7 @@ describe('SystemAgentChatController', () => {
 					controller.returnBackgroundJobCloudBrowserControl(request(jobParams), mock<Response>(), {
 						note: 'Done.',
 					}),
-				).resolves.toEqual({ userInControl: false });
+				).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
 				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledWith(
 					'child-thread-1',
 					'Done.',
@@ -908,7 +979,7 @@ describe('SystemAgentChatController', () => {
 				const call = controller.returnBackgroundJobCloudBrowserControl(
 					request(jobParams),
 					mock<Response>(),
-					{ note: 'Done.' },
+					{ note: 'Done.', shouldSaveLogin: true },
 				);
 
 				await expect(call).rejects.toThrow(ConflictError);
@@ -916,6 +987,8 @@ describe('SystemAgentChatController', () => {
 				expect(cloudBrowserSessions.isAgentWaitingForUser).toHaveBeenCalledWith('child-thread-1');
 				expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
 				expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
+				// The refused request changes nothing, so no login is saved without the user knowing.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
 			});
 
 			it.each(['completed', 'failed', 'cancelled'] as const)(
@@ -930,11 +1003,74 @@ describe('SystemAgentChatController', () => {
 							mock<Response>(),
 							{ note: 'Done.' },
 						),
-					).resolves.toEqual({ userInControl: false });
+					).resolves.toEqual({ userInControl: false, loginWillBeSaved: false });
 					expect(cloudBrowserSessions.returnControlToAgent).not.toHaveBeenCalled();
 					expect(systemAgents.resumeBackgroundJob).not.toHaveBeenCalled();
 				},
 			);
+		});
+
+		describe('cloud browser login to save of a job', () => {
+			const jobParams = { ...params, jobId: 'job-1' };
+
+			it("gives the owner the login that they can save in the browser of the job's own thread", async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue({
+					domain: 'github.com',
+					replacesSavedLoginFrom: new Date('2026-12-01T10:00:00.000Z'),
+				});
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({
+					domain: 'github.com',
+					replacesSavedLoginFrom: '2026-12-01T10:00:00.000Z',
+				});
+				expect(cloudBrowserSessions.getLoginToSave).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+			});
+
+			it('gives a login without a date when the user has no saved login for the site', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId: 'child-thread-1' }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue({ domain: 'github.com' });
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({ domain: 'github.com' });
+			});
+
+			it.each([
+				['the session cannot save one', 'child-thread-1'],
+				['the job has no thread yet', null],
+			])('gives no login to save when %s', async (_, childThreadId) => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(
+					mock<AgentBackgroundJob>({ childThreadId }),
+				);
+				cloudBrowserSessions.getLoginToSave.mockResolvedValue(undefined);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).resolves.toEqual({});
+			});
+
+			it('refuses a job that is not a job of the thread', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(undefined);
+
+				await expect(
+					controller.getBackgroundJobCloudBrowserLoginToSave(request(jobParams)),
+				).rejects.toThrow('Background job not found');
+				expect(cloudBrowserSessions.getLoginToSave).not.toHaveBeenCalled();
+			});
 		});
 
 		it('lists no jobs for a session that has no thread', async () => {

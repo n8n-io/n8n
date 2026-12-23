@@ -434,6 +434,27 @@ describe('AgentValidationTooltip', () => {
 	});
 });
 
+describe('AgentValidationTooltip — community model node not installed', () => {
+	const notInstalledIssue: AgentConfigValidationIssue = {
+		code: 'incompatible_credential',
+		path: 'credential',
+		capability: { kind: 'agent' },
+		reason: 'chat_model_node_not_installed',
+	};
+
+	it.each([
+		['publish', 'agents.publish.issue.agent.credential.chatModelNodeNotInstalled'],
+		['preview', 'agents.builder.preview.issue.agent.credential.chatModelNodeNotInstalled'],
+	] as const)('tells the user to install the node in the %s copy', (action, key) => {
+		const wrapper = mountTooltip({ action, issues: [notInstalledIssue] });
+
+		expect(
+			wrapper.get('[data-testid="stub-tooltip-content"]').text(),
+			'the copy names the missing node, not a credential type mismatch',
+		).toContain(key);
+	});
+});
+
 describe('AgentValidationTooltip — restricted node types', () => {
 	const toolIssue = (reason?: string): AgentConfigValidationIssue => ({
 		code: 'restricted_node_type',

@@ -1,0 +1,21 @@
+{
+	"note": "Answer recorded from the local CAP mock (sap-node-mock-cap), OData V4, not from an SAP system. CSRF token and cookie values are replaced.",
+	"request": {
+		"method": "GET",
+		"path": "/odata/v4/zmock/GetCustomerCount(country='DE')",
+		"query": {
+			"sap-client": "100"
+		}
+	},
+	"response": {
+		"status": 200,
+		"headers": {
+			"content-type": "application/json; charset=utf-8",
+			"odata-version": "4.0"
+		},
+		"body": {
+			"@odata.context": "$metadata#Edm.Int32",
+			"value": 4
+		}
+	}
+}

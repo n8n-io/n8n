@@ -37,30 +37,41 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 	{
 		title: i18n.baseText('settings.serviceAccounts.table.name'),
 		key: 'name',
-		width: 380,
+		width: 320,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.table.role'),
 		key: 'role',
-		width: 160,
+		width: 140,
+		disableSort: true,
+	},
+	{
+		title: i18n.baseText('settings.serviceAccounts.table.projects'),
+		key: 'projects',
+		width: 200,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.table.lastUsed'),
 		key: 'lastUsedAt',
-		width: 160,
+		width: 140,
 		disableSort: true,
 	},
 	{
 		title: i18n.baseText('settings.serviceAccounts.table.created'),
 		key: 'createdAt',
-		width: 140,
+		width: 120,
 		disableSort: true,
 	},
 	// The column holds the menu, not a field, so its value is empty.
 	{ title: '', key: 'actions', align: 'end', width: 56, disableSort: true, value: () => undefined },
 ]);
+
+/** The names of the team projects of an account, as one line. */
+function projectNames(account: ServiceAccountResponse): string {
+	return account.projects.map(({ name }) => name).join(', ');
+}
 </script>
 
 <template>
@@ -115,6 +126,19 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 		<template #[`item.role`]="{ item }">
 			<N8nText color="text-dark">{{ roleLabel(item.role) }}</N8nText>
 		</template>
+		<template #[`item.projects`]="{ item }">
+			<N8nText
+				v-if="item.projects.length"
+				color="text-dark"
+				:class="$style.ellipsis"
+				:title="projectNames(item)"
+				data-test-id="service-account-projects"
+				>{{ projectNames(item) }}</N8nText
+			>
+			<N8nText v-else color="text-light" data-test-id="service-account-projects">{{
+				i18n.baseText('settings.serviceAccounts.projects.none')
+			}}</N8nText>
+		</template>
 		<template #[`item.lastUsedAt`]="{ item }">
 			<N8nText color="text-dark" data-test-id="service-account-last-used">
 				<TimeAgo v-if="item.lastUsedAt" :date="item.lastUsedAt" capitalize />
@@ -151,8 +175,10 @@ const headers = computed<Array<TableHeader<ServiceAccountResponse>>>(() => [
 .account {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--xs);
 	min-width: 0;
+	/* The cells have no vertical padding. Without this, a description touches the row border. */
+	padding-block: var(--spacing--xs);
 }
 
 .avatar {

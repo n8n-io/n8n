@@ -7,8 +7,10 @@ public exports are checked by the export-list test in `__tests__/index.test.ts`
 
 - **Runtime gates:** enforce `SkillsGate` on every REST, MCP, Assistant, and
   Skill Sync entry point before validation or source access. Use `SkillSyncGate`
-  for Skill Sync source operations. It requires both `SkillsGate` and the admin
-  Skill Sync switch to be on.
+  for Skill Sync source operations (it requires both `SkillsGate` and the admin
+  Skill Sync switch to be on), except
+  `POST /skill-sources/skills/:skillId/stop-syncing` (which checks only
+  `SkillsGate` so editors can unlock a synced skill while Skill Sync is off).
 - **Architecture:** split services by capability, never by caller. Add a
   contract only when implementations vary or a caller cannot import the other
   side; keep single implementations concrete.

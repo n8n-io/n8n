@@ -344,6 +344,8 @@ describe('McpProtectedResource', () => {
 					'list_custom_mcp_servers',
 					'get_custom_mcp_server',
 					'create_custom_mcp_server',
+					'publish_custom_mcp_server',
+					'unpublish_custom_mcp_server',
 					'add_custom_mcp_server_workflow_tools',
 				]),
 			);

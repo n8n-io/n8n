@@ -9,7 +9,6 @@ import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 
 const props = defineProps<{
 	server: Pick<McpServerResponse, 'slug' | 'publishedSlug' | 'publishState'>;
-	/** The test URL needs the update scope, so a person without it sees only the production URL. */
 	canUseTestUrl: boolean;
 }>();
 

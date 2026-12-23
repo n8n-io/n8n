@@ -14,19 +14,40 @@ export interface SimulationWorldStore {
 	load(key: string): Promise<{ revision: number; data: string } | undefined>;
 
 	/**
-	 * Saves the data when the stored revision is still `expected` (`undefined`: nothing saved).
-	 * The saved world expires `ttlMs` after this save. Returns the new revision, or `undefined`
-	 * when another main saved first.
+	 * The reset generation of the chat: `0` until the first reset, then a new value after each
+	 * reset. A session reads it when it opens and gives it to each save.
+	 */
+	generation(key: string): Promise<number>;
+
+	/**
+	 * Saves the data when the stored revision is still `expected` (`undefined`: nothing saved)
+	 * and the reset generation is still `generation`. Both checks and the write are one atomic
+	 * step, so a save from before a reset never writes after it. The saved world expires `ttlMs`
+	 * after this save. Returns the new revision, or `undefined` when another main saved first or
+	 * the chat was reset.
+	 *
+	 * `pendingActionIds` are the held actions that the saved world lists as pending. A claim of
+	 * one of them that exists does not expire before this saved world, so a world that missed
+	 * the end of a replay cannot replay the action again. The save starts no new claim.
 	 */
 	save(
 		key: string,
 		data: string,
 		expected: number | undefined,
 		ttlMs: number,
+		generation: number,
+		pendingActionIds?: readonly string[],
 	): Promise<number | undefined>;
 
 	/** Deletes the saved world. With `expected`, only when the stored revision is still that. */
 	delete(key: string, expected?: number): Promise<void>;
+
+	/**
+	 * Deletes the saved world and starts a new reset generation, in one atomic step. A save of a
+	 * session that opened before the reset then fails. The generation lives at least `ttlMs`,
+	 * and at least as long as each saved world of the new generation.
+	 */
+	reset(key: string, ttlMs: number): Promise<void>;
 
 	/**
 	 * Claims the replay of a held action for this main, for `ttlMs`. Returns a token for the
@@ -55,6 +76,8 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 
 	private readonly claims = new Map<string, { token: string; until: number }>();
 
+	private readonly generations = new Map<string, { value: number; expiresAt: number }>();
+
 	private lastRevision = 0;
 
 	constructor(private readonly now: () => number = Date.now) {}
@@ -68,24 +91,49 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 		return entry ? { revision: entry.revision, data: entry.data } : undefined;
 	}
 
+	async generation(key: string): Promise<number> {
+		return this.liveGeneration(key)?.value ?? 0;
+	}
+
 	async save(
 		key: string,
 		data: string,
 		expected: number | undefined,
 		ttlMs: number,
+		generation: number,
+		pendingActionIds: readonly string[] = [],
 	): Promise<number | undefined> {
 		if (this.live(key)?.revision !== expected) return undefined;
+		const current = this.liveGeneration(key);
+		if ((current?.value ?? 0) !== generation) return undefined;
 		const revision = ++this.lastRevision;
 		const now = this.now();
 		for (const [other, entry] of this.entries)
 			if (entry.expiresAt <= now) this.entries.delete(other);
-		this.entries.set(key, { revision, data, expiresAt: now + ttlMs });
+		const expiresAt = now + ttlMs;
+		this.entries.set(key, { revision, data, expiresAt });
+		// The generation must not expire before a world saved in it.
+		if (current && current.expiresAt < expiresAt) current.expiresAt = expiresAt;
+		// A claim must not expire before a world that still lists its action as pending.
+		for (const actionId of pendingActionIds) {
+			const claim = this.claims.get(claimKeyOf(key, actionId));
+			if (claim && claim.until > now && claim.until < expiresAt) claim.until = expiresAt;
+		}
 		return revision;
 	}
 
 	async delete(key: string, expected?: number): Promise<void> {
 		if (expected !== undefined && this.live(key)?.revision !== expected) return;
 		this.entries.delete(key);
+	}
+
+	async reset(key: string, ttlMs: number): Promise<void> {
+		this.entries.delete(key);
+		// Unique like the revisions, so an expired generation never comes back.
+		const now = this.now();
+		for (const [other, { expiresAt }] of this.generations)
+			if (expiresAt <= now) this.generations.delete(other);
+		this.generations.set(key, { value: ++this.lastRevision, expiresAt: now + ttlMs });
 	}
 
 	async claimAction(key: string, actionId: string, ttlMs: number): Promise<string | undefined> {
@@ -110,6 +158,15 @@ export class InMemorySimulationWorldStore implements SimulationWorldStore {
 			return undefined;
 		}
 		return entry;
+	}
+
+	private liveGeneration(key: string) {
+		const generation = this.generations.get(key);
+		if (generation && generation.expiresAt <= this.now()) {
+			this.generations.delete(key);
+			return undefined;
+		}
+		return generation;
 	}
 
 	private dropExpiredClaims(): void {

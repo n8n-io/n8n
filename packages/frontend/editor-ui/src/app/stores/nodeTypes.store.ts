@@ -12,16 +12,20 @@ import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { STORES } from '@n8n/stores';
 import type { NodeTypesByTypeNameAndVersion } from '@/Interface';
 import { addHeaders, addNodeTranslation } from '@n8n/i18n';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
 import { omit } from '@/app/utils/typesUtils';
 import type {
 	INode,
 	INodeInputConfiguration,
+	INodeListSearchResult,
 	INodeOutputConfiguration,
+	INodePropertyOptions,
 	INodeType,
 	INodeTypeDescription,
 	INodeTypeNameVersion,
 	INodeTypes,
 	NodeConnectionType,
+	ResourceMapperFields,
 } from 'n8n-workflow';
 import { ERROR_TRIGGER_NODE_TYPE, NodeConnectionTypes, NodeHelpers } from 'n8n-workflow';
 import { defineStore } from 'pinia';
@@ -39,6 +43,17 @@ import { UnexpectedError } from '@n8n/errors';
 import type { WorkflowObjectAccessors } from '../types';
 
 export type NodeTypesStore = ReturnType<typeof useNodeTypesStore>;
+
+/** Answers the node setting lists (dropdowns, resource locators, resource mappers). */
+export interface NodeParameterListSource {
+	getOptions: (sendData: OptionsRequestDto) => Promise<INodePropertyOptions[]>;
+	getResourceLocatorResults: (
+		sendData: ResourceLocatorRequestDto,
+	) => Promise<INodeListSearchResult>;
+	getResourceMapperFields: (
+		sendData: ResourceMapperFieldsRequestDto,
+	) => Promise<ResourceMapperFields>;
+}
 
 export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	// The catalog is immutable and only ever wholesale-replaced, so skip deep
@@ -433,19 +448,26 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 			return;
 		}
 
-		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl);
+		const locale = getTypeFilesLocale();
+		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl, locale);
 
 		if (nodeTypes.length) {
 			setNodeTypes(nodeTypes);
+			nodeTypesLocale = locale;
 		}
 	};
+
+	// The language of the loaded node types. A user of a different language can sign in without
+	// a page reload, so the editor loads the node types again for that user.
+	let nodeTypesLocale: string | undefined;
 
 	// Callers that start while a load runs share that load, so the editor sends one request.
 	// The promise is cleared when the load ends, so a failed load can retry on the next call.
 	let nodeTypesLoad: Promise<void> | undefined;
 
 	const loadNodeTypesIfNotLoaded = async () => {
-		if (hasNodeTypes.value) {
+		const isCurrentLocale = usesDataWorker() || nodeTypesLocale === getTypeFilesLocale();
+		if (hasNodeTypes.value && isCurrentLocale) {
 			return;
 		}
 
@@ -463,16 +485,41 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		}
 	};
 
+	const parameterListSource = shallowRef<NodeParameterListSource | null>(null);
+
+	/**
+	 * True while a source answers the node setting lists. These lists do not come from the real
+	 * service, so the editor must not reset saved values or the saved schema against them.
+	 */
+	const isParameterListSourceActive = computed(() => parameterListSource.value !== null);
+
+	/**
+	 * Lets the source answer the node setting lists until the returned function runs. An agent
+	 * test chat uses it, so its lists come from the test world.
+	 */
+	const setParameterListSource = (source: NodeParameterListSource) => {
+		parameterListSource.value = source;
+		return () => {
+			if (parameterListSource.value === source) parameterListSource.value = null;
+		};
+	};
+
 	const getNodeParameterOptions = async (sendData: OptionsRequestDto) => {
+		const source = parameterListSource.value;
+		if (source) return await source.getOptions(sendData);
 		return await nodeTypesApi.getNodeParameterOptions(rootStore.restApiContext, sendData);
 	};
 
 	const getResourceLocatorResults = async (sendData: ResourceLocatorRequestDto) => {
+		const source = parameterListSource.value;
+		if (source) return await source.getResourceLocatorResults(sendData);
 		return await nodeTypesApi.getResourceLocatorResults(rootStore.restApiContext, sendData);
 	};
 
 	const getResourceMapperFields = async (sendData: ResourceMapperFieldsRequestDto) => {
 		try {
+			const source = parameterListSource.value;
+			if (source) return await source.getResourceMapperFields(sendData);
 			return await nodeTypesApi.getResourceMapperFields(rootStore.restApiContext, sendData);
 		} catch (error) {
 			return null;
@@ -605,6 +652,8 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getNodeParameterActionResult,
 		getResourceLocatorResults,
 		getNodeParameterOptions,
+		setParameterListSource,
+		isParameterListSourceActive,
 		getNodesInformation,
 		getFullNodesProperties,
 		getNodeTypes,

@@ -73,6 +73,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		() => !!settingsStore.moduleSettings.mcp?.autoExposeNewWorkflows,
 	);
 	const preferencesEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.preferencesEnabled);
+	const skillsEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.skillsEnabled);
 
 	// Backend-provided canonical URL, so a configured dedicated MCP base URL is
 	// reflected; the editor-base fallback covers settings not yet loaded.
@@ -146,6 +147,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			mcpAccessEnabled: response.mcpAccessEnabled,
 			autoExposeNewWorkflows: response.autoExposeNewWorkflows,
 			preferencesEnabled: response.preferencesEnabled,
+			skillsEnabled: response.skillsEnabled,
 		};
 	}
 
@@ -163,6 +165,11 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		});
 		applyMcpSettingsResponse(response);
 		return response.autoExposeNewWorkflows;
+	}
+
+	async function setSkillsEnabled(enabled: boolean): Promise<void> {
+		const response = await updateMcpSettings(rootStore.restApiContext, { skillsEnabled: enabled });
+		applyMcpSettingsResponse(response);
 	}
 
 	async function setPreferencesEnabled(enabled: boolean): Promise<void> {
@@ -454,6 +461,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		mcpManagedByEnv,
 		autoExposeNewWorkflows,
 		preferencesEnabled,
+		skillsEnabled,
 		serverUrl,
 		fetchWorkflowsAvailableForMCP,
 		fetchWorkflowsAvailableForMCPPage,
@@ -462,6 +470,7 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		setMcpAccessEnabled,
 		setAutoExposeNewWorkflows,
 		setPreferencesEnabled,
+		setSkillsEnabled,
 		toggleWorkflowMcpAccess,
 		toggleWorkflowsMcpAccess,
 		toggleAgentMcpAccess,

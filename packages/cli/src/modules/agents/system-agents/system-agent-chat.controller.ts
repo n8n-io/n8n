@@ -2,6 +2,8 @@ import {
 	type AgentBackgroundJobsResponse,
 	AgentChatCancelDto,
 	type CloudBrowserLiveView,
+	type CloudBrowserLoginToSave,
+	type CloudBrowserReturnControlResponse,
 	SystemAgentChatMessageDto,
 	type AgentChatMessagesResponse,
 	AgentChatQueueReorderDto,
@@ -59,6 +61,10 @@ import { isOlderChatHistoryPage, parseChatHistoryPage } from '../utils/chat-hist
 import { ownCheckpoint, threadMessagesResponse } from '../utils/messages-envelope';
 import { parseThreadListLimit } from '../utils/parse-thread-list-limit';
 import { toThreadDetailResponse } from '../utils/thread-detail-response';
+import {
+	AgentWakeupTimerService,
+	toAgentWakeupTimerDto,
+} from '../scheduling/agent-wakeup-timer.service';
 import { SystemAgentExecutionService } from './system-agent-execution.service';
 
 const ACTIVE_JOB_STATUSES: ReadonlySet<AgentBackgroundJob['status']> = new Set([
@@ -95,6 +101,7 @@ export class SystemAgentChatController {
 		private readonly memoryTrace: AgentMemoryTraceService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
 
 	/** Stop and delete check only ownership, so check visibility before every chat route. */
@@ -110,6 +117,16 @@ export class SystemAgentChatController {
 			return;
 		}
 		next();
+	}
+
+	private async listPendingWakeupDtos(threadId: string) {
+		if (!this.wakeupTimerService) return undefined;
+		try {
+			const timers = await this.wakeupTimerService.listPendingForThread(threadId);
+			return timers.length > 0 ? timers.map(toAgentWakeupTimerDto) : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	/**
@@ -411,8 +428,29 @@ export class SystemAgentChatController {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.findUsableThread(agentId, req.user, threadId);
 		if (!thread) return { tasks: [] };
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
+	}
+
+	/** Cancel all pending wakeup timers for a system agent session. */
+	@Post('/:agentId/chat/:threadId/wakeups/cancel')
+	async cancelWakeups(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		await this.wakeupTimerService?.cancelAllForThread(thread.id, {
+			projectId: thread.projectId,
+			agentId,
+		});
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/**
@@ -427,8 +465,11 @@ export class SystemAgentChatController {
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
 		const outcome = await this.backgroundJobService.cancelForUser(agentId, thread.id, jobId);
 		if (outcome === 'not-found') throw new NotFoundError('Background job not found');
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/**
@@ -442,9 +483,11 @@ export class SystemAgentChatController {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
 		await this.backgroundJobService.cancelForSession(agentId, thread.id, { wakeParent: true });
-		return toBackgroundJobsResponse(
-			await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
-		);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/** Answer the approval or the user action that a background job of the session waits for. */
@@ -510,6 +553,33 @@ export class SystemAgentChatController {
 	}
 
 	/**
+	 * The login that the user can save in the cloud browser of a background job, before they give
+	 * control back. It is empty when they cannot save one. Only the user who opened the browser
+	 * gets it.
+	 */
+	@Get('/:agentId/chat/:threadId/background-tasks/:jobId/cloud-browser/login-to-save')
+	async getBackgroundJobCloudBrowserLoginToSave(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
+	): Promise<CloudBrowserLoginToSave> {
+		const { agentId, threadId, jobId } = req.params;
+		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
+		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
+		if (!job) throw new NotFoundError('Background job not found');
+		if (!job.childThreadId) return {};
+		const loginToSave = await this.cloudBrowserSessions.getLoginToSave(
+			job.childThreadId,
+			req.user.id,
+		);
+		if (!loginToSave) return {};
+		return {
+			domain: loginToSave.domain,
+			...(loginToSave.replacesSavedLoginFrom && {
+				replacesSavedLoginFrom: loginToSave.replacesSavedLoginFrom.toISOString(),
+			}),
+		};
+	}
+
+	/**
 	 * Give control of the cloud browser of a background job back to the agent. When the job
 	 * waits for the user, this answers it, so the agent continues. The page can show the job
 	 * as running while it already waits, so the server decides.
@@ -519,7 +589,7 @@ export class SystemAgentChatController {
 		req: AuthenticatedRequest<{ agentId: string; threadId: string; jobId: string }>,
 		_res: Response,
 		@Body payload: CloudBrowserReturnControlDto,
-	) {
+	): Promise<CloudBrowserReturnControlResponse> {
 		const { agentId, threadId, jobId } = req.params;
 		const thread = await this.systemAgents.getUsableThread(agentId, req.user, threadId);
 		const job = await this.backgroundJobService.findJobOfThread(agentId, thread.id, jobId);
@@ -535,6 +605,14 @@ export class SystemAgentChatController {
 		) {
 			throw new ConflictError('The agent is busy. Try again in a moment.');
 		}
+		// Marked while the user still has control. The login is saved when the session ends.
+		const loginWillBeSaved =
+			payload.shouldSaveLogin === true && job.childThreadId
+				? await this.cloudBrowserSessions.markLoginToSave(job.childThreadId, req.user.id)
+				: false;
+		if (payload.shouldSaveLogin === false && job.childThreadId) {
+			await this.cloudBrowserSessions.reportLoginSaveDeclined(job.childThreadId, req.user.id);
+		}
 		if (userAction) {
 			await this.systemAgents.resumeBackgroundJob({
 				user: req.user,
@@ -549,7 +627,7 @@ export class SystemAgentChatController {
 			// A job that ended has no agent that can read a note.
 			this.cloudBrowserSessions.returnControlToAgent(job.childThreadId, payload.note);
 		}
-		return { userInControl: false };
+		return { userInControl: false, loginWillBeSaved };
 	}
 
 	/** A job that a stop paused does not wait on a user action. */

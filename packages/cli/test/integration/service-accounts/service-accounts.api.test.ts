@@ -9,6 +9,7 @@ import {
 	ServiceAccountRepository,
 	User,
 } from '@n8n/db';
+import { createTeamProject, linkUserToProject } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import type { MockInstance } from 'vitest';
@@ -274,6 +275,37 @@ describe('GET /service-accounts', () => {
 		const response = await testServer.authAgentFor(owner).get('/service-accounts');
 
 		expect(response.body.data.items.map(({ id }: { id: string }) => id)).toEqual([account.id]);
+	});
+
+	describe('projects', () => {
+		test('lists the team projects of each account by name, without its personal project', async () => {
+			const withProjects = await createOk({ name: 'Deploy bot' });
+			await createOk({ name: 'Report bot' });
+			const user = await Container.get(DataSource)
+				.getRepository(User)
+				.findOneByOrFail({ id: withProjects.id });
+			const [platform, research] = await Promise.all([
+				createTeamProject('Platform', owner),
+				createTeamProject('Product research', owner),
+			]);
+			await linkUserToProject(user, research, 'project:viewer');
+			await linkUserToProject(user, platform, 'project:editor');
+
+			const list = await testServer.authAgentFor(owner).get('/service-accounts').expect(200);
+			const one = await testServer
+				.authAgentFor(owner)
+				.get(`/service-accounts/${withProjects.id}`)
+				.expect(200);
+
+			const expected = [
+				{ id: platform.id, name: 'Platform' },
+				{ id: research.id, name: 'Product research' },
+			];
+			const items: ServiceAccountResponse[] = list.body.data.items;
+			expect(items.find(({ name }) => name === 'Deploy bot')?.projects).toEqual(expected);
+			expect(items.find(({ name }) => name === 'Report bot')?.projects).toEqual([]);
+			expect(one.body.data.projects).toEqual(expected);
+		});
 	});
 
 	describe('search', () => {

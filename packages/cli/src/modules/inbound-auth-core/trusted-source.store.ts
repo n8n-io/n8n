@@ -648,11 +648,26 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	 * and clears the cache after the commit. Returns the change to each source it wrote.
 	 */
 	async removeSsoLogin(protocol: SsoLoginProtocol): Promise<SsoLoginSourceChange[]> {
+		return (await this.removeSsoLoginIf(protocol, async () => true)) ?? [];
+	}
+
+	/**
+	 * As `removeSsoLogin`, but first calls `stillApplies` under the write lock, in the transaction
+	 * of the write. When it gives `false`, nothing is written and the result is `undefined`. An SSO
+	 * save takes the same lock before it writes its settings, so `stillApplies` sees each save that
+	 * committed before this write, also a save on another main.
+	 */
+	async removeSsoLoginIf(
+		protocol: SsoLoginProtocol,
+		stillApplies: (ctx: OperationContext) => Promise<boolean>,
+	): Promise<SsoLoginSourceChange[] | undefined> {
 		// Under the lock, so a concurrent save or API write cannot work from the rows read here.
-		const changes = await this.withWriteLock(
-			async (ctx) => await this.removeSsoLoginFromHolders(protocol, undefined, ctx),
+		const changes = await this.withWriteLock(async (ctx) =>
+			(await stillApplies(ctx))
+				? await this.removeSsoLoginFromHolders(protocol, undefined, ctx)
+				: undefined,
 		);
-		await this.invalidateAfterSsoWrite(changes);
+		if (changes) await this.invalidateAfterSsoWrite(changes);
 		return changes;
 	}
 

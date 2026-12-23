@@ -292,6 +292,10 @@ describe('translateClaims', () => {
 				{ sub: 'abc@clients', azp: 'abc', gty: 'client-credentials' },
 			],
 			['the app identity type', { sub: 'oid-1', idtyp: 'app' }],
+			[
+				'the token of the OAuth server of n8n for a service account',
+				{ sub: 'account-id', client_id: 'client-id', gty: 'client-credentials' },
+			],
 			['a subject equal to the client id', { sub: 'abc', client_id: 'abc' }],
 			[
 				'a subject equal to the client id with the clients suffix',

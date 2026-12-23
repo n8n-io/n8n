@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useCssModule, watch, watchEffect } from 'vue';
-import { useVueFlow } from '@vue-flow/core';
+import { useVueFlow } from '@xyflow/vue';
 import type { INodeParameterResourceLocator, INodeProperties } from 'n8n-workflow';
 import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';

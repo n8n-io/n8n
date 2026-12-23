@@ -27,6 +27,32 @@ const renderComponent = createComponentRenderer(ClientSecretsTable, {
 });
 
 describe('ClientSecretsTable', () => {
+	it('shows who created a secret, and the date and the time of its last use', () => {
+		const lastUsedAt = new Date(2026, 11, 18, 7, 28).toISOString();
+		renderComponent({
+			props: {
+				credentials: [
+					credential('c1', {
+						createdBy: {
+							id: 'u-1',
+							firstName: 'Jan',
+							lastName: 'Ostrowka',
+							email: 'jan@example.com',
+						},
+						lastUsedAt,
+					}),
+					credential('c2'),
+				],
+			},
+		});
+
+		expect(screen.getByTestId('client-secret-created-by-c1')).toHaveTextContent('by Jan Ostrowka');
+		expect(screen.queryByTestId('client-secret-created-by-c2')).not.toBeInTheDocument();
+		expect(screen.getByText('18 Dec 2026')).toBeInTheDocument();
+		expect(screen.getByTestId('client-secret-last-used-time-c1')).toHaveTextContent('07:28');
+		expect(screen.queryByTestId('client-secret-last-used-time-c2')).not.toBeInTheDocument();
+	});
+
 	it('shows the status of each secret', () => {
 		renderComponent({
 			props: {

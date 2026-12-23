@@ -123,6 +123,16 @@ const isOwnPersonalProject = computed(() => {
 const isTransferringOwnership = computed(() => {
 	return selectedProject.value && selectedProject.value?.id !== projectsStore.currentProject?.id;
 });
+const sharingRemovedBullet = computed(() => {
+	const removed = i18n.baseText('projects.move.resource.modal.message.sharingRemoved');
+	const count = props.data.resource.sharedWithProjects?.length ?? 0;
+	if (count === 0) return removed;
+	const sharingInfo = i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+	return `${removed} ${sharingInfo}`;
+});
 
 const workflowCount = ref(0);
 const subFolderCount = ref(0);
@@ -282,7 +292,7 @@ const onSubmit = async () => {
 					destinationParentFolderId,
 					shareCredentials,
 				);
-				unpublishedByMoveToast.showForFolder(result, movedToProjectName);
+				const skipToast = unpublishedByMoveToast.showForFolder(result, movedToProjectName);
 
 				props.data.workflowListEventBus.emit('folder-transferred', {
 					source: {
@@ -303,6 +313,7 @@ const onSubmit = async () => {
 						},
 						canAccess: isFolderSelectable.value,
 					},
+					skipToast,
 				});
 			} else {
 				// Move folder within same project
@@ -337,7 +348,7 @@ const onSubmit = async () => {
 					destinationParentFolderId,
 					shareCredentials,
 				);
-				unpublishedByMoveToast.showForWorkflow(
+				const skipToast = unpublishedByMoveToast.showForWorkflow(
 					result,
 					props.data.resource.name,
 					movedToProjectName,
@@ -369,6 +380,7 @@ const onSubmit = async () => {
 						areAllUsedCredentialsShareable:
 							shareableCredentials.value.length === usedCredentials.value.length,
 					},
+					skipToast,
 				});
 			} else {
 				// Move workflow within same project
@@ -533,45 +545,6 @@ onMounted(async () => {
 						:filter-fn="filterFn"
 						:placeholder="i18n.baseText('folders.move.modal.project.placeholder')"
 					/>
-					<TransferPolicyWarning
-						v-if="transferPreview && selectedProject"
-						:class="$style.calloutSpacing"
-						:preview="transferPreview"
-						:resource-type="props.data.resourceType"
-						:project-id="selectedProject.id"
-						:project-name="targetProjectName"
-						:label-of="labelOf"
-					>
-						<template #icon="{ violation }">
-							<PolicyViolationTypeIcon :violation="violation" />
-						</template>
-					</TransferPolicyWarning>
-				</div>
-
-				<div v-if="isTransferringOwnership" :class="$style.block">
-					<N8nText>
-						<I18nT keypath="projects.move.resource.modal.message.sharingNote" scope="global">
-							<template #note>
-								<strong>{{
-									i18n.baseText('projects.move.resource.modal.message.note')
-								}}</strong></template
-							>
-							<template #resourceTypeLabel> {{ resourceTypeLabel }}</template>
-						</I18nT>
-						<div
-							v-if="props.data.resource.sharedWithProjects?.length ?? 0 > 0"
-							:class="$style.textBlock"
-						>
-							{{
-								i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
-									adjustToNumber: props.data.resource.sharedWithProjects?.length,
-									interpolate: {
-										count: props.data.resource.sharedWithProjects?.length ?? 0,
-									},
-								})
-							}}
-						</div>
-					</N8nText>
 				</div>
 			</div>
 			<div v-if="selectedProject && isFolderSelectable" :class="$style.block">
@@ -589,6 +562,20 @@ onMounted(async () => {
 					@load:error="toast.showError($event, i18n.baseText('folders.open.error.title'))"
 				/>
 			</div>
+			<TransferPolicyWarning
+				v-if="projectsStore.isTeamProjectFeatureEnabled && selectedProject"
+				:class="$style.block"
+				:preview="transferPreview"
+				:resource-type="props.data.resourceType"
+				:project-id="selectedProject.id"
+				:project-name="targetProjectName"
+				:label-of="labelOf"
+				:leading-bullets="isTransferringOwnership ? [sharingRemovedBullet] : []"
+			>
+				<template #icon="{ violation }">
+					<PolicyViolationTypeIcon :violation="violation" />
+				</template>
+			</TransferPolicyWarning>
 			<N8nCheckbox
 				v-if="shareableCredentials.length"
 				v-model="shareUsedCredentials"

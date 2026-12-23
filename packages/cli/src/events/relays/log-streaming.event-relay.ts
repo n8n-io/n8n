@@ -281,6 +281,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'trusted-source-created': (event) => this.trustedSourceCreated(event),
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
+			'trusted-source-service-account-provisioned': (event) =>
+				this.trustedSourceServiceAccountProvisioned(event),
 			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-deprovisioning-policy-updated': (event) => this.scimDeprovisioningPolicyUpdated(event),
@@ -643,6 +645,8 @@ export class LogStreamingEventRelay extends EventRelay {
 		deactivatedVersionId,
 		source,
 		loginId,
+		reason,
+		projectId,
 		loginSourceId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
@@ -654,6 +658,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				deactivatedVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(reason !== undefined && { reason, projectId }),
 				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
@@ -1976,9 +1981,6 @@ export class LogStreamingEventRelay extends EventRelay {
 				// Telemetry-only signal. The audit trail for redaction enforcement
 				// is emitted separately via 'redaction-enforcement-updated'.
 				break;
-			case 'promotions_who_can_promote':
-			case 'promotions_who_can_approve':
-			case 'promotions_who_can_apply':
 			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':
@@ -2375,6 +2377,16 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #endregion
 
 	// #region Trusted sources
+
+	private trustedSourceServiceAccountProvisioned(
+		event: RelayEventMap['trusted-source-service-account-provisioned'],
+	) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.provisioned',
+			// No person created the account, so name the system as the actor.
+			payload: { userId: null, ...event },
+		});
+	}
 
 	@Redactable()
 	private trustedSourceCreated({

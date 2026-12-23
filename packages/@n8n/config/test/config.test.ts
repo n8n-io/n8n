@@ -401,7 +401,6 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: true,
 			permissions: '',
 			browserUseEnabled: true,
-			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
@@ -601,6 +600,7 @@ describe('GlobalConfig', () => {
 			runtimeBackoffSeconds: 5,
 			handoverSeconds: 30,
 			disarmGraceSeconds: 10,
+			shutdownGraceSeconds: 10,
 			syncLockSeconds: 30,
 			fullPassSeconds: 300,
 		},
@@ -837,6 +837,7 @@ describe('GlobalConfig', () => {
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
 			sandboxEnabled: false,
+			sandboxFilesEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
@@ -850,6 +851,10 @@ describe('GlobalConfig', () => {
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
+			runOnWorkers: false,
+			workerConcurrency: 30,
+			mainMaxTurns: 20,
+			turnTimeoutSeconds: 0,
 		},
 	} satisfies GlobalConfigShape;
 
@@ -935,6 +940,14 @@ describe('GlobalConfig', () => {
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
 	});
 
+	it.each(['native', 'brave', 'searxng', 'disabled'])(
+		'reads the Assistant search provider %s',
+		(provider) => {
+			process.env = { N8N_INSTANCE_AI_SEARCH_PROVIDER: provider };
+			expect(Container.get(GlobalConfig).instanceAi.searchProvider).toBe(provider);
+		},
+	);
+
 	it.each([
 		['chat', 'chat', 0],
 		['chat-completions', 'auto', 1],
@@ -943,6 +956,16 @@ describe('GlobalConfig', () => {
 
 		expect(Container.get(GlobalConfig).instanceAi.modelApiFormat).toBe(expected);
 		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
+	});
+
+	it.each([
+		{ value: 'true', expected: true },
+		{ value: 'false', expected: false },
+		{ value: undefined, expected: undefined },
+	])('reads N8N_MCP_SKILLS_ENABLED=$value without a plan default', ({ value, expected }) => {
+		process.env = { N8N_MCP_MANAGED_BY_ENV: 'true', N8N_MCP_SKILLS_ENABLED: value };
+
+		expect(Container.get(GlobalConfig).instanceSettingsLoader.mcpSkillsEnabled).toBe(expected);
 	});
 
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {
@@ -1352,6 +1375,7 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
 			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
 			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SHUTDOWN_GRACE_SECONDS', 'shutdownGraceSeconds', 10, 2_147_483],
 			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
 			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;

@@ -8,7 +8,7 @@ import {
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { OperationContext, User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
@@ -30,7 +30,7 @@ import type {
 	McpServerBuilderAction,
 	McpServerUpdatedField,
 } from '../utils/mcp-server-events';
-import { McpServerDraftsService } from './mcp-server-drafts.service';
+import { McpServerDraftsService, type McpServerDraft } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
@@ -130,6 +130,25 @@ export class McpServersService {
 		return await this.withProject(await this.find(projectId, serverId));
 	}
 
+	/** The Assistant and n8n MCP need the same draft review and connection URLs. */
+	async getWithChangeset(projectId: string, serverId: string) {
+		// A save can change the draft between the two reads. Retry the pair once.
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const [server, changeset] = await Promise.all([
+				this.get(projectId, serverId),
+				this.publishing.changeset(projectId, serverId),
+			]);
+			if (server.draftVersionId !== changeset.draftVersionId) continue;
+			return {
+				...server,
+				serverUrl: this.resources.serverUrl({ slug: server.publishedSlug ?? server.slug }),
+				previewUrl: this.resources.previewUrl(server),
+				changeset,
+			};
+		}
+		throw new McpServerDraftChangedError();
+	}
+
 	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */
 	async publish(
 		projectId: string,
@@ -178,9 +197,7 @@ export class McpServersService {
 			projectId,
 			serverId,
 			{ userId: user.id, seenDraftVersionId: draftVersionId, revert: true },
-			async ({ previous, ctx }) => {
-				await this.onDraftSlugChange(previous.slug, previous.publishedSlug, ctx);
-			},
+			this.onDraftSlugChange,
 		);
 		return await this.withProject(server);
 	}
@@ -204,11 +221,12 @@ export class McpServersService {
 			versionId,
 			draftVersionId,
 		});
-		const { server } = await this.drafts.save(projectId, serverId, {
-			userId: user.id,
-			seenDraftVersionId: draftVersionId,
-			restoreVersionId: versionId,
-		});
+		const { server } = await this.drafts.save(
+			projectId,
+			serverId,
+			{ userId: user.id, seenDraftVersionId: draftVersionId, restoreVersionId: versionId },
+			this.onDraftSlugChange,
+		);
 		return await this.withProject(server);
 	}
 
@@ -261,9 +279,7 @@ export class McpServersService {
 						...(slugChanged && { slug }),
 					},
 				},
-				async ({ previous, ctx }) => {
-					if (slugChanged) await this.onDraftSlugChange(previous.slug, slug, ctx);
-				},
+				this.onDraftSlugChange,
 			);
 
 			if (updatedFields.length > 0) {
@@ -324,12 +340,14 @@ export class McpServersService {
 			: { available: false, reason: status };
 	}
 
-	/** The test URL follows the draft. Clear both URLs in the save so old tokens cannot return. */
-	private async onDraftSlugChange(previous: string, slug: string | null, ctx: OperationContext) {
-		if (slug === null || slug === previous) return;
-		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug: previous }), ctx);
+	/** The test URL moves with the draft. Production connections stay until publish. */
+	private readonly onDraftSlugChange = async (draft: McpServerDraft) => {
+		const { serverId, previous, slug, ctx } = draft;
+		if (slug === previous.slug) return;
+		await this.connections.deleteForServer(serverId, ctx, 'preview');
+		await this.refreshTokens.deleteForResource(this.resources.previewUrl(previous), ctx);
 		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug }), ctx);
-	}
+	};
 
 	private async withFailureEvent<T>(
 		action: McpServerBuilderAction,

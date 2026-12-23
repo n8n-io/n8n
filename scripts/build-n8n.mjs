@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * This script is used to build the n8n application for production.
- * It will:
- * 1. Clean the previous build output
- * 2. Run pnpm install and build
- * 3. Create a pruned production deployment in 'compiled'
+ * Prepare the production deployments for Docker. Set DOCKER_BUILD_TARGET to
+ * n8n or runners to prepare only the required deployments. By default, deploy both.
  */
 
 import { $, echo, fs, chalk } from 'zx';
 import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
 import {
+	dockerBuildTargets,
 	linuxBindingTargets,
 	stripProductionFiles,
 	verifyProductionFiles,
@@ -38,6 +36,10 @@ const rootDir = isInScriptsDir ? path.join(scriptDir, '..') : scriptDir;
 useGitBashPaths();
 
 // #region ===== Configuration =====
+const { deployApp, runners } = dockerBuildTargets(
+	process.env.DOCKER_BUILD_TARGET,
+	process.env.DOCKER_BUILD_DEBIAN === 'true',
+);
 const config = {
 	compiledAppDir: path.join(rootDir, 'compiled'),
 	compiledTaskRunnerDir: path.join(rootDir, 'dist', 'task-runner-javascript'),
@@ -83,14 +85,14 @@ function printDivider() {
 
 // #region ===== Main Build Process =====
 printHeader('n8n Build & Production Preparation');
-echo(`INFO: Output Directory: ${config.compiledAppDir}`);
-printDivider();
 
 startTimer('total_build');
 
 // 0. Clean Previous Build Output
-echo(chalk.yellow(`INFO: Cleaning previous output directory: ${config.compiledAppDir}...`));
-await Promise.all([fs.remove(config.compiledAppDir), fs.remove(config.compiledTaskRunnerDir)]);
+await Promise.all([
+	deployApp && fs.remove(config.compiledAppDir),
+	runners && fs.remove(config.compiledTaskRunnerDir),
+]);
 printDivider();
 
 // 1. Local Application Pre-build
@@ -107,7 +109,10 @@ try {
 	}
 
 	// Include the closure verifier and its runtime dependencies on a clean checkout.
-	const buildProcess = $`cd ${config.rootDir} && pnpm turbo run build --filter=n8n --filter=@n8n/task-runner --filter=@n8n/code-health --summarize`;
+	const filters = ['--filter=@n8n/code-health'];
+	if (deployApp) filters.push('--filter=n8n');
+	if (runners) filters.push('--filter=@n8n/task-runner');
+	const buildProcess = $`cd ${config.rootDir} && pnpm turbo run build ${filters} --summarize`;
 	buildProcess.pipe(process.stdout);
 	await buildProcess;
 
@@ -124,12 +129,9 @@ printDivider();
 
 // 2. Deploy the application and the JavaScript task runner.
 async function deploy() {
-	echo(
-		chalk.yellow(`INFO: Creating pruned production deployment in '${config.compiledAppDir}'...`),
-	);
 	startTimer('package_deploy');
 
-	await fs.ensureDir(config.compiledAppDir);
+	if (deployApp) await fs.ensureDir(config.compiledAppDir);
 
 	// The release SBOM is built by cdxgen inventorying the top-level node_modules of this
 	// deployed closure. Since #32569 dropped shamefully-hoist, only direct deps surface at
@@ -138,7 +140,7 @@ async function deploy() {
 	// layout, since regular builds leave N8N_GENERATE_LICENSES unset.
 	// `PNPM_CONFIG_*` and not `npm_config_*`: pnpm no longer reads npm-style env config,
 	// so an `npm_config_` name here is silently ignored and the SBOM comes out incomplete.
-	const generateLicenses = process.env.N8N_GENERATE_LICENSES === 'true';
+	const generateLicenses = deployApp && process.env.N8N_GENERATE_LICENSES === 'true';
 	if (generateLicenses) {
 		process.env.PNPM_CONFIG_SHAMEFULLY_HOIST = 'true';
 	}
@@ -188,34 +190,36 @@ async function deploy() {
 		await removePnpmDeployFiles(dir);
 	}
 
-	// Only the CLI manifest changes. Restore it even if pnpm fails.
-	const cliPackagePath = path.join(config.cliDir, 'package.json');
-	const original = excludeTestController ? await fs.readFile(cliPackagePath, 'utf8') : undefined;
-	try {
-		if (original !== undefined) {
-			const packageJson = JSON.parse(original);
-			packageJson.files.push('!dist/**/e2e.*');
-			await fs.writeJson(cliPackagePath, packageJson, { spaces: 2 });
+	if (deployApp) {
+		// Only the CLI manifest changes. Restore it even if pnpm fails.
+		const cliPackagePath = path.join(config.cliDir, 'package.json');
+		const original = excludeTestController ? await fs.readFile(cliPackagePath, 'utf8') : undefined;
+		try {
+			if (original !== undefined) {
+				const packageJson = JSON.parse(original);
+				packageJson.files.push('!dist/**/e2e.*');
+				await fs.writeJson(cliPackagePath, packageJson, { spaces: 2 });
+			}
+			await deployPackage('n8n', config.compiledAppDir);
+		} finally {
+			if (original !== undefined) await fs.writeFile(cliPackagePath, original);
 		}
-		await deployPackage('n8n', config.compiledAppDir);
-	} finally {
-		if (original !== undefined) await fs.writeFile(cliPackagePath, original);
+		// pnpm writes these keys in arbitrary order. Keep the Docker layer stable.
+		const deployedManifest = path.join(config.compiledAppDir, 'package.json');
+		const manifest = await fs.readJson(deployedManifest);
+		manifest.dependencies = Object.fromEntries(
+			Object.entries(manifest.dependencies).sort(([a], [b]) => a.localeCompare(b, 'en')),
+		);
+		await fs.writeJson(deployedManifest, manifest, { spaces: 2 });
 	}
-	// pnpm writes these keys in arbitrary order. Keep the Docker layer stable.
-	const deployedManifest = path.join(config.compiledAppDir, 'package.json');
-	const manifest = await fs.readJson(deployedManifest);
-	manifest.dependencies = Object.fromEntries(
-		Object.entries(manifest.dependencies).sort(([a], [b]) => a.localeCompare(b, 'en')),
-	);
-	await fs.writeJson(deployedManifest, manifest, { spaces: 2 });
 
 	const [closureBytes] = await Promise.all([
-		prepareApplication(),
-		deployPackage('@n8n/task-runner', config.compiledTaskRunnerDir).then(prepareRunner),
+		deployApp && prepareApplication(),
+		runners && deployPackage('@n8n/task-runner', config.compiledTaskRunnerDir).then(prepareRunner),
 	]);
 	await verifyClosures();
 	const packageDeployTime = getElapsedTime('package_deploy');
-	await generateSbom(generateLicenses);
+	if (deployApp) await generateSbom(generateLicenses);
 	return { closureBytes, packageDeployTime };
 }
 
@@ -259,8 +263,7 @@ async function prepareNativePackages() {
 	);
 
 	// `--no-optional` drops the napi-rs bindings. npm rejects regular dependencies
-	// for a different host. Add both Linux architectures and C libraries here so
-	// the wrappers and the release SBOM can find them in top-level node_modules.
+	// for a different host. Add the required packages to top-level node_modules.
 	echo(chalk.yellow('INFO: Adding Linux bindings for @napi-rs/canvas and @napi-rs/image...'));
 	// pnpm-lock.yaml holds two documents: pnpm's own install, then the workspace.
 	const lockfilePackages = Object.assign(
@@ -337,20 +340,8 @@ async function prepareApplication() {
 }
 
 async function prepareRunner() {
-	// The runners image and images derived from it extend this closure with `pnpm add`
-	// (docker/images/runners/Dockerfile, docs "Adding extra dependencies"). That flow
-	// was built on the shape the legacy deploy produced, so give the closure that shape:
-	// - package.json keeps the source specifiers (`workspace:*`, `catalog:`), not the
-	//   `file:` and peer-suffixed specifiers the dedicated-lockfile deploy resolves them
-	//   to, which pnpm cannot resolve again outside the workspace.
-	// - The virtual store's lockfile records the closure under the project's workspace
-	//   path, with an empty root importer, as the legacy deploy did. `pnpm add` prunes
-	//   packages no importer needs. It only rewrites the root importer, so the closure
-	//   stays reachable through the other one; keyed under `.` instead, the workspace
-	//   packages (not on the registry) would fall out of the wanted importer and pnpm
-	//   would delete the runner.
-	// - The workspace settings and dedicated lockfile point at patch files that only
-	//   exist in this checkout.
+	// Restore the source specifiers so the Dockerfile can remove workspace and catalog
+	// dependencies before pnpm add. The deployed file: URLs only work in this checkout.
 	echo(chalk.yellow('INFO: Making the task runner closure extendable with pnpm add...'));
 	const runnerProjectDir = 'packages/@n8n/task-runner';
 	const runnerManifestPath = path.join(config.compiledTaskRunnerDir, 'package.json');
@@ -363,20 +354,6 @@ async function prepareRunner() {
 		else delete runnerManifest[field];
 	}
 	await fs.writeJson(runnerManifestPath, runnerManifest, { spaces: 2 });
-
-	const virtualStoreLockfilePath = path.join(
-		config.compiledTaskRunnerDir,
-		'node_modules/.pnpm/lock.yaml',
-	);
-	const virtualStoreLockfile = await fs.readFile(virtualStoreLockfilePath, 'utf8');
-	const rootImporter = /^importers:\n\n {2}\.:\n/m;
-	if (!rootImporter.test(virtualStoreLockfile)) {
-		throw new Error(`Unexpected importers block in ${virtualStoreLockfilePath}`);
-	}
-	await fs.writeFile(
-		virtualStoreLockfilePath,
-		virtualStoreLockfile.replace(rootImporter, `importers:\n\n  .: {}\n\n  ${runnerProjectDir}:\n`),
-	);
 	echo(chalk.green('✅ Task runner closure is extendable'));
 }
 
@@ -387,9 +364,6 @@ async function verifyClosures() {
 	// the build — matching the continue-on-error npm-install CI jobs, so a transitive
 	// third-party re-split can't hard-break every nightly/release with no config escape.
 	// Promote to a hard gate once it has proven stable across releases.
-	// Both closures this build produces are checked. The task runner is deployed independently and
-	// ships as its own image, and `@n8n/task-runner` is a host package — it carries the curated libs as
-	// real dependencies rather than peers, so it is if anything the likelier place for a second copy.
 	const verifySingleInstance = async (label, dir) => {
 		echo(chalk.yellow(`INFO: Verifying single-instance dependency integrity in ${label}...`));
 		// `--dir` rather than `--filter`: a filter that matches nothing exits 0, so a renamed or moved
@@ -418,8 +392,9 @@ async function verifyClosures() {
 	};
 
 	await Promise.all([
-		verifySingleInstance('the production closure', config.compiledAppDir),
-		verifySingleInstance('the JavaScript task runner closure', config.compiledTaskRunnerDir),
+		deployApp && verifySingleInstance('the production closure', config.compiledAppDir),
+		runners &&
+			verifySingleInstance('the JavaScript task runner closure', config.compiledTaskRunnerDir),
 	]);
 }
 
@@ -464,88 +439,32 @@ async function generateSbom(generateLicenses) {
 
 const { closureBytes, packageDeployTime } = await deploy();
 
-// Calculate output size
-const compiledAppOutputSize = closureBytes
-	? `${closureBytes / 1024}K`
-	: (await $`du -sh ${config.compiledAppDir} | cut -f1`).stdout.trim();
-const compiledTaskRunnerOutputSize = (
-	await $`du -sh ${config.compiledTaskRunnerDir} | cut -f1`
-).stdout.trim();
-
-// Generate build manifests
-const buildManifest = {
-	buildTime: new Date().toISOString(),
-	artifactSize: compiledAppOutputSize,
-	buildDuration: {
-		packageBuild: packageBuildTime,
-		packageDeploy: packageDeployTime,
-		total: getElapsedTime('total_build'),
-	},
-};
-
-// Copy third-party licenses if they exist
-const licensesSourcePath = path.join(config.cliDir, 'THIRD_PARTY_LICENSES.md');
-if (await fs.pathExists(licensesSourcePath)) {
-	await fs.copy(licensesSourcePath, path.join(config.compiledAppDir, 'THIRD_PARTY_LICENSES.md'));
+async function writeManifest(dir, bytes) {
+	const artifactSize = bytes
+		? `${bytes / 1024}K`
+		: (await $`du -sh ${dir} | cut -f1`).stdout.trim();
+	const manifest = {
+		buildTime: new Date().toISOString(),
+		artifactSize,
+		buildDuration: {
+			packageBuild: packageBuildTime,
+			packageDeploy: packageDeployTime,
+			total: getElapsedTime('total_build'),
+		},
+	};
+	await fs.writeJson(path.join(dir, 'build-manifest.json'), manifest, { spaces: 2 });
+	echo(`   ${dir}: ${artifactSize}`);
 }
 
-await fs.writeJson(path.join(config.compiledAppDir, 'build-manifest.json'), buildManifest, {
-	spaces: 2,
-});
-
-const taskRunnerbuildManifest = {
-	buildTime: new Date().toISOString(),
-	artifactSize: compiledTaskRunnerOutputSize,
-	buildDuration: {
-		packageBuild: packageBuildTime,
-		packageDeploy: packageDeployTime,
-		total: getElapsedTime('total_build'),
-	},
-};
-
-await fs.writeJson(
-	path.join(config.compiledTaskRunnerDir, 'build-manifest.json'),
-	taskRunnerbuildManifest,
-	{
-		spaces: 2,
-	},
-);
-
-echo(chalk.green(`✅ Package deployment completed in ${formatDuration(packageDeployTime)}`));
-echo(`INFO: Size of ${config.compiledAppDir}: ${compiledAppOutputSize}`);
-printDivider();
-
-// Calculate total time
-const totalBuildTime = getElapsedTime('total_build');
-
-// #endregion ===== Main Build Process =====
-
-// #region ===== Final Output =====
-echo('');
-echo(chalk.green.bold('================ BUILD SUMMARY ================'));
-echo(chalk.green('✅ n8n built successfully!'));
-echo('');
-echo(chalk.blue('📦 Build Output:'));
-echo(chalk.green('   n8n:'));
-echo(`   Directory:      ${path.resolve(config.compiledAppDir)}`);
-echo(`   Size:           ${compiledAppOutputSize}`);
-echo('');
-echo(chalk.green('   task-runner-javascript:'));
-echo(`   Directory:      ${path.resolve(config.compiledTaskRunnerDir)}`);
-echo(`   Size:           ${compiledTaskRunnerOutputSize}`);
-echo('');
-echo(chalk.blue('⏱️  Build Times:'));
+printHeader('Build summary');
+if (deployApp) {
+	const licenses = path.join(config.cliDir, 'THIRD_PARTY_LICENSES.md');
+	if (await fs.pathExists(licenses)) {
+		await fs.copy(licenses, path.join(config.compiledAppDir, 'THIRD_PARTY_LICENSES.md'));
+	}
+	await writeManifest(config.compiledAppDir, closureBytes);
+}
+if (runners) await writeManifest(config.compiledTaskRunnerDir);
 echo(`   Package Build:  ${formatDuration(packageBuildTime)}`);
 echo(`   Package Deploy: ${formatDuration(packageDeployTime)}`);
-echo(chalk.gray('   -----------------------------'));
-echo(chalk.bold(`   Total Time:     ${formatDuration(totalBuildTime)}`));
-echo('');
-echo(chalk.blue('📋 Build Manifests:'));
-echo(`   ${path.resolve(config.compiledAppDir)}/build-manifest.json`);
-echo(`   ${path.resolve(config.compiledTaskRunnerDir)}/build-manifest.json`);
-echo(chalk.green.bold('=============================================='));
-
-// #endregion ===== Final Output =====
-
-// Exit with success
-process.exit(0);
+echo(chalk.green(`✅ Build completed in ${formatDuration(getElapsedTime('total_build'))}`));

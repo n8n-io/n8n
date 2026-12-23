@@ -26,6 +26,11 @@ import { CREDENTIALLESS_AI_ROOT_SIMULATION_REASON } from '../../workflows/plan-v
 import { emitWorkflowVerificationMetric } from '../verification/verification-metric';
 import { createVerifyBuiltWorkflowTool } from '../verify-built-workflow.tool';
 
+vi.mock('@n8n/agents/catalog', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/agents/catalog')>()),
+	getCachedCatalog: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('../verification/verification-metric', () => ({
 	emitWorkflowVerificationMetric: vi.fn(async () => await Promise.resolve()),
 }));
@@ -503,6 +508,7 @@ interface VerifyToolContext {
 		workflowService?: InstanceAiWorkflowService;
 		dataTableService?: InstanceAiDataTableService;
 		credentialService?: { list: Mock };
+		catalogFetch: typeof fetch;
 	};
 	logger: { debug: Mock; info: Mock; warn: Mock; error: Mock };
 }
@@ -664,6 +670,7 @@ function makeContext(
 			workflowService,
 			dataTableService,
 			credentialService,
+			catalogFetch: async () => await Promise.resolve(Response.json({})),
 		},
 		logger,
 	};

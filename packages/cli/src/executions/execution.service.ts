@@ -218,12 +218,20 @@ export class ExecutionService {
 		const agentRun = parentAgentRun
 			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
 			: undefined;
+		// The run data names the agent also for runs from before the `startedById` column,
+		// and names the person who asked it. Without it, the controller names the account
+		// in the column, as the lists do. The column is not selected by default.
+		const startedById =
+			agentRun || isExecutionIdV2(executionId)
+				? undefined
+				: (await this.executionRepository.findStartedBy(executionId))?.startedById;
 
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
-			...(agentRun && { agentRun }),
+			...(agentRun && { runBy: { kind: 'agent', agent: agentRun } }),
+			...(startedById && { startedById }),
 		};
 	}
 
@@ -930,18 +938,18 @@ export class ExecutionService {
 		}
 
 		// Create or update execution annotation
-		await this.executionAnnotationRepository.upsert(
-			{ execution: { id: executionId }, vote: updateData.vote },
-			['execution'],
+		await this.executionAnnotationRepository.upsertVoteByExecutionId(
+			executionId,
+			updateData.vote,
+			{},
 		);
 
 		// Upsert behavior differs for Postgres and sqlite,
 		// so we need to fetch the annotation to get the ID
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: {
-				execution: { id: executionId },
-			},
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		if (updateData.tags) {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, updateData.tags);
@@ -1076,10 +1084,10 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		const annotation = await this.executionAnnotationRepository.findOne({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const annotation = await this.executionAnnotationRepository.findWithTagsByExecutionId(
+			executionId,
+			{},
+		);
 
 		return (annotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,
@@ -1099,13 +1107,12 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		await this.executionAnnotationRepository.upsert({ execution: { id: executionId } }, [
-			'execution',
-		]);
+		await this.executionAnnotationRepository.upsertForTagUpdate(executionId, {});
 
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		try {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, tagIds);
@@ -1116,10 +1123,8 @@ export class ExecutionService {
 			throw error;
 		}
 
-		const updatedAnnotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const updatedAnnotation =
+			await this.executionAnnotationRepository.findWithTagsByExecutionIdOrFail(executionId, {});
 
 		return (updatedAnnotation.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,

@@ -201,6 +201,10 @@ describe('ProjectMoveResourceModal', () => {
 						id: '2',
 						name: 'My Project',
 					} as ProjectSharingData,
+					sharedWithProjects: [
+						{ id: '3', name: 'Shared A' },
+						{ id: '4', name: 'Shared B' },
+					] as ProjectSharingData[],
 				}),
 			},
 		};
@@ -211,7 +215,9 @@ describe('ProjectMoveResourceModal', () => {
 			expect.objectContaining({ credential_id: '1' }),
 		);
 		expect(workflowsListStore.fetchWorkflow).not.toHaveBeenCalled();
-		expect(getByText(/Moving will remove any existing sharing for this credential/)).toBeVisible();
+		expect(
+			getByText('Existing sharing is removed (Currently shared with 2 projects)'),
+		).toBeVisible();
 	});
 
 	it('should send credential IDs when workflow moved with used credentials and checkbox checked', async () => {
@@ -281,7 +287,7 @@ describe('ProjectMoveResourceModal', () => {
 		};
 		const { getByTestId, getByText } = renderComponent({ props });
 		expect(getByTestId('project-move-resource-modal-button')).toBeDisabled();
-		expect(getByText(/Moving will remove any existing sharing for this workflow/)).toBeVisible();
+		expect(getByText('Existing sharing is removed')).toBeVisible();
 
 		const projectSelect = getByTestId('project-sharing-select');
 		expect(projectSelect).toBeVisible();
@@ -495,11 +501,11 @@ describe('ProjectMoveResourceModal', () => {
 			expect(currentTarget()).toEqual({ resourceType: expected, id: 'resource-1' });
 		});
 
-		it('should not render the warning when there is no preview', async () => {
-			const { queryByTestId } = renderComponent({ props: propsFor(ResourceType.Credential) });
+		it('should list only the removed sharing when there is no preview', async () => {
+			const { getByTestId } = renderComponent({ props: propsFor(ResourceType.Credential) });
 			await vi.waitFor(() => expect(projectsStore.searchProjects).toHaveBeenCalled());
 
-			expect(queryByTestId('transfer-policy-warning')).toBeNull();
+			expect(getByTestId('transfer-policy-warning').querySelectorAll('li')).toHaveLength(1);
 		});
 
 		it('should render the warning naming the selected project for a credential preview', async () => {

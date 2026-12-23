@@ -105,6 +105,15 @@ import { convertBinaryData } from '../utils/convert-binary-data';
 const STOP_AND_ERROR_NODE_TYPE = 'n8n-nodes-base.stopAndError';
 const MAX_ABORT_UNWRAP_DEPTH = 5;
 
+/** Node type prefixes of the node packages that n8n ships. */
+const FIRST_PARTY_NODE_TYPE_PREFIXES = ['n8n-nodes-base.', '@n8n/'];
+
+function getNodeOrigin(nodeType: string): 'first-party' | 'community' {
+	return FIRST_PARTY_NODE_TYPE_PREFIXES.some((prefix) => nodeType.startsWith(prefix))
+		? 'first-party'
+		: 'community';
+}
+
 function isAbortMarker(value: unknown, cancelReason: unknown): boolean {
 	if (cancelReason !== undefined && value === cancelReason) return true;
 	if (!isRecord(value)) return false;
@@ -2267,9 +2276,12 @@ export class WorkflowExecute {
 		if (toReport) {
 			const { executionId, instanceBaseUrl } = this.additionalData;
 			Container.get(ErrorReporter).error(toReport, {
+				tags: {
+					node_type: executionNode.type,
+					node_origin: getNodeOrigin(executionNode.type),
+				},
 				extra: {
 					nodeName: executionNode.name,
-					nodeType: executionNode.type,
 					nodeVersion: executionNode.typeVersion,
 					workflowId: workflow.id,
 					executionId,

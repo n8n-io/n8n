@@ -35,6 +35,7 @@ export function fakeDraft(serverId: string) {
 	return {
 		serverId,
 		versionId: FAKE_DRAFT_VERSION_ID,
+		slug: 'sales-tools',
 		// A plain object, so that assertions on the whole draft compare equal.
 		previous: { id: serverId } as McpServerRecord,
 		ctx: {},

@@ -12,7 +12,11 @@ export async function sendArrayBodyAsJson(
 export async function splitArrayResponse(
 	items: INodeExecutionData[],
 ): Promise<INodeExecutionData[]> {
-	return items.flatMap((item) =>
-		Array.isArray(item.json) ? item.json.map((json: IDataObject) => ({ json })) : [item],
-	);
+	return items.flatMap((item) => {
+		if (typeof item.json === 'boolean') {
+			return [{ json: { success: item.json } }];
+		}
+
+		return Array.isArray(item.json) ? item.json.map((json: IDataObject) => ({ json })) : [item];
+	});
 }

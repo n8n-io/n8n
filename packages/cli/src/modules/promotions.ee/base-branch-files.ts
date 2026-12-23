@@ -4,6 +4,8 @@ import {
 	type ManifestEntityCollection,
 } from '../n8n-packages/io/manifest-entry';
 
+import { PACKAGE_SUBFOLDER } from './constants';
+
 const BASE_BRANCH_ENTITIES = {
 	projects: { ...PACKAGE_ENTITY_LAYOUT.projects, type: 'project', includeRoot: true },
 	folders: { ...PACKAGE_ENTITY_LAYOUT.folders, type: 'folder', includeRoot: false },
@@ -29,9 +31,14 @@ export type PackageFile = Readonly<{
 	type: BaseBranchEntity['type'];
 }>;
 
-export const BASE_BRANCH_DIRECTORIES: string[] = Object.values(BASE_BRANCH_ENTITIES)
+const BASE_BRANCH_DIRECTORIES: string[] = Object.values(BASE_BRANCH_ENTITIES)
 	.filter(({ includeRoot }) => includeRoot)
 	.map(({ directory }) => directory);
+
+/** Pathspecs that match every entity file of a package. A tree that lists one holds a package. */
+export const PACKAGE_ENTITY_PATHSPECS = BASE_BRANCH_DIRECTORIES.map(
+	(directory) => `${PACKAGE_SUBFOLDER}/${directory}/`,
+);
 
 const ENTITIES_BY_DIRECTORY = new Map<string, BaseBranchEntity>(
 	Object.values(BASE_BRANCH_ENTITIES).map((entity) => [entity.directory, entity]),
@@ -75,27 +82,6 @@ export function isInProjectSlice(packagePath: string, projectId: string): boolea
 	const [first, second] = packagePath.split('/');
 	if (first !== BASE_BRANCH_ENTITIES.projects.directory || second === undefined) return true;
 	return entityIdOfSegment(second) === projectId;
-}
-
-/**
- * The ids of the credentials that the repository paths hold in the folder of a project other
- * than `projectId`. A slice of `projectId` leaves out these files.
- */
-export function credentialIdsOfOtherProjects(
-	repositoryPaths: Iterable<string>,
-	{ exportRoot, projectId }: { exportRoot: string; projectId: string },
-): Set<string> {
-	const files = parsePackageFiles(
-		[...repositoryPaths].map((path) => ({ path, blobSha: '' })),
-		{ exportRoot },
-	);
-	return new Set(
-		files
-			.filter(
-				(file) => file.type === 'credential' && file.projectId && file.projectId !== projectId,
-			)
-			.map(({ entityId }) => entityId),
-	);
 }
 
 /** Without `projectIds`, it keeps the files of every project. */

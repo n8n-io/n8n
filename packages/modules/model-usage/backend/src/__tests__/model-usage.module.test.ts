@@ -36,6 +36,18 @@ describe('ModelUsageModule', () => {
 		expect(entry?.instanceTypes).toEqual(['main', 'worker']);
 	});
 
+	it.each([true, false])(
+		'tells the frontend whether capture is on (%s) and the retention period',
+		async (enabled) => {
+			Container.set(ModelUsageConfig, { enabled, retentionDays: 14 });
+
+			await expect(new ModelUsageModule().settings()).resolves.toEqual({
+				enabled,
+				retentionDays: 14,
+			});
+		},
+	);
+
 	it('registers the model usage entity', async () => {
 		const { ModelUsageEntity } = await import('../database/entities/model-usage.entity.js');
 

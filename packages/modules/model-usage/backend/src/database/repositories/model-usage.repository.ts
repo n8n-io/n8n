@@ -1,20 +1,26 @@
 import {
 	BaseRepository,
+	CredentialsEntity,
 	ExecutionEntity,
 	type OperationContext,
+	Person,
+	Project,
 	TransactionRunner,
+	WorkflowEntity,
 	WorkflowPublishHistory,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	type BaseEntity,
 	DataSource,
+	type EntityManager,
 	In,
 	IsNull,
 	LessThan,
 	MoreThan,
 	MoreThanOrEqual,
 	QueryFailedError,
+	type SelectQueryBuilder,
 } from '@n8n/typeorm';
 
 import { ModelUsageEntity } from '../entities/model-usage.entity';
@@ -30,6 +36,125 @@ type RequiredColumns = 'callId' | 'finishedAt' | 'callerType' | 'provider' | 'mo
 /** A row to insert. Columns left out get NULL, or their default in the migration. */
 export type NewModelUsageRow = Pick<ModelUsageEntity, RequiredColumns> &
 	Partial<Omit<ModelUsageEntity, RequiredColumns | keyof BaseEntity>>;
+
+// The read types below are apart from the API types, so the repository does not depend on the
+// API. The service passes API values in, so the compiler checks that the two match.
+
+/** Calls that finished in this range: `from` included, `to` excluded. */
+export type TimeRange = { from: Date; to: Date };
+
+export type CallSortKey =
+	| 'finishedAt'
+	| 'estimatedCostUsd'
+	| 'durationMs'
+	| 'inputTokens'
+	| 'outputTokens'
+	| 'provider'
+	| 'model';
+
+export type TopGroup = 'workflow' | 'agent' | 'user' | 'credential' | 'model';
+
+export interface UsageTotals {
+	calls: number;
+	/** Calls without an estimated cost. They are left out of `costUsd`. */
+	unpricedCalls: number;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	costUsd: number;
+}
+
+/** A stored call, with the names of its workflow, project, users and credential. */
+export type CallWithNames = Omit<ModelUsageEntity, keyof BaseEntity> & {
+	workflowName: string | null;
+	projectName: string | null;
+	userEmail: string | null;
+	accountableUserEmail: string | null;
+	credentialName: string | null;
+};
+
+/**
+ * The tables that give names, by their query alias: `usr` is the user who made the call, and
+ * `payer` the user who pays for it.
+ */
+type NameTable = 'wf' | 'proj' | 'usr' | 'payer' | 'cred';
+
+/**
+ * How the summary keys and labels each group, and the table that gives its label. `where` keeps
+ * only the calls that have the grouped target, so no list holds an empty group.
+ */
+const GROUP_COLUMNS: Record<
+	TopGroup,
+	{ key: string; label?: string; where?: string; names?: NameTable }
+> = {
+	workflow: {
+		key: 'usage.workflowId',
+		label: 'wf.name',
+		where: 'usage.workflowId IS NOT NULL',
+		names: 'wf',
+	},
+	// No label here: agents are in a table of another module. The service adds their names.
+	// Agents only: calls of the n8n Assistant also name its system agent, and count as Assistant calls.
+	agent: {
+		key: 'usage.agentId',
+		where: "usage.agentId IS NOT NULL AND usage.callerType = 'agent'",
+	},
+	// The user who pays: the publisher of the workflow for a production run.
+	user: {
+		// Cast: the column is a uuid on Postgres.
+		key: 'CAST(usage.accountableUserId AS VARCHAR)',
+		label: 'payer.email',
+		where: 'usage.accountableUserId IS NOT NULL',
+		names: 'payer',
+	},
+	// A call that n8n pays for has no credential, so it counts as `managed:<managedBy>`.
+	credential: {
+		key: "COALESCE(usage.credentialId, 'managed:' || usage.managedBy)",
+		label: 'cred.name',
+		where: '(usage.credentialId IS NOT NULL OR usage.managedBy IS NOT NULL)',
+		names: 'cred',
+	},
+	model: {
+		key: "usage.provider || '/' || usage.model",
+		label: "usage.provider || '/' || usage.model",
+	},
+};
+
+const TOTAL_COLUMNS: Array<[keyof UsageTotals, string]> = [
+	['calls', 'COUNT(*)'],
+	['unpricedCalls', 'SUM(CASE WHEN usage.estimatedCostUsd IS NULL THEN 1 ELSE 0 END)'],
+	['inputTokens', 'SUM(usage.inputTokens)'],
+	['outputTokens', 'SUM(usage.outputTokens)'],
+	['cacheReadTokens', 'SUM(usage.cacheReadTokens)'],
+	// COALESCE: a group of calls without a price sums to NULL.
+	['costUsd', 'COALESCE(SUM(usage.estimatedCostUsd), 0)'],
+];
+
+const CALL_SORT_COLUMNS: Record<CallSortKey, string> = {
+	finishedAt: 'usage.finishedAt',
+	estimatedCostUsd: 'usage.estimatedCostUsd',
+	durationMs: 'usage.durationMs',
+	inputTokens: 'usage.inputTokens',
+	outputTokens: 'usage.outputTokens',
+	provider: 'usage.provider',
+	model: 'usage.model',
+};
+
+/**
+ * Sort keys whose column can be empty. Empty values sort last, in both directions and on both
+ * databases. Only these: on a NOT NULL column, `NULLS LAST` keeps Postgres from using an index.
+ */
+const NULLABLE_SORT_KEYS: CallSortKey[] = ['estimatedCostUsd', 'durationMs'];
+
+/** Sums are text on Postgres and can be NULL for no rows, so each one is read as a number. */
+const toTotals = (raw: Record<string, unknown>): UsageTotals => ({
+	calls: Number(raw.calls ?? 0),
+	unpricedCalls: Number(raw.unpricedCalls ?? 0),
+	inputTokens: Number(raw.inputTokens ?? 0),
+	outputTokens: Number(raw.outputTokens ?? 0),
+	cacheReadTokens: Number(raw.cacheReadTokens ?? 0),
+	costUsd: Number(raw.costUsd ?? 0),
+});
 
 /** A call without a price, with the columns that its price depends on. */
 export type UnpricedRow = Pick<
@@ -189,6 +314,157 @@ export class ModelUsageRepository {
 			callId: In(expired.map(({ callId }) => callId)),
 		});
 		return affected ?? 0;
+	}
+
+	/**
+	 * One page of the calls in the range, with the names of their workflow, project, user and
+	 * credential, and the count of all calls in the range. The page is chosen from the
+	 * `model_usage` columns alone; the names are joined for that page only. The count and the page
+	 * are two reads, so a call written or pruned between them can make the last page shorter.
+	 */
+	async listCalls(
+		{
+			skip,
+			take,
+			sortBy,
+			sortOrder,
+			...range
+		}: TimeRange & {
+			skip: number;
+			take: number;
+			sortBy: CallSortKey;
+			sortOrder: 'asc' | 'desc';
+		},
+		ctx: OperationContext,
+	): Promise<{ count: number; items: CallWithNames[] }> {
+		const manager = this.table.managerFor(ctx);
+		const count = await this.inRange(manager, range).getCount();
+		const nulls = NULLABLE_SORT_KEYS.includes(sortBy) ? 'NULLS LAST' : undefined;
+		const page = await this.inRange(manager, range)
+			.select('usage.callId', 'callId')
+			.orderBy(CALL_SORT_COLUMNS[sortBy], sortOrder === 'asc' ? 'ASC' : 'DESC', nulls)
+			// A stable order, so a page never repeats or skips a call.
+			.addOrderBy('usage.callId', 'DESC')
+			.offset(skip)
+			.limit(take)
+			.getRawMany<{ callId: string }>();
+		const callIds = page.map((row) => row.callId);
+		if (callIds.length === 0) return { count, items: [] };
+
+		const { entities, raw } = await this.withNames(
+			manager.createQueryBuilder(ModelUsageEntity, 'usage'),
+		)
+			.where('usage.callId IN (:...callIds)', { callIds })
+			.addSelect('wf.name', 'workflowName')
+			.addSelect('proj.name', 'projectName')
+			.addSelect('usr.email', 'userEmail')
+			.addSelect('payer.email', 'accountableUserEmail')
+			.addSelect('cred.name', 'credentialName')
+			.getRawAndEntities<Record<string, string | null>>();
+		const callsById = new Map(
+			entities.map((call, index): [string, CallWithNames] => [
+				call.callId,
+				{
+					...call,
+					workflowName: raw[index]?.workflowName ?? null,
+					projectName: raw[index]?.projectName ?? null,
+					userEmail: raw[index]?.userEmail ?? null,
+					accountableUserEmail: raw[index]?.accountableUserEmail ?? null,
+					credentialName: raw[index]?.credentialName ?? null,
+				},
+			]),
+		);
+		// The name query has no order: the page keeps the order of the page query.
+		const items = callIds.flatMap((callId) => callsById.get(callId) ?? []);
+		return { count, items };
+	}
+
+	/** The totals of each UTC day with calls, oldest first. Their sum is the total of the range. */
+	async dailyTotals(
+		range: TimeRange,
+		ctx: OperationContext,
+	): Promise<Array<UsageTotals & { date: string }>> {
+		const manager = this.table.managerFor(ctx);
+		// Postgres reads a timestamptz in the session time zone, and formats a date in the session
+		// date style, so it takes the UTC day and formats it itself. SQLite stores UTC and gives
+		// `YYYY-MM-DD`.
+		const day = this.isPostgres(manager)
+			? "TO_CHAR(usage.finishedAt AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
+			: 'DATE(usage.finishedAt)';
+		const rows = await this.withTotals(this.inRange(manager, range))
+			.addSelect(day, 'date')
+			.groupBy(day)
+			.orderBy(day, 'ASC')
+			.getRawMany<Record<string, unknown>>();
+		return rows.map((raw) => ({ date: String(raw.date), ...toTotals(raw) }));
+	}
+
+	/** The `limit` most expensive entries of a group in the range, with their totals. */
+	async totalsByGroup(
+		{ groupBy, limit, ...range }: TimeRange & { groupBy: TopGroup; limit: number },
+		ctx: OperationContext,
+	): Promise<Array<UsageTotals & { key: string; label: string }>> {
+		const manager = this.table.managerFor(ctx);
+		const { key, label, where, names } = GROUP_COLUMNS[groupBy];
+		// Only the table that names this group: SQLite does not drop joins that a query does not use.
+		const query = this.withTotals(
+			this.withNames(this.inRange(manager, range), names ? [names] : []),
+		);
+		if (where) query.andWhere(where);
+		query
+			.addSelect(key, 'key')
+			.addSelect(label ? `COALESCE(${label}, '')` : "''", 'label')
+			.groupBy(key);
+		// A constant label stays out: Postgres refuses a constant in GROUP BY.
+		if (label) query.addGroupBy(label);
+		const rows = await query
+			// TypeORM does not quote a plain alias in ORDER BY, and Postgres would lowercase it.
+			.orderBy(manager.connection.driver.escape('costUsd'), 'DESC')
+			.addOrderBy(manager.connection.driver.escape('calls'), 'DESC')
+			// A stable order, so groups that tie keep their place from one request to the next.
+			.addOrderBy(key, 'ASC')
+			.limit(limit)
+			.getRawMany<Record<string, unknown>>();
+		return rows.map((raw) => ({
+			key: String(raw.key),
+			label: String(raw.label),
+			...toTotals(raw),
+		}));
+	}
+
+	/** The calls in the range. The `finishedAt` index serves it. */
+	private inRange(manager: EntityManager, { from, to }: TimeRange) {
+		return manager
+			.createQueryBuilder(ModelUsageEntity, 'usage')
+			.where('usage.finishedAt >= :from AND usage.finishedAt < :to', { from, to });
+	}
+
+	private withTotals(query: SelectQueryBuilder<ModelUsageEntity>) {
+		query.select([]);
+		for (const [alias, expression] of TOTAL_COLUMNS) query.addSelect(expression, alias);
+		return query;
+	}
+
+	/** Joins the tables that give names, all of them unless `tables` limits them. */
+	private withNames(
+		query: SelectQueryBuilder<ModelUsageEntity>,
+		tables: NameTable[] = ['wf', 'proj', 'usr', 'payer', 'cred'],
+	) {
+		if (tables.includes('wf')) query.leftJoin(WorkflowEntity, 'wf', 'wf.id = usage.workflowId');
+		if (tables.includes('proj')) query.leftJoin(Project, 'proj', 'proj.id = usage.projectId');
+		// `Person`, not `User`: the email is a column of people only, not of service accounts.
+		if (tables.includes('usr')) query.leftJoin(Person, 'usr', 'usr.id = usage.userId');
+		if (tables.includes('payer')) {
+			query.leftJoin(Person, 'payer', 'payer.id = usage.accountableUserId');
+		}
+		if (tables.includes('cred')) {
+			query.leftJoin(CredentialsEntity, 'cred', 'cred.id = usage.credentialId');
+		}
+		return query;
+	}
+
+	private isPostgres(manager: EntityManager) {
+		return manager.connection.options.type === 'postgres';
 	}
 
 	/**

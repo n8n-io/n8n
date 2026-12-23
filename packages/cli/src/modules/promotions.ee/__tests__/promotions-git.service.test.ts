@@ -22,6 +22,7 @@ const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 	const instance = {
 		env: vi.fn(),
 		add: vi.fn(),
+		rm: vi.fn(),
 		commit: vi.fn(),
 		push: vi.fn(),
 		fetch: vi.fn(),
@@ -903,7 +904,34 @@ describe('PromotionsGitService (git operations)', () => {
 		beforeEach(() => {
 			mockGit.revparse.mockResolvedValue('abc123\n');
 			mockGit.raw.mockResolvedValue('');
-			mockGit.diff.mockResolvedValue('n8n/manifest.json\n');
+			mockGit.diff.mockResolvedValue('n8n/projects/a/project.json\n');
+		});
+
+		it('removes manifest.json from the commit after it stages the package', async () => {
+			await call();
+
+			expect(mockGit.add).toHaveBeenCalledWith(['--all', '--', 'n8n']);
+			expect(mockGit.rm).toHaveBeenCalledWith(['--ignore-unmatch', '--', 'n8n/manifest.json']);
+			expect(mockGit.add.mock.invocationCallOrder[0]).toBeLessThan(
+				mockGit.rm.mock.invocationCallOrder[0],
+			);
+			expect(mockGit.rm.mock.invocationCallOrder[0]).toBeLessThan(
+				mockGit.commit.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('refuses a commit whose only change is the removal of an old manifest', async () => {
+			mockGit.diff.mockResolvedValueOnce('');
+
+			await expect(call()).rejects.toThrow('Nothing to promote');
+			expect(mockGit.diff).toHaveBeenCalledWith([
+				'--cached',
+				'--name-only',
+				'--',
+				'n8n',
+				':(exclude)n8n/manifest.json',
+			]);
+			expect(mockGit.commit).not.toHaveBeenCalled();
 		});
 
 		it('pushes to a new branch and restores the local base branch', async () => {
@@ -1187,7 +1215,7 @@ describe('PromotionsGitService (git operations)', () => {
 			paths,
 			branchName: 'main',
 			environmentId,
-			pathspecs: ['n8n/manifest.json', 'n8n/projects/'],
+			pathspecs: ['n8n/projects/', 'n8n/credentials/'],
 		});
 
 		beforeEach(() => {
@@ -1196,7 +1224,7 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 
 		it('lists the tree at the fetched tip and returns that commit', async () => {
-			mockGit.raw.mockResolvedValueOnce('100644 blob b1\tn8n/manifest.json\0');
+			mockGit.raw.mockResolvedValueOnce('100644 blob b1\tn8n/projects/a/project.json\0');
 
 			const result = await gitService.listBranchTree(operation());
 
@@ -1212,12 +1240,12 @@ describe('PromotionsGitService (git operations)', () => {
 				'-z',
 				commitSha,
 				'--',
-				'n8n/manifest.json',
 				'n8n/projects/',
+				'n8n/credentials/',
 			]);
 			expect(result).toEqual({
 				commitSha,
-				lsTreeOutput: '100644 blob b1\tn8n/manifest.json\0',
+				lsTreeOutput: '100644 blob b1\tn8n/projects/a/project.json\0',
 			});
 		});
 
@@ -1260,34 +1288,44 @@ describe('PromotionsGitService (git operations)', () => {
 			expect(firstListing).toBeGreaterThan(firstFetch);
 			expect(firstListing).toBeLessThan(secondFetch);
 		});
+
+		it('returns only the tip and lists no tree when no pathspecs are given', async () => {
+			const { pathspecs: _, ...withoutPathspecs } = operation();
+
+			await expect(gitService.listBranchTree(withoutPathspecs)).resolves.toEqual({
+				commitSha,
+				lsTreeOutput: '',
+			});
+			expect(mockGit.raw).not.toHaveBeenCalled();
+		});
 	});
 
-	describe('listPathsAtCommit', () => {
-		const commitSha = 'c'.repeat(40);
+	describe('hasCommittedPath', () => {
+		const pathspecs = ['n8n/projects/', 'n8n/credentials/'];
+		const check = async () =>
+			await gitService.hasCommittedPath({ paths, branchName: 'main', environmentId, pathspecs });
 
-		it('lists the regular files of a directory and leaves out a symlink', async () => {
-			mockGit.raw.mockResolvedValue(
-				[
-					'100644 blob a1\tn8n/projects/a-p1/project.json',
-					'120000 blob b1\tn8n/projects/b-p2/link.json',
-					'100644 blob c1\tn8n/projects/b-p2/credentials/key-c2/credential.json',
-				].join('\0') + '\0',
-			);
+		it('is false when the local branch has no commits', async () => {
+			mockGit.raw.mockResolvedValueOnce('');
 
-			const listed = await gitService.listPathsAtCommit({
-				paths,
-				branchName: 'main',
-				environmentId,
-				commitSha,
-				directory: 'n8n',
-			});
+			await expect(check()).resolves.toBe(false);
+			expect(mockGit.raw).toHaveBeenCalledTimes(1);
+		});
 
-			expect(mockGit.raw).toHaveBeenCalledWith(['ls-tree', '-r', '-z', commitSha, '--', 'n8n/']);
-			expect(listed).toEqual([
-				'n8n/projects/a-p1/project.json',
-				'n8n/projects/b-p2/credentials/key-c2/credential.json',
-			]);
-			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		it('is true when the last commit holds a path under one of the pathspecs', async () => {
+			const head = 'd'.repeat(40);
+			mockGit.raw
+				.mockResolvedValueOnce(`${head}\n`)
+				.mockResolvedValueOnce('040000 tree t1\tn8n/credentials\n');
+
+			await expect(check()).resolves.toBe(true);
+			expect(mockGit.raw).toHaveBeenLastCalledWith(['ls-tree', head, '--', ...pathspecs]);
+		});
+
+		it('is false when the last commit holds none of the pathspecs', async () => {
+			mockGit.raw.mockResolvedValueOnce(`${'d'.repeat(40)}\n`).mockResolvedValueOnce('');
+
+			await expect(check()).resolves.toBe(false);
 		});
 	});
 
@@ -1690,11 +1728,10 @@ describe('PromotionsGitService (git operations)', () => {
 	describe('stale Git lock files', () => {
 		// Any operation runs inside the checkout lock. This one runs one local Git command.
 		const call = async () =>
-			await gitService.hasCommittedPath({
+			await gitService.findLocalBranchHead({
 				paths,
 				branchName: 'main',
 				environmentId,
-				pathspec: 'n8n/manifest.json',
 			});
 
 		const gitPath = (...segments: string[]) =>
@@ -1790,7 +1827,7 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 
 		it('runs the operation when the checkout has no .git folder', async () => {
-			await expect(call()).resolves.toBe(false);
+			await expect(call()).resolves.toBeUndefined();
 
 			expect(mockGit.raw).toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
@@ -1800,7 +1837,7 @@ describe('PromotionsGitService (git operations)', () => {
 			// A file where Git keeps the refs folder makes the listing fail.
 			await writeStale('refs');
 
-			await expect(call()).resolves.toBe(false);
+			await expect(call()).resolves.toBeUndefined();
 
 			expect(logger.warn).toHaveBeenCalledWith(
 				'Failed to remove leftover Git lock files from the promotion checkout',
@@ -1812,11 +1849,10 @@ describe('PromotionsGitService (git operations)', () => {
 
 	describe('failure log', () => {
 		const call = async () =>
-			await gitService.hasCommittedPath({
+			await gitService.findLocalBranchHead({
 				paths,
 				branchName: 'main',
 				environmentId,
-				pathspec: 'n8n/manifest.json',
 			});
 
 		// The lock path comes from Git output, so the log gets only the cause.

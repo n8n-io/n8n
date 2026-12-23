@@ -40,6 +40,7 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `name?: string` — Form field name passed to reka-ui root
 - `placeholder?: string` — Shown in the input when no value is selected | `default: t('combobox.placeholder')`
 - `emptyText?: string` — Shown when filtering returns no matches | `default: t('combobox.emptyText')`
+- `maxlength?: number` — Maximum number of characters allowed in the search input
 - `autoFocus?: boolean` — Focus the input on mount
 - `items?: ComboboxItem[]` — Array of options to render (see [Item shapes](#item-shapes) below). If `modelValue` is set before items resolve, the input shows the raw value until a matching item is available, then updates to that item's `label`. There is no skeleton list. Set `loading` to show a spinner in the field while a parent replaces `items`.
 - `defaultValue?: ComboboxValue | ComboboxValue[]` — Initial value when uncontrolled. Seeds the selection used for tags, the clear button, leading icon, and `data-empty` (same as a controlled `modelValue`).
@@ -50,6 +51,8 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `disabled?: boolean` — Disable interaction
 - `required?: boolean` — Mark the field as required (reka-ui root)
 - `icon?: IconOrEmoji` — Leading visual in the trigger when no selected item icon is available. An object is an icon or an emoji.
+- `itemOverflow?: 'wrap' | 'truncate'` — How a menu item label fits when it is wider than the menu. `truncate` keeps the label on one line and ends it with an ellipsis. `wrap` breaks the label onto more than one line. Default: `truncate`. The closed field stays on one line. `N8nComboboxItem` accepts the same prop when the `item` slot replaces the default row.
+- `menuWidth?: 'trigger' | 'content'` — How the menu width is chosen. `trigger` matches the input width. `content` sizes the menu to its item labels and keeps it at least `--spacing--4xl` wide. Default: `trigger`. The content width tokens override either value.
 - `resetSearchTermOnBlur?: boolean` — Reset search text on blur | reka default: `true`
 - `resetSearchTermOnSelect?: boolean` — Reset search text on select | reka default: `true`
 - `openOnClick?: boolean` — Open dropdown when input is clicked | reka default: `false`
@@ -58,6 +61,14 @@ Use `type: 'group'` for sections. The `label` is optional. Each group maps to it
 - `loading?: boolean` — Show `N8nSpinner` (dots, medium) in place of the clear button and the popup button. In multiple mode the spinner stays at the end of the tags field while the tags scroll. The anchor sets `aria-busy`. The spinner's accessible name is "Searching". Set this while replacing `items` from a remote search. Default: `false`
 - `teleported?: boolean` — Whether to teleport the dropdown to body. Default: `true`
 - `portalTarget?: string | HTMLElement` — Portal target element (e.g. pop-out window's `document.body`). When set, portals content to the specified element.
+
+**Content tokens**
+
+Set a token on the dropdown content, or on an ancestor of the menu, to override `menuWidth`. When a token is unset, the menu uses `menuWidth`.
+
+- `--n8n-combobox--content-width` Width of the menu. | `trigger`: the input width. `content`: `max-content`
+- `--n8n-combobox--content-min-width` Minimum width of the menu. | `trigger`: the smaller of the width token (or the input width) and the max-width token (or the input width). `content`: `--spacing--4xl`
+- `--n8n-combobox--content-max-width` Maximum width of the menu. | `trigger`: the input width. `content`: `none`
 
 **UI Props**
 
@@ -80,6 +91,7 @@ The dropdown content defaults to a max height of **500px** with vertical scrolli
 - `update:modelValue(value: ComboboxValue | ComboboxValue[])` — For single selection, clearing emits `undefined`. For multiple selection, clearing emits `[]`.
 - `update:open(value: boolean)`
 - `update:searchTerm(value: string)` — Text in the input. Fires as the user types and when a selection resets that text. Replace `items` from this event for a remote search.
+- `escape()` — Escape was pressed in the combobox input
 - `highlight(payload: { ref: HTMLElement; value: ComboboxValue } | undefined)` — reka-ui root
 
 **Exposed**
@@ -117,6 +129,8 @@ type ComboboxOptionBase<TValue extends ComboboxValue = ComboboxValue> = {
   textValue?: string;
   /** Extra strings matched during filtering (e.g. synonyms). Checked alongside `textValue` / `label`. */
   keywords?: string[];
+  /** Keep this item in the menu while the search filters the other items. Default: `false`. */
+  alwaysVisible?: boolean;
   /** Call `event.preventDefault()` to run an action without updating the selection. */
   onSelect?: (event: Event) => void;
 };
@@ -249,7 +263,7 @@ const value = ref<string | undefined>();
 
 **Header and footer actions**
 
-Do not place buttons or other freeform interactive controls in the popup — they sit inside `role="listbox"` and break the ARIA pattern. Model actions as selectable options instead: use `type: 'group'` for labeled sections, `{ type: 'separator' }` (or a second group) to visually pin an action, and `onSelect` with `event.preventDefault()` so the action does not become the field value.
+Do not place buttons or other freeform interactive controls in the popup — they sit inside `role="listbox"` and break the ARIA pattern. Model actions as selectable options instead: use `type: 'group'` for labeled sections, `{ type: 'separator' }` (or a second group) to visually pin an action, and `onSelect` with `event.preventDefault()` so the action does not become the field value. Set `alwaysVisible: true` on an action item so it stays in the menu while the search filters the other items.
 
 ```vue
 <script setup lang="ts">

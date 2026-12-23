@@ -1,7 +1,8 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
 import { Node, Project, SyntaxKind } from 'ts-morph';
-import type { SourceFile } from 'ts-morph';
+import type { CallExpression, SourceFile } from 'ts-morph';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -10,6 +11,8 @@ import type { CodeHealthContext } from '../context.js';
 const REPOSITORY_BASE_NAMES = new Set(['BaseRepository', 'Repository']);
 const QUERY_FAILED_ERROR_NAME = 'QueryFailedError';
 const TEST_FILE_PATTERN = /(?:^|\/)(?:__tests__|test)\/|\.(?:test|spec)\.ts$/;
+const NON_UNIT_TEST =
+	/\/(?:integration|integration-tests|e2e|playwright)\/|[/.](?:integration|e2e)\.(?:test|spec)\.ts$/;
 const SLEEP_EXEMPT_PACKAGES = [
 	'packages/@n8n/utils/src/sleep.ts',
 	'packages/@n8n/typeorm/',
@@ -20,17 +23,17 @@ function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join('/');
 }
 
-function isSimpleSleepPromise(newExpr: Node): boolean {
-	if (!Node.isNewExpression(newExpr)) return false;
-	if (newExpr.getExpression().getText() !== 'Promise') return false;
+function sleepTimer(newExpr: Node): CallExpression | undefined {
+	if (!Node.isNewExpression(newExpr)) return undefined;
+	if (newExpr.getExpression().getText() !== 'Promise') return undefined;
 	const args = newExpr.getArguments();
-	if (args.length !== 1) return false;
+	if (args.length !== 1) return undefined;
 
 	const executor = args[0];
-	if (!Node.isArrowFunction(executor) && !Node.isFunctionExpression(executor)) return false;
+	if (!Node.isArrowFunction(executor) && !Node.isFunctionExpression(executor)) return undefined;
 
 	const params = executor.getParameters();
-	if (params.length !== 1) return false;
+	if (params.length !== 1) return undefined;
 	const resolveName = params[0].getName();
 	const body = executor.getBody();
 
@@ -50,27 +53,87 @@ function isSimpleSleepPromise(newExpr: Node): boolean {
 		}
 	}
 
-	if (!callExpr || !Node.isCallExpression(callExpr)) return false;
-	if (callExpr.getExpression().getText() !== 'setTimeout') return false;
+	if (!callExpr || !Node.isCallExpression(callExpr)) return undefined;
+	if (callExpr.getExpression().getText() !== 'setTimeout') return undefined;
 	const firstArg = callExpr.getArguments()[0];
-	if (!firstArg) return false;
+	if (!firstArg) return undefined;
 
-	if (Node.isIdentifier(firstArg) && firstArg.getText() === resolveName) return true;
+	if (Node.isIdentifier(firstArg) && firstArg.getText() === resolveName) return callExpr;
 	if (Node.isArrowFunction(firstArg) || Node.isFunctionExpression(firstArg)) {
 		const thunkBody = firstArg.getBody();
 		if (Node.isCallExpression(thunkBody) && thunkBody.getExpression().getText() === resolveName) {
-			return true;
+			return callExpr;
 		}
 	}
-	return false;
+	return undefined;
+}
+
+function fixedDelays(source: SourceFile) {
+	const helpers = new Set<string>();
+	for (const declaration of source.getImportDeclarations()) {
+		const module = declaration.getModuleSpecifierValue();
+		if (!['@n8n/utils/sleep', 'node:timers/promises', 'timers/promises'].includes(module)) continue;
+		for (const item of declaration.getNamedImports()) {
+			if (item.getName() === (module === '@n8n/utils/sleep' ? 'sleep' : 'setTimeout')) {
+				helpers.add(item.getAliasNode()?.getText() ?? item.getName());
+			}
+		}
+	}
+	return source.getDescendantsOfKind(SyntaxKind.AwaitExpression).filter((wait) => {
+		const expr = wait.getExpression();
+		const delay =
+			Node.isCallExpression(expr) && helpers.has(expr.getExpression().getText())
+				? expr.getArguments()[0]
+				: sleepTimer(expr)?.getArguments()[1];
+		return Node.isNumericLiteral(delay) && delay.getLiteralValue() > 0;
+	});
+}
+
+// A path-limited diff sees only the new file. Give Git both paths for a rename.
+function renamedTests(rootDir: string, baseRef: string) {
+	const entries = execFileSync(
+		'git',
+		['diff', '--find-renames', '--diff-filter=R', '--name-status', '-z', baseRef, '--'],
+		{ cwd: rootDir, encoding: 'utf8' },
+	).split('\0');
+	const paths = new Map<string, string>();
+	for (let i = 0; i + 2 < entries.length; i += 3) {
+		const [, from, to] = entries.slice(i, i + 3);
+		paths.set(to, from);
+	}
+	return paths;
+}
+
+function changedRanges(rootDir: string, baseRef: string, file: string, from?: string) {
+	const diff = execFileSync(
+		'git',
+		[
+			'--literal-pathspecs',
+			'diff',
+			'--find-renames',
+			'--no-ext-diff',
+			'--no-color',
+			'-U0',
+			baseRef,
+			'--',
+			file,
+			...(from ? [from] : []),
+		],
+		{ cwd: rootDir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+	);
+	return Array.from(diff.matchAll(/^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@/gm), ([, line, count]) => ({
+		start: Number(line),
+		end: Number(line) + Number(count ?? 1) - 1,
+	})).filter((range) => range.end >= range.start);
 }
 
 /**
- * Enforces added-file persistence and hygiene rules without churning legacy files:
+ * Enforces persistence and hygiene rules for new code:
  * - Exported repositories compose a file-private BaseRepository instead of extending it.
  * - New code uses TransactionRunner instead of deprecated withTransaction (named or namespace).
  * - Business logic does not string-match TypeORM's QueryFailedError by error.name.
  * - New production files use `sleep` from `@n8n/utils/sleep` instead of inline setTimeout Promises.
+ * - Unit tests do not add fixed delays.
  * - New CLI test files avoid `as never` casts.
  * - New editor-ui source files use `@/` instead of parent-relative `../` imports (static & dynamic).
  */
@@ -78,14 +141,19 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 	readonly id = 'repository-composition';
 	readonly name = 'Repository Composition & Added-File Hygiene';
 	readonly description =
-		'Added repositories must compose a file-private BaseRepository; new code must avoid deprecated withTransaction, QueryFailedError string-matching, inline setTimeout Promises, `as never` in CLI tests, and `../` imports in editor-ui.';
+		'Added repositories must compose a file-private BaseRepository; new code must avoid deprecated withTransaction, QueryFailedError string-matching, inline setTimeout Promises, fixed delays in unit tests, `as never` in CLI tests, and `../` imports in editor-ui.';
 	readonly severity = 'error' as const;
 
 	async analyze(context: CodeHealthContext): Promise<Violation[]> {
-		const { rootDir, addedFiles } = context;
-		if (!addedFiles || addedFiles.length === 0) return [];
-
+		const { rootDir, addedFiles = [], changedFiles = [], baseRef } = context;
 		const normalized = addedFiles.map((p) => toPosix(path.normalize(p)));
+		const added = new Set(normalized);
+		const testTargets = new Set(added);
+		if (baseRef) {
+			for (const file of changedFiles) testTargets.add(toPosix(path.normalize(file)));
+		}
+		if (testTargets.size === 0) return [];
+
 		const violations: Violation[] = [];
 
 		const project = new Project({
@@ -110,13 +178,43 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 			violations.push(...this.analyzeProdFile(file, rel));
 		}
 
-		const cliTestTargets = normalized.filter(
-			(rel) => rel.startsWith('packages/cli/') && rel.endsWith('.test.ts'),
-		);
-		for (const rel of cliTestTargets) {
+		let renames: Map<string, string> | undefined;
+		for (const rel of testTargets) {
+			if (!rel.startsWith('packages/') || !/\.(test|spec)\.ts$/.test(rel)) continue;
+			const cliTest = added.has(rel) && rel.startsWith('packages/cli/') && rel.endsWith('.test.ts');
+			const unitTest = rel.startsWith('packages/cli/')
+				? /^packages\/cli\/(src|test\/unit)\//.test(rel) && !rel.endsWith('.integration.test.ts')
+				: !NON_UNIT_TEST.test(rel);
+			if (!cliTest && !unitTest) continue;
 			const fullPath = path.join(rootDir, rel);
 			if (!fs.existsSync(fullPath)) continue;
 			const file = project.addSourceFileAtPath(fullPath);
+			if (unitTest) {
+				const waits = fixedDelays(file);
+				if (baseRef && waits.length) renames ??= renamedTests(rootDir, baseRef);
+				const from = renames?.get(rel);
+				const ranges =
+					baseRef && waits.length && (from || !added.has(rel))
+						? changedRanges(rootDir, baseRef, rel, from)
+						: undefined;
+				for (const wait of waits) {
+					const first = wait.getStartLineNumber();
+					const last = wait.getEndLineNumber();
+					if (ranges && !ranges.some(({ start, end }) => start <= last && end >= first)) continue;
+					violations.push(
+						this.createViolation(
+							fullPath,
+							first,
+							1,
+							'Wait for the result or advance a fake clock instead of using a fixed delay.',
+						),
+					);
+				}
+			}
+			if (!cliTest) {
+				project.removeSourceFile(file);
+				continue;
+			}
 			for (const asExpr of file.getDescendantsOfKind(SyntaxKind.AsExpression)) {
 				if (asExpr.getTypeNode()?.getKind() !== SyntaxKind.NeverKeyword) continue;
 				violations.push(
@@ -232,7 +330,7 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 		const sleepExempt = SLEEP_EXEMPT_PACKAGES.some((prefix) => relativePath.startsWith(prefix));
 		if (!sleepExempt) {
 			for (const newExpr of file.getDescendantsOfKind(SyntaxKind.NewExpression)) {
-				if (!isSimpleSleepPromise(newExpr)) continue;
+				if (!sleepTimer(newExpr)) continue;
 				violations.push(
 					this.createViolation(
 						filePath,

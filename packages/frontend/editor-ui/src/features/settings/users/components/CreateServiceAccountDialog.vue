@@ -76,9 +76,11 @@ async function onSubmit() {
 			title: i18n.baseText('settings.serviceAccounts.createDialog.created'),
 			message: account.name,
 		});
+		// A new account needs a client secret first, so its page opens on that tab.
 		await router.push({
 			name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
 			params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
+			query: { tab: 'secrets' },
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.serviceAccounts.createDialog.error'));
@@ -157,6 +159,7 @@ async function onSubmit() {
 						<N8nSelect2
 							v-model="role"
 							:items="roleOptions"
+							size="large"
 							:aria-label="i18n.baseText('settings.serviceAccounts.createDialog.role.label')"
 							data-test-id="service-account-role-select"
 						/>

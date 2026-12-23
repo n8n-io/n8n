@@ -1,9 +1,9 @@
-import type { z } from 'zod/v3';
+import type { z } from 'zod';
 
 import type { JsonSchemaObject } from '../types';
 
 export function extendSchemaWithMessage<
-	TZod extends z.ZodTypeAny,
+	TZod extends z.ZodType,
 	TJson extends JsonSchemaObject,
 	TKey extends keyof TJson,
 >(

@@ -136,12 +136,12 @@ export class ExecutionLimitAssignmentService {
 			return await this.setProjectSpecificLimits(projectId, write, actor);
 		}
 
-		const { id, name, ...limits } = await this.assignPolicyToProjects(
+		const { id, name, periodUnit, maxExecutions } = await this.assignPolicyToProjects(
 			write.policyId,
 			[projectId],
 			actor,
 		);
-		return { ...limits, policy: { id, name } };
+		return { periodUnit, maxExecutions, policy: { id, name } };
 	}
 
 	/**
@@ -258,6 +258,7 @@ export class ExecutionLimitAssignmentService {
 				result: {
 					id: policy.id,
 					name: policy.name,
+					description: policy.description,
 					periodUnit: policy.periodUnit,
 					maxExecutions: policy.maxExecutions,
 				},
@@ -277,9 +278,9 @@ export class ExecutionLimitAssignmentService {
 		const policy = await this.assignmentRepository.findScopePolicy(scope, {});
 		if (!policy?.name) return null;
 
-		const { policyId, name, periodUnit, maxExecutions } = policy;
+		const { policyId, name, description, periodUnit, maxExecutions } = policy;
 
-		return { id: policyId, name, periodUnit, maxExecutions };
+		return { id: policyId, name, description, periodUnit, maxExecutions };
 	}
 
 	async unassignPolicyFromScope(

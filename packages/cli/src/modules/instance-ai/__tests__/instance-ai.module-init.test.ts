@@ -17,6 +17,7 @@ import { SelfHealingConfigurationService } from '../self-healing/self-healing-co
 import { SelfHealingResultService } from '../self-healing/self-healing-result.service';
 
 import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provider';
+import { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
 import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
 import { AssistantTurnTracer } from '../assistant-agent/assistant-turn-trace';
 import { EvalAssistantTurnOverrides } from '../eval/eval-assistant-turn-overrides';
@@ -62,6 +63,9 @@ vi.mock('../instance-ai-settings.service', () => ({
 }));
 vi.mock('../instance-ai-setup-telemetry.service', () => ({
 	InstanceAiSetupTelemetryService: vi.fn(),
+}));
+vi.mock('../assistant-agent/assistant-cloud-browser-telemetry.service', () => ({
+	AssistantCloudBrowserTelemetryService: vi.fn(),
 }));
 vi.mock('../instance-ai-event-relay.service', () => ({
 	InstanceAiEventRelay: vi.fn(),
@@ -143,6 +147,7 @@ describe('InstanceAiModule.init', () => {
 		mockInstance(SandboxSettingsService);
 		const settings = mockInstance(InstanceAiSettingsService);
 		mockInstance(InstanceAiSetupTelemetryService);
+		mockInstance(AssistantCloudBrowserTelemetryService);
 		mockInstance(InstanceAiEventRelay);
 		mockInstance(LlmMockSimulationBackend);
 		const runtime = mockInstance(InstanceAiService);

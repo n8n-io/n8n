@@ -104,6 +104,13 @@ function modelParameter(found: ChatModelNode, model: string): INodeParameters {
 	return { [property.name]: { __rl: true, mode, value: model } };
 }
 
+/** The node of the credential was uninstalled, or the agent came from an instance that has it. */
+function notInstalledError(credential: { name: string }) {
+	return new UserError(
+		`No installed node runs with the credential "${credential.name}". Install the community node of this credential, or select another model.`,
+	);
+}
+
 export function findChatModelNodeType(credentialType: string): string | undefined {
 	return findChatModelNode(credentialType)?.name;
 }
@@ -181,9 +188,7 @@ export async function listChatModelNodeModels({
 }): Promise<ModelChoice[]> {
 	const found = findChatModelNode(credential.type);
 	if (!found) {
-		throw new UserError(
-			`No installed chat model node runs with the credential type "${credential.type}"`,
-		);
+		throw notInstalledError(credential);
 	}
 	const source = modelListSource(modelProperty(found));
 	if (source.kind === 'none') return [];
@@ -254,9 +259,7 @@ export async function buildChatModelNodeModel({
 }): Promise<ModelConfig> {
 	const found = findChatModelNode(credential.type);
 	if (!found) {
-		throw new UserError(
-			`No installed chat model node runs with the credential type "${credential.type}"`,
-		);
+		throw notInstalledError(credential);
 	}
 	const nodeParameters = {
 		...found.defaults,

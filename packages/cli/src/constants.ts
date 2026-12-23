@@ -1,4 +1,4 @@
-import { setN8nVersion } from '@n8n/backend-common';
+import { setN8nVersion } from '@n8n/backend-common/n8n-version';
 import { MISSING_SCOPE_ERROR_MESSAGE, Time } from '@n8n/constants';
 import { readFileSync, statSync } from 'fs';
 import type { n8n } from 'n8n-core';

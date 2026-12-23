@@ -19,6 +19,8 @@ export type ServiceAccountResponse = {
 	disabled: boolean;
 	/** The last login with any credential of the account. Null when it never logged in. */
 	lastUsedAt: string | null;
+	/** The team projects that the account is a member of, sorted by name. Not its personal project. */
+	projects: Array<{ id: string; name: string }>;
 	createdAt: string;
 	/** Null when n8n created the account, or when its creator was deleted. */
 	createdBy: ServiceAccountCreator | null;

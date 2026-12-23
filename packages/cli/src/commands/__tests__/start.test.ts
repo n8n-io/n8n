@@ -9,6 +9,7 @@ import {
 	DbConnection,
 	DeploymentKeyRepository,
 	FoldStepRegistry,
+	SettingsRepository,
 	WorkflowStatisticsRepository,
 } from '@n8n/db';
 import { LICENSE_FEATURES, Time } from '@n8n/constants';
@@ -24,6 +25,12 @@ import { EncryptionBootstrapService } from '@/encryption/encryption-bootstrap.se
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { Start } from '../start';
 import { WaitTracker } from '@/wait-tracker';
+import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
+import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
+import { DurableScheduler } from '@/scheduling/durable-scheduler';
+import { WorkflowPublicationOutboxConsumer } from '@/workflows/publication/workflow-publication-outbox-consumer';
+import { WorkflowPublicationReconciler } from '@/workflows/publication/workflow-publication-reconciler.service';
+import { LeasedTriggerWiring } from '@/workflows/triggers/leased-trigger-wiring';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -63,6 +70,12 @@ authRolesService.init.mockResolvedValue(undefined);
 
 const roleCacheService = mockInstance(RoleCacheService);
 roleCacheService.refreshCache.mockResolvedValue(undefined);
+const leasedTriggerWiring = mockInstance(LeasedTriggerWiring);
+const outboxConsumer = mockInstance(WorkflowPublicationOutboxConsumer);
+outboxConsumer.init.mockResolvedValue(undefined);
+const publicationReconciler = mockInstance(WorkflowPublicationReconciler);
+const crashLoopRecovery = mockInstance(CrashLoopRecovery);
+crashLoopRecovery.recover.mockResolvedValue(undefined);
 
 const deploymentKeyRepository = mockInstance(DeploymentKeyRepository);
 deploymentKeyRepository.findActiveIdentifier.mockResolvedValue(null);
@@ -127,6 +140,9 @@ const {
 	},
 	removeMemoryGuardJournal: vi.fn(),
 }));
+vi.mock('@/scheduling/system-tasks/main-system-tasks', () => ({
+	mainSystemTasks: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/memory-guard/run-data-tracker', () => ({
 	RunDataTracker: FakeRunDataTracker,
 }));
@@ -179,6 +195,16 @@ describe('Start - AuthRolesService initialization', () => {
 		Container.set(WaitTracker, mockInstance(WaitTracker));
 		Container.set(MultiMainSetup, multiMainSetup);
 		Container.set(AuthHandlerRegistry, authHandlerRegistry);
+		Container.set(LeasedTriggerWiring, leasedTriggerWiring);
+		Container.set(WorkflowPublicationOutboxConsumer, outboxConsumer);
+		Container.set(WorkflowPublicationReconciler, publicationReconciler);
+		Container.set(CrashLoopRecovery, crashLoopRecovery);
+		Container.set(PubSubRegistry, mockInstance(PubSubRegistry));
+		Container.set(DurableScheduler, mockInstance(DurableScheduler));
+		Container.set(
+			SettingsRepository,
+			mockInstance(SettingsRepository, { findBy: vi.fn().mockResolvedValue([]) }),
+		);
 		Container.set(PostHogClient, mockInstance(PostHogClient));
 		Container.set(OtelService, mockInstance(OtelService));
 		Container.set(TelemetryEventRelay, mockInstance(TelemetryEventRelay));
@@ -394,6 +420,88 @@ describe('Start - AuthRolesService initialization', () => {
 
 			expect(authRolesService.init).toHaveBeenCalledTimes(1);
 		});
+	});
+
+	describe('run - leased trigger wiring', () => {
+		beforeEach(() => {
+			// @ts-expect-error - Accessing protected property for testing
+			start.globalConfig = {
+				...start['globalConfig'],
+				executions: { mode: 'queue' },
+				database: { type: 'postgresdb' },
+				workflows: { useWorkflowPublicationService: true, leasedTriggerNodeTypes: [] },
+			};
+			// @ts-expect-error - Accessing protected property for testing
+			start.flags = {};
+			// @ts-expect-error - Accessing protected method for testing
+			start.initSystemTasks = vi.fn().mockResolvedValue(undefined);
+			// @ts-expect-error - Accessing private method for testing
+			start.getEditorUrl = vi.fn().mockReturnValue('http://localhost:5678');
+			// @ts-expect-error - Accessing protected method for testing
+			start.log = vi.fn();
+		});
+
+		it('should set the lease registrar before the server starts and register the lease kind after crash-loop recovery', async () => {
+			const isActive = vi.fn().mockReturnValue(true);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
+
+			await start.run();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.useLeaseRegistrar).toHaveBeenCalledTimes(1);
+			// @ts-expect-error - Accessing protected property for testing
+			const serverStart = vi.mocked(start.server.start);
+			expect(leasedTriggerWiring.useLeaseRegistrar.mock.invocationCallOrder[0]).toBeLessThan(
+				serverStart.mock.invocationCallOrder[0],
+			);
+			expect(leasedTriggerWiring.registerLeaseKind).toHaveBeenCalledTimes(1);
+			expect(leasedTriggerWiring.registerLeaseKind.mock.invocationCallOrder[0]).toBeGreaterThan(
+				crashLoopRecovery.recover.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('should not wire the leased triggers when the durable-leases module is inactive', async () => {
+			const isActive = vi.fn().mockReturnValue(false);
+			// @ts-expect-error - Accessing protected property for testing
+			start.moduleRegistry = { initModules: vi.fn().mockResolvedValue(undefined), isActive };
+
+			await start.run();
+
+			expect(isActive).toHaveBeenCalledWith('durable-leases');
+			expect(leasedTriggerWiring.useLeaseRegistrar).not.toHaveBeenCalled();
+			expect(leasedTriggerWiring.registerLeaseKind).not.toHaveBeenCalled();
+			expect(outboxConsumer.init).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			{
+				listed: 'a leased type',
+				leasedTriggerNodeTypes: [{ nodeType: 'custom.trigger', minVersion: 1 }],
+				warnings: 1,
+			},
+			{ listed: 'no leased type', leasedTriggerNodeTypes: [], warnings: 0 },
+		])(
+			'should log $warnings inactive module warning with $listed listed',
+			async ({ leasedTriggerNodeTypes, warnings }) => {
+				// @ts-expect-error - Accessing protected property for testing
+				start.globalConfig.workflows.leasedTriggerNodeTypes = leasedTriggerNodeTypes;
+				// @ts-expect-error - Accessing protected property for testing
+				start.moduleRegistry = {
+					initModules: vi.fn().mockResolvedValue(undefined),
+					isActive: vi.fn().mockReturnValue(false),
+				};
+				// @ts-expect-error - Accessing protected property for testing
+				const warn = vi.spyOn(start.logger, 'warn');
+
+				await start.run();
+
+				const moduleWarnings = warn.mock.calls.filter(([message]) =>
+					String(message).startsWith('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set'),
+				);
+				expect(moduleWarnings).toHaveLength(warnings);
+			},
+		);
 	});
 
 	describe.each(['task-runners', 'sandbox'] as const)('init - %s code execution', (backend) => {

@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -29,13 +27,13 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 const ruleWarningSchema = z.discriminatedUnion('kind', [
 	z
 		.object({ kind: z.literal('shadowed'), ruleId: z.string(), shadowedByRuleId: z.string() })
-		.openapi('PolicyRuleShadowedWarning'),
+		.meta({ id: 'PolicyRuleShadowedWarning' }),
 	z
 		.object({ kind: z.literal('notLoaded'), ruleId: z.string() })
-		.openapi('PolicyRuleNotLoadedWarning'),
+		.meta({ id: 'PolicyRuleNotLoadedWarning' }),
 	z
 		.object({ kind: z.literal('blockedByInstance'), ruleId: z.string() })
-		.openapi('PolicyRuleBlockedByInstanceWarning'),
+		.meta({ id: 'PolicyRuleBlockedByInstanceWarning' }),
 ]);
 
 /** Plain rule arrays on purpose: a response never re-runs the duplicate-id refinement. */

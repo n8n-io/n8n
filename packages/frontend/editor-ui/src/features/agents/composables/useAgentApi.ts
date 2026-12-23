@@ -14,8 +14,11 @@ import type {
 	AgentBudgetSpend,
 	AgentBackgroundJobsResponse,
 	CloudBrowserLiveView,
+	CloudBrowserLoginToSave,
+	CloudBrowserReturnControlResponse,
 	AgentCapabilitySummary,
 	AgentChatListItem,
+	AgentChatModelNode,
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
 	AgentSessionFilesResponse,
@@ -52,6 +55,10 @@ import type {
 	AgentTaskConfig,
 	AgentTaskDto,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
+	AgentTestWorldOptionsRequestDto,
+	AgentTestWorldResourceLocatorRequestDto,
+	AgentTestWorldResourceMapperFieldsRequestDto,
 	AgentTestRunToolsResponse,
 	AgentIntegrationSettings,
 	AgentCatalogModel,
@@ -76,6 +83,11 @@ import { getFullApiResponse, makeRestApiRequest, request } from '@n8n/rest-api-c
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { isRecord } from '@n8n/utils/is-record';
 import { UnexpectedError } from '@n8n/errors';
+import type {
+	INodeListSearchResult,
+	INodePropertyOptions,
+	ResourceMapperFields,
+} from 'n8n-workflow';
 import type { AgentListItem } from '../agent.types';
 import type {
 	AgentCreationResource,
@@ -722,6 +734,17 @@ export const getProviderModels = async (
 	);
 };
 
+export const getChatModelNodes = async (
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentChatModelNode[]> => {
+	return await makeRestApiRequest<AgentChatModelNode[]>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/catalog/chat-model-nodes`,
+	);
+};
+
 export const publishAgent = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -1078,6 +1101,20 @@ export const stopAgentBackgroundJobs = async (
 	);
 };
 
+export const cancelAgentChatWakeups = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	channel: AgentChatChannel = 'chat',
+): Promise<AgentBackgroundJobsResponse> => {
+	return await makeRestApiRequest<AgentBackgroundJobsResponse>(
+		context,
+		'POST',
+		`${agentChatPath(projectId, agentId, channel)}/${encodeURIComponent(threadId)}/wakeups/cancel`,
+	);
+};
+
 /** The live view of the cloud browser of a system agent's background job. */
 export const getSystemAgentBackgroundJobLiveView = async (
 	context: IRestApiContext,
@@ -1106,19 +1143,40 @@ export const takeSystemAgentBackgroundJobBrowserControl = async (
 	);
 };
 
-/** Give control of the cloud browser of a system agent's background job back to the agent. */
+/**
+ * Give control of the cloud browser of a system agent's background job back to the agent, with
+ * the user's note. With `shouldSaveLogin`, the login that the user made is saved when the session
+ * ends, if the session can save it. `false` says that the user skipped the offer to save it.
+ */
 export const returnSystemAgentBackgroundJobBrowserControl = async (
 	context: IRestApiContext,
 	agentId: string,
 	threadId: string,
 	jobId: string,
-	note?: string,
-): Promise<void> => {
-	await makeRestApiRequest(
+	{ note, shouldSaveLogin }: { note?: string; shouldSaveLogin?: boolean } = {},
+): Promise<CloudBrowserReturnControlResponse> => {
+	return await makeRestApiRequest<CloudBrowserReturnControlResponse>(
 		context,
 		'POST',
 		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
-		note ? { note } : {},
+		{
+			...(note && { note }),
+			...(shouldSaveLogin !== undefined && { shouldSaveLogin }),
+		},
+	);
+};
+
+/** The login that the user can save in the cloud browser of a system agent's background job. */
+export const getSystemAgentBackgroundJobLoginToSave = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<CloudBrowserLoginToSave> => {
+	return await makeRestApiRequest<CloudBrowserLoginToSave>(
+		context,
+		'GET',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/login-to-save`,
 	);
 };
 
@@ -1368,6 +1426,28 @@ export const resetAgentTestRun = async (
 		'POST',
 		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
 		{ sessionId },
+	);
+};
+
+/** The node setting lists that the world of a test chat answers, by the name of each route. */
+interface AgentTestWorldLists {
+	options: [AgentTestWorldOptionsRequestDto, INodePropertyOptions[]];
+	'resource-locator-results': [AgentTestWorldResourceLocatorRequestDto, INodeListSearchResult];
+	'resource-mapper-fields': [AgentTestWorldResourceMapperFieldsRequestDto, ResourceMapperFields];
+}
+
+export const getAgentTestWorldList = async <K extends keyof AgentTestWorldLists>(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	list: K,
+	payload: AgentTestWorldLists[K][0],
+): Promise<AgentTestWorldLookupResponse<AgentTestWorldLists[K][1]>> => {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/node-parameters/${list}`,
+		payload,
 	);
 };
 

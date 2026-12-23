@@ -41,6 +41,7 @@ const emit = defineEmits<{
 	inspect: [key: ResourceKey];
 	toggle: [key: ResourceKey];
 	toggleContainer: [key: ResourceKey];
+	showBlockers: [];
 }>();
 
 const check = (resource: PromotionResource) =>
@@ -98,6 +99,7 @@ defineExpose({ scrollToCard });
 			@toggle="onToggle(resource)"
 			@retry="emit('retry', resource.key)"
 			@refresh="emit('refresh')"
+			@show-blockers="emit('showBlockers')"
 		/>
 	</div>
 </template>

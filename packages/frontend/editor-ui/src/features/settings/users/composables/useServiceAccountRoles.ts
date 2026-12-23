@@ -40,5 +40,10 @@ export function useServiceAccountRoles() {
 		return rolesStore.customInstanceRoles.find((role) => role.slug === slug)?.displayName ?? slug;
 	}
 
-	return { roleOptions, roleLabel };
+	/** The description of a global role, from the server. Null when the role has none. */
+	function roleDescription(slug: string): string | null {
+		return rolesStore.roles.global.find((role) => role.slug === slug)?.description ?? null;
+	}
+
+	return { roleOptions, roleLabel, roleDescription };
 }

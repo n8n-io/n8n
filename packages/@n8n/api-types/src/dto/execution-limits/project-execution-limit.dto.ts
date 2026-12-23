@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import {
@@ -10,32 +9,32 @@ import {
 import { Z, type DtoParseParams } from '../../zod-class';
 
 const projectExecutionLimitShape = {
-	source: z.enum(['none', 'project', 'policy']).openapi({
+	source: z.enum(['none', 'project', 'policy']).meta({
 		description:
 			'Where the limit of the project comes from: `none` (no limit), `project` (the limits of this project only) or `policy` (a named policy).',
 		example: 'policy',
 	}),
 	policy: z
 		.object({
-			id: z.string().nullable().openapi({
+			id: z.string().nullable().meta({
 				format: 'uuid',
 				description: 'The ID of the named policy, or null when `source` is `project`.',
 			}),
-			name: z.string().nullable().openapi({
+			name: z.string().nullable().meta({
 				description: 'The name of the named policy, or null when `source` is `project`.',
 				example: 'Standard team',
 			}),
-			periodUnit: executionLimitPeriodUnitSchema.openapi({
+			periodUnit: executionLimitPeriodUnitSchema.meta({
 				description: 'The period over which the project counts its executions.',
 				example: 'month',
 			}),
-			maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+			maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 				description: 'Maximum executions of the project per period, or null for no limit.',
 				example: 10_000,
 			}),
 		})
 		.nullable()
-		.openapi({ description: 'The limit of the project. Null when `source` is `none`.' }),
+		.meta({ description: 'The limit of the project. Null when `source` is `none`.' }),
 };
 
 /** The limit that applies to one project, and where it comes from. */
@@ -45,29 +44,30 @@ const putProjectExecutionLimitSchema = z.discriminatedUnion('source', [
 	z
 		.object({
 			source: z.literal('project'),
-			periodUnit: executionLimitPeriodUnitSchema.openapi({
+			periodUnit: executionLimitPeriodUnitSchema.meta({
 				description: 'The period over which the project counts its executions.',
 				example: 'month',
 			}),
-			maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+			maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 				description: 'Maximum executions of the project per period, or null for no limit.',
 				example: 10_000,
 			}),
 		})
 		.strict()
-		.openapi('PutProjectExecutionLimitFromProject', {
+		.meta({
+			id: 'PutProjectExecutionLimitFromProject',
 			description: 'Limits for this project only.',
 		}),
 	z
 		.object({
 			source: z.literal('policy'),
-			policyId: executionLimitPolicyIdSchema.openapi({
+			policyId: executionLimitPolicyIdSchema.meta({
 				format: 'uuid',
 				description: 'The ID of the named policy to give to the project.',
 			}),
 		})
 		.strict()
-		.openapi('PutProjectExecutionLimitFromPolicy', { description: 'A named policy.' }),
+		.meta({ id: 'PutProjectExecutionLimitFromPolicy', description: 'A named policy.' }),
 ]);
 
 /** `source: project` sets limits for this project only, `source: policy` gives it a named policy. */

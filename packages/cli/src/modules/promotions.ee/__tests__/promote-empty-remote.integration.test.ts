@@ -124,9 +124,10 @@ describe('First Promote to a new branch', () => {
 			expect((await remote.revparse([`${result.git.commitSha}^`])).trim()).toBe(
 				(await remote.revparse(['main'])).trim(),
 			);
-			expect(await remote.raw(['diff', '--name-status', 'main', result.git.commitSha])).toMatch(
-				/^A\tn8n\/manifest\.json$/m,
-			);
+			// The promotion commit adds the entity files and no manifest.json.
+			const added = await remote.raw(['diff', '--name-status', 'main', result.git.commitSha]);
+			expect(added).toMatch(/^A\tn8n\/projects\/[^/]+\/project\.json$/m);
+			expect(added).not.toMatch(/manifest\.json/);
 		},
 		60_000,
 	);

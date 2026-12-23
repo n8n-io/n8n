@@ -195,6 +195,13 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);
 	});
 
+	it.each(['publish', 'unpublish', 'revert'])(
+		'never offers Always allow for the custom MCP server %s action',
+		(action) => {
+			expect(buildAlwaysAllowKeys('custom-mcp-servers', { action })).toEqual([]);
+		},
+	);
+
 	it.each(['unarchive', 'publish', 'restore-version', 'update-version'])(
 		'matches the backend per-workflow grant for the workflows %s action',
 		(action) => {

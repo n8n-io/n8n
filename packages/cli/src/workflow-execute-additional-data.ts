@@ -15,7 +15,6 @@ import {
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, SsrfProtectionConfig, WorkflowsConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -80,7 +79,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { AiEventPayload } from '@/events/maps/ai.event-map';
 import { getLifecycleHooksForSubExecutions } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { isManualOrChatExecution } from '@/executions/execution.utils';
+import { isManualOrChatExecution, isUserInitiated } from '@/executions/execution.utils';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
@@ -95,6 +94,7 @@ import { getExecutionOrigin } from '@/telemetry/execution-origin';
 import { findSubworkflowStart } from '@/utils';
 import { buildSubWorkflowError } from '@/utils/sub-workflow-error';
 import * as WorkflowHelpers from '@/workflow-helpers';
+import { determineWorkflowDeadline } from '@/workflows/workflow-deadline';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
@@ -333,40 +333,6 @@ export async function getPublishedWorkflowData(
 }
 
 /**
- * Determines a workflow's deadline given its start time, its settings
- * and global execution config.
- */
-function determineWorkflowDeadline(
-	startTime: number,
-	workflowSettings: IWorkflowSettings | undefined,
-	executionsConfig: ExecutionsConfig,
-): number | undefined {
-	const effectiveMaxTimeout =
-		executionsConfig.maxTimeout > 0 ? executionsConfig.maxTimeout : Infinity;
-
-	if (workflowSettings?.executionTimeout !== undefined) {
-		// A defined timeout of <= 0 means the workflow's own timeout is explicitly
-		// disabled, so it runs unbounded rather than falling back to the global
-		// default. Otherwise it is clamped to the configurable maximum. This mirrors
-		// the main-workflow path in workflow-runner.ts and job-processor.ts.
-		if (workflowSettings.executionTimeout <= 0) {
-			return undefined;
-		}
-		return (
-			startTime +
-			Math.min(workflowSettings.executionTimeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	if (executionsConfig.timeout > 0) {
-		return (
-			startTime +
-			Math.min(executionsConfig.timeout, effectiveMaxTimeout) * Time.seconds.toMilliseconds
-		);
-	}
-	return undefined;
-}
-
-/**
  * Resolves a sub-workflow deadline depending on its parent.
  */
 function resolveSubworkflowDeadline(
@@ -391,6 +357,7 @@ export async function executeWorkflow(
 	additionalData: IWorkflowExecuteAdditionalData,
 	options: ExecuteWorkflowOptions,
 ): Promise<ExecuteWorkflowData> {
+	options.abortSignal?.throwIfAborted();
 	const activeExecutions = Container.get(ActiveExecutions);
 
 	// Use draft sub-workflows for manual/chat executions to enable
@@ -448,6 +415,7 @@ export async function executeWorkflow(
 		throw PreExecuteBlockedError.unwrap(error);
 	}
 
+	options.abortSignal?.throwIfAborted();
 	const executionId = await activeExecutions.addNewRun({ ...runData, projectId }, admission);
 
 	Container.get(EventService).emit('workflow-executed', {
@@ -774,8 +742,7 @@ async function startExecution(
 	let hooks: ExecutionLifecycleHooks | undefined;
 	// Why the run stopped, while no node of the sub-workflow can have run.
 	let blockedReason: ExecutionBlockedReason | undefined = 'startFailed';
-	// A draining worker refused the run, so it ends as canceled, not failed.
-	let isRefusedForShutdown = false;
+	let canceledBeforeStart = false;
 
 	let data;
 	try {
@@ -900,12 +867,18 @@ async function startExecution(
 		// The engine runs the first node at once, so a cancel after the start can come too late
 		// to stop it. Nothing awaits between this check and the attach below.
 		if (activeExecutions.isRefusingNewInProcessExecutions()) {
-			isRefusedForShutdown = true;
+			canceledBeforeStart = true;
 			Container.get(Logger).warn(
 				'Refused to start a sub-workflow because the worker is shutting down',
 				{ executionId, workflowId: workflowData.id },
 			);
 			throw new SystemShutdownExecutionCancelledError(executionId);
+		}
+
+		// The parent can stop while the child is registered. A detached child now runs independently.
+		if (!options.doNotWaitToFinish && options.abortSignal?.aborted) {
+			canceledBeforeStart = true;
+			throw new ManualExecutionCancelledError(executionId);
 		}
 
 		// Execute the workflow
@@ -936,7 +909,7 @@ async function startExecution(
 			startTime,
 		);
 		if (blockedReason) fullRunData.data.resultData.failedBeforeStart = blockedReason;
-		if (isRefusedForShutdown) fullRunData.status = 'canceled';
+		if (canceledBeforeStart) fullRunData.status = 'canceled';
 		// The failed run is a new object without the recorded start data.
 		(fullRunData.data.startData ??= {}).triggerNodeType =
 			runData.executionData?.startData?.triggerNodeType;
@@ -962,7 +935,7 @@ async function startExecution(
 
 		// Other failures unregister before the save. A draining worker can then exit before
 		// a detached run's failure is saved.
-		if (!isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
+		if (!canceledBeforeStart) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine's own save may have finished the run already. Only the write that did records `ended`.
 		const saveFailure = async () => {
@@ -1019,7 +992,7 @@ async function startExecution(
 
 		// A draining worker can exit as soon as nothing is registered, and a detached caller
 		// does not wait for this run, so unregister a refused run only after its save.
-		if (isRefusedForShutdown) activeExecutions.finalizeExecution(executionId, fullRunData);
+		if (canceledBeforeStart) activeExecutions.finalizeExecution(executionId, fullRunData);
 
 		// The engine mutates `runData.executionData` in place, so a mid-run crash may leave
 		// credential flags on already-executed tasks.
@@ -1086,23 +1059,6 @@ export function sendDataToUI(
  * param currentNodeParameters - The parameters of the currently executing node
  * param executionTimeoutTimestamp - The timestamp (in ms) when the execution should time out
  */
-/**
- * Whether a person asked for this run. Anything outside this set either carries
- * no user at all, or carries the publishing user that `WorkflowPublisherService`
- * attaches for attribution — and a stand-in for "who owns this workflow" must
- * not be read as "who asked for this".
- *
- * Deliberately broader than {@link isManualOrChatExecution}: a retry and an
- * evaluation are started by a real user too, and both carried a `userId` long
- * before any of this existed.
- */
-function isUserInitiated(executionMode: WorkflowExecuteMode | undefined): boolean {
-	if (!executionMode) return false;
-	return (['manual', 'chat', 'retry', 'evaluation'] as WorkflowExecuteMode[]).includes(
-		executionMode,
-	);
-}
-
 export async function getBase({
 	userId,
 	workflowId,

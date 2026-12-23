@@ -245,6 +245,26 @@ describe('LoadNodesAndCredentials', () => {
 		});
 	});
 
+	describe('loaderDirectories', () => {
+		it('returns the folder of each directory loader, and ignores a loader without a folder', () => {
+			const instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), new NodesConfig()),
+			);
+			const directoryLoader = mock<DirectoryLoader>({ directory: '/nodes/package1' } as never);
+			Object.setPrototypeOf(directoryLoader, DirectoryLoader.prototype);
+			instance.loaders.package1 = directoryLoader;
+			instance.loaders.package2 = mock<DirectoryLoader>();
+
+			expect(instance.loaderDirectories).toEqual(['/nodes/package1']);
+		});
+	});
+
 	describe('recognizesNode and getNode', () => {
 		let instance: LoadNodesAndCredentials;
 		const loadedNode = { sourcePath: 'Test.node.js', type: mock<INodeType>() };

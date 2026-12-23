@@ -47,6 +47,8 @@ function setDocumentStoreActive(workflowId: string) {
 	});
 }
 
+vi.mock('@n8n/rest-api-client/api/npsSurvey');
+
 const modalConfirmSpy = vi.fn();
 
 vi.mock('@/app/composables/useMessage', () => {
@@ -190,7 +192,7 @@ describe('useWorkflowSaving', () => {
 	}
 
 	describe('promptSaveUnsavedWorkflowChanges', () => {
-		it('should prompt the user to save changes and proceed if confirmed', async () => {
+		it('saves confirmed changes and leaves the survey for the next workflow edit', async () => {
 			const workflow = createTestWorkflow({
 				id: 'w0',
 				nodes: [createTestNode({ type: CHAT_TRIGGER_NODE_TYPE, disabled: false })],
@@ -219,7 +221,7 @@ describe('useWorkflowSaving', () => {
 			uiStore.markStateDirty();
 
 			const npsSurveyStore = useNpsSurveyStore();
-			vi.spyOn(npsSurveyStore, 'showNpsSurveyIfPossible').mockResolvedValue();
+			npsSurveyStore.shouldShowNpsSurveyNext = true;
 
 			// Mock message.confirm
 			modalConfirmSpy.mockResolvedValue(MODAL_CONFIRM);
@@ -241,7 +243,7 @@ describe('useWorkflowSaving', () => {
 			await promptSaveUnsavedWorkflowChanges(next, { confirm, cancel });
 
 			expect(modalConfirmSpy).toHaveBeenCalled();
-			expect(npsSurveyStore.showNpsSurveyIfPossible).toHaveBeenCalled();
+			expect(npsSurveyStore.shouldShowNpsSurveyNext).toBe(true);
 			expect(uiStore.stateIsDirty).toEqual(false);
 
 			expect(confirm).toHaveBeenCalled();

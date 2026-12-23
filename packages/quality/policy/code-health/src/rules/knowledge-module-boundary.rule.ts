@@ -1,15 +1,19 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
-import { Node, SyntaxKind } from 'ts-morph';
+import { ts } from 'ts-morph';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
 import {
 	CLI_PATH,
 	MODULES_PATH,
+	findCliFiles,
+	hasAliasInto,
 	importReferences,
 	isWithin,
-	loadCliFiles,
+	loadCliCompilerOptions,
+	parseSourceFile,
 	resolveLocalImport,
 } from '../utils/cli-imports.js';
 
@@ -36,19 +40,24 @@ export class KnowledgeModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 
 	analyze({ rootDir }: CodeHealthContext): Violation[] {
 		const cliPath = path.join(rootDir, CLI_PATH);
-		const { files, options } = loadCliFiles(rootDir, [`${cliPath}/src/**/*.ts`]);
+		const options = loadCliCompilerOptions(rootDir);
+		const filePaths = findCliFiles([`${cliPath}/src/**/*.ts`]);
 		const knowledgePath = path.join(rootDir, MODULES_PATH, 'knowledge');
 		const agentsPath = path.join(rootDir, MODULES_PATH, 'agents');
+		const agentsHasAlias = hasAliasInto(rootDir, options, agentsPath);
+		const knowledgeHasAlias = hasAliasInto(rootDir, options, knowledgePath);
 
 		const violations: Violation[] = [];
 
-		for (const file of files) {
-			const filePath = file.getFilePath();
+		for (const filePath of filePaths) {
 			if (isTestFile(rootDir, filePath)) continue;
 
 			const fromKnowledge = isWithin(knowledgePath, filePath);
+			const content = fs.readFileSync(filePath, 'utf8');
 
 			if (fromKnowledge) {
+				if (!agentsHasAlias && !content.includes('agents')) continue;
+				const file = parseSourceFile(filePath, content);
 				for (const reference of importReferences(file)) {
 					const target = resolveLocalImport(rootDir, filePath, reference.specifier, options);
 					if (!target || !isWithin(agentsPath, target)) continue;
@@ -67,60 +76,78 @@ export class KnowledgeModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 				continue;
 			}
 
+			if (!knowledgeHasAlias && !content.includes('knowledge')) continue;
+
+			const file = parseSourceFile(filePath, content);
 			// Track local bindings imported from modules/knowledge to catch indirect re-exports.
 			const knowledgeBindings = new Map<string, string>();
-			for (const imp of file.getImportDeclarations()) {
-				const specifier = imp.getModuleSpecifierValue();
+			for (const statement of file.statements) {
+				if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+					continue;
+				}
+				const specifier = statement.moduleSpecifier.text;
 				const target = resolveLocalImport(rootDir, filePath, specifier, options);
 				if (!target || !isWithin(knowledgePath, target)) continue;
 
-				const defaultImport = imp.getDefaultImport();
-				if (defaultImport) knowledgeBindings.set(defaultImport.getText(), specifier);
+				const clause = statement.importClause;
+				if (!clause) continue;
+				if (clause.name) knowledgeBindings.set(clause.name.text, specifier);
 
-				const nsImport = imp.getNamespaceImport();
-				if (nsImport) knowledgeBindings.set(nsImport.getText(), specifier);
-
-				for (const named of imp.getNamedImports()) {
-					const localName = named.getAliasNode()?.getText() ?? named.getName();
-					knowledgeBindings.set(localName, specifier);
+				const bindings = clause.namedBindings;
+				if (!bindings) continue;
+				if (ts.isNamespaceImport(bindings)) {
+					knowledgeBindings.set(bindings.name.text, specifier);
+				} else {
+					for (const named of bindings.elements) {
+						knowledgeBindings.set(named.name.text, specifier);
+					}
 				}
 			}
 
-			for (const exportDecl of file.getDescendantsOfKind(SyntaxKind.ExportDeclaration)) {
-				const specifierNode = exportDecl.getModuleSpecifier();
-				if (specifierNode && Node.isStringLiteral(specifierNode)) {
-					const specifier = specifierNode.getLiteralText();
-					const target = resolveLocalImport(rootDir, filePath, specifier, options);
-					if (!target || !isWithin(knowledgePath, target)) continue;
+			const checkExports = (node: ts.Node): void => {
+				if (ts.isExportDeclaration(node)) {
+					if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+						const specifier = node.moduleSpecifier.text;
+						const target = resolveLocalImport(rootDir, filePath, specifier, options);
+						if (target && isWithin(knowledgePath, target)) {
+							const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
+							violations.push(
+								this.createViolation(
+									filePath,
+									line,
+									1,
+									`Re-exporting from modules/knowledge is not allowed outside the knowledge module: "${specifier}".`,
+									'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
+								),
+							);
+						}
+						return;
+					}
 
-					violations.push(
-						this.createViolation(
-							filePath,
-							exportDecl.getStartLineNumber(),
-							1,
-							`Re-exporting from modules/knowledge is not allowed outside the knowledge module: "${specifier}".`,
-							'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
-						),
-					);
-					continue;
+					if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+						for (const named of node.exportClause.elements) {
+							const localName = named.propertyName?.text ?? named.name.text;
+							const sourceSpec = knowledgeBindings.get(localName);
+							if (!sourceSpec) continue;
+
+							const line = file.getLineAndCharacterOfPosition(named.getStart(file)).line + 1;
+							violations.push(
+								this.createViolation(
+									filePath,
+									line,
+									1,
+									`Indirect re-export of \`${localName}\` from modules/knowledge ("${sourceSpec}") is not allowed outside the knowledge module.`,
+									'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
+								),
+							);
+						}
+					}
+					return;
 				}
+				ts.forEachChild(node, checkExports);
+			};
 
-				for (const named of exportDecl.getNamedExports()) {
-					const localName = named.getName();
-					const sourceSpec = knowledgeBindings.get(localName);
-					if (!sourceSpec) continue;
-
-					violations.push(
-						this.createViolation(
-							filePath,
-							named.getStartLineNumber(),
-							1,
-							`Indirect re-export of \`${localName}\` from modules/knowledge ("${sourceSpec}") is not allowed outside the knowledge module.`,
-							'Import directly from @/modules/knowledge at the consumer site instead of re-exporting it.',
-						),
-					);
-				}
-			}
+			ts.forEachChild(file, checkExports);
 		}
 
 		return violations;

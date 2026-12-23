@@ -29,6 +29,8 @@ function makeCall(overrides: Partial<McpServerToolCall> = {}): McpServerToolCall
 		{
 			id: 1,
 			serverId: SERVER_ID,
+			versionId: VERSION_ID,
+			isPreview: false,
 			toolId: '0190a8d6-4a2e-7000-8000-0000000000b1',
 			toolName: 'get_pipeline',
 			toolKind: 'workflow',
@@ -66,6 +68,7 @@ describe('McpServerToolCallsService', () => {
 		} as McpServerRecord);
 		tools.listByVersion.mockResolvedValue([]);
 		tools.keysByRowIds.mockResolvedValue(new Map());
+		toolCalls.versionNumbersById.mockResolvedValue(new Map([[VERSION_ID, 3]]));
 		tools.listByVersion.mockImplementation(async (versionId) =>
 			versionId === VERSION_ID
 				? [
@@ -107,6 +110,7 @@ describe('McpServerToolCallsService', () => {
 				makeCall({ id: 2, userId: USER_MAYA, status: 'success', executionId: 'exec-42' }),
 				makeCall({
 					id: 1,
+					isPreview: true,
 					userId: null,
 					toolId: null,
 					toolName: 'removed_tool',
@@ -149,6 +153,8 @@ describe('McpServerToolCallsService', () => {
 		expect(result.items).toEqual([
 			{
 				id: 2,
+				versionNumber: 3,
+				isPreview: false,
 				// The stable key that the tools API returns, not the row id of the version that ran.
 				toolId: TOOL_KEY,
 				toolName: 'get_pipeline',
@@ -169,6 +175,9 @@ describe('McpServerToolCallsService', () => {
 			},
 			{
 				id: 1,
+				// The preview call keeps its target after the draft becomes version 3.
+				versionNumber: null,
+				isPreview: true,
 				toolId: null,
 				toolName: 'removed_tool',
 				toolKind: 'workflow',

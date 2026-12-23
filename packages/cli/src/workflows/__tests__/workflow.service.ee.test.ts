@@ -1,3 +1,4 @@
+import type { GlobalConfig } from '@n8n/config';
 import type {
 	CredentialsEntity,
 	CredentialsRepository,
@@ -18,7 +19,11 @@ import { WorkflowActivationError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
-import type { CredentialsFinderService, WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import type {
+	CredentialsFinderService,
+	WorkflowMutationHooksProxy,
+	WorkflowPublishGuardProxy,
+} from '@n8n/backend-services';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
 import { TriggerCredentialAccessError } from '@/errors/trigger-credential-access.error';
@@ -52,9 +57,12 @@ describe('EnterpriseWorkflowService', () => {
 	const nodeTypes = mock<NodeTypes>();
 	const credentialsPermissionChecker = mock<CredentialsPermissionChecker>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+	const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		workflowRepository.findByIds.mockResolvedValue([]);
+		workflowPublishGuard.findWorkflowsRequiringReviewAfterMove.mockResolvedValue(new Set());
 		folderRepository.findOneOrFailFolderInProject.mockResolvedValue(
 			mock<Folder>({ resourceType: 'workflow' }),
 		);
@@ -78,6 +86,11 @@ describe('EnterpriseWorkflowService', () => {
 			nodeTypes,
 			credentialsPermissionChecker,
 			workflowHistoryRepository,
+			workflowPublishGuard,
+			mock(), // eventService
+			mock<GlobalConfig>({ workflows: { useWorkflowPublicationService: false } }),
+			mock(), // outboxRepository
+			mock(), // workflowPublicationNotifier
 		);
 	});
 
@@ -1918,9 +1931,14 @@ describe('EnterpriseWorkflowService', () => {
 	describe('transferWorkflowOwnership', () => {
 		const destinationProject = mock<Project>({ id: 'proj-dest' });
 
-		const makeWorkflow = (id: string, ownerProjectId: string) =>
+		const makeWorkflow = (
+			id: string,
+			ownerProjectId: string,
+			activeVersionId: string | null = null,
+		) =>
 			mock<WorkflowEntity>({
 				id,
+				activeVersionId,
 				shared: [
 					mock<SharedWorkflow>({
 						role: 'workflow:owner',

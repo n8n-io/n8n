@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, useTemplateRef, watch } from 'vue';
+import { vOnClickOutside } from '@vueuse/components';
 import { unrefElement } from '@vueuse/core';
 import { Slot } from 'reka-ui';
 import { N8nButton, N8nPopover, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useStorage } from '@n8n/composables/useStorage';
 
-/** A one-time hint anchored to its slot. "Got it" dismisses it for good. */
+/** A one-time hint anchored to its slot. */
 const props = withDefaults(
 	defineProps<{
 		/** localStorage key that remembers the dismissal. */
 		storageKey: string;
 		/** The caller's condition for the hint; it still never shows again once dismissed. */
 		active: boolean;
+		dismissOnClickOutside?: boolean;
 		title: string;
 		body: string;
 		testId: string;
@@ -53,8 +55,11 @@ watch(
 	{ flush: 'post' },
 );
 
-// Only "Got it" dismisses. The popover's `update:open` is not wired: it reports focus
-// moving anywhere else as a close, and pages autofocus inputs on load.
+// Do not use the popover's update:open event. Page autofocus can also close the popover.
+function onClickOutside() {
+	if (props.dismissOnClickOutside) dismiss();
+}
+
 function dismiss() {
 	if (!open.value) return;
 	dismissed.value = 'true';
@@ -78,7 +83,7 @@ function dismiss() {
 			<Slot ref="target"><slot /></Slot>
 		</template>
 		<template #content>
-			<div :class="$style.hint" :data-test-id="props.testId">
+			<div v-on-click-outside="onClickOutside" :class="$style.hint" :data-test-id="props.testId">
 				<N8nText bold size="medium" color="text-dark">{{ props.title }}</N8nText>
 				<N8nText size="small" color="text-base">{{ props.body }}</N8nText>
 				<N8nButton

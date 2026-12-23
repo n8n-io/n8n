@@ -135,6 +135,7 @@ describe('ExecutionLimitsSnapshot', () => {
 		const scopePolicy = (maxExecutions: number | null) => ({
 			policyId: PERSONAL_POLICY.id,
 			name: PERSONAL_POLICY.name,
+			description: null,
 			periodUnit: 'week' as const,
 			maxExecutions,
 		});
