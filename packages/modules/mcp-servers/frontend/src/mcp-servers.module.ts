@@ -19,6 +19,7 @@ import {
 	getMcpServerPermissions,
 	isCustomMcpServersEnabled,
 	isCustomMcpServersFlagEnabled,
+	waitForCustomMcpServersFlag,
 } from './mcp-servers.permissions';
 
 const McpServersListView = async () => await import('./views/McpServersListView.vue');
@@ -26,20 +27,28 @@ const McpServerView = async () => await import('./views/McpServerView.vue');
 const McpServerShareView = async () => await import('./views/McpServerShareView.vue');
 const SettingsMcpServersView = async () => await import('./views/SettingsMcpServersView.vue');
 
-const guardSettingsRoute: NavigationGuard = () =>
-	isCustomMcpServersFlagEnabled() || { name: VIEWS.SETTINGS };
+const guardSettingsRoute: NavigationGuard = async () => {
+	await waitForCustomMcpServersFlag();
+	return isCustomMcpServersFlagEnabled() || { name: VIEWS.SETTINGS };
+};
 
-const guardOverviewRoute: NavigationGuard = () =>
-	isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
+const guardOverviewRoute: NavigationGuard = async () => {
+	await waitForCustomMcpServersFlag();
+	return isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
+};
 
 function guardProjectRoute(permission: 'canList' | 'canRead'): NavigationGuard {
-	return (to) =>
-		(isCustomMcpServersEnabled() &&
-			typeof to.params.projectId === 'string' &&
-			getMcpServerPermissions(to.params.projectId)[permission]) || {
-			name: VIEWS.PROJECTS_WORKFLOWS,
-			params: { projectId: to.params.projectId },
-		};
+	return async (to) => {
+		await waitForCustomMcpServersFlag();
+		return (
+			(isCustomMcpServersEnabled() &&
+				typeof to.params.projectId === 'string' &&
+				getMcpServerPermissions(to.params.projectId)[permission]) || {
+				name: VIEWS.PROJECTS_WORKFLOWS,
+				params: { projectId: to.params.projectId },
+			}
+		);
+	};
 }
 
 export const McpServersModule = defineFrontendModule({

@@ -1,10 +1,24 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { getResourcePermissions } from '@n8n/permissions';
+import { usePostHog, waitForFeatureFlagsWithTimeout } from '@n8n/stores/posthog.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+
+const FLAG_WAIT_TIMEOUT_MS = 3000;
 
 /** Whether the PostHog flag turns custom MCP servers on. No provider means off. */
 export function isCustomMcpServersFlagEnabled() {
 	return capabilityRegistry.tryUse(capabilities.customMcpServersEnabled)?.() === true;
+}
+
+/**
+ * For a route guard: waits for flags that are still loading before the guard reads the flag.
+ * The editor gets the flags with the login response. When that fails, the PostHog SDK sends them
+ * later, and until then the flag reads as off. No wait when the flag is on or no flags are
+ * pending. The wait stops after 3 seconds, so a deep link never hangs.
+ */
+export async function waitForCustomMcpServersFlag() {
+	if (isCustomMcpServersFlagEnabled()) return;
+	await waitForFeatureFlagsWithTimeout(usePostHog(), FLAG_WAIT_TIMEOUT_MS);
 }
 
 /** Whether custom MCP servers are available: both the PostHog flag and the admin switch are on. */
