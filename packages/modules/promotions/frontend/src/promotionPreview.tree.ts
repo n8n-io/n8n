@@ -11,11 +11,12 @@ import type { ResourceKey } from './promotionPreview.selection';
 /**
  * The resource tree of the promotion preview pages. Projects, folders and workflows follow the
  * project hierarchy: under the heading "Workflows" when the project has workflows, and as a plain
- * project row when it has none. Dependencies are grouped by type and appear once, however many
- * workflows use them.
+ * project row when it has none. The workflows of other projects that listed workflows use have
+ * their own section, "Workflow dependencies", grouped by project. The other dependencies are grouped
+ * by type and appear once, however many workflows use them.
  */
 
-export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag' | 'subWorkflow';
+export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag';
 
 export type PreviewTreeItem = {
 	/** The resource key, or a section or group id. */
@@ -37,6 +38,11 @@ export type PreviewTreeItem = {
 	 * row for the projects that users may not know.
 	 */
 	plain?: 'project' | 'ownPersonalProject' | 'otherProjects';
+	/**
+	 * A row of the section "Workflow dependencies". Users never select these workflows or their
+	 * project rows, so the rows have no checkbox.
+	 */
+	outside?: true;
 };
 
 export type LockedDependency = Pick<
@@ -51,17 +57,8 @@ const LOCKED_GROUPS = new Set<PromotionMissingDependency['group']>([
 	'other-project',
 ]);
 
-/**
- * Sub-workflows come first, next to the workflows. The others follow the project tabs:
- * credentials, variables, data tables. Tags come last.
- */
-const GROUP_ORDER: readonly PreviewTreeGroup[] = [
-	'subWorkflow',
-	'credential',
-	'variable',
-	'dataTable',
-	'tag',
-];
+/** The groups follow the project tabs: credentials, variables, data tables. Tags come last. */
+const GROUP_ORDER: readonly PreviewTreeGroup[] = ['credential', 'variable', 'dataTable', 'tag'];
 
 const RESOURCE_ICONS: Record<PromotionResourceType, IconName> = {
 	project: 'layers',
@@ -95,10 +92,8 @@ function groupOf(resource: PromotionResource): PreviewTreeGroup | null {
 	switch (resource.type) {
 		case 'project':
 		case 'folder':
-			return null;
 		case 'workflow':
-			// Workflows outside the project appear only as sub-workflows that a listed workflow calls.
-			return isOutsideWorkflow(resource) ? 'subWorkflow' : null;
+			return null;
 		default:
 			return resource.type;
 	}
@@ -184,7 +179,7 @@ type OutsideWorkflow = {
  * The workflows of other projects. One that belongs to a project that the user may know is under a
  * row with the name of the project. The others share one row, "Other projects", which comes last.
  * The tree never shows an owner. A workflow that the check lists is locked. One that the branch
- * already holds is not missing, so it has no lock, but it still shows its project.
+ * already holds is not missing, so it has no lock, but it still shows under its project.
  */
 function outsideWorkflowRows(
 	resources: readonly PromotionResource[],
@@ -201,24 +196,19 @@ function outsideWorkflowRows(
 	const outside: OutsideWorkflow[] = [
 		...resources.map((resource): OutsideWorkflow => {
 			const entry = dependencyOf.get(resource.key);
-			if (!entry && resource.ownerProject) {
-				return { item: toItem(resource), project: resource.ownerProject };
+			const ownPersonal = resource.ownPersonalProject === true;
+			if (!entry) {
+				return { item: toItem(resource), project: resource.ownerProject, ownPersonal };
 			}
 			return {
-				item: toItem(
-					resource,
-					undefined,
-					entry
-						? {
-								kind: entry.kind,
-								group: entry.group,
-								accessible: entry.accessible,
-								project: entry.project,
-							}
-						: { kind: 'workflow', group: 'outside-access', accessible: false },
-				),
-				project: entry?.project,
-				ownPersonal: resource.ownPersonalProject === true,
+				item: toItem(resource, undefined, {
+					kind: entry.kind,
+					group: entry.group,
+					accessible: entry.accessible,
+					project: entry.project,
+				}),
+				project: entry.project,
+				ownPersonal,
 			};
 		}),
 		...dependencies
@@ -251,7 +241,8 @@ function outsideWorkflowRows(
 	const byProject = new Map<string, { name: string; items: PreviewTreeItem[] }>();
 	const others: PreviewTreeItem[] = [];
 	const ownPersonal: PreviewTreeItem[] = [];
-	for (const { item, project, ownPersonal: isOwnPersonal } of outside) {
+	for (const { item: listed, project, ownPersonal: isOwnPersonal } of outside) {
+		const item: PreviewTreeItem = { ...listed, outside: true };
 		if (!project && isOwnPersonal && ownPersonalProjectLabel) {
 			ownPersonal.push(item);
 			continue;
@@ -276,6 +267,7 @@ function outsideWorkflowRows(
 		icon: resourceIcon('project'),
 		kind: 'resource',
 		plain,
+		outside: true,
 		children: items.sort(byLabel),
 	});
 	return [
@@ -293,6 +285,8 @@ export function buildPreviewTree(
 	preview: Pick<PromotionPreview, 'resources'>,
 	labels: {
 		workflows: string;
+		/** The section of the workflows of other projects. */
+		workflowDependencies: string;
 		/** The row for outside workflows of projects that users may not know. */
 		otherProjects: string;
 		/** The row for outside workflows of the personal project of the user. */
@@ -300,41 +294,18 @@ export function buildPreviewTree(
 		group: (group: PreviewTreeGroup) => string;
 	},
 	dependencies: readonly PromotionMissingDependency[] = [],
-	options: {
-		/**
-		 * Show only the workflows of other projects that the check lists. A Promote does not need
-		 * the others, because the branch already holds them, so the tree does not show them.
-		 */
-		onlyMissingOutsideWorkflows?: boolean;
-	} = {},
 ): PreviewTreeItem[] {
-	// A workflow that the check lists is locked and moves to its project. One whose project the
-	// preview names moves there too, without a lock. Any other workflow of another project stays in
-	// its group, as before.
-	const listedWorkflows = new Set(
-		dependencies.flatMap((entry) =>
-			entry.kind === 'workflow' && entry.id ? [`workflow:${entry.id}`] : [],
-		),
-	);
 	const hierarchy: PromotionResource[] = [];
 	const outsideResources: PromotionResource[] = [];
 	const groups = new Map<PreviewTreeGroup, PromotionResource[]>();
 	for (const resource of preview.resources) {
 		const group = groupOf(resource);
-		if (
-			options.onlyMissingOutsideWorkflows &&
-			group === 'subWorkflow' &&
-			!listedWorkflows.has(resource.key)
-		) {
-			continue;
-		}
-		if (group === null) hierarchy.push(resource);
-		else if (
-			group === 'subWorkflow' &&
-			(listedWorkflows.has(resource.key) || resource.ownerProject !== undefined)
-		) {
-			outsideResources.push(resource);
-		} else {
+		// Every workflow of another project goes to "Workflow dependencies": the missing ones and
+		// those that the branch already holds, so users see all that the workflows use. A workflow
+		// that users can select keeps its checkbox, so it stays with the workflows.
+		if (isOutsideWorkflow(resource) && !resource.selectable) outsideResources.push(resource);
+		else if (group === null) hierarchy.push(resource);
+		else {
 			const members = groups.get(group) ?? [];
 			members.push(resource);
 			groups.set(group, members);
@@ -355,8 +326,7 @@ export function buildPreviewTree(
 			id: 'section:workflows',
 			label: labels.workflows,
 			kind: 'section',
-			// The workflows of other projects are the last items of the group.
-			children: [...hierarchyItems(hierarchy), ...outsideRows],
+			children: hierarchyItems(hierarchy),
 			memberKeys: hierarchy.filter(({ type }) => type === 'workflow').map(({ key }) => key),
 		});
 	} else {
@@ -364,7 +334,15 @@ export function buildPreviewTree(
 		// with the folders below it, so a project or a credential promote does not read "Workflows".
 		// An unchanged project or folder then holds nothing to show, so only changed ones and their
 		// parents stay.
-		sections.push(...hierarchyItems(changedWithParents(hierarchy)), ...outsideRows);
+		sections.push(...hierarchyItems(changedWithParents(hierarchy)));
+	}
+	if (outsideRows.length > 0) {
+		sections.push({
+			id: 'section:workflowDependencies',
+			label: labels.workflowDependencies,
+			kind: 'section',
+			children: outsideRows,
+		});
 	}
 
 	const lockedCredentials = dependencies

@@ -23,6 +23,7 @@ function graphOf({ selectableCredentials = false } = {}) {
 	const graph = buildSelectionGraph(withCredentials, 'promote');
 	const tree = buildPreviewTree(withCredentials, {
 		workflows: 'Workflows',
+		workflowDependencies: 'Workflow dependencies',
 		otherProjects: 'Other projects',
 		group: (id) => id,
 	});

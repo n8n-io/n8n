@@ -104,15 +104,6 @@ const allState = computed(() => {
 	return available.value.every((key) => props.selected.has(key)) ? 'checked' : 'indeterminate';
 });
 
-// The row of the projects that users may not know holds more than one project.
-function projectLockedReason(plain: PreviewTreeItem['plain']) {
-	return i18n.baseText(
-		plain === 'otherProjects'
-			? 'promotions.preview.tree.otherProjects.locked'
-			: 'promotions.preview.tree.project.locked',
-	);
-}
-
 function onToggle(resource: PromotionResource) {
 	if (isContainer(resource)) emit('toggleContainer', resource.key);
 	else emit('toggle', resource.key);
@@ -182,41 +173,13 @@ function onToggle(resource: PromotionResource) {
 					:class="[$style.row, $style.resource]"
 					data-test-id="promotion-preview-tree-label-row"
 				>
-					<!-- The same checkbox as the project rows, so the names line up. Users cannot select this row. -->
-					<N8nCheckbox
-						v-if="selectable"
-						:model-value="false"
-						disabled
-						:aria-label="item.label"
-						data-test-id="promotion-preview-tree-checkbox"
-					/>
+					<span v-if="selectable" :class="$style.noCheckbox" aria-hidden="true" />
 					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
-							<N8nText step="xs" color="text-dark" :class="[$style.label, $style.muted]">{{
-								item.label
-							}}</N8nText>
+							<N8nText step="xs" color="text-dark" :class="$style.label">{{ item.label }}</N8nText>
 						</span>
 					</span>
-					<!-- A project row of workflows that the branch already holds has nothing to lock. -->
-					<N8nTooltip
-						v-if="
-							item.plain !== 'ownPersonalProject' && item.children?.some((child) => child.locked)
-						"
-						placement="right"
-						as-child
-					>
-						<template #content>{{ projectLockedReason(item.plain) }}</template>
-						<span
-							role="img"
-							tabindex="0"
-							:aria-label="projectLockedReason(item.plain)"
-							:class="$style.lock"
-							data-test-id="promotion-preview-tree-lock"
-						>
-							<N8nIcon icon="lock" size="small" color="text-light" />
-						</span>
-					</N8nTooltip>
 				</li>
 				<li
 					v-else-if="item.locked && !resource"
@@ -224,8 +187,9 @@ function onToggle(resource: PromotionResource) {
 					data-test-id="promotion-preview-tree-locked-row"
 					:data-locked-id="item.id"
 				>
+					<span v-if="selectable && item.outside" :class="$style.noCheckbox" aria-hidden="true" />
 					<N8nCheckbox
-						v-if="selectable"
+						v-else-if="selectable"
 						:model-value="false"
 						disabled
 						:aria-label="selectLabel({ name: item.label } as PromotionResource)"
@@ -234,9 +198,12 @@ function onToggle(resource: PromotionResource) {
 					<span :class="[$style.name, $style.static]" :style="{ '--preview-tree--indent': indent }">
 						<N8nIcon v-if="item.icon" :icon="item.icon" size="small" :class="$style.icon" />
 						<span :class="$style.text">
-							<N8nText step="xs" color="text-dark" :class="[$style.label, $style.muted]">{{
-								item.label
-							}}</N8nText>
+							<N8nText
+								step="xs"
+								color="text-dark"
+								:class="[$style.label, { [$style.muted]: !item.outside }]"
+								>{{ item.label }}</N8nText
+							>
 						</span>
 					</span>
 					<N8nTooltip placement="right" as-child>
@@ -258,8 +225,9 @@ function onToggle(resource: PromotionResource) {
 					data-test-id="promotion-preview-tree-row"
 					:data-resource-key="item.id"
 				>
+					<span v-if="selectable && item.outside" :class="$style.noCheckbox" aria-hidden="true" />
 					<N8nCheckbox
-						v-if="selectable"
+						v-else-if="selectable"
 						:model-value="check.checked"
 						:indeterminate="check.indeterminate"
 						:disabled="check.disabled || !!item.locked"
@@ -269,7 +237,10 @@ function onToggle(resource: PromotionResource) {
 					/>
 					<button
 						type="button"
-						:class="[$style.name, { [$style.muted]: selectable && check.disabled }]"
+						:class="[
+							$style.name,
+							{ [$style.muted]: selectable && check.disabled && !item.outside },
+						]"
 						:style="{ '--preview-tree--indent': indent }"
 						:aria-current="inspectedKey === item.id ? 'true' : undefined"
 						@click="emit('inspect', item.id)"
@@ -279,7 +250,7 @@ function onToggle(resource: PromotionResource) {
 							<N8nText
 								step="xs"
 								color="text-dark"
-								:class="[$style.label, { [$style.muted]: item.locked }]"
+								:class="[$style.label, { [$style.muted]: item.locked && !item.outside }]"
 								>{{ item.label }}</N8nText
 							>
 							<N8nText v-if="marker.meta" step="2xs" color="text-light" :class="$style.meta">
@@ -406,6 +377,12 @@ function onToggle(resource: PromotionResource) {
 .groupLabel {
 	flex: 1;
 	font-weight: var(--font-weight--bold);
+}
+
+/* A row of another project has no checkbox. The same space keeps its name in line with the others. */
+.noCheckbox {
+	flex-shrink: 0;
+	width: var(--spacing--sm);
 }
 
 .selectAllLabel {
