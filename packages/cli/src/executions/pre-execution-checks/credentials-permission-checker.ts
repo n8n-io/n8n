@@ -288,7 +288,7 @@ export class CredentialsPermissionChecker {
 	async findDeletedCredentialAccessForUser(
 		user: User,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<{ recorded: Set<string>; usable: Set<string> }> {
 		return await this.credentialsFinderService.findDeletedCredentialAccessForUser(
 			user,

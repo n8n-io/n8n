@@ -49,13 +49,58 @@ export type CredentialUsabilityOptions = {
 	excludeSeeOnlyRoles?: boolean;
 };
 
+/**
+ * The lookups that {@link CredentialsFinderService} needs to tell who can use a
+ * credential. Live credentials read them from `shared_credentials`. Deleted credentials
+ * read them from the access that n8n recorded at deletion. Both use the same rule, so
+ * the two cannot diverge.
+ */
+type CredentialUsabilitySource = {
+	/** The ids that an instance-wide `credential:use` makes usable. */
+	findAllIds(credentialIds: string[]): Promise<Iterable<string>>;
+	/** The ids that `access` reaches through a project that the user is a member of. */
+	findIdsSharedWithUser(
+		credentialIds: string[],
+		access: CredentialAccessRoles,
+	): Promise<Iterable<string>>;
+	/** The ids shared with a team project with one of `credentialRoles`. */
+	findIdsSharedWithTeamProject(
+		credentialIds: string[],
+		credentialRoles: string[],
+	): Promise<Iterable<string>>;
+	/** The ids of global credentials, which every user can use. */
+	findGlobalIds(credentialIds: string[]): Promise<Iterable<string>>;
+};
+
 @Service()
 export class CredentialsFinderService {
+	private readonly liveCredentials: CredentialUsabilitySource;
+
+	private readonly deletedCredentials: CredentialUsabilitySource;
+
 	constructor(
 		private readonly credentialAccessRepository: CredentialAccessRepository,
 		private readonly roleService: RoleService,
 		private readonly deletedCredentialAccessRepository: DeletedCredentialAccessRepository,
-	) {}
+	) {
+		this.liveCredentials = {
+			findAllIds: async (ids) => await credentialAccessRepository.findExistingCredentialIds(ids),
+			findIdsSharedWithUser: async (ids, access) =>
+				await credentialAccessRepository.findProjectCredentialIdsForUser(ids, access),
+			findIdsSharedWithTeamProject: async (ids, roles) =>
+				await credentialAccessRepository.findTeamProjectCredentialIds(ids, roles),
+			findGlobalIds: async (ids) =>
+				await credentialAccessRepository.findGlobalProjectCredentialIds(ids, false),
+		};
+		this.deletedCredentials = {
+			findAllIds: async (ids) => ids,
+			findIdsSharedWithUser: async (ids, access) =>
+				await deletedCredentialAccessRepository.findIdsSharedWithUser(ids, access),
+			findIdsSharedWithTeamProject: async (ids, roles) =>
+				await deletedCredentialAccessRepository.findIdsSharedWithTeamProject(ids, roles),
+			findGlobalIds: async (ids) => await deletedCredentialAccessRepository.findGlobalIds(ids),
+		};
+	}
 
 	/**
 	 * Fetches global credentials from the database.
@@ -308,7 +353,7 @@ export class CredentialsFinderService {
 	async findUnusableCredentialsForUser(
 		user: User | null,
 		credentialIds: string[],
-		{ ignoreGlobalUseScope = false, excludeSeeOnlyRoles = true }: CredentialUsabilityOptions = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredential[]> {
 		if (credentialIds.length === 0) return [];
 
@@ -318,67 +363,68 @@ export class CredentialsFinderService {
 		// to send someone editing a node whose credential is fine.
 		if (!user) return await this.describeCredentials(credentialIds);
 
-		if (!ignoreGlobalUseScope && hasGlobalScope(user, 'credential:use')) {
-			const existingIds = new Set(
-				await this.credentialAccessRepository.findExistingCredentialIds(credentialIds),
-			);
-			return await this.describeCredentials(credentialIds.filter((id) => !existingIds.has(id)));
-		}
-
-		const usableIds = await this.findCredentialIdsWithScopeForUser(
-			credentialIds,
-			user,
-			CREDENTIAL_USABILITY_SCOPES,
-			// Ask for this user's own access, ignoring an instance-wide grant, so the
-			// answer matches what a colleague with no elevated scopes would get.
-			{ ignoreGlobalOverride: ignoreGlobalUseScope, excludeSeeOnlyRoles },
-		);
+		const usableIds = await this.findUsableIds(this.liveCredentials, user, credentialIds, options);
 
 		return await this.describeCredentials(credentialIds.filter((id) => !usableIds.has(id)));
 	}
 
 	/**
 	 * For credentials that no longer exist: which ones n8n recorded when they were
-	 * deleted, and which of those `user` could use at the time, with the same rules as
-	 * {@link findUnusableCredentialsForUser} and the user's current project
-	 * memberships. Only execution redaction asks: a deleted credential stays unusable
-	 * for a run.
+	 * deleted, and which of those `user` could use at the time. The rule and the options
+	 * are the same as for {@link findUnusableCredentialsForUser}, with the user's current
+	 * project memberships. Only execution redaction asks: a deleted credential stays
+	 * unusable for a run.
 	 */
 	async findDeletedCredentialAccessForUser(
 		user: User,
 		credentialIds: string[],
-		{ ignoreGlobalUseScope = false }: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<{ recorded: Set<string>; usable: Set<string> }> {
-		const usable = new Set<string>();
-		if (credentialIds.length === 0) return { recorded: new Set(), usable };
+		if (credentialIds.length === 0) return { recorded: new Set(), usable: new Set() };
 
 		const recorded = await this.deletedCredentialAccessRepository.findRecordedIds(credentialIds);
-		if (recorded.size === 0) return { recorded, usable };
-		const recordedIds = [...recorded];
+		if (recorded.size === 0) return { recorded, usable: new Set() };
 
+		const usable = await this.findUsableIds(this.deletedCredentials, user, [...recorded], options);
+		return { recorded, usable };
+	}
+
+	/**
+	 * Which of `credentialIds` `user` can use, by the access that `source` holds. The one
+	 * rule for live and for deleted credentials:
+	 * - An instance-wide `credential:use` makes every credential usable, unless
+	 *   `ignoreGlobalUseScope` is set. Then only the user's own access counts, as a
+	 *   colleague with no elevated scopes would get.
+	 * - The user can use a credential that is shared with a project they are a member of.
+	 *   A see-only role counts only when `excludeSeeOnlyRoles` is false.
+	 * - The instance owner and admins are members of every team project through their
+	 *   instance role, with no project relation. Their own access therefore covers every
+	 *   credential shared with a team project, but not one that only a personal project
+	 *   holds.
+	 * - Every user can use a global credential.
+	 */
+	private async findUsableIds(
+		source: CredentialUsabilitySource,
+		user: User,
+		credentialIds: string[],
+		{ ignoreGlobalUseScope = false, excludeSeeOnlyRoles = true }: CredentialUsabilityOptions,
+	): Promise<Set<string>> {
 		if (!ignoreGlobalUseScope && hasGlobalScope(user, 'credential:use')) {
-			return { recorded, usable: new Set(recordedIds) };
+			return new Set(await source.findAllIds(credentialIds));
 		}
 
 		const access = await this.resolveAccessRoles(
 			user.id,
 			CREDENTIAL_USABILITY_SCOPES,
 			{},
-			// A see-only role can read a credential but not use it.
-			true,
+			excludeSeeOnlyRoles,
 		);
-		const [shared, global] = await Promise.all([
-			this.deletedCredentialAccessRepository.findIdsSharedWithUser(recordedIds, access),
-			// Every user could use a global credential.
-			this.deletedCredentialAccessRepository.findGlobalIds(recordedIds),
-		]);
-		for (const id of [...shared, ...global]) usable.add(id);
+		const usable = new Set(await source.findIdsSharedWithUser(credentialIds, access));
 
-		// The instance owner and admins were members of every team project.
-		if (IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS.includes(user.role.slug)) {
-			const remainingIds = recordedIds.filter((id) => !usable.has(id));
+		if (ignoreGlobalUseScope && IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS.includes(user.role.slug)) {
+			const remainingIds = credentialIds.filter((id) => !usable.has(id));
 			if (remainingIds.length > 0) {
-				const teamIds = await this.deletedCredentialAccessRepository.findIdsSharedWithTeamProject(
+				const teamIds = await source.findIdsSharedWithTeamProject(
 					remainingIds,
 					access.credentialRoles,
 				);
@@ -386,7 +432,8 @@ export class CredentialsFinderService {
 			}
 		}
 
-		return { recorded, usable };
+		for (const id of await source.findGlobalIds(credentialIds)) usable.add(id);
+		return usable;
 	}
 
 	/**

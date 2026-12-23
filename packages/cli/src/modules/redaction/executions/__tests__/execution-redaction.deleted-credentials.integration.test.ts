@@ -21,8 +21,13 @@ import { createRunExecutionData } from 'n8n-workflow';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
+import { ProjectService } from '@/services/project.service.ee';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
-import { createCredentials, shareCredentialWithUsers } from '@test-integration/db/credentials';
+import {
+	createCredentials,
+	shareCredentialWithProjects,
+	shareCredentialWithUsers,
+} from '@test-integration/db/credentials';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner, createUser } from '@test-integration/db/users';
 
@@ -286,7 +291,7 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 			await expectVisible(owner, workflow.id, credential.id);
 		});
 
-		it('redacts it for a project viewer, who could not use the credential', async () => {
+		it('keeps showing the execution to a project viewer when a team project owned the credential', async () => {
 			const project = await createTeamProject('Team', owner);
 			const viewer = await createMember();
 			await linkUserToProject(viewer, project, 'project:viewer');
@@ -295,13 +300,23 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 
 			await deleteCredential(credential.id);
 
-			await expectRedacted(viewer, workflow.id, credential.id, false);
-			await expect(
-				redaction.processExecution(executionUsing(workflow.id, credential.id), {
-					user: viewer,
-					redactExecutionData: false,
-				}),
-			).rejects.toThrow(ForbiddenError);
+			await expectVisible(viewer, workflow.id, credential.id);
+		});
+
+		it('keeps showing the execution to a viewer of a project the personal credential was shared with', async () => {
+			const credentialOwner = await createMember();
+			const project = await createTeamProject('Team', owner);
+			const viewer = await createMember();
+			await linkUserToProject(viewer, project, 'project:viewer');
+			const credential = await createCredentialIn(
+				await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(credentialOwner.id),
+			);
+			await shareCredentialWithProjects(credential, [project]);
+			const workflow = await createWorkflow({}, project);
+
+			await deleteCredential(credential.id);
+
+			await expectVisible(viewer, workflow.id, credential.id);
 		});
 
 		it('keeps showing the execution to a user the personal credential was shared with', async () => {
@@ -318,7 +333,7 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 			await expectVisible(credentialOwner, workflow.id, credential.id);
 		});
 
-		it('redacts it for a member of another project, who cannot reveal it', async () => {
+		it('redacts it for a member of a project the team credential was not shared with', async () => {
 			const project = await createTeamProject('Team', owner);
 			const credential = await createCredentialIn(project);
 			const workflow = await createTeamWorkflow();
@@ -326,8 +341,27 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 			await deleteCredential(credential.id);
 
 			await expectRedacted(editor, workflow.id, credential.id, false);
+			await expect(
+				redaction.processExecution(executionUsing(workflow.id, credential.id), {
+					user: editor,
+					redactExecutionData: false,
+				}),
+			).rejects.toThrow(ForbiddenError);
 			// The owner is an implicit member of every team project, so they could use it.
 			await expectVisible(owner, workflow.id, credential.id);
+		});
+
+		it('redacts it for a user the personal credential was not shared with, who cannot reveal it', async () => {
+			const credentialOwner = await createMember();
+			const credential = await createCredentialIn(
+				await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(credentialOwner.id),
+			);
+			const workflow = await createTeamWorkflow();
+
+			await deleteCredential(credential.id);
+
+			await expectRedacted(editor, workflow.id, credential.id, false);
+			await expectVisible(credentialOwner, workflow.id, credential.id);
 		});
 
 		it('keeps showing the execution to all users when the credential was global', async () => {
@@ -358,6 +392,22 @@ describe('ExecutionRedactionService with deleted credentials (integration)', () 
 
 			await expectVisible(successor, workflow.id, credential.id);
 			await expectRedacted(formerMember, workflow.id, credential.id, false);
+		});
+
+		it('moves the access to the target project when a project is deleted with a transfer', async () => {
+			const formerProject = await createTeamProject('Former home', owner);
+			const targetProject = await createTeamProject('New home', owner);
+			const successor = await createMember();
+			await linkUserToProject(successor, targetProject, 'project:viewer');
+			const credential = await createCredentialIn(formerProject);
+			const workflow = await createWorkflow({}, formerProject);
+			await deleteCredential(credential.id);
+
+			await Container.get(ProjectService).deleteProject(owner, formerProject.id, {
+				migrateToProject: targetProject.id,
+			});
+
+			await expectVisible(successor, workflow.id, credential.id);
 		});
 
 		it('removes the access of a project when n8n deletes the project', async () => {

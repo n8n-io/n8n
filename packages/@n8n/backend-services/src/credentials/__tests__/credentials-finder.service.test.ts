@@ -862,6 +862,32 @@ describe('CredentialsFinderService', () => {
 			expect(deletedAccessRepository.findIdsSharedWithTeamProject).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			{ excludeSeeOnlyRoles: true, rolesWithScopeArgs: 4 },
+			{ excludeSeeOnlyRoles: false, rolesWithScopeArgs: 3 },
+		])(
+			'asks for the same roles as for a live credential (excludeSeeOnlyRoles: $excludeSeeOnlyRoles)',
+			async ({ excludeSeeOnlyRoles, rolesWithScopeArgs }) => {
+				deletedAccessRepository.findRecordedIds.mockResolvedValue(new Set(['cred-1']));
+				deletedAccessRepository.findIdsSharedWithUser.mockResolvedValue(new Set());
+				deletedAccessRepository.findGlobalIds.mockResolvedValue(new Set());
+				accessRepository.findProjectCredentialIdsForUser.mockResolvedValue(new Set());
+				accessRepository.findGlobalProjectCredentialIds.mockResolvedValue([]);
+				const options = { ignoreGlobalUseScope: true, excludeSeeOnlyRoles };
+
+				await service.findDeletedCredentialAccessForUser(member, ['cred-1'], options);
+				const deletedCalls = roleService.rolesWithScope.mock.calls.splice(0);
+				await service.findUnusableCredentialsForUser(member, ['cred-1'], options);
+				const liveCalls = roleService.rolesWithScope.mock.calls;
+
+				expect(deletedCalls).toHaveLength(2);
+				for (const call of deletedCalls) expect(call).toHaveLength(rolesWithScopeArgs);
+				expect(deletedCalls.map((call) => [call[0], call[1], call[3]])).toEqual(
+					liveCalls.map((call) => [call[0], call[1], call[3]]),
+				);
+			},
+		);
+
 		it('counts team-project credentials for the owner, who is in every team project', async () => {
 			deletedAccessRepository.findRecordedIds.mockResolvedValue(new Set(['team', 'personal']));
 			deletedAccessRepository.findIdsSharedWithUser.mockResolvedValue(new Set());

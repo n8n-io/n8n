@@ -552,11 +552,14 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		if (credentialIds.size === 0) {
 			return { inaccessible: new Set(), deleted: new Set(), recorded: new Set() };
 		}
+		// Seeing the output of a run is not using the credential, so a see-only role counts.
+		// Live and deleted credentials get the same options.
+		const usability = { ...options, excludeSeeOnlyRoles: false };
 		const { inaccessible, deleted } =
 			await this.credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser(
 				user,
 				[...credentialIds],
-				{ ...options, excludeSeeOnlyRoles: false },
+				usability,
 			);
 		if (deleted.length === 0) {
 			return { inaccessible: new Set(inaccessible), deleted: new Set(), recorded: new Set() };
@@ -568,7 +571,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			await this.credentialsPermissionChecker.findDeletedCredentialAccessForUser(
 				user,
 				deleted,
-				options,
+				usability,
 			);
 		const unusableDeleted = deleted.filter((id) => !usable.has(id));
 		return {

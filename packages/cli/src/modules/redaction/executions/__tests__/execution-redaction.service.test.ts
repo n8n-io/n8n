@@ -1970,7 +1970,7 @@ describe('ExecutionRedactionService', () => {
 				expect(fullItemRedactionStrategy.apply).not.toHaveBeenCalled();
 			});
 
-			it('asks for the access of the deleted credentials only', async () => {
+			it('asks for the access of the deleted credentials only, with the live options', async () => {
 				credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser.mockResolvedValue({
 					inaccessible: ['cred-2'],
 					deleted: ['cred-1'],
@@ -1989,7 +1989,10 @@ describe('ExecutionRedactionService', () => {
 
 				expect(
 					credentialsPermissionChecker.findDeletedCredentialAccessForUser,
-				).toHaveBeenCalledWith(member, ['cred-1'], { ignoreGlobalUseScope: true });
+				).toHaveBeenCalledWith(member, ['cred-1'], {
+					ignoreGlobalUseScope: true,
+					excludeSeeOnlyRoles: false,
+				});
 				const [, context] = fullItemRedactionStrategy.apply.mock.calls[0];
 				expect(context.enforceCredentialUsabilityRedaction).toBe(true);
 				expect(context.inaccessibleCredentialIds).toEqual(['cred-2']);
