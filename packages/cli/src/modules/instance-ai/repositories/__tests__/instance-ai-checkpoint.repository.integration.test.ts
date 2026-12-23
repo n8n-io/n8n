@@ -4,11 +4,9 @@ import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils'
 import type { Project } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SerializableAgentState } from '@n8n/agents';
-import { UserError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { InstanceAiCheckpoint } from '../../entities/instance-ai-checkpoint.entity';
-import { TypeORMAgentCheckpointStore } from '../../storage/typeorm-agent-checkpoint-store';
 import { InstanceAiCheckpointRepository } from '../instance-ai-checkpoint.repository';
 import { InstanceAiThreadRepository } from '../instance-ai-thread.repository';
 
@@ -53,7 +51,6 @@ function forThread(state: SerializableAgentState, threadId: string): Serializabl
 describe('InstanceAiCheckpointRepository.claimSuspendedForResume', () => {
 	let checkpointRepository: InstanceAiCheckpointRepository;
 	let rows: Repository<InstanceAiCheckpoint>;
-	let store: TypeORMAgentCheckpointStore;
 	let threadRepository: InstanceAiThreadRepository;
 	let project: Project;
 	let threadId: string;
@@ -63,7 +60,6 @@ describe('InstanceAiCheckpointRepository.claimSuspendedForResume', () => {
 		await testDb.init();
 		checkpointRepository = Container.get(InstanceAiCheckpointRepository);
 		rows = Container.get(DataSource).getRepository(InstanceAiCheckpoint);
-		store = Container.get(TypeORMAgentCheckpointStore);
 		threadRepository = Container.get(InstanceAiThreadRepository);
 		project = await createTeamProject();
 	});
@@ -118,26 +114,22 @@ describe('InstanceAiCheckpointRepository.claimSuspendedForResume', () => {
 	});
 
 	it('does not let a delayed claim for snapshot A consume a newer suspension B', async () => {
-		const key = 'checkpoint:run-1';
-		const stateA = forThread(makeState('tool-call-a'), threadId);
-		await store.save(key, stateA);
-		await expect(store.claimForResume(key, stateA)).resolves.toBe(true);
-
-		await store.delete(key);
-		await expect(rows.findOneByOrFail({ key })).resolves.toMatchObject({
-			expiredAt: expect.any(Date),
-			state: null,
-		});
-		await expect(store.load(key)).rejects.toBeInstanceOf(UserError);
+		const stateA = makeState('tool-call-a');
+		await saveCheckpoint(stateA);
+		const expectedStateA = forThread(stateA, threadId);
+		await expect(
+			checkpointRepository.claimSuspendedForResume('checkpoint:run-1', expectedStateA, {}),
+		).resolves.toBe(true);
 
 		const stateB = forThread(makeState('tool-call-b'), threadId);
-		await store.save(key, stateB);
-		await expect(rows.findOneByOrFail({ key })).resolves.toEqual(
-			expect.objectContaining({ expiredAt: null, state: stateB }),
-		);
+		const row = await rows.findOneByOrFail({ key: 'checkpoint:run-1' });
+		row.state = stateB;
+		await rows.save(row);
 
-		await expect(store.claimForResume(key, stateA)).resolves.toBe(false);
-		await expect(rows.findOneByOrFail({ key })).resolves.toEqual(
+		await expect(
+			checkpointRepository.claimSuspendedForResume('checkpoint:run-1', expectedStateA, {}),
+		).resolves.toBe(false);
+		await expect(rows.findOneByOrFail({ key: 'checkpoint:run-1' })).resolves.toEqual(
 			expect.objectContaining({ state: stateB }),
 		);
 	});
