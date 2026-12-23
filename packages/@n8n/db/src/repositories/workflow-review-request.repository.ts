@@ -210,7 +210,8 @@ export class WorkflowReviewRequestRepository {
 		const approved = new Set<string>();
 
 		for (const chunk of chunkIds(versions)) {
-			const rows = await this.managerFor(ctx)
+			const rows = await this.table
+				.managerFor(ctx)
 				.createQueryBuilder(WorkflowReviewRequestWorkflow, 'requestWorkflow')
 				.innerJoin(
 					WorkflowReviewRequest,
