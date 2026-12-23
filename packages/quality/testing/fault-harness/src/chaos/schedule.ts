@@ -17,7 +17,8 @@ export function random(seed: number) {
 	};
 }
 
-const upstream = z.enum(['postgres', 'redis']);
+/** A container a network fault slows or cuts traffic to: a service, or an n8n container by name. */
+const upstream = z.enum(['postgres', 'redis', 'engine-postgres', 'main', 'engine']);
 export const MAX_TIMER_MS = 2_147_483_647;
 
 const ms = z.number().int().nonnegative().max(MAX_TIMER_MS);
@@ -55,6 +56,8 @@ export interface MenuOptions {
 	kinds: FaultKind[];
 	/** Hook points declared for the stack that a `hook` fault may arm. */
 	hookPoints?: string[];
+	/** Containers each target may lose its link to; default Postgres and Redis. */
+	upstreams?: Record<string, readonly Upstream[]>;
 	maxFaultMs?: number;
 }
 
@@ -72,16 +75,20 @@ const targetsFor = (menu: MenuOptions, kind: FaultKind): string[] =>
 			? (menu.hookTargets ?? menu.targets)
 			: menu.targets;
 
+const upstreamsFor = (menu: MenuOptions, target: string): readonly Upstream[] =>
+	menu.upstreams?.[target] ?? ['postgres', 'redis'];
+
 const allows = (menu: MenuOptions, fault: Fault): boolean =>
 	targetsFor(menu, fault.kind).includes(fault.target) &&
-	(fault.kind !== 'hook' || (menu.hookPoints ?? []).includes(fault.point));
+	(fault.kind !== 'hook' || (menu.hookPoints ?? []).includes(fault.point)) &&
+	(!('to' in fault) || upstreamsFor(menu, fault.target).includes(fault.to));
 
 function faultFrom(rng: ReturnType<typeof random>, menu: MenuOptions): Fault {
 	const maxMs = maxFaultMs(menu);
 	const kind = rng.pick(usableKinds(menu));
 	const target = rng.pick(targetsFor(menu, kind));
 	const forMs = rng.int(1_000, maxMs);
-	const to = rng.pick(['postgres', 'redis'] as const);
+	const to = rng.pick(upstreamsFor(menu, target));
 	switch (kind) {
 		case 'kill':
 		case 'stop':

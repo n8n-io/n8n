@@ -43,7 +43,7 @@ describe('Workload', () => {
 					return { result: Promise.resolve({ status: 200, body: '1', ms: 1 }), abort: () => {} };
 				},
 			},
-		} as unknown as Pick<HarnessStack, 'api' | 'db' | 'redis'>;
+		} as unknown as Pick<HarnessStack, 'api' | 'db' | 'redis' | 'engineDb'>;
 		const workload = await Workload.setup(harness);
 		workload.start(rate, 20_000);
 		vi.advanceTimersByTime(10_000);
