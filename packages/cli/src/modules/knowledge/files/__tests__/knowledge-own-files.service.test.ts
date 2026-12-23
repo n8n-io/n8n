@@ -481,7 +481,7 @@ describe('KnowledgeOwnFilesService.deleteAll', () => {
 				'agent-1',
 				transactionCtx,
 			);
-			expect(collectionRepository.deletePrivate).toHaveBeenCalledExactlyOnceWith(
+			expect(collectionRepository.deletePrivateCollection).toHaveBeenCalledExactlyOnceWith(
 				'private-1',
 				transactionCtx,
 			);
@@ -510,7 +510,7 @@ describe('KnowledgeOwnFilesService.deleteAll', () => {
 
 		expect(collectionRepository.lockInProject).not.toHaveBeenCalled();
 		expect(collectionFileRepository.findStorageReferencesByCollectionId).not.toHaveBeenCalled();
-		expect(collectionRepository.deletePrivate).not.toHaveBeenCalled();
+		expect(collectionRepository.deletePrivateCollection).not.toHaveBeenCalled();
 		expect(collectionFileRepository.deleteDatabaseContent).toHaveBeenCalledWith(
 			['agent-db-key'],
 			expect.anything(),

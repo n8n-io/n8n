@@ -95,15 +95,16 @@ export class KnowledgeOwnFilesService {
 
 			// The lock makes an upload to the private collection wait, so the read below finds its file.
 			const collection = await this.collectionRepository.findPrivateByAgentId(agentId, ctx);
-			const hasCollection =
-				collection !== null &&
-				(await this.collectionRepository.lockInProject(
-					collection.id,
-					collection.projectId,
-					'agent',
-					ctx,
-				));
-			const collectionFiles = hasCollection
+			const isCollectionLocked = collection
+				? await this.collectionRepository.lockInProject(
+						collection.id,
+						collection.projectId,
+						'agent',
+						ctx,
+					)
+				: false;
+			const canDeleteCollection = collection !== null && isCollectionLocked;
+			const collectionFiles = canDeleteCollection
 				? await this.collectionFileRepository.findStorageReferencesByCollectionId(
 						collection.id,
 						ctx,
@@ -116,8 +117,8 @@ export class KnowledgeOwnFilesService {
 			]);
 			await this.collectionFileRepository.deleteDatabaseContent(databaseKeys, ctx);
 			await this.fileRepository.deleteByAgentId(agentId, ctx);
-			if (hasCollection) {
-				await this.collectionRepository.deletePrivate(collection.id, ctx);
+			if (canDeleteCollection) {
+				await this.collectionRepository.deletePrivateCollection(collection.id, ctx);
 			}
 
 			return filesStoredOutsideDatabase;

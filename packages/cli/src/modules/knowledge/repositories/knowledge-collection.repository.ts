@@ -494,7 +494,7 @@ export class KnowledgeCollectionRepository {
 	}
 
 	/** The database cascade deletes the file, vector store and share rows too. */
-	async deletePrivate(id: string, ctx: OperationContext): Promise<void> {
+	async deletePrivateCollection(id: string, ctx: OperationContext): Promise<void> {
 		await this.table.managerFor(ctx).delete(KnowledgeCollection, { id, kind: 'agent' });
 	}
 
