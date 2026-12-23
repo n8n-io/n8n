@@ -1776,6 +1776,50 @@ export function describeTestChatAcrossMains(
 				expect(mainA.replay).toHaveBeenCalledTimes(1);
 			});
 
+			it('leaves the actions that a Run did not start to another main when the Run loses the lock', async () => {
+				const lost = new AbortController();
+				// The lease of main A expires during its first action, so main B gets the lock.
+				const mainA = startMain('main-a', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (_key, fn) => await fn(lost.signal),
+					}),
+				);
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainB, testChatId, 'Send_Slack');
+				const second = await lockedTurn(mainB, testChatId, 'Send_Slack');
+				const actionIds = [first.toolCallId, second.toolCallId];
+				let finish!: () => void;
+				const finished = new Promise<void>((resolve) => (finish = resolve));
+				mainA.replay.mockImplementationOnce(async () => {
+					lost.abort();
+					await finished;
+					return { ok: true };
+				});
+
+				const runOnA = commitOn(mainA, testChatId, actionIds);
+				await vi.waitFor(() => expect(mainA.replay).toHaveBeenCalled());
+				const runOnB = await commitOn(mainB, testChatId, actionIds);
+				finish();
+
+				expect(runOnB.results.map((result) => result.status)).toEqual([
+					'already_committed',
+					'done',
+				]);
+				await expect(runOnA).resolves.toMatchObject({
+					results: [
+						{ actionId: first.toolCallId, status: 'done' },
+						{
+							actionId: second.toolCallId,
+							status: 'failed',
+							error: expect.stringContaining('did not run'),
+						},
+					],
+				});
+				expect(mainA.replay).toHaveBeenCalledTimes(1);
+				expect(mainB.replay).toHaveBeenCalledTimes(1);
+			});
+
 			/** Main A drops the save of a turn, because a Run on main B saved the chat first. */
 			async function dropSave(mainA: Main, mainB: Main, testChatId: string) {
 				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');

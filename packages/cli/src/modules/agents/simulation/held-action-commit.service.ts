@@ -100,16 +100,6 @@ export class HeldActionCommitService {
 		if (!session) {
 			throw new NotFoundError('Test chat session not found.');
 		}
-		/** The shared claim of each action of this commit, to give back only that claim. */
-		const sharedClaims = new Map<string, HeldActionClaim>();
-		/** Gives back the claims of a replay that did not start: nothing was sent. */
-		const release = async (actionId: string) => {
-			session.abortCommitAction(actionId);
-			const shared = sharedClaims.get(actionId);
-			sharedClaims.delete(actionId);
-			if (shared) await this.simulationSessions.releaseHeldAction(owner, actionId, shared);
-		};
-
 		const committedAt = new Date().toISOString();
 		const results: (AgentTestRunCommitActionResult | undefined)[] = Array.from(
 			{ length: input.actionIds.length },
@@ -149,31 +139,6 @@ export class HeldActionCommitService {
 				};
 				continue;
 			}
-			// Another main can hold the same world and run a commit at the same time.
-			const claimed = await this.simulationSessions
-				.claimHeldAction(owner, actionId)
-				.catch((error: unknown) => {
-					this.logger.warn('[SafeTesting] Failed to claim a held action', {
-						actionId,
-						error: error instanceof Error ? error.message : String(error),
-					});
-					return 'failed' as const;
-				});
-			if (claimed === undefined || claimed === 'failed') {
-				session.abortCommitAction(actionId);
-				if (claimed === undefined) alreadyCommittedCount += 1;
-				results[index] =
-					claimed === undefined
-						? { actionId, toolName: claim.action.toolName, status: 'already_committed' }
-						: {
-								actionId,
-								toolName: claim.action.toolName,
-								status: 'failed',
-								error: 'The held action could not be claimed, so it did not run. Try again.',
-							};
-				continue;
-			}
-			sharedClaims.set(actionId, claimed);
 			pending.push({ index, action: claim.action });
 		}
 
@@ -190,10 +155,12 @@ export class HeldActionCommitService {
 			});
 
 		// The replay did not start, so nothing was sent: hold the claimed actions again.
-		const abortPending = async (errorStage: NonNullable<RunOutcome['error_stage']>) => {
-			for (const item of pending) await release(item.action.actionId);
+		const abortPending = (errorStage: NonNullable<RunOutcome['error_stage']>) => {
+			for (const item of pending) session.abortCommitAction(item.action.actionId);
 			trackRun({ done_count: 0, failed_count: pending.length, error_stage: errorStage });
 		};
+		/** Pending actions that another main claimed first, or whose claim failed. */
+		let notClaimedCount = 0;
 
 		if (pending.length > 0) {
 			let runtime;
@@ -212,7 +179,7 @@ export class HeldActionCommitService {
 					}),
 				});
 			} catch (error) {
-				await abortPending('runtime');
+				abortPending('runtime');
 				throw error;
 			}
 
@@ -226,7 +193,7 @@ export class HeldActionCommitService {
 						[...runtime.agent.declaredTools, ...mcpTools].map((tool) => [tool.name, tool]),
 					);
 				} catch (error) {
-					await abortPending('tools');
+					abortPending('tools');
 					throw error;
 				}
 
@@ -245,15 +212,19 @@ export class HeldActionCommitService {
 
 				for (const item of pending) {
 					const { action, index } = item;
-					const tool = toolsByName.get(action.toolName);
-					if (!tool?.handler) {
-						await release(action.actionId);
+					/** Holds the action again. Only for a replay that sent nothing. */
+					const notRun = (error: string) => {
+						session.abortCommitAction(action.actionId);
 						results[index] = {
 							actionId: action.actionId,
 							toolName: action.toolName,
 							status: 'failed',
-							error: 'Tool is no longer available on this agent.',
+							error,
 						};
+					};
+					const tool = toolsByName.get(action.toolName);
+					if (!tool?.handler) {
+						notRun('Tool is no longer available on this agent.');
 						continue;
 					}
 
@@ -272,15 +243,40 @@ export class HeldActionCommitService {
 					// Another main can work on the chat now, so start no more real actions. An action
 					// that already runs cannot be undone: it ends, and its result is saved.
 					if (lockLost.aborted) notRunError = LOCK_LOST_MESSAGE;
-					// Nothing was sent, so release the claim.
 					if (notRunError !== undefined) {
-						await release(action.actionId);
+						notRun(notRunError);
+						continue;
+					}
+
+					// Another main can run the same action after this main loses the lock. Claim it only
+					// now, so that main does not take an action that waits in this Run for one that ran.
+					let claim: HeldActionClaim | undefined;
+					try {
+						claim = await this.simulationSessions.claimHeldAction(owner, action.actionId);
+					} catch (error) {
+						this.logger.warn('[SafeTesting] Failed to claim a held action', {
+							actionId: action.actionId,
+							error: error instanceof Error ? error.message : String(error),
+						});
+						notClaimedCount += 1;
+						notRun('The held action could not be claimed, so it did not run. Try again.');
+						continue;
+					}
+					if (claim === undefined) {
+						notClaimedCount += 1;
+						alreadyCommittedCount += 1;
+						session.abortCommitAction(action.actionId);
 						results[index] = {
 							actionId: action.actionId,
 							toolName: action.toolName,
-							status: 'failed',
-							error: notRunError,
+							status: 'already_committed',
 						};
+						continue;
+					}
+					// The lock can go during the claim. No `await` between this check and the handler.
+					if (lockLost.aborted) {
+						notRun(LOCK_LOST_MESSAGE);
+						await this.simulationSessions.releaseHeldAction(owner, action.actionId, claim);
 						continue;
 					}
 
@@ -298,15 +294,12 @@ export class HeldActionCommitService {
 						});
 						// A policy refusal is returned, not thrown. Nothing was sent, so release the claim.
 						if (isPolicyRefusal(output)) {
-							await release(action.actionId);
-							results[index] = {
-								actionId: action.actionId,
-								toolName: action.toolName,
-								status: 'failed',
-								error: toSafeErrorMessage(
+							notRun(
+								toSafeErrorMessage(
 									isRecord(output) && typeof output.message === 'string' ? output.message : '',
 								),
-							};
+							);
+							await this.simulationSessions.releaseHeldAction(owner, action.actionId, claim);
 							continue;
 						}
 						session.completeCommitAction(action.actionId, committedAt);
@@ -337,9 +330,9 @@ export class HeldActionCommitService {
 				}
 			} finally {
 				await this.runtimeLoader.closeRuntime(runtime.agent, input.agentId);
-				// Another main can run the next commit, so it must see which actions ran. After a lost
-				// lock with no action started, a save adds nothing and can drop the turn of that main.
-				if (started || !lockLost.aborted) await session.saveWorld();
+				// Another main can run the next commit, so it must see which actions ran. With no action
+				// started, a save adds nothing, and after a lost lock it can drop the turn of that main.
+				if (started) await session.saveWorld();
 			}
 		}
 
@@ -347,12 +340,13 @@ export class HeldActionCommitService {
 			(result): result is AgentTestRunCommitActionResult => result !== undefined,
 		);
 		// A double submit or a retry of actions that all ran or failed before replays nothing, so it
-		// has no event. Only a newly claimed action counts as a replay.
-		if (pending.length > 0) {
-			// Every claimed action ends as done or failed. Earlier failures and unknown ids are
+		// has no event. An action that this Run could not claim does not count as a replay.
+		const replayCount = pending.length - notClaimedCount;
+		if (replayCount > 0) {
+			// Every other pending action ends as done or failed. Earlier failures and unknown ids are
 			// reported as failed in the response, but did not run in this request.
 			const doneCount = pending.filter(({ index }) => results[index]?.status === 'done').length;
-			trackRun({ done_count: doneCount, failed_count: pending.length - doneCount });
+			trackRun({ done_count: doneCount, failed_count: replayCount - doneCount });
 		}
 
 		return { committedAt, results: reported };

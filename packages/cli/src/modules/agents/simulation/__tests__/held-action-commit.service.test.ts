@@ -701,6 +701,7 @@ describe('HeldActionCommitService', () => {
 		const buildError = new Error('Runtime build failed');
 		runtimeLoader.loadRuntime.mockRejectedValueOnce(buildError);
 		telemetry.track.mockClear();
+		simulationSessions.claimHeldAction.mockClear();
 
 		await expect(
 			service.commitHeldActions({ ...input, actionIds: ['tc-1', 'tc-2', 'tc-3', 'tc-4'] }),
@@ -723,6 +724,7 @@ describe('HeldActionCommitService', () => {
 			},
 		);
 		expect(realSlack).toHaveBeenCalledTimes(1);
+		expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 		// The replay did not start, so the actions are held again and can run later.
 		expect(session.getHeldAction('tc-3')?.failedAt).toBeUndefined();
 		expect(session.beginCommitAction('tc-3').status).toBe('ready');
@@ -772,6 +774,7 @@ describe('HeldActionCommitService', () => {
 		);
 		expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(agent, 'agent-1');
 		expect(realSlack).not.toHaveBeenCalled();
+		expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 		expect(session.beginCommitAction('tc-1').status).toBe('ready');
 	});
 
@@ -1083,25 +1086,27 @@ describe('HeldActionCommitService', () => {
 			const { runtimeLoader } = makeRuntime([
 				{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
 			]);
+			const telemetry = mock<TelemetryProxy>();
 			const service = new HeldActionCommitService(
 				mock<Logger>(),
 				simulationSessions,
 				runtimeLoader,
-				mock<TelemetryProxy>(),
+				telemetry,
 			);
-			const commit = async () =>
+			const commit = async (actionIds = ['tc-1']) =>
 				await service.commitHeldActions({
 					agentId: 'agent-1',
 					projectId: 'project-1',
 					user,
 					testChatId: 'chat-1',
-					actionIds: ['tc-1'],
+					actionIds,
 				});
-			return { session, realSlack, saveWorld, simulationSessions, commit };
+			return { session, realSlack, saveWorld, simulationSessions, telemetry, commit };
 		}
 
 		it('does not run an action that another main claimed', async () => {
-			const { session, realSlack, simulationSessions, commit } = await heldSession();
+			const { session, realSlack, saveWorld, simulationSessions, telemetry, commit } =
+				await heldSession();
 			simulationSessions.claimHeldAction.mockResolvedValue(undefined);
 
 			await expect(commit()).resolves.toMatchObject({
@@ -1111,6 +1116,68 @@ describe('HeldActionCommitService', () => {
 			});
 			expect(realSlack).not.toHaveBeenCalled();
 			// The claim of this main is given back, so it does not hold the action.
+			expect(session.beginCommitAction('tc-1').status).toBe('ready');
+			expect(simulationSessions.releaseHeldAction).not.toHaveBeenCalled();
+			// This Run changed nothing, so it saves nothing and has no event.
+			expect(saveWorld).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('counts an action that another main claimed as already committed, not as failed', async () => {
+			const { session, realSlack, simulationSessions, telemetry, commit } = await heldSession();
+			await captureHeldWrite(session, 'slack_post_message', 'tc-2', { text: 'Two' }, realSlack);
+			await captureHeldWrite(session, 'slack_post_message', 'tc-3', { text: 'Three' }, realSlack);
+			simulationSessions.claimHeldAction.mockImplementation(async (_owner, actionId) => {
+				if (actionId === 'tc-1') return undefined;
+				if (actionId === 'tc-2') throw new Error('store down');
+				return { token: 'claim-3' };
+			});
+
+			const { results } = await commit(['tc-1', 'tc-2', 'tc-3']);
+
+			expect(results.map(({ actionId, status }) => [actionId, status])).toEqual([
+				['tc-1', 'already_committed'],
+				['tc-2', 'failed'],
+				['tc-3', 'done'],
+			]);
+			expect(realSlack).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
+				expect.objectContaining({
+					requested_count: 3,
+					done_count: 1,
+					failed_count: 0,
+					already_committed_count: 1,
+					already_failed_count: 0,
+				}),
+			);
+		});
+
+		it('gives the shared claim back when the lock is lost during the claim', async () => {
+			const { session, realSlack, simulationSessions, commit } = await heldSession();
+			const lost = new AbortController();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: lost.signal,
+				release: async () => {},
+			});
+			simulationSessions.claimHeldAction.mockImplementation(async () => {
+				lost.abort();
+				return { token: 'claim-1' };
+			});
+
+			await expect(commit()).resolves.toMatchObject({
+				results: [
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				],
+			});
+
+			expect(realSlack).not.toHaveBeenCalled();
+			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: 'chat-1' }),
+				'tc-1',
+				{ token: 'claim-1' },
+			);
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 
@@ -1155,15 +1222,11 @@ describe('HeldActionCommitService', () => {
 
 			expect(realSlack).not.toHaveBeenCalled();
 			expect(saveWorld).not.toHaveBeenCalled();
-			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
-				expect.objectContaining({ testChatId: 'chat-1' }),
-				'tc-1',
-				{ token: 'claim-1' },
-			);
+			expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 
-		it('gives the shared claim back when the tool is gone, as nothing was sent', async () => {
+		it('takes no shared claim when the tool is gone, as nothing is sent', async () => {
 			const { session, simulationSessions } = await heldSession();
 			const { runtimeLoader } = makeRuntime([]);
 			const service = new HeldActionCommitService(
@@ -1181,11 +1244,7 @@ describe('HeldActionCommitService', () => {
 				actionIds: ['tc-1'],
 			});
 
-			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
-				expect.objectContaining({ testChatId: 'chat-1' }),
-				'tc-1',
-				{ token: 'claim-1' },
-			);
+			expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 	});
