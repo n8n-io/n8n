@@ -41,7 +41,6 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'add-webhooks-triggers-and-pollers',
 	'remove-triggers-and-pollers',
 	'relay-execution-lifecycle-event',
-	// A debounce by command name would drop all but the last of several sessions.
 	'close-push-connections',
 	'relay-chat-stream-event',
 	'relay-agent-execution-update',
