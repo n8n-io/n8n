@@ -837,10 +837,9 @@ describe('JobProcessor', () => {
 
 			await jobProcessor.processJob(job);
 
-			const finished = job.progress.mock.calls
+			return job.progress.mock.calls
 				.map(([msg]) => msg as JobMessage)
-				.find((msg) => msg.kind === 'job-finished');
-			return JSON.parse(JSON.stringify(finished)) as { error: unknown };
+				.find((msg) => msg.kind === 'job-finished') as { error?: unknown };
 		};
 
 		it('should send only the fields that the waiting process reads', async () => {
