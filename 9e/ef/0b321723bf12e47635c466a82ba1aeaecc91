@@ -1,0 +1,9 @@
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 43-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9eef0b321723bf12e47635c466a82ba1aeaecc91",
+  "prompts": {}
+}
