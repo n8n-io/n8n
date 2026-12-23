@@ -1694,7 +1694,7 @@ export class WorkflowExecute {
 		executionData: IExecuteData;
 		runData: IRunData;
 	}) {
-		const { nodesToBeExecuted } = handleRequest({
+		const { nodesToBeExecuted, resumingEntry } = handleRequest({
 			workflow,
 			currentNode,
 			request,
@@ -1702,6 +1702,12 @@ export class WorkflowExecute {
 			executionData,
 			runData,
 		});
+
+		const isV1Order = workflow.settings.executionOrder === 'v1';
+		if (isV1Order) {
+			nodesToBeExecuted.reverse();
+			this.pushExecutionStack(resumingEntry);
+		}
 
 		for (const nodeData of nodesToBeExecuted) {
 			this.addNodeToBeExecuted(
@@ -1714,6 +1720,10 @@ export class WorkflowExecute {
 				nodeData.nodeRunIndex,
 				nodeData.metadata,
 			);
+		}
+
+		if (!isV1Order) {
+			this.runExecutionData.executionData!.nodeExecutionStack.push(resumingEntry);
 		}
 	}
 
