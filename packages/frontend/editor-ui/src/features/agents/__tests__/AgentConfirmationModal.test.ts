@@ -7,7 +7,7 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { useUIStore } from '@/app/stores/ui.store';
 
-import AgentConfirmationModal from '../components/AgentConfirmationModal.vue';
+import AgentConfirmationModal from '@/features/agents/components/AgentConfirmationModal.vue';
 import { AgentModalTestStub } from './utils/AgentModalTestStub';
 
 configure({ testIdAttribute: 'data-testid' });
