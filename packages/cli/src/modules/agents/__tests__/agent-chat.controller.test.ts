@@ -20,10 +20,11 @@ import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemet
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { InstanceSettings } from 'n8n-core';
+import { testCluster } from './test-utils/cluster';
 import type { Publisher, Subscriber, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
+import type { AgentStreamChannel } from '../queue/agent-stream-channel.service';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import type { AgentMessageQueue } from '../entities/agent-message-queue.entity';
 import type { AgentExecutionService } from '../agent-execution.service';
@@ -39,6 +40,8 @@ import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentTestScenariosService } from '../agent-test-scenarios.service';
 import { AgentChatRelayService } from '../agent-chat-relay.service';
+import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentsService } from '../agents.service';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import {
@@ -108,10 +111,11 @@ function makeController() {
 	});
 	const previewStreams = new AgentQueuedTestStreamService(
 		mock<Publisher>(),
-		mock<InstanceSettings>({ isMultiMain: false }),
+		testCluster(),
 		mock<AgentMessageQueueRepository>(),
 		mockLogger(),
 		mock<Subscriber>(),
+		mock<AgentStreamChannel>({ enabled: false }),
 	);
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
@@ -134,7 +138,16 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
+		new AgentChatRelayService(
+			messageQueue,
+			previewStreams,
+			agentChatAttachmentService,
+			mock<AgentTurnPlacement>({ queueFull: async () => false }),
+			mock<AgentTurnGate>({
+				enterIntake: async () => () => {},
+				openStream: () => () => {},
+			}),
+		),
 		plans,
 		goalBasedTelemetry,
 		agentTestScenariosService,

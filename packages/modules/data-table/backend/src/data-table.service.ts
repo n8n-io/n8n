@@ -44,7 +44,7 @@ import type {
 	DataTableColumnType,
 	DataTableRowReturnWithState,
 } from 'n8n-workflow';
-import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workflow';
+import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, getGlobalState, validateFieldType } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
@@ -321,6 +321,8 @@ export class DataTableService {
 			async () => await this.dataTableStorageService.findDataTablesSize(),
 		);
 
+		const defaultZone = getGlobalState().defaultTimezone;
+
 		const { insertedRowCount, estimatedBytes } = await this.transactionRunner.run(
 			{},
 			async (ctx) => {
@@ -329,7 +331,9 @@ export class DataTableService {
 				let insertedRows = 0;
 
 				for await (const rowsBatch of rowBatches) {
-					const transformedRows = this.validateAndTransformRows(rowsBatch, columns);
+					const transformedRows = this.validateAndTransformRows(rowsBatch, columns, {
+						defaultZone,
+					});
 
 					estimatedBytes += this.estimateRowsSize(transformedRows);
 					if (estimatedBytes > remainingBytes) {
@@ -547,12 +551,14 @@ export class DataTableService {
 		projectId: string,
 		rows: DataTableRows,
 		returnType?: T,
+		options?: { defaultZone?: string },
 	): Promise<DataTableInsertRowsResult<T>>;
 	async insertRows(
 		dataTableId: string,
 		projectId: string,
 		rows: DataTableRows,
 		returnType: DataTableInsertRowsReturnType = 'count',
+		options?: { defaultZone?: string },
 	) {
 		await this.validateDataTableSize();
 		await this.validateDataTableExists(dataTableId, projectId);
@@ -560,7 +566,9 @@ export class DataTableService {
 		const { result, estimatedBytes } = await this.dataTableColumnRepository.manager.transaction(
 			async (trx) => {
 				const columns = await this.dataTableColumnRepository.getColumns(dataTableId, trx);
-				const transformedRows = this.validateAndTransformRows(rows, columns);
+				const transformedRows = this.validateAndTransformRows(rows, columns, {
+					defaultZone: options?.defaultZone,
+				});
 
 				const inserted = await this.dataTableRowsRepository.insertRows(
 					dataTableId,
@@ -685,7 +693,7 @@ export class DataTableService {
 			throw new DataTableValidationError('Data columns must not be empty');
 		}
 
-		const [transformedData] = this.validateAndTransformRows([data], columns, false);
+		const [transformedData] = this.validateAndTransformRows([data], columns);
 		const transformedFilter = this.validateAndTransformFilters(filter, columns);
 
 		return { data: transformedData, filter: transformedFilter };
@@ -862,11 +870,14 @@ export class DataTableService {
 	private validateAndTransformRows(
 		rows: DataTableRows,
 		columns: Array<{ name: string; type: DataTableColumnType }>,
-		includeSystemColumns = false,
-		forFilter = false,
+		options: {
+			includeSystemColumns?: boolean;
+			forFilter?: boolean;
+			defaultZone?: string;
+		} = {},
 	): DataTableRows {
 		// Include system columns like 'id' if requested
-		const allColumns = includeSystemColumns
+		const allColumns = options.includeSystemColumns
 			? [
 					...Object.entries(DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP).map(([name, type]) => ({
 						name,
@@ -885,12 +896,7 @@ export class DataTableService {
 				if (!columnNames.has(key)) {
 					throw new DataTableValidationError(`unknown column name '${key}'`);
 				}
-				transformedRow[key] = this.validateAndTransformCell(
-					row[key],
-					key,
-					columnTypeMap,
-					forFilter,
-				);
+				transformedRow[key] = this.validateAndTransformCell(row[key], key, columnTypeMap, options);
 			}
 			return transformedRow;
 		});
@@ -899,14 +905,14 @@ export class DataTableService {
 	/**
 	 * Validates a cell value against its column type and converts it if needed.
 	 *
-	 * @param forFilter If `true`, returns dates as `Date` objects.
+	 * @param options.forFilter If `true`, returns dates as `Date` objects.
 	 * Otherwise, returns dates as ISO 8601 strings in UTC.
 	 */
 	private validateAndTransformCell(
 		cell: DataTableColumnJsType,
 		key: string,
 		columnTypeMap: Map<string, string>,
-		forFilter = false,
+		options: { forFilter?: boolean; defaultZone?: string } = {},
 	): DataTableColumnJsType {
 		if (cell === null) return null;
 
@@ -919,6 +925,7 @@ export class DataTableService {
 		const validationResult = validateFieldType(key, cell, fieldType, {
 			strict: false, // Allow type coercion (e.g., string numbers to numbers)
 			parseStrings: false,
+			defaultZone: options.defaultZone,
 		});
 
 		if (!validationResult.valid) {
@@ -928,7 +935,7 @@ export class DataTableService {
 		}
 
 		if (columnType === 'date') {
-			if (forFilter && cell instanceof Date) {
+			if (options.forFilter && cell instanceof Date) {
 				return cell;
 			}
 			const parsed = validationResult.newValue;
@@ -939,7 +946,7 @@ export class DataTableService {
 			}
 			// TypeORM passes strings unchanged, which can cause incorrect date comparisons.
 			// Return a `Date` for filters so TypeORM can format it for the database.
-			return forFilter ? parsed.toJSDate() : parsed.toUTC().toISO();
+			return options.forFilter ? parsed.toJSDate() : parsed.toUTC().toISO();
 		}
 
 		return validationResult.newValue as DataTableColumnJsType;
@@ -998,8 +1005,7 @@ export class DataTableService {
 				};
 			}),
 			columns,
-			true,
-			true,
+			{ includeSystemColumns: true, forFilter: true },
 		);
 
 		const columnTypeMap = new Map<string, DataTableColumnType>([

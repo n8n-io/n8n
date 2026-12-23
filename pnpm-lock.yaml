@@ -4480,9 +4480,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-      zod-to-json-schema:
-        specifier: 'catalog:'
-        version: 3.25.2(zod@4.6.7)
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -11454,6 +11451,9 @@ importers:
       oxlint-tsgolint:
         specifier: 'catalog:'
         version: 7.0.2007
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.16
       typescript:
         specifier: catalog:typescript
         version: 7.1.2

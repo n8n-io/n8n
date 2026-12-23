@@ -102,6 +102,19 @@ export interface StoredLeaseDigest {
 	revoked: boolean;
 }
 
+export interface LeaseStatusRow {
+	key: StoredLeaseKey;
+	fencingToken: number;
+	failedStartAttempts: number;
+	lastError: string | null;
+	ready: boolean;
+	revoked: boolean;
+	/** The `hostId` of the row's session, or null when the row has no session row. */
+	holderHostId: string | null;
+	/** True when the row's session has not expired by the database clock. */
+	holderLive: boolean;
+}
+
 export interface LeaseRemovalResult {
 	deleted: StoredLeaseKey[];
 	marked: StoredLeaseKey[];
@@ -620,6 +633,53 @@ export class LeaseRepository {
 			}
 		}
 		return digests;
+	}
+
+	/** Returns the status facts of each key that has a lease row that is not removed. */
+	async fetchStatusRows(
+		leaseKind: string,
+		keys: readonly StoredLeaseKey[],
+		ctx: OperationContext,
+	): Promise<LeaseStatusRow[]> {
+		const manager = this.table.managerFor(ctx);
+		const statusRows: LeaseStatusRow[] = [];
+		for (const batch of chunk(keys, KEY_QUERY_CHUNK_SIZE)) {
+			const { condition, parameters } = keysMatch(batch, aliasedKeyColumn);
+			const { entities, raw } = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select([
+					...LEASE_KEY_COLUMNS.map(aliasedKeyColumn),
+					'l.fencingToken',
+					'l.failedStartAttempts',
+					'l.lastError',
+					'l.readyAt',
+					'l.revokedAt',
+				])
+				.addSelect('s.hostId', 'holderHostId')
+				.addSelect(
+					`CASE WHEN s.expiresAt > ${dbClockNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+					'holderLive',
+				)
+				.leftJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.removedAt IS NULL')
+				.andWhere(condition, parameters)
+				.getRawAndEntities<{ holderHostId: string | null; holderLive: number }>();
+			// The join adds no rows, so `raw` and `entities` have the same order.
+			entities.forEach((row, index) => {
+				statusRows.push({
+					key: keyOf(row),
+					fencingToken: row.fencingToken,
+					failedStartAttempts: row.failedStartAttempts,
+					lastError: row.lastError,
+					ready: row.readyAt !== null,
+					revoked: row.revokedAt !== null,
+					holderHostId: raw[index].holderHostId,
+					holderLive: raw[index].holderLive === 1,
+				});
+			});
+		}
+		return statusRows;
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */

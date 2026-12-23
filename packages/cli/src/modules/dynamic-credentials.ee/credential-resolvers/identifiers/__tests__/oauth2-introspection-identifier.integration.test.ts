@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 import type { IncomingHttpHeaders } from 'node:http';
 
 import type { CacheService } from '@n8n/backend-services';
+import type { InstanceSettings } from 'n8n-core';
 
 import { IdentifierValidationError } from '../identifier-interface';
 import { OAuth2TokenIntrospectionIdentifier } from '../oauth2-introspection-identifier';
@@ -56,7 +57,12 @@ describe('OAuth2TokenIntrospectionIdentifier (integration)', () => {
 		cache.get.mockResolvedValue(undefined);
 		cache.set.mockResolvedValue();
 		const httpClient = new OAuth2MetadataHttpClient(mockLogger(), cache, outboundHttp);
-		return new OAuth2TokenIntrospectionIdentifier(mockLogger(), cache, httpClient);
+		return new OAuth2TokenIntrospectionIdentifier(
+			mockLogger(),
+			cache,
+			httpClient,
+			mock<InstanceSettings>({ hmacSignatureSecret: 'instance-secret' }),
+		);
 	};
 
 	beforeEach(async () => {

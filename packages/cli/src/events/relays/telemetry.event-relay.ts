@@ -407,6 +407,10 @@ export class TelemetryEventRelay extends EventRelay {
 			'migration-report-viewed': (event) => this.migrationReportViewed(event),
 			'instance-policies-updated': (event) => this.instancePoliciesUpdated(event),
 			'execution-data-revealed': (event) => this.executionDataRevealed(event),
+			'project-workflow-review-settings-updated': (event) =>
+				this.projectWorkflowReviewRequirementUpdated(event, 'required_by_project'),
+			'project-workflow-review-required-by-instance-updated': (event) =>
+				this.projectWorkflowReviewRequirementUpdated(event, 'required_by_instance'),
 			'workflow-review-requested': (event) => this.workflowReviewRequested(event),
 			'workflow-review-version-updated': (event) => this.workflowReviewVersionUpdated(event),
 			'workflow-review-decided': (event) => this.workflowReviewDecided(event),
@@ -3830,6 +3834,28 @@ export class TelemetryEventRelay extends EventRelay {
 	// #endregion
 
 	// #region Workflow Reviews
+
+	private projectWorkflowReviewRequirementUpdated(
+		{
+			user,
+			projectId,
+			requiredByProject,
+			requiredByInstance,
+		}: RelayEventMap['project-workflow-review-settings-updated'],
+		changedSetting: 'required_by_project' | 'required_by_instance',
+	) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT,
+			{
+				user_id: user.id,
+				user_role: user.role?.slug,
+				project_id: projectId,
+				changed_setting: changedSetting,
+				required_by_project: requiredByProject,
+				required_by_instance: requiredByInstance,
+			},
+		);
+	}
 
 	private workflowReviewRequested({
 		user,

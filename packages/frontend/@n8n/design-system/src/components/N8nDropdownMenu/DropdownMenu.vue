@@ -95,7 +95,10 @@ const contentRef = ref<InstanceType<typeof DropdownMenuContent> | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const { scrollMaskAttrs } = useScrollEdges(listRef, { axis: 'vertical' });
 const triggerRef = ref<InstanceType<typeof DropdownMenuTrigger> | null>(null);
-const searchableContentRef = ref<{ highlightFirstItem: () => void } | null>(null);
+const searchableContentRef = ref<{
+	highlightFirstItem: () => void;
+	resetNavigation: () => void;
+} | null>(null);
 const generatedContentId = `n8n-dropdown-menu-${useId()}`;
 const contentId = computed(() => props.id ?? generatedContentId);
 const externalNavigationControllers: DropdownMenuExternalNavigationController[] = [];
@@ -104,13 +107,6 @@ let suppressNextCloseAutoFocus = false;
 
 const isExternalSearchMode = computed(() => props.searchable && props.searchMode === 'external');
 const effectiveModal = computed(() => (isExternalSearchMode.value ? false : props.modal));
-
-/**
- * Items that keyboard navigation can reach in a searchable menu.
- * While loading, skeleton rows replace the items, so hidden items must not get the highlight.
- * An empty list sends ArrowDown and the first highlight to the footer action, which stays visible.
- **/
-const navigableItems = computed(() => (props.loading ? [] : props.items));
 
 // Track open sub-menu index for non-searchable menus. Searchable menus own this in
 // DropdownMenuSearchableContent because they use virtual keyboard focus.
@@ -365,6 +361,10 @@ const close = () => {
 	closeMenu(true);
 };
 
+const resetNavigation = () => {
+	searchableContentRef.value?.resetNavigation();
+};
+
 const highlightFirstItem = () => {
 	if (isExternalSearchMode.value) {
 		externalNavigationControllers.at(-1)?.highlightFirstItem();
@@ -485,7 +485,14 @@ watch(internalOpen, (isOpen, _oldValue, onCleanup) => {
 	});
 });
 
-defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrigger });
+defineExpose({
+	open,
+	close,
+	resetNavigation,
+	highlightFirstItem,
+	handleExternalKeydown,
+	focusTrigger,
+});
 </script>
 
 <template>
@@ -549,7 +556,8 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						v-if="searchable"
 						ref="searchableContentRef"
 						:open="internalOpen"
-						:items="navigableItems"
+						:items="items"
+						:loading="loading"
 						:menu-id="contentId"
 						:search-placeholder="searchPlaceholder"
 						:search-debounce="searchDebounce"
@@ -571,9 +579,9 @@ defineExpose({ open, close, highlightFirstItem, handleExternalKeydown, focusTrig
 						<template #default="searchableContent">
 							<DropdownMenuItems
 								:items="items"
-								:loading="loading"
+								:loading="searchableContent.showLoading"
 								:loading-item-count="loadingItemCount"
-								:has-more="hasMore"
+								:has-more="hasMore && !loading"
 								:loading-more="loadingMore"
 								:empty-text="emptyText"
 								:highlighted-index="searchableContent.highlightedIndex"

@@ -152,6 +152,7 @@ const serverPublished = computed(() => server.value?.publishState.status === 'pu
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
+const canAddWorkflows = computed(() => canUpdate.value && permissions.value.canAddWorkflows);
 const canAddAgents = computed(
 	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
 );
@@ -918,7 +919,7 @@ onBeforeUnmount(() => {
 					:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
 					add-button-test-id="mcp-server-add-workflow"
 					add-button-attr="mcp-server-add-workflow"
-					:hide-add="!canUpdate"
+					:hide-add="!canAddWorkflows"
 					:empty-text="i18n.baseText('mcpServers.tools.empty.workflows')"
 					empty-test-id="mcp-server-empty-workflows"
 					data-test-id="mcp-server-row-workflows"
@@ -986,7 +987,12 @@ onBeforeUnmount(() => {
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
 				:can-update="canUpdate"
-				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
+				:can-update-inputs="canAddWorkflows"
+				:can-generate="
+					canGenerate &&
+					(selectedTool?.kind !== 'agent' || canAddAgents) &&
+					(selectedTool?.kind !== 'workflow' || canAddWorkflows)
+				"
 				:saving="selectedTool ? savingToolId === selectedTool.id : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="[...generatingFields]"
