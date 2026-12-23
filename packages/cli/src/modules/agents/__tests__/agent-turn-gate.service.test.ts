@@ -227,12 +227,13 @@ describe('AgentTurnGate', () => {
 
 		it('frees the place when the claim is released', () => {
 			const { gate } = setup({ mainMaxTurns: 1 });
-			const claim = gate.claimQueued(Date.now());
-			expect(gate.claimQueued(Date.now())).toBeUndefined();
+			const queuedAt = Date.now();
+			const claim = gate.claimQueued(queuedAt);
+			expect(gate.claimQueued(queuedAt)).toBeUndefined();
 			claim?.release();
 			claim?.release();
 			expect(gate.turnsHere()).toBe(0);
-			expect(gate.claimQueued(Date.now())).toBeDefined();
+			expect(gate.claimQueued(queuedAt)).toBeDefined();
 		});
 
 		it('lets a held message go before a newer message when room frees up', () => {

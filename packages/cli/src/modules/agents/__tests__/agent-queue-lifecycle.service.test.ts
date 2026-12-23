@@ -4,9 +4,12 @@ import { InstanceRegistryProxyService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentAppTurnService } from '../agent-app-turn.service';
 import type { AgentChatResumeService } from '../agent-chat-resume.service';
 import type { AgentClusterService } from '../agent-cluster.service';
 import type { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import type { AgentWorkflowToolResumeService } from '../agent-workflow-tool-resume.service';
+import type { WebhookChannelService } from '../integrations/platforms/webhook/webhook-channel.service';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentQueueLifecycle } from '../queue/agent-queue-lifecycle.service';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
@@ -35,6 +38,11 @@ describe('AgentQueueLifecycle', () => {
 			{ workerConcurrency: 3 } as AgentsConfig,
 			mockLogger(),
 			mock<AgentChatResumeService>(),
+			mock<WebhookChannelService>(),
+			mock<AgentAppTurnService>(),
+			mock<AgentWorkflowToolResumeService>(),
+			mock(),
+			mock(),
 			capacity,
 			backgroundJobs,
 			new AgentQueueMetrics(),

@@ -16,7 +16,7 @@ import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
-import { collectBinaryDataIds } from 'n8n-core';
+import { collectBinaryDataIds, InstanceSettings } from 'n8n-core';
 import { DateTime } from 'luxon';
 import type {
 	IBinaryKeyData,
@@ -95,6 +95,12 @@ import { getRunOperationContext } from '../utils/run-operation-context';
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+
+/**
+ * A queued tool run that has not started by then is cancelled. A full queue
+ * otherwise holds the agent for the whole `DEFAULT_TIMEOUT_MS`.
+ */
+const QUEUE_START_TIMEOUT_MS = 15_000;
 
 /** Only a bounded wait due within this window is blocked on; longer ones go to HITL. */
 const WAIT_POLL_ELIGIBLE_MS = 60_000;
@@ -424,6 +430,13 @@ export async function executeWorkflow(
 		}),
 	};
 
+	// An agent on a worker already holds a worker slot. A tool run sent back to
+	// the queue can wait for a slot that agent turns hold, so run it here, as
+	// the Execute Workflow node does for sub-workflows.
+	if (Container.get(InstanceSettings).instanceType === 'worker') {
+		runData.runInCurrentProcess = true;
+	}
+
 	// Test runs and evals decorate the sub-execution's additionalData (HTTP mock
 	// handler, node guard, credentials helper). The closure only applies in this
 	// main process. The runner keeps a run with this hook on this main, also in
@@ -436,6 +449,12 @@ export async function executeWorkflow(
 			instrumentationApplied = true;
 		};
 	}
+
+	// Only a run that goes to the queue can wait there for a free worker.
+	const mayWaitInQueue =
+		Container.get(GlobalConfig).executions.mode === 'queue' &&
+		!runData.runInCurrentProcess &&
+		runData.configureAdditionalData === undefined;
 
 	const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
 	let webhookResponse: IExecuteResponsePromiseData | undefined;
@@ -472,21 +491,50 @@ export async function executeWorkflow(
 		let completedRun: IRun | undefined;
 		if (activeExecutions.has(executionId)) {
 			let timeoutId: NodeJS.Timeout | undefined;
+			let startCheckId: NodeJS.Timeout | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {
 				timeoutId = setTimeout(() => {
 					reject(new Error(`Execution timed out after ${timeoutMs}ms`));
 				}, timeoutMs);
+				if (mayWaitInQueue) {
+					startCheckId = setTimeout(() => {
+						void hasNotStarted(executionId).then((notStarted) => {
+							if (notStarted) reject(new QueueStartTimeoutError());
+						});
+					}, QUEUE_START_TIMEOUT_MS);
+				}
 			});
+			const clearTimers = () => {
+				clearTimeout(timeoutId);
+				clearTimeout(startCheckId);
+			};
 
 			try {
 				completedRun = await Promise.race([
 					activeExecutions.getPostExecutePromise(executionId),
 					timeoutPromise,
 				]);
-				clearTimeout(timeoutId);
+				clearTimers();
 			} catch (error) {
-				clearTimeout(timeoutId);
+				clearTimers();
+				if (error instanceof QueueStartTimeoutError) {
+					try {
+						activeExecutions.stopExecution(
+							executionId,
+							new TimeoutExecutionCancelledError(executionId),
+						);
+					} catch {
+						// Execution may have started between the check and the cancel
+					}
+					return {
+						executionId,
+						status: 'error',
+						error: `Execution did not start within ${QUEUE_START_TIMEOUT_MS / 1000}s because all workers are busy or no worker is running, and was cancelled. Do not retry right away.`,
+					};
+				}
 				if (error instanceof Error && error.message.includes('timed out')) {
+					// The time limit counts queue time too. Read the status before the stop changes it.
+					const neverStarted = await hasNotStarted(executionId);
 					try {
 						activeExecutions.stopExecution(
 							executionId,
@@ -498,7 +546,9 @@ export async function executeWorkflow(
 					return {
 						executionId,
 						status: 'error',
-						error: `Execution timed out after ${timeoutMs}ms and was cancelled`,
+						error: neverStarted
+							? `Execution did not start within ${timeoutMs}ms because it waited in the queue, and was cancelled`
+							: `Execution timed out after ${timeoutMs}ms and was cancelled`,
 					};
 				}
 				throw error;
@@ -552,6 +602,19 @@ async function stopInstrumentedRun(
 			`The workflow ${reason}, and its execution ${executionId} could not be stopped. Stop it in the executions list.`,
 			{ cause: error },
 		);
+	}
+}
+
+/** A queued tool run did not start in time, because no worker took it. */
+class QueueStartTimeoutError extends Error {}
+
+/** A queued execution stays `new` until a worker or a concurrency slot picks it up. */
+async function hasNotStarted(executionId: string): Promise<boolean> {
+	try {
+		const execution = await Container.get(ExecutionPersistence).findSingleExecution(executionId);
+		return execution?.status === 'new';
+	} catch {
+		return false;
 	}
 }
 
